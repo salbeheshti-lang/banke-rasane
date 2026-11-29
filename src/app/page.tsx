@@ -7023,7 +7023,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       // Telegram receives the actual image bytes rather than an unreachable
       // localhost URL.
       if (publishImageUrl && !publishImageUrl.startsWith('data:') &&
-          (!/^https:\/\//i.test(publishImageUrl) || (shows.length === 1 && shows[0].imageSource && !(shows[0].images || []).length))) {
+          (!/^https:\/\//i.test(publishImageUrl) || (shows.length === 1 && shows[0].imageSource && !(shows[0].programImages || []).length))) {
         const imageResponse = await fetch(publishImageUrl, { headers: authHeaders() });
         if (!imageResponse.ok) throw new Error('تصویر اصلی برنامه از پایگاه داده دریافت نشد');
         const imageBlob = await imageResponse.blob();
