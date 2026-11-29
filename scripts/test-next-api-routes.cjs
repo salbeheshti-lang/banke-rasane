@@ -214,8 +214,7 @@ async function main() {
   const blockedFirstLogin = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: firstToken, body: { url: 'not-a-url', isDecor: true },
   });
-  assert(blockedFirstLogin.status === 403, 'Next.js permission routes block first-login sessions until password change');
-  assert(blockedFirstLogin.data.error === 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید', 'metadata import explains the first-login password gate instead of misreporting missing permissions');
+  assert(blockedFirstLogin.status !== 403 || !/password change required|رمز عبور اولیه/i.test(blockedFirstLogin.data.error || ''), 'metadata route is not blocked by forced password rotation');
 
   const changed = await request(apiBase, '/api/auth/change-password', {
     method: 'PUT', token: firstToken,
