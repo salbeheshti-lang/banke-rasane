@@ -217,6 +217,24 @@ async function main() {
   assert(blockedFirstLogin.status === 403, 'Next.js permission routes block first-login sessions until password change');
   assert(blockedFirstLogin.data.error === 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید', 'metadata import explains the first-login password gate instead of misreporting missing permissions');
 
+  const blockedImageImport = await request(nextBase, '/api/import-image', {
+    method: 'POST', token: firstToken, body: { url: 'not-a-url' },
+  });
+  assert(blockedImageImport.status === 403 && blockedImageImport.data.error === 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید',
+    'image import route explains the first-login password gate');
+
+  const blockedPdf = await request(nextBase, '/api/export-pdf-file', {
+    method: 'POST', token: firstToken, body: { shows: [{ num: 1, name: 'First-login report' }] },
+  });
+  assert(blockedPdf.status === 403 && blockedPdf.data.error === 'برای دریافت گزارش PDF، ابتدا رمز عبور اولیه خود را تغییر دهید',
+    'binary PDF route explains the first-login password gate');
+
+  const blockedVideo = await request(apiBase, '/api/video/transcode', {
+    method: 'POST', token: firstToken, body: {},
+  });
+  assert(blockedVideo.status === 403 && blockedVideo.data.error === 'Password change required',
+    'video transcoder blocks first-login sessions until password rotation');
+
   const changed = await request(apiBase, '/api/auth/change-password', {
     method: 'PUT', token: firstToken,
     body: { oldPassword: 'admin', newPassword: 'NextRouteTest!2026' },
