@@ -192,7 +192,8 @@ let browser;
       await page.locator('#login-username').waitFor({ state: 'detached', timeout: 10_000 });
       const uiResponses = await Promise.all(uiPageResponses);
       assert.deepEqual(uiResponses.map(response => response.status()), Array(totalPages).fill(200), 'Authenticated UI archive requests must all succeed');
-      await page.getByRole('alert').waitFor({ state: 'detached', timeout: 30_000 });
+      // Next.js keeps an empty #__next-route-announcer__ with role=alert mounted;
+      // waiting for every role=alert to detach is invalid even after login succeeds.
 
       // The authenticated app header is the exact place where the user
       // reported the organization logo missing/misaligned. Verify the live
