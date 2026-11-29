@@ -244,7 +244,7 @@ async function main() {
   const customFirstLogin = await request(customApiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'admin', password: 'admin' },
   });
-  assert(customFirstLogin.status === 200 && customFirstLogin.data.user?.mustChangePassword, 'custom API starts with its own isolated admin account');
+  assert(customFirstLogin.status === 200 && !!customFirstLogin.data.token && customFirstLogin.data.user?.mustChangePassword === false, 'custom API starts with an immediately usable admin account');
   const customPasswordChanged = await request(customApiBase, '/api/auth/change-password', {
     method: 'PUT', token: customFirstLogin.data.token,
     body: { oldPassword: 'admin', newPassword: 'CustomBackend!2026' },
