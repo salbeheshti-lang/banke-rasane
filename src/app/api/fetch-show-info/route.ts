@@ -142,9 +142,7 @@ export async function POST(request: NextRequest) {
   if (!gate.ok) {
     const error = gate.reason === 'unauthenticated'
       ? 'احراز هویت لازم است'
-      : gate.reason === 'password-change-required'
-        ? 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید'
-        : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
+      : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
     return NextResponse.json({ error }, { status: gate.status });
   }
   try {
