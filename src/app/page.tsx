@@ -1448,16 +1448,6 @@ function HomeInner() {
         />
       )}
 
-      {/* Required password rotation is available to every role, not only admins. */}
-      {currentUser && currentUser.mustChangePassword && (
-        <PasswordChangeRequiredModal
-          currentUser={currentUser}
-          showToast={showToast}
-          onPasswordChanged={(updatedUser) => setCurrentUser(updatedUser)}
-          onLogout={handleLogout}
-        />
-      )}
-
       {/* User profile modal — for ALL users */}
       {showUserProfile && currentUser && (
         <UserProfileModal
@@ -8865,51 +8855,6 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
 //   2. کاربران — list users, add user, delete user, change role
 //   3. رمز عبور — change own password (old + new + confirm)
 // ============================================
-function PasswordChangeRequiredModal({
-  currentUser,
-  showToast,
-  onPasswordChanged,
-  onLogout,
-}: {
-  currentUser: User;
-  showToast: (msg: string) => void;
-  onPasswordChanged: (user: User) => void;
-  onLogout: () => void;
-}) {
-  return (
-    <div
-      data-testid="password-change-required"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="password-change-required-title"
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4"
-      style={{ background: 'rgba(0, 0, 0, 0.84)', backdropFilter: 'blur(8px)' }}
-    >
-      <div
-        className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl p-5 sm:p-7"
-        style={{
-          background: 'linear-gradient(180deg, rgba(5, 80, 65, 0.98) 0%, rgba(0, 95, 75, 0.98) 100%)',
-          border: '1px solid rgba(255,255,255,0.18)',
-          boxShadow: '0 24px 80px rgba(0,0,0,0.55)',
-        }}
-      >
-        <h2 id="password-change-required-title" className="text-lg font-bold mb-2" style={{ color: '#f0fdf4' }}>
-          تغییر رمز عبور اولیه الزامی است
-        </h2>
-        <p className="text-sm mb-5" style={{ color: 'rgba(244,255,255,0.78)', lineHeight: 1.8 }}>
-          برای ادامه استفاده از امکانات افزودن و ویرایش برنامه، دریافت تصویر، گزارش PDF و پردازش ویدیو، ابتدا رمز عبور اولیه حساب خود را تغییر دهید.
-        </p>
-        <SettingsPasswordTab
-          currentUser={currentUser}
-          showToast={showToast}
-          onPasswordChanged={onPasswordChanged}
-          onLogout={onLogout}
-        />
-      </div>
-    </div>
-  );
-}
-
 function SettingsModal({
   currentUser,
   onClose,
