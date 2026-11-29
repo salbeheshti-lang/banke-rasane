@@ -129,6 +129,15 @@ async function main() {
     assert(created.status === 200 && created.data.num === num, 'new fixture show is created');
     assert(created.data.programLogo === 'data:image/webp;base64,ZGVjb3I=', 'program logo is persisted and returned by show CRUD');
     assert(created.data.images?.[0] === 'data:image/webp;base64,ZGVjb3I=' && created.data.programImages?.[0] === 'data:image/webp;base64,cG9zdGVy', 'decor photos and programme artwork persist in separate collections');
+    const editedClip = 'data:video/mp4;base64,AAAAAA==';
+    const videoSave = await request(`/api/shows/${num}`, {
+      method: 'PUT', token, body: JSON.stringify({ videos: [editedClip] }),
+    });
+    assert(videoSave.status === 200 && videoSave.data.videos?.[0] === editedClip,
+      'edited MP4 clip is saved and returned by the show update endpoint');
+    const videoReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
+    assert(videoReload.status === 200 && videoReload.data.shows?.find(show => show.num === num)?.videos?.[0] === editedClip,
+      'edited MP4 clip survives a fresh archive read and remains available to the edit form');
     const capacitySave = await request(`/api/shows/${num}`, { method: 'PUT', token, body: JSON.stringify({ operationalCapacity: 'ظرفیت نمونه برای آزمون' }) });
     assert(capacitySave.status === 200 && capacitySave.data.operationalCapacity === 'ظرفیت نمونه برای آزمون', 'operational capacity can be saved on a show');
     const capacityReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
