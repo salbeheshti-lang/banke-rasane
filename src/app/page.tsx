@@ -666,7 +666,17 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     if (externalUrl) {
       return { ...thumb, image: externalUrl };
     }
-    // If only local paths exist (seed data), fall through to the BLOB endpoint.
+
+    // URL imports and optimized manual uploads are stored as data:image/* URLs
+    // in show.images[]. Detail view renders those directly; cards must use the
+    // same source instead of skipping it and falling back to an empty BLOB.
+    const inlineImage = show.images.find((u) => typeof u === 'string' && /^data:image\//i.test(u));
+    if (inlineImage) {
+      return { ...thumb, image: inlineImage };
+    }
+
+    // Keep skipping legacy /program-images seed paths: they are unrelated
+    // posters, not the program images selected by the user.
   }
 
   // 2. Try the DB-backed image BLOB (may return 404 → onError hides the <img>).
