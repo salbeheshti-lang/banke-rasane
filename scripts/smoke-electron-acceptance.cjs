@@ -103,8 +103,22 @@ async function run() {
     await page.getByRole('button', { name: /ورود/ }).click();
 
     await expect(page.getByTestId('password-change-required')).toHaveCount(0);
+    // Login state is persisted asynchronously after the UI accepts the credentials.
+    await page.waitForFunction(() => Boolean(localStorage.getItem('bankresaneh_token')), null, { timeout: 30_000 });
     token = await page.evaluate(() => localStorage.getItem('bankresaneh_token'));
     if (!token) throw new Error('Admin login did not persist its session token.');
+
+    // The organization logo must remain visible and sit to the RIGHT of its
+    // Persian label in the RTL header (not merely exist somewhere in the DOM).
+    const orgBrand = page.getByTestId('header-organization-brand');
+    const orgLogo = orgBrand.getByTestId('header-organization-logo');
+    await expect(orgBrand).toBeVisible();
+    await expect(orgLogo).toBeVisible();
+    const logoBox = await orgLogo.boundingBox();
+    const labelBox = await orgBrand.locator('span').boundingBox();
+    if (!logoBox || !labelBox || logoBox.x < labelBox.x + labelBox.width - 1) {
+      throw new Error('Organization logo is not correctly positioned to the right of its Persian label.');
+    }
 
     await apiRequest('/api/shows?num=' + FIXTURE_NUM, 'DELETE', undefined, token);
     const created = await apiRequest('/api/shows', 'POST', {
