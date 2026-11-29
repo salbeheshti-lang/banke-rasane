@@ -205,16 +205,19 @@ async function main() {
   const anonymousLogo = await request(nextBase, '/api/settings/logo');
   assert(anonymousLogo.status === 401, 'logo endpoint rejects anonymous requests');
 
-  // First-login admin must change the seeded password before using gated routes.
+  // Seeded admin login must be immediately usable for all assigned features.
+  // No first-login password rotation is required or permitted by the API.
   const firstLogin = await request(apiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'admin', password: 'admin' },
   });
-  assert(firstLogin.status === 200 && !!firstLogin.data.token && firstLogin.data.user?.mustChangePassword === false, 'fresh admin login is immediately usable');
+  assert(firstLogin.status === 200 && !!firstLogin.data.token && firstLogin.data.user?.mustChangePassword === false, 'fresh admin login is immediately usable without forced password rotation');
   const firstToken = firstLogin.data.token;
-  const blockedFirstLogin = await request(nextBase, '/api/fetch-show-info', {
+  const firstLoginReportSettings = await request(nextBase, '/api/settings/report', { token: firstToken });
+  assert(firstLoginReportSettings.status === 200, 'first-login admin can read report settings without changing password');
+  const firstLoginMetadata = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: firstToken, body: { url: 'not-a-url', isDecor: true },
   });
-  assert(blockedFirstLogin.status !== 403 || !/password change required|رمز عبور اولیه/i.test(blockedFirstLogin.data.error || ''), 'metadata route is not blocked by forced password rotation');
+  assert(firstLoginMetadata.status === 400, 'first-login admin reaches metadata validation without a forced-password 403');
 
   const changed = await request(apiBase, '/api/auth/change-password', {
     method: 'PUT', token: firstToken,
