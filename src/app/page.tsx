@@ -7344,8 +7344,8 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     let coverDrawn = false;
     const firstShow = shows[0] as any;
     const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
-    const coverSource = (typeof firstShow?.programLogo === 'string' && firstShow.programLogo)
-      || imageList.find((value: unknown) => typeof value === 'string' && value.length > 0);
+    const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
+      || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
     if (typeof coverSource === 'string') {
       try {
         const image = await loadImage(coverSource);
@@ -7543,7 +7543,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
               )}
               <div className="rounded-xl overflow-hidden" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)' }}>
                 {directVideoUrl && <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر و معرفی برنامه</div>}
-                {shows.length === 1 && (shows[0].programLogo || (shows[0].programImages || [])[0]) && (
+                {shows.length === 1 && ((shows[0].programImages || [])[0] || shows[0].programLogo) && (
                   <img src={shows[0].programLogo || (shows[0].programImages || [])[0]} alt={shows[0].name}
                     style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'cover', display: 'block' }}
                     onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
