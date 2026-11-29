@@ -73,30 +73,44 @@ async function run() {
       if (!uiReady || !apiReady) await new Promise(resolve => setTimeout(resolve, 500));
     }
     if (!uiReady || !apiReady) throw new Error('Installed Electron UI/API did not become ready before acceptance testing.');
-    const firstLogin = await apiRequest('/api/auth/login', 'POST', {
+    const bootstrapLogin = await apiRequest('/api/auth/login', 'POST', {
       username: 'admin',
-      password: ADMIN_PASSWORD,
+      password: 'admin',
     });
-    let loginData = firstLogin.data;
-    if (!firstLogin.response.ok) {
-      const bootstrapLogin = await apiRequest('/api/auth/login', 'POST', {
-        username: 'admin',
-        password: 'admin',
-      });
-      if (!bootstrapLogin.response.ok || !bootstrapLogin.data.token) {
-        throw new Error('Could not authenticate the isolated Windows runner admin account: ' + JSON.stringify(bootstrapLogin.data));
-      }
-      const changed = await apiRequest('/api/auth/change-password', 'PUT', {
-        oldPassword: 'admin',
-        newPassword: ADMIN_PASSWORD,
-      }, bootstrapLogin.data.token);
-      if (!changed.response.ok || !changed.data.token) {
-        throw new Error('Could not initialize the Windows runner admin password: ' + JSON.stringify(changed.data));
-      }
-      loginData = changed.data;
+    if (!bootstrapLogin.response.ok || !bootstrapLogin.data.token || !bootstrapLogin.data.user?.mustChangePassword) {
+      throw new Error('Fresh Windows acceptance database must require the seeded admin to rotate its password: ' + JSON.stringify(bootstrapLogin.data));
     }
-    token = loginData.token;
-    if (!token) throw new Error('Admin login did not return a session token.');
+    const bootstrapToken = bootstrapLogin.data.token;
+    const blockedVideo = await apiRequest('/api/video/transcode', 'POST', {}, bootstrapToken);
+    if (blockedVideo.response.status !== 403 || blockedVideo.data.error !== 'Password change required') {
+      throw new Error('Video endpoint must enforce the first-login password gate: ' + JSON.stringify(blockedVideo.data));
+    }
+    const blockedImage = await apiRequest('/api/import-image', 'POST', { url: 'https://example.com/test.png' }, bootstrapToken);
+    if (blockedImage.response.status !== 403 || blockedImage.data.error !== 'Password change required') {
+      throw new Error('Image import endpoint must enforce the first-login password gate: ' + JSON.stringify(blockedImage.data));
+    }
+
+    await waitForPage();
+    browser = await chromium.connectOverCDP(DEVTOOLS);
+    const context = browser.contexts()[0];
+    if (!context) throw new Error('Electron did not expose a browser context through DevTools.');
+    const page = context.pages()[0] || await context.newPage();
+
+    await expect(page.locator('#login-username')).toBeVisible({ timeout: 30_000 });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('#login-username').fill('admin');
+    await page.locator('#login-password').fill('admin');
+    await page.getByRole('button', { name: /ورود/ }).click();
+
+    const passwordDialog = page.getByTestId('password-change-required');
+    await expect(passwordDialog).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId('password-change-old').fill('admin');
+    await page.getByTestId('password-change-new').fill(ADMIN_PASSWORD);
+    await page.getByTestId('password-change-confirm').fill(ADMIN_PASSWORD);
+    await page.getByTestId('password-change-submit').click();
+    await expect(passwordDialog).toHaveCount(0, { timeout: 30_000 });
+    token = await page.evaluate(() => localStorage.getItem('bankresaneh_token'));
+    if (!token) throw new Error('Mandatory password rotation did not persist the fresh session token.');
 
     await apiRequest('/api/shows?num=' + FIXTURE_NUM, 'DELETE', undefined, token);
     const created = await apiRequest('/api/shows', 'POST', {
@@ -111,20 +125,8 @@ async function run() {
       tags: [],
       decorIncluded: false,
     }, token);
-    if (!created.response.ok) throw new Error('Could not create desktop acceptance fixture: ' + JSON.stringify(created.data));
+    if (!created.response.ok) throw new Error('Could not create desktop acceptance fixture after password rotation: ' + JSON.stringify(created.data));
     fixtureCreated = true;
-
-    await waitForPage();
-    browser = await chromium.connectOverCDP(DEVTOOLS);
-    const context = browser.contexts()[0];
-    if (!context) throw new Error('Electron did not expose a browser context through DevTools.');
-    const page = context.pages()[0] || await context.newPage();
-
-    await expect(page.locator('#login-username')).toBeVisible({ timeout: 30_000 });
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.locator('#login-username').fill('admin');
-    await page.locator('#login-password').fill(ADMIN_PASSWORD);
-    await page.getByRole('button', { name: /ورود/ }).click();
 
     const footer = page.locator('[data-testid="app-brand-footer"]');
     await expect(footer).toHaveCount(1);
