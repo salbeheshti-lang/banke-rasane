@@ -51,13 +51,15 @@ test('resolves a Wikipedia article through its fixed summary API', async () => {
   assert.ok(calls[0].includes('en.wikipedia.org/api/rest_v1/'));
 });
 
-test('resolves an IMDb title page through its Open Graph image', async () => {
+test('resolves an IMDb title page through the OMDb API poster', async () => {
   const calls = [];
   const result = await importImageFromUrl('https://www.imdb.com/title/tt1234567/', async (url) => {
     calls.push(String(url));
-    if (String(url).includes('imdb.com/title/tt1234567/')) {
-      return new Response('<html><meta property="og:image" content="https://m.media-amazon.com/images/test-poster.jpg"></html>', {
-        status: 200, headers: { 'content-type': 'text/html' },
+    // The resolver now calls OMDb (not IMDb HTML) because IMDb pages are behind
+    // Cloudflare bot protection. Mock the OMDb JSON response.
+    if (String(url).includes('omdbapi.com')) {
+      return new Response(JSON.stringify({ Response: 'True', Poster: 'https://m.media-amazon.com/images/test-poster.jpg' }), {
+        status: 200, headers: { 'content-type': 'application/json' },
       });
     }
     return imageResponse();
