@@ -177,7 +177,10 @@ export async function POST(request: NextRequest) {
               if (record?.Response === 'True') {
                 if (record.Title) info.title = record.Title;
                 if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
-                if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) info.image = record.Poster;
+                if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) {
+                  info.programImage = record.Poster;
+                  if (!isDecor) info.image = record.Poster;
+                }
                 if (record.Country && record.Country !== 'N/A') info.country = record.Country;
                 if (record.Year && record.Year !== 'N/A') info.year = record.Year;
                 info.imdbUrl = `https://www.imdb.com/title/${first.imdbID}/`;
@@ -203,9 +206,12 @@ export async function POST(request: NextRequest) {
             const d = await r.json();
             if (!info.title && d.title) info.title = d.title;
             if (!info.description && d.extract) info.description = d.extract;
-            if (!info.image) {
-              if (d.originalimage?.source) info.image = d.originalimage.source;
-              else if (d.thumbnail?.source) info.image = d.thumbnail.source;
+            if (!info.programImage) {
+              const programmeImage = d.originalimage?.source || d.thumbnail?.source;
+              if (programmeImage) {
+                info.programImage = programmeImage;
+                if (!isDecor) info.image = programmeImage;
+              }
             }
             if (!info.wikiUrl) info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
           } catch { /* ignore — try next lang */ }
