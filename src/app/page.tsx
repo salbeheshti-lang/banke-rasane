@@ -5018,7 +5018,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const info = data.info || {};
       let importedImage = info.image;
       if (typeof importedImage === 'string' && /^https:\/\//i.test(importedImage)) {
-        const imageResponse = await fetch(getApiUrl('api/import-image'), {
+        const imageResponse = await fetch('/api/import-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ url: importedImage }),
@@ -5574,7 +5574,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
 
     setImportingUrl(true);
     try {
-      const response = await fetch(getApiUrl('api/import-image'), {
+      const response = await fetch('/api/import-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: trimmed }),
@@ -5615,7 +5615,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       try {
         const formData = new FormData();
         formData.set('file', file, file.name);
-        const response = await fetch(getApiUrl('api/import-image'), {
+        const response = await fetch('/api/import-image', {
           method: 'POST',
           headers: authHeaders(),
           body: formData,
@@ -6960,7 +6960,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       // This avoids asking Bale to fetch a temporary or unsupported image format.
       if (publishImageUrl && /^https:\/\//i.test(publishImageUrl)) {
         try {
-          const normalizedResponse = await fetch(getApiUrl('api/import-image'), {
+          const normalizedResponse = await fetch('/api/import-image', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
             body: JSON.stringify({ url: publishImageUrl }),
@@ -7018,7 +7018,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         try {
           let logoSource = selectedProgramLogo;
           if (/^https:\/\//i.test(logoSource)) {
-            const logoResponse = await fetch(getApiUrl('api/import-image'), {
+            const logoResponse = await fetch('/api/import-image', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...authHeaders() },
               body: JSON.stringify({ url: logoSource }),

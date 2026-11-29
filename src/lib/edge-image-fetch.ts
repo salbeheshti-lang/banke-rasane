@@ -126,25 +126,26 @@ async function resolvePageImageUrl(pageUrl: URL): Promise<URL | null> {
   if (host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com') {
     const match = pageUrl.pathname.match(/^\/title\/(tt\d+)/i);
     if (!match) return null;
-    const response = await fetchRetry('https://www.imdb.com/title/' + match[1] + '/', {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml',
-      },
-    });
-    if (!response) return null;
-    const html = await response.text();
-    const patterns = [
-      /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
-      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
-      /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
-      /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i,
-    ];
-    for (const pattern of patterns) {
-      const found = html.match(pattern);
-      if (!found?.[1]) continue;
-      const image = isAllowedImageUrl(decodeHtml(found[1]));
-      if (image) return image;
+    // IMDb pages are behind Cloudflare bot protection — the Worker gets a 202
+    // challenge page instead of real HTML, so meta-tag scraping fails. Use the
+    // OMDb API (which works from the edge) to resolve the poster URL instead.
+    // The demo key 'thewdb' is the same one fetch-show-info already uses.
+    const omdbKey = (typeof process !== 'undefined' && process.env?.OMDB_API_KEY) || 'thewdb';
+    const omdbResponse = await fetchRetry(
+      'https://www.omdbapi.com/?i=' + encodeURIComponent(match[1]) + '&apikey=' + encodeURIComponent(omdbKey),
+      { headers: { 'User-Agent': UA, Accept: 'application/json' } },
+      2,
+    );
+    if (!omdbResponse) return null;
+    try {
+      const data: any = await omdbResponse.json();
+      const poster = typeof data?.Poster === 'string' ? data.Poster : '';
+      if (poster && /^https:\/\//i.test(poster) && poster !== 'N/A') {
+        const image = isAllowedImageUrl(poster);
+        if (image) return image;
+      }
+    } catch {
+      // Malformed OMDb JSON — fall through.
     }
   }
 
