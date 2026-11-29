@@ -1312,11 +1312,6 @@ function HomeInner() {
     // reload the static JSON here: it would overwrite server-side edits.
     sessionExpiredRef.current = false;
     setCurrentUser(user);
-    // A seeded or administratively reset account must rotate its temporary
-    // password before any write/report/video permissions become available.
-    // Open the existing secure password-change settings immediately instead
-    // of letting users discover the requirement through a later 403.
-    if (user.mustChangePassword && user.role === 'admin') setShowSettings(true);
     setAuthLoading(false);
   };
 
@@ -1450,6 +1445,16 @@ function HomeInner() {
           showToast={showToast}
           onLogout={handleLogout}
           onPasswordChanged={(updatedUser) => { setCurrentUser(updatedUser); setShowSettings(false); }}
+        />
+      )}
+
+      {/* Required password rotation is available to every role, not only admins. */}
+      {currentUser && currentUser.mustChangePassword && (
+        <PasswordChangeRequiredModal
+          currentUser={currentUser}
+          showToast={showToast}
+          onPasswordChanged={(updatedUser) => setCurrentUser(updatedUser)}
+          onLogout={handleLogout}
         />
       )}
 
@@ -8860,6 +8865,51 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
 //   2. کاربران — list users, add user, delete user, change role
 //   3. رمز عبور — change own password (old + new + confirm)
 // ============================================
+function PasswordChangeRequiredModal({
+  currentUser,
+  showToast,
+  onPasswordChanged,
+  onLogout,
+}: {
+  currentUser: User;
+  showToast: (msg: string) => void;
+  onPasswordChanged: (user: User) => void;
+  onLogout: () => void;
+}) {
+  return (
+    <div
+      data-testid="password-change-required"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="password-change-required-title"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4"
+      style={{ background: 'rgba(0, 0, 0, 0.84)', backdropFilter: 'blur(8px)' }}
+    >
+      <div
+        className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl p-5 sm:p-7"
+        style={{
+          background: 'linear-gradient(180deg, rgba(5, 80, 65, 0.98) 0%, rgba(0, 95, 75, 0.98) 100%)',
+          border: '1px solid rgba(255,255,255,0.18)',
+          boxShadow: '0 24px 80px rgba(0,0,0,0.55)',
+        }}
+      >
+        <h2 id="password-change-required-title" className="text-lg font-bold mb-2" style={{ color: '#f0fdf4' }}>
+          تغییر رمز عبور اولیه الزامی است
+        </h2>
+        <p className="text-sm mb-5" style={{ color: 'rgba(244,255,255,0.78)', lineHeight: 1.8 }}>
+          برای ادامه استفاده از امکانات افزودن و ویرایش برنامه، دریافت تصویر، گزارش PDF و پردازش ویدیو، ابتدا رمز عبور اولیه حساب خود را تغییر دهید.
+        </p>
+        <SettingsPasswordTab
+          currentUser={currentUser}
+          showToast={showToast}
+          onPasswordChanged={onPasswordChanged}
+          onLogout={onLogout}
+        />
+      </div>
+    </div>
+  );
+}
+
 function SettingsModal({
   currentUser,
   onClose,
@@ -10387,7 +10437,7 @@ function SettingsPasswordTab({
       <div>
         <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>🔑 تغییر رمز عبور</h3>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          رمز عبور خود را تغییر دهید. پس از تغییر، تمام نشست‌های فعال شما باطل شده و باید دوباره وارد شوید.
+          برای حفظ امنیت، نشست‌های قبلی باطل می‌شوند و پس از تغییر رمز، همین نشست با توکن تازه ادامه پیدا می‌کند.
         </p>
       </div>
 
@@ -10401,14 +10451,15 @@ function SettingsPasswordTab({
       </div>
 
       {[
-        { label: 'رمز فعلی', val: oldPw, set: setOldPw },
-        { label: 'رمز جدید', val: newPw, set: setNewPw },
-        { label: 'تکرار رمز جدید', val: confirmPw, set: setConfirmPw },
+        { label: 'رمز فعلی', testId: 'password-change-old', val: oldPw, set: setOldPw },
+        { label: 'رمز جدید', testId: 'password-change-new', val: newPw, set: setNewPw },
+        { label: 'تکرار رمز جدید', testId: 'password-change-confirm', val: confirmPw, set: setConfirmPw },
       ].map((f, i) => (
         <div key={i}>
           <label className="block text-sm font-bold mb-2" style={{ color: '#f0fdf4' }}>{f.label}</label>
           <div className="relative">
             <input
+              data-testid={f.testId}
               type={showPw ? 'text' : 'password'}
               dir="ltr"
               value={f.val}
@@ -10448,6 +10499,7 @@ function SettingsPasswordTab({
       )}
 
       <button
+        data-testid="password-change-submit"
         onClick={handleChange}
         disabled={saving}
         className="px-4 py-2.5 rounded-xl text-sm font-bold transition-all"
