@@ -117,8 +117,9 @@ async function main() {
       imdb: 'https://www.imdb.com/title/tt9876543/',
       wikipedia: '',
       videos: [],
-      images: ['data:image/webp;base64,dGVzdA=='],
-      programLogo: 'data:image/webp;base64,dGVzdA==',
+      images: ['data:image/webp;base64,ZGVjb3I='],
+      programImages: ['data:image/webp;base64,cG9zdGVy'],
+      programLogo: 'data:image/webp;base64,ZGVjb3I=',
       tags: [],
       decorIncluded: false,
     };
@@ -126,7 +127,8 @@ async function main() {
       method: 'POST', token, body: JSON.stringify(original),
     });
     assert(created.status === 200 && created.data.num === num, 'new fixture show is created');
-    assert(created.data.programLogo === 'data:image/webp;base64,dGVzdA==', 'program logo is persisted and returned by show CRUD');
+    assert(created.data.programLogo === 'data:image/webp;base64,ZGVjb3I=', 'program logo is persisted and returned by show CRUD');
+    assert(created.data.images?.[0] === 'data:image/webp;base64,ZGVjb3I=' && created.data.programImages?.[0] === 'data:image/webp;base64,cG9zdGVy', 'decor photos and programme artwork persist in separate collections');
     const capacitySave = await request(`/api/shows/${num}`, { method: 'PUT', token, body: JSON.stringify({ operationalCapacity: 'ظرفیت نمونه برای آزمون' }) });
     assert(capacitySave.status === 200 && capacitySave.data.operationalCapacity === 'ظرفیت نمونه برای آزمون', 'operational capacity can be saved on a show');
     const capacityReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
@@ -146,6 +148,17 @@ async function main() {
     });
     assert(sameRecordUpdate.status === 200 && sameRecordUpdate.data.num === num,
       'editing the same record with unchanged name and IMDb does not self-trigger duplicate detection');
+
+    const artworkUpdate = await request('/api/shows/' + num, {
+      method: 'PUT', token,
+      body: JSON.stringify({ programImages: ['data:image/webp;base64,cG9zdGVyMg=='] }),
+    });
+    assert(artworkUpdate.status === 200 && artworkUpdate.data.programImages?.[0] === 'data:image/webp;base64,cG9zdGVyMg==',
+      'programme artwork can be updated without changing the decor photo collection');
+    const artworkReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
+    const artworkFound = artworkReload.data.shows?.find(show => show.num === num);
+    assert(artworkFound?.programImages?.[0] === 'data:image/webp;base64,cG9zdGVyMg==' && artworkFound?.images?.[0] === 'data:image/webp;base64,ZGVjb3I=',
+      'programme artwork and decor photos remain separate after a fresh archive read');
 
     const decorTrue = await request('/api/shows/' + num, {
       method: 'PUT', token, body: JSON.stringify({ decorIncluded: true }),

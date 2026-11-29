@@ -36,7 +36,8 @@ interface TalkShow {
   country?: string;
   isFilm?: boolean;
   tags?: string[];
-  images?: string[];
+  images?: string[]; // Decor / studio photos (legacy field retained).
+  programImages?: string[]; // Programme posters and promotional artwork.
   programLogo?: string;
   videos?: string[];
   // Explicit user choice; undefined preserves legacy decor classification.
@@ -660,9 +661,10 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   const thumb = generateThumbnailColors(show);
   const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
 
-  // 1. Prefer the first EXTERNAL image URL the user fetched (Wikipedia/IMDb).
-  if (show.images && show.images.length > 0) {
-    const externalUrl = show.images.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
+  // 1. Programme artwork is the archive-card cover. Decor photos remain separate.
+  const cardImages = show.programImages || [];
+  if (cardImages.length > 0) {
+    const externalUrl = cardImages.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
     if (externalUrl) {
       return { ...thumb, image: externalUrl };
     }
@@ -670,7 +672,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     // URL imports and optimized manual uploads are stored as data:image/* URLs
     // in show.images[]. Detail view renders those directly; cards must use the
     // same source instead of skipping it and falling back to an empty BLOB.
-    const inlineImage = show.images.find((u) => typeof u === 'string' && /^data:image\//i.test(u));
+    const inlineImage = cardImages.find((u) => typeof u === 'string' && /^data:image\//i.test(u));
     if (inlineImage) {
       return { ...thumb, image: inlineImage };
     }
@@ -749,14 +751,14 @@ function getVideoPlatformInfo(url: string): { name: string; icon: string; color:
 // ============================================
 // SHOW IMAGE GALLERY — displays all images for a show in modal
 // ============================================
-function ShowImageGallery({ images, showName }: { images: string[]; showName: string }) {
+function ShowImageGallery({ images, showName, title = 'تصاویر برنامه' }: { images: string[]; showName: string; title?: string }) {
   const [activeIdx, setActiveIdx] = useState(0);
   const [lightbox, setLightbox] = useState<string | null>(null);
 
   return (
     <div className="mb-6">
       <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>
-        🖼 تصاویر برنامه
+        🖼 {title}
         <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
           ({images.length.toLocaleString('fa-IR')} تصویر)
         </span>
@@ -2516,7 +2518,7 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
 
   useEffect(() => {
     if (featuredNums.length === 0 && talkShows.length > 0) {
-      const defaults = talkShows.filter(s => s.images && s.images.length > 0).slice(0, 12).map(s => s.num);
+      const defaults = talkShows.filter(s => s.programImages && s.programImages.length > 0).slice(0, 12).map(s => s.num);
       // Seed defaults only once when no user selection exists yet.
       // eslint-disable-next-line react-hooks/set-state-in-effect -- guarded by `featuredNums.length === 0`, stops re-running after first set.
       if (defaults.length > 0) saveFeatured(defaults);
@@ -2913,7 +2915,7 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
 
   const totalShows = talkShows.length;
   const totalGenres = genres.length;
-  const withImages = talkShows.filter(s => s.images && s.images.length > 0).length;
+  const withImages = talkShows.filter(s => (s.programImages && s.programImages.length > 0) || (s.images && s.images.length > 0)).length;
   const uploadedPct = totalShows > 0 ? Math.round((uploadedCount / totalShows) * 100) : 0;
 
   // Donut chart geometry — 200×200 SVG, 16 segments max for readability
@@ -4212,12 +4214,12 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
         )}
 
         {/* Multi-image badge — shows count when more than 1 image */}
-        {show.images && show.images.length > 1 && (
+        {((show.programImages?.length || 0) + (show.images?.length || 0)) > 1 && (
           <span
             className="absolute top-2 right-2 text-xs px-2 py-0.5 rounded-md backdrop-blur font-bold flex items-center gap-1"
             style={{ background: 'rgba(0, 0, 0, 0.75)', color: 'white' }}
           >
-            🖼 {show.images.length.toLocaleString('fa-IR')}
+            🖼 {((show.programImages?.length || 0) + (show.images?.length || 0)).toLocaleString('fa-IR')}
           </span>
         )}
 
@@ -4228,7 +4230,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
             style={{
               background: 'rgba(220, 38, 38, 0.85)',
               color: 'white',
-              top: show.images && show.images.length > 1 ? '36px' : '8px',
+              top: ((show.programImages?.length || 0) + (show.images?.length || 0)) > 1 ? '36px' : '8px',
               right: '8px',
             }}
           >
@@ -4546,8 +4548,11 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
         {/* Content */}
         <div className="p-6">
           {/* Image gallery — all images, not just the cover */}
+          {show.programImages && show.programImages.length > 0 && (
+            <ShowImageGallery images={show.programImages} showName={show.name} title="تصاویر معرفی برنامه" />
+          )}
           {show.images && show.images.length > 0 && (
-            <ShowImageGallery images={show.images} showName={show.name} />
+            <ShowImageGallery images={show.images} showName={show.name} title="تصاویر دکور و استودیو" />
           )}
 
           {/* Persian description */}
@@ -5016,7 +5021,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
-      let importedImage = info.image;
+      // Select artwork by intent: decor imports populate the legacy decor
+      // gallery; programme imports populate the independent poster gallery.
+      let importedImage = hasDecor(form)
+        ? (info.decorImage || info.image)
+        : (info.programImage || info.image || info.decorImage);
       if (typeof importedImage === 'string' && /^https:\/\//i.test(importedImage)) {
         const imageResponse = await fetch('/api/import-image', {
           method: 'POST',
@@ -5026,65 +5035,46 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (handleAuthFailure(imageResponse)) return;
         const imageResult = await imageResponse.json().catch(() => ({}));
         if (!imageResponse.ok || typeof imageResult.dataUrl !== 'string') {
-          // Don't abort the whole import — the text info (name, description,
-          // links) is still valuable. Apply it and warn about the image so the
-          // user can add one manually afterwards.
           importedImage = undefined;
-          showToast(imageResult.error || 'تصویر برنامه دریافت نشد؛ اما سایر اطلاعات اعمال شد. می‌توانید بعداً تصویر را دستی اضافه کنید.');
+          showToast(imageResult.error || 'تصویر دریافت نشد؛ سایر اطلاعات قابل تکمیل اعمال می‌شوند.');
         } else {
           importedImage = imageResult.dataUrl;
         }
       }
-      if (editingShow) {
-        // Editing an existing program from an external page is image-only.
-        // Existing curated metadata must never be replaced by imported text.
-        if (!importedImage || typeof importedImage !== 'string') {
-          showToast('از این لینک تصویر قابل دریافت نبود؛ اطلاعات فعلی برنامه بدون تغییر ماند.');
-          return;
-        }
-        const existingImages = Array.isArray(form.images) ? form.images : [];
-        if (existingImages.includes(importedImage)) {
-          showToast('این تصویر قبلاً به برنامه اضافه شده است.');
-          return;
-        }
-        if (existingImages.length >= 8) {
-          showToast('حداکثر ۸ تصویر برای هر برنامه قابل ثبت است.');
-          return;
-        }
-        setForm({ ...form, images: [...existingImages, importedImage] });
-        showToast('تصویر اضافه شد؛ سایر اطلاعات برنامه بدون تغییر ماند.');
-        return;
-      }
 
-      // On creation, fill available fields without overwriting user-entered data.
+      // Both add and edit flows enrich only blank fields. Existing curated
+      // values are never overwritten by an external metadata provider.
       const updated = { ...form };
       if (info.title && !updated.name) updated.name = info.title;
       if (info.description && !updated.descriptionFa) {
         updated.descriptionFa = info.description;
         if (!updated.summary) updated.summary = info.description.substring(0, 200);
       }
-      if (importedImage) {
-        const existingImages = updated.images || [];
-        if (!existingImages.includes(importedImage) && existingImages.length < 8) {
-          updated.images = [...existingImages, importedImage];
-        }
-      }
       if (info.country && !updated.country) updated.country = info.country;
       if (info.imdbUrl && !updated.imdb) updated.imdb = info.imdbUrl;
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
+      if (importedImage) {
+        const targetKey = hasDecor(form) ? 'images' : 'programImages';
+        const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
+        if (!existingImages.includes(importedImage) && existingImages.length < 8) {
+          updated[targetKey] = [...existingImages, importedImage];
+        } else if (existingImages.includes(importedImage)) {
+          showToast('این تصویر قبلاً در همین بخش ثبت شده است.');
+        }
+      }
       try {
         const sourceUrl = new URL(fetchUrl);
         const sourceHost = sourceUrl.hostname.toLowerCase();
         if (!updated.imdb && (sourceHost === 'imdb.com' || sourceHost.endsWith('.imdb.com'))) updated.imdb = sourceUrl.href;
         if (!updated.wikipedia && (sourceHost === 'wikipedia.org' || sourceHost.endsWith('.wikipedia.org'))) updated.wikipedia = sourceUrl.href;
       } catch {
-        // The API validates source URLs; do not persist malformed fallback values.
+        // Name-only lookups have no source URL.
       }
       if (updated.name && !updated.youtube) {
         updated.youtube = `https://www.youtube.com/results?search_query=${encodeURIComponent(updated.name)}`;
       }
       if (updated.name && !updated.socialPost) {
-        updated.socialPost = `🎬 ${updated.name}\n\n📝 ${updated.descriptionFa || ''}\n\n#بانک_رسانه #تاک_شو`;
+        updated.socialPost = `🎬 ${updated.name}\\n\\n📝 ${updated.descriptionFa || ''}\\n\\n#بانک_رسانه #تاک_شو`;
       }
       setForm(updated);
       showToast(t('add.autoFetchSuccess'));
@@ -5162,6 +5152,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
     // Ensure images and tags arrays exist
     if (!finalForm.images) finalForm.images = [];
+    if (!finalForm.programImages) finalForm.programImages = [];
     if (!finalForm.tags) finalForm.tags = [];
 
     // Update state with the final form
@@ -5429,11 +5420,45 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         {/* Multi-image upload section — up to 8 images per show */}
         <ImageGalleryEditor
+          title="تصاویر دکور و استودیو"
+          imageKind="decor"
           images={form.images || []}
-          onChange={(imgs) => setForm({ ...form, images: imgs })}
+          onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
           programLogo={form.programLogo || ''}
           onProgramLogoChange={(logo) => setForm({ ...form, programLogo: logo })}
           showToast={showToast}
+          showName={form.name || ''}
+          category={form.category || ''}
+          onMetadata={(info) => setForm((prev) => ({
+            ...prev,
+            name: prev.name || info.title || '',
+            descriptionFa: prev.descriptionFa || info.description || '',
+            summary: prev.summary || (info.description || '').slice(0, 200),
+            country: prev.country || info.country || '',
+            imdb: prev.imdb || info.imdbUrl || '',
+            wikipedia: prev.wikipedia || info.wikiUrl || '',
+          }))}
+        />
+        <ImageGalleryEditor
+          title="تصاویر معرفی و پوستر برنامه"
+          imageKind="program"
+          images={form.programImages || []}
+          onChange={(imgs) => setForm((prev) => ({ ...prev, programImages: imgs }))}
+          programLogo=""
+          onProgramLogoChange={() => {}}
+          showToast={showToast}
+          showLogoPicker={false}
+          showName={form.name || ''}
+          category={form.category || ''}
+          onMetadata={(info) => setForm((prev) => ({
+            ...prev,
+            name: prev.name || info.title || '',
+            descriptionFa: prev.descriptionFa || info.description || '',
+            summary: prev.summary || (info.description || '').slice(0, 200),
+            country: prev.country || info.country || '',
+            imdb: prev.imdb || info.imdbUrl || '',
+            wikipedia: prev.wikipedia || info.wikiUrl || '',
+          }))}
         />
 
         {/* Tags editor — comma-separated input + quick-add preset buttons */}
@@ -5537,12 +5562,18 @@ function FormSelect({ label, value, onChange, options }: {
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
   onProgramLogoChange: (logo: string) => void;
   showToast: (msg: string) => void;
+  title?: string;
+  imageKind?: 'decor' | 'program';
+  showLogoPicker?: boolean;
+  showName?: string;
+  category?: string;
+  onMetadata?: (info: Record<string, string>) => void;
 }) {
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
@@ -5574,10 +5605,53 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
 
     setImportingUrl(true);
     try {
+      let sourceUrl = trimmed;
+      // Page URLs can also enrich programme metadata. Merge only empty fields,
+      // then import artwork into the gallery selected by the user.
+      if (!trimmed.startsWith('data:image/')) {
+        try {
+          const infoResponse = await fetch('/api/fetch-show-info', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({ url: trimmed, category, showName, isDecor: imageKind === 'decor' }),
+          });
+          if (handleAuthFailure(infoResponse)) return;
+          const infoPayload = await infoResponse.json().catch(() => ({}));
+          if (infoResponse.ok && infoPayload.info) {
+            const info = infoPayload.info as Record<string, string>;
+            onMetadata?.(info);
+            const preferredImage = imageKind === 'decor'
+              ? (info.decorImage || info.image)
+              : (info.programImage || info.image || info.decorImage);
+            if (typeof preferredImage === 'string' && /^https:\/\//i.test(preferredImage)) {
+              sourceUrl = preferredImage;
+            } else {
+              showToast('اطلاعات برنامه خوانده شد، اما تصویر مناسب برای این بخش پیدا نشد.');
+              return;
+            }
+          } else {
+            // Never pass a failed IMDb/Wikipedia page to the generic image
+            // resolver: in decor mode that could accidentally import an IMDb poster.
+            try {
+              const pageHost = new URL(trimmed).hostname.toLowerCase();
+              if (pageHost === 'imdb.com' || pageHost.endsWith('.imdb.com')
+                || pageHost === 'wikipedia.org' || pageHost.endsWith('.wikipedia.org')
+                || pageHost === 'commons.wikimedia.org') {
+                showToast(infoPayload.error || 'خواندن اطلاعات از این صفحه ناموفق بود؛ تصویر نامرتبط وارد نشد.');
+                return;
+              }
+            } catch {
+              // Invalid URL will be rejected by the image importer below.
+            }
+          }
+        } catch {
+          // Direct image URLs are not metadata pages; continue with image import.
+        }
+      }
       const response = await fetch('/api/import-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ url: trimmed }),
+        body: JSON.stringify({ url: sourceUrl }),
       });
       if (handleAuthFailure(response)) return;
       const result = await response.json().catch(() => ({}));
@@ -5587,6 +5661,10 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       }
       if (images.length >= MAX_IMAGES) {
         showToast(`حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')} تصویر مجاز است`);
+        return;
+      }
+      if (images.includes(result.dataUrl)) {
+        showToast('این تصویر قبلاً در این بخش ثبت شده است.');
         return;
       }
       onChange([...images, result.dataUrl]);
@@ -5655,12 +5733,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     <div className="p-4 rounded-xl" style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.15)' }}>
       <div className="flex items-center justify-between mb-3">
         <h4 className="font-bold" style={{ color: '#f0fdf4' }}>
-          🖼 تصاویر برنامه
+          🖼 {title}
           <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
             ({images.length.toLocaleString('fa-IR')} از {MAX_IMAGES.toLocaleString('fa-IR')})
           </span>
         </h4>
-        {images.length > 0 && (
+        {showLogoPicker && images.length > 0 && (
           <span className="text-xs" style={{ color: programLogo ? '#fbbf24' : '#54D9C0' }}>
             {programLogo ? 'لوگوی برنامه انتخاب شده' : 'برای تعیین لوگوی برنامه، روی تصویر موردنظر بزنید'}
           </span>
@@ -6900,7 +6978,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageUrl = shows.length === 1
-    ? ((shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
         || (shows[0].imageSource
           ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource)}`)
           : undefined))
@@ -6945,7 +7023,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       // Telegram receives the actual image bytes rather than an unreachable
       // localhost URL.
       if (publishImageUrl && !publishImageUrl.startsWith('data:') &&
-          (!/^https:\/\//i.test(publishImageUrl) || (shows.length === 1 && shows[0].imageSource && !(shows[0].images || []).length))) {
+          (!/^https:\/\//i.test(publishImageUrl) || (shows.length === 1 && shows[0].imageSource && !(shows[0].programImages || []).length))) {
         const imageResponse = await fetch(publishImageUrl, { headers: authHeaders() });
         if (!imageResponse.ok) throw new Error('تصویر اصلی برنامه از پایگاه داده دریافت نشد');
         const imageBlob = await imageResponse.blob();
@@ -7264,7 +7342,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     // first frame of the exported MP4 and retain the designed background.
     let coverDrawn = false;
     const firstShow = shows[0] as any;
-    const imageList = Array.isArray(firstShow?.images) ? firstShow.images : [];
+    const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
     const coverSource = (typeof firstShow?.programLogo === 'string' && firstShow.programLogo)
       || imageList.find((value: unknown) => typeof value === 'string' && value.length > 0);
     if (typeof coverSource === 'string') {
@@ -7465,9 +7543,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                 }}
               >
                 {/* Real program image as background if available */}
-                {shows.length === 1 && shows[0].images && shows[0].images.length > 0 && (
+                {shows.length === 1 && shows[0].programImages && shows[0].programImages.length > 0 && (
                   <img
-                    src={shows[0].images[0]}
+                    src={shows[0].programImages[0]}
                     alt={shows[0].name}
                     style={{
                       width: '100%',
@@ -7894,6 +7972,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       ...show,
       programLogo: undefined, // Not used in the archive PDF and may be a large inline image.
       images: [], // Only compact thumbnails created below are sent to the PDF endpoint.
+      programImages: [], // Avoid sending full poster payloads to the PDF endpoint.
     }));
     const candidates = sourceShows.slice(0, 24);
     for (let offset = 0; offset < candidates.length; offset += 6) {
@@ -7901,7 +7980,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       await Promise.all(batch.map(async (show, batchIndex) => {
         const targetIndex = offset + batchIndex;
         try {
-          const inlineImage = (show.images || []).find((image) => image.startsWith('data:image/'));
+          const inlineImage = (show.programImages || []).find((image) => image.startsWith('data:image/'));
           let imageBlob: Blob | null = null;
           if (inlineImage) {
             const response = await fetch(inlineImage, { signal });
@@ -8517,7 +8596,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
     text: talkShows.filter(s => s.source === 'متن').length,
     uploaded: uploadedShows.length,
     genres: new Set(talkShows.map(s => s.category)).size,
-    withImages: talkShows.filter(s => s.images && s.images.length > 0).length,
+    withImages: talkShows.filter(s => (s.programImages && s.programImages.length > 0) || (s.images && s.images.length > 0)).length,
   };
 
   // ---------- Report defaults (title/subtitle/organization) ----------
