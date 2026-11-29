@@ -8387,7 +8387,7 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
       setCanViewInbox(isSuperAdmin);
     }
   }, [isSuperAdmin, currentUser.permissions]);
-  useEffect(() => { void loadSettings(); }, [loadSettings]);
+  useEffect(() => { Promise.resolve().then(() => { void loadSettings(); }); }, [loadSettings]);
 
   const load = useCallback(async () => {
     if (!canViewInbox) return;
@@ -8399,7 +8399,7 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
     } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'دریافت پیام‌ها ناموفق بود'); }
     finally { setLoading(false); }
   }, [canViewInbox, showToast]);
-  useEffect(() => { if (canViewInbox) void load(); }, [load]);
+  useEffect(() => { if (canViewInbox) Promise.resolve().then(() => { void load(); }); }, [load]);
 
   const saveSetting = async (key: 'enabled' | 'adminViewAllowed', value: boolean) => {
     setSavingSettings(true);
