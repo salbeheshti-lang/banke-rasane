@@ -682,15 +682,14 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   }
 
   // 2. Try the DB-backed image BLOB (may return 404 → onError hides the <img>).
-  if (loggedIn) {
-    // Use imageSource as a cache-buster so that when an image is freshly
-    // fetched, the URL changes and the browser re-requests it instead of
-    // serving a stale 404 from its internal cache.
-    const cacheBuster = show.imageSource ? encodeURIComponent(show.imageSource) : '0';
+  if (loggedIn && show.imageSource) {
+    // Request the DB-backed image only when the API confirms that a BLOB
+    // exists. Avoid generating predictable 404s for archive rows without art.
+    const cacheBuster = encodeURIComponent(show.imageSource);
     return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
 
-  // 3. Not logged in — no image.
+  // No programme artwork or stored image BLOB is available.
   return { ...thumb, image: null };
 }
 
