@@ -6984,6 +6984,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageUrl = shows.length === 1
     ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+        || (shows[0].decorIncluded !== true
+          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+          : undefined)
         || (shows[0].imageSource
           ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource)}`)
           : undefined))
@@ -7348,7 +7351,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     let coverDrawn = false;
     const firstShow = shows[0] as any;
     const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
+    const legacyImageList = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
     const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
+      || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\//i.test(value as string) || /^https:\/\//i.test(value as string)))
       || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
     if (typeof coverSource === 'string') {
       try {
@@ -7547,8 +7552,8 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
               )}
               <div className="rounded-xl overflow-hidden" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)' }}>
                 {directVideoUrl && <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر و معرفی برنامه</div>}
-                {shows.length === 1 && ((shows[0].programImages || [])[0] || shows[0].programLogo) && (
-                  <img src={shows[0].programLogo || (shows[0].programImages || [])[0]} alt={shows[0].name}
+                {shows.length === 1 && (shows[0].programLogo || (shows[0].programImages || [])[0] || (shows[0].decorIncluded !== true ? (shows[0].images || [])[0] : undefined)) && (
+                  <img src={shows[0].programLogo || (shows[0].programImages || [])[0] || (shows[0].decorIncluded !== true ? (shows[0].images || [])[0] : undefined)} alt={shows[0].name}
                     style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'cover', display: 'block' }}
                     onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                 )}
