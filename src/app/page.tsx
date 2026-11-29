@@ -5605,7 +5605,6 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     setImportingUrl(true);
     try {
       let sourceUrl = trimmed;
-      let metadataPageResolved = false;
       // Page URLs can also enrich programme metadata. Merge only empty fields,
       // then import artwork into the gallery selected by the user.
       if (!trimmed.startsWith('data:image/')) {
@@ -5618,7 +5617,6 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           if (handleAuthFailure(infoResponse)) return;
           const infoPayload = await infoResponse.json().catch(() => ({}));
           if (infoResponse.ok && infoPayload.info) {
-            metadataPageResolved = true;
             const info = infoPayload.info as Record<string, string>;
             onMetadata?.(info);
             const preferredImage = imageKind === 'decor'
