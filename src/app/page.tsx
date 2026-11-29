@@ -1852,9 +1852,9 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
           )}
           {/* Mobile: compact organization name + logo next to the main logo */}
           {isMobile && (
-            <div data-testid="header-organization-brand" dir="rtl" style={{ display: 'flex', flexDirection: 'row-reverse', alignItems: 'flex-start', justifyContent: 'flex-start', flexShrink: 0, gap: '5px', maxWidth: '112px' }}>
+            <div data-testid="header-organization-brand" dir="ltr" style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'flex-start', flexShrink: 0, gap: '5px', maxWidth: '112px' }}>
               <img src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={25} height={25} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
-              <span style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '8px', fontWeight: 700, lineHeight: 1.2, whiteSpace: 'normal', textAlign: 'right' }}>{CLIENT_BRANDING.organizationFa}</span>
+              <span dir="rtl" style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '8px', fontWeight: 700, lineHeight: 1.2, whiteSpace: 'normal', textAlign: 'right' }}>{CLIENT_BRANDING.organizationFa}</span>
             </div>
           )}
         </div>
@@ -7344,8 +7344,8 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     let coverDrawn = false;
     const firstShow = shows[0] as any;
     const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
-    const coverSource = (typeof firstShow?.programLogo === 'string' && firstShow.programLogo)
-      || imageList.find((value: unknown) => typeof value === 'string' && value.length > 0);
+    const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
+      || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
     if (typeof coverSource === 'string') {
       try {
         const image = await loadImage(coverSource);
@@ -7530,58 +7530,42 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
             </div>
           </div>
 
-          {/* Post preview — with image + description */}
+          {/* Complete Bale post preview: video slide, artwork slide, then caption. */}
           <div>
-            <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>پیش‌نمایش پست</h4>
-            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid rgba(0,0,0,0.1)' }}>
-              {/* Card image preview — real program image or 1080x1080 social card */}
-              <div
-                className="relative overflow-hidden"
-                style={{
-                  aspectRatio: '1/1',
-                  background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)',
-                  maxHeight: '400px',
-                }}
-              >
-                {/* Real program image as background if available */}
-                {shows.length === 1 && shows[0].programImages && shows[0].programImages.length > 0 && (
-                  <img
-                    src={shows[0].programImages[0]}
-                    alt={shows[0].name}
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'cover',
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      opacity: 0.7,
-                    }}
-                    onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                  />
+            <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>پیش‌نمایش کامل پست</h4>
+            <div className="rounded-xl overflow-hidden p-3 space-y-3" style={{ border: '1px solid rgba(0,0,0,0.1)', background: 'rgba(255,255,255,0.04)' }}>
+              {directVideoUrl && (
+                <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
+                  <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
+                  <video src={directVideoUrl} controls playsInline muted preload="metadata"
+                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'contain', background: '#000' }} />
+                </div>
+              )}
+              <div className="rounded-xl overflow-hidden" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)' }}>
+                {directVideoUrl && <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر و معرفی برنامه</div>}
+                {shows.length === 1 && ((shows[0].programImages || [])[0] || shows[0].programLogo) && (
+                  <img src={shows[0].programLogo || (shows[0].programImages || [])[0]} alt={shows[0].name}
+                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'cover', display: 'block' }}
+                    onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                 )}
-                {/* Dark overlay for text readability */}
-                <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(1,10,5,0.3) 0%, rgba(1,10,5,0.8) 100%)' }}></div>
-
-                <div className="relative z-10 h-full flex flex-col items-center justify-center p-8 text-center text-white">
-                  <div className="text-xs mb-3 opacity-60">بانک رسانه</div>
-                  <div className="text-2xl font-bold mb-4">
+                <div className="relative z-10 p-5 text-center text-white">
+                  <div className="text-xs mb-2 opacity-70">بانک رسانه</div>
+                  <div className="text-xl font-bold mb-3">
                     {shows.length === 1 ? shows[0].name : `${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب`}
                   </div>
-                  {/* Description */}
-                  <div className="text-sm opacity-80 max-w-xs line-clamp-3" style={{ lineHeight: 1.6 }}>
+                  <div className="text-sm opacity-90" style={{ lineHeight: 1.7 }}>
                     {shows.length === 1
-                      ? shows[0].descriptionFa
+                      ? (shows[0].descriptionFa || shows[0].summary || 'توضیحات برنامه ثبت نشده است')
                       : shows.slice(0, 3).map(s => `• ${s.name}`).join('  ')
                     }
                   </div>
-                  {/* Category badge */}
-                  <div className="mt-4 px-4 py-1.5 rounded-full text-xs" style={{ background: 'rgba(255,255,255,0.2)', backdropFilter: 'blur(8px)' }}>
+                  <div className="mt-3 inline-block px-4 py-1.5 rounded-full text-xs" style={{ background: 'rgba(255,255,255,0.2)' }}>
                     {shows[0]?.category?.replace(/^\d+\.\s*/, '') || 'تاک‌شو'}
                   </div>
                 </div>
               </div>
-              {/* Post text — editable */}
+              <div className="px-2">
+                <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
               <textarea
                 value={postText}
                 onChange={(e) => setPostText(e.target.value)}
@@ -7597,6 +7581,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                   resize: 'vertical',
                 }}
               />
+              </div>
               <div className="mt-1 text-xs text-right" style={{ color: directCaptionTooLong ? '#fca5a5' : 'rgba(244,255,255,0.65)' }}>
                 {postText.length.toLocaleString('fa-IR')} / {mediaCaptionLimit.toLocaleString('fa-IR')} نویسه
                 {directCaptionTooLong ? ' — کپشن از حد مجاز بیشتر است' : ''}

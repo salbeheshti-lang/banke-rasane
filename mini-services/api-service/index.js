@@ -189,7 +189,10 @@ function addColumnIfMissing(table, column, definition) {
   }
 }
 
+// Upgrade existing SQLite installations before SHOW_COLUMNS uses these fields.
 addColumnIfMissing('shows', 'program_images', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('shows', 'videos', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('shows', 'program_logo_index', 'INTEGER NOT NULL DEFAULT -1');
 addColumnIfMissing('users', 'name', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'last_seen', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'job_title', "TEXT NOT NULL DEFAULT ''");

@@ -51,6 +51,8 @@ type ShowRow = {
   tags?: string[];
   videos?: string[];
   images?: string[];
+  programImages?: string[];
+  programLogo?: string;
   imageSource?: string;
   isFilm?: boolean;
   decorIncluded?: boolean;
@@ -128,14 +130,26 @@ export async function POST(request: NextRequest) {
     // predictable; all textual rows and metadata remain complete.
     const showImageMap = new Map<number, string>();
     const imageCandidates = shows.slice(0, 24);
-    if (imageCandidates.some(show => (show.images || []).some(image => image.startsWith('data:image/')) || !!show.imageSource)) {
+    if (imageCandidates.some(show =>
+      !!show.programLogo ||
+      (show.programImages || []).some(image => /^data:image\/(?:jpeg|png);base64,/i.test(image)) ||
+      (show.images || []).some(image => /^data:image\/(?:jpeg|png);base64,/i.test(image)) ||
+      !!show.imageSource
+    )) {
       for (let offset = 0; offset < imageCandidates.length; offset += 6) {
         const batch = imageCandidates.slice(offset, offset + 6);
         await Promise.all(batch.map(async (show) => {
           if (!show.num) return;
           try {
             let imageDataUrl = '';
-            const inlineImage = (show.images || []).find(image => /^data:image\/(?:jpeg|png);base64,/i.test(image));
+            const artworkCandidates = [
+              show.programLogo,
+              ...(Array.isArray(show.programImages) ? show.programImages : []),
+              ...(Array.isArray(show.images) ? show.images : []),
+            ];
+            const inlineImage = artworkCandidates.find(image =>
+              typeof image === 'string' && /^data:image\/(?:jpeg|png);base64,/i.test(image)
+            );
             if (inlineImage) imageDataUrl = inlineImage;
             if (!imageDataUrl && show.imageSource) {
               const imageResponse = await fetch(apiBase + '/api/image/' + show.num + '?v=' + encodeURIComponent(show.imageSource), {
@@ -190,12 +204,12 @@ export async function POST(request: NextRequest) {
     const brandGreen = '#075B3B';
     const lightGreen = '#E8F5EE';
 
-    // ── Running header: both logos + report title on every page (except the
-    //    cover, which has its own prominent logo block). In RTL the first
-    //    column is rightmost: app logo (right) → title (center) → org logo
-    //    (left). ──
+    // Repeat the first selected programme's artwork and the organization logo
+    // in the running header on every content page. The app logo remains on cover.
+    const firstProgramArtwork = shows[0]?.num ? showImageMap.get(shows[0].num) || '' : '';
+    const organizationLogoDataUrl = logoDataUrl || clientLogoDataUrl;
     const headerColumns: any[] = [];
-    if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 22, alignment: 'right', margin: [0, 0, 0, 0] });
+    if (firstProgramArtwork) headerColumns.push({ image: firstProgramArtwork, fit: [24, 24], alignment: 'right', margin: [0, 0, 0, 0] });
     headerColumns.push({
       width: '*',
       text: title,
@@ -205,8 +219,7 @@ export async function POST(request: NextRequest) {
       bold: true,
       margin: [0, 4, 0, 0],
     });
-    if (logoDataUrl) headerColumns.push({ image: logoDataUrl, width: 22, alignment: 'left', margin: [0, 0, 0, 0] });
-    else if (clientLogoDataUrl) headerColumns.push({ image: clientLogoDataUrl, width: 22, alignment: 'left', margin: [0, 0, 0, 0] });
+    if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, fit: [24, 24], alignment: 'left', margin: [0, 0, 0, 0] });
 
     const docDefinition: any = {
       pageSize: 'A4',
@@ -270,8 +283,16 @@ export async function POST(request: NextRequest) {
           layout: 'noBorders',
           margin: [0, 0, 0, 24],
         },
-        // Organization logo — prominent, centered.
-        ...(logoDataUrl ? [{ image: logoDataUrl, width: 90, alignment: 'center', margin: [0, 8, 0, 12] }] : []),
+        // Programme artwork + organization logo — both prominent on the cover.
+        ...((firstProgramArtwork || organizationLogoDataUrl) ? [{
+          columns: [
+            ...(firstProgramArtwork ? [{ image: firstProgramArtwork, fit: [118, 118], alignment: 'right' }] : []),
+            { width: '*', text: CLIENT_BRANDING.organizationFa, alignment: 'center', bold: true, fontSize: 11, color: brandGreen, margin: [0, 42, 0, 0] },
+            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [118, 118], alignment: 'left' }] : []),
+          ],
+          columnGap: 18,
+          margin: [0, 8, 0, 16],
+        }] : []),
         // Report title + subtitle.
         { text: title, style: 'coverTitle' },
         { text: subtitle, style: 'coverSubtitle' },
