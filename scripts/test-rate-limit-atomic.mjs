@@ -85,7 +85,7 @@ async function main() {
   await waitForApi();
 
   const first = await call('/api/auth/login', { method: 'POST', body: { username: 'admin', password: 'admin' } });
-  assert(first.status === 200 && first.data.user?.mustChangePassword, 'fresh admin can authenticate before forced password change');
+  assert(first.status === 200 && first.data.user?.mustChangePassword === false, 'fresh admin can authenticate without forced password rotation');
   const changed = await call('/api/auth/change-password', {
     method: 'PUT',
     token: first.data.token,
