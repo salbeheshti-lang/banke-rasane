@@ -1312,6 +1312,11 @@ function HomeInner() {
     // reload the static JSON here: it would overwrite server-side edits.
     sessionExpiredRef.current = false;
     setCurrentUser(user);
+    // A seeded or administratively reset account must rotate its temporary
+    // password before any write/report/video permissions become available.
+    // Open the existing secure password-change settings immediately instead
+    // of letting users discover the requirement through a later 403.
+    if (user.mustChangePassword && user.role === 'admin') setShowSettings(true);
     setAuthLoading(false);
   };
 
