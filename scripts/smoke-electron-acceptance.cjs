@@ -77,17 +77,17 @@ async function run() {
       username: 'admin',
       password: 'admin',
     });
-    if (!bootstrapLogin.response.ok || !bootstrapLogin.data.token || !bootstrapLogin.data.user?.mustChangePassword) {
-      throw new Error('Fresh Windows acceptance database must require the seeded admin to rotate its password: ' + JSON.stringify(bootstrapLogin.data));
+    if (!bootstrapLogin.response.ok || !bootstrapLogin.data.token || bootstrapLogin.data.user?.mustChangePassword !== false) {
+      throw new Error('Fresh Windows acceptance database must allow the seeded admin to use assigned permissions without forced password rotation: ' + JSON.stringify(bootstrapLogin.data));
     }
     const bootstrapToken = bootstrapLogin.data.token;
-    const blockedVideo = await apiRequest('/api/video/transcode', 'POST', {}, bootstrapToken);
-    if (blockedVideo.response.status !== 403 || blockedVideo.data.error !== 'Password change required') {
-      throw new Error('Video endpoint must enforce the first-login password gate: ' + JSON.stringify(blockedVideo.data));
+    const videoGate = await apiRequest('/api/video/transcode', 'POST', {}, bootstrapToken);
+    if (videoGate.response.status === 403 && videoGate.data.error === 'Password change required') {
+      throw new Error('Video endpoint is still blocked by forced password rotation: ' + JSON.stringify(videoGate.data));
     }
-    const blockedImage = await apiRequest('/api/import-image', 'POST', { url: 'https://example.com/test.png' }, bootstrapToken);
-    if (blockedImage.response.status !== 403 || blockedImage.data.error !== 'Password change required') {
-      throw new Error('Image import endpoint must enforce the first-login password gate: ' + JSON.stringify(blockedImage.data));
+    const imageGate = await apiRequest('/api/import-image', 'POST', { url: 'not-a-valid-url' }, bootstrapToken);
+    if (imageGate.response.status === 403 && imageGate.data.error === 'Password change required') {
+      throw new Error('Image import endpoint is still blocked by forced password rotation: ' + JSON.stringify(imageGate.data));
     }
 
     await waitForPage();
@@ -102,15 +102,9 @@ async function run() {
     await page.locator('#login-password').fill('admin');
     await page.getByRole('button', { name: /ورود/ }).click();
 
-    const passwordDialog = page.getByTestId('password-change-required');
-    await expect(passwordDialog).toBeVisible({ timeout: 30_000 });
-    await page.getByTestId('password-change-old').fill('admin');
-    await page.getByTestId('password-change-new').fill(ADMIN_PASSWORD);
-    await page.getByTestId('password-change-confirm').fill(ADMIN_PASSWORD);
-    await page.getByTestId('password-change-submit').click();
-    await expect(passwordDialog).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByTestId('password-change-required')).toHaveCount(0);
     token = await page.evaluate(() => localStorage.getItem('bankresaneh_token'));
-    if (!token) throw new Error('Mandatory password rotation did not persist the fresh session token.');
+    if (!token) throw new Error('Admin login did not persist its session token.');
 
     await apiRequest('/api/shows?num=' + FIXTURE_NUM, 'DELETE', undefined, token);
     const created = await apiRequest('/api/shows', 'POST', {
@@ -125,7 +119,7 @@ async function run() {
       tags: [],
       decorIncluded: false,
     }, token);
-    if (!created.response.ok) throw new Error('Could not create desktop acceptance fixture after password rotation: ' + JSON.stringify(created.data));
+    if (!created.response.ok) throw new Error('Could not create desktop acceptance fixture after login: ' + JSON.stringify(created.data));
     fixtureCreated = true;
 
     const footer = page.locator('[data-testid="app-brand-footer"]');
