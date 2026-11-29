@@ -5024,7 +5024,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // Select artwork by intent: decor imports populate the legacy decor
       // gallery; programme imports populate the independent poster gallery.
       let importedImage = hasDecor(form)
-        ? (info.decorImage || info.image || info.programImage)
+        ? (info.decorImage || info.image)
         : (info.programImage || info.image || info.decorImage);
       if (typeof importedImage === 'string' && /^https:\/\//i.test(importedImage)) {
         const imageResponse = await fetch('/api/import-image', {
@@ -5422,7 +5422,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           title="تصاویر دکور و استودیو"
           imageKind="decor"
           images={form.images || []}
-          onChange={(imgs) => setForm({ ...form, images: imgs })}
+          onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
           programLogo={form.programLogo || ''}
           onProgramLogoChange={(logo) => setForm({ ...form, programLogo: logo })}
           showToast={showToast}
@@ -5442,7 +5442,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           title="تصاویر معرفی و پوستر برنامه"
           imageKind="program"
           images={form.programImages || []}
-          onChange={(imgs) => setForm({ ...form, programImages: imgs })}
+          onChange={(imgs) => setForm((prev) => ({ ...prev, programImages: imgs }))}
           programLogo=""
           onProgramLogoChange={() => {}}
           showToast={showToast}
@@ -5620,7 +5620,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
             const info = infoPayload.info as Record<string, string>;
             onMetadata?.(info);
             const preferredImage = imageKind === 'decor'
-              ? (info.decorImage || info.image || info.programImage)
+              ? (info.decorImage || info.image)
               : (info.programImage || info.image || info.decorImage);
             if (typeof preferredImage === 'string' && /^https:\/\//i.test(preferredImage)) sourceUrl = preferredImage;
           }
@@ -5641,6 +5641,10 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       }
       if (images.length >= MAX_IMAGES) {
         showToast(`حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')} تصویر مجاز است`);
+        return;
+      }
+      if (images.includes(result.dataUrl)) {
+        showToast('این تصویر قبلاً در این بخش ثبت شده است.');
         return;
       }
       onChange([...images, result.dataUrl]);
