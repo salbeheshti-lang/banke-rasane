@@ -17,10 +17,15 @@ let browser;
     // Always test a first-visit user. A stale localStorage token must not hide
     // the login screen behind an auth request to a sleeping free API.
     await context.addInitScript(() => {
+      // Clear stale state only on the first document load in this tab.
+      // The authenticated acceptance test reloads the same page after setting
+      // a real token; clearing localStorage on every navigation would erase it.
+      if (sessionStorage.getItem('bankresaneh_preview_clean_start') === '1') return;
       localStorage.removeItem('bankresaneh_token');
       localStorage.removeItem('server_url');
       localStorage.removeItem('bankresaneh_lang');
       localStorage.removeItem('bankresaneh_theme');
+      sessionStorage.setItem('bankresaneh_preview_clean_start', '1');
     });
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
