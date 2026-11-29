@@ -152,6 +152,10 @@ export const dict: Dict = {
     fa: 'گزارش برنامه‌های آپلود شده در فضای مجازی',
     en: 'Report of programs uploaded to social media',
   },
+  'reports.report3Title': {
+    fa: 'گزارش کامل همهٔ برنامه‌ها (اکسل)',
+    en: 'Complete report of all programs (Excel)',
+  },
 
   // ===== ExportPreviewModal =====
   'export.previewPDF': { fa: 'پیش‌نمایش گزارش PDF', en: 'PDF report preview' },
