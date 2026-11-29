@@ -1,0 +1,1092 @@
+From d82bb2f50e465cd2b78f96ddb42eafe638e25e9b Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Sun, 29 Nov 2026 03:03:34 +0000
+Subject: [PATCH 1/2] fix: professional PDF report, edge image fetch, auth
+ handler, full-archive Excel
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- PDF: professional cover page with both logos (app + org), logos in header
+  of every page, editable title/subtitle/organization/reportText in the
+  export modal, 90s timeout for large archives
+- import-image: fetch image bytes on the edge (Cloudflare Worker / Electron)
+  instead of Render, bypassing datacenter IP rate-limits (403) from
+  Wikimedia/Amazon CDNs; Sharp optimization stays on the API host
+- handleAutoFetch: apply fetched text info even when image import fails
+  (was discarding name/description/links when the image couldn't be downloaded)
+- auth: centralized 401 handler in api.ts — clears stale token, fires a
+  single debounced session-expired event; page.tsx suppresses per-action
+  toasts and logs out once instead of repeating 'احراز هویت لازم است'
+- Reports: new full-archive Excel report row (all programs, not just uploaded)
+- fetch-show-info: name-only search already works (OMDb + Wikipedia)
+---
+ src/app/api/export-pdf-file/route.ts | 173 +++++++++++------
+ src/app/api/import-image/route.ts    | 107 +++++++++--
+ src/app/page.tsx                     | 221 ++++++++++++++++++----
+ src/lib/api.ts                       |  29 ++-
+ src/lib/edge-image-fetch.ts          | 268 +++++++++++++++++++++++++++
+ src/lib/i18n.ts                      |   4 +
+ 6 files changed, 700 insertions(+), 102 deletions(-)
+ create mode 100644 src/lib/edge-image-fetch.ts
+
+diff --git a/src/app/api/export-pdf-file/route.ts b/src/app/api/export-pdf-file/route.ts
+index cc44743..46126d2 100644
+--- a/src/app/api/export-pdf-file/route.ts
++++ b/src/app/api/export-pdf-file/route.ts
+@@ -94,6 +94,13 @@ export async function POST(request: NextRequest) {
+     const title = text(body.title, saved.title);
+     const subtitle = text(body.subtitle, saved.subtitle);
+     const organization = text(body.organization, saved.organization);
++    // The default report text is editable by admin/manager via the Reports
++    // settings panel (or directly in the export modal). It appears as the
++    // closing note of the report.
++    const reportText = text(body.reportText, saved.reportText);
++
++    // Organization logo (uploaded by admin via Settings) — appears in the
++    // header of every page and on the cover.
+     let logoDataUrl = '';
+     const logoResponse = await fetch(apiBase + '/api/settings/logo', {
+       headers: { Authorization: authorization },
+@@ -128,8 +135,6 @@ export async function POST(request: NextRequest) {
+           if (!show.num) return;
+           try {
+             let imageDataUrl = '';
+-            // Prefer the compact JPEG thumbnail prepared by the browser. If it
+-            // is absent, fall back to the API's stored image BLOB.
+             const inlineImage = (show.images || []).find(image => /^data:image\/(?:jpeg|png);base64,/i.test(image));
+             if (inlineImage) imageDataUrl = inlineImage;
+             if (!imageDataUrl && show.imageSource) {
+@@ -180,10 +185,33 @@ export async function POST(request: NextRequest) {
+         bolditalics: 'Roboto-MediumItalic.ttf',
+       },
+     });
++
++    const todayFa = new Date().toLocaleDateString('fa-IR');
++    const brandGreen = '#075B3B';
++    const lightGreen = '#E8F5EE';
++
++    // ── Running header: both logos + report title on every page (except the
++    //    cover, which has its own prominent logo block). In RTL the first
++    //    column is rightmost: app logo (right) → title (center) → org logo
++    //    (left). ──
++    const headerColumns: any[] = [];
++    if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 22, alignment: 'right', margin: [0, 0, 0, 0] });
++    headerColumns.push({
++      width: '*',
++      text: title,
++      alignment: 'center',
++      fontSize: 8,
++      color: '#64748B',
++      bold: true,
++      margin: [0, 4, 0, 0],
++    });
++    if (logoDataUrl) headerColumns.push({ image: logoDataUrl, width: 22, alignment: 'left', margin: [0, 0, 0, 0] });
++    else if (clientLogoDataUrl) headerColumns.push({ image: clientLogoDataUrl, width: 22, alignment: 'left', margin: [0, 0, 0, 0] });
++
+     const docDefinition: any = {
+       pageSize: 'A4',
+       pageOrientation: 'landscape',
+-      pageMargins: [32, 48, 32, 44],
++      pageMargins: [32, 52, 32, 48],
+       rtl: true,
+       info: {
+         title,
+@@ -193,70 +221,102 @@ export async function POST(request: NextRequest) {
+       },
+       defaultStyle: { fontSize: 9, alignment: 'right', lineHeight: 1.35 },
+       styles: {
+-        title: { fontSize: 22, bold: true, color: '#075B3B', alignment: 'center', margin: [0, 8, 0, 6] },
++        coverTitle: { fontSize: 26, bold: true, color: brandGreen, alignment: 'center', margin: [0, 6, 0, 4] },
++        coverSubtitle: { fontSize: 12, color: '#475569', alignment: 'center', margin: [0, 0, 0, 10] },
++        title: { fontSize: 22, bold: true, color: brandGreen, alignment: 'center', margin: [0, 8, 0, 6] },
+         subtitle: { fontSize: 11, color: '#475569', alignment: 'center', margin: [0, 0, 0, 12] },
+-        section: { fontSize: 14, bold: true, color: '#075B3B', margin: [0, 16, 0, 8] },
++        section: { fontSize: 14, bold: true, color: brandGreen, margin: [0, 16, 0, 8] },
+         small: { fontSize: 8, color: '#64748B' },
+       },
+-      header: (page: number) => ({
+-        margin: [32, 16, 32, 0],
+-        columns: [
+-          { text: 'بانک رسانه', color: '#075B3B', bold: true, fontSize: 9, alignment: 'right' },
+-          { text: 'گزارش آرشیو برنامه‌های تلویزیونی', color: '#64748B', fontSize: 8, alignment: 'left' },
+-        ],
+-      }),
+-      footer: (page: number, pages: number) => ({
+-        margin: [32, 0, 32, 16],
+-        columns: [
+-          { text: organization, fontSize: 8, color: '#64748B', alignment: 'right' },
+-          { text: CLIENT_BRANDING.organizationFa, fontSize: 8, color: '#64748B', alignment: 'center' },
+-          ...(clientLogoDataUrl ? [{ image: clientLogoDataUrl, width: 18, alignment: 'center', margin: [0, -3, 0, 0] }] : []),
+-          { text: `صفحه ${page.toLocaleString('fa-IR')} از ${pages.toLocaleString('fa-IR')}`, fontSize: 8, color: '#64748B', alignment: 'left' },
+-        ],
+-      }),
++      header: (page: number) => {
++        // The cover page (page 1) has its own full logo block; skip the
++        // running header there to avoid duplication.
++        if (page === 1) return null;
++        return {
++          margin: [32, 14, 32, 4],
++          columns: headerColumns,
++          columnGap: 8,
++        };
++      },
++      footer: (page: number, pages: number) => {
++        if (page === 1) return null;
++        return {
++          margin: [32, 0, 32, 14],
++          columns: [
++            { text: organization, fontSize: 8, color: '#64748B', alignment: 'right' },
++            { text: CLIENT_BRANDING.organizationFa, fontSize: 8, color: '#64748B', alignment: 'center' },
++            { text: `صفحه ${page.toLocaleString('fa-IR')} از ${pages.toLocaleString('fa-IR')}`, fontSize: 8, color: '#64748B', alignment: 'left' },
++          ],
++        };
++      },
+       content: [
++        // ────────────────────────────────────────────────────────────────
++        // COVER PAGE — professional first page with both logos, title,
++        // organization, date and summary stats.
++        // ────────────────────────────────────────────────────────────────
++        // Top brand band: app logo + app name on a green ribbon.
+         {
+-          columns: [
+-            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, width: 48, alignment: 'right', margin: [0, 4, 0, 0] }] : []),
+-            {
+-              width: '*',
+-              stack: [
+-                ...(logoDataUrl ? [{ image: logoDataUrl, width: 60, alignment: 'center', margin: [0, 0, 0, 4] }] : []),
+-                { text: title, style: 'title', alignment: 'center' },
+-                { text: subtitle, style: 'subtitle', alignment: 'center' },
++          table: {
++            widths: ['*'],
++            body: [[{
++              columns: [
++                ...(appLogoDataUrl ? [{ image: appLogoDataUrl, width: 34, alignment: 'right' }] : []),
++                { text: 'بانک رسانه', color: '#FFFFFF', bold: true, fontSize: 15, alignment: 'left', margin: [0, 6, 0, 0] },
+               ],
+-            },
+-          ],
+-          columnGap: 12,
+-          margin: [0, 0, 0, 10],
++              fillColor: brandGreen,
++              margin: [14, 10, 14, 10],
++            }]],
++          },
++          layout: 'noBorders',
++          margin: [0, 0, 0, 24],
+         },
++        // Organization logo — prominent, centered.
++        ...(logoDataUrl ? [{ image: logoDataUrl, width: 90, alignment: 'center', margin: [0, 8, 0, 12] }] : []),
++        // Report title + subtitle.
++        { text: title, style: 'coverTitle' },
++        { text: subtitle, style: 'coverSubtitle' },
++        // Decorative divider (a thin colored line via a one-row table).
+         {
+-          columns: [
+-            { text: [{ text: 'تهیه‌کننده: ', bold: true }, organization], alignment: 'right' },
+-            { text: [{ text: 'تاریخ تهیه: ', bold: true }, new Date().toLocaleDateString('fa-IR')], alignment: 'left' },
+-          ],
+-          margin: [0, 0, 0, 10],
++          table: { widths: ['*'], body: [[{ text: '', fillColor: brandGreen, margin: [0, 1, 0, 1] }]] },
++          layout: 'noBorders',
++          margin: [40, 0, 40, 18],
+         },
++        // Organization + date row.
+         {
+           columns: [
+-            { text: CLIENT_BRANDING.organizationFa, alignment: 'right', fontSize: 9, color: '#334155' },
+-            ...(clientLogoDataUrl ? [{ image: clientLogoDataUrl, width: 30, alignment: 'left' }] : []),
++            { text: [{ text: 'تهیه‌کننده: ', bold: true, color: '#334155' }, { text: organization, color: '#334155' }], alignment: 'right', fontSize: 10 },
++            { text: [{ text: 'تاریخ تهیه: ', bold: true, color: '#334155' }, { text: todayFa, color: '#334155' }], alignment: 'left', fontSize: 10 },
+           ],
+-          margin: [0, 0, 0, 18],
++          margin: [0, 0, 0, 20],
+         },
+-        { text: 'خلاصه اجرایی', style: 'section' },
++        // Summary stat cards.
++        { text: 'خلاصه اجرایی', style: 'section', alignment: 'center' },
+         {
+           table: {
+             widths: ['*', '*', '*'],
+             body: [[
+-              { text: `تعداد برنامه‌ها\n${shows.length.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fillColor: '#E8F5EE' },
+-              { text: `تعداد ژانرها\n${categories.size.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fillColor: '#E8F5EE' },
+-              { text: `تاریخ گزارش\n${new Date().toLocaleDateString('fa-IR')}`, alignment: 'center', bold: true, fillColor: '#E8F5EE' },
++              { text: `تعداد برنامه‌ها\n${shows.length.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
++              { text: `تعداد ژانرها\n${categories.size.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
++              { text: `تاریخ گزارش\n${todayFa}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
+             ]],
+           },
+           layout: 'noBorders',
+-          margin: [0, 0, 0, 10],
++          margin: [0, 0, 0, 16],
+         },
++        // Organization identity line.
++        {
++          columns: [
++            { text: CLIENT_BRANDING.organizationFa, alignment: 'right', fontSize: 9, color: '#334155' },
++            ...(clientLogoDataUrl ? [{ image: clientLogoDataUrl, width: 30, alignment: 'left' }] : []),
++          ],
++          margin: [0, 0, 0, 8],
++        },
++        // Force the detailed content onto a fresh page.
++        { text: '', pageBreak: 'after' },
++
++        // ────────────────────────────────────────────────────────────────
++        // BODY — genre distribution + detailed program list.
++        // ────────────────────────────────────────────────────────────────
+         { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section' },
+         {
+           table: {
+@@ -264,9 +324,9 @@ export async function POST(request: NextRequest) {
+             widths: ['*', 90, 90],
+             body: [
+               [
+-                { text: 'دسته‌بندی', bold: true, color: '#FFFFFF', fillColor: '#075B3B' },
+-                { text: 'تعداد', bold: true, color: '#FFFFFF', fillColor: '#075B3B', alignment: 'center' },
+-                { text: 'سهم از کل', bold: true, color: '#FFFFFF', fillColor: '#075B3B', alignment: 'center' },
++                { text: 'دسته‌بندی', bold: true, color: '#FFFFFF', fillColor: brandGreen },
++                { text: 'تعداد', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
++                { text: 'سهم از کل', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
+               ],
+               ...categoryRows,
+             ],
+@@ -281,12 +341,12 @@ export async function POST(request: NextRequest) {
+             dontBreakRows: false,
+             body: [
+               [
+-                { text: 'ردیف', bold: true, color: '#FFFFFF', fillColor: '#075B3B', alignment: 'center' },
+-                { text: 'تصویر', bold: true, color: '#FFFFFF', fillColor: '#075B3B', alignment: 'center' },
+-                { text: 'نام برنامه', bold: true, color: '#FFFFFF', fillColor: '#075B3B' },
+-                { text: 'دسته‌بندی', bold: true, color: '#FFFFFF', fillColor: '#075B3B' },
+-                { text: 'مشخصات', bold: true, color: '#FFFFFF', fillColor: '#075B3B' },
+-                { text: 'توضیحات', bold: true, color: '#FFFFFF', fillColor: '#075B3B' },
++                { text: 'ردیف', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
++                { text: 'تصویر', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
++                { text: 'نام برنامه', bold: true, color: '#FFFFFF', fillColor: brandGreen },
++                { text: 'دسته‌بندی', bold: true, color: '#FFFFFF', fillColor: brandGreen },
++                { text: 'مشخصات', bold: true, color: '#FFFFFF', fillColor: brandGreen },
++                { text: 'توضیحات', bold: true, color: '#FFFFFF', fillColor: brandGreen },
+               ],
+               ...shows.map((show, index) => [
+                 (index + 1).toLocaleString('fa-IR'),
+@@ -332,8 +392,9 @@ export async function POST(request: NextRequest) {
+           },
+         },
+         ...(imageLimitNote ? [{ text: imageLimitNote, fontSize: 7, color: '#64748B', margin: [0, 4, 0, 4] }] : []),
++        // Closing note — the editable default report text.
+         { text: 'یادداشت', style: 'section' },
+-        { text: text(saved.reportText, 'این گزارش به‌صورت خودکار از داده‌های انتخاب‌شده در آرشیو بانک رسانه تهیه شده است. اطلاعات و دسته‌بندی‌ها مطابق داده‌های ثبت‌شده در زمان تهیه گزارش هستند.'), fontSize: 8, color: '#475569' },
++        { text: reportText || 'این گزارش به‌صورت خودکار از داده‌های انتخاب‌شده در آرشیو بانک رسانه تهیه شده است. اطلاعات و دسته‌بندی‌ها مطابق داده‌های ثبت‌شده در زمان تهیه گزارش هستند.', fontSize: 8, color: '#475569' },
+       ],
+     };
+ 
+diff --git a/src/app/api/import-image/route.ts b/src/app/api/import-image/route.ts
+index e8af8b7..4436596 100644
+--- a/src/app/api/import-image/route.ts
++++ b/src/app/api/import-image/route.ts
+@@ -1,36 +1,117 @@
+ import { NextRequest, NextResponse } from 'next/server';
+-import { getApiBaseForRequest } from '@/lib/server-auth';
++import { gatePermissionAny, getApiBaseForRequest } from '@/lib/server-auth';
++import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
+ 
+ export const runtime = 'nodejs';
+ export const maxDuration = 45;
+ 
+ /**
+- * Forward image normalization to the selected Bun API service.
+- * This route intentionally shares the public /api/import-image URL with the
+- * legacy UI entry point, so it must proxy rather than return the old 410
+- * compatibility response. Sharp stays on the API host, never in Workers.
++ * Image import proxy.
++ *
++ * Two modes:
++ *  1. multipart/form-data (browser file upload) — forwarded as-is to the API
++ *     service, which runs Sharp and returns the optimized data URL.
++ *  2. JSON { url } (image link or Wikipedia/IMDb/Commons page URL) — the
++ *     image is resolved and downloaded HERE, on the edge (Cloudflare Worker
++ *     or Electron host), then the raw bytes are forwarded to the API service
++ *     as multipart for Sharp optimization.
++ *
++ * WHY: The API service runs on Render, whose datacenter egress IPs are
++ * rate-limited (403) by Wikimedia / Amazon CDNs. Downloading on the edge
++ * uses residential/edge IPs that are not blocked, so image-by-link works
++ * reliably in production. Sharp (native binding) stays on the API host.
+  */
+ export async function POST(request: NextRequest) {
++  // Authenticate up front so anonymous callers can't make the Worker fetch
++  // arbitrary image URLs. The API service re-checks the same permission.
++  const gate = await gatePermissionAny(request, 'add_shows', 'edit_shows');
++  if (!gate.ok) {
++    const error = gate.reason === 'unauthenticated'
++      ? 'احراز هویت لازم است'
++      : gate.reason === 'password-change-required'
++        ? 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید'
++        : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
++    return NextResponse.json({ error }, { status: gate.status });
++  }
++
+   const apiBase = getApiBaseForRequest(request);
+   if (!apiBase) {
+     return NextResponse.json({ error: 'سرور API انتخاب‌شده مجاز نیست' }, { status: 403 });
+   }
+ 
+-  const headers = new Headers();
+-  const authorization = request.headers.get('authorization');
+-  const contentType = request.headers.get('content-type');
+-  if (authorization) headers.set('authorization', authorization);
+-  if (contentType) headers.set('content-type', contentType);
++  const authorization = request.headers.get('authorization') || '';
++  const contentType = (request.headers.get('content-type') || '').toLowerCase();
+ 
+   try {
++    // ── Mode 1: file upload (multipart) — forward verbatim to the API. ──
++    if (contentType.includes('multipart/form-data')) {
++      const upstream = await fetch(new URL('/api/import-image', apiBase).toString(), {
++        method: 'POST',
++        headers: {
++          ...(authorization ? { authorization } : {}),
++          'content-type': contentType,
++        },
++        body: await request.arrayBuffer(),
++        cache: 'no-store',
++        redirect: 'manual',
++        signal: AbortSignal.timeout(40_000),
++      });
++      const responseHeaders = new Headers({
++        'content-type': upstream.headers.get('content-type') || 'application/json; charset=utf-8',
++        'cache-control': 'no-store',
++        'x-content-type-options': 'nosniff',
++      });
++      return new NextResponse(await upstream.arrayBuffer(), {
++        status: upstream.status,
++        headers: responseHeaders,
++      });
++    }
++
++    // ── Mode 2: JSON { url } — fetch bytes on the edge, forward for Sharp. ──
++    let body: any;
++    try { body = await request.json(); } catch {
++      return NextResponse.json({ error: 'درخواست تصویر نامعتبر است' }, { status: 400 });
++    }
++    const rawUrl = typeof body?.url === 'string' ? body.url : '';
++    if (!rawUrl.trim()) {
++      return NextResponse.json({ error: 'لینک تصویر الزامی است' }, { status: 400 });
++    }
++
++    // Resolve + download the image bytes HERE (edge), not on Render.
++    let edgeResult;
++    try {
++      edgeResult = await fetchImageOnEdge(rawUrl);
++    } catch (error: any) {
++      const status = typeof error?.statusCode === 'number' ? error.statusCode : 502;
++      return NextResponse.json(
++        { error: error?.message || 'دریافت تصویر ناموفق بود' },
++        { status },
++      );
++    }
++
++    // Forward the raw bytes to the API service as a multipart upload so
++    // Sharp runs there (native binding, not available in the Worker). Use a
++    // filename with the correct extension so the API's file-type check passes
++    // even if the multipart Content-Type header is dropped in transit.
++    const ext = edgeResult.mime.includes('png') ? 'png'
++      : edgeResult.mime.includes('webp') ? 'webp'
++      : edgeResult.mime.includes('gif') ? 'gif'
++      : edgeResult.mime.includes('svg') ? 'svg'
++      : 'jpg';
++    const formData = new FormData();
++    formData.append('file', new Blob([edgeResult.buffer], { type: edgeResult.mime }), 'edge-image.' + ext);
++
+     const upstream = await fetch(new URL('/api/import-image', apiBase).toString(), {
+       method: 'POST',
+-      headers,
+-      body: await request.arrayBuffer(),
++      headers: {
++        ...(authorization ? { authorization } : {}),
++      },
++      body: formData,
+       cache: 'no-store',
+       redirect: 'manual',
+-      signal: AbortSignal.timeout(40_000),
++      signal: AbortSignal.timeout(35_000),
+     });
++
+     const responseHeaders = new Headers({
+       'content-type': upstream.headers.get('content-type') || 'application/json; charset=utf-8',
+       'cache-control': 'no-store',
+diff --git a/src/app/page.tsx b/src/app/page.tsx
+index 129fab6..c595bab 100644
+--- a/src/app/page.tsx
++++ b/src/app/page.tsx
+@@ -950,7 +950,13 @@ function HomeInner() {
+ 
+   const [editingShow, setEditingShow] = useState<TalkShow | null>(null);
+   const [toast, setToast] = useState<string | null>(null);
++  // When the session expires (401), the centralized handler in api.ts fires a
++  // single "session-expired" event. We set this ref so every per-action
++  // showToast(error…) that follows is silently suppressed — the user already
++  // saw ONE "نشست منقضی شد" toast and was returned to the login screen.
++  const sessionExpiredRef = useRef(false);
+   const showToast = useCallback((msg: string) => {
++    if (sessionExpiredRef.current) return;
+     setToast(msg);
+     setTimeout(() => setToast(null), 3000);
+   }, []);
+@@ -1282,9 +1288,29 @@ function HomeInner() {
+     setPresetGenre(null);
+   };
+ 
++  // Keep a ref to the latest logout so the session-expiry listener (which has
++  // empty deps) can call it without capturing a stale closure.
++  const logoutRef = useRef(handleLogout);
++  useEffect(() => { logoutRef.current = handleLogout; });
++  useEffect(() => {
++    const onSessionExpired = () => {
++      sessionExpiredRef.current = true;
++      setToast('نشست شما منقضی شد؛ لطفاً دوباره وارد شوید');
++      window.setTimeout(() => {
++        setToast(null);
++        sessionExpiredRef.current = false;
++      }, 2500);
++      // Return the user to the login screen. api.ts already cleared the token.
++      void logoutRef.current();
++    };
++    window.addEventListener('bankresaneh:session-expired', onSessionExpired);
++    return () => window.removeEventListener('bankresaneh:session-expired', onSessionExpired);
++  }, []);
++
+   const handleLoginSuccess = (user: User) => {
+     // Authentication unlocks the shared API bootstrap effect above. Never
+     // reload the static JSON here: it would overwrite server-side edits.
++    sessionExpiredRef.current = false;
+     setCurrentUser(user);
+     setAuthLoading(false);
+   };
+@@ -4987,10 +5013,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
+         });
+         const imageResult = await imageResponse.json().catch(() => ({}));
+         if (!imageResponse.ok || typeof imageResult.dataUrl !== 'string') {
+-          showToast(imageResult.error || 'تصویر دریافت شد اما ذخیره‌سازی آن ناموفق بود؛ لینک صفحهٔ برنامه یا تصویر را بررسی کنید.');
+-          return;
++          // Don't abort the whole import — the text info (name, description,
++          // links) is still valuable. Apply it and warn about the image so the
++          // user can add one manually afterwards.
++          importedImage = undefined;
++          showToast(imageResult.error || 'تصویر برنامه دریافت نشد؛ اما سایر اطلاعات اعمال شد. می‌توانید بعداً تصویر را دستی اضافه کنید.');
++        } else {
++          importedImage = imageResult.dataUrl;
+         }
+-        importedImage = imageResult.dataUrl;
+       }
+       if (editingShow) {
+         // Editing an existing program from an external page is image-only.
+@@ -7775,17 +7805,28 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
+   const [pdfPreviewError, setPdfPreviewError] = useState('');
+   const [pdfPreviewKey, setPdfPreviewKey] = useState('');
+   const pdfObjectUrlRef = useRef<string | null>(null);
+-  const [savedReportSettings, setSavedReportSettings] = useState<{ title?: string; subtitle?: string; organization?: string } | null>(null);
++  const [savedReportSettings, setSavedReportSettings] = useState<{ title?: string; subtitle?: string; organization?: string; reportText?: string } | null>(null);
+   const [excelPage, setExcelPage] = useState(0);
++  // Editable report fields — the admin/manager can tweak title, subtitle,
++  // organization and the default report text right in the export modal, then
++  // refresh the preview or save them as the new defaults.
++  const [editTitle, setEditTitle] = useState('');
++  const [editSubtitle, setEditSubtitle] = useState('');
++  const [editOrg, setEditOrg] = useState('');
++  const [editReportText, setEditReportText] = useState('');
++  const [fieldsReady, setFieldsReady] = useState(format !== 'pdf');
++  const [generateNonce, setGenerateNonce] = useState(0);
++  const [savingDefaults, setSavingDefaults] = useState(false);
++  const [defaultsStatus, setDefaultsStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+ 
+   const fallbackTitle = t('reports.report1Title');
+   const fallbackSubtitle = t('app.tagline');
+-  const reportTitle = title || savedReportSettings?.title || fallbackTitle;
+-  const reportSubtitle = subtitle || savedReportSettings?.subtitle || fallbackSubtitle;
+-  const reportOrganization = organization || savedReportSettings?.organization || 'بانک رسانه';
++  const reportTitle = editTitle || title || savedReportSettings?.title || fallbackTitle;
++  const reportSubtitle = editSubtitle || subtitle || savedReportSettings?.subtitle || fallbackSubtitle;
++  const reportOrganization = editOrg || organization || savedReportSettings?.organization || 'بانک رسانه';
+   const previewKey = useMemo(
+-    () => JSON.stringify({ shows, title, subtitle, organization, fallbackTitle, fallbackSubtitle }),
+-    [shows, title, subtitle, organization, fallbackTitle, fallbackSubtitle],
++    () => JSON.stringify({ shows, generateNonce, fieldsReady }),
++    [shows, generateNonce, fieldsReady],
+   );
+   const pdfReady = format === 'pdf' && !!pdfPreviewBlob && !!pdfPreviewUrl && pdfPreviewKey === previewKey;
+   const pdfPreviewLoading = format === 'pdf' && !pdfReady && !pdfPreviewError;
+@@ -7851,36 +7892,64 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
+     return prepared;
+   };
+ 
++  // Load saved report settings once on mount and initialize the editable
++  // fields so the first preview matches what the user sees in the inputs.
++  useEffect(() => {
++    if (format !== 'pdf') return;
++    let cancelled = false;
++    (async () => {
++      try {
++        const settingsResponse = await fetch('/api/settings/report', {
++          headers: authHeaders(),
++          cache: 'no-store',
++        });
++        let saved: { title?: string; subtitle?: string; organization?: string; reportText?: string } = {};
++        if (settingsResponse.ok) saved = await settingsResponse.json();
++        if (cancelled) return;
++        setSavedReportSettings(saved);
++        setEditTitle(title || saved.title || fallbackTitle);
++        setEditSubtitle(subtitle || saved.subtitle || fallbackSubtitle);
++        setEditOrg(organization || saved.organization || 'بانک رسانه');
++        setEditReportText(saved.reportText || '');
++        setFieldsReady(true);
++      } catch {
++        if (cancelled) return;
++        setEditTitle(title || fallbackTitle);
++        setEditSubtitle(subtitle || fallbackSubtitle);
++        setEditOrg(organization || 'بانک رسانه');
++        setFieldsReady(true);
++      }
++    })();
++    return () => { cancelled = true; };
++  }, []);
++
++  // Keep the latest editable values in a ref so the generation effect (which
++  // depends only on generateNonce) always reads the current input values.
++  const editFieldsRef = useRef({ editTitle, editSubtitle, editOrg, editReportText });
++  useEffect(() => { editFieldsRef.current = { editTitle, editSubtitle, editOrg, editReportText }; });
++
+   useEffect(() => {
+     if (format !== 'pdf') return;
++    if (!fieldsReady) return;
+ 
+     const controller = new AbortController();
+     let timedOut = false;
+     const timeoutId = window.setTimeout(() => {
+       timedOut = true;
+       controller.abort();
+-    }, 55_000);
++    }, 90_000);
+     (async () => {
+       try {
+-        let saved: { title?: string; subtitle?: string; organization?: string } = {};
+-        const settingsResponse = await fetch('/api/settings/report', {
+-          headers: authHeaders(),
+-          cache: 'no-store',
+-          signal: controller.signal,
+-        });
+-        if (settingsResponse.ok) {
+-          saved = await settingsResponse.json();
+-          if (!controller.signal.aborted) setSavedReportSettings(saved);
+-        }
++        const saved = savedReportSettings || {};
++        const effectiveTitle = editFieldsRef.current.editTitle || saved.title || title || fallbackTitle;
++        const effectiveSubtitle = editFieldsRef.current.editSubtitle || saved.subtitle || subtitle || fallbackSubtitle;
++        const effectiveOrganization = editFieldsRef.current.editOrg || saved.organization || organization || 'بانک رسانه';
++        const effectiveReportText = editFieldsRef.current.editReportText || saved.reportText || '';
+         if (!controller.signal.aborted) {
+           setPdfPreviewBlob(null);
+           setPdfPreviewUrl('');
+           setPdfPreviewError('');
+         }
+-
+-        const effectiveTitle = title || saved.title || fallbackTitle;
+-        const effectiveSubtitle = subtitle || saved.subtitle || fallbackSubtitle;
+-        const effectiveOrganization = organization || saved.organization || 'بانک رسانه';
+         const preparedShows = await preparePdfShows(shows, controller.signal);
+         const response = await fetch('/api/export-pdf-file', {
+           method: 'POST',
+@@ -7890,6 +7959,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
+             title: effectiveTitle,
+             subtitle: effectiveSubtitle,
+             organization: effectiveOrganization,
++            reportText: effectiveReportText,
+           }),
+           signal: controller.signal,
+         });
+@@ -7914,7 +7984,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
+       } catch (error) {
+         if (!controller.signal.aborted || timedOut) {
+           setPdfPreviewError(timedOut
+-            ? 'ساخت پیش‌نمایش PDF بیش از ۵۵ ثانیه طول کشید. اتصال API یا حجم تصاویر را بررسی کنید و دوباره تلاش کنید.'
++            ? 'ساخت پیش‌نمایش PDF بیش از ۹۰ ثانیه طول کشید. اتصال API یا حجم تصاویر را بررسی کنید و دوباره تلاش کنید.'
+             : error instanceof Error ? error.message : 'ساخت پیش‌نمایش PDF ناموفق بود');
+         }
+       } finally {
+@@ -7926,7 +7996,32 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
+       window.clearTimeout(timeoutId);
+       controller.abort();
+     };
+-  }, [format, shows, title, subtitle, organization, fallbackTitle, fallbackSubtitle, previewKey]);
++  }, [format, shows, generateNonce, fieldsReady, previewKey]);
++
++  // Save the current editable values as the new report defaults.
++  const handleSaveDefaults = async () => {
++    setSavingDefaults(true);
++    setDefaultsStatus(null);
++    try {
++      const res = await fetch('/api/settings/report', {
++        method: 'POST',
++        headers: { 'Content-Type': 'application/json', ...authHeaders() },
++        body: JSON.stringify({
++          title: editTitle,
++          subtitle: editSubtitle,
++          organization: editOrg,
++          reportText: editReportText,
++        }),
++      });
++      if (!res.ok) throw new Error('ذخیره ناموفق بود');
++      setDefaultsStatus({ ok: true, msg: 'تنظیمات پیش‌فرض گزارش ذخیره شد' });
++    } catch {
++      setDefaultsStatus({ ok: false, msg: 'ذخیرهٔ تنظیمات پیش‌فرض ناموفق بود' });
++    } finally {
++      setSavingDefaults(false);
++      window.setTimeout(() => setDefaultsStatus(null), 3000);
++    }
++  };
+ 
+   useEffect(() => () => {
+     if (pdfObjectUrlRef.current) URL.revokeObjectURL(pdfObjectUrlRef.current);
+@@ -8061,21 +8156,81 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
+ 
+         <div className="p-5">
+           <div className="mb-4 p-4 rounded-xl" style={{ background: 'rgba(13, 124, 74,0.08)', border: '1px solid rgba(13, 124, 74,0.2)' }}>
+-            <div className="flex items-center justify-between gap-4 flex-wrap">
++            <div className="flex items-center justify-between gap-4 flex-wrap mb-3">
+               <div>
+                 <div className="text-sm" style={{ color: '#99f6e4' }}>{t('export.programCount')}</div>
+                 <div className="text-2xl font-bold" style={{ color: '#54D9C0' }}>{shows.length.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}</div>
+               </div>
+-              <div className="min-w-0">
+-                <div className="text-sm" style={{ color: '#99f6e4' }}>عنوان گزارش</div>
+-                <div className="text-base font-bold" style={{ color: '#f0fdf4' }}>{reportTitle}</div>
+-                <div className="text-xs" style={{ color: 'rgba(244,255,255,0.7)' }}>{reportSubtitle} — {reportOrganization}</div>
+-              </div>
+               <div>
+                 <div className="text-sm" style={{ color: '#99f6e4' }}>{t('export.format')}</div>
+                 <div className="text-2xl font-bold" style={{ color: format === 'pdf' ? '#dc2626' : '#0d7c4a' }}>{format.toUpperCase()}</div>
+               </div>
+             </div>
++            {format === 'pdf' && (
++              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
++                <label className="block">
++                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>عنوان گزارش</span>
++                  <input
++                    type="text"
++                    value={editTitle}
++                    onChange={(e) => setEditTitle(e.target.value)}
++                    className="w-full px-3 py-2 rounded-lg text-sm"
++                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
++                  />
++                </label>
++                <label className="block">
++                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>زیرعنوان</span>
++                  <input
++                    type="text"
++                    value={editSubtitle}
++                    onChange={(e) => setEditSubtitle(e.target.value)}
++                    className="w-full px-3 py-2 rounded-lg text-sm"
++                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
++                  />
++                </label>
++                <label className="block">
++                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>تهیه‌کننده / سازمان</span>
++                  <input
++                    type="text"
++                    value={editOrg}
++                    onChange={(e) => setEditOrg(e.target.value)}
++                    className="w-full px-3 py-2 rounded-lg text-sm"
++                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
++                  />
++                </label>
++                <label className="block sm:col-span-2">
++                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>متن پیش‌فرض گزارش (یادداشت پایانی)</span>
++                  <textarea
++                    value={editReportText}
++                    onChange={(e) => setEditReportText(e.target.value)}
++                    rows={2}
++                    className="w-full px-3 py-2 rounded-lg text-sm resize-y"
++                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
++                  />
++                </label>
++                <div className="sm:col-span-2 flex gap-2 flex-wrap">
++                  <button
++                    onClick={() => setGenerateNonce((n) => n + 1)}
++                    disabled={pdfPreviewLoading}
++                    className="px-4 py-2 rounded-lg text-xs font-bold"
++                    style={{ background: pdfPreviewLoading ? 'rgba(13,124,74,0.2)' : '#075B3B', color: '#fff', opacity: pdfPreviewLoading ? 0.6 : 1 }}
++                  >
++                    {pdfPreviewLoading ? 'در حال ساخت…' : '🔄 به‌روزرسانی پیش‌نمایش'}
++                  </button>
++                  <button
++                    onClick={handleSaveDefaults}
++                    disabled={savingDefaults}
++                    className="px-4 py-2 rounded-lg text-xs font-bold"
++                    style={{ background: 'rgba(13,124,74,0.15)', color: '#a7f3d0', border: '1px solid rgba(13,124,74,0.4)', opacity: savingDefaults ? 0.6 : 1 }}
++                  >
++                    {savingDefaults ? 'در حال ذخیره…' : '💾 ذخیره به‌عنوان پیش‌فرض'}
++                  </button>
++                  {defaultsStatus && (
++                    <span className="text-xs self-center" style={{ color: defaultsStatus.ok ? '#34d399' : '#fca5a5' }}>{defaultsStatus.msg}</span>
++                  )}
++                </div>
++              </div>
++            )}
+           </div>
+ 
+           {format === 'pdf' && (
+@@ -8371,6 +8526,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
+   const reports = [
+     { id: 1, title: t('reports.report1Title'), type: 'pdf', count: stats.total, date: '۱۴۰۴/۰۸/۲۵' },
+     { id: 2, title: t('reports.report2Title'), type: 'excel', count: stats.uploaded, date: '۱۴۰۴/۰۸/۲۵' },
++    { id: 3, title: t('reports.report3Title'), type: 'excel', count: stats.total, date: '۱۴۰۴/۰۸/۲۵' },
+   ];
+ 
+   return (
+@@ -8587,6 +8743,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
+                       let shows: TalkShow[] = [];
+                       if (r.id === 1) shows = talkShows;
+                       else if (r.id === 2) shows = talkShows.filter(s => uploadedShows.includes(s.num));
++                      else if (r.id === 3) shows = talkShows;
+                       if (shows.length === 0) { showToast(t('reports.noPrograms')); return; }
+                       // Pass through the currently-edited defaults so the PDF
+                       // preview + export reflect them even before saving.
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 0dc5be9..962a768 100755
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -120,13 +120,40 @@ export function authHeaders(): Record<string, string> {
+   return headers;
+ }
+ 
++// Centralized session-expiry handling. When any authenticated request
++// receives a 401, we clear the stale token and emit a single debounced
++// "session-expired" event so the UI can log out and show ONE toast instead
++// of re-surfacing "احراز هویت لازم است" on every failed action.
++let lastSessionExpiredAt = 0;
++
++export function isAuthError(error: unknown): boolean {
++  return error instanceof Error && (error as any).isAuthExpired === true;
++}
++
+ async function request<T = any>(url: string, options: RequestInit = {}): Promise<T> {
+   const res = await fetch(url, {
+     ...options,
+     headers: { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers },
+   });
+   const data = await res.json().catch(() => ({}));
+-  if (!res.ok) throw new Error(data.error || 'درخواست ناموفق بود (' + res.status + ')');
++  if (!res.ok) {
++    // 401 = session expired/invalid. Handle centrally: clear the stale token,
++    // fire a single debounced event, and throw a tagged error so callers can
++    // suppress their per-action toasts (the global handler already informed
++    // the user and returned them to the login screen).
++    if (res.status === 401 && typeof window !== 'undefined') {
++      localStorage.removeItem(TOKEN_KEY);
++      const now = Date.now();
++      if (now - lastSessionExpiredAt > 4000) {
++        lastSessionExpiredAt = now;
++        window.dispatchEvent(new CustomEvent('bankresaneh:session-expired'));
++      }
++      const err = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
++      err.isAuthExpired = true;
++      throw err;
++    }
++    throw new Error(data.error || 'درخواست ناموفق بود (' + res.status + ')');
++  }
+   return data;
+ }
+ 
+diff --git a/src/lib/edge-image-fetch.ts b/src/lib/edge-image-fetch.ts
+new file mode 100644
+index 0000000..93d89ab
+--- /dev/null
++++ b/src/lib/edge-image-fetch.ts
+@@ -0,0 +1,268 @@
++// Edge-side image resolution + fetch for the /api/import-image route.
++//
++// WHY THIS EXISTS: The API service (on Render) fetches program images from
++// Wikimedia / Amazon CDNs using datacenter egress IPs that those CDNs
++// rate-limit (403 "Too Many Reqs"). By resolving and downloading the image
++// bytes here — on the Cloudflare Worker edge (or the Electron host) — we use
++// residential/edge IPs that are not rate-limited, then forward only the raw
++// bytes to the API service for Sharp optimization. Sharp (native binding)
++// stays on the API host; the network fetch moves to the edge.
++//
++// This mirrors the allow-list and page-URL resolution in
++// mini-services/api-service/image-import.mjs so the two stay consistent.
++
++const MAX_SOURCE_BYTES = 25 * 1024 * 1024; // 25 MiB
++
++const ALLOWED_IMAGE_HOSTS = new Set([
++  'm.media-amazon.com',
++  'images-na.ssl-images-amazon.com',
++  'upload.wikimedia.org',
++  'thumb.wikimedia.org',
++  'images.unsplash.com',
++  'i.imgur.com',
++  'cdn.pixabay.com',
++  'images.pexels.com',
++  'image.tmdb.org',
++  'media.themoviedb.org',
++  'static.wikia.nocookie.net',
++  'ichef.bbci.co.uk',
++  'media.cnn.com',
++  'cdn.cnn.com',
++]);
++
++const SUPPORTED_IMAGE_MIME_TYPES = new Set([
++  'image/jpeg', 'image/jpg', 'image/png', 'image/x-png', 'image/webp', 'image/gif', 'image/avif',
++  'image/tiff', 'image/x-tiff', 'image/bmp', 'image/x-ms-bmp', 'image/svg+xml', 'image/heic', 'image/heif',
++  'image/jp2', 'image/jpx', 'image/jxl', 'image/x-icon', 'image/vnd.microsoft.icon',
++  'application/octet-stream', 'binary/octet-stream',
++]);
++
++const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
++
++function isAllowedImageUrl(value: string): URL | null {
++  try {
++    const url = new URL(value);
++    if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return null;
++    if (!ALLOWED_IMAGE_HOSTS.has(url.hostname.toLowerCase())) return null;
++    return url;
++  } catch {
++    return null;
++  }
++}
++
++function decodeHtml(value: string): string {
++  return value
++    .replace(/&amp;/g, '&')
++    .replace(/&quot;/g, '"')
++    .replace(/&#39;/g, "'")
++    .replace(/&lt;/g, '<')
++    .replace(/&gt;/g, '>');
++}
++
++async function fetchRetry(url: string, opts: RequestInit = {}, retries = 1): Promise<Response | null> {
++  for (let i = 0; i <= retries; i++) {
++    try {
++      const r = await fetch(url, { ...opts, signal: opts.signal || AbortSignal.timeout(12_000) });
++      if (r.ok) return r;
++      if (r.status === 429) { await new Promise(x => setTimeout(x, 2500 * (i + 1))); continue; }
++    } catch {
++      if (i === retries) return null;
++      await new Promise(x => setTimeout(x, 1200));
++    }
++  }
++  return null;
++}
++
++/** Resolve a Wikipedia / Wikimedia Commons / IMDb page URL to a direct image URL. */
++async function resolvePageImageUrl(pageUrl: URL): Promise<URL | null> {
++  const host = pageUrl.hostname.toLowerCase();
++
++  if (host === 'commons.wikimedia.org') {
++    let fileTitle = '';
++    if (pageUrl.pathname.startsWith('/wiki/')) {
++      try { fileTitle = decodeURIComponent(pageUrl.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' '); }
++      catch { return null; }
++    } else {
++      fileTitle = pageUrl.searchParams.get('title') || '';
++    }
++    if (!/^File:/i.test(fileTitle.trim())) return null;
++    const apiUrl = new URL('https://commons.wikimedia.org/w/api.php');
++    apiUrl.search = new URLSearchParams({
++      action: 'query', format: 'json', prop: 'imageinfo', iiprop: 'url',
++      iiurlwidth: '1600', titles: fileTitle.trim(),
++    }).toString();
++    const response = await fetchRetry(apiUrl.href, {
++      headers: { 'User-Agent': UA, Accept: 'application/json' },
++    });
++    if (!response) return null;
++    const data = await response.json();
++    const page = Object.values((data as any)?.query?.pages || {})[0] as any;
++    const candidate = page?.imageinfo?.[0]?.thumburl || page?.imageinfo?.[0]?.url;
++    return typeof candidate === 'string' ? isAllowedImageUrl(candidate) : null;
++  }
++
++  if (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) {
++    const firstLabel = host.split('.')[0];
++    const lang = host === 'wikipedia.org' || firstLabel === 'www' || firstLabel === 'm' ? 'en' : firstLabel;
++    if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(lang)) return null;
++    let title = '';
++    if (pageUrl.pathname.startsWith('/wiki/')) {
++      try { title = decodeURIComponent(pageUrl.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' '); }
++      catch { return null; }
++    } else {
++      title = pageUrl.searchParams.get('title') || pageUrl.searchParams.get('search') || '';
++    }
++    if (!title.trim()) return null;
++    const summaryUrl = 'https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.trim());
++    const response = await fetchRetry(summaryUrl, {
++      headers: { 'User-Agent': UA, Accept: 'application/json' },
++    });
++    if (!response) return null;
++    const data = await response.json();
++    const candidate = (data as any)?.originalimage?.source || (data as any)?.thumbnail?.source;
++    return typeof candidate === 'string' ? isAllowedImageUrl(candidate) : null;
++  }
++
++  if (host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com') {
++    const match = pageUrl.pathname.match(/^\/title\/(tt\d+)/i);
++    if (!match) return null;
++    const response = await fetchRetry('https://www.imdb.com/title/' + match[1] + '/', {
++      headers: {
++        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
++        Accept: 'text/html,application/xhtml+xml',
++      },
++    });
++    if (!response) return null;
++    const html = await response.text();
++    const patterns = [
++      /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
++      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
++      /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
++      /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i,
++    ];
++    for (const pattern of patterns) {
++      const found = html.match(pattern);
++      if (!found?.[1]) continue;
++      const image = isAllowedImageUrl(decodeHtml(found[1]));
++      if (image) return image;
++    }
++  }
++
++  return null;
++}
++
++export interface EdgeImageResult {
++  buffer: ArrayBuffer;
++  mime: string;
++  sourceHost: string;
++}
++
++/**
++ * Resolve and download an image on the edge. Accepts either a direct image
++ * URL (on an allow-listed CDN host) or a Wikipedia / Wikimedia Commons / IMDb
++ * page URL. Returns the raw image bytes + MIME type. Throws a tagged Error on
++ * failure (caller maps to the appropriate HTTP status).
++ */
++export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult> {
++  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
++    throw Object.assign(new Error('لینک تصویر الزامی است'), { statusCode: 400 });
++  }
++
++  let target = isAllowedImageUrl(rawUrl.trim());
++  if (!target) {
++    let pageUrl: URL;
++    try { pageUrl = new URL(rawUrl.trim()); }
++    catch { throw Object.assign(new Error('لینک تصویر یا صفحهٔ ویکی‌پدیا/IMDb معتبر نیست'), { statusCode: 400 }); }
++
++    if (pageUrl.protocol !== 'https:' || pageUrl.username || pageUrl.password || (pageUrl.port && pageUrl.port !== '443')) {
++      throw Object.assign(new Error('فقط لینک HTTPS معتبر پذیرفته می‌شود'), { statusCode: 400 });
++    }
++    const host = pageUrl.hostname.toLowerCase();
++    const isWikipediaPage = host === 'wikipedia.org' || host.endsWith('.wikipedia.org');
++    const isCommonsPage = host === 'commons.wikimedia.org';
++    const isImdbPage = host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com';
++    if (!isWikipediaPage && !isCommonsPage && !isImdbPage) {
++      throw Object.assign(new Error('دامنهٔ این لینک برای دریافت امن تصویر پشتیبانی نمی‌شود؛ صفحهٔ ویکی‌پدیا، ویکی‌مدیا یا IMDb را وارد کنید'), { statusCode: 400 });
++    }
++    try {
++      target = await resolvePageImageUrl(pageUrl);
++    } catch {
++      throw Object.assign(new Error('استخراج تصویر از صفحهٔ ویکی‌پدیا، ویکی‌مدیا یا IMDb ناموفق بود؛ صفحه را بررسی کنید و دوباره تلاش کنید'), { statusCode: 502 });
++    }
++    if (!target) {
++      throw Object.assign(new Error('از این صفحه تصویر قابل دریافت پیدا نشد؛ لینک صفحهٔ دقیق فایل یا لینک مستقیم تصویر را وارد کنید.'), { statusCode: 404 });
++    }
++  }
++
++  // Download the image bytes on the edge, following redirects (Wikimedia
++  // thumbnail URLs sometimes redirect). Each redirect must land on an
++  // allow-listed host.
++  let response: Response | null = null;
++  let current = target;
++  for (let redirectCount = 0; redirectCount <= 3; redirectCount++) {
++    response = await fetch(current.href, {
++      headers: {
++        'User-Agent': UA,
++        Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif,image/tiff,image/bmp,image/svg+xml,image/heic,image/heif,image/jp2,image/jpx,image/jxl,image/x-icon,application/octet-stream',
++      },
++      redirect: 'manual',
++      signal: AbortSignal.timeout(15_000),
++    });
++    if (response.status >= 300 && response.status < 400) {
++      const location = response.headers.get('location');
++      if (!location || redirectCount === 3) {
++        throw Object.assign(new Error('مسیر انتقال لینک تصویر معتبر نیست'), { statusCode: 502 });
++      }
++      const redirected = isAllowedImageUrl(new URL(location, current).href);
++      if (!redirected) {
++        throw Object.assign(new Error('مسیر انتقال تصویر به دامنهٔ تأییدنشده انجام می‌شود'), { statusCode: 400 });
++      }
++      await response.body?.cancel();
++      current = redirected;
++      continue;
++    }
++    break;
++  }
++
++  if (!response || !response.ok) {
++    throw Object.assign(new Error('دریافت تصویر از منبع ناموفق بود'), { statusCode: 502 });
++  }
++  const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
++  if (!SUPPORTED_IMAGE_MIME_TYPES.has(mime)) {
++    throw Object.assign(new Error('لینک واردشده به فایل تصویر پشتیبانی‌شده اشاره نمی‌کند'), { statusCode: 415 });
++  }
++  const declaredLength = Number(response.headers.get('content-length') || 0);
++  if (declaredLength > MAX_SOURCE_BYTES) {
++    await response.body?.cancel();
++    throw Object.assign(new Error('حجم تصویر اولیه بیشتر از ۲۵ مگابایت است'), { statusCode: 413 });
++  }
++  // Read the body with a hard cap so a hostile server can't stream forever.
++  const reader = response.body?.getReader();
++  if (!reader) {
++    const bytes = await response.arrayBuffer();
++    if (bytes.byteLength > MAX_SOURCE_BYTES) {
++      throw Object.assign(new Error('حجم تصویر نامعتبر یا بیشتر از ۲۵ مگابایت است'), { statusCode: 413 });
++    }
++    return { buffer: bytes, mime, sourceHost: current.hostname };
++  }
++  const chunks: Uint8Array[] = [];
++  let total = 0;
++  try {
++    for (;;) {
++      const { done, value } = await reader.read();
++      if (done) break;
++      total += value.byteLength;
++      if (total > MAX_SOURCE_BYTES) {
++        await reader.cancel().catch(() => {});
++        throw Object.assign(new Error('حجم تصویر نامعتبر یا بیشتر از ۲۵ مگابایت است'), { statusCode: 413 });
++      }
++      chunks.push(value);
++    }
++  } finally {
++    reader.releaseLock();
++  }
++  const merged = new Uint8Array(total);
++  let offset = 0;
++  for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
++  return { buffer: merged.buffer, mime, sourceHost: current.hostname };
++}
+diff --git a/src/lib/i18n.ts b/src/lib/i18n.ts
+index 0ee5a31..8749ede 100755
+--- a/src/lib/i18n.ts
++++ b/src/lib/i18n.ts
+@@ -152,6 +152,10 @@ export const dict: Dict = {
+     fa: 'گزارش برنامه‌های آپلود شده در فضای مجازی',
+     en: 'Report of programs uploaded to social media',
+   },
++  'reports.report3Title': {
++    fa: 'گزارش کامل همهٔ برنامه‌ها (اکسل)',
++    en: 'Complete report of all programs (Excel)',
++  },
+ 
+   // ===== ExportPreviewModal =====
+   'export.previewPDF': { fa: 'پیش‌نمایش گزارش PDF', en: 'PDF report preview' },
+-- 
+2.47.3
+
