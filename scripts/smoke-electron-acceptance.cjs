@@ -138,7 +138,7 @@ async function run() {
     });
     if (!(desktopBrandLayout.logoRight <= desktopBrandLayout.labelLeft + 1
       && Math.abs(desktopBrandLayout.logoTop - desktopBrandLayout.labelTop) < 3)) {
-      throw new Error('Desktop organization logo must sit to the right of its name, aligned at the top: ' + JSON.stringify(desktopBrandLayout));
+      throw new Error('Desktop organization logo must sit to the left of its name, aligned at the top: ' + JSON.stringify(desktopBrandLayout));
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -150,7 +150,7 @@ async function run() {
     });
     if (!(mobileBrandLayout.logoRight <= mobileBrandLayout.labelLeft + 1
       && Math.abs(mobileBrandLayout.logoTop - mobileBrandLayout.labelTop) < 3)) {
-      throw new Error('Mobile organization logo must sit to the right of its name, aligned at the top: ' + JSON.stringify(mobileBrandLayout));
+      throw new Error('Mobile organization logo must sit to the left of its name, aligned at the top: ' + JSON.stringify(mobileBrandLayout));
     }
     await expect(page.locator('[data-testid="mobile-bottom-nav"]')).toBeVisible();
     await expect(footer.getByText(ORG_LABEL)).toBeVisible();
