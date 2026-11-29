@@ -177,7 +177,7 @@ async function run() {
     await expect(fixtureHeading).toBeVisible({ timeout: 30_000 });
     const fixtureCard = page.locator('.premium-show-card').filter({ hasText: FIXTURE_NAME });
     await expect(fixtureCard.locator('img')).toBeVisible();
-    await expect.poll(() => fixtureCard.locator('img').evaluate((img) => (img as HTMLImageElement).naturalWidth), { timeout: 15_000 }).toBeGreaterThan(0);
+    await expect.poll(() => fixtureCard.locator('img').evaluate((img) => img.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(0);
     await fixtureHeading.click();
     await page.getByRole('button', { name: /ویرایش/ }).click();
     await expect(page.getByRole('heading', { name: 'ویرایش برنامه' })).toBeVisible();
