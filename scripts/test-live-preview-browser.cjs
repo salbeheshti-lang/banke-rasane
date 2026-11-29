@@ -17,10 +17,15 @@ let browser;
     // Always test a first-visit user. A stale localStorage token must not hide
     // the login screen behind an auth request to a sleeping free API.
     await context.addInitScript(() => {
+      // Clear stale state only on the first document load in this tab.
+      // The authenticated acceptance test reloads the same page after setting
+      // a real token; clearing localStorage on every navigation would erase it.
+      if (sessionStorage.getItem('bankresaneh_preview_clean_start') === '1') return;
       localStorage.removeItem('bankresaneh_token');
       localStorage.removeItem('server_url');
       localStorage.removeItem('bankresaneh_lang');
       localStorage.removeItem('bankresaneh_theme');
+      sessionStorage.setItem('bankresaneh_preview_clean_start', '1');
     });
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
@@ -187,8 +192,39 @@ let browser;
       await page.locator('#login-username').waitFor({ state: 'detached', timeout: 10_000 });
       const uiResponses = await Promise.all(uiPageResponses);
       assert.deepEqual(uiResponses.map(response => response.status()), Array(totalPages).fill(200), 'Authenticated UI archive requests must all succeed');
-      await page.getByRole('alert').waitFor({ state: 'detached', timeout: 30_000 });
-      diagnostics.authenticatedArchive = { result: 'PASS', totalShows, totalPages, uniqueProgramNumbers: loadedNumbers.size, uiPageResponses: uiResponses.map(response => response.status()) };
+      // Next.js keeps an empty #__next-route-announcer__ with role=alert mounted;
+      // waiting for every role=alert to detach is invalid even after login succeeds.
+
+      // The authenticated app header is the exact place where the user
+      // reported the organization logo missing/misaligned. Verify the live
+      // DOM geometry, not only the presence of branding strings in bundles.
+      const organizationHeader = page.locator('[data-testid="header-organization-brand"]');
+      await organizationHeader.waitFor({ state: 'visible', timeout: 30_000 });
+      const headerBrand = await organizationHeader.evaluate(element => {
+        const logo = element.querySelector('img[alt="مانیتورینگ مرکز طرح و برنامه سیما"]')?.getBoundingClientRect();
+        const label = [...element.querySelectorAll('span')].find(node => node.textContent?.includes('مانیتورینگ مرکز طرح و برنامه سیما'))?.getBoundingClientRect();
+        return {
+          logoVisible: !!logo && logo.width > 0 && logo.height > 0,
+          labelVisible: !!label && label.width > 0 && label.height > 0,
+          logoRight: logo?.right,
+          labelLeft: label?.left,
+          logoTop: logo?.top,
+          labelTop: label?.top,
+        };
+      });
+      assert.equal(headerBrand.logoVisible, true, 'Authenticated app header must show the organization logo');
+      assert.equal(headerBrand.labelVisible, true, 'Authenticated app header must show the organization name');
+      assert.ok(headerBrand.logoRight <= headerBrand.labelLeft + 1, 'Organization logo must be on the left of the Persian organization name');
+      assert.ok(Math.abs(headerBrand.logoTop - headerBrand.labelTop) < 3, 'Organization logo and name must align at the top');
+      assert.equal(await page.getByTestId('password-change-required').count(), 0, 'Login must not force a password-change screen');
+      diagnostics.authenticatedArchive = {
+        result: 'PASS',
+        totalShows,
+        totalPages,
+        uniqueProgramNumbers: loadedNumbers.size,
+        uiPageResponses: uiResponses.map(response => response.status()),
+        authenticatedHeader: headerBrand,
+      };
     } else {
       diagnostics.authenticatedArchive = { result: 'NOT_RUN', reason: 'Set PREVIEW_ADMIN_USERNAME and PREVIEW_ADMIN_PASSWORD GitHub Actions secrets to verify the authenticated archive in the live preview.' };
       console.warn('Authenticated archive acceptance NOT RUN: preview admin secrets are not configured.');

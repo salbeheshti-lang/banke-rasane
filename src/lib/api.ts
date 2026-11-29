@@ -120,13 +120,60 @@ export function authHeaders(): Record<string, string> {
   return headers;
 }
 
+// Centralized session-expiry handling. When any authenticated request
+// receives a 401, we clear the stale token and emit a single debounced
+// "session-expired" event so the UI can log out and show ONE toast instead
+// of re-surfacing "احراز هویت لازم است" on every failed action.
+let lastSessionExpiredAt = 0;
+
+export function isAuthError(error: unknown): boolean {
+  return error instanceof Error && (error as any).isAuthExpired === true;
+}
+
+/**
+ * Centralized 401 handler for raw fetch() callers (the ones that bypass the
+ * `request()` wrapper, e.g. fetch-show-info / import-image). Call this right
+ * after a fetch resolves: it returns true when the response was a 401 (session
+ * expired), in which case the caller MUST skip its own per-action toast — the
+ * global handler already clears the token, fires a single debounced
+ * session-expired event, and the app logs out once. This is what stops the
+ * "احراز هویت لازم است" toast from popping up on every single action.
+ *
+ * Usage:
+ *   const res = await fetch(url, { headers: authHeaders() });
+ *   if (handleAuthFailure(res)) return;        // 401 handled globally
+ *   const data = await res.json().catch(() => ({}));
+ *   if (!res.ok) { showToast(data.error); return; }
+ */
+export function handleAuthFailure(res: Response): boolean {
+  if (res.status !== 401 || typeof window === 'undefined') return false;
+  localStorage.removeItem(TOKEN_KEY);
+  const now = Date.now();
+  if (now - lastSessionExpiredAt > 4000) {
+    lastSessionExpiredAt = now;
+    window.dispatchEvent(new CustomEvent('bankresaneh:session-expired'));
+  }
+  return true;
+}
+
 async function request<T = any>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers },
   });
+  // 401 = session expired/invalid. Handle centrally: clear the stale token,
+  // fire a single debounced event, and throw a tagged error so callers can
+  // suppress their per-action toasts (the global handler already informed
+  // the user and returned them to the login screen).
+  if (handleAuthFailure(res)) {
+    const err = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
+    err.isAuthExpired = true;
+    throw err;
+  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'درخواست ناموفق بود (' + res.status + ')');
+  if (!res.ok) {
+    throw new Error(data.error || 'درخواست ناموفق بود (' + res.status + ')');
+  }
   return data;
 }
 
@@ -279,6 +326,15 @@ export const api = {
   },
   async updateSuggestion(id: number, data: { status: string; adminNote?: string }) {
     return request<{ success: boolean }>(getApiUrl('api/suggestions?id=' + encodeURIComponent(id)), { method: 'PUT', body: JSON.stringify(data) });
+  },
+  async getSuggestionsSettings() {
+    return request<{ enabled: boolean; adminViewAllowed?: boolean; updatedAt?: string }>(getApiUrl('api/settings/suggestions'));
+  },
+  async updateSuggestionsSettings(data: { enabled?: boolean; adminViewAllowed?: boolean }) {
+    return request<{ ok: boolean; settings: { enabled: boolean; adminViewAllowed: boolean; updatedAt: string } }>(
+      getApiUrl('api/settings/suggestions'),
+      { method: 'POST', body: JSON.stringify(data) },
+    );
   },
   async getActivity(limit?: number) {
     const url = getApiUrl('api/activity') + (limit ? '?limit=' + limit : '');

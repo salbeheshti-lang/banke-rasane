@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, handleAuthFailure, isAuthError } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -36,7 +36,8 @@ interface TalkShow {
   country?: string;
   isFilm?: boolean;
   tags?: string[];
-  images?: string[];
+  images?: string[]; // Decor / studio photos (legacy field retained).
+  programImages?: string[]; // Programme posters and promotional artwork.
   programLogo?: string;
   videos?: string[];
   // Explicit user choice; undefined preserves legacy decor classification.
@@ -44,6 +45,8 @@ interface TalkShow {
   // Source of the DB-stored image BLOB ('wikipedia', 'imdb', or '' if none).
   // Used as a cache-buster for /api/image/<num> so cards re-fetch after update.
   imageSource?: string;
+  // True only when the API confirms a non-empty image_data BLOB exists.
+  hasImage?: boolean;
 }
 
 // A "section-specific tag" — derives a small badge label from a TalkShow field
@@ -660,25 +663,35 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   const thumb = generateThumbnailColors(show);
   const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
 
-  // 1. Prefer the first EXTERNAL image URL the user fetched (Wikipedia/IMDb).
-  if (show.images && show.images.length > 0) {
-    const externalUrl = show.images.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
+  // 1. Programme artwork is the archive-card cover. Decor photos remain separate.
+  const cardImages = show.programImages || [];
+  if (cardImages.length > 0) {
+    const externalUrl = cardImages.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
     if (externalUrl) {
       return { ...thumb, image: externalUrl };
     }
-    // If only local paths exist (seed data), fall through to the BLOB endpoint.
+
+    // URL imports and optimized manual uploads are stored as data:image/* URLs
+    // in show.images[]. Detail view renders those directly; cards must use the
+    // same source instead of skipping it and falling back to an empty BLOB.
+    const inlineImage = cardImages.find((u) => typeof u === 'string' && /^data:image\//i.test(u));
+    if (inlineImage) {
+      return { ...thumb, image: inlineImage };
+    }
+
+    // Keep skipping legacy /program-images seed paths: they are unrelated
+    // posters, not the program images selected by the user.
   }
 
   // 2. Try the DB-backed image BLOB (may return 404 → onError hides the <img>).
-  if (loggedIn) {
-    // Use imageSource as a cache-buster so that when an image is freshly
-    // fetched, the URL changes and the browser re-requests it instead of
-    // serving a stale 404 from its internal cache.
-    const cacheBuster = show.imageSource ? encodeURIComponent(show.imageSource) : '0';
+  if (loggedIn && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
+    // Request the DB-backed image only when the API confirms that a BLOB
+    // exists. Older static records without hasImage retain their legacy behavior.
+    const cacheBuster = encodeURIComponent(show.imageSource || '0');
     return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
 
-  // 3. Not logged in — no image.
+  // No programme artwork or stored image BLOB is available.
   return { ...thumb, image: null };
 }
 
@@ -739,14 +752,14 @@ function getVideoPlatformInfo(url: string): { name: string; icon: string; color:
 // ============================================
 // SHOW IMAGE GALLERY — displays all images for a show in modal
 // ============================================
-function ShowImageGallery({ images, showName }: { images: string[]; showName: string }) {
+function ShowImageGallery({ images, showName, title = 'تصاویر برنامه' }: { images: string[]; showName: string; title?: string }) {
   const [activeIdx, setActiveIdx] = useState(0);
   const [lightbox, setLightbox] = useState<string | null>(null);
 
   return (
     <div className="mb-6">
       <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>
-        🖼 تصاویر برنامه
+        🖼 {title}
         <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
           ({images.length.toLocaleString('fa-IR')} تصویر)
         </span>
@@ -950,7 +963,13 @@ function HomeInner() {
 
   const [editingShow, setEditingShow] = useState<TalkShow | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // When the session expires (401), the centralized handler in api.ts fires a
+  // single "session-expired" event. We set this ref so every per-action
+  // showToast(error…) that follows is silently suppressed — the user already
+  // saw ONE "نشست منقضی شد" toast and was returned to the login screen.
+  const sessionExpiredRef = useRef(false);
   const showToast = useCallback((msg: string) => {
+    if (sessionExpiredRef.current) return;
     setToast(msg);
     setTimeout(() => setToast(null), 3000);
   }, []);
@@ -1282,9 +1301,29 @@ function HomeInner() {
     setPresetGenre(null);
   };
 
+  // Keep a ref to the latest logout so the session-expiry listener (which has
+  // empty deps) can call it without capturing a stale closure.
+  const logoutRef = useRef(handleLogout);
+  useEffect(() => { logoutRef.current = handleLogout; });
+  useEffect(() => {
+    const onSessionExpired = () => {
+      sessionExpiredRef.current = true;
+      setToast('نشست شما منقضی شد؛ لطفاً دوباره وارد شوید');
+      window.setTimeout(() => {
+        setToast(null);
+        sessionExpiredRef.current = false;
+      }, 2500);
+      // Return the user to the login screen. api.ts already cleared the token.
+      void logoutRef.current();
+    };
+    window.addEventListener('bankresaneh:session-expired', onSessionExpired);
+    return () => window.removeEventListener('bankresaneh:session-expired', onSessionExpired);
+  }, []);
+
   const handleLoginSuccess = (user: User) => {
     // Authentication unlocks the shared API bootstrap effect above. Never
     // reload the static JSON here: it would overwrite server-side edits.
+    sessionExpiredRef.current = false;
     setCurrentUser(user);
     setAuthLoading(false);
   };
@@ -1439,6 +1478,7 @@ function HomeInner() {
           title={exportPreview.title}
           subtitle={exportPreview.subtitle}
           organization={exportPreview.organization}
+          canEditReport={isAdmin || hasPermission('manage_settings')}
           onClose={() => setExportPreview(null)}
           onDownload={() => {
             showToast(t('export.downloaded'));
@@ -1804,17 +1844,17 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
               <span style={{ color: '#54D9C0', fontSize: '11px', marginTop: '2px' }}>
                 {t('app.title')} — {totalShows?.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') || '0'} {t('dashboard.programs')} {t('dashboard.stripTitle').includes('ژانر') ? 'در' : 'in'} {totalGenres?.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') || '0'} {t('drawer.genres')}
               </span>
-              <div title={CLIENT_BRANDING.organizationFa} data-testid="header-organization-brand" dir="rtl" style={{ marginTop: '4px', display: 'flex', flexDirection: 'row-reverse', alignItems: 'flex-start', justifyContent: 'flex-start', gap: '6px', opacity: 0.98 }}>
+              <div title={CLIENT_BRANDING.organizationFa} data-testid="header-organization-brand" dir="ltr" style={{ marginTop: '4px', display: 'flex', flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'flex-start', gap: '6px', opacity: 0.98 }}>
                 <img src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={30} height={30} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
-                <span style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '10px', fontWeight: 700, lineHeight: 1.35, textAlign: 'right', whiteSpace: 'normal' }}>{CLIENT_BRANDING.organizationFa}</span>
+                <span dir="rtl" style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '10px', fontWeight: 700, lineHeight: 1.35, textAlign: 'right', whiteSpace: 'normal' }}>{CLIENT_BRANDING.organizationFa}</span>
               </div>
             </div>
           )}
           {/* Mobile: compact organization name + logo next to the main logo */}
           {isMobile && (
-            <div data-testid="header-organization-brand" dir="rtl" style={{ display: 'flex', flexDirection: 'row-reverse', alignItems: 'flex-start', justifyContent: 'flex-start', flexShrink: 0, gap: '5px', maxWidth: '112px' }}>
+            <div data-testid="header-organization-brand" dir="ltr" style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'flex-start', flexShrink: 0, gap: '5px', maxWidth: '112px' }}>
               <img src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={25} height={25} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
-              <span style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '8px', fontWeight: 700, lineHeight: 1.2, whiteSpace: 'normal', textAlign: 'right' }}>{CLIENT_BRANDING.organizationFa}</span>
+              <span dir="rtl" style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '8px', fontWeight: 700, lineHeight: 1.2, whiteSpace: 'normal', textAlign: 'right' }}>{CLIENT_BRANDING.organizationFa}</span>
             </div>
           )}
         </div>
@@ -2479,7 +2519,7 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
 
   useEffect(() => {
     if (featuredNums.length === 0 && talkShows.length > 0) {
-      const defaults = talkShows.filter(s => s.images && s.images.length > 0).slice(0, 12).map(s => s.num);
+      const defaults = talkShows.filter(s => s.programImages && s.programImages.length > 0).slice(0, 12).map(s => s.num);
       // Seed defaults only once when no user selection exists yet.
       // eslint-disable-next-line react-hooks/set-state-in-effect -- guarded by `featuredNums.length === 0`, stops re-running after first set.
       if (defaults.length > 0) saveFeatured(defaults);
@@ -2876,7 +2916,7 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
 
   const totalShows = talkShows.length;
   const totalGenres = genres.length;
-  const withImages = talkShows.filter(s => s.images && s.images.length > 0).length;
+  const withImages = talkShows.filter(s => (s.programImages && s.programImages.length > 0) || (s.images && s.images.length > 0)).length;
   const uploadedPct = totalShows > 0 ? Math.round((uploadedCount / totalShows) * 100) : 0;
 
   // Donut chart geometry — 200×200 SVG, 16 segments max for readability
@@ -3704,6 +3744,7 @@ function ProgramsView({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
           <input
+            data-testid="archive-search-input"
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -4174,12 +4215,12 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
         )}
 
         {/* Multi-image badge — shows count when more than 1 image */}
-        {show.images && show.images.length > 1 && (
+        {((show.programImages?.length || 0) + (show.images?.length || 0)) > 1 && (
           <span
             className="absolute top-2 right-2 text-xs px-2 py-0.5 rounded-md backdrop-blur font-bold flex items-center gap-1"
             style={{ background: 'rgba(0, 0, 0, 0.75)', color: 'white' }}
           >
-            🖼 {show.images.length.toLocaleString('fa-IR')}
+            🖼 {((show.programImages?.length || 0) + (show.images?.length || 0)).toLocaleString('fa-IR')}
           </span>
         )}
 
@@ -4190,7 +4231,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
             style={{
               background: 'rgba(220, 38, 38, 0.85)',
               color: 'white',
-              top: show.images && show.images.length > 1 ? '36px' : '8px',
+              top: ((show.programImages?.length || 0) + (show.images?.length || 0)) > 1 ? '36px' : '8px',
               right: '8px',
             }}
           >
@@ -4508,8 +4549,11 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
         {/* Content */}
         <div className="p-6">
           {/* Image gallery — all images, not just the cover */}
+          {show.programImages && show.programImages.length > 0 && (
+            <ShowImageGallery images={show.programImages} showName={show.name} title="تصاویر معرفی برنامه" />
+          )}
           {show.images && show.images.length > 0 && (
-            <ShowImageGallery images={show.images} showName={show.name} />
+            <ShowImageGallery images={show.images} showName={show.name} title="تصاویر دکور و استودیو" />
           )}
 
           {/* Persian description */}
@@ -4970,6 +5014,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
       });
+      if (handleAuthFailure(res)) return;
       const data = await res.json();
       if (!res.ok || data.error) {
         showToast(`خطا: ${data.error || 'دریافت اطلاعات ناموفق بود'}`);
@@ -4977,70 +5022,60 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
-      let importedImage = info.image;
+      // Select artwork by intent: decor imports populate the legacy decor
+      // gallery; programme imports populate the independent poster gallery.
+      let importedImage = hasDecor(form)
+        ? (info.decorImage || info.image)
+        : (info.programImage || info.image || info.decorImage);
       if (typeof importedImage === 'string' && /^https:\/\//i.test(importedImage)) {
-        const imageResponse = await fetch(getApiUrl('api/import-image'), {
+        const imageResponse = await fetch('/api/import-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ url: importedImage }),
         });
+        if (handleAuthFailure(imageResponse)) return;
         const imageResult = await imageResponse.json().catch(() => ({}));
         if (!imageResponse.ok || typeof imageResult.dataUrl !== 'string') {
-          showToast(imageResult.error || 'تصویر دریافت شد اما ذخیره‌سازی آن ناموفق بود؛ لینک صفحهٔ برنامه یا تصویر را بررسی کنید.');
-          return;
+          importedImage = undefined;
+          showToast(imageResult.error || 'تصویر دریافت نشد؛ سایر اطلاعات قابل تکمیل اعمال می‌شوند.');
+        } else {
+          importedImage = imageResult.dataUrl;
         }
-        importedImage = imageResult.dataUrl;
-      }
-      if (editingShow) {
-        // Editing an existing program from an external page is image-only.
-        // Existing curated metadata must never be replaced by imported text.
-        if (!importedImage || typeof importedImage !== 'string') {
-          showToast('از این لینک تصویر قابل دریافت نبود؛ اطلاعات فعلی برنامه بدون تغییر ماند.');
-          return;
-        }
-        const existingImages = Array.isArray(form.images) ? form.images : [];
-        if (existingImages.includes(importedImage)) {
-          showToast('این تصویر قبلاً به برنامه اضافه شده است.');
-          return;
-        }
-        if (existingImages.length >= 8) {
-          showToast('حداکثر ۸ تصویر برای هر برنامه قابل ثبت است.');
-          return;
-        }
-        setForm({ ...form, images: [...existingImages, importedImage] });
-        showToast('تصویر اضافه شد؛ سایر اطلاعات برنامه بدون تغییر ماند.');
-        return;
       }
 
-      // On creation, fill available fields without overwriting user-entered data.
+      // Both add and edit flows enrich only blank fields. Existing curated
+      // values are never overwritten by an external metadata provider.
       const updated = { ...form };
       if (info.title && !updated.name) updated.name = info.title;
       if (info.description && !updated.descriptionFa) {
         updated.descriptionFa = info.description;
         if (!updated.summary) updated.summary = info.description.substring(0, 200);
       }
-      if (importedImage) {
-        const existingImages = updated.images || [];
-        if (!existingImages.includes(importedImage) && existingImages.length < 8) {
-          updated.images = [...existingImages, importedImage];
-        }
-      }
       if (info.country && !updated.country) updated.country = info.country;
       if (info.imdbUrl && !updated.imdb) updated.imdb = info.imdbUrl;
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
+      if (importedImage) {
+        const targetKey = hasDecor(form) ? 'images' : 'programImages';
+        const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
+        if (!existingImages.includes(importedImage) && existingImages.length < 8) {
+          updated[targetKey] = [...existingImages, importedImage];
+        } else if (existingImages.includes(importedImage)) {
+          showToast('این تصویر قبلاً در همین بخش ثبت شده است.');
+        }
+      }
       try {
         const sourceUrl = new URL(fetchUrl);
         const sourceHost = sourceUrl.hostname.toLowerCase();
         if (!updated.imdb && (sourceHost === 'imdb.com' || sourceHost.endsWith('.imdb.com'))) updated.imdb = sourceUrl.href;
         if (!updated.wikipedia && (sourceHost === 'wikipedia.org' || sourceHost.endsWith('.wikipedia.org'))) updated.wikipedia = sourceUrl.href;
       } catch {
-        // The API validates source URLs; do not persist malformed fallback values.
+        // Name-only lookups have no source URL.
       }
       if (updated.name && !updated.youtube) {
         updated.youtube = `https://www.youtube.com/results?search_query=${encodeURIComponent(updated.name)}`;
       }
       if (updated.name && !updated.socialPost) {
-        updated.socialPost = `🎬 ${updated.name}\n\n📝 ${updated.descriptionFa || ''}\n\n#بانک_رسانه #تاک_شو`;
+        updated.socialPost = `🎬 ${updated.name}\\n\\n📝 ${updated.descriptionFa || ''}\\n\\n#بانک_رسانه #تاک_شو`;
       }
       setForm(updated);
       showToast(t('add.autoFetchSuccess'));
@@ -5118,6 +5153,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
     // Ensure images and tags arrays exist
     if (!finalForm.images) finalForm.images = [];
+    if (!finalForm.programImages) finalForm.programImages = [];
     if (!finalForm.tags) finalForm.tags = [];
 
     // Update state with the final form
@@ -5385,11 +5421,45 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         {/* Multi-image upload section — up to 8 images per show */}
         <ImageGalleryEditor
+          title="تصاویر دکور و استودیو"
+          imageKind="decor"
           images={form.images || []}
-          onChange={(imgs) => setForm({ ...form, images: imgs })}
+          onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
           programLogo={form.programLogo || ''}
           onProgramLogoChange={(logo) => setForm({ ...form, programLogo: logo })}
           showToast={showToast}
+          showName={form.name || ''}
+          category={form.category || ''}
+          onMetadata={(info) => setForm((prev) => ({
+            ...prev,
+            name: prev.name || info.title || '',
+            descriptionFa: prev.descriptionFa || info.description || '',
+            summary: prev.summary || (info.description || '').slice(0, 200),
+            country: prev.country || info.country || '',
+            imdb: prev.imdb || info.imdbUrl || '',
+            wikipedia: prev.wikipedia || info.wikiUrl || '',
+          }))}
+        />
+        <ImageGalleryEditor
+          title="تصاویر معرفی و پوستر برنامه"
+          imageKind="program"
+          images={form.programImages || []}
+          onChange={(imgs) => setForm((prev) => ({ ...prev, programImages: imgs }))}
+          programLogo=""
+          onProgramLogoChange={() => {}}
+          showToast={showToast}
+          showLogoPicker={false}
+          showName={form.name || ''}
+          category={form.category || ''}
+          onMetadata={(info) => setForm((prev) => ({
+            ...prev,
+            name: prev.name || info.title || '',
+            descriptionFa: prev.descriptionFa || info.description || '',
+            summary: prev.summary || (info.description || '').slice(0, 200),
+            country: prev.country || info.country || '',
+            imdb: prev.imdb || info.imdbUrl || '',
+            wikipedia: prev.wikipedia || info.wikiUrl || '',
+          }))}
         />
 
         {/* Tags editor — comma-separated input + quick-add preset buttons */}
@@ -5493,12 +5563,18 @@ function FormSelect({ label, value, onChange, options }: {
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
   onProgramLogoChange: (logo: string) => void;
   showToast: (msg: string) => void;
+  title?: string;
+  imageKind?: 'decor' | 'program';
+  showLogoPicker?: boolean;
+  showName?: string;
+  category?: string;
+  onMetadata?: (info: Record<string, string>) => void;
 }) {
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
@@ -5530,11 +5606,55 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
 
     setImportingUrl(true);
     try {
-      const response = await fetch(getApiUrl('api/import-image'), {
+      let sourceUrl = trimmed;
+      // Page URLs can also enrich programme metadata. Merge only empty fields,
+      // then import artwork into the gallery selected by the user.
+      if (!trimmed.startsWith('data:image/')) {
+        try {
+          const infoResponse = await fetch('/api/fetch-show-info', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({ url: trimmed, category, showName, isDecor: imageKind === 'decor' }),
+          });
+          if (handleAuthFailure(infoResponse)) return;
+          const infoPayload = await infoResponse.json().catch(() => ({}));
+          if (infoResponse.ok && infoPayload.info) {
+            const info = infoPayload.info as Record<string, string>;
+            onMetadata?.(info);
+            const preferredImage = imageKind === 'decor'
+              ? (info.decorImage || info.image)
+              : (info.programImage || info.image || info.decorImage);
+            if (typeof preferredImage === 'string' && /^https:\/\//i.test(preferredImage)) {
+              sourceUrl = preferredImage;
+            } else {
+              showToast('اطلاعات برنامه خوانده شد، اما تصویر مناسب برای این بخش پیدا نشد.');
+              return;
+            }
+          } else {
+            // Never pass a failed IMDb/Wikipedia page to the generic image
+            // resolver: in decor mode that could accidentally import an IMDb poster.
+            try {
+              const pageHost = new URL(trimmed).hostname.toLowerCase();
+              if (pageHost === 'imdb.com' || pageHost.endsWith('.imdb.com')
+                || pageHost === 'wikipedia.org' || pageHost.endsWith('.wikipedia.org')
+                || pageHost === 'commons.wikimedia.org') {
+                showToast(infoPayload.error || 'خواندن اطلاعات از این صفحه ناموفق بود؛ تصویر نامرتبط وارد نشد.');
+                return;
+              }
+            } catch {
+              // Invalid URL will be rejected by the image importer below.
+            }
+          }
+        } catch {
+          // Direct image URLs are not metadata pages; continue with image import.
+        }
+      }
+      const response = await fetch('/api/import-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ url: trimmed }),
+        body: JSON.stringify({ url: sourceUrl }),
       });
+      if (handleAuthFailure(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || typeof result.dataUrl !== 'string') {
         showToast(result.error || 'دریافت تصویر از لینک ناموفق بود');
@@ -5542,6 +5662,10 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       }
       if (images.length >= MAX_IMAGES) {
         showToast(`حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')} تصویر مجاز است`);
+        return;
+      }
+      if (images.includes(result.dataUrl)) {
+        showToast('این تصویر قبلاً در این بخش ثبت شده است.');
         return;
       }
       onChange([...images, result.dataUrl]);
@@ -5570,11 +5694,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       try {
         const formData = new FormData();
         formData.set('file', file, file.name);
-        const response = await fetch(getApiUrl('api/import-image'), {
+        const response = await fetch('/api/import-image', {
           method: 'POST',
           headers: authHeaders(),
           body: formData,
         });
+        if (handleAuthFailure(response)) break;
         const result = await response.json().catch(() => ({}));
         if (!response.ok || typeof result.dataUrl !== 'string') {
           throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
@@ -5609,12 +5734,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     <div className="p-4 rounded-xl" style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.15)' }}>
       <div className="flex items-center justify-between mb-3">
         <h4 className="font-bold" style={{ color: '#f0fdf4' }}>
-          🖼 تصاویر برنامه
+          🖼 {title}
           <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
             ({images.length.toLocaleString('fa-IR')} از {MAX_IMAGES.toLocaleString('fa-IR')})
           </span>
         </h4>
-        {images.length > 0 && (
+        {showLogoPicker && images.length > 0 && (
           <span className="text-xs" style={{ color: programLogo ? '#fbbf24' : '#54D9C0' }}>
             {programLogo ? 'لوگوی برنامه انتخاب شده' : 'برای تعیین لوگوی برنامه، روی تصویر موردنظر بزنید'}
           </span>
@@ -6826,11 +6951,27 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const { t, lang } = useLang();
   useEscapeKey(onClose);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
-  const [postText, setPostText] = useState(
-    shows.length === 1
-      ? `🎬 ${shows[0].name}\n\n📝 ${shows[0].descriptionFa}\n\n🏷 ${shows[0].category.replace(/^\d+\.\s*/, '')}\n\n🔗 تماشا: ${shows[0].youtube}\n\n#بانک_رسانه #تاک_شو #برنامه_تلویزیونی`
-      : `🎬 ${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب بانک رسانه\n\n${shows.map(s => `• ${s.name} — ${s.descriptionFa.substring(0, 60)}...`).join('\n\n')}\n\n#بانک_رسانه #تاک_شو`
-  );
+  const [postText, setPostText] = useState(() => {
+    if (shows.length === 1) {
+      const s = shows[0] as any;
+      const cat = String(s.category || '').replace(/^\d+\.\s*/, '').split('|')[0].trim();
+      const parts: string[] = [`🎬 ${s.name || ''}`];
+      if (cat) parts.push(`🏷 دسته‌بندی: ${cat}`);
+      if (s.country) parts.push(`🌍 کشور: ${s.country}`);
+      const desc = s.descriptionFa || s.summary || '';
+      if (desc) parts.push(`📝 ${desc}`);
+      const links: string[] = [];
+      if (s.imdb) links.push(`IMDb: ${s.imdb}`);
+      if (s.wikipedia) links.push(`ویکی‌پدیا: ${s.wikipedia}`);
+      if (s.youtube) links.push(`YouTube: ${s.youtube}`);
+      if (links.length) parts.push(`🔗 ${links.join('  |  ')}`);
+      const tags = Array.isArray(s.tags) && s.tags.length ? s.tags.join('، ') : '';
+      if (tags) parts.push(`🔖 ${tags}`);
+      parts.push('\n#بانک_رسانه #تاک_شو #برنامه_تلویزیونی');
+      return parts.join('\n\n');
+    }
+    return `🎬 ${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب بانک رسانه\n\n${shows.map(s => `• ${s.name}`).join('\n')}\n\n📦 برای مشاهدهٔ جزئیات کامل هر برنامه، روی نام آن در آرشیو کلیک کنید.\n\n#بانک_رسانه #تاک_شو #برنامه_تلویزیونی`;
+  });
   // Direct-send state (Telegram / Bale only)
   const [botConfig, setBotConfig] = useState<SocialBotConfig | null>(() => loadBotConfig());
   const [sending, setSending] = useState(false);
@@ -6838,7 +6979,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageUrl = shows.length === 1
-    ? ((shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
         || (shows[0].imageSource
           ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource)}`)
           : undefined))
@@ -6883,7 +7024,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       // Telegram receives the actual image bytes rather than an unreachable
       // localhost URL.
       if (publishImageUrl && !publishImageUrl.startsWith('data:') &&
-          (!/^https:\/\//i.test(publishImageUrl) || (shows.length === 1 && shows[0].imageSource && !(shows[0].images || []).length))) {
+          (!/^https:\/\//i.test(publishImageUrl) || (shows.length === 1 && shows[0].imageSource && !(shows[0].programImages || []).length))) {
         const imageResponse = await fetch(publishImageUrl, { headers: authHeaders() });
         if (!imageResponse.ok) throw new Error('تصویر اصلی برنامه از پایگاه داده دریافت نشد');
         const imageBlob = await imageResponse.blob();
@@ -6898,7 +7039,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       // This avoids asking Bale to fetch a temporary or unsupported image format.
       if (publishImageUrl && /^https:\/\//i.test(publishImageUrl)) {
         try {
-          const normalizedResponse = await fetch(getApiUrl('api/import-image'), {
+          const normalizedResponse = await fetch('/api/import-image', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
             body: JSON.stringify({ url: publishImageUrl }),
@@ -6956,7 +7097,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         try {
           let logoSource = selectedProgramLogo;
           if (/^https:\/\//i.test(logoSource)) {
-            const logoResponse = await fetch(getApiUrl('api/import-image'), {
+            const logoResponse = await fetch('/api/import-image', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...authHeaders() },
               body: JSON.stringify({ url: logoSource }),
@@ -7202,9 +7343,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     // first frame of the exported MP4 and retain the designed background.
     let coverDrawn = false;
     const firstShow = shows[0] as any;
-    const imageList = Array.isArray(firstShow?.images) ? firstShow.images : [];
-    const coverSource = (typeof firstShow?.programLogo === 'string' && firstShow.programLogo)
-      || imageList.find((value: unknown) => typeof value === 'string' && value.length > 0);
+    const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
+    const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
+      || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
     if (typeof coverSource === 'string') {
       try {
         const image = await loadImage(coverSource);
@@ -7389,58 +7530,42 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
             </div>
           </div>
 
-          {/* Post preview — with image + description */}
+          {/* Complete Bale post preview: video slide, artwork slide, then caption. */}
           <div>
-            <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>پیش‌نمایش پست</h4>
-            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid rgba(0,0,0,0.1)' }}>
-              {/* Card image preview — real program image or 1080x1080 social card */}
-              <div
-                className="relative overflow-hidden"
-                style={{
-                  aspectRatio: '1/1',
-                  background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)',
-                  maxHeight: '400px',
-                }}
-              >
-                {/* Real program image as background if available */}
-                {shows.length === 1 && shows[0].images && shows[0].images.length > 0 && (
-                  <img
-                    src={shows[0].images[0]}
-                    alt={shows[0].name}
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'cover',
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      opacity: 0.7,
-                    }}
-                    onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                  />
+            <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>پیش‌نمایش کامل پست</h4>
+            <div className="rounded-xl overflow-hidden p-3 space-y-3" style={{ border: '1px solid rgba(0,0,0,0.1)', background: 'rgba(255,255,255,0.04)' }}>
+              {directVideoUrl && (
+                <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
+                  <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
+                  <video src={directVideoUrl} controls playsInline muted preload="metadata"
+                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'contain', background: '#000' }} />
+                </div>
+              )}
+              <div className="rounded-xl overflow-hidden" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)' }}>
+                {directVideoUrl && <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر و معرفی برنامه</div>}
+                {shows.length === 1 && ((shows[0].programImages || [])[0] || shows[0].programLogo) && (
+                  <img src={shows[0].programLogo || (shows[0].programImages || [])[0]} alt={shows[0].name}
+                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'cover', display: 'block' }}
+                    onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                 )}
-                {/* Dark overlay for text readability */}
-                <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(1,10,5,0.3) 0%, rgba(1,10,5,0.8) 100%)' }}></div>
-
-                <div className="relative z-10 h-full flex flex-col items-center justify-center p-8 text-center text-white">
-                  <div className="text-xs mb-3 opacity-60">بانک رسانه</div>
-                  <div className="text-2xl font-bold mb-4">
+                <div className="relative z-10 p-5 text-center text-white">
+                  <div className="text-xs mb-2 opacity-70">بانک رسانه</div>
+                  <div className="text-xl font-bold mb-3">
                     {shows.length === 1 ? shows[0].name : `${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب`}
                   </div>
-                  {/* Description */}
-                  <div className="text-sm opacity-80 max-w-xs line-clamp-3" style={{ lineHeight: 1.6 }}>
+                  <div className="text-sm opacity-90" style={{ lineHeight: 1.7 }}>
                     {shows.length === 1
-                      ? shows[0].descriptionFa
+                      ? (shows[0].descriptionFa || shows[0].summary || 'توضیحات برنامه ثبت نشده است')
                       : shows.slice(0, 3).map(s => `• ${s.name}`).join('  ')
                     }
                   </div>
-                  {/* Category badge */}
-                  <div className="mt-4 px-4 py-1.5 rounded-full text-xs" style={{ background: 'rgba(255,255,255,0.2)', backdropFilter: 'blur(8px)' }}>
+                  <div className="mt-3 inline-block px-4 py-1.5 rounded-full text-xs" style={{ background: 'rgba(255,255,255,0.2)' }}>
                     {shows[0]?.category?.replace(/^\d+\.\s*/, '') || 'تاک‌شو'}
                   </div>
                 </div>
               </div>
-              {/* Post text — editable */}
+              <div className="px-2">
+                <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
               <textarea
                 value={postText}
                 onChange={(e) => setPostText(e.target.value)}
@@ -7456,6 +7581,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                   resize: 'vertical',
                 }}
               />
+              </div>
               <div className="mt-1 text-xs text-right" style={{ color: directCaptionTooLong ? '#fca5a5' : 'rgba(244,255,255,0.65)' }}>
                 {postText.length.toLocaleString('fa-IR')} / {mediaCaptionLimit.toLocaleString('fa-IR')} نویسه
                 {directCaptionTooLong ? ' — کپشن از حد مجاز بیشتر است' : ''}
@@ -7756,7 +7882,7 @@ function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
 // ============================================
 // EXPORT PREVIEW MODAL — preview PDF/Excel before download
 // ============================================
-function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitle, organization }: {
+function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitle, organization, canEditReport }: {
   shows: TalkShow[];
   format: 'pdf' | 'excel';
   onClose: () => void;
@@ -7764,6 +7890,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   title?: string;
   subtitle?: string;
   organization?: string;
+  canEditReport?: boolean;
 }) {
   const { t, lang } = useLang();
   useEscapeKey(onClose);
@@ -7774,17 +7901,28 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const [pdfPreviewError, setPdfPreviewError] = useState('');
   const [pdfPreviewKey, setPdfPreviewKey] = useState('');
   const pdfObjectUrlRef = useRef<string | null>(null);
-  const [savedReportSettings, setSavedReportSettings] = useState<{ title?: string; subtitle?: string; organization?: string } | null>(null);
+  const [savedReportSettings, setSavedReportSettings] = useState<{ title?: string; subtitle?: string; organization?: string; reportText?: string } | null>(null);
   const [excelPage, setExcelPage] = useState(0);
+  // Editable report fields — the admin/manager can tweak title, subtitle,
+  // organization and the default report text right in the export modal, then
+  // refresh the preview or save them as the new defaults.
+  const [editTitle, setEditTitle] = useState('');
+  const [editSubtitle, setEditSubtitle] = useState('');
+  const [editOrg, setEditOrg] = useState('');
+  const [editReportText, setEditReportText] = useState('');
+  const [fieldsReady, setFieldsReady] = useState(format !== 'pdf');
+  const [generateNonce, setGenerateNonce] = useState(0);
+  const [savingDefaults, setSavingDefaults] = useState(false);
+  const [defaultsStatus, setDefaultsStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const fallbackTitle = t('reports.report1Title');
   const fallbackSubtitle = t('app.tagline');
-  const reportTitle = title || savedReportSettings?.title || fallbackTitle;
-  const reportSubtitle = subtitle || savedReportSettings?.subtitle || fallbackSubtitle;
-  const reportOrganization = organization || savedReportSettings?.organization || 'بانک رسانه';
+  const reportTitle = editTitle || title || savedReportSettings?.title || fallbackTitle;
+  const reportSubtitle = editSubtitle || subtitle || savedReportSettings?.subtitle || fallbackSubtitle;
+  const reportOrganization = editOrg || organization || savedReportSettings?.organization || 'بانک رسانه';
   const previewKey = useMemo(
-    () => JSON.stringify({ shows, title, subtitle, organization, fallbackTitle, fallbackSubtitle }),
-    [shows, title, subtitle, organization, fallbackTitle, fallbackSubtitle],
+    () => JSON.stringify({ shows, generateNonce, fieldsReady }),
+    [shows, generateNonce, fieldsReady],
   );
   const pdfReady = format === 'pdf' && !!pdfPreviewBlob && !!pdfPreviewUrl && pdfPreviewKey === previewKey;
   const pdfPreviewLoading = format === 'pdf' && !pdfReady && !pdfPreviewError;
@@ -7820,6 +7958,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       ...show,
       programLogo: undefined, // Not used in the archive PDF and may be a large inline image.
       images: [], // Only compact thumbnails created below are sent to the PDF endpoint.
+      programImages: [], // Avoid sending full poster payloads to the PDF endpoint.
     }));
     const candidates = sourceShows.slice(0, 24);
     for (let offset = 0; offset < candidates.length; offset += 6) {
@@ -7827,7 +7966,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       await Promise.all(batch.map(async (show, batchIndex) => {
         const targetIndex = offset + batchIndex;
         try {
-          const inlineImage = (show.images || []).find((image) => image.startsWith('data:image/'));
+          const inlineImage = (show.programImages || []).find((image) => image.startsWith('data:image/'));
           let imageBlob: Blob | null = null;
           if (inlineImage) {
             const response = await fetch(inlineImage, { signal });
@@ -7850,36 +7989,64 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     return prepared;
   };
 
+  // Load saved report settings once on mount and initialize the editable
+  // fields so the first preview matches what the user sees in the inputs.
   useEffect(() => {
     if (format !== 'pdf') return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const settingsResponse = await fetch('/api/settings/report', {
+          headers: authHeaders(),
+          cache: 'no-store',
+        });
+        let saved: { title?: string; subtitle?: string; organization?: string; reportText?: string } = {};
+        if (settingsResponse.ok) saved = await settingsResponse.json();
+        if (cancelled) return;
+        setSavedReportSettings(saved);
+        setEditTitle(title || saved.title || fallbackTitle);
+        setEditSubtitle(subtitle || saved.subtitle || fallbackSubtitle);
+        setEditOrg(organization || saved.organization || 'بانک رسانه');
+        setEditReportText(saved.reportText || '');
+        setFieldsReady(true);
+      } catch {
+        if (cancelled) return;
+        setEditTitle(title || fallbackTitle);
+        setEditSubtitle(subtitle || fallbackSubtitle);
+        setEditOrg(organization || 'بانک رسانه');
+        setFieldsReady(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Keep the latest editable values in a ref so the generation effect (which
+  // depends only on generateNonce) always reads the current input values.
+  const editFieldsRef = useRef({ editTitle, editSubtitle, editOrg, editReportText });
+  useEffect(() => { editFieldsRef.current = { editTitle, editSubtitle, editOrg, editReportText }; });
+
+  useEffect(() => {
+    if (format !== 'pdf') return;
+    if (!fieldsReady) return;
 
     const controller = new AbortController();
     let timedOut = false;
     const timeoutId = window.setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, 55_000);
+    }, 90_000);
     (async () => {
       try {
-        let saved: { title?: string; subtitle?: string; organization?: string } = {};
-        const settingsResponse = await fetch('/api/settings/report', {
-          headers: authHeaders(),
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        if (settingsResponse.ok) {
-          saved = await settingsResponse.json();
-          if (!controller.signal.aborted) setSavedReportSettings(saved);
-        }
+        const saved = savedReportSettings || {};
+        const effectiveTitle = editFieldsRef.current.editTitle || saved.title || title || fallbackTitle;
+        const effectiveSubtitle = editFieldsRef.current.editSubtitle || saved.subtitle || subtitle || fallbackSubtitle;
+        const effectiveOrganization = editFieldsRef.current.editOrg || saved.organization || organization || 'بانک رسانه';
+        const effectiveReportText = editFieldsRef.current.editReportText || saved.reportText || '';
         if (!controller.signal.aborted) {
           setPdfPreviewBlob(null);
           setPdfPreviewUrl('');
           setPdfPreviewError('');
         }
-
-        const effectiveTitle = title || saved.title || fallbackTitle;
-        const effectiveSubtitle = subtitle || saved.subtitle || fallbackSubtitle;
-        const effectiveOrganization = organization || saved.organization || 'بانک رسانه';
         const preparedShows = await preparePdfShows(shows, controller.signal);
         const response = await fetch('/api/export-pdf-file', {
           method: 'POST',
@@ -7889,6 +8056,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             title: effectiveTitle,
             subtitle: effectiveSubtitle,
             organization: effectiveOrganization,
+            reportText: effectiveReportText,
           }),
           signal: controller.signal,
         });
@@ -7913,7 +8081,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       } catch (error) {
         if (!controller.signal.aborted || timedOut) {
           setPdfPreviewError(timedOut
-            ? 'ساخت پیش‌نمایش PDF بیش از ۵۵ ثانیه طول کشید. اتصال API یا حجم تصاویر را بررسی کنید و دوباره تلاش کنید.'
+            ? 'ساخت پیش‌نمایش PDF بیش از ۹۰ ثانیه طول کشید. اتصال API یا حجم تصاویر را بررسی کنید و دوباره تلاش کنید.'
             : error instanceof Error ? error.message : 'ساخت پیش‌نمایش PDF ناموفق بود');
         }
       } finally {
@@ -7925,7 +8093,32 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       window.clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [format, shows, title, subtitle, organization, fallbackTitle, fallbackSubtitle, previewKey]);
+  }, [format, shows, generateNonce, fieldsReady, previewKey]);
+
+  // Save the current editable values as the new report defaults.
+  const handleSaveDefaults = async () => {
+    setSavingDefaults(true);
+    setDefaultsStatus(null);
+    try {
+      const res = await fetch('/api/settings/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          title: editTitle,
+          subtitle: editSubtitle,
+          organization: editOrg,
+          reportText: editReportText,
+        }),
+      });
+      if (!res.ok) throw new Error('ذخیره ناموفق بود');
+      setDefaultsStatus({ ok: true, msg: 'تنظیمات پیش‌فرض گزارش ذخیره شد' });
+    } catch {
+      setDefaultsStatus({ ok: false, msg: 'ذخیرهٔ تنظیمات پیش‌فرض ناموفق بود' });
+    } finally {
+      setSavingDefaults(false);
+      window.setTimeout(() => setDefaultsStatus(null), 3000);
+    }
+  };
 
   useEffect(() => () => {
     if (pdfObjectUrlRef.current) URL.revokeObjectURL(pdfObjectUrlRef.current);
@@ -8060,21 +8253,81 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
 
         <div className="p-5">
           <div className="mb-4 p-4 rounded-xl" style={{ background: 'rgba(13, 124, 74,0.08)', border: '1px solid rgba(13, 124, 74,0.2)' }}>
-            <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div className="flex items-center justify-between gap-4 flex-wrap mb-3">
               <div>
                 <div className="text-sm" style={{ color: '#99f6e4' }}>{t('export.programCount')}</div>
                 <div className="text-2xl font-bold" style={{ color: '#54D9C0' }}>{shows.length.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}</div>
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm" style={{ color: '#99f6e4' }}>عنوان گزارش</div>
-                <div className="text-base font-bold" style={{ color: '#f0fdf4' }}>{reportTitle}</div>
-                <div className="text-xs" style={{ color: 'rgba(244,255,255,0.7)' }}>{reportSubtitle} — {reportOrganization}</div>
               </div>
               <div>
                 <div className="text-sm" style={{ color: '#99f6e4' }}>{t('export.format')}</div>
                 <div className="text-2xl font-bold" style={{ color: format === 'pdf' ? '#dc2626' : '#0d7c4a' }}>{format.toUpperCase()}</div>
               </div>
             </div>
+            {format === 'pdf' && canEditReport && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+                <label className="block">
+                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>عنوان گزارش</span>
+                  <input
+                    type="text"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg text-sm"
+                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>زیرعنوان</span>
+                  <input
+                    type="text"
+                    value={editSubtitle}
+                    onChange={(e) => setEditSubtitle(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg text-sm"
+                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>تهیه‌کننده / سازمان</span>
+                  <input
+                    type="text"
+                    value={editOrg}
+                    onChange={(e) => setEditOrg(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg text-sm"
+                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
+                  />
+                </label>
+                <label className="block sm:col-span-2">
+                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>متن پیش‌فرض گزارش (یادداشت پایانی)</span>
+                  <textarea
+                    value={editReportText}
+                    onChange={(e) => setEditReportText(e.target.value)}
+                    rows={2}
+                    className="w-full px-3 py-2 rounded-lg text-sm resize-y"
+                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
+                  />
+                </label>
+                <div className="sm:col-span-2 flex gap-2 flex-wrap">
+                  <button
+                    onClick={() => setGenerateNonce((n) => n + 1)}
+                    disabled={pdfPreviewLoading}
+                    className="px-4 py-2 rounded-lg text-xs font-bold"
+                    style={{ background: pdfPreviewLoading ? 'rgba(13,124,74,0.2)' : '#075B3B', color: '#fff', opacity: pdfPreviewLoading ? 0.6 : 1 }}
+                  >
+                    {pdfPreviewLoading ? 'در حال ساخت…' : '🔄 به‌روزرسانی پیش‌نمایش'}
+                  </button>
+                  <button
+                    onClick={handleSaveDefaults}
+                    disabled={savingDefaults}
+                    className="px-4 py-2 rounded-lg text-xs font-bold"
+                    style={{ background: 'rgba(13,124,74,0.15)', color: '#a7f3d0', border: '1px solid rgba(13,124,74,0.4)', opacity: savingDefaults ? 0.6 : 1 }}
+                  >
+                    {savingDefaults ? 'در حال ذخیره…' : '💾 ذخیره به‌عنوان پیش‌فرض'}
+                  </button>
+                  {defaultsStatus && (
+                    <span className="text-xs self-center" style={{ color: defaultsStatus.ok ? '#34d399' : '#fca5a5' }}>{defaultsStatus.msg}</span>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {format === 'pdf' && (
@@ -8181,7 +8434,11 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
 // USER SUGGESTIONS — submit for all users, inbox for administrators
 // ============================================
 function SuggestionsView({ currentUser, showToast }: { currentUser: User; showToast: (msg: string) => void }) {
-  const isAdmin = currentUser.role === 'admin' || currentUser.isSuperAdmin === true;
+  const isSuperAdmin = currentUser.isSuperAdmin === true;
+  const isManager = isSuperAdmin || (currentUser.permissions || []).includes('manage_settings');
+  const [settings, setSettings] = useState<{ enabled: boolean; adminViewAllowed: boolean } | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [canViewInbox, setCanViewInbox] = useState(false);
   const [message, setMessage] = useState('');
   const [category, setCategory] = useState('پیشنهاد');
   const [sending, setSending] = useState(false);
@@ -8190,17 +8447,46 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [savingId, setSavingId] = useState<number | null>(null);
   const statusLabels: Record<string, string> = { new: 'جدید', reviewing: 'در حال بررسی', resolved: 'رسیدگی شد', rejected: 'رد شد' };
+  const suggestionsEnabled = settings?.enabled !== false;
+
+  // Load suggestion-box settings, then determine inbox access.
+  const loadSettings = useCallback(async () => {
+    try {
+      const result = await api.getSuggestionsSettings();
+      const next = { enabled: result.enabled, adminViewAllowed: result.adminViewAllowed !== false };
+      setSettings(next);
+      setCanViewInbox(isSuperAdmin || (next.adminViewAllowed && (currentUser.permissions || []).includes('manage_users')));
+    } catch (error) {
+      // Defaults if the endpoint is unreachable (e.g. older API service).
+      setSettings({ enabled: true, adminViewAllowed: true });
+      setCanViewInbox(isSuperAdmin);
+    }
+  }, [isSuperAdmin, currentUser.permissions]);
+  useEffect(() => { Promise.resolve().then(() => { void loadSettings(); }); }, [loadSettings]);
+
   const load = useCallback(async () => {
-    if (!isAdmin) return;
+    if (!canViewInbox) return;
     setLoading(true);
     try {
       const result = await api.getSuggestions(150);
       setItems(result.suggestions || []);
       setNotes(Object.fromEntries((result.suggestions || []).map(item => [item.id, item.adminNote || ''])));
-    } catch (error) { showToast(error instanceof Error ? error.message : 'دریافت پیام‌ها ناموفق بود'); }
+    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'دریافت پیام‌ها ناموفق بود'); }
     finally { setLoading(false); }
-  }, [isAdmin, showToast]);
-  useEffect(() => { Promise.resolve().then(() => { void load(); }); }, [load]);
+  }, [canViewInbox, showToast]);
+  useEffect(() => { if (canViewInbox) Promise.resolve().then(() => { void load(); }); }, [load]);
+
+  const saveSetting = async (key: 'enabled' | 'adminViewAllowed', value: boolean) => {
+    setSavingSettings(true);
+    try {
+      const result = await api.updateSuggestionsSettings({ [key]: value });
+      setSettings(result.settings);
+      if (key === 'adminViewAllowed') setCanViewInbox(isSuperAdmin || (result.settings.adminViewAllowed && (currentUser.permissions || []).includes('manage_users')));
+      showToast('تنظیمات ذخیره شد');
+    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'ذخیره تنظیمات ناموفق بود'); }
+    finally { setSavingSettings(false); }
+  };
+
   const submit = async () => {
     if (message.trim().length < 8) { showToast('متن پیام را کامل‌تر بنویسید (حداقل ۸ نویسه)'); return; }
     setSending(true);
@@ -8208,8 +8494,8 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
       const result = await api.submitSuggestion({ message: message.trim(), category });
       setMessage('');
       showToast(result.message || 'پیام برای مدیر ثبت شد');
-      if (isAdmin) await load();
-    } catch (error) { showToast(error instanceof Error ? error.message : 'ثبت پیام ناموفق بود'); }
+      if (canViewInbox) await load();
+    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'ثبت پیام ناموفق بود'); }
     finally { setSending(false); }
   };
   const update = async (item: typeof items[number], status: string) => {
@@ -8218,26 +8504,54 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
       await api.updateSuggestion(item.id, { status, adminNote: notes[item.id] || '' });
       setItems(prev => prev.map(row => row.id === item.id ? { ...row, status, adminNote: notes[item.id] || '' } : row));
       showToast('وضعیت پیام ذخیره شد');
-    } catch (error) { showToast(error instanceof Error ? error.message : 'ذخیره تغییرات ناموفق بود'); }
+    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'ذخیره تغییرات ناموفق بود'); }
     finally { setSavingId(null); }
   };
   return (
     <div className="max-w-5xl mx-auto space-y-5">
-      <section className="premium-glass rounded-2xl p-5 sm:p-7">
-        <div className="flex items-center gap-3 mb-2"><span className="text-2xl">✉️</span><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>پیام و پیشنهاد به مدیر</h2></div>
-        <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیشنهاد، گزارش مشکل یا درخواست خود را مستقیم برای مدیر یا ادمین بفرستید. پیام در سامانه ثبت می‌شود تا قابل پیگیری باشد.</p>
-        <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-3 mb-3">
-          <select value={category} onChange={e => setCategory(e.target.value)} className="rounded-xl px-3 py-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 48 }}>
-            <option value="پیشنهاد">پیشنهاد قابلیت</option><option value="گزارش مشکل">گزارش مشکل</option><option value="درخواست">درخواست</option><option value="سایر">سایر</option>
-          </select>
-          <textarea value={message} onChange={e => setMessage(e.target.value)} rows={4} maxLength={5000} placeholder="پیام خود را اینجا بنویسید…" className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 112 }} />
-        </div>
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <span className="text-xs" style={{ color: '#b6e8d7' }}>{message.length.toLocaleString('fa-IR')} / ۵۰۰۰</span>
-          <button type="button" disabled={sending || message.trim().length < 8} onClick={() => void submit()} className="rounded-xl px-6 py-3 font-bold disabled:opacity-50" style={{ color: '#052e24', background: '#6ee7b7', minHeight: 48 }}>{sending ? 'در حال ارسال…' : 'ارسال پیام به مدیر'}</button>
-        </div>
-      </section>
-      {isAdmin && <section className="premium-glass rounded-2xl p-5 sm:p-7">
+      {/* Manager settings panel — enable/disable + admin view permission */}
+      {isManager && settings && (
+        <section className="premium-glass rounded-2xl p-5 sm:p-7">
+          <div className="flex items-center gap-3 mb-4"><span className="text-2xl">⚙️</span><h3 className="text-lg font-extrabold" style={{ color: '#f0fdf4' }}>تنظیمات صندوق پیشنهادات</h3></div>
+          <div className="space-y-3">
+            <label className="flex items-center gap-3 cursor-pointer" style={{ minHeight: 44 }}>
+              <input type="checkbox" checked={settings.enabled} disabled={savingSettings} onChange={e => void saveSetting('enabled', e.target.checked)} style={{ width: 20, height: 20, accentColor: '#10b981' }} />
+              <span className="text-sm" style={{ color: '#f0fdf4' }}>فعال بودن ثبت پیشنهاد برای کاربران</span>
+            </label>
+            <label className="flex items-center gap-3 cursor-pointer" style={{ minHeight: 44 }}>
+              <input type="checkbox" checked={settings.adminViewAllowed} disabled={savingSettings} onChange={e => void saveSetting('adminViewAllowed', e.target.checked)} style={{ width: 20, height: 20, accentColor: '#10b981' }} />
+              <span className="text-sm" style={{ color: '#f0fdf4' }}>اجازه مشاهده صندوق پیام‌ها برای ادمین‌ها (غیر از مدیر سیستم)</span>
+            </label>
+            <p className="text-xs" style={{ color: '#b6e8d7', lineHeight: 1.7 }}>مدیر سیستم همیشه می‌تواند صندوق را ببیند. با فعال کردن گزینهٔ دوم، ادمین‌هایی که مجوز مدیریت کاربران دارند هم می‌توانند پیام‌ها را ببینند و وضعیتشان را تغییر دهند.</p>
+          </div>
+        </section>
+      )}
+
+      {/* Submission form — only if suggestions are enabled */}
+      {suggestionsEnabled && (
+        <section className="premium-glass rounded-2xl p-5 sm:p-7">
+          <div className="flex items-center gap-3 mb-2"><span className="text-2xl">✉️</span><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>پیام و پیشنهاد به مدیر</h2></div>
+          <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیشنهاد، گزارش مشکل یا درخواست خود را مستقیم برای مدیر یا ادمین بفرستید. پیام در سامانه ثبت می‌شود تا قابل پیگیری باشد.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-3 mb-3">
+            <select value={category} onChange={e => setCategory(e.target.value)} className="rounded-xl px-3 py-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 48 }}>
+              <option value="پیشنهاد">پیشنهاد قابلیت</option><option value="گزارش مشکل">گزارش مشکل</option><option value="درخواست">درخواست</option><option value="سایر">سایر</option>
+            </select>
+            <textarea value={message} onChange={e => setMessage(e.target.value)} rows={4} maxLength={5000} placeholder="پیام خود را اینجا بنویسید…" className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 112 }} />
+          </div>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <span className="text-xs" style={{ color: '#b6e8d7' }}>{message.length.toLocaleString('fa-IR')} / ۵۰۰۰</span>
+            <button type="button" disabled={sending || message.trim().length < 8} onClick={() => void submit()} className="rounded-xl px-6 py-3 font-bold disabled:opacity-50" style={{ color: '#052e24', background: '#6ee7b7', minHeight: 48 }}>{sending ? 'در حال ارسال…' : 'ارسال پیام به مدیر'}</button>
+          </div>
+        </section>
+      )}
+      {!suggestionsEnabled && !canViewInbox && (
+        <section className="premium-glass rounded-2xl p-5 sm:p-7 text-center">
+          <p className="text-sm" style={{ color: '#c8f7e8' }}>ثبت پیشنهاد فعلاً توسط مدیر غیرفعال شده است.</p>
+        </section>
+      )}
+
+      {/* Inbox — only for users with view permission */}
+      {canViewInbox && <section className="premium-glass rounded-2xl p-5 sm:p-7">
         <div className="flex items-center justify-between gap-3 mb-4"><h3 className="font-extrabold text-lg" style={{ color: '#f0fdf4' }}>صندوق پیام کاربران ({items.length.toLocaleString('fa-IR')})</h3><button type="button" onClick={() => void load()} disabled={loading} className="rounded-lg px-4 py-2 font-bold" style={{ background: 'rgba(255,255,255,.16)', color: '#fff', minHeight: 42 }}>{loading ? 'در حال دریافت…' : 'به‌روزرسانی'}</button></div>
         {loading && <p style={{ color: '#d1fae5' }}>در حال دریافت پیام‌ها…</p>}
         {!loading && items.length === 0 && <p className="text-sm" style={{ color: '#c8f7e8' }}>هنوز پیامی ثبت نشده است.</p>}
@@ -8268,7 +8582,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
     text: talkShows.filter(s => s.source === 'متن').length,
     uploaded: uploadedShows.length,
     genres: new Set(talkShows.map(s => s.category)).size,
-    withImages: talkShows.filter(s => s.images && s.images.length > 0).length,
+    withImages: talkShows.filter(s => (s.programImages && s.programImages.length > 0) || (s.images && s.images.length > 0)).length,
   };
 
   // ---------- Report defaults (title/subtitle/organization) ----------
@@ -8370,6 +8684,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
   const reports = [
     { id: 1, title: t('reports.report1Title'), type: 'pdf', count: stats.total, date: '۱۴۰۴/۰۸/۲۵' },
     { id: 2, title: t('reports.report2Title'), type: 'excel', count: stats.uploaded, date: '۱۴۰۴/۰۸/۲۵' },
+    { id: 3, title: t('reports.report3Title'), type: 'excel', count: stats.total, date: '۱۴۰۴/۰۸/۲۵' },
   ];
 
   return (
@@ -8586,6 +8901,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
                       let shows: TalkShow[] = [];
                       if (r.id === 1) shows = talkShows;
                       else if (r.id === 2) shows = talkShows.filter(s => uploadedShows.includes(s.num));
+                      else if (r.id === 3) shows = talkShows;
                       if (shows.length === 0) { showToast(t('reports.noPrograms')); return; }
                       // Pass through the currently-edited defaults so the PDF
                       // preview + export reflect them even before saving.
@@ -10141,7 +10457,7 @@ function SettingsPasswordTab({
       <div>
         <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>🔑 تغییر رمز عبور</h3>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          رمز عبور خود را تغییر دهید. پس از تغییر، تمام نشست‌های فعال شما باطل شده و باید دوباره وارد شوید.
+          برای حفظ امنیت، نشست‌های قبلی باطل می‌شوند و پس از تغییر رمز، همین نشست با توکن تازه ادامه پیدا می‌کند.
         </p>
       </div>
 
@@ -10155,14 +10471,15 @@ function SettingsPasswordTab({
       </div>
 
       {[
-        { label: 'رمز فعلی', val: oldPw, set: setOldPw },
-        { label: 'رمز جدید', val: newPw, set: setNewPw },
-        { label: 'تکرار رمز جدید', val: confirmPw, set: setConfirmPw },
+        { label: 'رمز فعلی', testId: 'password-change-old', val: oldPw, set: setOldPw },
+        { label: 'رمز جدید', testId: 'password-change-new', val: newPw, set: setNewPw },
+        { label: 'تکرار رمز جدید', testId: 'password-change-confirm', val: confirmPw, set: setConfirmPw },
       ].map((f, i) => (
         <div key={i}>
           <label className="block text-sm font-bold mb-2" style={{ color: '#f0fdf4' }}>{f.label}</label>
           <div className="relative">
             <input
+              data-testid={f.testId}
               type={showPw ? 'text' : 'password'}
               dir="ltr"
               value={f.val}
@@ -10202,6 +10519,7 @@ function SettingsPasswordTab({
       )}
 
       <button
+        data-testid="password-change-submit"
         onClick={handleChange}
         disabled={saving}
         className="px-4 py-2.5 rounded-xl text-sm font-bold transition-all"

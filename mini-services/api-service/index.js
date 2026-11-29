@@ -44,7 +44,18 @@ const APP_DATA_DIR = process.env.BANKRESANEH_DATA_DIR
 const REPORT_SETTINGS_FILE = join(APP_DATA_DIR, 'report-settings.json');
 const REPORT_LOGO_FILE = join(APP_DATA_DIR, 'report-logo.bin');
 const REPORT_LOGO_META_FILE = join(APP_DATA_DIR, 'report-logo-meta.json');
+const SUGGESTIONS_SETTINGS_FILE = join(APP_DATA_DIR, 'suggestions-settings.json');
 try { if (!existsSync(APP_DATA_DIR)) mkdirSync(APP_DATA_DIR, { recursive: true }); } catch {}
+const DEFAULT_SUGGESTIONS_SETTINGS = {
+  enabled: true,
+  adminViewAllowed: true,
+  updatedAt: null,
+};
+function readSuggestionsSettings() {
+  let saved = {};
+  try { if (existsSync(SUGGESTIONS_SETTINGS_FILE)) saved = JSON.parse(readFileSync(SUGGESTIONS_SETTINGS_FILE, 'utf8')); } catch {}
+  return { ...DEFAULT_SUGGESTIONS_SETTINGS, ...saved };
+}
 const DEFAULT_REPORT_SETTINGS = {
   title: 'گزارش جامع آرشیو برنامه‌های تلویزیونی',
   subtitle: 'بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی',
@@ -130,6 +141,7 @@ db.exec(`
     wikipedia    TEXT NOT NULL DEFAULT '',
     socialPost   TEXT NOT NULL DEFAULT '',
     images       TEXT NOT NULL DEFAULT '[]',
+    program_images TEXT NOT NULL DEFAULT '[]',
     videos       TEXT NOT NULL DEFAULT '[]',
     program_logo_index INTEGER NOT NULL DEFAULT -1
   );
@@ -177,6 +189,10 @@ function addColumnIfMissing(table, column, definition) {
   }
 }
 
+// Upgrade existing SQLite installations before SHOW_COLUMNS uses these fields.
+addColumnIfMissing('shows', 'program_images', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('shows', 'videos', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('shows', 'program_logo_index', 'INTEGER NOT NULL DEFAULT -1');
 addColumnIfMissing('users', 'name', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'last_seen', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'job_title', "TEXT NOT NULL DEFAULT ''");
@@ -185,6 +201,9 @@ addColumnIfMissing('users', 'deputy', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'phone', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
+// Password rotation is optional. Clear the legacy forced-rotation flag so
+// accounts created by older builds regain their normal role permissions.
+db.prepare('UPDATE users SET must_change_password = 0 WHERE must_change_password <> 0').run();
 addColumnIfMissing('users', 'is_active', 'INTEGER NOT NULL DEFAULT 1');
 addColumnIfMissing('users', 'is_super_admin', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'permissions', "TEXT NOT NULL DEFAULT ''");
@@ -395,7 +414,7 @@ function publicUser(u, viewer) {
     createdAt: u.created_at, lastSeen: u.last_seen,
     online: u.last_seen && (nowSec() - u.last_seen) < 120,
     jobTitle: u.job_title || '', deputy: u.deputy || '', avatar: u.avatar || '',
-    mustChangePassword: !!u.must_change_password,
+    mustChangePassword: false,
     isActive: !u.is_active ? false : true,
     isSuperAdmin: !!u.is_super_admin,
     permissions: Array.from(perms),
@@ -418,8 +437,9 @@ function normalizePersianPluralSpacing(value) {
 
 function rowToShow(r) {
   if (!r) return null;
-  let images = [], videos = [];
+  let images = [], programImages = [], videos = [];
   try { images = JSON.parse(r.images || '[]'); } catch {}
+  try { programImages = JSON.parse(r.program_images || '[]'); } catch {}
   try { videos = JSON.parse(r.videos || '[]'); } catch {}
   let tags = [];
   try { tags = JSON.parse(r.tags || '[]'); } catch {}
@@ -432,19 +452,20 @@ function rowToShow(r) {
     colors: fa(r.colors), lighting: fa(r.lighting), summary: fa(r.summary),
     descriptionFa: fa(r.descriptionFa), operationalCapacity: fa(r.operational_capacity || ''), youtube: r.youtube, imdb: r.imdb,
     wikipedia: r.wikipedia, socialPost: fa(r.socialPost), country: fa(r.country || ''),
-    images, videos, tags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
+    images, programImages, videos, tags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
     isFilm: !!(r.is_film),
     // Expose the image source so the frontend can:
     //   1. know whether a BLOB image exists (non-empty string)
     //   2. use it as a cache-buster (?v=wikipedia) so cards re-fetch after update
     imageSource: r.image_source || '',
+    hasImage: !!(r.image_data && Number(r.image_data.length || r.image_data.byteLength || 0) > 0),
   };
 }
 
 const SHOW_COLUMNS = [
   'num', 'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
   'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa', 'operational_capacity',
-  'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'videos', 'tags',
+  'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'program_images', 'videos', 'tags',
   'is_film', 'country', 'decor_included', 'program_logo_index',
 ];
 function showToValues(s) {
@@ -454,6 +475,7 @@ function showToValues(s) {
     s.colors || '', s.lighting || '', s.summary || '', s.descriptionFa || '', s.operationalCapacity || '',
     s.youtube || '', s.imdb || '', s.wikipedia || '', s.socialPost || '',
     JSON.stringify(Array.isArray(s.images) ? s.images : []),
+    JSON.stringify(Array.isArray(s.programImages) ? s.programImages : []),
     JSON.stringify(Array.isArray(s.videos) ? s.videos : []),
     JSON.stringify(Array.isArray(s.tags) ? s.tags : []),
     s.isFilm ? 1 : 0, s.country || '',
@@ -593,7 +615,7 @@ function hasPermission(user, perm) {
 // Require a specific permission (not just a role).
 function requirePermission(req, perm) {
   const user = requireUser(req);
-  if (!user || user.must_change_password) return null;
+  if (!user) return null;
   if (!hasPermission(user, perm)) return null;
   return user;
 }
@@ -602,7 +624,6 @@ function requirePermission(req, perm) {
 function permissionFailure(req, message = 'Forbidden') {
   const user = requireUser(req);
   if (!user) return json({ error: 'Unauthorized' }, 401, req);
-  if (user.must_change_password) return json({ error: 'Password change required' }, 403, req);
   return json({ error: message }, 403, req);
 }
 
@@ -616,9 +637,7 @@ function requireUser(req) {
 }
 function requireRole(req, roles) {
   const user = requireUser(req);
-  // A forced password rotation must not lock users out of read-only archive
-  // access. All write/administrative endpoints use requirePermission(), which
-  // continues to enforce must_change_password until the password is changed.
+  // Authentication and role checks are independent of optional password changes.
   if (!user || !roles.includes(user.role)) return null;
   return user;
 }
@@ -873,16 +892,16 @@ async function seedDefaultAdmin() {
 
   if (existing.c === 0) {
     const initialHash = IS_LOOPBACK_HOST ? sha256('admin') : await hashPassword(INITIAL_ADMIN_PASSWORD);
-    db.prepare('INSERT INTO users (username, password_hash, role, name, must_change_password) VALUES (?, ?, ?, ?, 1)')
+    db.prepare('INSERT INTO users (username, password_hash, role, name, must_change_password) VALUES (?, ?, ?, ?, 0)')
       .run('admin', initialHash, 'admin', 'مدیر سیستم');
-    console.log('[seed] created default admin; password change is required at first login');
+    console.log('[seed] created default admin using the configured initial credential');
   } else if (stillUsingPublicDefault) {
     if (!IS_LOOPBACK_HOST) {
-      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?')
+      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?')
         .run(await hashPassword(INITIAL_ADMIN_PASSWORD), defaultAdmin.id);
       console.log('[security] replaced public default admin credential using BANKRESANEH_ADMIN_PASSWORD');
     } else {
-      db.prepare('UPDATE users SET must_change_password = 1 WHERE id = ?').run(defaultAdmin.id);
+      db.prepare('UPDATE users SET must_change_password = 0 WHERE id = ?').run(defaultAdmin.id);
     }
   }
 }
@@ -1100,7 +1119,6 @@ const server = Bun.serve({
     if (pathname === '/api/settings/report' && method === 'GET') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
-      if (user.must_change_password) return json({ error: 'Password change required' }, 403, req);
       let saved = {};
       try { if (existsSync(REPORT_SETTINGS_FILE)) saved = JSON.parse(readFileSync(REPORT_SETTINGS_FILE, 'utf8')); } catch {}
       return json({ ...DEFAULT_REPORT_SETTINGS, ...saved }, req);
@@ -1177,6 +1195,43 @@ const server = Bun.serve({
         return json({ ok: true, url: '/api/settings/logo', size: bytes.length }, req);
       } catch (error) {
         return json({ ok: false, error: 'ذخیره لوگوی گزارش ناموفق بود' }, 500, req);
+      }
+    }
+
+    // ----- Suggestions feature settings -----
+    // Manager (super_admin or manage_settings) can enable/disable the user
+    // suggestion box and control whether admins can view the inbox.
+    if (pathname === '/api/settings/suggestions' && method === 'GET') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      const settings = readSuggestionsSettings();
+      const isManager = !!user.is_super_admin || hasPermission(user, 'manage_settings');
+      // Regular users only need to know whether they can submit.
+      if (!isManager) return json({ enabled: settings.enabled }, req);
+      return json(settings, req);
+    }
+    if (pathname === '/api/settings/suggestions' && method === 'POST') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (!user.is_super_admin && !hasPermission(user, 'manage_settings')) {
+        return permissionFailure(req, 'فقط مدیر سیستم می‌تواند تنظیمات پیشنهادات را تغییر دهد');
+      }
+      let body;
+      try { body = await req.json(); } catch { return json({ ok: false, error: 'بدنه درخواست معتبر نیست' }, 400, req); }
+      const current = readSuggestionsSettings();
+      const next = {
+        enabled: typeof body.enabled === 'boolean' ? body.enabled : current.enabled,
+        adminViewAllowed: typeof body.adminViewAllowed === 'boolean' ? body.adminViewAllowed : current.adminViewAllowed,
+        updatedAt: new Date().toISOString(),
+      };
+      try {
+        const temporary = SUGGESTIONS_SETTINGS_FILE + '.tmp';
+        writeFileSync(temporary, JSON.stringify(next, null, 2), 'utf8');
+        renameSync(temporary, SUGGESTIONS_SETTINGS_FILE);
+        logActivity(user, 'update_settings', 'settings', 'suggestions', 'enabled=' + next.enabled + ' adminView=' + next.adminViewAllowed);
+        return json({ ok: true, settings: next }, req);
+      } catch (error) {
+        return json({ ok: false, error: 'ذخیره تنظیمات پیشنهادات ناموفق بود' }, 500, req);
       }
     }
 
@@ -2101,6 +2156,9 @@ const server = Bun.serve({
     if (pathname === '/api/suggestions' && method === 'POST') {
       const user = requireUser(req);
       if (!user) return json({ error: 'برای ثبت پیشنهاد ابتدا وارد حساب شوید' }, 401, req);
+      // Check if the suggestion box is enabled.
+      const sgSettings = readSuggestionsSettings();
+      if (!sgSettings.enabled) return json({ error: 'ثبت پیشنهاد فعلاً توسط مدیر غیرفعال شده است' }, 403, req);
       let body;
       try { body = await req.json(); } catch { return json({ error: 'متن پیام معتبر نیست' }, 400, req); }
       const message = String(body?.message || '').trim();
@@ -2114,16 +2172,28 @@ const server = Bun.serve({
       return json({ success: true, id: Number(result.lastInsertRowid), message: 'پیام شما برای مدیر ثبت شد' }, req);
     }
     if (pathname === '/api/suggestions' && method === 'GET') {
-      const admin = requirePermission(req, 'manage_users');
-      if (!admin) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند پیام‌های کاربران را ببیند');
+      const user = requireUser(req);
+      if (!user) return permissionFailure(req, 'احراز هویت لازم است');
+      const sgSettings = readSuggestionsSettings();
+      // Super admin can always view. Admins with manage_users can view only
+      // if the manager has allowed it.
+      if (!user.is_super_admin) {
+        if (!sgSettings.adminViewAllowed) return permissionFailure(req, 'مشاهده پیام‌های کاربران در حال حاضر فقط برای مدیر سیستم مجاز است');
+        if (!hasPermission(user, 'manage_users')) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند پیام‌های کاربران را ببیند');
+      }
       const requestedLimit = parseInt(url.searchParams.get('limit') || '100', 10);
       const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 200)) : 100;
       const rows = db.prepare('SELECT id, user_id AS userId, username, message, category, status, admin_note AS adminNote, created_at AS createdAt, updated_at AS updatedAt FROM user_suggestions ORDER BY created_at DESC LIMIT ?').all(limit);
       return json({ suggestions: rows }, req);
     }
     if (pathname === '/api/suggestions' && method === 'PUT') {
-      const admin = requirePermission(req, 'manage_users');
-      if (!admin) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند وضعیت پیام را تغییر دهد');
+      const user = requireUser(req);
+      if (!user) return permissionFailure(req, 'احراز هویت لازم است');
+      const sgSettings = readSuggestionsSettings();
+      if (!user.is_super_admin) {
+        if (!sgSettings.adminViewAllowed) return permissionFailure(req, 'مدیریت پیام‌های کاربران در حال حاضر فقط برای مدیر سیستم مجاز است');
+        if (!hasPermission(user, 'manage_users')) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند وضعیت پیام را تغییر دهد');
+      }
       const id = Number(url.searchParams.get('id'));
       if (!Number.isSafeInteger(id) || id < 1) return json({ error: 'شناسه پیام معتبر نیست' }, 400, req);
       let body;
@@ -2134,7 +2204,7 @@ const server = Bun.serve({
       const adminNote = String(body?.adminNote || '').trim().slice(0, 2000);
       const result = db.prepare('UPDATE user_suggestions SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?').run(status, adminNote, nowSec(), id);
       if (!result.changes) return json({ error: 'پیام پیدا نشد' }, 404, req);
-      logActivity(admin, 'review_suggestion', 'suggestion', id, status);
+      logActivity(user, 'review_suggestion', 'suggestion', id, status);
       return json({ success: true }, req);
     }
 

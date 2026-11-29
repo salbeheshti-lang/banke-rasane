@@ -1,0 +1,156 @@
+From 86cfab7abc881780f82557764bdbcb7824aac06d Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Sun, 29 Nov 2026 04:38:54 +0000
+Subject: [PATCH 2/2] fix(auth+version): centralized 401 handler for raw-fetch
+ callers, bump to 5.4.6
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- api.ts: extract handleAuthFailure(res) so raw fetch() callers (the ones
+  that bypass the request() wrapper) can suppress their per-action auth
+  toasts. On 401 it clears the stale token and fires a single debounced
+  session-expired event, so the app logs out once instead of repeating
+  'احراز هویت لازم است' on every failed image/info action.
+- page.tsx: apply handleAuthFailure to the 4 raw-fetch sites that showed
+  their own toasts on 401 — handleAutoFetch (fetch-show-info + import-image),
+  handleImportUrl (image-by-link), and handleFileUpload (file upload loop).
+  Now a single expired-session toast + logout replaces the cascade.
+- package.json: 5.4.5 -> 5.4.6 for the next EXE release.
+
+Builds on d82bb2f (professional PDF, edge image fetch, resilient auto-fetch,
+full-archive Excel) which is already on this branch.
+---
+ package.json     |  2 +-
+ src/app/page.tsx |  6 +++++-
+ src/lib/api.ts   | 50 +++++++++++++++++++++++++++++++++---------------
+ 3 files changed, 41 insertions(+), 17 deletions(-)
+
+diff --git a/package.json b/package.json
+index 537328a..932ee27 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "banke-rasane",
+-  "version": "5.4.5",
++  "version": "5.4.6",
+   "private": true,
+   "main": "electron/main.js",
+   "scripts": {
+diff --git a/src/app/page.tsx b/src/app/page.tsx
+index c595bab..3533f0f 100644
+--- a/src/app/page.tsx
++++ b/src/app/page.tsx
+@@ -2,7 +2,7 @@
+ 
+ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+ import Image from 'next/image';
+-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders } from '@/lib/api';
++import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, handleAuthFailure } from '@/lib/api';
+ import { useTheme } from '@/hooks/use-theme';
+ import { useEscapeKey } from '@/hooks/use-escape-key';
+ import { LangProvider, useLang } from '@/lib/i18n-context';
+@@ -4997,6 +4997,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
+         headers: { 'Content-Type': 'application/json', ...authHeaders() },
+         body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
+       });
++      if (handleAuthFailure(res)) return;
+       const data = await res.json();
+       if (!res.ok || data.error) {
+         showToast(`خطا: ${data.error || 'دریافت اطلاعات ناموفق بود'}`);
+@@ -5011,6 +5012,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
+           headers: { 'Content-Type': 'application/json', ...authHeaders() },
+           body: JSON.stringify({ url: importedImage }),
+         });
++        if (handleAuthFailure(imageResponse)) return;
+         const imageResult = await imageResponse.json().catch(() => ({}));
+         if (!imageResponse.ok || typeof imageResult.dataUrl !== 'string') {
+           // Don't abort the whole import — the text info (name, description,
+@@ -5566,6 +5568,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
+         headers: { 'Content-Type': 'application/json', ...authHeaders() },
+         body: JSON.stringify({ url: trimmed }),
+       });
++      if (handleAuthFailure(response)) return;
+       const result = await response.json().catch(() => ({}));
+       if (!response.ok || typeof result.dataUrl !== 'string') {
+         showToast(result.error || 'دریافت تصویر از لینک ناموفق بود');
+@@ -5606,6 +5609,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
+           headers: authHeaders(),
+           body: formData,
+         });
++        if (handleAuthFailure(response)) break;
+         const result = await response.json().catch(() => ({}));
+         if (!response.ok || typeof result.dataUrl !== 'string') {
+           throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 962a768..72f7bf7 100755
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -130,28 +130,48 @@ export function isAuthError(error: unknown): boolean {
+   return error instanceof Error && (error as any).isAuthExpired === true;
+ }
+ 
++/**
++ * Centralized 401 handler for raw fetch() callers (the ones that bypass the
++ * `request()` wrapper, e.g. fetch-show-info / import-image). Call this right
++ * after a fetch resolves: it returns true when the response was a 401 (session
++ * expired), in which case the caller MUST skip its own per-action toast — the
++ * global handler already clears the token, fires a single debounced
++ * session-expired event, and the app logs out once. This is what stops the
++ * "احراز هویت لازم است" toast from popping up on every single action.
++ *
++ * Usage:
++ *   const res = await fetch(url, { headers: authHeaders() });
++ *   if (handleAuthFailure(res)) return;        // 401 handled globally
++ *   const data = await res.json().catch(() => ({}));
++ *   if (!res.ok) { showToast(data.error); return; }
++ */
++export function handleAuthFailure(res: Response): boolean {
++  if (res.status !== 401 || typeof window === 'undefined') return false;
++  localStorage.removeItem(TOKEN_KEY);
++  const now = Date.now();
++  if (now - lastSessionExpiredAt > 4000) {
++    lastSessionExpiredAt = now;
++    window.dispatchEvent(new CustomEvent('bankresaneh:session-expired'));
++  }
++  return true;
++}
++
+ async function request<T = any>(url: string, options: RequestInit = {}): Promise<T> {
+   const res = await fetch(url, {
+     ...options,
+     headers: { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers },
+   });
++  // 401 = session expired/invalid. Handle centrally: clear the stale token,
++  // fire a single debounced event, and throw a tagged error so callers can
++  // suppress their per-action toasts (the global handler already informed
++  // the user and returned them to the login screen).
++  if (handleAuthFailure(res)) {
++    const err = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
++    err.isAuthExpired = true;
++    throw err;
++  }
+   const data = await res.json().catch(() => ({}));
+   if (!res.ok) {
+-    // 401 = session expired/invalid. Handle centrally: clear the stale token,
+-    // fire a single debounced event, and throw a tagged error so callers can
+-    // suppress their per-action toasts (the global handler already informed
+-    // the user and returned them to the login screen).
+-    if (res.status === 401 && typeof window !== 'undefined') {
+-      localStorage.removeItem(TOKEN_KEY);
+-      const now = Date.now();
+-      if (now - lastSessionExpiredAt > 4000) {
+-        lastSessionExpiredAt = now;
+-        window.dispatchEvent(new CustomEvent('bankresaneh:session-expired'));
+-      }
+-      const err = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
+-      err.isAuthExpired = true;
+-      throw err;
+-    }
+     throw new Error(data.error || 'درخواست ناموفق بود (' + res.status + ')');
+   }
+   return data;
+-- 
+2.47.3
+
