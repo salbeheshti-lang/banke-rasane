@@ -663,27 +663,31 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   const thumb = generateThumbnailColors(show);
   const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
 
-  // 1. Programme artwork is the archive-card cover. Decor photos remain separate.
+  // 1. Programme artwork is the archive-card cover. Prefer the dedicated
+  // programme gallery and never mix in explicitly classified decor galleries.
   const cardImages = show.programImages || [];
-  if (cardImages.length > 0) {
-    const externalUrl = cardImages.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
-    if (externalUrl) {
-      return { ...thumb, image: externalUrl };
-    }
-
-    // URL imports and optimized manual uploads are stored as data:image/* URLs
-    // in show.images[]. Detail view renders those directly; cards must use the
-    // same source instead of skipping it and falling back to an empty BLOB.
-    const inlineImage = cardImages.find((u) => typeof u === 'string' && /^data:image\//i.test(u));
-    if (inlineImage) {
-      return { ...thumb, image: inlineImage };
-    }
-
-    // Keep skipping legacy /program-images seed paths: they are unrelated
-    // posters, not the program images selected by the user.
+  const isRenderableImage = (value: unknown): value is string =>
+    typeof value === 'string' && (
+      /^https?:\/\//i.test(value) ||
+      /^data:image\//i.test(value) ||
+      /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
+    );
+  const dedicatedArtwork = cardImages.find(isRenderableImage);
+  if (dedicatedArtwork) {
+    return { ...thumb, image: dedicatedArtwork };
   }
 
-  // 2. Try the DB-backed image BLOB (may return 404 → onError hides the <img>).
+  // Older imported archive records stored their selected poster in images[]
+  // before programImages existed. Reuse those legacy artwork URLs only when
+  // the record is not explicitly marked as a decor-only gallery.
+  if (show.decorIncluded !== true) {
+    const legacyArtwork = (show.images || []).find(isRenderableImage);
+    if (legacyArtwork) {
+      return { ...thumb, image: legacyArtwork };
+    }
+  }
+
+  // 2. Try the DB-backed image BLOB only when the API confirms it exists.
   if (loggedIn && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
     // Request the DB-backed image only when the API confirms that a BLOB
     // exists. Older static records without hasImage retain their legacy behavior.
