@@ -5021,7 +5021,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
-      let importedImage = info.image;
+      // Select artwork by intent: decor imports populate the legacy decor
+      // gallery; programme imports populate the independent poster gallery.
+      let importedImage = hasDecor(form)
+        ? (info.decorImage || info.image || info.programImage)
+        : (info.programImage || info.image || info.decorImage);
       if (typeof importedImage === 'string' && /^https:\/\//i.test(importedImage)) {
         const imageResponse = await fetch('/api/import-image', {
           method: 'POST',
@@ -5031,65 +5035,46 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (handleAuthFailure(imageResponse)) return;
         const imageResult = await imageResponse.json().catch(() => ({}));
         if (!imageResponse.ok || typeof imageResult.dataUrl !== 'string') {
-          // Don't abort the whole import — the text info (name, description,
-          // links) is still valuable. Apply it and warn about the image so the
-          // user can add one manually afterwards.
           importedImage = undefined;
-          showToast(imageResult.error || 'تصویر برنامه دریافت نشد؛ اما سایر اطلاعات اعمال شد. می‌توانید بعداً تصویر را دستی اضافه کنید.');
+          showToast(imageResult.error || 'تصویر دریافت نشد؛ سایر اطلاعات قابل تکمیل اعمال می‌شوند.');
         } else {
           importedImage = imageResult.dataUrl;
         }
       }
-      if (editingShow) {
-        // Editing an existing program from an external page is image-only.
-        // Existing curated metadata must never be replaced by imported text.
-        if (!importedImage || typeof importedImage !== 'string') {
-          showToast('از این لینک تصویر قابل دریافت نبود؛ اطلاعات فعلی برنامه بدون تغییر ماند.');
-          return;
-        }
-        const existingImages = Array.isArray(form.images) ? form.images : [];
-        if (existingImages.includes(importedImage)) {
-          showToast('این تصویر قبلاً به برنامه اضافه شده است.');
-          return;
-        }
-        if (existingImages.length >= 8) {
-          showToast('حداکثر ۸ تصویر برای هر برنامه قابل ثبت است.');
-          return;
-        }
-        setForm({ ...form, images: [...existingImages, importedImage] });
-        showToast('تصویر اضافه شد؛ سایر اطلاعات برنامه بدون تغییر ماند.');
-        return;
-      }
 
-      // On creation, fill available fields without overwriting user-entered data.
+      // Both add and edit flows enrich only blank fields. Existing curated
+      // values are never overwritten by an external metadata provider.
       const updated = { ...form };
       if (info.title && !updated.name) updated.name = info.title;
       if (info.description && !updated.descriptionFa) {
         updated.descriptionFa = info.description;
         if (!updated.summary) updated.summary = info.description.substring(0, 200);
       }
-      if (importedImage) {
-        const existingImages = updated.images || [];
-        if (!existingImages.includes(importedImage) && existingImages.length < 8) {
-          updated.images = [...existingImages, importedImage];
-        }
-      }
       if (info.country && !updated.country) updated.country = info.country;
       if (info.imdbUrl && !updated.imdb) updated.imdb = info.imdbUrl;
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
+      if (importedImage) {
+        const targetKey = hasDecor(form) ? 'images' : 'programImages';
+        const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
+        if (!existingImages.includes(importedImage) && existingImages.length < 8) {
+          updated[targetKey] = [...existingImages, importedImage];
+        } else if (existingImages.includes(importedImage)) {
+          showToast('این تصویر قبلاً در همین بخش ثبت شده است.');
+        }
+      }
       try {
         const sourceUrl = new URL(fetchUrl);
         const sourceHost = sourceUrl.hostname.toLowerCase();
         if (!updated.imdb && (sourceHost === 'imdb.com' || sourceHost.endsWith('.imdb.com'))) updated.imdb = sourceUrl.href;
         if (!updated.wikipedia && (sourceHost === 'wikipedia.org' || sourceHost.endsWith('.wikipedia.org'))) updated.wikipedia = sourceUrl.href;
       } catch {
-        // The API validates source URLs; do not persist malformed fallback values.
+        // Name-only lookups have no source URL.
       }
       if (updated.name && !updated.youtube) {
         updated.youtube = `https://www.youtube.com/results?search_query=${encodeURIComponent(updated.name)}`;
       }
       if (updated.name && !updated.socialPost) {
-        updated.socialPost = `🎬 ${updated.name}\n\n📝 ${updated.descriptionFa || ''}\n\n#بانک_رسانه #تاک_شو`;
+        updated.socialPost = `🎬 ${updated.name}\\n\\n📝 ${updated.descriptionFa || ''}\\n\\n#بانک_رسانه #تاک_شو`;
       }
       setForm(updated);
       showToast(t('add.autoFetchSuccess'));
@@ -7963,6 +7948,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       ...show,
       programLogo: undefined, // Not used in the archive PDF and may be a large inline image.
       images: [], // Only compact thumbnails created below are sent to the PDF endpoint.
+      programImages: [], // Avoid sending full poster payloads to the PDF endpoint.
     }));
     const candidates = sourceShows.slice(0, 24);
     for (let offset = 0; offset < candidates.length; offset += 6) {
@@ -7970,7 +7956,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       await Promise.all(batch.map(async (show, batchIndex) => {
         const targetIndex = offset + batchIndex;
         try {
-          const inlineImage = (show.images || []).find((image) => image.startsWith('data:image/'));
+          const inlineImage = (show.programImages || []).find((image) => image.startsWith('data:image/')) || (show.images || []).find((image) => image.startsWith('data:image/'));
           let imageBlob: Blob | null = null;
           if (inlineImage) {
             const response = await fetch(inlineImage, { signal });
