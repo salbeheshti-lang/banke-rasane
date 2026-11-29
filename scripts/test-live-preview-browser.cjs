@@ -206,15 +206,15 @@ let browser;
         return {
           logoVisible: !!logo && logo.width > 0 && logo.height > 0,
           labelVisible: !!label && label.width > 0 && label.height > 0,
-          logoRight: logo?.right,
-          labelLeft: label?.left,
+          logoLeft: logo?.left,
+          labelRight: label?.right,
           logoTop: logo?.top,
           labelTop: label?.top,
         };
       });
       assert.equal(headerBrand.logoVisible, true, 'Authenticated app header must show the organization logo');
       assert.equal(headerBrand.labelVisible, true, 'Authenticated app header must show the organization name');
-      assert.ok(headerBrand.logoRight <= headerBrand.labelLeft + 1, 'Organization logo must be on the left of the Persian organization name');
+      assert.ok(headerBrand.labelRight <= headerBrand.logoLeft + 1, 'Organization logo must be on the right of the Persian organization name');
       assert.ok(Math.abs(headerBrand.logoTop - headerBrand.labelTop) < 3, 'Organization logo and name must align at the top');
       assert.equal(await page.getByTestId('password-change-required').count(), 0, 'Login must not force a password-change screen');
       diagnostics.authenticatedArchive = {
