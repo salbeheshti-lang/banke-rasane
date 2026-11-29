@@ -130,28 +130,48 @@ export function isAuthError(error: unknown): boolean {
   return error instanceof Error && (error as any).isAuthExpired === true;
 }
 
+/**
+ * Centralized 401 handler for raw fetch() callers (the ones that bypass the
+ * `request()` wrapper, e.g. fetch-show-info / import-image). Call this right
+ * after a fetch resolves: it returns true when the response was a 401 (session
+ * expired), in which case the caller MUST skip its own per-action toast — the
+ * global handler already clears the token, fires a single debounced
+ * session-expired event, and the app logs out once. This is what stops the
+ * "احراز هویت لازم است" toast from popping up on every single action.
+ *
+ * Usage:
+ *   const res = await fetch(url, { headers: authHeaders() });
+ *   if (handleAuthFailure(res)) return;        // 401 handled globally
+ *   const data = await res.json().catch(() => ({}));
+ *   if (!res.ok) { showToast(data.error); return; }
+ */
+export function handleAuthFailure(res: Response): boolean {
+  if (res.status !== 401 || typeof window === 'undefined') return false;
+  localStorage.removeItem(TOKEN_KEY);
+  const now = Date.now();
+  if (now - lastSessionExpiredAt > 4000) {
+    lastSessionExpiredAt = now;
+    window.dispatchEvent(new CustomEvent('bankresaneh:session-expired'));
+  }
+  return true;
+}
+
 async function request<T = any>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers },
   });
+  // 401 = session expired/invalid. Handle centrally: clear the stale token,
+  // fire a single debounced event, and throw a tagged error so callers can
+  // suppress their per-action toasts (the global handler already informed
+  // the user and returned them to the login screen).
+  if (handleAuthFailure(res)) {
+    const err = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
+    err.isAuthExpired = true;
+    throw err;
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    // 401 = session expired/invalid. Handle centrally: clear the stale token,
-    // fire a single debounced event, and throw a tagged error so callers can
-    // suppress their per-action toasts (the global handler already informed
-    // the user and returned them to the login screen).
-    if (res.status === 401 && typeof window !== 'undefined') {
-      localStorage.removeItem(TOKEN_KEY);
-      const now = Date.now();
-      if (now - lastSessionExpiredAt > 4000) {
-        lastSessionExpiredAt = now;
-        window.dispatchEvent(new CustomEvent('bankresaneh:session-expired'));
-      }
-      const err = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
-      err.isAuthExpired = true;
-      throw err;
-    }
     throw new Error(data.error || 'درخواست ناموفق بود (' + res.status + ')');
   }
   return data;

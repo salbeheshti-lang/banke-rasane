@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, handleAuthFailure } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -4997,6 +4997,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
       });
+      if (handleAuthFailure(res)) return;
       const data = await res.json();
       if (!res.ok || data.error) {
         showToast(`خطا: ${data.error || 'دریافت اطلاعات ناموفق بود'}`);
@@ -5011,6 +5012,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ url: importedImage }),
         });
+        if (handleAuthFailure(imageResponse)) return;
         const imageResult = await imageResponse.json().catch(() => ({}));
         if (!imageResponse.ok || typeof imageResult.dataUrl !== 'string') {
           // Don't abort the whole import — the text info (name, description,
@@ -5566,6 +5568,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: trimmed }),
       });
+      if (handleAuthFailure(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || typeof result.dataUrl !== 'string') {
         showToast(result.error || 'دریافت تصویر از لینک ناموفق بود');
@@ -5606,6 +5609,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           headers: authHeaders(),
           body: formData,
         });
+        if (handleAuthFailure(response)) break;
         const result = await response.json().catch(() => ({}));
         if (!response.ok || typeof result.dataUrl !== 'string') {
           throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
