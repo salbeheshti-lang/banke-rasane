@@ -662,7 +662,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
 
   // 1. Programme artwork is the archive-card cover. Decor photos remain separate.
-  const cardImages = show.programImages?.length ? show.programImages : (show.images || []);
+  const cardImages = show.programImages || [];
   if (cardImages.length > 0) {
     const externalUrl = cardImages.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
     if (externalUrl) {
@@ -2518,7 +2518,7 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
 
   useEffect(() => {
     if (featuredNums.length === 0 && talkShows.length > 0) {
-      const defaults = talkShows.filter(s => s.images && s.images.length > 0).slice(0, 12).map(s => s.num);
+      const defaults = talkShows.filter(s => s.programImages && s.programImages.length > 0).slice(0, 12).map(s => s.num);
       // Seed defaults only once when no user selection exists yet.
       // eslint-disable-next-line react-hooks/set-state-in-effect -- guarded by `featuredNums.length === 0`, stops re-running after first set.
       if (defaults.length > 0) saveFeatured(defaults);
@@ -2915,7 +2915,7 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
 
   const totalShows = talkShows.length;
   const totalGenres = genres.length;
-  const withImages = talkShows.filter(s => s.images && s.images.length > 0).length;
+  const withImages = talkShows.filter(s => (s.programImages && s.programImages.length > 0) || (s.images && s.images.length > 0)).length;
   const uploadedPct = totalShows > 0 ? Math.round((uploadedCount / totalShows) * 100) : 0;
 
   // Donut chart geometry — 200×200 SVG, 16 segments max for readability
@@ -4214,12 +4214,12 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
         )}
 
         {/* Multi-image badge — shows count when more than 1 image */}
-        {show.images && show.images.length > 1 && (
+        {((show.programImages?.length || 0) + (show.images?.length || 0)) > 1 && (
           <span
             className="absolute top-2 right-2 text-xs px-2 py-0.5 rounded-md backdrop-blur font-bold flex items-center gap-1"
             style={{ background: 'rgba(0, 0, 0, 0.75)', color: 'white' }}
           >
-            🖼 {show.images.length.toLocaleString('fa-IR')}
+            🖼 {((show.programImages?.length || 0) + (show.images?.length || 0)).toLocaleString('fa-IR')}
           </span>
         )}
 
@@ -4230,7 +4230,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
             style={{
               background: 'rgba(220, 38, 38, 0.85)',
               color: 'white',
-              top: show.images && show.images.length > 1 ? '36px' : '8px',
+              top: ((show.programImages?.length || 0) + (show.images?.length || 0)) > 1 ? '36px' : '8px',
               right: '8px',
             }}
           >
@@ -6958,7 +6958,8 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageUrl = shows.length === 1
-    ? ((shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+        || (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
         || (shows[0].imageSource
           ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource)}`)
           : undefined))
@@ -7322,7 +7323,10 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     // first frame of the exported MP4 and retain the designed background.
     let coverDrawn = false;
     const firstShow = shows[0] as any;
-    const imageList = Array.isArray(firstShow?.images) ? firstShow.images : [];
+    const imageList = [
+      ...(Array.isArray(firstShow?.programImages) ? firstShow.programImages : []),
+      ...(Array.isArray(firstShow?.images) ? firstShow.images : []),
+    ];
     const coverSource = (typeof firstShow?.programLogo === 'string' && firstShow.programLogo)
       || imageList.find((value: unknown) => typeof value === 'string' && value.length > 0);
     if (typeof coverSource === 'string') {
@@ -7523,9 +7527,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                 }}
               >
                 {/* Real program image as background if available */}
-                {shows.length === 1 && shows[0].images && shows[0].images.length > 0 && (
+                {shows.length === 1 && ((shows[0].programImages && shows[0].programImages.length > 0) || (shows[0].images && shows[0].images.length > 0)) && (
                   <img
-                    src={shows[0].images[0]}
+                    src={(shows[0].programImages || shows[0].images || [])[0]}
                     alt={shows[0].name}
                     style={{
                       width: '100%',
@@ -8576,7 +8580,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
     text: talkShows.filter(s => s.source === 'متن').length,
     uploaded: uploadedShows.length,
     genres: new Set(talkShows.map(s => s.category)).size,
-    withImages: talkShows.filter(s => s.images && s.images.length > 0).length,
+    withImages: talkShows.filter(s => (s.programImages && s.programImages.length > 0) || (s.images && s.images.length > 0)).length,
   };
 
   // ---------- Report defaults (title/subtitle/organization) ----------
