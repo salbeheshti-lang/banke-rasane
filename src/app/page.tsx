@@ -5629,6 +5629,20 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               showToast('اطلاعات برنامه خوانده شد، اما تصویر مناسب برای این بخش پیدا نشد.');
               return;
             }
+          } else {
+            // Never pass a failed IMDb/Wikipedia page to the generic image
+            // resolver: in decor mode that could accidentally import an IMDb poster.
+            try {
+              const pageHost = new URL(trimmed).hostname.toLowerCase();
+              if (pageHost === 'imdb.com' || pageHost.endsWith('.imdb.com')
+                || pageHost === 'wikipedia.org' || pageHost.endsWith('.wikipedia.org')
+                || pageHost === 'commons.wikimedia.org') {
+                showToast(infoPayload.error || 'خواندن اطلاعات از این صفحه ناموفق بود؛ تصویر نامرتبط وارد نشد.');
+                return;
+              }
+            } catch {
+              // Invalid URL will be rejected by the image importer below.
+            }
           }
         } catch {
           // Direct image URLs are not metadata pages; continue with image import.
