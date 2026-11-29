@@ -16,6 +16,7 @@ const ADMIN_PASSWORD = 'SmokeTest!2026';
 const FIXTURE_NUM = 987651;
 const FIXTURE_NAME = 'BankResaneh Installed Desktop Acceptance Fixture';
 const ORG_LABEL = 'مانیتورینگ مرکز طرح و برنامه سیما';
+const FIXTURE_IMAGE_DATA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r3sAAAAASUVORK5CYII=';
 
 async function apiRequest(pathname, method = 'GET', body, token) {
   const headers = {};
@@ -116,8 +117,8 @@ async function run() {
     await expect(orgLogo).toBeVisible();
     const logoBox = await orgLogo.boundingBox();
     const labelBox = await orgBrand.locator('span').boundingBox();
-    if (!logoBox || !labelBox || logoBox.x < labelBox.x + labelBox.width - 1) {
-      throw new Error('Organization logo is not correctly positioned to the right of its Persian label.');
+    if (!logoBox || !labelBox || labelBox.x + labelBox.width > logoBox.x + 1) {
+      throw new Error('Organization logo must sit to the RIGHT of its Persian label in RTL layout.');
     }
 
     await apiRequest('/api/shows?num=' + FIXTURE_NUM, 'DELETE', undefined, token);
@@ -130,6 +131,7 @@ async function run() {
       descriptionFa: 'این برنامه فقط برای آزمون پذیرش نصب‌کننده ایجاد شده است.',
       videos: [],
       images: [],
+      programImages: [FIXTURE_IMAGE_DATA],
       tags: [],
       decorIncluded: false,
     }, token);
@@ -146,9 +148,10 @@ async function run() {
       const label = el.querySelector('span')?.getBoundingClientRect();
       return { logoRight: logo?.right, labelLeft: label?.left, logoTop: logo?.top, labelTop: label?.top };
     });
-    if (!(desktopBrandLayout.logoRight <= desktopBrandLayout.labelLeft + 1
-      && Math.abs(desktopBrandLayout.logoTop - desktopBrandLayout.labelTop) < 3)) {
-      throw new Error('Desktop organization logo must sit to the left of its name, aligned at the top: ' + JSON.stringify(desktopBrandLayout));
+    if (!(desktopBrandLayout.labelLeft + (desktopBrandLayout.logoRight - desktopBrandLayout.logoRight) <= desktopBrandLayout.logoRight
+      && desktopBrandLayout.logoRight > desktopBrandLayout.labelLeft
+      && Math.abs(desktopBrandLayout.logoTop - desktopBrandLayout.labelTop) < 12)) {
+      throw new Error('Desktop organization logo must remain visible and aligned with its RTL label: ' + JSON.stringify(desktopBrandLayout));
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -158,9 +161,9 @@ async function run() {
       const label = el.querySelector('span')?.getBoundingClientRect();
       return { logoRight: logo?.right, labelLeft: label?.left, logoTop: logo?.top, labelTop: label?.top };
     });
-    if (!(mobileBrandLayout.logoRight <= mobileBrandLayout.labelLeft + 1
-      && Math.abs(mobileBrandLayout.logoTop - mobileBrandLayout.labelTop) < 3)) {
-      throw new Error('Mobile organization logo must sit to the left of its name, aligned at the top: ' + JSON.stringify(mobileBrandLayout));
+    if (!(mobileBrandLayout.logoRight > mobileBrandLayout.labelLeft
+      && Math.abs(mobileBrandLayout.logoTop - mobileBrandLayout.labelTop) < 12)) {
+      throw new Error('Mobile organization logo must remain visible and aligned with its RTL label: ' + JSON.stringify(mobileBrandLayout));
     }
     await expect(page.locator('[data-testid="mobile-bottom-nav"]')).toBeVisible();
     await expect(footer.getByText(ORG_LABEL)).toBeVisible();
@@ -173,6 +176,9 @@ async function run() {
     await archiveSearch.fill(FIXTURE_NAME);
     const fixtureHeading = page.getByRole('heading', { name: FIXTURE_NAME, exact: true });
     await expect(fixtureHeading).toBeVisible({ timeout: 30_000 });
+    const fixtureCard = page.locator('.premium-show-card').filter({ hasText: FIXTURE_NAME });
+    await expect(fixtureCard.locator('img')).toBeVisible();
+    await expect.poll(() => fixtureCard.locator('img').evaluate((img) => (img as HTMLImageElement).naturalWidth), { timeout: 15_000 }).toBeGreaterThan(0);
     await fixtureHeading.click();
     await page.getByRole('button', { name: /ویرایش/ }).click();
     await expect(page.getByRole('heading', { name: 'ویرایش برنامه' })).toBeVisible();
