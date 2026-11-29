@@ -131,6 +131,9 @@ jobs:
         run: node scripts/test-live-preview-browser.cjs
         env:
           WORKER_URL: https://bankresaneh-visual-preview.bankresaneh.workers.dev
+          PREVIEW_ADMIN_USERNAME: ${{ secrets.PREVIEW_ADMIN_USERNAME }}
+          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
+          PREVIEW_EXPECTED_SHOWS: '1302'
 
       - name: Upload live browser diagnostics and screenshots
         if: always()
