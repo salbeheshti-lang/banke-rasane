@@ -45,6 +45,8 @@ interface TalkShow {
   // Source of the DB-stored image BLOB ('wikipedia', 'imdb', or '' if none).
   // Used as a cache-buster for /api/image/<num> so cards re-fetch after update.
   imageSource?: string;
+  // True only when the API confirms a non-empty image_data BLOB exists.
+  hasImage?: boolean;
 }
 
 // A "section-specific tag" — derives a small badge label from a TalkShow field
@@ -682,10 +684,10 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   }
 
   // 2. Try the DB-backed image BLOB (may return 404 → onError hides the <img>).
-  if (loggedIn && show.imageSource) {
+  if (loggedIn && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
     // Request the DB-backed image only when the API confirms that a BLOB
-    // exists. Avoid generating predictable 404s for archive rows without art.
-    const cacheBuster = encodeURIComponent(show.imageSource);
+    // exists. Older static records without hasImage retain their legacy behavior.
+    const cacheBuster = encodeURIComponent(show.imageSource || '0');
     return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
 
