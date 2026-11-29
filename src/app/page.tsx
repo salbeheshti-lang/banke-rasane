@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, handleAuthFailure } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -950,7 +950,13 @@ function HomeInner() {
 
   const [editingShow, setEditingShow] = useState<TalkShow | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // When the session expires (401), the centralized handler in api.ts fires a
+  // single "session-expired" event. We set this ref so every per-action
+  // showToast(error…) that follows is silently suppressed — the user already
+  // saw ONE "نشست منقضی شد" toast and was returned to the login screen.
+  const sessionExpiredRef = useRef(false);
   const showToast = useCallback((msg: string) => {
+    if (sessionExpiredRef.current) return;
     setToast(msg);
     setTimeout(() => setToast(null), 3000);
   }, []);
@@ -1282,9 +1288,29 @@ function HomeInner() {
     setPresetGenre(null);
   };
 
+  // Keep a ref to the latest logout so the session-expiry listener (which has
+  // empty deps) can call it without capturing a stale closure.
+  const logoutRef = useRef(handleLogout);
+  useEffect(() => { logoutRef.current = handleLogout; });
+  useEffect(() => {
+    const onSessionExpired = () => {
+      sessionExpiredRef.current = true;
+      setToast('نشست شما منقضی شد؛ لطفاً دوباره وارد شوید');
+      window.setTimeout(() => {
+        setToast(null);
+        sessionExpiredRef.current = false;
+      }, 2500);
+      // Return the user to the login screen. api.ts already cleared the token.
+      void logoutRef.current();
+    };
+    window.addEventListener('bankresaneh:session-expired', onSessionExpired);
+    return () => window.removeEventListener('bankresaneh:session-expired', onSessionExpired);
+  }, []);
+
   const handleLoginSuccess = (user: User) => {
     // Authentication unlocks the shared API bootstrap effect above. Never
     // reload the static JSON here: it would overwrite server-side edits.
+    sessionExpiredRef.current = false;
     setCurrentUser(user);
     setAuthLoading(false);
   };
@@ -4971,6 +4997,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
       });
+      if (handleAuthFailure(res)) return;
       const data = await res.json();
       if (!res.ok || data.error) {
         showToast(`خطا: ${data.error || 'دریافت اطلاعات ناموفق بود'}`);
@@ -4985,12 +5012,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ url: importedImage }),
         });
+        if (handleAuthFailure(imageResponse)) return;
         const imageResult = await imageResponse.json().catch(() => ({}));
         if (!imageResponse.ok || typeof imageResult.dataUrl !== 'string') {
-          showToast(imageResult.error || 'تصویر دریافت شد اما ذخیره‌سازی آن ناموفق بود؛ لینک صفحهٔ برنامه یا تصویر را بررسی کنید.');
-          return;
+          // Don't abort the whole import — the text info (name, description,
+          // links) is still valuable. Apply it and warn about the image so the
+          // user can add one manually afterwards.
+          importedImage = undefined;
+          showToast(imageResult.error || 'تصویر برنامه دریافت نشد؛ اما سایر اطلاعات اعمال شد. می‌توانید بعداً تصویر را دستی اضافه کنید.');
+        } else {
+          importedImage = imageResult.dataUrl;
         }
-        importedImage = imageResult.dataUrl;
       }
       if (editingShow) {
         // Editing an existing program from an external page is image-only.
@@ -5536,6 +5568,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: trimmed }),
       });
+      if (handleAuthFailure(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || typeof result.dataUrl !== 'string') {
         showToast(result.error || 'دریافت تصویر از لینک ناموفق بود');
@@ -5576,6 +5609,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           headers: authHeaders(),
           body: formData,
         });
+        if (handleAuthFailure(response)) break;
         const result = await response.json().catch(() => ({}));
         if (!response.ok || typeof result.dataUrl !== 'string') {
           throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
@@ -7775,17 +7809,28 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const [pdfPreviewError, setPdfPreviewError] = useState('');
   const [pdfPreviewKey, setPdfPreviewKey] = useState('');
   const pdfObjectUrlRef = useRef<string | null>(null);
-  const [savedReportSettings, setSavedReportSettings] = useState<{ title?: string; subtitle?: string; organization?: string } | null>(null);
+  const [savedReportSettings, setSavedReportSettings] = useState<{ title?: string; subtitle?: string; organization?: string; reportText?: string } | null>(null);
   const [excelPage, setExcelPage] = useState(0);
+  // Editable report fields — the admin/manager can tweak title, subtitle,
+  // organization and the default report text right in the export modal, then
+  // refresh the preview or save them as the new defaults.
+  const [editTitle, setEditTitle] = useState('');
+  const [editSubtitle, setEditSubtitle] = useState('');
+  const [editOrg, setEditOrg] = useState('');
+  const [editReportText, setEditReportText] = useState('');
+  const [fieldsReady, setFieldsReady] = useState(format !== 'pdf');
+  const [generateNonce, setGenerateNonce] = useState(0);
+  const [savingDefaults, setSavingDefaults] = useState(false);
+  const [defaultsStatus, setDefaultsStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const fallbackTitle = t('reports.report1Title');
   const fallbackSubtitle = t('app.tagline');
-  const reportTitle = title || savedReportSettings?.title || fallbackTitle;
-  const reportSubtitle = subtitle || savedReportSettings?.subtitle || fallbackSubtitle;
-  const reportOrganization = organization || savedReportSettings?.organization || 'بانک رسانه';
+  const reportTitle = editTitle || title || savedReportSettings?.title || fallbackTitle;
+  const reportSubtitle = editSubtitle || subtitle || savedReportSettings?.subtitle || fallbackSubtitle;
+  const reportOrganization = editOrg || organization || savedReportSettings?.organization || 'بانک رسانه';
   const previewKey = useMemo(
-    () => JSON.stringify({ shows, title, subtitle, organization, fallbackTitle, fallbackSubtitle }),
-    [shows, title, subtitle, organization, fallbackTitle, fallbackSubtitle],
+    () => JSON.stringify({ shows, generateNonce, fieldsReady }),
+    [shows, generateNonce, fieldsReady],
   );
   const pdfReady = format === 'pdf' && !!pdfPreviewBlob && !!pdfPreviewUrl && pdfPreviewKey === previewKey;
   const pdfPreviewLoading = format === 'pdf' && !pdfReady && !pdfPreviewError;
@@ -7851,36 +7896,64 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     return prepared;
   };
 
+  // Load saved report settings once on mount and initialize the editable
+  // fields so the first preview matches what the user sees in the inputs.
   useEffect(() => {
     if (format !== 'pdf') return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const settingsResponse = await fetch('/api/settings/report', {
+          headers: authHeaders(),
+          cache: 'no-store',
+        });
+        let saved: { title?: string; subtitle?: string; organization?: string; reportText?: string } = {};
+        if (settingsResponse.ok) saved = await settingsResponse.json();
+        if (cancelled) return;
+        setSavedReportSettings(saved);
+        setEditTitle(title || saved.title || fallbackTitle);
+        setEditSubtitle(subtitle || saved.subtitle || fallbackSubtitle);
+        setEditOrg(organization || saved.organization || 'بانک رسانه');
+        setEditReportText(saved.reportText || '');
+        setFieldsReady(true);
+      } catch {
+        if (cancelled) return;
+        setEditTitle(title || fallbackTitle);
+        setEditSubtitle(subtitle || fallbackSubtitle);
+        setEditOrg(organization || 'بانک رسانه');
+        setFieldsReady(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Keep the latest editable values in a ref so the generation effect (which
+  // depends only on generateNonce) always reads the current input values.
+  const editFieldsRef = useRef({ editTitle, editSubtitle, editOrg, editReportText });
+  useEffect(() => { editFieldsRef.current = { editTitle, editSubtitle, editOrg, editReportText }; });
+
+  useEffect(() => {
+    if (format !== 'pdf') return;
+    if (!fieldsReady) return;
 
     const controller = new AbortController();
     let timedOut = false;
     const timeoutId = window.setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, 55_000);
+    }, 90_000);
     (async () => {
       try {
-        let saved: { title?: string; subtitle?: string; organization?: string } = {};
-        const settingsResponse = await fetch('/api/settings/report', {
-          headers: authHeaders(),
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        if (settingsResponse.ok) {
-          saved = await settingsResponse.json();
-          if (!controller.signal.aborted) setSavedReportSettings(saved);
-        }
+        const saved = savedReportSettings || {};
+        const effectiveTitle = editFieldsRef.current.editTitle || saved.title || title || fallbackTitle;
+        const effectiveSubtitle = editFieldsRef.current.editSubtitle || saved.subtitle || subtitle || fallbackSubtitle;
+        const effectiveOrganization = editFieldsRef.current.editOrg || saved.organization || organization || 'بانک رسانه';
+        const effectiveReportText = editFieldsRef.current.editReportText || saved.reportText || '';
         if (!controller.signal.aborted) {
           setPdfPreviewBlob(null);
           setPdfPreviewUrl('');
           setPdfPreviewError('');
         }
-
-        const effectiveTitle = title || saved.title || fallbackTitle;
-        const effectiveSubtitle = subtitle || saved.subtitle || fallbackSubtitle;
-        const effectiveOrganization = organization || saved.organization || 'بانک رسانه';
         const preparedShows = await preparePdfShows(shows, controller.signal);
         const response = await fetch('/api/export-pdf-file', {
           method: 'POST',
@@ -7890,6 +7963,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             title: effectiveTitle,
             subtitle: effectiveSubtitle,
             organization: effectiveOrganization,
+            reportText: effectiveReportText,
           }),
           signal: controller.signal,
         });
@@ -7914,7 +7988,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       } catch (error) {
         if (!controller.signal.aborted || timedOut) {
           setPdfPreviewError(timedOut
-            ? 'ساخت پیش‌نمایش PDF بیش از ۵۵ ثانیه طول کشید. اتصال API یا حجم تصاویر را بررسی کنید و دوباره تلاش کنید.'
+            ? 'ساخت پیش‌نمایش PDF بیش از ۹۰ ثانیه طول کشید. اتصال API یا حجم تصاویر را بررسی کنید و دوباره تلاش کنید.'
             : error instanceof Error ? error.message : 'ساخت پیش‌نمایش PDF ناموفق بود');
         }
       } finally {
@@ -7926,7 +8000,32 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       window.clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [format, shows, title, subtitle, organization, fallbackTitle, fallbackSubtitle, previewKey]);
+  }, [format, shows, generateNonce, fieldsReady, previewKey]);
+
+  // Save the current editable values as the new report defaults.
+  const handleSaveDefaults = async () => {
+    setSavingDefaults(true);
+    setDefaultsStatus(null);
+    try {
+      const res = await fetch('/api/settings/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          title: editTitle,
+          subtitle: editSubtitle,
+          organization: editOrg,
+          reportText: editReportText,
+        }),
+      });
+      if (!res.ok) throw new Error('ذخیره ناموفق بود');
+      setDefaultsStatus({ ok: true, msg: 'تنظیمات پیش‌فرض گزارش ذخیره شد' });
+    } catch {
+      setDefaultsStatus({ ok: false, msg: 'ذخیرهٔ تنظیمات پیش‌فرض ناموفق بود' });
+    } finally {
+      setSavingDefaults(false);
+      window.setTimeout(() => setDefaultsStatus(null), 3000);
+    }
+  };
 
   useEffect(() => () => {
     if (pdfObjectUrlRef.current) URL.revokeObjectURL(pdfObjectUrlRef.current);
@@ -8061,21 +8160,81 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
 
         <div className="p-5">
           <div className="mb-4 p-4 rounded-xl" style={{ background: 'rgba(13, 124, 74,0.08)', border: '1px solid rgba(13, 124, 74,0.2)' }}>
-            <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div className="flex items-center justify-between gap-4 flex-wrap mb-3">
               <div>
                 <div className="text-sm" style={{ color: '#99f6e4' }}>{t('export.programCount')}</div>
                 <div className="text-2xl font-bold" style={{ color: '#54D9C0' }}>{shows.length.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}</div>
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm" style={{ color: '#99f6e4' }}>عنوان گزارش</div>
-                <div className="text-base font-bold" style={{ color: '#f0fdf4' }}>{reportTitle}</div>
-                <div className="text-xs" style={{ color: 'rgba(244,255,255,0.7)' }}>{reportSubtitle} — {reportOrganization}</div>
               </div>
               <div>
                 <div className="text-sm" style={{ color: '#99f6e4' }}>{t('export.format')}</div>
                 <div className="text-2xl font-bold" style={{ color: format === 'pdf' ? '#dc2626' : '#0d7c4a' }}>{format.toUpperCase()}</div>
               </div>
             </div>
+            {format === 'pdf' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+                <label className="block">
+                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>عنوان گزارش</span>
+                  <input
+                    type="text"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg text-sm"
+                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>زیرعنوان</span>
+                  <input
+                    type="text"
+                    value={editSubtitle}
+                    onChange={(e) => setEditSubtitle(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg text-sm"
+                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>تهیه‌کننده / سازمان</span>
+                  <input
+                    type="text"
+                    value={editOrg}
+                    onChange={(e) => setEditOrg(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg text-sm"
+                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
+                  />
+                </label>
+                <label className="block sm:col-span-2">
+                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>متن پیش‌فرض گزارش (یادداشت پایانی)</span>
+                  <textarea
+                    value={editReportText}
+                    onChange={(e) => setEditReportText(e.target.value)}
+                    rows={2}
+                    className="w-full px-3 py-2 rounded-lg text-sm resize-y"
+                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
+                  />
+                </label>
+                <div className="sm:col-span-2 flex gap-2 flex-wrap">
+                  <button
+                    onClick={() => setGenerateNonce((n) => n + 1)}
+                    disabled={pdfPreviewLoading}
+                    className="px-4 py-2 rounded-lg text-xs font-bold"
+                    style={{ background: pdfPreviewLoading ? 'rgba(13,124,74,0.2)' : '#075B3B', color: '#fff', opacity: pdfPreviewLoading ? 0.6 : 1 }}
+                  >
+                    {pdfPreviewLoading ? 'در حال ساخت…' : '🔄 به‌روزرسانی پیش‌نمایش'}
+                  </button>
+                  <button
+                    onClick={handleSaveDefaults}
+                    disabled={savingDefaults}
+                    className="px-4 py-2 rounded-lg text-xs font-bold"
+                    style={{ background: 'rgba(13,124,74,0.15)', color: '#a7f3d0', border: '1px solid rgba(13,124,74,0.4)', opacity: savingDefaults ? 0.6 : 1 }}
+                  >
+                    {savingDefaults ? 'در حال ذخیره…' : '💾 ذخیره به‌عنوان پیش‌فرض'}
+                  </button>
+                  {defaultsStatus && (
+                    <span className="text-xs self-center" style={{ color: defaultsStatus.ok ? '#34d399' : '#fca5a5' }}>{defaultsStatus.msg}</span>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {format === 'pdf' && (
@@ -8371,6 +8530,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
   const reports = [
     { id: 1, title: t('reports.report1Title'), type: 'pdf', count: stats.total, date: '۱۴۰۴/۰۸/۲۵' },
     { id: 2, title: t('reports.report2Title'), type: 'excel', count: stats.uploaded, date: '۱۴۰۴/۰۸/۲۵' },
+    { id: 3, title: t('reports.report3Title'), type: 'excel', count: stats.total, date: '۱۴۰۴/۰۸/۲۵' },
   ];
 
   return (
@@ -8587,6 +8747,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
                       let shows: TalkShow[] = [];
                       if (r.id === 1) shows = talkShows;
                       else if (r.id === 2) shows = talkShows.filter(s => uploadedShows.includes(s.num));
+                      else if (r.id === 3) shows = talkShows;
                       if (shows.length === 0) { showToast(t('reports.noPrograms')); return; }
                       // Pass through the currently-edited defaults so the PDF
                       // preview + export reflect them even before saving.

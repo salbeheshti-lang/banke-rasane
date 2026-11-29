@@ -1,36 +1,117 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getApiBaseForRequest } from '@/lib/server-auth';
+import { gatePermissionAny, getApiBaseForRequest } from '@/lib/server-auth';
+import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 
 export const runtime = 'nodejs';
 export const maxDuration = 45;
 
 /**
- * Forward image normalization to the selected Bun API service.
- * This route intentionally shares the public /api/import-image URL with the
- * legacy UI entry point, so it must proxy rather than return the old 410
- * compatibility response. Sharp stays on the API host, never in Workers.
+ * Image import proxy.
+ *
+ * Two modes:
+ *  1. multipart/form-data (browser file upload) — forwarded as-is to the API
+ *     service, which runs Sharp and returns the optimized data URL.
+ *  2. JSON { url } (image link or Wikipedia/IMDb/Commons page URL) — the
+ *     image is resolved and downloaded HERE, on the edge (Cloudflare Worker
+ *     or Electron host), then the raw bytes are forwarded to the API service
+ *     as multipart for Sharp optimization.
+ *
+ * WHY: The API service runs on Render, whose datacenter egress IPs are
+ * rate-limited (403) by Wikimedia / Amazon CDNs. Downloading on the edge
+ * uses residential/edge IPs that are not blocked, so image-by-link works
+ * reliably in production. Sharp (native binding) stays on the API host.
  */
 export async function POST(request: NextRequest) {
+  // Authenticate up front so anonymous callers can't make the Worker fetch
+  // arbitrary image URLs. The API service re-checks the same permission.
+  const gate = await gatePermissionAny(request, 'add_shows', 'edit_shows');
+  if (!gate.ok) {
+    const error = gate.reason === 'unauthenticated'
+      ? 'احراز هویت لازم است'
+      : gate.reason === 'password-change-required'
+        ? 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید'
+        : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
+    return NextResponse.json({ error }, { status: gate.status });
+  }
+
   const apiBase = getApiBaseForRequest(request);
   if (!apiBase) {
     return NextResponse.json({ error: 'سرور API انتخاب‌شده مجاز نیست' }, { status: 403 });
   }
 
-  const headers = new Headers();
-  const authorization = request.headers.get('authorization');
-  const contentType = request.headers.get('content-type');
-  if (authorization) headers.set('authorization', authorization);
-  if (contentType) headers.set('content-type', contentType);
+  const authorization = request.headers.get('authorization') || '';
+  const contentType = (request.headers.get('content-type') || '').toLowerCase();
 
   try {
+    // ── Mode 1: file upload (multipart) — forward verbatim to the API. ──
+    if (contentType.includes('multipart/form-data')) {
+      const upstream = await fetch(new URL('/api/import-image', apiBase).toString(), {
+        method: 'POST',
+        headers: {
+          ...(authorization ? { authorization } : {}),
+          'content-type': contentType,
+        },
+        body: await request.arrayBuffer(),
+        cache: 'no-store',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(40_000),
+      });
+      const responseHeaders = new Headers({
+        'content-type': upstream.headers.get('content-type') || 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      });
+      return new NextResponse(await upstream.arrayBuffer(), {
+        status: upstream.status,
+        headers: responseHeaders,
+      });
+    }
+
+    // ── Mode 2: JSON { url } — fetch bytes on the edge, forward for Sharp. ──
+    let body: any;
+    try { body = await request.json(); } catch {
+      return NextResponse.json({ error: 'درخواست تصویر نامعتبر است' }, { status: 400 });
+    }
+    const rawUrl = typeof body?.url === 'string' ? body.url : '';
+    if (!rawUrl.trim()) {
+      return NextResponse.json({ error: 'لینک تصویر الزامی است' }, { status: 400 });
+    }
+
+    // Resolve + download the image bytes HERE (edge), not on Render.
+    let edgeResult;
+    try {
+      edgeResult = await fetchImageOnEdge(rawUrl);
+    } catch (error: any) {
+      const status = typeof error?.statusCode === 'number' ? error.statusCode : 502;
+      return NextResponse.json(
+        { error: error?.message || 'دریافت تصویر ناموفق بود' },
+        { status },
+      );
+    }
+
+    // Forward the raw bytes to the API service as a multipart upload so
+    // Sharp runs there (native binding, not available in the Worker). Use a
+    // filename with the correct extension so the API's file-type check passes
+    // even if the multipart Content-Type header is dropped in transit.
+    const ext = edgeResult.mime.includes('png') ? 'png'
+      : edgeResult.mime.includes('webp') ? 'webp'
+      : edgeResult.mime.includes('gif') ? 'gif'
+      : edgeResult.mime.includes('svg') ? 'svg'
+      : 'jpg';
+    const formData = new FormData();
+    formData.append('file', new Blob([edgeResult.buffer], { type: edgeResult.mime }), 'edge-image.' + ext);
+
     const upstream = await fetch(new URL('/api/import-image', apiBase).toString(), {
       method: 'POST',
-      headers,
-      body: await request.arrayBuffer(),
+      headers: {
+        ...(authorization ? { authorization } : {}),
+      },
+      body: formData,
       cache: 'no-store',
       redirect: 'manual',
-      signal: AbortSignal.timeout(40_000),
+      signal: AbortSignal.timeout(35_000),
     });
+
     const responseHeaders = new Headers({
       'content-type': upstream.headers.get('content-type') || 'application/json; charset=utf-8',
       'cache-control': 'no-store',
