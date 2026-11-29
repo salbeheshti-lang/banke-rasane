@@ -209,7 +209,7 @@ async function main() {
   const firstLogin = await request(apiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'admin', password: 'admin' },
   });
-  assert(firstLogin.status === 200 && firstLogin.data.user?.mustChangePassword, 'fresh admin login requires a password change');
+  assert(firstLogin.status === 200 && !!firstLogin.data.token && firstLogin.data.user?.mustChangePassword === false, 'fresh admin login is immediately usable');
   const firstToken = firstLogin.data.token;
   const blockedFirstLogin = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: firstToken, body: { url: 'not-a-url', isDecor: true },
