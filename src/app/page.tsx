@@ -5152,6 +5152,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
     // Ensure images and tags arrays exist
     if (!finalForm.images) finalForm.images = [];
+    if (!finalForm.programImages) finalForm.programImages = [];
     if (!finalForm.tags) finalForm.tags = [];
 
     // Update state with the final form
