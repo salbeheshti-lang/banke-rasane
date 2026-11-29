@@ -36,7 +36,8 @@ interface TalkShow {
   country?: string;
   isFilm?: boolean;
   tags?: string[];
-  images?: string[];
+  images?: string[]; // Decor / studio photos (legacy field retained).
+  programImages?: string[]; // Programme posters and promotional artwork.
   programLogo?: string;
   videos?: string[];
   // Explicit user choice; undefined preserves legacy decor classification.
@@ -660,9 +661,10 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   const thumb = generateThumbnailColors(show);
   const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
 
-  // 1. Prefer the first EXTERNAL image URL the user fetched (Wikipedia/IMDb).
-  if (show.images && show.images.length > 0) {
-    const externalUrl = show.images.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
+  // 1. Programme artwork is the archive-card cover. Decor photos remain separate.
+  const cardImages = show.programImages?.length ? show.programImages : (show.images || []);
+  if (cardImages.length > 0) {
+    const externalUrl = cardImages.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
     if (externalUrl) {
       return { ...thumb, image: externalUrl };
     }
@@ -670,7 +672,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     // URL imports and optimized manual uploads are stored as data:image/* URLs
     // in show.images[]. Detail view renders those directly; cards must use the
     // same source instead of skipping it and falling back to an empty BLOB.
-    const inlineImage = show.images.find((u) => typeof u === 'string' && /^data:image\//i.test(u));
+    const inlineImage = cardImages.find((u) => typeof u === 'string' && /^data:image\//i.test(u));
     if (inlineImage) {
       return { ...thumb, image: inlineImage };
     }
@@ -749,14 +751,14 @@ function getVideoPlatformInfo(url: string): { name: string; icon: string; color:
 // ============================================
 // SHOW IMAGE GALLERY — displays all images for a show in modal
 // ============================================
-function ShowImageGallery({ images, showName }: { images: string[]; showName: string }) {
+function ShowImageGallery({ images, showName, title = 'تصاویر برنامه' }: { images: string[]; showName: string; title?: string }) {
   const [activeIdx, setActiveIdx] = useState(0);
   const [lightbox, setLightbox] = useState<string | null>(null);
 
   return (
     <div className="mb-6">
       <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>
-        🖼 تصاویر برنامه
+        🖼 {title}
         <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
           ({images.length.toLocaleString('fa-IR')} تصویر)
         </span>
@@ -4546,8 +4548,11 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
         {/* Content */}
         <div className="p-6">
           {/* Image gallery — all images, not just the cover */}
+          {show.programImages && show.programImages.length > 0 && (
+            <ShowImageGallery images={show.programImages} showName={show.name} title="تصاویر معرفی برنامه" />
+          )}
           {show.images && show.images.length > 0 && (
-            <ShowImageGallery images={show.images} showName={show.name} />
+            <ShowImageGallery images={show.images} showName={show.name} title="تصاویر دکور و استودیو" />
           )}
 
           {/* Persian description */}
@@ -5429,11 +5434,45 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         {/* Multi-image upload section — up to 8 images per show */}
         <ImageGalleryEditor
+          title="تصاویر دکور و استودیو"
+          imageKind="decor"
           images={form.images || []}
           onChange={(imgs) => setForm({ ...form, images: imgs })}
           programLogo={form.programLogo || ''}
           onProgramLogoChange={(logo) => setForm({ ...form, programLogo: logo })}
           showToast={showToast}
+          showName={form.name || ''}
+          category={form.category || ''}
+          onMetadata={(info) => setForm((prev) => ({
+            ...prev,
+            name: prev.name || info.title || '',
+            descriptionFa: prev.descriptionFa || info.description || '',
+            summary: prev.summary || (info.description || '').slice(0, 200),
+            country: prev.country || info.country || '',
+            imdb: prev.imdb || info.imdbUrl || '',
+            wikipedia: prev.wikipedia || info.wikiUrl || '',
+          }))}
+        />
+        <ImageGalleryEditor
+          title="تصاویر معرفی و پوستر برنامه"
+          imageKind="program"
+          images={form.programImages || []}
+          onChange={(imgs) => setForm({ ...form, programImages: imgs })}
+          programLogo=""
+          onProgramLogoChange={() => {}}
+          showToast={showToast}
+          showLogoPicker={false}
+          showName={form.name || ''}
+          category={form.category || ''}
+          onMetadata={(info) => setForm((prev) => ({
+            ...prev,
+            name: prev.name || info.title || '',
+            descriptionFa: prev.descriptionFa || info.description || '',
+            summary: prev.summary || (info.description || '').slice(0, 200),
+            country: prev.country || info.country || '',
+            imdb: prev.imdb || info.imdbUrl || '',
+            wikipedia: prev.wikipedia || info.wikiUrl || '',
+          }))}
         />
 
         {/* Tags editor — comma-separated input + quick-add preset buttons */}
@@ -5537,12 +5576,18 @@ function FormSelect({ label, value, onChange, options }: {
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
   onProgramLogoChange: (logo: string) => void;
   showToast: (msg: string) => void;
+  title?: string;
+  imageKind?: 'decor' | 'program';
+  showLogoPicker?: boolean;
+  showName?: string;
+  category?: string;
+  onMetadata?: (info: Record<string, string>) => void;
 }) {
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
@@ -5574,10 +5619,34 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
 
     setImportingUrl(true);
     try {
+      let sourceUrl = trimmed;
+      // Page URLs can also enrich programme metadata. Merge only empty fields,
+      // then import artwork into the gallery selected by the user.
+      if (!trimmed.startsWith('data:image/')) {
+        try {
+          const infoResponse = await fetch('/api/fetch-show-info', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({ url: trimmed, category, showName, isDecor: imageKind === 'decor' }),
+          });
+          if (handleAuthFailure(infoResponse)) return;
+          const infoPayload = await infoResponse.json().catch(() => ({}));
+          if (infoResponse.ok && infoPayload.info) {
+            const info = infoPayload.info as Record<string, string>;
+            onMetadata?.(info);
+            const preferredImage = imageKind === 'decor'
+              ? (info.decorImage || info.image || info.programImage)
+              : (info.programImage || info.image || info.decorImage);
+            if (typeof preferredImage === 'string' && /^https:\/\//i.test(preferredImage)) sourceUrl = preferredImage;
+          }
+        } catch {
+          // Direct image URLs are not metadata pages; continue with image import.
+        }
+      }
       const response = await fetch('/api/import-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ url: trimmed }),
+        body: JSON.stringify({ url: sourceUrl }),
       });
       if (handleAuthFailure(response)) return;
       const result = await response.json().catch(() => ({}));
@@ -5655,12 +5724,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     <div className="p-4 rounded-xl" style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.15)' }}>
       <div className="flex items-center justify-between mb-3">
         <h4 className="font-bold" style={{ color: '#f0fdf4' }}>
-          🖼 تصاویر برنامه
+          🖼 {title}
           <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
             ({images.length.toLocaleString('fa-IR')} از {MAX_IMAGES.toLocaleString('fa-IR')})
           </span>
         </h4>
-        {images.length > 0 && (
+        {showLogoPicker && images.length > 0 && (
           <span className="text-xs" style={{ color: programLogo ? '#fbbf24' : '#54D9C0' }}>
             {programLogo ? 'لوگوی برنامه انتخاب شده' : 'برای تعیین لوگوی برنامه، روی تصویر موردنظر بزنید'}
           </span>
