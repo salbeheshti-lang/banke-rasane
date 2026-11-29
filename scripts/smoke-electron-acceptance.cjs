@@ -146,11 +146,10 @@ async function run() {
     const desktopBrandLayout = await page.locator('[data-testid="header-organization-brand"]').evaluate(el => {
       const logo = el.querySelector('img')?.getBoundingClientRect();
       const label = el.querySelector('span')?.getBoundingClientRect();
-      return { logoRight: logo?.right, labelLeft: label?.left, logoTop: logo?.top, labelTop: label?.top };
+      return { logoLeft: logo?.left, logoRight: logo?.right, labelLeft: label?.left, labelRight: label?.right, logoCenterY: logo ? logo.top + logo.height / 2 : undefined, labelCenterY: label ? label.top + label.height / 2 : undefined };
     });
-    if (!(desktopBrandLayout.labelLeft + (desktopBrandLayout.logoRight - desktopBrandLayout.logoRight) <= desktopBrandLayout.logoRight
-      && desktopBrandLayout.logoRight > desktopBrandLayout.labelLeft
-      && Math.abs(desktopBrandLayout.logoTop - desktopBrandLayout.labelTop) < 12)) {
+    if (!(desktopBrandLayout.labelRight <= desktopBrandLayout.logoLeft + 1
+      && Math.abs(desktopBrandLayout.logoCenterY - desktopBrandLayout.labelCenterY) < 12)) {
       throw new Error('Desktop organization logo must remain visible and aligned with its RTL label: ' + JSON.stringify(desktopBrandLayout));
     }
 
@@ -161,8 +160,8 @@ async function run() {
       const label = el.querySelector('span')?.getBoundingClientRect();
       return { logoRight: logo?.right, labelLeft: label?.left, logoTop: logo?.top, labelTop: label?.top };
     });
-    if (!(mobileBrandLayout.logoRight > mobileBrandLayout.labelLeft
-      && Math.abs(mobileBrandLayout.logoTop - mobileBrandLayout.labelTop) < 12)) {
+    if (!(mobileBrandLayout.labelRight <= mobileBrandLayout.logoLeft + 1
+      && Math.abs(mobileBrandLayout.logoCenterY - mobileBrandLayout.labelCenterY) < 12)) {
       throw new Error('Mobile organization logo must remain visible and aligned with its RTL label: ' + JSON.stringify(mobileBrandLayout));
     }
     await expect(page.locator('[data-testid="mobile-bottom-nav"]')).toBeVisible();
