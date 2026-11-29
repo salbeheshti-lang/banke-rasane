@@ -205,35 +205,37 @@ async function main() {
   const anonymousLogo = await request(nextBase, '/api/settings/logo');
   assert(anonymousLogo.status === 401, 'logo endpoint rejects anonymous requests');
 
-  // First-login admin must change the seeded password before using gated routes.
+  // First-login admin can use its assigned permissions immediately.
   const firstLogin = await request(apiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'admin', password: 'admin' },
   });
-  assert(firstLogin.status === 200 && firstLogin.data.user?.mustChangePassword, 'fresh admin login requires a password change');
+  assert(firstLogin.status === 200 && !!firstLogin.data.token && firstLogin.data.user?.mustChangePassword === false,
+    'fresh admin login does not require a forced password change');
   const firstToken = firstLogin.data.token;
-  const blockedFirstLogin = await request(nextBase, '/api/fetch-show-info', {
+
+  const firstLoginMetadata = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: firstToken, body: { url: 'not-a-url', isDecor: true },
   });
-  assert(blockedFirstLogin.status === 403, 'Next.js permission routes block first-login sessions until password change');
-  assert(blockedFirstLogin.data.error === 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید', 'metadata import explains the first-login password gate instead of misreporting missing permissions');
+  assert(firstLoginMetadata.status !== 403 || !/password change required|رمز عبور اولیه/i.test(firstLoginMetadata.data.error || ''),
+    'metadata import is not blocked by a forced password rotation');
 
-  const blockedImageImport = await request(nextBase, '/api/import-image', {
+  const firstLoginImage = await request(nextBase, '/api/import-image', {
     method: 'POST', token: firstToken, body: { url: 'not-a-url' },
   });
-  assert(blockedImageImport.status === 403 && blockedImageImport.data.error === 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید',
-    'image import route explains the first-login password gate');
+  assert(firstLoginImage.status !== 403 || !/password change required|رمز عبور اولیه/i.test(firstLoginImage.data.error || ''),
+    'image import is not blocked by a forced password rotation');
 
-  const blockedPdf = await request(nextBase, '/api/export-pdf-file', {
+  const firstLoginPdf = await request(nextBase, '/api/export-pdf-file', {
     method: 'POST', token: firstToken, body: { shows: [{ num: 1, name: 'First-login report' }] },
   });
-  assert(blockedPdf.status === 403 && blockedPdf.data.error === 'برای دریافت گزارش PDF، ابتدا رمز عبور اولیه خود را تغییر دهید',
-    'binary PDF route explains the first-login password gate');
+  assert(firstLoginPdf.status !== 403 || !/password change required|رمز عبور اولیه/i.test(firstLoginPdf.data.error || ''),
+    'PDF export is not blocked by a forced password rotation');
 
-  const blockedVideo = await request(apiBase, '/api/video/transcode', {
+  const firstLoginVideo = await request(apiBase, '/api/video/transcode', {
     method: 'POST', token: firstToken, body: {},
   });
-  assert(blockedVideo.status === 403 && blockedVideo.data.error === 'Password change required',
-    'video transcoder blocks first-login sessions until password rotation');
+  assert(firstLoginVideo.status !== 403 || !/password change required/i.test(firstLoginVideo.data.error || ''),
+    'video transcoding is not blocked by a forced password rotation');
 
   const changed = await request(apiBase, '/api/auth/change-password', {
     method: 'PUT', token: firstToken,
@@ -263,7 +265,7 @@ async function main() {
   const customFirstLogin = await request(customApiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'admin', password: 'admin' },
   });
-  assert(customFirstLogin.status === 200 && customFirstLogin.data.user?.mustChangePassword, 'custom API starts with its own isolated admin account');
+  assert(customFirstLogin.status === 200 && !!customFirstLogin.data.token && customFirstLogin.data.user?.mustChangePassword === false, 'custom API starts with an immediately usable isolated admin account');
   const customPasswordChanged = await request(customApiBase, '/api/auth/change-password', {
     method: 'PUT', token: customFirstLogin.data.token,
     body: { oldPassword: 'admin', newPassword: 'CustomBackend!2026' },
