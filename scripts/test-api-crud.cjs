@@ -129,7 +129,7 @@ async function main() {
     assert(created.status === 200 && created.data.num === num, 'new fixture show is created');
     assert(created.data.programLogo === 'data:image/webp;base64,ZGVjb3I=', 'program logo is persisted and returned by show CRUD');
     assert(created.data.images?.[0] === 'data:image/webp;base64,ZGVjb3I=' && created.data.programImages?.[0] === 'data:image/webp;base64,cG9zdGVy', 'decor photos and programme artwork persist in separate collections');
-    const editedClip = 'data:video/mp4;base64,AAAAAA==';
+    const editedClip = 'data:video/mp4;base64,AAAAFGZ0eXBpc29tAAAAAGlzb20yYXZjMQ==';
     const videoSave = await request(`/api/shows/${num}`, {
       method: 'PUT', token, body: JSON.stringify({ videos: [editedClip] }),
     });
@@ -139,9 +139,9 @@ async function main() {
     assert(videoReload.status === 200 && videoReload.data.shows?.find(show => show.num === num)?.videos?.[0] === editedClip,
       'edited MP4 clip survives a fresh archive read and remains available to the edit form');
     const capacitySave = await request(`/api/shows/${num}`, { method: 'PUT', token, body: JSON.stringify({ operationalCapacity: 'ظرفیت نمونه برای آزمون' }) });
-    assert(capacitySave.status === 200 && capacitySave.data.operationalCapacity === 'ظرفیت نمونه برای آزمون', 'operational capacity can be saved on a show');
+    assert(capacitySave.status === 200 && capacitySave.data.operationalCapacity === 'ظرفیت نمونه برای آزمون' && capacitySave.data.videos?.[0] === editedClip, 'unrelated show edits preserve the previously saved video clip');
     const capacityReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
-    assert(capacityReload.status === 200 && capacityReload.data.shows?.[0]?.operationalCapacity === 'ظرفیت نمونه برای آزمون', 'operational capacity persists and is returned by archive search');
+    assert(capacityReload.status === 200 && capacityReload.data.shows?.[0]?.operationalCapacity === 'ظرفیت نمونه برای آزمون' && capacityReload.data.shows?.[0]?.videos?.[0] === editedClip, 'operational capacity and the saved video clip both persist after a fresh archive search');
     const editorCreated = await request('/api/users', { method: 'POST', token, body: JSON.stringify({ username: 'capacity_editor', password: 'EditorCap!2026', role: 'editor', name: 'Capacity Editor', phone: '09120000001' }) });
     assert(editorCreated.status === 200, 'admin can create an editor for capacity permission tests');
     const editorLogin = await request('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: 'capacity_editor', password: 'EditorCap!2026' }) });
