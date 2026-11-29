@@ -158,7 +158,7 @@ async function run() {
     const mobileBrandLayout = await page.locator('[data-testid="header-organization-brand"]').evaluate(el => {
       const logo = el.querySelector('img')?.getBoundingClientRect();
       const label = el.querySelector('span')?.getBoundingClientRect();
-      return { logoRight: logo?.right, labelLeft: label?.left, logoTop: logo?.top, labelTop: label?.top };
+      return { logoLeft: logo?.left, logoRight: logo?.right, labelLeft: label?.left, labelRight: label?.right, logoCenterY: logo ? logo.top + logo.height / 2 : undefined, labelCenterY: label ? label.top + label.height / 2 : undefined };
     });
     if (!(mobileBrandLayout.labelRight <= mobileBrandLayout.logoLeft + 1
       && Math.abs(mobileBrandLayout.logoCenterY - mobileBrandLayout.labelCenterY) < 12)) {
