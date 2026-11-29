@@ -327,6 +327,15 @@ export const api = {
   async updateSuggestion(id: number, data: { status: string; adminNote?: string }) {
     return request<{ success: boolean }>(getApiUrl('api/suggestions?id=' + encodeURIComponent(id)), { method: 'PUT', body: JSON.stringify(data) });
   },
+  async getSuggestionsSettings() {
+    return request<{ enabled: boolean; adminViewAllowed?: boolean; updatedAt?: string }>(getApiUrl('api/settings/suggestions'));
+  },
+  async updateSuggestionsSettings(data: { enabled?: boolean; adminViewAllowed?: boolean }) {
+    return request<{ ok: boolean; settings: { enabled: boolean; adminViewAllowed: boolean; updatedAt: string } }>(
+      getApiUrl('api/settings/suggestions'),
+      { method: 'POST', body: JSON.stringify(data) },
+    );
+  },
   async getActivity(limit?: number) {
     const url = getApiUrl('api/activity') + (limit ? '?limit=' + limit : '');
     const data = await request<{ logs: any[] }>(url);

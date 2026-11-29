@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, handleAuthFailure } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, handleAuthFailure, isAuthError } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -1465,6 +1465,7 @@ function HomeInner() {
           title={exportPreview.title}
           subtitle={exportPreview.subtitle}
           organization={exportPreview.organization}
+          canEditReport={isAdmin || hasPermission('manage_settings')}
           onClose={() => setExportPreview(null)}
           onDownload={() => {
             showToast(t('export.downloaded'));
@@ -1830,7 +1831,7 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
               <span style={{ color: '#54D9C0', fontSize: '11px', marginTop: '2px' }}>
                 {t('app.title')} — {totalShows?.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') || '0'} {t('dashboard.programs')} {t('dashboard.stripTitle').includes('ژانر') ? 'در' : 'in'} {totalGenres?.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') || '0'} {t('drawer.genres')}
               </span>
-              <div title={CLIENT_BRANDING.organizationFa} data-testid="header-organization-brand" dir="rtl" style={{ marginTop: '4px', display: 'flex', flexDirection: 'row-reverse', alignItems: 'flex-start', justifyContent: 'flex-start', gap: '6px', opacity: 0.98 }}>
+              <div title={CLIENT_BRANDING.organizationFa} data-testid="header-organization-brand" dir="rtl" style={{ marginTop: '4px', display: 'flex', flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'flex-start', gap: '6px', opacity: 0.98 }}>
                 <img src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={30} height={30} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
                 <span style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '10px', fontWeight: 700, lineHeight: 1.35, textAlign: 'right', whiteSpace: 'normal' }}>{CLIENT_BRANDING.organizationFa}</span>
               </div>
@@ -6861,11 +6862,27 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const { t, lang } = useLang();
   useEscapeKey(onClose);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
-  const [postText, setPostText] = useState(
-    shows.length === 1
-      ? `🎬 ${shows[0].name}\n\n📝 ${shows[0].descriptionFa}\n\n🏷 ${shows[0].category.replace(/^\d+\.\s*/, '')}\n\n🔗 تماشا: ${shows[0].youtube}\n\n#بانک_رسانه #تاک_شو #برنامه_تلویزیونی`
-      : `🎬 ${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب بانک رسانه\n\n${shows.map(s => `• ${s.name} — ${s.descriptionFa.substring(0, 60)}...`).join('\n\n')}\n\n#بانک_رسانه #تاک_شو`
-  );
+  const [postText, setPostText] = useState(() => {
+    if (shows.length === 1) {
+      const s = shows[0] as any;
+      const cat = String(s.category || '').replace(/^\d+\.\s*/, '').split('|')[0].trim();
+      const parts: string[] = [`🎬 ${s.name || ''}`];
+      if (cat) parts.push(`🏷 دسته‌بندی: ${cat}`);
+      if (s.country) parts.push(`🌍 کشور: ${s.country}`);
+      const desc = s.descriptionFa || s.summary || '';
+      if (desc) parts.push(`📝 ${desc}`);
+      const links: string[] = [];
+      if (s.imdb) links.push(`IMDb: ${s.imdb}`);
+      if (s.wikipedia) links.push(`ویکی‌پدیا: ${s.wikipedia}`);
+      if (s.youtube) links.push(`YouTube: ${s.youtube}`);
+      if (links.length) parts.push(`🔗 ${links.join('  |  ')}`);
+      const tags = Array.isArray(s.tags) && s.tags.length ? s.tags.join('، ') : '';
+      if (tags) parts.push(`🔖 ${tags}`);
+      parts.push('\n#بانک_رسانه #تاک_شو #برنامه_تلویزیونی');
+      return parts.join('\n\n');
+    }
+    return `🎬 ${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب بانک رسانه\n\n${shows.map(s => `• ${s.name}`).join('\n')}\n\n📦 برای مشاهدهٔ جزئیات کامل هر برنامه، روی نام آن در آرشیو کلیک کنید.\n\n#بانک_رسانه #تاک_شو #برنامه_تلویزیونی`;
+  });
   // Direct-send state (Telegram / Bale only)
   const [botConfig, setBotConfig] = useState<SocialBotConfig | null>(() => loadBotConfig());
   const [sending, setSending] = useState(false);
@@ -7791,7 +7808,7 @@ function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
 // ============================================
 // EXPORT PREVIEW MODAL — preview PDF/Excel before download
 // ============================================
-function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitle, organization }: {
+function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitle, organization, canEditReport }: {
   shows: TalkShow[];
   format: 'pdf' | 'excel';
   onClose: () => void;
@@ -7799,6 +7816,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   title?: string;
   subtitle?: string;
   organization?: string;
+  canEditReport?: boolean;
 }) {
   const { t, lang } = useLang();
   useEscapeKey(onClose);
@@ -8170,7 +8188,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                 <div className="text-2xl font-bold" style={{ color: format === 'pdf' ? '#dc2626' : '#0d7c4a' }}>{format.toUpperCase()}</div>
               </div>
             </div>
-            {format === 'pdf' && (
+            {format === 'pdf' && canEditReport && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                 <label className="block">
                   <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>عنوان گزارش</span>
@@ -8341,7 +8359,11 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
 // USER SUGGESTIONS — submit for all users, inbox for administrators
 // ============================================
 function SuggestionsView({ currentUser, showToast }: { currentUser: User; showToast: (msg: string) => void }) {
-  const isAdmin = currentUser.role === 'admin' || currentUser.isSuperAdmin === true;
+  const isSuperAdmin = currentUser.isSuperAdmin === true;
+  const isManager = isSuperAdmin || (currentUser.permissions || []).includes('manage_settings');
+  const [settings, setSettings] = useState<{ enabled: boolean; adminViewAllowed: boolean } | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [canViewInbox, setCanViewInbox] = useState(false);
   const [message, setMessage] = useState('');
   const [category, setCategory] = useState('پیشنهاد');
   const [sending, setSending] = useState(false);
@@ -8350,17 +8372,46 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [savingId, setSavingId] = useState<number | null>(null);
   const statusLabels: Record<string, string> = { new: 'جدید', reviewing: 'در حال بررسی', resolved: 'رسیدگی شد', rejected: 'رد شد' };
+  const suggestionsEnabled = settings?.enabled !== false;
+
+  // Load suggestion-box settings, then determine inbox access.
+  const loadSettings = useCallback(async () => {
+    try {
+      const result = await api.getSuggestionsSettings();
+      const next = { enabled: result.enabled, adminViewAllowed: result.adminViewAllowed !== false };
+      setSettings(next);
+      setCanViewInbox(isSuperAdmin || (next.adminViewAllowed && (currentUser.permissions || []).includes('manage_users')));
+    } catch (error) {
+      // Defaults if the endpoint is unreachable (e.g. older API service).
+      setSettings({ enabled: true, adminViewAllowed: true });
+      setCanViewInbox(isSuperAdmin);
+    }
+  }, [isSuperAdmin, currentUser.permissions]);
+  useEffect(() => { void loadSettings(); }, [loadSettings]);
+
   const load = useCallback(async () => {
-    if (!isAdmin) return;
+    if (!canViewInbox) return;
     setLoading(true);
     try {
       const result = await api.getSuggestions(150);
       setItems(result.suggestions || []);
       setNotes(Object.fromEntries((result.suggestions || []).map(item => [item.id, item.adminNote || ''])));
-    } catch (error) { showToast(error instanceof Error ? error.message : 'دریافت پیام‌ها ناموفق بود'); }
+    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'دریافت پیام‌ها ناموفق بود'); }
     finally { setLoading(false); }
-  }, [isAdmin, showToast]);
-  useEffect(() => { Promise.resolve().then(() => { void load(); }); }, [load]);
+  }, [canViewInbox, showToast]);
+  useEffect(() => { if (canViewInbox) void load(); }, [load]);
+
+  const saveSetting = async (key: 'enabled' | 'adminViewAllowed', value: boolean) => {
+    setSavingSettings(true);
+    try {
+      const result = await api.updateSuggestionsSettings({ [key]: value });
+      setSettings(result.settings);
+      if (key === 'adminViewAllowed') setCanViewInbox(isSuperAdmin || (result.settings.adminViewAllowed && (currentUser.permissions || []).includes('manage_users')));
+      showToast('تنظیمات ذخیره شد');
+    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'ذخیره تنظیمات ناموفق بود'); }
+    finally { setSavingSettings(false); }
+  };
+
   const submit = async () => {
     if (message.trim().length < 8) { showToast('متن پیام را کامل‌تر بنویسید (حداقل ۸ نویسه)'); return; }
     setSending(true);
@@ -8368,8 +8419,8 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
       const result = await api.submitSuggestion({ message: message.trim(), category });
       setMessage('');
       showToast(result.message || 'پیام برای مدیر ثبت شد');
-      if (isAdmin) await load();
-    } catch (error) { showToast(error instanceof Error ? error.message : 'ثبت پیام ناموفق بود'); }
+      if (canViewInbox) await load();
+    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'ثبت پیام ناموفق بود'); }
     finally { setSending(false); }
   };
   const update = async (item: typeof items[number], status: string) => {
@@ -8378,26 +8429,54 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
       await api.updateSuggestion(item.id, { status, adminNote: notes[item.id] || '' });
       setItems(prev => prev.map(row => row.id === item.id ? { ...row, status, adminNote: notes[item.id] || '' } : row));
       showToast('وضعیت پیام ذخیره شد');
-    } catch (error) { showToast(error instanceof Error ? error.message : 'ذخیره تغییرات ناموفق بود'); }
+    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'ذخیره تغییرات ناموفق بود'); }
     finally { setSavingId(null); }
   };
   return (
     <div className="max-w-5xl mx-auto space-y-5">
-      <section className="premium-glass rounded-2xl p-5 sm:p-7">
-        <div className="flex items-center gap-3 mb-2"><span className="text-2xl">✉️</span><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>پیام و پیشنهاد به مدیر</h2></div>
-        <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیشنهاد، گزارش مشکل یا درخواست خود را مستقیم برای مدیر یا ادمین بفرستید. پیام در سامانه ثبت می‌شود تا قابل پیگیری باشد.</p>
-        <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-3 mb-3">
-          <select value={category} onChange={e => setCategory(e.target.value)} className="rounded-xl px-3 py-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 48 }}>
-            <option value="پیشنهاد">پیشنهاد قابلیت</option><option value="گزارش مشکل">گزارش مشکل</option><option value="درخواست">درخواست</option><option value="سایر">سایر</option>
-          </select>
-          <textarea value={message} onChange={e => setMessage(e.target.value)} rows={4} maxLength={5000} placeholder="پیام خود را اینجا بنویسید…" className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 112 }} />
-        </div>
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <span className="text-xs" style={{ color: '#b6e8d7' }}>{message.length.toLocaleString('fa-IR')} / ۵۰۰۰</span>
-          <button type="button" disabled={sending || message.trim().length < 8} onClick={() => void submit()} className="rounded-xl px-6 py-3 font-bold disabled:opacity-50" style={{ color: '#052e24', background: '#6ee7b7', minHeight: 48 }}>{sending ? 'در حال ارسال…' : 'ارسال پیام به مدیر'}</button>
-        </div>
-      </section>
-      {isAdmin && <section className="premium-glass rounded-2xl p-5 sm:p-7">
+      {/* Manager settings panel — enable/disable + admin view permission */}
+      {isManager && settings && (
+        <section className="premium-glass rounded-2xl p-5 sm:p-7">
+          <div className="flex items-center gap-3 mb-4"><span className="text-2xl">⚙️</span><h3 className="text-lg font-extrabold" style={{ color: '#f0fdf4' }}>تنظیمات صندوق پیشنهادات</h3></div>
+          <div className="space-y-3">
+            <label className="flex items-center gap-3 cursor-pointer" style={{ minHeight: 44 }}>
+              <input type="checkbox" checked={settings.enabled} disabled={savingSettings} onChange={e => void saveSetting('enabled', e.target.checked)} style={{ width: 20, height: 20, accentColor: '#10b981' }} />
+              <span className="text-sm" style={{ color: '#f0fdf4' }}>فعال بودن ثبت پیشنهاد برای کاربران</span>
+            </label>
+            <label className="flex items-center gap-3 cursor-pointer" style={{ minHeight: 44 }}>
+              <input type="checkbox" checked={settings.adminViewAllowed} disabled={savingSettings} onChange={e => void saveSetting('adminViewAllowed', e.target.checked)} style={{ width: 20, height: 20, accentColor: '#10b981' }} />
+              <span className="text-sm" style={{ color: '#f0fdf4' }}>اجازه مشاهده صندوق پیام‌ها برای ادمین‌ها (غیر از مدیر سیستم)</span>
+            </label>
+            <p className="text-xs" style={{ color: '#b6e8d7', lineHeight: 1.7 }}>مدیر سیستم همیشه می‌تواند صندوق را ببیند. با فعال کردن گزینهٔ دوم، ادمین‌هایی که مجوز مدیریت کاربران دارند هم می‌توانند پیام‌ها را ببینند و وضعیتشان را تغییر دهند.</p>
+          </div>
+        </section>
+      )}
+
+      {/* Submission form — only if suggestions are enabled */}
+      {suggestionsEnabled && (
+        <section className="premium-glass rounded-2xl p-5 sm:p-7">
+          <div className="flex items-center gap-3 mb-2"><span className="text-2xl">✉️</span><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>پیام و پیشنهاد به مدیر</h2></div>
+          <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیشنهاد، گزارش مشکل یا درخواست خود را مستقیم برای مدیر یا ادمین بفرستید. پیام در سامانه ثبت می‌شود تا قابل پیگیری باشد.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-3 mb-3">
+            <select value={category} onChange={e => setCategory(e.target.value)} className="rounded-xl px-3 py-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 48 }}>
+              <option value="پیشنهاد">پیشنهاد قابلیت</option><option value="گزارش مشکل">گزارش مشکل</option><option value="درخواست">درخواست</option><option value="سایر">سایر</option>
+            </select>
+            <textarea value={message} onChange={e => setMessage(e.target.value)} rows={4} maxLength={5000} placeholder="پیام خود را اینجا بنویسید…" className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 112 }} />
+          </div>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <span className="text-xs" style={{ color: '#b6e8d7' }}>{message.length.toLocaleString('fa-IR')} / ۵۰۰۰</span>
+            <button type="button" disabled={sending || message.trim().length < 8} onClick={() => void submit()} className="rounded-xl px-6 py-3 font-bold disabled:opacity-50" style={{ color: '#052e24', background: '#6ee7b7', minHeight: 48 }}>{sending ? 'در حال ارسال…' : 'ارسال پیام به مدیر'}</button>
+          </div>
+        </section>
+      )}
+      {!suggestionsEnabled && !canViewInbox && (
+        <section className="premium-glass rounded-2xl p-5 sm:p-7 text-center">
+          <p className="text-sm" style={{ color: '#c8f7e8' }}>ثبت پیشنهاد فعلاً توسط مدیر غیرفعال شده است.</p>
+        </section>
+      )}
+
+      {/* Inbox — only for users with view permission */}
+      {canViewInbox && <section className="premium-glass rounded-2xl p-5 sm:p-7">
         <div className="flex items-center justify-between gap-3 mb-4"><h3 className="font-extrabold text-lg" style={{ color: '#f0fdf4' }}>صندوق پیام کاربران ({items.length.toLocaleString('fa-IR')})</h3><button type="button" onClick={() => void load()} disabled={loading} className="rounded-lg px-4 py-2 font-bold" style={{ background: 'rgba(255,255,255,.16)', color: '#fff', minHeight: 42 }}>{loading ? 'در حال دریافت…' : 'به‌روزرسانی'}</button></div>
         {loading && <p style={{ color: '#d1fae5' }}>در حال دریافت پیام‌ها…</p>}
         {!loading && items.length === 0 && <p className="text-sm" style={{ color: '#c8f7e8' }}>هنوز پیامی ثبت نشده است.</p>}

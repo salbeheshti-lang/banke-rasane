@@ -44,7 +44,18 @@ const APP_DATA_DIR = process.env.BANKRESANEH_DATA_DIR
 const REPORT_SETTINGS_FILE = join(APP_DATA_DIR, 'report-settings.json');
 const REPORT_LOGO_FILE = join(APP_DATA_DIR, 'report-logo.bin');
 const REPORT_LOGO_META_FILE = join(APP_DATA_DIR, 'report-logo-meta.json');
+const SUGGESTIONS_SETTINGS_FILE = join(APP_DATA_DIR, 'suggestions-settings.json');
 try { if (!existsSync(APP_DATA_DIR)) mkdirSync(APP_DATA_DIR, { recursive: true }); } catch {}
+const DEFAULT_SUGGESTIONS_SETTINGS = {
+  enabled: true,
+  adminViewAllowed: true,
+  updatedAt: null,
+};
+function readSuggestionsSettings() {
+  let saved = {};
+  try { if (existsSync(SUGGESTIONS_SETTINGS_FILE)) saved = JSON.parse(readFileSync(SUGGESTIONS_SETTINGS_FILE, 'utf8')); } catch {}
+  return { ...DEFAULT_SUGGESTIONS_SETTINGS, ...saved };
+}
 const DEFAULT_REPORT_SETTINGS = {
   title: 'گزارش جامع آرشیو برنامه‌های تلویزیونی',
   subtitle: 'بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی',
@@ -1180,6 +1191,43 @@ const server = Bun.serve({
       }
     }
 
+    // ----- Suggestions feature settings -----
+    // Manager (super_admin or manage_settings) can enable/disable the user
+    // suggestion box and control whether admins can view the inbox.
+    if (pathname === '/api/settings/suggestions' && method === 'GET') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      const settings = readSuggestionsSettings();
+      const isManager = !!user.is_super_admin || hasPermission(user, 'manage_settings');
+      // Regular users only need to know whether they can submit.
+      if (!isManager) return json({ enabled: settings.enabled }, req);
+      return json(settings, req);
+    }
+    if (pathname === '/api/settings/suggestions' && method === 'POST') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (!user.is_super_admin && !hasPermission(user, 'manage_settings')) {
+        return permissionFailure(req, 'فقط مدیر سیستم می‌تواند تنظیمات پیشنهادات را تغییر دهد');
+      }
+      let body;
+      try { body = await req.json(); } catch { return json({ ok: false, error: 'بدنه درخواست معتبر نیست' }, 400, req); }
+      const current = readSuggestionsSettings();
+      const next = {
+        enabled: typeof body.enabled === 'boolean' ? body.enabled : current.enabled,
+        adminViewAllowed: typeof body.adminViewAllowed === 'boolean' ? body.adminViewAllowed : current.adminViewAllowed,
+        updatedAt: new Date().toISOString(),
+      };
+      try {
+        const temporary = SUGGESTIONS_SETTINGS_FILE + '.tmp';
+        writeFileSync(temporary, JSON.stringify(next, null, 2), 'utf8');
+        renameSync(temporary, SUGGESTIONS_SETTINGS_FILE);
+        logActivity(user, 'update_settings', 'settings', 'suggestions', 'enabled=' + next.enabled + ' adminView=' + next.adminViewAllowed);
+        return json({ ok: true, settings: next }, req);
+      } catch (error) {
+        return json({ ok: false, error: 'ذخیره تنظیمات پیشنهادات ناموفق بود' }, 500, req);
+      }
+    }
+
     // ----- Shared custom genres -----
     if (pathname === '/api/genres' && method === 'GET') {
       const user = requireRole(req, ['admin', 'editor', 'viewer']);
@@ -2101,6 +2149,9 @@ const server = Bun.serve({
     if (pathname === '/api/suggestions' && method === 'POST') {
       const user = requireUser(req);
       if (!user) return json({ error: 'برای ثبت پیشنهاد ابتدا وارد حساب شوید' }, 401, req);
+      // Check if the suggestion box is enabled.
+      const sgSettings = readSuggestionsSettings();
+      if (!sgSettings.enabled) return json({ error: 'ثبت پیشنهاد فعلاً توسط مدیر غیرفعال شده است' }, 403, req);
       let body;
       try { body = await req.json(); } catch { return json({ error: 'متن پیام معتبر نیست' }, 400, req); }
       const message = String(body?.message || '').trim();
@@ -2114,16 +2165,28 @@ const server = Bun.serve({
       return json({ success: true, id: Number(result.lastInsertRowid), message: 'پیام شما برای مدیر ثبت شد' }, req);
     }
     if (pathname === '/api/suggestions' && method === 'GET') {
-      const admin = requirePermission(req, 'manage_users');
-      if (!admin) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند پیام‌های کاربران را ببیند');
+      const user = requireUser(req);
+      if (!user) return permissionFailure(req, 'احراز هویت لازم است');
+      const sgSettings = readSuggestionsSettings();
+      // Super admin can always view. Admins with manage_users can view only
+      // if the manager has allowed it.
+      if (!user.is_super_admin) {
+        if (!sgSettings.adminViewAllowed) return permissionFailure(req, 'مشاهده پیام‌های کاربران در حال حاضر فقط برای مدیر سیستم مجاز است');
+        if (!hasPermission(user, 'manage_users')) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند پیام‌های کاربران را ببیند');
+      }
       const requestedLimit = parseInt(url.searchParams.get('limit') || '100', 10);
       const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 200)) : 100;
       const rows = db.prepare('SELECT id, user_id AS userId, username, message, category, status, admin_note AS adminNote, created_at AS createdAt, updated_at AS updatedAt FROM user_suggestions ORDER BY created_at DESC LIMIT ?').all(limit);
       return json({ suggestions: rows }, req);
     }
     if (pathname === '/api/suggestions' && method === 'PUT') {
-      const admin = requirePermission(req, 'manage_users');
-      if (!admin) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند وضعیت پیام را تغییر دهد');
+      const user = requireUser(req);
+      if (!user) return permissionFailure(req, 'احراز هویت لازم است');
+      const sgSettings = readSuggestionsSettings();
+      if (!user.is_super_admin) {
+        if (!sgSettings.adminViewAllowed) return permissionFailure(req, 'مدیریت پیام‌های کاربران در حال حاضر فقط برای مدیر سیستم مجاز است');
+        if (!hasPermission(user, 'manage_users')) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند وضعیت پیام را تغییر دهد');
+      }
       const id = Number(url.searchParams.get('id'));
       if (!Number.isSafeInteger(id) || id < 1) return json({ error: 'شناسه پیام معتبر نیست' }, 400, req);
       let body;
@@ -2134,7 +2197,7 @@ const server = Bun.serve({
       const adminNote = String(body?.adminNote || '').trim().slice(0, 2000);
       const result = db.prepare('UPDATE user_suggestions SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?').run(status, adminNote, nowSec(), id);
       if (!result.changes) return json({ error: 'پیام پیدا نشد' }, 404, req);
-      logActivity(admin, 'review_suggestion', 'suggestion', id, status);
+      logActivity(user, 'review_suggestion', 'suggestion', id, status);
       return json({ success: true }, req);
     }
 
