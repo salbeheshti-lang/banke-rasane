@@ -12,7 +12,6 @@ const ffmpegPath = require('ffmpeg-static');
 
 const API = 'http://127.0.0.1:3002';
 const DEVTOOLS = 'http://127.0.0.1:9229';
-const ADMIN_PASSWORD = 'SmokeTest!2026';
 const FIXTURE_NUM = 987651;
 const FIXTURE_NAME = 'BankResaneh Installed Desktop Acceptance Fixture';
 const ORG_LABEL = 'مانیتورینگ مرکز طرح و برنامه سیما';
