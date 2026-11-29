@@ -455,6 +455,7 @@ function rowToShow(r) {
     //   1. know whether a BLOB image exists (non-empty string)
     //   2. use it as a cache-buster (?v=wikipedia) so cards re-fetch after update
     imageSource: r.image_source || '',
+    hasImage: !!(r.image_data && Number(r.image_data.length || r.image_data.byteLength || 0) > 0),
   };
 }
 
