@@ -103,26 +103,24 @@ async function resolvePageImageUrl(pageUrl, fetchImpl) {
   if (host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com') {
     const match = pageUrl.pathname.match(/^\/title\/(tt\d+)/i);
     if (!match) return null;
-    const response = await fetchImpl('https://www.imdb.com/title/' + match[1] + '/', {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml',
-      },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!response.ok) return null;
-    const html = await response.text();
-    const patterns = [
-      /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
-      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
-      /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
-      /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i,
-    ];
-    for (const pattern of patterns) {
-      const found = html.match(pattern);
-      if (!found?.[1]) continue;
-      const image = isAllowedImageUrl(decodeHtml(found[1]));
-      if (image) return image;
+    // IMDb pages are behind Cloudflare bot protection — datacenter IPs (and
+    // the Electron host in some regions) get a 202 challenge instead of HTML.
+    // Use the OMDb API to resolve the poster URL reliably.
+    const omdbKey = (typeof process !== 'undefined' && process.env?.OMDB_API_KEY) || 'thewdb';
+    const omdbResponse = await fetchImpl(
+      'https://www.omdbapi.com/?i=' + encodeURIComponent(match[1]) + '&apikey=' + encodeURIComponent(omdbKey),
+      { headers: { 'User-Agent': 'BankResaneh/2.0 (image import)', Accept: 'application/json' }, signal: AbortSignal.timeout(12_000) },
+    );
+    if (!omdbResponse.ok) return null;
+    try {
+      const data = await omdbResponse.json();
+      const poster = typeof data?.Poster === 'string' ? data.Poster : '';
+      if (poster && /^https:\/\//i.test(poster) && poster !== 'N/A') {
+        const image = isAllowedImageUrl(poster);
+        if (image) return image;
+      }
+    } catch {
+      // Malformed OMDb JSON — fall through.
     }
   }
   return null;
