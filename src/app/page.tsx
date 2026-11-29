@@ -6979,7 +6979,6 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageUrl = shows.length === 1
     ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
-        || (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
         || (shows[0].imageSource
           ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource)}`)
           : undefined))
@@ -7343,10 +7342,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     // first frame of the exported MP4 and retain the designed background.
     let coverDrawn = false;
     const firstShow = shows[0] as any;
-    const imageList = [
-      ...(Array.isArray(firstShow?.programImages) ? firstShow.programImages : []),
-      ...(Array.isArray(firstShow?.images) ? firstShow.images : []),
-    ];
+    const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
     const coverSource = (typeof firstShow?.programLogo === 'string' && firstShow.programLogo)
       || imageList.find((value: unknown) => typeof value === 'string' && value.length > 0);
     if (typeof coverSource === 'string') {
@@ -7547,9 +7543,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                 }}
               >
                 {/* Real program image as background if available */}
-                {shows.length === 1 && ((shows[0].programImages && shows[0].programImages.length > 0) || (shows[0].images && shows[0].images.length > 0)) && (
+                {shows.length === 1 && shows[0].programImages && shows[0].programImages.length > 0 && (
                   <img
-                    src={(shows[0].programImages || shows[0].images || [])[0]}
+                    src={shows[0].programImages[0]}
                     alt={shows[0].name}
                     style={{
                       width: '100%',
@@ -7984,7 +7980,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       await Promise.all(batch.map(async (show, batchIndex) => {
         const targetIndex = offset + batchIndex;
         try {
-          const inlineImage = (show.programImages || []).find((image) => image.startsWith('data:image/')) || (show.images || []).find((image) => image.startsWith('data:image/'));
+          const inlineImage = (show.programImages || []).find((image) => image.startsWith('data:image/'));
           let imageBlob: Blob | null = null;
           if (inlineImage) {
             const response = await fetch(inlineImage, { signal });
