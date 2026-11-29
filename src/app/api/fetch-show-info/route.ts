@@ -270,8 +270,11 @@ export async function POST(request: NextRequest) {
       if (record?.Response === 'True') {
         if (record.Title) info.title = record.Title;
         if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
-        // Preserve IMDb/OMDb posters for other genres; decor needs real program/set imagery.
-        if (!isDecor && record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) info.image = record.Poster;
+        // Always return programme artwork separately; the decor image is resolved independently below.
+        if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) {
+          info.programImage = record.Poster;
+          if (!isDecor) info.image = record.Poster;
+        }
         if (record.imdbRating && record.imdbRating !== 'N/A') info.rating = record.imdbRating;
         if (record.Genre && record.Genre !== 'N/A') info.genres = record.Genre;
         if (record.Year && record.Year !== 'N/A') info.year = record.Year;
@@ -286,7 +289,7 @@ export async function POST(request: NextRequest) {
       // return an unrelated image for ambiguous titles such as "Top Gear").
       if (!isDecor && !info.image && imdbMatch) {
         const fallbackPoster = await fetchImdbPoster(imdbMatch[1]);
-        if (fallbackPoster) info.image = fallbackPoster;
+        if (fallbackPoster) { info.programImage = fallbackPoster; info.image = fallbackPoster; }
       }
       // Only use Wikipedia/Wikimedia as a last resort when IMDb has no image.
       if (!info.image && (isDecor || info.title || showName)) {
@@ -296,7 +299,10 @@ export async function POST(request: NextRequest) {
           ? String(showName)
           : (info.title || String(showName || ''));
         const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
-        if (fallbackImage) info.image = fallbackImage;
+        if (fallbackImage) {
+          info.decorImage = fallbackImage;
+          if (!info.image) info.image = fallbackImage;
+        }
       }
     }
 
@@ -321,8 +327,8 @@ export async function POST(request: NextRequest) {
           const d = await r.json();
           if (d.title) info.title = d.title;
           if (d.extract) info.description = d.extract;
-          if (d.originalimage?.source) info.image = d.originalimage.source;
-          else if (d.thumbnail?.source) info.image = d.thumbnail.source;
+          if (d.originalimage?.source) { info.programImage = d.originalimage.source; info.image = d.originalimage.source; }
+          else if (d.thumbnail?.source) { info.programImage = d.thumbnail.source; info.image = d.thumbnail.source; }
           info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
         }
       }
@@ -331,7 +337,10 @@ export async function POST(request: NextRequest) {
           ? String(showName)
           : (info.title || pageTitle || String(showName || ''));
         const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
-        if (fallbackImage) info.image = fallbackImage;
+        if (fallbackImage) {
+          info.decorImage = fallbackImage;
+          if (!info.image) info.image = fallbackImage;
+        }
       }
     }
 
