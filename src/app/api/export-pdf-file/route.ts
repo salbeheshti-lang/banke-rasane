@@ -62,11 +62,9 @@ const text = (value: unknown, fallback = '—') =>
 export async function POST(request: NextRequest) {
   const gate = await gatePermission(request, 'export_reports');
   if (!gate.ok) {
-    const error = gate.reason === 'password-change-required'
-      ? 'برای دریافت گزارش PDF، ابتدا رمز عبور اولیه خود را تغییر دهید'
-      : gate.reason === 'unauthenticated'
-        ? 'احراز هویت لازم است'
-        : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری';
+    const error = gate.reason === 'unauthenticated'
+      ? 'احراز هویت لازم است'
+      : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری';
     return NextResponse.json({ error }, { status: gate.status });
   }
 
