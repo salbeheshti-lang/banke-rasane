@@ -438,6 +438,24 @@ function createWindow() {
     }
     return { action: 'deny' };
   });
+  // Keep renderer failures observable in the persistent Electron log.
+  // This is especially important for diagnosing editor panels that may crash
+  // only with particular legacy records or large media payloads.
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    log('RENDERER PROCESS GONE: ' + JSON.stringify(details));
+  });
+  mainWindow.webContents.on('unresponsive', () => {
+    log('RENDERER UNRESPONSIVE: the UI thread stopped responding');
+  });
+  mainWindow.webContents.on('responsive', () => {
+    log('RENDERER RESPONSIVE: the UI thread recovered');
+  });
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    log('RENDERER LOAD FAILED: ' + JSON.stringify({ errorCode, errorDescription, validatedURL, isMainFrame }));
+  });
+  mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    if (level >= 2) log('RENDERER CONSOLE ERROR: ' + JSON.stringify({ level, message, line, sourceId }));
+  });
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
