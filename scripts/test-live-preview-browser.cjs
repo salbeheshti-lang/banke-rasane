@@ -228,7 +228,7 @@ let browser;
             durationMs: Math.round(performance.now() - startedAt),
             byteLength: bytes.byteLength,
             signature: new TextDecoder().decode(bytes.subarray(0, 4)),
-            imageObjectCount: (new TextDecoder().decode(bytes).match(/\\/Subtype\\s*\\/Image/g) || []).length,
+            imageObjectCount: (new TextDecoder().decode(bytes).match(/\/Subtype\s*\/Image/g) || []).length,
             errorBody: response.ok ? '' : new TextDecoder().decode(bytes.subarray(0, 1200)),
           };
         };
