@@ -436,7 +436,11 @@ export async function POST(request: NextRequest) {
       }
     });
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-    return new NextResponse(bytes, {
+    // Use a standalone ArrayBuffer to satisfy the Fetch BodyInit type and
+    // avoid leaking a larger backing buffer into the HTTP response.
+    const responseBody = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(responseBody).set(bytes);
+    return new NextResponse(responseBody, {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
