@@ -22,7 +22,7 @@ const children = [];
 let output = '';
 
 async function freePorts() {
-  const servers = [net.createServer(), net.createServer(), net.createServer()];
+  const servers = [net.createServer(), net.createServer(), net.createServer(), net.createServer()];
   try {
     const ports = await Promise.all(servers.map(server => new Promise((resolve, reject) => {
       server.once('error', reject);
@@ -96,10 +96,11 @@ function assert(condition, message) {
 }
 
 async function main() {
-  const [apiPort, nextPort, customApiPort] = await freePorts();
+  const [apiPort, nextPort, customApiPort, unavailableApiPort] = await freePorts();
   const apiBase = 'http://127.0.0.1:' + apiPort;
   const nextBase = 'http://127.0.0.1:' + nextPort;
   const customApiBase = 'http://127.0.0.1:' + customApiPort;
+  const unavailableApiBase = 'http://127.0.0.1:' + unavailableApiPort;
   const bun = process.env.BUN_BINARY || 'bun';
 
   launch(bun, [apiEntry], {
@@ -144,7 +145,7 @@ async function main() {
       PORT: String(nextPort),
       HOSTNAME: '127.0.0.1',
       BANKRESANEH_API_BASE: apiBase,
-      BANKRESANEH_ALLOWED_API_ORIGINS: customApiBase,
+      BANKRESANEH_ALLOWED_API_ORIGINS: customApiBase + ',' + unavailableApiBase,
       BANKRESANEH_STARTUP_TOKEN: startupToken,
       BANKRESANEH_DATA_DIR: dataDir,
       DATABASE_URL: 'file:' + path.join(tempDir, 'translation.sqlite').replace(/\\/g, '/'),
@@ -226,6 +227,21 @@ async function main() {
   assert(changed.status === 200 && !!changed.data.token, 'admin password change rotates the session token');
   const adminToken = changed.data.token;
 
+  const anonymousPdfFile = await request(nextBase, '/api/export-pdf-file', {
+    method: 'POST',
+    body: { shows: [{ num: 1, name: 'Auth gate test' }] },
+  });
+  assert(anonymousPdfFile.status === 401, 'PDF file export returns 401 only when no session token is supplied');
+
+  const unavailableAuthBackend = await request(nextBase, '/api/export-pdf-file', {
+    method: 'POST',
+    token: adminToken,
+    apiBase: unavailableApiBase,
+    body: { shows: [{ num: 1, name: 'Auth backend outage test' }] },
+  });
+  assert(unavailableAuthBackend.status === 503,
+    'PDF export reports an unavailable auth backend as 503 instead of falsely logging the user out with 401');
+
   const invalidImageImport = await request(apiBase, '/api/import-image', {
     method: 'POST', token: adminToken, body: { url: 'https://example.com/not-allowed.png' },
   });
@@ -271,7 +287,7 @@ async function main() {
   assert(viewerLogin.status === 200, 'viewer can authenticate');
   const viewerToken = viewerLogin.data.token;
 
-  for (const route of ['/api/fetch-show-info', '/api/translate', '/api/publish-social', '/api/export-pdf', '/api/settings/logo']) {
+  for (const route of ['/api/fetch-show-info', '/api/translate', '/api/publish-social', '/api/export-pdf', '/api/export-pdf-file', '/api/settings/logo']) {
     const response = await request(nextBase, route, {
       method: route === '/api/settings/logo' ? 'GET' : 'POST',
       token: viewerToken,
