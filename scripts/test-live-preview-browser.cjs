@@ -164,6 +164,44 @@ let browser;
       assert.equal(loginResponse.status, 200, 'Preview admin login must succeed before archive acceptance');
       assert.ok(loginData.token, 'Preview login must return a session token');
       const archiveHeaders = { authorization: 'Bearer ' + loginData.token };
+      // Exercise each source type independently through the deployed Worker
+      // and its selected API backend, without saving anything to the archive.
+      const imageImportCases = [
+        { label: 'IMDb title page', url: 'https://www.imdb.com/title/tt0163501/' },
+        { label: 'Wikipedia article', url: 'https://en.wikipedia.org/wiki/Top_Gear' },
+        { label: 'Wikimedia Commons file page', url: 'https://commons.wikimedia.org/wiki/File:Wikimedia-logo.svg' },
+        { label: 'Direct Wikimedia image URL', url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/fd/De_Wereld_Draait_Door-studio.jpg/1280px-De_Wereld_Draait_Door-studio.jpg' },
+      ];
+      diagnostics.imageImportSources = [];
+      for (const source of imageImportCases) {
+        const startedAt = Date.now();
+        const response = await fetch(baseURL + '/api/import-image', {
+          method: 'POST',
+          headers: {
+            ...archiveHeaders,
+            'content-type': 'application/json',
+            'X-BankResaneh-Api-Base': baseURL,
+          },
+          body: JSON.stringify({ url: source.url }),
+          signal: AbortSignal.timeout(60_000),
+        });
+        const payload = await response.json().catch(() => ({}));
+        const dataUrl = typeof payload.dataUrl === 'string' ? payload.dataUrl : '';
+        const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
+        const outputBytes = base64 ? Math.floor(base64.length * 3 / 4) : 0;
+        diagnostics.imageImportSources.push({
+          source: source.label,
+          status: response.status,
+          durationMs: Date.now() - startedAt,
+          outputBytes,
+          contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
+          error: payload.error || null,
+        });
+        assert.equal(response.status, 200, source.label + ' must import successfully through the live Worker');
+        assert.match(dataUrl, /^data:image\/webp;base64,/, source.label + ' must return optimized WebP');
+        assert.ok(outputBytes > 0 && outputBytes <= 2 * 1024 * 1024, source.label + ' output image must be non-empty and <= 2 MiB');
+      }
+
       let totalShows = 0;
       let totalPages = 1;
       const loadedNumbers = new Set();
@@ -234,6 +272,58 @@ let browser;
       assert.ok(headerBrand.labelRight <= headerBrand.logoLeft + 1, 'Organization logo must be on the right of the Persian organization name');
       assert.ok(Math.abs(headerBrand.logoCenterY - headerBrand.labelCenterY) < 3, 'Organization logo and name must be vertically centered');
       assert.equal(await page.getByTestId('password-change-required').count(), 0, 'Login must not force a password-change screen');
+
+      // Reproduce the user's single-select and multi-select report exports
+      // against the live Worker after a real authenticated login.
+      const pdfAcceptance = await page.evaluate(async (token) => {
+        const makeShow = (num, name) => ({
+          num, name, category: 'گفتگو', country: 'بین‌المللی', year: '2024',
+          descriptionFa: 'رکورد آزمایشی برای بررسی خروجی PDF در پریویو.',
+          summary: 'آزمون خروجی PDF',
+          elements: [], materials: [], images: [], programImages: [], videos: [], tags: [],
+        });
+        const runExport = async (label, shows) => {
+          const startedAt = performance.now();
+          const response = await fetch('/api/export-pdf-file', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: 'Bearer ' + token,
+              'X-BankResaneh-Api-Base': window.location.origin,
+            },
+            body: JSON.stringify({
+              shows,
+              title: 'آزمون احراز هویت PDF',
+              organization: 'مانیتورینگ مرکز طرح و برنامه سیما',
+              reportText: 'آزمون خودکار مسیر گزارش‌گیری',
+            }),
+          });
+          const buffer = await response.arrayBuffer();
+          const bytes = new Uint8Array(buffer);
+          return {
+            label,
+            status: response.status,
+            contentType: response.headers.get('content-type') || '',
+            durationMs: Math.round(performance.now() - startedAt),
+            byteLength: bytes.byteLength,
+            signature: new TextDecoder().decode(bytes.subarray(0, 4)),
+          };
+        };
+        return {
+          single: await runExport('single', [makeShow(990001, 'PDF Single Acceptance')]),
+          multiple: await runExport('multiple', [
+            makeShow(990001, 'PDF Multi Acceptance A'),
+            makeShow(990002, 'PDF Multi Acceptance B'),
+          ]),
+        };
+      }, loginData.token);
+      diagnostics.pdfExport = pdfAcceptance;
+      for (const result of [pdfAcceptance.single, pdfAcceptance.multiple]) {
+        assert.equal(result.status, 200, 'Authenticated ' + result.label + ' PDF export must return HTTP 200');
+        assert.match(result.contentType, /application\\/pdf/i, result.label + ' PDF must return application/pdf');
+        assert.equal(result.signature, '%PDF', result.label + ' PDF must have a valid PDF signature');
+        assert.ok(result.byteLength > 1000, result.label + ' PDF must not be empty or truncated');
+      }
 
       // Verify an actual seeded program artwork on the real archive card, not
       // merely that image URLs exist in API payloads. This catches broken
