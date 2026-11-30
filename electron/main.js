@@ -25,6 +25,26 @@ const API_PORT = 3002;
 const NEXT_URL = `http://127.0.0.1:${NEXT_PORT}`;
 const STARTUP_TOKEN = randomBytes(32).toString('hex');
 
+// Observe main-process failures without suppressing Node/Electron's normal
+// crash behavior. This lets the installed-app log distinguish renderer exits
+// from failures in Electron's main process itself.
+process.on('uncaughtExceptionMonitor', (error, origin) => {
+  log('MAIN PROCESS UNCAUGHT EXCEPTION: ' + JSON.stringify({
+    origin,
+    name: error?.name || 'Error',
+    message: error?.message || String(error),
+    stack: error?.stack || '',
+  }));
+});
+process.on('unhandledRejection', (reason) => {
+  const error = reason instanceof Error ? reason : new Error(String(reason));
+  log('MAIN PROCESS UNHANDLED REJECTION: ' + JSON.stringify({
+    name: error.name,
+    message: error.message,
+    stack: error.stack || '',
+  }));
+});
+
 function getLogPath() {
   return path.join(app.getPath('userData'), 'bankresaneh.log');
 }
@@ -246,6 +266,8 @@ async function startApiService() {
   });
   apiServer.stdout.on('data', (data) => { const value = data.toString().trim(); if (value) log('[api] ' + value); });
   apiServer.stderr.on('data', (data) => { const value = data.toString().trim(); if (value) log('[api:err] ' + value); });
+  apiServer.on('error', (error) => log('[api] child process error: ' + error.message));
+  apiServer.on('exit', (code, signal) => log('[api] child process exited: ' + JSON.stringify({ code, signal })));
   await waitForHttp('http://127.0.0.1:' + API_PORT + '/api/internal/ready', apiServer, 'API service', {
     headers: { 'x-bankresaneh-startup-token': STARTUP_TOKEN },
   });
@@ -299,6 +321,8 @@ function startNextServer() {
       const value = data.toString().trim();
       if (value) { log('[next:err] ' + value); output += value + '\n'; }
     });
+    nextServer.on('error', (error) => log('[next] child process error: ' + error.message));
+    nextServer.on('exit', (code, signal) => log('[next] child process exited: ' + JSON.stringify({ code, signal })));
     waitForHttp('http://127.0.0.1:' + NEXT_PORT + '/api/internal/ready', nextServer, 'Next.js server', {
       // Next.js standalone cold-start on Windows can be slow (antivirus,
       // HDD, first-time module load). Allow a generous 180s budget so the
@@ -453,8 +477,14 @@ function createWindow() {
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     log('RENDERER LOAD FAILED: ' + JSON.stringify({ errorCode, errorDescription, validatedURL, isMainFrame }));
   });
-  mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
-    if (level >= 2) log('RENDERER CONSOLE ERROR: ' + JSON.stringify({ level, message, line, sourceId }));
+  mainWindow.webContents.on('console-message', (_event, details) => {
+    const level = Number(details?.level ?? 0);
+    if (level >= 2) log('RENDERER CONSOLE ERROR: ' + JSON.stringify({
+      level,
+      message: details?.message || '',
+      line: details?.lineNumber || 0,
+      sourceId: details?.sourceId || '',
+    }));
   });
   mainWindow.on('closed', () => { mainWindow = null; });
 }
