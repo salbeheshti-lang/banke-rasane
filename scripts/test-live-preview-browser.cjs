@@ -19,7 +19,7 @@ assert.ok(candidateDeclaration >= 0 && candidateUse > candidateDeclaration,
 const appSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'page.tsx'), 'utf8');
 assert.ok(appSource.includes("fetch('/api/import-image'"),
   'Image import must use the same-origin Worker route');
-assert.equal((appSource.match(/fetch\\(getApiUrl\\('api\\/import-image'\\)/g) || []).length, 0,
+assert.equal(appSource.includes("fetch(getApiUrl('api/import-image')"), false,
   'Image import must not bypass the Worker through the direct API host');
 let browser;
 
