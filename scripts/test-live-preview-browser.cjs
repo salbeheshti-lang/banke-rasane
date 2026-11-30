@@ -534,6 +534,7 @@ let browser;
           title: 'Editor image-failure preservation fixture',
           description: 'Metadata is applied before image optimization.',
           programImage: 'https://images.example.test/editor-fixture.jpg',
+          decorImage: 'https://images.example.test/editor-fixture.jpg',
         } }),
       }));
       await page.route('**/api/import-image', route => route.fulfill({
