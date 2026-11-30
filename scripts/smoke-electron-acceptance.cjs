@@ -282,6 +282,33 @@ async function run() {
       throw new Error('Installed app video clip was not persisted in the local archive database.');
     }
 
+    // Stress the edit view with a real, media-rich archived record. The small
+    // fixture above proves CRUD; this second pass catches renderer crashes
+    // caused by legacy image/video payloads that only occur on existing shows.
+    const archiveRows = [];
+    for (let archivePage = 1; archivePage <= 3; archivePage += 1) {
+      const pageResult = await apiRequest('/api/shows?page=' + archivePage + '&limit=500', 'GET', undefined, token);
+      if (!pageResult.response.ok) throw new Error('Could not inspect archive page ' + archivePage + ' for edit stress testing.');
+      archiveRows.push(...(Array.isArray(pageResult.data.shows) ? pageResult.data.shows : []));
+    }
+    const mediaRichShow = archiveRows
+      .filter(show => Number(show.num) !== FIXTURE_NUM)
+      .sort((left, right) => ((right.programImages?.length || 0) + (right.images?.length || 0) + (right.videos?.length || 0))
+        - ((left.programImages?.length || 0) + (left.images?.length || 0) + (left.videos?.length || 0)))[0];
+    if (!mediaRichShow?.name) throw new Error('No existing archive record was available for edit stress testing.');
+    await archiveSearchAfterEdit.fill(String(mediaRichShow.name));
+    const mediaRichHeading = page.getByRole('heading', { name: String(mediaRichShow.name), exact: true });
+    await expect(mediaRichHeading).toBeVisible({ timeout: 30_000 });
+    await mediaRichHeading.click();
+    await page.getByRole('button', { name: /ویرایش/ }).click();
+    await expect(page.getByRole('heading', { name: 'ویرایش برنامه' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('تصاویر دکور و استودیو', { exact: false })).toBeVisible();
+    await expect(page.getByText('تصاویر معرفی و پوستر برنامه', { exact: false })).toBeVisible();
+    await expect(page.locator('input[type="file"][accept*="image/"]')).toHaveCount(2);
+    if (child.exitCode !== null) throw new Error('Electron exited while opening a media-rich existing record editor.');
+    await page.getByRole('button', { name: 'انصراف' }).click();
+    await expect(page.getByRole('heading', { name: 'ویرایش برنامه' })).toHaveCount(0);
+
     process.stdout.write('PASS: installed Electron UI verified organization header/footer on desktop and mobile, edit persistence, genuine PDF preview, MP4 trim/transcode, and video persistence.\n');
   } finally {
     if (videoDir && fs.existsSync(videoDir)) fs.rmSync(videoDir, { recursive: true, force: true });
