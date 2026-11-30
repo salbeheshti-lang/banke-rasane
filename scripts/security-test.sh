@@ -444,6 +444,26 @@ PERMS_AFTER=$(json_get "$RESP_BODY" "permissions")
 echo "  permissions after restore-all: '${PERMS_AFTER:0:80}...'"
 check "1.6 restore-all-status" 200 "$HTTP_STATUS"
 
+# 1.7 Manager-only policy: an admin cannot reverse a manager restriction.
+api POST /settings/suggestions "$SUPER_TOKEN" '{"enabled":true,"adminViewAllowed":false}'
+check "1.7a manager-can-disable-admin-inbox" 200 "$HTTP_STATUS"
+api GET /settings/suggestions "$LIMITED_TOKEN"
+check "1.7b admin-can-read-only-public-suggestion-setting" 200 "$HTTP_STATUS"
+if printf '%s' "$RESP_BODY" | grep -q '"adminViewAllowed"'; then
+  check "1.7c admin-cannot-read-manager-policy" "hidden" "exposed"
+else
+  check "1.7c admin-cannot-read-manager-policy" "hidden" "hidden"
+fi
+api POST /settings/suggestions "$LIMITED_TOKEN" '{"adminViewAllowed":true}'
+check "1.7d admin-cannot-reverse-manager-policy" 403 "$HTTP_STATUS"
+api GET /suggestions "$LIMITED_TOKEN"
+check "1.7e admin-inbox-remains-restricted" 403 "$HTTP_STATUS"
+api GET /settings/suggestions "$SUPER_TOKEN"
+MANAGER_POLICY=$(json_bool "$RESP_BODY" "adminViewAllowed")
+check "1.7f manager-policy-remains-disabled" "false" "$MANAGER_POLICY"
+api POST /settings/suggestions "$SUPER_TOKEN" '{"adminViewAllowed":true}'
+check "1.7g manager-can-restore-admin-inbox" 200 "$HTTP_STATUS"
+
 echo
 echo "  → TEST 1 SUMMARY: Super Admin can manage permissions (change/revoke/restore)."
 
