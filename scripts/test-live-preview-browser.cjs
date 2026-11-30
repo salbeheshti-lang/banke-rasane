@@ -8,6 +8,19 @@ const baseURL = (process.env.WORKER_URL || 'https://bankresaneh-visual-preview.b
 const artifactDir = path.join(process.cwd(), 'artifacts', 'live-preview');
 fs.mkdirSync(artifactDir, { recursive: true });
 const diagnostics = { url: baseURL, failedRequests: [], badResponses: [], consoleErrors: [], pageErrors: [], runtime: null };
+
+/* PREVIEW_TEST_SELF_CHECK: guard against the previous temporal-dead-zone bug
+ * and ensure image imports continue through the same-origin Worker route. */
+const browserTestSource = fs.readFileSync(__filename, 'utf8');
+const candidateDeclaration = browserTestSource.indexOf('let imageCandidate = null;');
+const candidateUse = browserTestSource.indexOf('assert.ok(imageCandidate && imageCandidate.name');
+assert.ok(candidateDeclaration >= 0 && candidateUse > candidateDeclaration,
+  'imageCandidate must be initialized before any archive-image assertion');
+const appSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'page.tsx'), 'utf8');
+assert.ok(appSource.includes("fetch('/api/import-image'"),
+  'Image import must use the same-origin Worker route');
+assert.equal((appSource.match(/fetch\\(getApiUrl\\('api\\/import-image'\\)/g) || []).length, 0,
+  'Image import must not bypass the Worker through the direct API host');
 let browser;
 
 (async () => {
