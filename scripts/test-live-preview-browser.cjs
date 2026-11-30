@@ -224,6 +224,7 @@ let cleanupFixtureBase = '';
               'Content-Type': 'application/json',
               Authorization: 'Bearer ' + token,
               'X-BankResaneh-Api-Base': window.location.origin,
+              'X-BankResaneh-Debug-Auth': '1',
             },
             body: JSON.stringify({
               shows,
@@ -242,6 +243,7 @@ let cleanupFixtureBase = '';
             byteLength: bytes.byteLength,
             signature: new TextDecoder().decode(bytes.subarray(0, 4)),
             imageObjectCount: (new TextDecoder().decode(bytes).match(/\/Subtype\s*\/Image/g) || []).length,
+            authDebug: response.headers.get('x-bankresaneh-auth-debug') || '',
             errorBody: response.ok ? '' : new TextDecoder().decode(bytes.subarray(0, 1200)),
           };
         };
