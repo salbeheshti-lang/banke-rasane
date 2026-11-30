@@ -1,26 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getApiBaseForRequest } from '@/lib/server-auth';
+import { getSameOriginApiHeaders, getSameOriginApiUrl } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 
 async function selectedBackend(request: NextRequest) {
-  const apiBase = getApiBaseForRequest(request);
-  const authorization = request.headers.get('Authorization');
-  if (!authorization) {
+  const headers = getSameOriginApiHeaders(request);
+  if (!headers.has('Authorization')) {
     return { error: NextResponse.json({ ok: false, error: 'احراز هویت لازم است' }, { status: 401 }) };
   }
-  if (!apiBase) {
-    return { error: NextResponse.json({ ok: false, error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 }) };
-  }
-  return { apiBase, authorization };
+  return { headers };
 }
 
 export async function GET(request: NextRequest) {
   const selected = await selectedBackend(request);
   if (selected.error) return selected.error;
   try {
-    const response = await fetch(selected.apiBase + '/api/settings/logo', {
-      headers: { Authorization: selected.authorization },
+    const response = await fetch(getSameOriginApiUrl(request, 'settings/logo'), {
+      headers: selected.headers,
       cache: 'no-store',
       signal: AbortSignal.timeout(10_000),
     });
