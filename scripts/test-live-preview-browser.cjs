@@ -39,7 +39,14 @@ let cleanupFixtureBase = '';
       url: request.url(), error: request.failure()?.errorText || 'request failed',
     }));
     page.on('response', response => {
-      if (response.status() >= 400) diagnostics.badResponses.push({ url: response.url(), status: response.status() });
+      if (response.status() >= 400) {
+        const pathname = new URL(response.url()).pathname;
+        // A 404 means no custom report logo has been uploaded yet; the social
+        // preview deliberately falls back to the same official static logo
+        // already used by the login and archive header.
+        if (pathname === '/api/settings/logo' && response.status() === 404) return;
+        diagnostics.badResponses.push({ url: response.url(), status: response.status() });
+      }
     });
     page.on('console', message => {
       if (message.type() === 'error') diagnostics.consoleErrors.push(message.text());
@@ -513,6 +520,11 @@ let cleanupFixtureBase = '';
       await page.getByTestId('social-post-preview-cover').waitFor({ state: 'visible', timeout: 15_000 });
       await page.getByTestId('social-post-preview-organization-logo').waitFor({ state: 'visible', timeout: 15_000 });
       await page.getByTestId('social-post-preview-program-logo').waitFor({ state: 'visible', timeout: 15_000 });
+      for (const testId of ['social-post-preview-cover', 'social-post-preview-organization-logo', 'social-post-preview-program-logo']) {
+        const image = page.getByTestId(testId);
+        await page.waitForFunction(element => element instanceof HTMLImageElement && element.complete && element.naturalWidth > 0,
+          await image.elementHandle(), { timeout: 15_000 });
+      }
       diagnostics.socialPostPreview = {
         result: 'PASS',
         videoSlide: true,
