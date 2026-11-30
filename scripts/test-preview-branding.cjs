@@ -21,6 +21,8 @@ const FEATURE_MARKERS = [
   'app-brand-footer',
   'auto-fetch-button',
   'client-logo-white.png',
+  'saved-program-video',
+  '/api/settings/logo',
 ];
 
 function walk(dir) {
