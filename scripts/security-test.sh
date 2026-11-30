@@ -449,6 +449,8 @@ api POST /settings/suggestions "$SUPER_TOKEN" '{"enabled":true,"adminViewAllowed
 check "1.7a manager-can-disable-admin-inbox" 200 "$HTTP_STATUS"
 api GET /settings/suggestions "$LIMITED_TOKEN"
 check "1.7b admin-can-read-only-public-suggestion-setting" 200 "$HTTP_STATUS"
+ADMIN_CAN_VIEW_INBOX=$(json_bool "$RESP_BODY" "canViewInbox")
+check "1.7b1 admin-inbox-access-is-explicitly-false" "false" "$ADMIN_CAN_VIEW_INBOX"
 if printf '%s' "$RESP_BODY" | grep -q '"adminViewAllowed"'; then
   check "1.7c admin-cannot-read-manager-policy" "hidden" "exposed"
 else
