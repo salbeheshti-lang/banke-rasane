@@ -175,7 +175,7 @@ let browser;
         assert.ok(Array.isArray(payload.shows), 'Archive page must contain a shows array');
         payload.shows.forEach(show => {
           loadedNumbers.add(Number(show.num));
-          const isRenderableArtwork = value => typeof value === 'string' && (/^https?:\\/\\//i.test(value) || /^data:image\\//i.test(value) || /^\\/program-images\\/[a-zA-Z0-9._/-]+\\.(?:png|jpe?g|webp|gif)$/i.test(value));
+          const isRenderableArtwork = value => typeof value === 'string' && (/^https?:\/\//i.test(value) || /^data:image\//i.test(value) || /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value));
           const dedicatedArtwork = Array.isArray(show.programImages) ? show.programImages.find(isRenderableArtwork) : undefined;
           const legacyArtwork = show.decorIncluded !== true && Array.isArray(show.images) ? show.images.find(isRenderableArtwork) : undefined;
           const hasStoredArtwork = show.hasImage === true || (show.hasImage === undefined && Boolean(show.imageSource));
