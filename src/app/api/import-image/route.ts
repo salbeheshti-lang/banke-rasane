@@ -7,7 +7,7 @@ export const maxDuration = 45;
 
 async function readBodyWithinLimit(request: NextRequest, maxBytes: number): Promise<ArrayBuffer | null> {
   const reader = request.body?.getReader();
-  if (!reader) return new Uint8Array();
+  if (!reader) return new ArrayBuffer(0);
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {
