@@ -165,6 +165,31 @@ let browser;
       assert.ok(loginData.token, 'Preview login must return a session token');
       const archiveHeaders = { authorization: 'Bearer ' + loginData.token };
 
+      // Verify the exact same-origin session path used by authHeaders() in the UI.
+      await page.evaluate(token => localStorage.setItem('bankresaneh_token', token), loginData.token);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.getByText('در حال بارگذاری...', { exact: true }).waitFor({ state: 'detached', timeout: 30_000 });
+      await page.locator('#login-username').waitFor({ state: 'detached', timeout: 10_000 });
+      diagnostics.sessionProbe = await page.evaluate(async () => {
+        const token = localStorage.getItem('bankresaneh_token') || '';
+        const startedAt = performance.now();
+        const response = await fetch('/api/auth/me', {
+          headers: { Authorization: 'Bearer ' + token, 'X-BankResaneh-Api-Base': window.location.origin },
+          cache: 'no-store',
+        });
+        const payload = await response.json().catch(() => ({}));
+        return {
+          tokenPresent: token.length > 0,
+          status: response.status,
+          durationMs: Math.round(performance.now() - startedAt),
+          username: payload.username || null,
+          role: payload.role || null,
+          permissions: Array.isArray(payload.permissions) ? payload.permissions : [],
+          error: payload.error || null,
+        };
+      });
+      assert.equal(diagnostics.sessionProbe.status, 200, 'A token stored by the UI must resolve through same-origin /api/auth/me');
+
       // Reproduce the user's single-select and multi-select report exports
       // against the live Worker after a real authenticated login.
       const pdfAcceptance = await page.evaluate(async (token) => {
@@ -199,6 +224,7 @@ let browser;
             durationMs: Math.round(performance.now() - startedAt),
             byteLength: bytes.byteLength,
             signature: new TextDecoder().decode(bytes.subarray(0, 4)),
+            errorBody: response.ok ? '' : new TextDecoder().decode(bytes.subarray(0, 1200)),
           };
         };
         return {
@@ -283,7 +309,7 @@ let browser;
       // Match the UI's actual two-stage page workflow for IMDb, Wikipedia,
       // and Wikimedia Commons; direct image URLs go straight to image import.
       await importResolvedPageImage('IMDb title page', 'https://www.imdb.com/title/tt1628033/', 'Top Gear');
-      await importResolvedPageImage('Wikipedia article', 'https://en.wikipedia.org/wiki/Top_Gear', 'Top Gear');
+      await importResolvedPageImage('Wikipedia article', 'https://en.wikipedia.org/wiki/Breaking_Bad', 'Breaking Bad');
       await importResolvedPageImage('Wikimedia Commons file page', 'https://commons.wikimedia.org/wiki/File:Wikimedia-logo.svg', 'Wikimedia logo');
 
       const directImageUrl = 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/fd/De_Wereld_Draait_Door-studio.jpg/1280px-De_Wereld_Draait_Door-studio.jpg';
