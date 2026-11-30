@@ -70,6 +70,6 @@ Free-tier quotas are hard limits, not a persistence guarantee for a complete app
 
 ## Cloudflare credential audit result
 
-A read-only GitHub Actions inventory job was run against the configured account and D1 database ID. The `CLOUDFLARE_API_TOKEN` secret was present (its value was masked and never printed), but Cloudflare rejected the first D1 inventory request with HTTP 401. Therefore no D1 database names, IDs or deployed Worker bindings were returned, and the configured database ID is still unverified. No resource was changed.
+A read-only GitHub Actions inventory job was run against the configured account and D1 database ID. The `CLOUDFLARE_API_TOKEN` secret was present (its value was masked and never printed), but Cloudflare rejected the first D1 inventory request with HTTP 401, error code 10000 (\`Authentication error\`). Therefore no D1 database names, IDs or deployed Worker bindings were returned, and the configured database ID is still unverified. No resource was changed.
 
 Before the next D1 inventory or any migration, the repository secret `CLOUDFLARE_API_TOKEN` must authenticate successfully for the configured Cloudflare account and have the required account-level D1 Read and Workers Scripts Read permissions. The existing Preview deployment workflow also needs Workers Scripts Write. Do not paste the token into chat or commit it; update the GitHub Actions secret directly, then rerun the read-only inventory. A 401 must be resolved before proceeding, and the existing D1 ID must remain unused until its Preview-only ownership is confirmed.
