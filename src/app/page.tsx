@@ -5016,11 +5016,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
     setFetching(true);
     let imageFailure = '';
-    console.info('[show-import] auto-fetch clicked', {
+    console.info('[show-import] auto-fetch clicked ' + JSON.stringify({
       sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
       isDecor: hasDecor(form),
       existingImageCount: (hasDecor(form) ? form.images : form.programImages)?.length || 0,
-    });
+    }));
     try {
       const metadataStartedAt = Date.now();
       const res = await fetch('/api/fetch-show-info', {
@@ -5030,13 +5030,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       });
       const metadataDurationMs = Date.now() - metadataStartedAt;
       const data = await res.json().catch(() => ({}));
-      console.info('[show-import] metadata request completed', {
+      console.info('[show-import] metadata request completed ' + JSON.stringify({
         status: res.status,
         ok: res.ok,
         durationMs: metadataDurationMs,
         responseBytes: new TextEncoder().encode(JSON.stringify(data)).byteLength,
         sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
-      });
+      }));
       if (handleAuthFailure(res)) return;
       if (!res.ok || data.error) {
         showToast(`خطا: ${data.error || 'دریافت اطلاعات ناموفق بود'}`);
@@ -5091,14 +5091,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             const dataUrl = typeof imageResult.dataUrl === 'string' ? imageResult.dataUrl : '';
             const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
             const imageBytes = base64 ? Math.floor(base64.length * 3 / 4) : 0;
-            console.info('[show-import] image request completed', {
+            console.info('[show-import] image request completed ' + JSON.stringify({
               status: imageResponse.status,
               ok: imageResponse.ok,
               durationMs: imageDurationMs,
               outputBytes: imageBytes,
               sourceHost: (() => { try { return new URL(importedImage).hostname; } catch { return 'invalid-url'; } })(),
               contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
-            });
+            }));
             if (handleAuthFailure(imageResponse)) return;
             if (!imageResponse.ok || !dataUrl.startsWith('data:image/')) {
               imageFailure = imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.';
