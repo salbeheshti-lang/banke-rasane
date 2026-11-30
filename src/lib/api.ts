@@ -156,6 +156,32 @@ export function handleAuthFailure(res: Response): boolean {
   return true;
 }
 
+/**
+ * A single feature endpoint can occasionally return 401 because it was
+ * routed to a different API origin or rejected an upstream request. Do not
+ * clear a healthy app session (and close an edit form) on that response.
+ * Confirm the actual session against /api/auth/me first; only a confirmed
+ * 401 from the session endpoint logs the user out.
+ */
+export async function confirmSessionExpiry(res: Response): Promise<boolean> {
+  if (res.status !== 401 || typeof window === 'undefined') return false;
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) return handleAuthFailure(res);
+  try {
+    const sessionResponse = await fetch(getApiUrl('api/auth/me'), {
+      headers: authHeaders(),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (sessionResponse.status === 401) return handleAuthFailure(sessionResponse);
+    // A valid session, permission denial, or temporary auth-service failure
+    // must not erase the user's work or close the current modal.
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 async function request<T = any>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     ...options,
