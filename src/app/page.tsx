@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, handleAuthFailure, isAuthError } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, confirmSessionExpiry, isAuthError } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -4591,6 +4591,48 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
                 {show.videos.map((url, idx) => {
                   const platform = getVideoPlatformInfo(url);
                   const thumbUrl = getYoutubeThumbnail(url);
+                  const playableMp4 = /^data:video\/mp4;base64,/i.test(url) || (() => {
+                    try {
+                      const parsed = new URL(url);
+                      return parsed.protocol === 'https:' && !parsed.username && !parsed.password && /\.mp4$/i.test(parsed.pathname);
+                    } catch {
+                      return false;
+                    }
+                  })();
+                  if (playableMp4) {
+                    return (
+                      <div
+                        key={idx}
+                        className="p-3 rounded-xl space-y-2"
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.12)',
+                          backdropFilter: 'blur(12px)',
+                          WebkitBackdropFilter: 'blur(12px)',
+                          border: `1px solid ${platform.color}30`,
+                        }}
+                      >
+                        <video
+                          data-testid="saved-program-video"
+                          src={url}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          style={{ width: '100%', maxHeight: 360, borderRadius: 10, background: '#000', objectFit: 'contain' }}
+                          onError={(event) => {
+                            const video = event.currentTarget;
+                            console.error('[show-video] playback failed', {
+                              code: video.error?.code || 0,
+                              networkState: video.networkState,
+                              readyState: video.readyState,
+                            });
+                          }}
+                        />
+                        <div className="text-xs" style={{ color: 'rgba(255,255,255,.82)' }}>
+                          {platform.icon} ویدئوی ذخیره‌شدهٔ برنامه
+                        </div>
+                      </div>
+                    );
+                  }
                   return (
                     <a
                       key={idx}
@@ -5037,9 +5079,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         responseBytes: new TextEncoder().encode(JSON.stringify(data)).byteLength,
         sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
       }));
-      if (handleAuthFailure(res)) return;
+      if (await confirmSessionExpiry(res)) return;
       if (!res.ok || data.error) {
-        showToast(`خطا: ${data.error || 'دریافت اطلاعات ناموفق بود'}`);
+        const message = res.status === 401
+          ? 'نشست برنامه معتبر است، اما سرویس دریافت اطلاعات این درخواست را نپذیرفت؛ فرم و اطلاعات قبلی حفظ شدند.'
+          : (data.error || 'دریافت اطلاعات ناموفق بود');
+        showToast(`خطا: ${message}`);
         return;
       }
 
@@ -5099,9 +5144,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               sourceHost: (() => { try { return new URL(importedImage).hostname; } catch { return 'invalid-url'; } })(),
               contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
             }));
-            if (handleAuthFailure(imageResponse)) return;
+            if (await confirmSessionExpiry(imageResponse)) return;
             if (!imageResponse.ok || !dataUrl.startsWith('data:image/')) {
-              imageFailure = imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.';
+              imageFailure = imageResponse.status === 401
+                ? 'نشست برنامه معتبر است، اما سرویس دریافت تصویر این درخواست را نپذیرفت؛ فرم و تصاویر قبلی حفظ شدند.'
+                : (imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.');
             } else {
               optimizedImage = dataUrl;
             }
@@ -5671,7 +5718,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
             body: JSON.stringify({ url: trimmed, category, showName, isDecor: imageKind === 'decor' }),
           });
-          if (handleAuthFailure(infoResponse)) return;
+          if (await confirmSessionExpiry(infoResponse)) return;
           const infoPayload = await infoResponse.json().catch(() => ({}));
           if (infoResponse.ok && infoPayload.info) {
             const info = infoPayload.info as Record<string, string>;
@@ -5709,7 +5756,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: sourceUrl }),
       });
-      if (handleAuthFailure(response)) return;
+      if (await confirmSessionExpiry(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || typeof result.dataUrl !== 'string') {
         showToast(result.error || 'دریافت تصویر از لینک ناموفق بود');
@@ -5754,7 +5801,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           headers: authHeaders(),
           body: formData,
         });
-        if (handleAuthFailure(response)) break;
+        if (await confirmSessionExpiry(response)) break;
         const result = await response.json().catch(() => ({}));
         if (!response.ok || typeof result.dataUrl !== 'string') {
           throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
@@ -7177,15 +7224,42 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         }
       }
       let organizationLogoImage: HTMLImageElement | null = null;
+      // Use the administrator-uploaded organization logo stored on the active
+      // API backend. The static client mark is only a fallback for older
+      // installations that have not uploaded their official logo yet.
       try {
-        organizationLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const image = document.createElement('img');
-          image.onload = () => resolve(image);
-          image.onerror = () => reject(new Error('organization logo decode failed'));
-          image.src = CLIENT_BRANDING.logoColorPath;
+        const organizationLogoResponse = await fetch('/api/settings/logo', {
+          headers: authHeaders(),
+          cache: 'no-store',
         });
+        if (organizationLogoResponse.ok) {
+          const organizationLogoBlob = await organizationLogoResponse.blob();
+          const organizationLogoUrl = URL.createObjectURL(organizationLogoBlob);
+          try {
+            organizationLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
+              const image = document.createElement('img');
+              image.onload = () => resolve(image);
+              image.onerror = () => reject(new Error('uploaded organization logo decode failed'));
+              image.src = organizationLogoUrl;
+            });
+          } finally {
+            URL.revokeObjectURL(organizationLogoUrl);
+          }
+        }
       } catch {
         organizationLogoImage = null;
+      }
+      if (!organizationLogoImage) {
+        try {
+          organizationLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const image = document.createElement('img');
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error('fallback organization logo decode failed'));
+            image.src = CLIENT_BRANDING.logoColorPath;
+          });
+        } catch {
+          organizationLogoImage = null;
+        }
       }
 
       const canvas = document.createElement('canvas');
@@ -8033,7 +8107,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             if (response.ok) imageBlob = await response.blob();
           } else if (show.imageSource) {
             const imageUrl = getApiUrl('api/image/' + show.num + '?v=' + encodeURIComponent(show.imageSource));
-            const response = await fetch(imageUrl, { cache: 'no-store', signal });
+            const response = await fetch(imageUrl, { headers: authHeaders(), cache: 'no-store', signal });
             if (response.ok) imageBlob = await response.blob();
           }
           if (imageBlob) {
@@ -8122,6 +8196,10 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         });
         if (!response.ok) {
           const error = await response.json().catch(() => ({}));
+          if (await confirmSessionExpiry(response)) return;
+          if (response.status === 401) {
+            throw new Error('نشست شما همچنان معتبر است، اما سرویس گزارش درخواست را نپذیرفت؛ اطلاعات ورود پاک نمی‌شود.');
+          }
           throw new Error(error.error || 'ساخت پیش‌نمایش PDF ناموفق بود');
         }
         const blob = await response.blob();

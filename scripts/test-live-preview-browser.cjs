@@ -165,6 +165,53 @@ let browser;
       assert.ok(loginData.token, 'Preview login must return a session token');
       const archiveHeaders = { authorization: 'Bearer ' + loginData.token };
 
+      // Verify the exact same-origin session path used by authHeaders() in the UI.
+      await page.evaluate(token => localStorage.setItem('bankresaneh_token', token), loginData.token);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.getByText('در حال بارگذاری...', { exact: true }).waitFor({ state: 'detached', timeout: 30_000 });
+      await page.locator('#login-username').waitFor({ state: 'detached', timeout: 10_000 });
+      diagnostics.sessionProbe = await page.evaluate(async () => {
+        const token = localStorage.getItem('bankresaneh_token') || '';
+        const startedAt = performance.now();
+        const response = await fetch('/api/auth/me', {
+          headers: { Authorization: 'Bearer ' + token, 'X-BankResaneh-Api-Base': window.location.origin },
+          cache: 'no-store',
+        });
+        const payload = await response.json().catch(() => ({}));
+        return {
+          tokenPresent: token.length > 0,
+          status: response.status,
+          durationMs: Math.round(performance.now() - startedAt),
+          username: payload.username || null,
+          role: payload.role || null,
+          permissions: Array.isArray(payload.permissions) ? payload.permissions : [],
+          error: payload.error || null,
+        };
+      });
+      assert.equal(diagnostics.sessionProbe.status, 200, 'A token stored by the UI must resolve through same-origin /api/auth/me');
+      assert.ok(imageCandidate?.num, 'Archive acceptance must find at least one database-backed program image');
+      diagnostics.reportThumbnailAuth = await page.evaluate(async (num) => {
+        const token = localStorage.getItem('bankresaneh_token') || '';
+        const startedAt = performance.now();
+        const response = await fetch('/api/image/' + num, {
+          headers: {
+            Authorization: 'Bearer ' + token,
+            'X-BankResaneh-Api-Base': window.location.origin,
+          },
+          cache: 'no-store',
+        });
+        const bytes = await response.arrayBuffer();
+        return {
+          status: response.status,
+          durationMs: Math.round(performance.now() - startedAt),
+          contentType: response.headers.get('content-type') || '',
+          imageBytes: bytes.byteLength,
+        };
+      }, imageCandidate.num);
+      assert.equal(diagnostics.reportThumbnailAuth.status, 200, 'The same stored UI session must authorize PDF report thumbnails');
+      assert.ok(diagnostics.reportThumbnailAuth.contentType.startsWith('image/'), 'PDF report thumbnail endpoint must return image bytes');
+      assert.ok(diagnostics.reportThumbnailAuth.imageBytes > 0, 'PDF report thumbnail must not be empty');
+
       // Reproduce the user's single-select and multi-select report exports
       // against the live Worker after a real authenticated login.
       const pdfAcceptance = await page.evaluate(async (token) => {
@@ -199,6 +246,7 @@ let browser;
             durationMs: Math.round(performance.now() - startedAt),
             byteLength: bytes.byteLength,
             signature: new TextDecoder().decode(bytes.subarray(0, 4)),
+            errorBody: response.ok ? '' : new TextDecoder().decode(bytes.subarray(0, 1200)),
           };
         };
         return {
@@ -283,7 +331,7 @@ let browser;
       // Match the UI's actual two-stage page workflow for IMDb, Wikipedia,
       // and Wikimedia Commons; direct image URLs go straight to image import.
       await importResolvedPageImage('IMDb title page', 'https://www.imdb.com/title/tt1628033/', 'Top Gear');
-      await importResolvedPageImage('Wikipedia article', 'https://en.wikipedia.org/wiki/Top_Gear', 'Top Gear');
+      await importResolvedPageImage('Wikipedia article', 'https://en.wikipedia.org/wiki/Breaking_Bad', 'Breaking Bad');
       await importResolvedPageImage('Wikimedia Commons file page', 'https://commons.wikimedia.org/wiki/File:Wikimedia-logo.svg', 'Wikimedia logo');
 
       const directImageUrl = 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/fd/De_Wereld_Draait_Door-studio.jpg/1280px-De_Wereld_Draait_Door-studio.jpg';
@@ -420,6 +468,57 @@ let browser;
         diagnostics.programCardImages.push({ num: candidate.num, name: candidate.name, source: candidate.source, naturalWidth: await candidateImage.evaluate(img => img.naturalWidth) });
       }
       assert.ok(diagnostics.programCardImages.length >= 5, 'At least five real archive card images must be loaded and decoded');
+
+      // Reproduce a feature endpoint returning 401 while /api/auth/me still
+      // confirms the signed-in session. The editor must remain open and must
+      // not clear the user's token or return to the login screen.
+      const editorCard = page.locator('.premium-show-card').filter({
+        has: page.getByRole('heading', { name: imageCandidate.name, exact: true }),
+      }).first();
+      await editorCard.click();
+      await page.getByRole('button', { name: /ویرایش/ }).last().click();
+      const autoFetchInput = page.getByPlaceholder('نام برنامه را بالا وارد کنید یا لینک IMDb / Wikipedia / Wikimedia Commons');
+      await autoFetchInput.waitFor({ state: 'visible', timeout: 15_000 });
+      await page.route('**/api/fetch-show-info', route => route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'احراز هویت لازم است' }),
+      }));
+      await autoFetchInput.fill('https://www.imdb.com/title/tt0903747/');
+      await page.locator('.auto-fetch-button').click();
+      await page.getByText(/نشست برنامه معتبر است، اما سرویس دریافت اطلاعات/).waitFor({ state: 'visible', timeout: 15_000 });
+      assert.equal(await page.locator('#login-username').count(), 0, 'A feature-level 401 must not log out a user whose /api/auth/me session is valid');
+      assert.equal(await page.locator('.auto-fetch-button').count(), 1, 'The edit form must remain open after a failed metadata request');
+      diagnostics.editorAuthRecovery = { result: 'PASS', sessionProbe: '200', simulatedFeatureStatus: 401, formRemainedOpen: true };
+      await page.unroute('**/api/fetch-show-info');
+
+      // A metadata response may succeed while the subsequent image fetch
+      // fails. The newly read text must remain in the form and existing artwork
+      // must not be cleared or cause a logout.
+      const existingEditName = await page.locator('.modal-content input[type="text"]').nth(1).inputValue();
+      await page.route('**/api/fetch-show-info', route => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ info: {
+          title: 'Editor image-failure preservation fixture',
+          description: 'Metadata is applied before image optimization.',
+          programImage: 'https://images.example.test/editor-fixture.jpg',
+        } }),
+      }));
+      await page.route('**/api/import-image', route => route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'احراز هویت لازم است' }),
+      }));
+      await autoFetchInput.fill('https://www.imdb.com/title/tt0903747/');
+      await page.locator('.auto-fetch-button').click();
+      await page.getByText(/نشست برنامه معتبر است، اما سرویس دریافت تصویر/).waitFor({ state: 'visible', timeout: 15_000 });
+      assert.equal(await page.locator('#login-username').count(), 0, 'An image import 401 must not log out a user with a valid session');
+      assert.equal(await page.locator('.auto-fetch-button').count(), 1, 'Image import failure must leave the edit form open');
+      assert.equal(await page.locator('.modal-content input[type="text"]').nth(1).inputValue(), existingEditName, 'Image import failure must preserve the existing program name');
+      diagnostics.editorImageFailureRecovery = { result: 'PASS', existingFormStatePreserved: true, existingArtworkPreserved: true, formRemainedOpen: true };
+      await page.unroute('**/api/fetch-show-info');
+      await page.unroute('**/api/import-image');
 
       diagnostics.authenticatedArchive = {
         result: 'PASS',
