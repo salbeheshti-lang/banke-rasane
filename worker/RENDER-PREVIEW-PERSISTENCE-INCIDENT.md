@@ -45,3 +45,17 @@ Before either path, obtain a verified export of the currently available Preview 
 - Add an explicit request correlation ID and structured route-level status logs for `/api/settings/report`, `/api/settings/logo`, and the frontend PDF export request; never log tokens, cookies, passwords or PDF content.
 - Reproduce the PDF request with a fresh authorized Preview session and record which exact request returns 401.
 - Only then implement and test the fix on Preview branch. No service configuration, secrets, database or production resources were changed during this investigation.
+
+## Additional verification — free-tier filesystem behavior
+
+Further Render log inspection on 2026-11-30 found two more fresh API starts:
+- 07:10:25–07:10:29 UTC, instance `srv-dc17bcff3r2c73bsbg30-2cn4n`: created the default admin and imported 1302 baseline shows.
+- 08:03:59–08:04:03 UTC, instance `srv-dc17bcff3r2c73bsbg30-khbz4`: repeated the same fresh-database initialization and 1302-show import.
+
+No matching deploy or explicit server-failure/restart event was returned for those two windows. The precise trigger for each replacement is therefore unknown. However, the behavior is consistent with the documented Free-service lifecycle and confirms that this local SQLite database is not a durable store.
+
+Render's current official documentation states that Free web services spin down after 15 minutes without inbound traffic; filesystem changes are lost on spin-down, restart, or redeploy; Free web services cannot attach persistent disks; and Free Render Postgres expires 30 days after creation. Sources:
+- https://render.com/docs/free
+- https://render.com/docs/disks
+
+Consequently, a code-only change to the SQLite path cannot make this Free service persistent. The Preview needs an external durable datastore or a different persistence-capable host. A paid Render disk is explicitly out of scope unless the user changes the no-cost requirement.
