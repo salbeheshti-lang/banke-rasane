@@ -393,6 +393,52 @@ let cleanupFixtureBase = '';
       }
       assert.equal(loadedNumbers.size, totalShows, 'Archive pages must contain unique program records');
       assert.equal(totalShows, Number(process.env.PREVIEW_EXPECTED_SHOWS || 1302), 'Preview archive must contain the expected number of programs');
+
+      // Create a temporary real MP4-backed show in the live test archive so
+      // the saved-program player and full social-post preview are exercised.
+      assert.ok(ffmpegPath, 'ffmpeg-static must be available to create the live MP4 fixture');
+      const fixtureNum = 990000 + Number(String(process.env.GITHUB_RUN_ID || '99901').slice(-4));
+      const fixtureName = 'BankResaneh Live Video Acceptance Fixture ' + fixtureNum;
+      const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bankresaneh-live-video-'));
+      const fixtureMp4Path = path.join(fixtureDir, 'fixture.mp4');
+      try {
+        const generatedVideo = spawnSync(ffmpegPath, [
+          '-hide_banner', '-loglevel', 'error', '-y',
+          '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=24:duration=1',
+          '-an', '-c:v', 'libx264', '-preset', 'ultrafast',
+          '-pix_fmt', 'yuv420p', '-movflags', '+faststart', fixtureMp4Path,
+        ], { encoding: 'utf8', timeout: 30_000 });
+        assert.equal(generatedVideo.status, 0, generatedVideo.stderr || 'Could not generate MP4 playback fixture');
+        const fixtureMp4 = fs.readFileSync(fixtureMp4Path);
+        assert.equal(fixtureMp4.subarray(4, 8).toString('ascii'), 'ftyp', 'Generated fixture must be a real MP4 container');
+        const fixtureVideoUrl = 'data:video/mp4;base64,' + fixtureMp4.toString('base64');
+        const fixtureImageUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1sAAAAASUVORK5CYII=';
+        const createFixtureResponse = await fetch(baseURL + '/api/shows', {
+          method: 'POST',
+          headers: { ...archiveHeaders, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            num: fixtureNum,
+            name: fixtureName,
+            category: 'تاک‌شو',
+            descriptionFa: 'رکورد موقت برای آزمون پخش و پیش‌نمایش انتشار',
+            images: [],
+            programImages: [fixtureImageUrl],
+            programLogo: fixtureImageUrl,
+            videos: [fixtureVideoUrl],
+            tags: [],
+            decorIncluded: false,
+          }),
+        });
+        const createdFixture = await createFixtureResponse.json().catch(() => ({}));
+        assert.equal(createFixtureResponse.status, 200, 'Temporary video fixture must be created through the live authenticated API');
+        cleanupFixtureNum = fixtureNum;
+        cleanupFixtureToken = loginData.token;
+        cleanupFixtureBase = baseURL;
+        assert.equal(createdFixture.num, fixtureNum, 'Live video fixture must be persisted');
+      } finally {
+        fs.rmSync(fixtureDir, { recursive: true, force: true });
+      }
+
       if (reportImageCandidate?.num) {
         diagnostics.reportThumbnailAuth = await page.evaluate(async (num) => {
           const token = localStorage.getItem('bankresaneh_token') || '';
