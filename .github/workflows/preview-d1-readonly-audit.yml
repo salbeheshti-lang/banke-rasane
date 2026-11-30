@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - feat/preview-d1-schema-parity-2026-11-30
+  pull_request:
+    branches:
+      - main
+      - 'fix/**'
+      - 'feat/**'
   workflow_dispatch:
 
 permissions:
