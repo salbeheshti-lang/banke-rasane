@@ -118,9 +118,9 @@ type UserVerification =
 async function verifyUser(req: NextRequest): Promise<UserVerification> {
   const auth = req.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return { ok: false, reason: 'unauthenticated' };
-  const apiBase = getApiBaseForRequest(req);
-  if (!apiBase) return { ok: false, reason: 'auth-service-unavailable' };
   try {
+    const apiBase = getApiBaseForRequest(req);
+    if (!apiBase) return { ok: false, reason: 'auth-service-unavailable' };
     const response = await fetch(`${apiBase}/api/auth/me`, {
       headers: { Authorization: auth },
       // Short timeout so a down API service doesn't hang the request.
