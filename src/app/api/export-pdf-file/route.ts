@@ -91,11 +91,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });
     }
 
-    const settingsResponse = await fetch(apiBase + '/api/settings/report', {
-      headers: { Authorization: authorization },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10_000),
-    });
+    let settingsResponse: Response;
+    try {
+      settingsResponse = await fetch(apiBase + '/api/settings/report', {
+        headers: { Authorization: authorization },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (error) {
+      const errorName = error instanceof Error ? error.name : 'unknown';
+      console.warn('[pdf-export] stage=report_settings error=' + errorName + ' request_id=' + requestId);
+      return NextResponse.json({ error: 'سرویس دریافت تنظیمات گزارش موقتاً در دسترس نیست' }, { status: 502 });
+    }
     if (!settingsResponse.ok) {
       console.warn('[pdf-export] stage=report_settings status=' + settingsResponse.status + ' request_id=' + requestId);
       return NextResponse.json({ error: 'دریافت تنظیمات گزارش از سرور انتخاب‌شده ناموفق بود' }, { status: settingsResponse.status });
@@ -112,11 +119,18 @@ export async function POST(request: NextRequest) {
     // Organization logo (uploaded by admin via Settings) — appears in the
     // header of every page and on the cover.
     let logoDataUrl = '';
-    const logoResponse = await fetch(apiBase + '/api/settings/logo', {
-      headers: { Authorization: authorization },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10_000),
-    });
+    let logoResponse: Response;
+    try {
+      logoResponse = await fetch(apiBase + '/api/settings/logo', {
+        headers: { Authorization: authorization },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (error) {
+      const errorName = error instanceof Error ? error.name : 'unknown';
+      console.warn('[pdf-export] stage=organization_logo error=' + errorName + ' request_id=' + requestId);
+      return NextResponse.json({ error: 'سرویس دریافت لوگوی گزارش موقتاً در دسترس نیست' }, { status: 502 });
+    }
     if (logoResponse.ok) {
       const mime = logoResponse.headers.get('content-type') || 'image/png';
       const encoded = Buffer.from(await logoResponse.arrayBuffer()).toString('base64');
