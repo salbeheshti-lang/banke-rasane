@@ -25,6 +25,9 @@ jobs:
       - name: Install dependencies
         run: bun install --no-save
 
+      - name: Validate isolated Preview D1 schema migration against SQLite compatibility
+        run: bun run test:preview-d1-schema
+
       - name: Test API video upload validation
         run: node --test mini-services/api-service/video-validation.test.mjs
       - name: Test real WebM to MP4 transcoding
