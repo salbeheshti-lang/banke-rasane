@@ -677,22 +677,25 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     return { ...thumb, image: dedicatedArtwork };
   }
 
+  // 2. Prefer the database-backed image when the API confirms that its BLOB
+  // exists. Some legacy rows also contain an old poster URL in images[]; that
+  // URL may be stale even though the curated image stored in SQLite is valid.
+  // Checking the confirmed BLOB first prevents a broken legacy URL from
+  // masking the image that the archive actually owns.
+  if (loggedIn && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
+    const cacheBuster = encodeURIComponent(show.imageSource || '0');
+    return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
+  }
+
   // Older imported archive records stored their selected poster in images[]
   // before programImages existed. Reuse those legacy artwork URLs only when
-  // the record is not explicitly marked as a decor-only gallery.
+  // the record is not explicitly marked as a decor-only gallery and no
+  // confirmed database image is available.
   if (show.decorIncluded !== true) {
     const legacyArtwork = (show.images || []).find(isRenderableImage);
     if (legacyArtwork) {
       return { ...thumb, image: legacyArtwork };
     }
-  }
-
-  // 2. Try the DB-backed image BLOB only when the API confirms it exists.
-  if (loggedIn && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
-    // Request the DB-backed image only when the API confirms that a BLOB
-    // exists. Older static records without hasImage retain their legacy behavior.
-    const cacheBuster = encodeURIComponent(show.imageSource || '0');
-    return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
 
   // No programme artwork or stored image BLOB is available.
