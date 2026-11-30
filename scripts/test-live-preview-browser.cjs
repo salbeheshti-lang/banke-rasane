@@ -176,11 +176,15 @@ let browser;
         payload.shows.forEach(show => {
           loadedNumbers.add(Number(show.num));
           const isRenderableArtwork = value => typeof value === 'string' && (/^https?:\\/\\//i.test(value) || /^data:image\\//i.test(value) || /^\\/program-images\\/[a-zA-Z0-9._/-]+\\.(?:png|jpe?g|webp|gif)$/i.test(value));
-          const hasDedicatedArtwork = Array.isArray(show.programImages) && show.programImages.some(isRenderableArtwork);
-          const hasLegacyArtwork = show.decorIncluded !== true && Array.isArray(show.images) && show.images.some(isRenderableArtwork);
+          const dedicatedArtwork = Array.isArray(show.programImages) ? show.programImages.find(isRenderableArtwork) : undefined;
+          const legacyArtwork = show.decorIncluded !== true && Array.isArray(show.images) ? show.images.find(isRenderableArtwork) : undefined;
           const hasStoredArtwork = show.hasImage === true || (show.hasImage === undefined && Boolean(show.imageSource));
-          if (!imageCandidate && (hasDedicatedArtwork || hasLegacyArtwork || hasStoredArtwork)) {
-            imageCandidate = { num: Number(show.num), name: String(show.name || '') };
+          if (!imageCandidate && dedicatedArtwork) {
+            imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'programImages', imageUrl: dedicatedArtwork };
+          } else if (!imageCandidate && hasStoredArtwork) {
+            imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'database', imageUrl: '/api/image/' + Number(show.num) };
+          } else if (!imageCandidate && legacyArtwork) {
+            imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'legacy-images', imageUrl: legacyArtwork };
           }
         });
         totalShows = Number(payload.pagination?.total);
@@ -239,6 +243,7 @@ let browser;
       const imageCard = page.locator('.premium-show-card').filter({ hasText: imageCandidate.name }).first();
       await imageCard.waitFor({ state: 'visible', timeout: 30_000 });
       const cardImage = imageCard.locator('img').first();
+      diagnostics.programCardImage = { result: 'PENDING', programNum: imageCandidate.num, programName: imageCandidate.name, source: imageCandidate.source, expectedImageUrl: imageCandidate.imageUrl };
       await cardImage.waitFor({ state: 'visible', timeout: 20_000 });
       await page.waitForFunction(img => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0, await cardImage.elementHandle(), { timeout: 30_000 });
       diagnostics.programCardImage = { result: 'PASS', programNum: imageCandidate.num, programName: imageCandidate.name, naturalWidth: await cardImage.evaluate(img => img.naturalWidth), src: await cardImage.getAttribute('src') };
