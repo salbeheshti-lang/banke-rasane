@@ -573,7 +573,7 @@ let browser;
       diagnostics.expectedFeature401Responses = expectedFeature401Responses;
       diagnostics.badResponses = diagnostics.badResponses.filter((entry) => !expectedFeature401Responses.includes(entry));
 
-      const expected401ConsoleErrors = diagnostics.consoleErrors.filter((message) => /status of 401 \\(Unauthorized\\)/.test(message));
+      const expected401ConsoleErrors = diagnostics.consoleErrors.filter((message) => message.includes('status of 401 (Unauthorized)'));
       assert.equal(expected401ConsoleErrors.length, 2, 'Only the two expected feature-level 401s may produce HTTP console errors');
       diagnostics.expectedFeature401ConsoleErrors = expected401ConsoleErrors;
       diagnostics.consoleErrors = diagnostics.consoleErrors.filter((message) => !expected401ConsoleErrors.includes(message));
