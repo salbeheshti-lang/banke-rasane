@@ -23,3 +23,10 @@ A matching schema does not make the legacy `worker/index.js` compatible with the
 5. Import a verified archive snapshot and compare record counts plus stable IDs/fields.
 6. Run authenticated end-to-end tests, then restart/redeploy the Worker and repeat them.
 7. Only then change the Preview frontend API base. Production and `main` remain untouched.
+
+
+## Schema parity notes from source audit
+
+- The current API's `sessions_new` table is a temporary SQLite table used only inside an atomic session migration. It is intentionally not part of the persistent D1 schema.
+- The current API's `shows_fts` table is an SQLite FTS5 virtual table with synchronization triggers. D1/SQLite compatibility must not be assumed for this virtual table; the replacement Worker must implement and test an explicit D1-compatible search strategy before traffic is switched.
+- The API's `SHOW_COLUMNS` list and all persistent auxiliary tables are covered by the schema CI test. Passing this test validates the schema shape only, not Worker API behavior or D1 runtime compatibility.
