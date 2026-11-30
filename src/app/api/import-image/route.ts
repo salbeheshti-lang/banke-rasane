@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { gatePermissionAny, getSameOriginApiHeaders, getSameOriginApiUrl } from '@/lib/server-auth';
+import { gatePermissionAny, getApiBaseForRequest } from '@/lib/server-auth';
 import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 
 export const runtime = 'nodejs';
@@ -34,17 +34,23 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error }, { status: gate.status });
   }
 
-  const apiHeaders = getSameOriginApiHeaders(request);
+  const apiBase = getApiBaseForRequest(request);
+  if (!apiBase) {
+    return NextResponse.json({ error: 'سرور API انتخاب‌شده مجاز نیست' }, { status: 403 });
+  }
+
+  const authorization = request.headers.get('authorization') || '';
   const contentType = (request.headers.get('content-type') || '').toLowerCase();
 
   try {
     // ── Mode 1: file upload (multipart) — forward verbatim to the API. ──
     if (contentType.includes('multipart/form-data')) {
-      const uploadHeaders = new Headers(apiHeaders);
-      uploadHeaders.set('content-type', contentType);
-      const upstream = await fetch(getSameOriginApiUrl(request, 'import-image'), {
+      const upstream = await fetch(new URL('/api/import-image', apiBase).toString(), {
         method: 'POST',
-        headers: uploadHeaders,
+        headers: {
+          ...(authorization ? { authorization } : {}),
+          'content-type': contentType,
+        },
         body: await request.arrayBuffer(),
         cache: 'no-store',
         redirect: 'manual',
@@ -95,9 +101,11 @@ export async function POST(request: NextRequest) {
     const formData = new FormData();
     formData.append('file', new Blob([edgeResult.buffer], { type: edgeResult.mime }), 'edge-image.' + ext);
 
-    const upstream = await fetch(getSameOriginApiUrl(request, 'import-image'), {
+    const upstream = await fetch(new URL('/api/import-image', apiBase).toString(), {
       method: 'POST',
-      headers: apiHeaders,
+      headers: {
+        ...(authorization ? { authorization } : {}),
+      },
       body: formData,
       cache: 'no-store',
       redirect: 'manual',
