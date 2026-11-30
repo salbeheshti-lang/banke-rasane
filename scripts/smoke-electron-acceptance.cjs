@@ -220,8 +220,19 @@ async function run() {
       throw new Error('Installed app PDF route did not return application/pdf.');
     }
     const pdfBytes = await pdfResponse.body();
-    if (pdfBytes.subarray(0, 4).toString() !== '%PDF' || pdfBytes.length < 1000) {
-      throw new Error('Installed app PDF response is not a valid non-empty PDF.');
+    const pdfSignature = pdfBytes.subarray(0, 4).toString('latin1');
+    console.log('[Installed PDF acceptance]', JSON.stringify({
+      status: pdfResponse.status(),
+      contentType: pdfResponse.headers()['content-type'] || '',
+      contentLengthHeader: pdfResponse.headers()['content-length'] || '',
+      bodyBytes: pdfBytes.length,
+      signature: pdfSignature,
+      firstBytes: pdfBytes.subarray(0, 24).toString('hex'),
+    }));
+    if (pdfSignature !== '%PDF' || pdfBytes.length < 1000) {
+      const preview = pdfBytes.subarray(0, 400).toString('utf8').replace(/[\\r\\n]+/g, ' ');
+      throw new Error('Installed app PDF response is not a valid non-empty PDF: ' +
+        JSON.stringify({ bodyBytes: pdfBytes.length, signature: pdfSignature, contentLength: pdfResponse.headers()['content-length'] || '', preview }));
     }
     const pdfSource = pdfBytes.toString('latin1');
     const embeddedImageCount = (pdfSource.match(/\/Subtype\s*\/Image\b/g) || []).length;
