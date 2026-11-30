@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
-import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
+import { gatePermission, getSameOriginApiHeaders, getSameOriginApiUrl } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -80,12 +80,10 @@ export async function POST(request: NextRequest) {
     }
 
     const shows = body.shows as ShowRow[];
-    const apiBase = getApiBaseForRequest(request);
-    const authorization = request.headers.get('Authorization') || '';
-    if (!apiBase) return NextResponse.json({ error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });
+    const apiHeaders = getSameOriginApiHeaders(request);
 
-    const settingsResponse = await fetch(apiBase + '/api/settings/report', {
-      headers: { Authorization: authorization },
+    const settingsResponse = await fetch(getSameOriginApiUrl(request, 'settings/report'), {
+      headers: apiHeaders,
       cache: 'no-store',
       signal: AbortSignal.timeout(10_000),
     });
@@ -104,8 +102,8 @@ export async function POST(request: NextRequest) {
     // Organization logo (uploaded by admin via Settings) — appears in the
     // header of every page and on the cover.
     let logoDataUrl = '';
-    const logoResponse = await fetch(apiBase + '/api/settings/logo', {
-      headers: { Authorization: authorization },
+    const logoResponse = await fetch(getSameOriginApiUrl(request, 'settings/logo'), {
+      headers: apiHeaders,
       cache: 'no-store',
       signal: AbortSignal.timeout(10_000),
     });
@@ -152,8 +150,8 @@ export async function POST(request: NextRequest) {
             );
             if (inlineImage) imageDataUrl = inlineImage;
             if (!imageDataUrl && show.imageSource) {
-              const imageResponse = await fetch(apiBase + '/api/image/' + show.num + '?v=' + encodeURIComponent(show.imageSource), {
-                headers: { Authorization: authorization },
+              const imageResponse = await fetch(getSameOriginApiUrl(request, 'image/' + show.num + '?v=' + encodeURIComponent(show.imageSource)), {
+                headers: apiHeaders,
                 cache: 'no-store',
                 signal: AbortSignal.timeout(12_000),
               });
