@@ -138,6 +138,14 @@ async function run() {
     if (!created.response.ok) throw new Error('Could not create desktop acceptance fixture after login: ' + JSON.stringify(created.data));
     fixtureCreated = true;
 
+    // The app keeps the archive snapshot in React state. A record created
+    // directly through the authenticated API is not part of that snapshot
+    // until the page reloads; refresh before asserting that the UI can find
+    // and render the newly persisted record and its image.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByText('در حال بارگذاری...', { exact: true }).waitFor({ state: 'detached', timeout: 30_000 });
+    await page.locator('#login-username').waitFor({ state: 'detached', timeout: 10_000 });
+
     const footer = page.locator('[data-testid="app-brand-footer"]');
     await expect(footer).toHaveCount(1);
     await expect(footer).toBeVisible({ timeout: 30_000 });
