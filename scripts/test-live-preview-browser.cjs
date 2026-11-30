@@ -469,6 +469,29 @@ let browser;
       }
       assert.ok(diagnostics.programCardImages.length >= 5, 'At least five real archive card images must be loaded and decoded');
 
+      // Reproduce a feature endpoint returning 401 while /api/auth/me still
+      // confirms the signed-in session. The editor must remain open and must
+      // not clear the user's token or return to the login screen.
+      const editorCard = page.locator('.premium-show-card').filter({
+        has: page.getByRole('heading', { name: imageCandidate.name, exact: true }),
+      }).first();
+      await editorCard.click();
+      await page.getByRole('button', { name: /ویرایش/ }).last().click();
+      const autoFetchInput = page.getByPlaceholder('نام برنامه را بالا وارد کنید یا لینک IMDb / Wikipedia / Wikimedia Commons');
+      await autoFetchInput.waitFor({ state: 'visible', timeout: 15_000 });
+      await page.route('**/api/fetch-show-info', route => route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'احراز هویت لازم است' }),
+      }));
+      await autoFetchInput.fill('https://www.imdb.com/title/tt0903747/');
+      await page.locator('.auto-fetch-button').click();
+      await page.getByText(/نشست برنامه معتبر است، اما سرویس دریافت اطلاعات/).waitFor({ state: 'visible', timeout: 15_000 });
+      assert.equal(await page.locator('#login-username').count(), 0, 'A feature-level 401 must not log out a user whose /api/auth/me session is valid');
+      assert.equal(await page.locator('.auto-fetch-button').count(), 1, 'The edit form must remain open after a failed metadata request');
+      diagnostics.editorAuthRecovery = { result: 'PASS', sessionProbe: '200', simulatedFeatureStatus: 401, formRemainedOpen: true };
+      await page.unroute('**/api/fetch-show-info');
+
       diagnostics.authenticatedArchive = {
         result: 'PASS',
         totalShows,
