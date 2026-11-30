@@ -242,6 +242,24 @@ async function main() {
   assert(unavailableAuthBackend.status === 503,
     'PDF export reports an unavailable auth backend as 503 instead of falsely logging the user out with 401');
 
+  const unavailableMetadataAuth = await request(nextBase, '/api/fetch-show-info', {
+    method: 'POST',
+    token: adminToken,
+    apiBase: unavailableApiBase,
+    body: { url: 'https://www.imdb.com/title/tt1234567/' },
+  });
+  assert(unavailableMetadataAuth.status === 503,
+    'metadata import reports an unavailable auth backend as 503 instead of a false authentication error');
+
+  const unavailableImageAuth = await request(nextBase, '/api/import-image', {
+    method: 'POST',
+    token: adminToken,
+    apiBase: unavailableApiBase,
+    body: { url: 'https://upload.wikimedia.org/wikipedia/commons/test-image.png' },
+  });
+  assert(unavailableImageAuth.status === 503,
+    'image import reports an unavailable auth backend as 503 instead of a false authentication error');
+
   const invalidImageImport = await request(apiBase, '/api/import-image', {
     method: 'POST', token: adminToken, body: { url: 'https://example.com/not-allowed.png' },
   });
@@ -287,7 +305,7 @@ async function main() {
   assert(viewerLogin.status === 200, 'viewer can authenticate');
   const viewerToken = viewerLogin.data.token;
 
-  for (const route of ['/api/fetch-show-info', '/api/translate', '/api/publish-social', '/api/export-pdf', '/api/export-pdf-file', '/api/settings/logo']) {
+  for (const route of ['/api/fetch-show-info', '/api/import-image', '/api/translate', '/api/publish-social', '/api/export-pdf', '/api/export-pdf-file', '/api/settings/logo']) {
     const response = await request(nextBase, route, {
       method: route === '/api/settings/logo' ? 'GET' : 'POST',
       token: viewerToken,
