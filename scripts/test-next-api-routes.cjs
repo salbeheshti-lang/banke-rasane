@@ -21,6 +21,7 @@ writeFileSync(seedPath, '[]', 'utf8');
 
 const children = [];
 let output = '';
+let slowAuthServer;
 
 async function freePorts() {
   const servers = [net.createServer(), net.createServer(), net.createServer(), net.createServer()];
@@ -137,7 +138,7 @@ async function main() {
 
   // This fake auth backend intentionally takes 6.5 seconds to answer.
   // The old five-second gate misclassified this valid session as 401.
-  const slowAuthServer = http.createServer((req, res) => {
+  slowAuthServer = http.createServer((req, res) => {
     if (req.url !== '/api/auth/me' || !String(req.headers.authorization || '').startsWith('Bearer ')) {
       res.writeHead(401, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: 'Unauthorized' }));
