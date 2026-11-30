@@ -525,7 +525,7 @@ let browser;
       // A metadata response may succeed while the subsequent image fetch
       // fails. The newly read text must remain in the form and existing artwork
       // must not be cleared or cause a logout.
-      const existingEditName = await page.locator('.modal-content input[type="text"]').nth(1).inputValue();
+      const existingEditName = await page.getByText('نام برنامه *', { exact: true }).locator('xpath=..').locator('input[type="text"]').inputValue();
       await page.route('**/api/fetch-show-info', route => route.fulfill({
         status: 200,
         contentType: 'application/json',
