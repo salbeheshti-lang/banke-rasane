@@ -320,7 +320,7 @@ let browser;
       diagnostics.pdfExport = pdfAcceptance;
       for (const result of [pdfAcceptance.single, pdfAcceptance.multiple]) {
         assert.equal(result.status, 200, 'Authenticated ' + result.label + ' PDF export must return HTTP 200');
-        assert.match(result.contentType, /application\\/pdf/i, result.label + ' PDF must return application/pdf');
+        assert.ok(result.contentType.toLowerCase().includes('application/pdf'), result.label + ' PDF must return application/pdf');
         assert.equal(result.signature, '%PDF', result.label + ' PDF must have a valid PDF signature');
         assert.ok(result.byteLength > 1000, result.label + ' PDF must not be empty or truncated');
       }
