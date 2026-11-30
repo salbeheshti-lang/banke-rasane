@@ -1,22 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getApiBaseForRequest } from '@/lib/server-auth';
+import { getSameOriginApiHeaders, getSameOriginApiUrl } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 
 async function forward(request: NextRequest, method: 'GET' | 'POST') {
-  const apiBase = getApiBaseForRequest(request);
-  const authorization = request.headers.get('Authorization');
-  if (!authorization) return NextResponse.json({ ok: false, error: 'احراز هویت لازم است' }, { status: 401 });
-  if (!apiBase) return NextResponse.json({ ok: false, error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });
+  const apiHeaders = getSameOriginApiHeaders(request);
+  if (!apiHeaders.has('Authorization')) return NextResponse.json({ ok: false, error: 'احراز هویت لازم است' }, { status: 401 });
 
   try {
     const body = method === 'POST' ? JSON.stringify(await request.json()) : undefined;
-    const response = await fetch(apiBase + '/api/settings/report', {
+    const headers = new Headers(apiHeaders);
+    if (body) headers.set('Content-Type', 'application/json');
+    const response = await fetch(getSameOriginApiUrl(request, 'settings/report'), {
       method,
-      headers: {
-        Authorization: authorization,
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
-      },
+      headers,
       body,
       cache: 'no-store',
       signal: AbortSignal.timeout(10_000),
