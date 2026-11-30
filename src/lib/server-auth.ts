@@ -61,7 +61,7 @@ function resolveAllowedOrigins(): string {
  * and Render on the exact same runtime backend selection path.
  */
 export function getSameOriginApiUrl(req: NextRequest, apiPath: string): string {
-  const cleanPath = apiPath.replace(/^\\/+/, '');
+  const cleanPath = apiPath.replace(/^\/+/, '');
   return new URL('/api/' + cleanPath, req.nextUrl.origin).toString();
 }
 
