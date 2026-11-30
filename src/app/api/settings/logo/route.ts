@@ -44,9 +44,9 @@ export async function POST(request: NextRequest) {
     }
     const outgoing = new FormData();
     outgoing.append('file', file, file.name || 'report-logo');
-    const response = await fetch(selected.apiBase + '/api/settings/logo', {
+    const response = await fetch(getSameOriginApiUrl(request, 'settings/logo'), {
       method: 'POST',
-      headers: { Authorization: selected.authorization },
+      headers: selected.headers,
       body: outgoing,
       cache: 'no-store',
       signal: AbortSignal.timeout(20_000),
