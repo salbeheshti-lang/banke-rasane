@@ -502,9 +502,9 @@ let cleanupFixtureBase = '';
       const imageSearch = page.getByTestId('archive-search-input');
       await imageSearch.waitFor({ state: 'visible', timeout: 20_000 });
 
-      await imageSearch.fill(String(cleanupFixtureNum));
+      await imageSearch.fill(fixtureName);
       const fixtureCard = page.locator('.premium-show-card').filter({
-        has: page.getByRole('heading', { name: new RegExp(String(cleanupFixtureNum)) }),
+        has: page.getByRole('heading', { name: fixtureName, exact: true }),
       }).first();
       await fixtureCard.waitFor({ state: 'visible', timeout: 20_000 });
       await fixtureCard.click();
