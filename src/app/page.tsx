@@ -6990,8 +6990,8 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         || (shows[0].decorIncluded !== true
           ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
           : undefined)
-        || (shows[0].imageSource
-          ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource)}`)
+        || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
+          ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource || '0')}`)
           : undefined))
     : undefined;
   const directVideoUrl = shows.length === 1
