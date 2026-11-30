@@ -5718,7 +5718,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
             body: JSON.stringify({ url: trimmed, category, showName, isDecor: imageKind === 'decor' }),
           });
-          if (handleAuthFailure(infoResponse)) return;
+          if (await confirmSessionExpiry(infoResponse)) return;
           const infoPayload = await infoResponse.json().catch(() => ({}));
           if (infoResponse.ok && infoPayload.info) {
             const info = infoPayload.info as Record<string, string>;
@@ -5756,7 +5756,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: sourceUrl }),
       });
-      if (handleAuthFailure(response)) return;
+      if (await confirmSessionExpiry(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || typeof result.dataUrl !== 'string') {
         showToast(result.error || 'دریافت تصویر از لینک ناموفق بود');
@@ -5801,7 +5801,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           headers: authHeaders(),
           body: formData,
         });
-        if (handleAuthFailure(response)) break;
+        if (await confirmSessionExpiry(response)) break;
         const result = await response.json().catch(() => ({}));
         if (!response.ok || typeof result.dataUrl !== 'string') {
           throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
