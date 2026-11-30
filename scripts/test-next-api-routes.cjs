@@ -24,7 +24,7 @@ let output = '';
 let slowAuthServer;
 
 async function freePorts() {
-  const servers = [net.createServer(), net.createServer(), net.createServer(), net.createServer()];
+  const servers = [net.createServer(), net.createServer(), net.createServer(), net.createServer(), net.createServer()];
   try {
     const ports = await Promise.all(servers.map(server => new Promise((resolve, reject) => {
       server.once('error', reject);
