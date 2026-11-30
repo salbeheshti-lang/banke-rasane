@@ -8102,7 +8102,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             if (response.ok) imageBlob = await response.blob();
           } else if (show.imageSource) {
             const imageUrl = getApiUrl('api/image/' + show.num + '?v=' + encodeURIComponent(show.imageSource));
-            const response = await fetch(imageUrl, { cache: 'no-store', signal });
+            const response = await fetch(imageUrl, { headers: authHeaders(), cache: 'no-store', signal });
             if (response.ok) imageBlob = await response.blob();
           }
           if (imageBlob) {
