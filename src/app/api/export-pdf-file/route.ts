@@ -419,22 +419,37 @@ export async function POST(request: NextRequest) {
       ],
     };
 
-    // pdfmake's Node getBuffer API is callback-based (it returns void).
-    // Awaiting it directly resolves immediately with undefined and silently
-    // produced an empty application/pdf response in the packaged Electron app.
-    const buffer = await new Promise<Uint8Array>((resolve, reject) => {
-      try {
-        pdfMake.createPdf(docDefinition).getBuffer((value: Uint8Array) => {
-          if (!value || value.byteLength === 0) {
-            reject(new Error('pdfmake returned an empty PDF buffer'));
-            return;
-          }
-          resolve(value);
-        });
-      } catch (error) {
-        reject(error);
+    // pdfmake 0.3 returns a Promise, while older builds of the RTL fork
+    // require a callback. Support both APIs: call without arguments first,
+    // then use the legacy callback only when the installed build explicitly
+    // reports that a callback is required.
+    const pdfDocument = pdfMake.createPdf(docDefinition);
+    let buffer: Uint8Array;
+    try {
+      const generated = pdfDocument.getBuffer();
+      buffer = generated && typeof generated.then === 'function'
+        ? await generated
+        : generated;
+      if (!buffer || buffer.byteLength === 0) {
+        throw new Error('pdfmake returned an empty PDF buffer');
       }
-    });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/callback argument|needs a callback/i.test(message)) throw error;
+      buffer = await new Promise<Uint8Array>((resolve, reject) => {
+        try {
+          pdfDocument.getBuffer((value: Uint8Array) => {
+            if (!value || value.byteLength === 0) {
+              reject(new Error('pdfmake returned an empty PDF buffer'));
+              return;
+            }
+            resolve(value);
+          });
+        } catch (callbackError) {
+          reject(callbackError);
+        }
+      });
+    }
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
     // Use a standalone ArrayBuffer to satisfy the Fetch BodyInit type and
     // avoid leaking a larger backing buffer into the HTTP response.
