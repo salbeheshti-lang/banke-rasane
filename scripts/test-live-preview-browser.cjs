@@ -12,8 +12,8 @@ const diagnostics = { url: baseURL, failedRequests: [], badResponses: [], consol
 /* PREVIEW_TEST_SELF_CHECK: guard against the previous temporal-dead-zone bug
  * and ensure image imports continue through the same-origin Worker route. */
 const browserTestSource = fs.readFileSync(__filename, 'utf8');
-const candidateDeclaration = browserTestSource.indexOf('let imageCandidate = null;');
-const candidateUse = browserTestSource.indexOf('assert.ok(imageCandidate && imageCandidate.name');
+const candidateDeclaration = browserTestSource.search(/^\s*let imageCandidate = null;$/m);
+const candidateUse = browserTestSource.search(/^\s*assert\.ok\(imageCandidate && imageCandidate\.name/m);
 assert.ok(candidateDeclaration >= 0 && candidateUse > candidateDeclaration,
   'imageCandidate must be initialized before any archive-image assertion');
 const appSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'page.tsx'), 'utf8');
