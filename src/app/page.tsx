@@ -5015,43 +5015,37 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       return;
     }
     setFetching(true);
+    let imageFailure = '';
+    console.info('[show-import] auto-fetch clicked', {
+      sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
+      isDecor: hasDecor(form),
+      existingImageCount: (hasDecor(form) ? form.images : form.programImages)?.length || 0,
+    });
     try {
+      const metadataStartedAt = Date.now();
       const res = await fetch('/api/fetch-show-info', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
       });
+      const metadataDurationMs = Date.now() - metadataStartedAt;
+      const data = await res.json().catch(() => ({}));
+      console.info('[show-import] metadata request completed', {
+        status: res.status,
+        ok: res.ok,
+        durationMs: metadataDurationMs,
+        responseBytes: new TextEncoder().encode(JSON.stringify(data)).byteLength,
+        sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
+      });
       if (handleAuthFailure(res)) return;
-      const data = await res.json();
       if (!res.ok || data.error) {
         showToast(`خطا: ${data.error || 'دریافت اطلاعات ناموفق بود'}`);
         return;
       }
 
       const info = data.info || {};
-      // Select artwork by intent: decor imports populate the legacy decor
-      // gallery; programme imports populate the independent poster gallery.
-      let importedImage = hasDecor(form)
-        ? (info.decorImage || info.image)
-        : (info.programImage || info.image || info.decorImage);
-      if (typeof importedImage === 'string' && /^https:\/\//i.test(importedImage)) {
-        const imageResponse = await fetch('/api/import-image', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ url: importedImage }),
-        });
-        if (handleAuthFailure(imageResponse)) return;
-        const imageResult = await imageResponse.json().catch(() => ({}));
-        if (!imageResponse.ok || typeof imageResult.dataUrl !== 'string') {
-          importedImage = undefined;
-          showToast(imageResult.error || 'تصویر دریافت نشد؛ سایر اطلاعات قابل تکمیل اعمال می‌شوند.');
-        } else {
-          importedImage = imageResult.dataUrl;
-        }
-      }
-
-      // Both add and edit flows enrich only blank fields. Existing curated
-      // values are never overwritten by an external metadata provider.
+      // Apply text metadata first. A later image-host failure must never discard
+      // already received information or replace the existing curated artwork.
       const updated = { ...form };
       if (info.title && !updated.name) updated.name = info.title;
       if (info.description && !updated.descriptionFa) {
@@ -5061,15 +5055,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (info.country && !updated.country) updated.country = info.country;
       if (info.imdbUrl && !updated.imdb) updated.imdb = info.imdbUrl;
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
-      if (importedImage) {
-        const targetKey = hasDecor(form) ? 'images' : 'programImages';
-        const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
-        if (!existingImages.includes(importedImage) && existingImages.length < 8) {
-          updated[targetKey] = [...existingImages, importedImage];
-        } else if (existingImages.includes(importedImage)) {
-          showToast('این تصویر قبلاً در همین بخش ثبت شده است.');
-        }
-      }
       try {
         const sourceUrl = new URL(fetchUrl);
         const sourceHost = sourceUrl.hostname.toLowerCase();
@@ -5085,9 +5070,72 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         updated.socialPost = `🎬 ${updated.name}\\n\\n📝 ${updated.descriptionFa || ''}\\n\\n#بانک_رسانه #تاک_شو`;
       }
       setForm(updated);
-      showToast(t('add.autoFetchSuccess'));
+
+      // Select artwork by intent: decor imports populate the decor gallery;
+      // programme imports populate the independent poster gallery.
+      const importedImage = hasDecor(form)
+        ? (info.decorImage || info.image)
+        : (info.programImage || info.image || info.decorImage);
+      if (typeof importedImage === 'string' && importedImage) {
+        let optimizedImage: string | undefined;
+        if (/^https:\/\//i.test(importedImage)) {
+          const imageStartedAt = Date.now();
+          try {
+            const imageResponse = await fetch('/api/import-image', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...authHeaders() },
+              body: JSON.stringify({ url: importedImage }),
+            });
+            const imageDurationMs = Date.now() - imageStartedAt;
+            const imageResult = await imageResponse.json().catch(() => ({}));
+            const dataUrl = typeof imageResult.dataUrl === 'string' ? imageResult.dataUrl : '';
+            const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
+            const imageBytes = base64 ? Math.floor(base64.length * 3 / 4) : 0;
+            console.info('[show-import] image request completed', {
+              status: imageResponse.status,
+              ok: imageResponse.ok,
+              durationMs: imageDurationMs,
+              outputBytes: imageBytes,
+              sourceHost: (() => { try { return new URL(importedImage).hostname; } catch { return 'invalid-url'; } })(),
+              contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
+            });
+            if (handleAuthFailure(imageResponse)) return;
+            if (!imageResponse.ok || !dataUrl.startsWith('data:image/')) {
+              imageFailure = imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.';
+            } else {
+              optimizedImage = dataUrl;
+            }
+          } catch (error) {
+            console.error('[show-import] image request failed', {
+              durationMs: Date.now() - imageStartedAt,
+              errorName: error instanceof Error ? error.name : 'UnknownError',
+            });
+            imageFailure = 'دریافت تصویر ناموفق بود؛ اطلاعات قبلی ویرایش حفظ شدند.';
+          }
+        } else if (/^data:image\//i.test(importedImage)) {
+          optimizedImage = importedImage;
+        }
+
+        if (optimizedImage) {
+          const targetKey = hasDecor(form) ? 'images' : 'programImages';
+          const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
+          if (existingImages.includes(optimizedImage)) {
+            showToast('این تصویر قبلاً در همین بخش ثبت شده است.');
+          } else if (existingImages.length >= 8) {
+            imageFailure = 'حداکثر ۸ تصویر در این بخش قابل ثبت است؛ اطلاعات قبلی حفظ شدند.';
+          } else {
+            setForm({ ...updated, [targetKey]: [...existingImages, optimizedImage] });
+          }
+        }
+      }
+
+      if (imageFailure) {
+        showToast(imageFailure);
+      } else {
+        showToast(t('add.autoFetchSuccess'));
+      }
     } catch (error) {
-      console.error('[show-import] failed:', error);
+      console.error('[show-import] metadata request failed:', error);
       showToast(t('add.autoFetchError'));
     } finally {
       setFetching(false);

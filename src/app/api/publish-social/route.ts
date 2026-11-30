@@ -57,7 +57,12 @@ export async function POST(request: NextRequest) {
   // a Bale/Telegram bot token through this endpoint.
   const gate = await gatePermission(request, 'manage_settings');
   if (!gate.ok) {
-    return NextResponse.json({ ok: false, error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — مدیریت ربات انتشار فقط برای مدیران مجاز است' }, { status: gate.status });
+    const error = gate.status === 401
+      ? 'احراز هویت لازم است'
+      : gate.status === 503
+        ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید'
+        : 'دسترسی غیرمجاز — مدیریت ربات انتشار فقط برای مدیران مجاز است';
+    return NextResponse.json({ ok: false, error }, { status: gate.status });
   }
   // A configurable permission alone is not sufficient here: only an actual
   // administrator or the designated super-admin may handle bot credentials.

@@ -96,6 +96,9 @@ async function run() {
     const context = browser.contexts()[0];
     if (!context) throw new Error('Electron did not expose a browser context through DevTools.');
     const page = context.pages()[0] || await context.newPage();
+    const rendererFailures = [];
+    page.on('pageerror', error => rendererFailures.push(error.message));
+    page.on('crash', () => rendererFailures.push('renderer process crashed'));
 
     await expect(page.locator('#login-username')).toBeVisible({ timeout: 30_000 });
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -191,6 +194,55 @@ async function run() {
     await expect(page.getByRole('heading', { name: 'ویرایش برنامه' })).toBeVisible();
 
     const nameInput = page.locator('label').filter({ hasText: 'نام برنامه *' }).locator('xpath=following-sibling::input');
+
+    // Reproduce the exact editor flow with an image-optimization failure:
+    // metadata succeeds, the second request fails, and the form must stay
+    // mounted with its existing values intact instead of closing/crashing.
+    const autoFetchInput = page.locator('input[placeholder*="IMDb / Wikipedia / Wikimedia Commons"]:visible').last();
+    const autoFetchButton = page.locator('.auto-fetch-button:visible').last();
+    await expect(autoFetchInput).toBeVisible();
+    await expect(autoFetchButton).toBeVisible();
+    await autoFetchInput.fill('https://www.imdb.com/title/tt1234567/');
+    const autoFetchCdp = await context.newCDPSession(page);
+    await autoFetchCdp.send('Network.setBypassServiceWorker', { bypass: true });
+    await page.route('**/api/fetch-show-info', route => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ info: {
+        title: 'Imported metadata must not overwrite an existing title',
+        description: 'Metadata remains available when the image host fails.',
+        programImage: 'https://m.media-amazon.com/images/acceptance-fixture.jpg',
+      } }),
+    }));
+    await page.route('**/api/import-image', route => route.fulfill({
+      status: 502,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'Acceptance fixture: image optimizer unavailable' }),
+    }));
+    const rendererFailureCountBeforeAutoFetch = rendererFailures.length;
+    const metadataImportPromise = page.waitForResponse(
+      response => response.url().includes('/api/fetch-show-info') && response.request().method() === 'POST',
+      { timeout: 20_000 },
+    );
+    const imageImportPromise = page.waitForResponse(
+      response => response.url().includes('/api/import-image') && response.request().method() === 'POST',
+      { timeout: 20_000 },
+    );
+    await autoFetchButton.click();
+    const metadataImportResponse = await metadataImportPromise;
+    const imageImportResponse = await imageImportPromise;
+    if (metadataImportResponse.status() !== 200 || imageImportResponse.status() !== 502) {
+      throw new Error('Auto-fetch failure fixture returned unexpected responses: ' +
+        JSON.stringify({ metadata: metadataImportResponse.status(), image: imageImportResponse.status() }));
+    }
+    await expect(page.getByRole('heading', { name: 'ویرایش برنامه' })).toBeVisible();
+    await expect(nameInput).toHaveValue(FIXTURE_NAME);
+    if (rendererFailures.length > rendererFailureCountBeforeAutoFetch) {
+      throw new Error('Renderer failed during auto-fetch image error: ' + rendererFailures.slice(rendererFailureCountBeforeAutoFetch).join(' | '));
+    }
+    await page.unroute('**/api/fetch-show-info');
+    await page.unroute('**/api/import-image');
+
     const editedName = FIXTURE_NAME + ' — ویرایش‌شده';
     await nameInput.fill(editedName);
     const editResponsePromise = page.waitForResponse(
@@ -220,8 +272,19 @@ async function run() {
       throw new Error('Installed app PDF route did not return application/pdf.');
     }
     const pdfBytes = await pdfResponse.body();
-    if (pdfBytes.subarray(0, 4).toString() !== '%PDF' || pdfBytes.length < 1000) {
-      throw new Error('Installed app PDF response is not a valid non-empty PDF.');
+    const pdfSignature = pdfBytes.subarray(0, 4).toString('latin1');
+    console.log('[Installed PDF acceptance]', JSON.stringify({
+      status: pdfResponse.status(),
+      contentType: pdfResponse.headers()['content-type'] || '',
+      contentLengthHeader: pdfResponse.headers()['content-length'] || '',
+      bodyBytes: pdfBytes.length,
+      signature: pdfSignature,
+      firstBytes: pdfBytes.subarray(0, 24).toString('hex'),
+    }));
+    if (pdfSignature !== '%PDF' || pdfBytes.length < 1000) {
+      const preview = pdfBytes.subarray(0, 400).toString('utf8').replace(/[\\r\\n]+/g, ' ');
+      throw new Error('Installed app PDF response is not a valid non-empty PDF: ' +
+        JSON.stringify({ bodyBytes: pdfBytes.length, signature: pdfSignature, contentLength: pdfResponse.headers()['content-length'] || '', preview }));
     }
     const pdfSource = pdfBytes.toString('latin1');
     const embeddedImageCount = (pdfSource.match(/\/Subtype\s*\/Image\b/g) || []).length;
