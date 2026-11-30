@@ -517,6 +517,9 @@ let cleanupFixtureBase = '';
 
       await page.getByRole('button', { name: /انتشار در شبکه‌های اجتماعی/ }).click();
       await page.getByTestId('social-post-preview-video').waitFor({ state: 'visible', timeout: 15_000 });
+      const socialVideoHandle = await page.getByTestId('social-post-preview-video').elementHandle();
+      await page.waitForFunction(video => video instanceof HTMLVideoElement && video.readyState >= 1 && video.videoWidth > 0,
+        socialVideoHandle, { timeout: 30_000 });
       await page.getByTestId('social-post-preview-cover').waitFor({ state: 'visible', timeout: 15_000 });
       await page.getByTestId('social-post-preview-organization-logo').waitFor({ state: 'visible', timeout: 15_000 });
       await page.getByTestId('social-post-preview-program-logo').waitFor({ state: 'visible', timeout: 15_000 });
