@@ -5,7 +5,7 @@ import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 export const runtime = 'nodejs';
 export const maxDuration = 45;
 
-async function readBodyWithinLimit(request: NextRequest, maxBytes: number): Promise<Uint8Array | null> {
+async function readBodyWithinLimit(request: NextRequest, maxBytes: number): Promise<ArrayBuffer | null> {
   const reader = request.body?.getReader();
   if (!reader) return new Uint8Array();
   const chunks: Uint8Array[] = [];
@@ -24,10 +24,11 @@ async function readBodyWithinLimit(request: NextRequest, maxBytes: number): Prom
   } finally {
     reader.releaseLock();
   }
-  const body = new Uint8Array(total);
+  const body = new ArrayBuffer(total);
+  const view = new Uint8Array(body);
   let offset = 0;
   for (const chunk of chunks) {
-    body.set(chunk, offset);
+    view.set(chunk, offset);
     offset += chunk.byteLength;
   }
   return body;
