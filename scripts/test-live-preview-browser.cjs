@@ -164,6 +164,58 @@ let browser;
       assert.equal(loginResponse.status, 200, 'Preview admin login must succeed before archive acceptance');
       assert.ok(loginData.token, 'Preview login must return a session token');
       const archiveHeaders = { authorization: 'Bearer ' + loginData.token };
+
+      // Reproduce the user's single-select and multi-select report exports
+      // against the live Worker after a real authenticated login.
+      const pdfAcceptance = await page.evaluate(async (token) => {
+        const makeShow = (num, name) => ({
+          num, name, category: 'گفتگو', country: 'بین‌المللی', year: '2024',
+          descriptionFa: 'رکورد آزمایشی برای بررسی خروجی PDF در پریویو.',
+          summary: 'آزمون خروجی PDF',
+          elements: [], materials: [], images: [], programImages: [], videos: [], tags: [],
+        });
+        const runExport = async (label, shows) => {
+          const startedAt = performance.now();
+          const response = await fetch('/api/export-pdf-file', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: 'Bearer ' + token,
+              'X-BankResaneh-Api-Base': window.location.origin,
+            },
+            body: JSON.stringify({
+              shows,
+              title: 'آزمون احراز هویت PDF',
+              organization: 'مانیتورینگ مرکز طرح و برنامه سیما',
+              reportText: 'آزمون خودکار مسیر گزارش‌گیری',
+            }),
+          });
+          const buffer = await response.arrayBuffer();
+          const bytes = new Uint8Array(buffer);
+          return {
+            label,
+            status: response.status,
+            contentType: response.headers.get('content-type') || '',
+            durationMs: Math.round(performance.now() - startedAt),
+            byteLength: bytes.byteLength,
+            signature: new TextDecoder().decode(bytes.subarray(0, 4)),
+          };
+        };
+        return {
+          single: await runExport('single', [makeShow(990001, 'PDF Single Acceptance')]),
+          multiple: await runExport('multiple', [
+            makeShow(990001, 'PDF Multi Acceptance A'),
+            makeShow(990002, 'PDF Multi Acceptance B'),
+          ]),
+        };
+      }, loginData.token);
+      diagnostics.pdfExport = pdfAcceptance;
+      for (const result of [pdfAcceptance.single, pdfAcceptance.multiple]) {
+        assert.equal(result.status, 200, 'Authenticated ' + result.label + ' PDF export must return HTTP 200');
+        assert.ok(result.contentType.toLowerCase().includes('application/pdf'), result.label + ' PDF must return application/pdf');
+        assert.equal(result.signature, '%PDF', result.label + ' PDF must have a valid PDF signature');
+        assert.ok(result.byteLength > 1000, result.label + ' PDF must not be empty or truncated');
+      }
       // Exercise each source type independently through the deployed Worker
       // and its selected API backend, without saving anything to the archive.
       diagnostics.pageMetadata = [];
@@ -230,7 +282,7 @@ let browser;
 
       // Match the UI's actual two-stage page workflow for IMDb, Wikipedia,
       // and Wikimedia Commons; direct image URLs go straight to image import.
-      await importResolvedPageImage('IMDb title page', 'https://www.imdb.com/title/tt0163501/', 'Top Gear');
+      await importResolvedPageImage('IMDb title page', 'https://www.imdb.com/title/tt1628033/', 'Top Gear');
       await importResolvedPageImage('Wikipedia article', 'https://en.wikipedia.org/wiki/Top_Gear', 'Top Gear');
       await importResolvedPageImage('Wikimedia Commons file page', 'https://commons.wikimedia.org/wiki/File:Wikimedia-logo.svg', 'Wikimedia logo');
 
@@ -332,58 +384,6 @@ let browser;
       assert.ok(headerBrand.labelRight <= headerBrand.logoLeft + 1, 'Organization logo must be on the right of the Persian organization name');
       assert.ok(Math.abs(headerBrand.logoCenterY - headerBrand.labelCenterY) < 3, 'Organization logo and name must be vertically centered');
       assert.equal(await page.getByTestId('password-change-required').count(), 0, 'Login must not force a password-change screen');
-
-      // Reproduce the user's single-select and multi-select report exports
-      // against the live Worker after a real authenticated login.
-      const pdfAcceptance = await page.evaluate(async (token) => {
-        const makeShow = (num, name) => ({
-          num, name, category: 'گفتگو', country: 'بین‌المللی', year: '2024',
-          descriptionFa: 'رکورد آزمایشی برای بررسی خروجی PDF در پریویو.',
-          summary: 'آزمون خروجی PDF',
-          elements: [], materials: [], images: [], programImages: [], videos: [], tags: [],
-        });
-        const runExport = async (label, shows) => {
-          const startedAt = performance.now();
-          const response = await fetch('/api/export-pdf-file', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: 'Bearer ' + token,
-              'X-BankResaneh-Api-Base': window.location.origin,
-            },
-            body: JSON.stringify({
-              shows,
-              title: 'آزمون احراز هویت PDF',
-              organization: 'مانیتورینگ مرکز طرح و برنامه سیما',
-              reportText: 'آزمون خودکار مسیر گزارش‌گیری',
-            }),
-          });
-          const buffer = await response.arrayBuffer();
-          const bytes = new Uint8Array(buffer);
-          return {
-            label,
-            status: response.status,
-            contentType: response.headers.get('content-type') || '',
-            durationMs: Math.round(performance.now() - startedAt),
-            byteLength: bytes.byteLength,
-            signature: new TextDecoder().decode(bytes.subarray(0, 4)),
-          };
-        };
-        return {
-          single: await runExport('single', [makeShow(990001, 'PDF Single Acceptance')]),
-          multiple: await runExport('multiple', [
-            makeShow(990001, 'PDF Multi Acceptance A'),
-            makeShow(990002, 'PDF Multi Acceptance B'),
-          ]),
-        };
-      }, loginData.token);
-      diagnostics.pdfExport = pdfAcceptance;
-      for (const result of [pdfAcceptance.single, pdfAcceptance.multiple]) {
-        assert.equal(result.status, 200, 'Authenticated ' + result.label + ' PDF export must return HTTP 200');
-        assert.ok(result.contentType.toLowerCase().includes('application/pdf'), result.label + ' PDF must return application/pdf');
-        assert.equal(result.signature, '%PDF', result.label + ' PDF must have a valid PDF signature');
-        assert.ok(result.byteLength > 1000, result.label + ' PDF must not be empty or truncated');
-      }
 
       // Verify an actual seeded program artwork on the real archive card, not
       // merely that image URLs exist in API payloads. This catches broken
