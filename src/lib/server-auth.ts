@@ -116,11 +116,15 @@ type UserVerification =
   | { ok: false; reason: 'unauthenticated' | 'auth-service-unavailable' };
 
 async function verifyUser(req: NextRequest): Promise<UserVerification> {
+  const requestId = req.headers.get('x-request-id') || req.headers.get('cf-ray') || 'none';
   const auth = req.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return { ok: false, reason: 'unauthenticated' };
   try {
     const apiBase = getApiBaseForRequest(req);
-    if (!apiBase) return { ok: false, reason: 'auth-service-unavailable' };
+    if (!apiBase) {
+      console.warn('[auth-proxy] stage=resolve_api_base status=502 request_id=' + requestId);
+      return { ok: false, reason: 'auth-service-unavailable' };
+    }
     const response = await fetch(`${apiBase}/api/auth/me`, {
       headers: { Authorization: auth },
       // Short timeout so a down API service doesn't hang the request.
@@ -130,14 +134,22 @@ async function verifyUser(req: NextRequest): Promise<UserVerification> {
     // Only an explicit 401 from the auth service proves that the session is
     // invalid. A 5xx, proxy error, or unexpected response is an outage, not
     // an authentication failure.
-    if (response.status === 401) return { ok: false, reason: 'unauthenticated' };
-    if (!response.ok) return { ok: false, reason: 'auth-service-unavailable' };
+    if (response.status === 401) {
+      console.warn('[auth-proxy] stage=auth_me status=401 request_id=' + requestId);
+      return { ok: false, reason: 'unauthenticated' };
+    }
+    if (!response.ok) {
+      console.warn('[auth-proxy] stage=auth_me status=' + response.status + ' request_id=' + requestId);
+      return { ok: false, reason: 'auth-service-unavailable' };
+    }
     const user = (await response.json()) as AuthUser;
     if (!user || typeof user.id !== 'number') {
       return { ok: false, reason: 'auth-service-unavailable' };
     }
     return { ok: true, user };
-  } catch {
+  } catch (error) {
+    const errorName = error instanceof Error ? error.name : 'unknown';
+    console.warn('[auth-proxy] stage=auth_me error=' + errorName + ' request_id=' + requestId);
     return { ok: false, reason: 'auth-service-unavailable' };
   }
 }
