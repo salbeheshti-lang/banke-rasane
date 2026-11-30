@@ -217,6 +217,7 @@ async function run() {
       contentType: 'application/json',
       body: JSON.stringify({ error: 'Acceptance fixture: image optimizer unavailable' }),
     }));
+    const rendererFailureCountBeforeAutoFetch = rendererFailures.length;
     const metadataImportPromise = page.waitForResponse(
       response => response.url().includes('/api/fetch-show-info') && response.request().method() === 'POST',
       { timeout: 20_000 },
@@ -234,8 +235,8 @@ async function run() {
     }
     await expect(page.getByRole('heading', { name: 'ویرایش برنامه' })).toBeVisible();
     await expect(nameInput).toHaveValue(FIXTURE_NAME);
-    if (rendererFailures.length) {
-      throw new Error('Renderer failed during auto-fetch image error: ' + rendererFailures.join(' | '));
+    if (rendererFailures.length > rendererFailureCountBeforeAutoFetch) {
+      throw new Error('Renderer failed during auto-fetch image error: ' + rendererFailures.slice(rendererFailureCountBeforeAutoFetch).join(' | '));
     }
     await page.unroute('**/api/fetch-show-info');
     await page.unroute('**/api/import-image');
