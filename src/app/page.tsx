@@ -4612,6 +4612,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
                         }}
                       >
                         <video
+                          data-testid="saved-program-video"
                           src={url}
                           controls
                           playsInline
