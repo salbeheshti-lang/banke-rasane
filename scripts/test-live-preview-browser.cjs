@@ -230,7 +230,7 @@ let browser;
 
       // Match the UI's actual two-stage page workflow for IMDb, Wikipedia,
       // and Wikimedia Commons; direct image URLs go straight to image import.
-      await importResolvedPageImage('IMDb title page', 'https://www.imdb.com/title/tt0163501/', 'Top Gear');
+      await importResolvedPageImage('IMDb title page', 'https://www.imdb.com/title/tt1628033/', 'Top Gear');
       await importResolvedPageImage('Wikipedia article', 'https://en.wikipedia.org/wiki/Top_Gear', 'Top Gear');
       await importResolvedPageImage('Wikimedia Commons file page', 'https://commons.wikimedia.org/wiki/File:Wikimedia-logo.svg', 'Wikimedia logo');
 
