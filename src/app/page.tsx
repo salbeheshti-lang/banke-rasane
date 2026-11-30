@@ -4591,6 +4591,47 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
                 {show.videos.map((url, idx) => {
                   const platform = getVideoPlatformInfo(url);
                   const thumbUrl = getYoutubeThumbnail(url);
+                  const playableMp4 = /^data:video\\/mp4;base64,/i.test(url) || (() => {
+                    try {
+                      const parsed = new URL(url);
+                      return parsed.protocol === 'https:' && !parsed.username && !parsed.password && /\\.mp4$/i.test(parsed.pathname);
+                    } catch {
+                      return false;
+                    }
+                  })();
+                  if (playableMp4) {
+                    return (
+                      <div
+                        key={idx}
+                        className="p-3 rounded-xl space-y-2"
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.12)',
+                          backdropFilter: 'blur(12px)',
+                          WebkitBackdropFilter: 'blur(12px)',
+                          border: `1px solid ${platform.color}30`,
+                        }}
+                      >
+                        <video
+                          src={url}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          style={{ width: '100%', maxHeight: 360, borderRadius: 10, background: '#000', objectFit: 'contain' }}
+                          onError={(event) => {
+                            const video = event.currentTarget;
+                            console.error('[show-video] playback failed', {
+                              code: video.error?.code || 0,
+                              networkState: video.networkState,
+                              readyState: video.readyState,
+                            });
+                          }}
+                        />
+                        <div className="text-xs" style={{ color: 'rgba(255,255,255,.82)' }}>
+                          {platform.icon} ویدئوی ذخیره‌شدهٔ برنامه
+                        </div>
+                      </div>
+                    );
+                  }
                   return (
                     <a
                       key={idx}
@@ -7177,15 +7218,42 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         }
       }
       let organizationLogoImage: HTMLImageElement | null = null;
+      // Use the administrator-uploaded organization logo stored on the active
+      // API backend. The static client mark is only a fallback for older
+      // installations that have not uploaded their official logo yet.
       try {
-        organizationLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const image = document.createElement('img');
-          image.onload = () => resolve(image);
-          image.onerror = () => reject(new Error('organization logo decode failed'));
-          image.src = CLIENT_BRANDING.logoColorPath;
+        const organizationLogoResponse = await fetch('/api/settings/logo', {
+          headers: authHeaders(),
+          cache: 'no-store',
         });
+        if (organizationLogoResponse.ok) {
+          const organizationLogoBlob = await organizationLogoResponse.blob();
+          const organizationLogoUrl = URL.createObjectURL(organizationLogoBlob);
+          try {
+            organizationLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
+              const image = document.createElement('img');
+              image.onload = () => resolve(image);
+              image.onerror = () => reject(new Error('uploaded organization logo decode failed'));
+              image.src = organizationLogoUrl;
+            });
+          } finally {
+            URL.revokeObjectURL(organizationLogoUrl);
+          }
+        }
       } catch {
         organizationLogoImage = null;
+      }
+      if (!organizationLogoImage) {
+        try {
+          organizationLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const image = document.createElement('img');
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error('fallback organization logo decode failed'));
+            image.src = CLIENT_BRANDING.logoColorPath;
+          });
+        } catch {
+          organizationLogoImage = null;
+        }
       }
 
       const canvas = document.createElement('canvas');
