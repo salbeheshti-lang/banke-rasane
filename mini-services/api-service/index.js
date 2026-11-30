@@ -1205,16 +1205,18 @@ const server = Bun.serve({
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const settings = readSuggestionsSettings();
-      const isManager = !!user.is_super_admin || hasPermission(user, 'manage_settings');
-      // Regular users only need to know whether they can submit.
-      if (!isManager) return json({ enabled: settings.enabled }, req);
+      // Only the manager (super_admin) may inspect or change the policy
+      // that determines whether regular admins can review user suggestions.
+      // An admin's manage_settings permission must never let them reverse a
+      // restriction imposed by the manager.
+      if (!user.is_super_admin) return json({ enabled: settings.enabled }, req);
       return json(settings, req);
     }
     if (pathname === '/api/settings/suggestions' && method === 'POST') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
-      if (!user.is_super_admin && !hasPermission(user, 'manage_settings')) {
-        return permissionFailure(req, 'فقط مدیر سیستم می‌تواند تنظیمات پیشنهادات را تغییر دهد');
+      if (!user.is_super_admin) {
+        return permissionFailure(req, 'فقط مدیر اصلی می‌تواند تنظیمات و محدودیت‌های دسترسی پیشنهادات را تغییر دهد');
       }
       let body;
       try { body = await req.json(); } catch { return json({ ok: false, error: 'بدنه درخواست معتبر نیست' }, 400, req); }
