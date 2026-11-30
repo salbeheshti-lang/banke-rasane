@@ -64,10 +64,24 @@ const text = (value: unknown, fallback = '—') =>
 export async function POST(request: NextRequest) {
   const gate = await gatePermission(request, 'export_reports');
   if (!gate.ok) {
-    return NextResponse.json(
+    const response = NextResponse.json(
       { error: gate.status === 401 ? 'احراز هویت لازم است' : gate.status === 503 ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' },
       { status: gate.status },
     );
+    // Temporary, opt-in diagnostics for live preview acceptance only. Never
+    // expose tokens; report only header presence, selected API origin and the
+    // safe reason/status returned by the auth gate.
+    if (request.headers.get('x-bankresaneh-debug-auth') === '1') {
+      const apiBase = getApiBaseForRequest(request);
+      response.headers.set('X-BankResaneh-Auth-Debug', JSON.stringify({
+        reason: gate.reason,
+        detail: gate.debug || 'none',
+        authorizationPresent: Boolean(request.headers.get('Authorization')),
+        apiOrigin: apiBase ? new URL(apiBase).origin : 'unresolved',
+        requestOrigin: request.nextUrl.origin,
+      }));
+    }
+    return response;
   }
 
   try {
