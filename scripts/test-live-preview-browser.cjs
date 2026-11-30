@@ -175,9 +175,10 @@ let browser;
         assert.ok(Array.isArray(payload.shows), 'Archive page must contain a shows array');
         payload.shows.forEach(show => {
           loadedNumbers.add(Number(show.num));
-          const hasDedicatedArtwork = Array.isArray(show.programImages) && show.programImages.some(value => typeof value === 'string' && value.trim());
-          const hasLegacyArtwork = show.decorIncluded !== true && Array.isArray(show.images) && show.images.some(value => typeof value === 'string' && value.trim());
-          const hasStoredArtwork = show.hasImage === true || Boolean(show.imageSource);
+          const isRenderableArtwork = value => typeof value === 'string' && (/^https?:\\/\\//i.test(value) || /^data:image\\//i.test(value) || /^\\/program-images\\/[a-zA-Z0-9._/-]+\\.(?:png|jpe?g|webp|gif)$/i.test(value));
+          const hasDedicatedArtwork = Array.isArray(show.programImages) && show.programImages.some(isRenderableArtwork);
+          const hasLegacyArtwork = show.decorIncluded !== true && Array.isArray(show.images) && show.images.some(isRenderableArtwork);
+          const hasStoredArtwork = show.hasImage === true || (show.hasImage === undefined && Boolean(show.imageSource));
           if (!imageCandidate && (hasDedicatedArtwork || hasLegacyArtwork || hasStoredArtwork)) {
             imageCandidate = { num: Number(show.num), name: String(show.name || '') };
           }
