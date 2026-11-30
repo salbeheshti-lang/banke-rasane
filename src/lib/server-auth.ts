@@ -111,24 +111,64 @@ export interface AuthUser {
  * (missing token, invalid token, expired session, suspended user,
  * API service down, etc.).
  */
-export async function requireUser(req: NextRequest): Promise<AuthUser | null> {
+type UserResolution =
+  | { kind: 'authenticated'; user: AuthUser }
+  | { kind: 'unauthenticated' }
+  | { kind: 'unavailable'; reason: string; upstreamStatus?: number };
+
+async function resolveUser(req: NextRequest): Promise<UserResolution> {
   const auth = req.headers.get('Authorization') || '';
-  if (!auth.startsWith('Bearer ')) return null;
+  if (!auth.startsWith('Bearer ')) return { kind: 'unauthenticated' };
+
   const apiBase = getApiBaseForRequest(req);
-  if (!apiBase) return null;
+  if (!apiBase) return { kind: 'unavailable', reason: 'api-origin-not-allowed' };
+
+  const startedAt = Date.now();
+  let upstreamHost = 'unknown';
+  try { upstreamHost = new URL(apiBase).host; } catch { /* keep safe fallback */ }
+
   try {
-    const r = await fetch(`${apiBase}/api/auth/me`, {
+    const response = await fetch(`${apiBase}/api/auth/me`, {
       headers: { Authorization: auth },
-      // Short timeout so a down API service doesn't hang the request.
-      signal: AbortSignal.timeout(5000),
+      // Free hosted API instances can need longer than five seconds to wake.
+      // A timeout/network/5xx failure is NOT evidence that the user's token is
+      // invalid; keep it distinct from a genuine 401 so the UI won't log out.
+      signal: AbortSignal.timeout(15_000),
+      cache: 'no-store',
     });
-    if (!r.ok) return null;
-    const u = (await r.json()) as AuthUser;
-    if (!u || typeof u.id !== 'number') return null;
-    return u;
-  } catch {
-    return null;
+
+    if (response.status === 401 || response.status === 403) {
+      return { kind: 'unauthenticated' };
+    }
+    if (!response.ok) {
+      console.warn('[auth-gate] auth backend returned an unavailable status', {
+        upstreamHost, status: response.status, durationMs: Date.now() - startedAt,
+      });
+      return { kind: 'unavailable', reason: 'auth-backend-http-error', upstreamStatus: response.status };
+    }
+
+    const user = (await response.json()) as AuthUser;
+    if (!user || typeof user.id !== 'number') {
+      console.warn('[auth-gate] auth backend returned an invalid user payload', {
+        upstreamHost, durationMs: Date.now() - startedAt,
+      });
+      return { kind: 'unavailable', reason: 'invalid-auth-payload' };
+    }
+    return { kind: 'authenticated', user };
+  } catch (error) {
+    // Never log the Authorization header or token.
+    console.warn('[auth-gate] auth backend could not be reached', {
+      upstreamHost,
+      durationMs: Date.now() - startedAt,
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+    });
+    return { kind: 'unavailable', reason: 'auth-backend-unreachable' };
   }
+}
+
+export async function requireUser(req: NextRequest): Promise<AuthUser | null> {
+  const result = await resolveUser(req);
+  return result.kind === 'authenticated' ? result.user : null;
 }
 
 /**
@@ -191,7 +231,8 @@ export async function requirePermissionAny(
 export type AuthGate =
   | { ok: true; user: AuthUser }
   | { ok: false; status: 401; reason: 'unauthenticated' }
-  | { ok: false; status: 403; reason: 'permission-denied' };
+  | { ok: false; status: 403; reason: 'permission-denied' }
+  | { ok: false; status: 503; reason: 'auth-service-unavailable' };
 
 /**
  * Check authentication + a single permission, returning a gate result that
@@ -201,8 +242,10 @@ export async function gatePermission(
   req: NextRequest,
   permission: string
 ): Promise<AuthGate> {
-  const user = await requireUser(req);
-  if (!user) return { ok: false, status: 401, reason: 'unauthenticated' };
+  const resolution = await resolveUser(req);
+  if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated' };
+  if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable' };
+  const user = resolution.user;
   if (user.isSuperAdmin) return { ok: true, user };
   if (Array.isArray(user.permissions) && user.permissions.includes(permission)) {
     return { ok: true, user };
@@ -218,8 +261,10 @@ export async function gatePermissionAny(
   req: NextRequest,
   ...permissions: string[]
 ): Promise<AuthGate> {
-  const user = await requireUser(req);
-  if (!user) return { ok: false, status: 401, reason: 'unauthenticated' };
+  const resolution = await resolveUser(req);
+  if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated' };
+  if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable' };
+  const user = resolution.user;
   if (user.isSuperAdmin) return { ok: true, user };
   if (Array.isArray(user.permissions)) {
     for (const p of permissions) {
