@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, handleAuthFailure, isAuthError } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, handleAuthFailure, confirmSessionExpiry, isAuthError } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -5079,9 +5079,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         responseBytes: new TextEncoder().encode(JSON.stringify(data)).byteLength,
         sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
       }));
-      if (handleAuthFailure(res)) return;
+      if (await confirmSessionExpiry(res)) return;
       if (!res.ok || data.error) {
-        showToast(`خطا: ${data.error || 'دریافت اطلاعات ناموفق بود'}`);
+        const message = res.status === 401
+          ? 'نشست برنامه معتبر است، اما سرویس دریافت اطلاعات این درخواست را نپذیرفت؛ فرم و اطلاعات قبلی حفظ شدند.'
+          : (data.error || 'دریافت اطلاعات ناموفق بود');
+        showToast(`خطا: ${message}`);
         return;
       }
 
@@ -5141,9 +5144,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               sourceHost: (() => { try { return new URL(importedImage).hostname; } catch { return 'invalid-url'; } })(),
               contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
             }));
-            if (handleAuthFailure(imageResponse)) return;
+            if (await confirmSessionExpiry(imageResponse)) return;
             if (!imageResponse.ok || !dataUrl.startsWith('data:image/')) {
-              imageFailure = imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.';
+              imageFailure = imageResponse.status === 401
+                ? 'نشست برنامه معتبر است، اما سرویس دریافت تصویر این درخواست را نپذیرفت؛ فرم و تصاویر قبلی حفظ شدند.'
+                : (imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.');
             } else {
               optimizedImage = dataUrl;
             }
@@ -8191,6 +8196,10 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         });
         if (!response.ok) {
           const error = await response.json().catch(() => ({}));
+          if (await confirmSessionExpiry(response)) return;
+          if (response.status === 401) {
+            throw new Error('نشست شما همچنان معتبر است، اما سرویس گزارش درخواست را نپذیرفت؛ اطلاعات ورود پاک نمی‌شود.');
+          }
           throw new Error(error.error || 'ساخت پیش‌نمایش PDF ناموفق بود');
         }
         const blob = await response.blob();
