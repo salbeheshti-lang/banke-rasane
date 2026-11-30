@@ -156,6 +156,30 @@ export function handleAuthFailure(res: Response): boolean {
   return true;
 }
 
+/**
+ * A feature endpoint may return 401 because it reached a different API origin
+ * or rejected an upstream request. Confirm the actual session before clearing
+ * the token, so a failed import/report request cannot close the editor.
+ */
+export async function confirmSessionExpiry(res: Response): Promise<boolean> {
+  if (res.status !== 401 || typeof window === 'undefined') return false;
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) return handleAuthFailure(res);
+  try {
+    const sessionResponse = await fetch(getApiUrl('api/auth/me'), {
+      headers: authHeaders(),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (sessionResponse.status === 401) return handleAuthFailure(sessionResponse);
+    // Valid session, permission denial, or temporary auth-service failure:
+    // preserve the token and the user's current work.
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 async function request<T = any>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     ...options,
