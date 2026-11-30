@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { getApiBaseForRequest } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,27 +32,14 @@ const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
 ]);
 
 async function proxy(request: NextRequest, context: RouteContext): Promise<Response> {
-  // Wrangler vars are runtime Worker bindings. Read them from the active
-  // Cloudflare request context instead of relying on build-time process.env.
-  let apiBase: string | undefined;
-  try {
-    const cloudflareEnv = getCloudflareContext().env as {
-      BANKRESANEH_API_BASE?: string;
-    };
-    apiBase = cloudflareEnv.BANKRESANEH_API_BASE?.trim();
-  } catch (error) {
-    // Keep local Node.js development working outside the Workers runtime.
-    apiBase = process.env.BANKRESANEH_API_BASE?.trim();
-    if (!apiBase) {
-      console.error('[preview-api-proxy] Cloudflare runtime context unavailable', error);
-    }
-  }
-
+  // Resolve the same selected backend as every authenticated server route.
+  // This honors the safe allowlist for custom API origins while keeping the
+  // default Worker/Render proxy on its configured backend.
+  const apiBase = getApiBaseForRequest(request);
   if (!apiBase) {
-    console.error('[preview-api-proxy] BANKRESANEH_API_BASE is missing at runtime');
     return NextResponse.json(
-      { error: 'Preview API is not configured on the server' },
-      { status: 503 },
+      { error: 'Preview API is not configured or the selected origin is not allowed' },
+      { status: 403 },
     );
   }
 
