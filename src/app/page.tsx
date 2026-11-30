@@ -8573,7 +8573,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
 // ============================================
 function SuggestionsView({ currentUser, showToast }: { currentUser: User; showToast: (msg: string) => void }) {
   const isSuperAdmin = currentUser.isSuperAdmin === true;
-  const isManager = isSuperAdmin || (currentUser.permissions || []).includes('manage_settings');
+  const isManager = isSuperAdmin;
   const [settings, setSettings] = useState<{ enabled: boolean; adminViewAllowed: boolean } | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
   const [canViewInbox, setCanViewInbox] = useState(false);
@@ -8591,9 +8591,9 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   const loadSettings = useCallback(async () => {
     try {
       const result = await api.getSuggestionsSettings();
-      const next = { enabled: result.enabled, adminViewAllowed: result.adminViewAllowed !== false };
+      const next = { enabled: result.enabled, adminViewAllowed: isSuperAdmin && result.adminViewAllowed !== false };
       setSettings(next);
-      setCanViewInbox(isSuperAdmin || (next.adminViewAllowed && (currentUser.permissions || []).includes('manage_users')));
+      setCanViewInbox(isSuperAdmin || result.canViewInbox === true);
     } catch (error) {
       // Defaults if the endpoint is unreachable (e.g. older API service).
       setSettings({ enabled: true, adminViewAllowed: true });
