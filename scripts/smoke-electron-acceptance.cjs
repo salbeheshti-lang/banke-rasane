@@ -203,6 +203,8 @@ async function run() {
     await expect(autoFetchInput).toBeVisible();
     await expect(autoFetchButton).toBeVisible();
     await autoFetchInput.fill('https://www.imdb.com/title/tt1234567/');
+    const autoFetchCdp = await context.newCDPSession(page);
+    await autoFetchCdp.send('Network.setBypassServiceWorker', { bypass: true });
     await page.route('**/api/fetch-show-info', route => route.fulfill({
       status: 200,
       contentType: 'application/json',
