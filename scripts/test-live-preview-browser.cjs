@@ -552,6 +552,32 @@ let browser;
       await page.unroute('**/api/fetch-show-info');
       await page.unroute('**/api/import-image');
 
+      // These two 401s are deliberate fixtures: they prove that a feature-level
+      // authorization failure does not invalidate the authenticated session.
+      // Assert that exactly these responses occurred, then exclude only these
+      // expected failures from the global unexpected-error diagnostics.
+      const expectedFeature401Paths = ['/api/fetch-show-info', '/api/import-image'];
+      const expectedFeature401Responses = diagnostics.badResponses.filter((entry) => {
+        if (entry.status !== 401) return false;
+        try {
+          return expectedFeature401Paths.includes(new URL(entry.url).pathname);
+        } catch {
+          return false;
+        }
+      });
+      assert.deepEqual(
+        expectedFeature401Responses.map((entry) => new URL(entry.url).pathname).sort(),
+        [...expectedFeature401Paths].sort(),
+        'Both expected feature-level 401 responses must be observed',
+      );
+      diagnostics.expectedFeature401Responses = expectedFeature401Responses;
+      diagnostics.badResponses = diagnostics.badResponses.filter((entry) => !expectedFeature401Responses.includes(entry));
+
+      const expected401ConsoleErrors = diagnostics.consoleErrors.filter((message) => message.includes('status of 401 (Unauthorized)'));
+      assert.equal(expected401ConsoleErrors.length, 2, 'Only the two expected feature-level 401s may produce HTTP console errors');
+      diagnostics.expectedFeature401ConsoleErrors = expected401ConsoleErrors;
+      diagnostics.consoleErrors = diagnostics.consoleErrors.filter((message) => !expected401ConsoleErrors.includes(message));
+
       diagnostics.authenticatedArchive = {
         result: 'PASS',
         totalShows,
