@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { gatePermissionAny, getApiBaseForRequest } from '@/lib/server-auth';
+import { gatePermissionAny, getSameOriginApiHeaders, getSameOriginApiUrl } from '@/lib/server-auth';
 export const runtime = 'nodejs';
 
 // Translation endpoint for the BankResaneh show editor.
@@ -61,18 +61,14 @@ export async function POST(request: NextRequest) {
   if (!gate.ok) {
     return NextResponse.json({ error: gate.status === 401 ? 'احراز هویت لازم است' : gate.status === 503 ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید' : 'دسترسی غیرمجاز — نیاز به مجوز ویرایش برنامه' }, { status: gate.status });
   }
-  const apiBase = getApiBaseForRequest(request);
-  if (!apiBase) return NextResponse.json({ error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });
-
-  // The selected API service owns the durable SQLite bucket. This avoids
-  // a second, frontend-host-local database and keeps rate limits consistent
-  // when users switch between their own API servers.
-  const authorization = request.headers.get('Authorization') || '';
+  // The same-origin proxy selects the configured or allowlisted backend
+  // exactly as it does for the authenticated SPA requests.
+  const apiHeaders = getSameOriginApiHeaders(request);
   let rateResponse: Response;
   try {
-    rateResponse = await fetch(apiBase + '/api/rate-limit/translate', {
+    rateResponse = await fetch(getSameOriginApiUrl(request, 'rate-limit/translate'), {
       method: 'POST',
-      headers: { Authorization: authorization },
+      headers: apiHeaders,
       cache: 'no-store',
       signal: AbortSignal.timeout(5_000),
     });
