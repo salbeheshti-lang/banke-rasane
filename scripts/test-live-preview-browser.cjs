@@ -167,12 +167,26 @@ let browser;
       let totalShows = 0;
       let totalPages = 1;
       const loadedNumbers = new Set();
+      let imageCandidate = null;
       for (let archivePage = 1; archivePage <= totalPages; archivePage += 1) {
         const response = await fetch(baseURL + '/api/shows?page=' + archivePage + '&limit=500', { headers: archiveHeaders });
         assert.equal(response.status, 200, 'Authenticated preview archive page ' + archivePage + ' must return HTTP 200');
         const payload = await response.json();
         assert.ok(Array.isArray(payload.shows), 'Archive page must contain a shows array');
-        payload.shows.forEach(show => loadedNumbers.add(Number(show.num)));
+        payload.shows.forEach(show => {
+          loadedNumbers.add(Number(show.num));
+          const isRenderableArtwork = value => typeof value === 'string' && (/^https?:\\/\\//i.test(value) || /^data:image\\//i.test(value) || /^\\/program-images\\/[a-zA-Z0-9._/-]+\\.(?:png|jpe?g|webp|gif)$/i.test(value));
+          const dedicatedArtwork = Array.isArray(show.programImages) ? show.programImages.find(isRenderableArtwork) : undefined;
+          const legacyArtwork = show.decorIncluded !== true && Array.isArray(show.images) ? show.images.find(isRenderableArtwork) : undefined;
+          const hasStoredArtwork = show.hasImage === true || (show.hasImage === undefined && Boolean(show.imageSource));
+          if (!imageCandidate && dedicatedArtwork) {
+            imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'programImages', imageUrl: dedicatedArtwork };
+          } else if (!imageCandidate && hasStoredArtwork) {
+            imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'database', imageUrl: '/api/image/' + Number(show.num) };
+          } else if (!imageCandidate && legacyArtwork) {
+            imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'legacy-images', imageUrl: legacyArtwork };
+          }
+        });
         totalShows = Number(payload.pagination?.total);
         totalPages = Number(payload.pagination?.totalPages) || 1;
         assert.ok(archivePage <= 10, 'Archive pagination exceeded the safety limit');
@@ -217,6 +231,23 @@ let browser;
       assert.ok(headerBrand.labelRight <= headerBrand.logoLeft + 1, 'Organization logo must be on the right of the Persian organization name');
       assert.ok(Math.abs(headerBrand.logoCenterY - headerBrand.labelCenterY) < 3, 'Organization logo and name must be vertically centered');
       assert.equal(await page.getByTestId('password-change-required').count(), 0, 'Login must not force a password-change screen');
+
+      // Verify an actual seeded program artwork on the real archive card, not
+      // merely that image URLs exist in API payloads. This catches broken
+      // /api/image fallbacks and images that never finish decoding in-browser.
+      assert.ok(imageCandidate && imageCandidate.name, 'The authenticated archive must expose at least one program with artwork to verify');
+      await page.getByRole('button', { name: 'برنامه‌ها', exact: true }).click();
+      const imageSearch = page.getByTestId('archive-search-input');
+      await imageSearch.waitFor({ state: 'visible', timeout: 20_000 });
+      await imageSearch.fill(imageCandidate.name);
+      const imageCard = page.locator('.premium-show-card').filter({ hasText: imageCandidate.name }).first();
+      await imageCard.waitFor({ state: 'visible', timeout: 30_000 });
+      const cardImage = imageCard.locator('img').first();
+      diagnostics.programCardImage = { result: 'PENDING', programNum: imageCandidate.num, programName: imageCandidate.name, source: imageCandidate.source, expectedImageUrl: imageCandidate.imageUrl };
+      await cardImage.waitFor({ state: 'visible', timeout: 20_000 });
+      await page.waitForFunction(img => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0, await cardImage.elementHandle(), { timeout: 30_000 });
+      diagnostics.programCardImage = { result: 'PASS', programNum: imageCandidate.num, programName: imageCandidate.name, naturalWidth: await cardImage.evaluate(img => img.naturalWidth), src: await cardImage.getAttribute('src') };
+
       diagnostics.authenticatedArchive = {
         result: 'PASS',
         totalShows,

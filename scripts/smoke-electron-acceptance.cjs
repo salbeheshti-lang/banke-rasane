@@ -223,6 +223,11 @@ async function run() {
     if (pdfBytes.subarray(0, 4).toString() !== '%PDF' || pdfBytes.length < 1000) {
       throw new Error('Installed app PDF response is not a valid non-empty PDF.');
     }
+    const pdfSource = pdfBytes.toString('latin1');
+    const embeddedImageCount = (pdfSource.match(/\/Subtype\s*\/Image\b/g) || []).length;
+    if (embeddedImageCount < 2) {
+      throw new Error('PDF must embed both the organization logo and the program artwork; found only ' + embeddedImageCount + ' image object(s).');
+    }
     await expect(page.locator('iframe[title="پیش‌نمایش واقعی PDF گزارش"]')).toBeVisible();
     await page.locator('.modal-backdrop').last().getByRole('button').first().click();
     await expect(page.locator('iframe[title="پیش‌نمایش واقعی PDF گزارش"]')).toHaveCount(0);
