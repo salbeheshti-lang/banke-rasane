@@ -189,6 +189,28 @@ let browser;
         };
       });
       assert.equal(diagnostics.sessionProbe.status, 200, 'A token stored by the UI must resolve through same-origin /api/auth/me');
+      assert.ok(imageCandidate?.num, 'Archive acceptance must find at least one database-backed program image');
+      diagnostics.reportThumbnailAuth = await page.evaluate(async (num) => {
+        const token = localStorage.getItem('bankresaneh_token') || '';
+        const startedAt = performance.now();
+        const response = await fetch('/api/image/' + num, {
+          headers: {
+            Authorization: 'Bearer ' + token,
+            'X-BankResaneh-Api-Base': window.location.origin,
+          },
+          cache: 'no-store',
+        });
+        const bytes = await response.arrayBuffer();
+        return {
+          status: response.status,
+          durationMs: Math.round(performance.now() - startedAt),
+          contentType: response.headers.get('content-type') || '',
+          imageBytes: bytes.byteLength,
+        };
+      }, imageCandidate.num);
+      assert.equal(diagnostics.reportThumbnailAuth.status, 200, 'The same stored UI session must authorize PDF report thumbnails');
+      assert.ok(diagnostics.reportThumbnailAuth.contentType.startsWith('image/'), 'PDF report thumbnail endpoint must return image bytes');
+      assert.ok(diagnostics.reportThumbnailAuth.imageBytes > 0, 'PDF report thumbnail must not be empty');
 
       // Reproduce the user's single-select and multi-select report exports
       // against the live Worker after a real authenticated login.
