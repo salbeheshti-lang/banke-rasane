@@ -22,7 +22,7 @@ jobs:
       - name: Inventory D1 databases and Worker bindings (read-only)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_ACCOUNT_ID: '34fe29bd9259dcb2c47fd320f40b2eac'
+          CF_ACCOUNT_ID: '128caa74c4d03e4cf84cd0d2b3f07bbf'
           EXPECTED_D1_ID: '11e0df45-db9c-4c11-af42-4c5ed1ea1036'
         run: |
           node --input-type=module <<'NODE'
