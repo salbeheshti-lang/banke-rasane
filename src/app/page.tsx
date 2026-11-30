@@ -5016,6 +5016,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
     setFetching(true);
     let imageFailure = '';
+    console.info('[show-import] auto-fetch clicked', {
+      sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
+      isDecor: hasDecor(form),
+      existingImageCount: (hasDecor(form) ? form.images : form.programImages)?.length || 0,
+    });
     try {
       const metadataStartedAt = Date.now();
       const res = await fetch('/api/fetch-show-info', {
