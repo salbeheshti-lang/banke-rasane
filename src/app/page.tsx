@@ -5113,20 +5113,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         if (optimizedImage) {
           const targetKey = hasDecor(form) ? 'images' : 'programImages';
-          let duplicate = false;
-          setForm((previous) => {
-            const existingImages = Array.isArray(previous[targetKey]) ? previous[targetKey] as string[] : [];
-            if (existingImages.includes(optimizedImage!)) {
-              duplicate = true;
-              return previous;
-            }
-            if (existingImages.length >= 8) {
-              imageFailure = 'حداکثر ۸ تصویر در این بخش قابل ثبت است؛ اطلاعات قبلی حفظ شدند.';
-              return previous;
-            }
-            return { ...previous, [targetKey]: [...existingImages, optimizedImage!] };
-          });
-          if (duplicate) showToast('این تصویر قبلاً در همین بخش ثبت شده است.');
+          const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
+          if (existingImages.includes(optimizedImage)) {
+            showToast('این تصویر قبلاً در همین بخش ثبت شده است.');
+          } else if (existingImages.length >= 8) {
+            imageFailure = 'حداکثر ۸ تصویر در این بخش قابل ثبت است؛ اطلاعات قبلی حفظ شدند.';
+          } else {
+            setForm({ ...updated, [targetKey]: [...existingImages, optimizedImage] });
+          }
         }
       }
 
