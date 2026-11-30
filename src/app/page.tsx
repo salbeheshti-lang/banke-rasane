@@ -7133,13 +7133,13 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       })
     : undefined;
   const directProgramImageUrl = shows.length === 1
-    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\\//i.test(image) || /^https:\\/\\//i.test(image)))
+    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
         || (shows[0].decorIncluded !== true
-          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\\//i.test(image) || /^https:\\/\\//i.test(image)))
+          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
           : undefined))
     : undefined;
   const directProgramLogoUrl = shows.length === 1 && typeof shows[0].programLogo === 'string'
-    && (/^data:image\\//i.test(shows[0].programLogo) || /^https:\\/\\//i.test(shows[0].programLogo))
+    && (/^data:image\//i.test(shows[0].programLogo) || /^https:\/\//i.test(shows[0].programLogo))
     ? shows[0].programLogo
     : undefined;
   const mediaCaptionLimit = directImageUrl || directVideoUrl ? 1024 : 4096;
