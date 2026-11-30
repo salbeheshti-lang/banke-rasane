@@ -495,6 +495,10 @@ let browser;
       }
       assert.ok(diagnostics.programCardImages.length >= 5, 'At least five real archive card images must be loaded and decoded');
 
+      // The loop above leaves the search field on the final candidate. Restore
+      // the selected editor fixture before locating its card for the auth test.
+      await imageSearch.fill(imageCandidate.name);
+
       // Reproduce a feature endpoint returning 401 while /api/auth/me still
       // confirms the signed-in session. The editor must remain open and must
       // not clear the user's token or return to the login screen.
