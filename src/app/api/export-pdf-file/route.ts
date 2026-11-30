@@ -115,6 +115,16 @@ export async function POST(request: NextRequest) {
       const mime = logoResponse.headers.get('content-type') || 'image/png';
       const encoded = Buffer.from(await logoResponse.arrayBuffer()).toString('base64');
       logoDataUrl = `data:${mime};base64,${encoded}`;
+    } else if (logoResponse.status !== 404) {
+      // 404 means no custom organization logo has been uploaded yet; the
+      // report may still use the packaged branding. Auth and upstream errors
+      // must not be silently hidden as a successful logo-less PDF.
+      const error = logoResponse.status === 401
+        ? 'نشست شما منقضی شده است؛ دوباره وارد شوید'
+        : logoResponse.status === 403
+          ? 'دسترسی به لوگوی گزارش مجاز نیست'
+          : 'دریافت لوگوی گزارش از سرویس ذخیره‌سازی ناموفق بود';
+      return NextResponse.json({ error }, { status: logoResponse.status });
     }
     const clientLogoDataUrl = getClientLogoDataUrl();
     const appLogoDataUrl = getAppLogoDataUrl();
