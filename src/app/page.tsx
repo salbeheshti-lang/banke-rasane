@@ -663,27 +663,31 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   const thumb = generateThumbnailColors(show);
   const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
 
-  // 1. Programme artwork is the archive-card cover. Decor photos remain separate.
+  // 1. Programme artwork is the archive-card cover. Prefer the dedicated
+  // programme gallery and never mix in explicitly classified decor galleries.
   const cardImages = show.programImages || [];
-  if (cardImages.length > 0) {
-    const externalUrl = cardImages.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
-    if (externalUrl) {
-      return { ...thumb, image: externalUrl };
-    }
-
-    // URL imports and optimized manual uploads are stored as data:image/* URLs
-    // in show.images[]. Detail view renders those directly; cards must use the
-    // same source instead of skipping it and falling back to an empty BLOB.
-    const inlineImage = cardImages.find((u) => typeof u === 'string' && /^data:image\//i.test(u));
-    if (inlineImage) {
-      return { ...thumb, image: inlineImage };
-    }
-
-    // Keep skipping legacy /program-images seed paths: they are unrelated
-    // posters, not the program images selected by the user.
+  const isRenderableImage = (value: unknown): value is string =>
+    typeof value === 'string' && (
+      /^https?:\/\//i.test(value) ||
+      /^data:image\//i.test(value) ||
+      /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
+    );
+  const dedicatedArtwork = cardImages.find(isRenderableImage);
+  if (dedicatedArtwork) {
+    return { ...thumb, image: dedicatedArtwork };
   }
 
-  // 2. Try the DB-backed image BLOB (may return 404 → onError hides the <img>).
+  // Older imported archive records stored their selected poster in images[]
+  // before programImages existed. Reuse those legacy artwork URLs only when
+  // the record is not explicitly marked as a decor-only gallery.
+  if (show.decorIncluded !== true) {
+    const legacyArtwork = (show.images || []).find(isRenderableImage);
+    if (legacyArtwork) {
+      return { ...thumb, image: legacyArtwork };
+    }
+  }
+
+  // 2. Try the DB-backed image BLOB only when the API confirms it exists.
   if (loggedIn && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
     // Request the DB-backed image only when the API confirms that a BLOB
     // exists. Older static records without hasImage retain their legacy behavior.
@@ -1844,17 +1848,17 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
               <span style={{ color: '#54D9C0', fontSize: '11px', marginTop: '2px' }}>
                 {t('app.title')} — {totalShows?.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') || '0'} {t('dashboard.programs')} {t('dashboard.stripTitle').includes('ژانر') ? 'در' : 'in'} {totalGenres?.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') || '0'} {t('drawer.genres')}
               </span>
-              <div title={CLIENT_BRANDING.organizationFa} data-testid="header-organization-brand" dir="ltr" style={{ marginTop: '4px', display: 'flex', flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'flex-start', gap: '6px', opacity: 0.98 }}>
-                <img src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={30} height={30} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
-                <span dir="rtl" style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '10px', fontWeight: 700, lineHeight: 1.35, textAlign: 'right', whiteSpace: 'normal' }}>{CLIENT_BRANDING.organizationFa}</span>
+              <div title={CLIENT_BRANDING.organizationFa} data-testid="header-organization-brand" dir="rtl" style={{ marginTop: '5px', display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: '8px', opacity: 0.98, maxWidth: '260px' }}>
+                <img data-testid="header-organization-logo" src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={32} height={32} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
+                <span dir="rtl" style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '11px', fontWeight: 700, lineHeight: 1.4, textAlign: 'right', whiteSpace: 'normal' }}>{CLIENT_BRANDING.organizationFa}</span>
               </div>
             </div>
           )}
           {/* Mobile: compact organization name + logo next to the main logo */}
           {isMobile && (
-            <div data-testid="header-organization-brand" dir="ltr" style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'flex-start', flexShrink: 0, gap: '5px', maxWidth: '112px' }}>
-              <img src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={25} height={25} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
-              <span dir="rtl" style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '8px', fontWeight: 700, lineHeight: 1.2, whiteSpace: 'normal', textAlign: 'right' }}>{CLIENT_BRANDING.organizationFa}</span>
+            <div data-testid="header-organization-brand" dir="rtl" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', flexShrink: 0, gap: '6px', maxWidth: '118px' }}>
+              <img data-testid="header-organization-logo" src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={28} height={28} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
+              <span dir="rtl" style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '8px', fontWeight: 700, lineHeight: 1.3, whiteSpace: 'normal', textAlign: 'right' }}>{CLIENT_BRANDING.organizationFa}</span>
             </div>
           )}
         </div>
@@ -6980,6 +6984,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageUrl = shows.length === 1
     ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+        || (shows[0].decorIncluded !== true
+          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+          : undefined)
         || (shows[0].imageSource
           ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource)}`)
           : undefined))
@@ -7344,7 +7351,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     let coverDrawn = false;
     const firstShow = shows[0] as any;
     const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
+    const legacyImageList = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
     const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
+      || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\//i.test(value as string) || /^https:\/\//i.test(value as string)))
       || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
     if (typeof coverSource === 'string') {
       try {
@@ -7543,8 +7552,8 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
               )}
               <div className="rounded-xl overflow-hidden" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)' }}>
                 {directVideoUrl && <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر و معرفی برنامه</div>}
-                {shows.length === 1 && ((shows[0].programImages || [])[0] || shows[0].programLogo) && (
-                  <img src={shows[0].programLogo || (shows[0].programImages || [])[0]} alt={shows[0].name}
+                {shows.length === 1 && (shows[0].programLogo || (shows[0].programImages || [])[0] || (shows[0].decorIncluded !== true ? (shows[0].images || [])[0] : undefined)) && (
+                  <img src={shows[0].programLogo || (shows[0].programImages || [])[0] || (shows[0].decorIncluded !== true ? (shows[0].images || [])[0] : undefined)} alt={shows[0].name}
                     style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'cover', display: 'block' }}
                     onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                 )}

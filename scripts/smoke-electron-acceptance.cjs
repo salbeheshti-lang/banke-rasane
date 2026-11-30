@@ -16,6 +16,7 @@ const ADMIN_PASSWORD = 'SmokeTest!2026';
 const FIXTURE_NUM = 987651;
 const FIXTURE_NAME = 'BankResaneh Installed Desktop Acceptance Fixture';
 const ORG_LABEL = 'مانیتورینگ مرکز طرح و برنامه سیما';
+const FIXTURE_IMAGE_DATA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r3sAAAAASUVORK5CYII=';
 
 async function apiRequest(pathname, method = 'GET', body, token) {
   const headers = {};
@@ -103,8 +104,22 @@ async function run() {
     await page.getByRole('button', { name: /ورود/ }).click();
 
     await expect(page.getByTestId('password-change-required')).toHaveCount(0);
+    // Login state is persisted asynchronously after the UI accepts the credentials.
+    await page.waitForFunction(() => Boolean(localStorage.getItem('bankresaneh_token')), null, { timeout: 30_000 });
     token = await page.evaluate(() => localStorage.getItem('bankresaneh_token'));
     if (!token) throw new Error('Admin login did not persist its session token.');
+
+    // The organization logo must remain visible and sit to the RIGHT of its
+    // Persian label in the RTL header (not merely exist somewhere in the DOM).
+    const orgBrand = page.getByTestId('header-organization-brand');
+    const orgLogo = orgBrand.getByTestId('header-organization-logo');
+    await expect(orgBrand).toBeVisible();
+    await expect(orgLogo).toBeVisible();
+    const logoBox = await orgLogo.boundingBox();
+    const labelBox = await orgBrand.locator('span').boundingBox();
+    if (!logoBox || !labelBox || labelBox.x + labelBox.width > logoBox.x + 1) {
+      throw new Error('Organization logo must sit to the RIGHT of its Persian label in RTL layout.');
+    }
 
     await apiRequest('/api/shows?num=' + FIXTURE_NUM, 'DELETE', undefined, token);
     const created = await apiRequest('/api/shows', 'POST', {
@@ -116,11 +131,20 @@ async function run() {
       descriptionFa: 'این برنامه فقط برای آزمون پذیرش نصب‌کننده ایجاد شده است.',
       videos: [],
       images: [],
+      programImages: [FIXTURE_IMAGE_DATA],
       tags: [],
       decorIncluded: false,
     }, token);
     if (!created.response.ok) throw new Error('Could not create desktop acceptance fixture after login: ' + JSON.stringify(created.data));
     fixtureCreated = true;
+
+    // The app keeps the archive snapshot in React state. A record created
+    // directly through the authenticated API is not part of that snapshot
+    // until the page reloads; refresh before asserting that the UI can find
+    // and render the newly persisted record and its image.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByText('در حال بارگذاری...', { exact: true }).waitFor({ state: 'detached', timeout: 30_000 });
+    await page.locator('#login-username').waitFor({ state: 'detached', timeout: 10_000 });
 
     const footer = page.locator('[data-testid="app-brand-footer"]');
     await expect(footer).toHaveCount(1);
@@ -130,11 +154,11 @@ async function run() {
     const desktopBrandLayout = await page.locator('[data-testid="header-organization-brand"]').evaluate(el => {
       const logo = el.querySelector('img')?.getBoundingClientRect();
       const label = el.querySelector('span')?.getBoundingClientRect();
-      return { logoRight: logo?.right, labelLeft: label?.left, logoTop: logo?.top, labelTop: label?.top };
+      return { logoLeft: logo?.left, logoRight: logo?.right, labelLeft: label?.left, labelRight: label?.right, logoCenterY: logo ? logo.top + logo.height / 2 : undefined, labelCenterY: label ? label.top + label.height / 2 : undefined };
     });
-    if (!(desktopBrandLayout.logoRight <= desktopBrandLayout.labelLeft + 1
-      && Math.abs(desktopBrandLayout.logoTop - desktopBrandLayout.labelTop) < 3)) {
-      throw new Error('Desktop organization logo must sit to the left of its name, aligned at the top: ' + JSON.stringify(desktopBrandLayout));
+    if (!(desktopBrandLayout.labelRight <= desktopBrandLayout.logoLeft + 1
+      && Math.abs(desktopBrandLayout.logoCenterY - desktopBrandLayout.labelCenterY) < 12)) {
+      throw new Error('Desktop organization logo must remain visible and aligned with its RTL label: ' + JSON.stringify(desktopBrandLayout));
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -142,11 +166,11 @@ async function run() {
     const mobileBrandLayout = await page.locator('[data-testid="header-organization-brand"]').evaluate(el => {
       const logo = el.querySelector('img')?.getBoundingClientRect();
       const label = el.querySelector('span')?.getBoundingClientRect();
-      return { logoRight: logo?.right, labelLeft: label?.left, logoTop: logo?.top, labelTop: label?.top };
+      return { logoLeft: logo?.left, logoRight: logo?.right, labelLeft: label?.left, labelRight: label?.right, logoCenterY: logo ? logo.top + logo.height / 2 : undefined, labelCenterY: label ? label.top + label.height / 2 : undefined };
     });
-    if (!(mobileBrandLayout.logoRight <= mobileBrandLayout.labelLeft + 1
-      && Math.abs(mobileBrandLayout.logoTop - mobileBrandLayout.labelTop) < 3)) {
-      throw new Error('Mobile organization logo must sit to the left of its name, aligned at the top: ' + JSON.stringify(mobileBrandLayout));
+    if (!(mobileBrandLayout.labelRight <= mobileBrandLayout.logoLeft + 1
+      && Math.abs(mobileBrandLayout.logoCenterY - mobileBrandLayout.labelCenterY) < 12)) {
+      throw new Error('Mobile organization logo must remain visible and aligned with its RTL label: ' + JSON.stringify(mobileBrandLayout));
     }
     await expect(page.locator('[data-testid="mobile-bottom-nav"]')).toBeVisible();
     await expect(footer.getByText(ORG_LABEL)).toBeVisible();
@@ -159,6 +183,9 @@ async function run() {
     await archiveSearch.fill(FIXTURE_NAME);
     const fixtureHeading = page.getByRole('heading', { name: FIXTURE_NAME, exact: true });
     await expect(fixtureHeading).toBeVisible({ timeout: 30_000 });
+    const fixtureCard = page.locator('.premium-show-card').filter({ hasText: FIXTURE_NAME });
+    await expect(fixtureCard.locator('img')).toBeVisible();
+    await expect.poll(() => fixtureCard.locator('img').evaluate((img) => img.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(0);
     await fixtureHeading.click();
     await page.getByRole('button', { name: /ویرایش/ }).click();
     await expect(page.getByRole('heading', { name: 'ویرایش برنامه' })).toBeVisible();
