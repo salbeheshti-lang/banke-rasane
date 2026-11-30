@@ -166,13 +166,71 @@ let browser;
       const archiveHeaders = { authorization: 'Bearer ' + loginData.token };
       // Exercise each source type independently through the deployed Worker
       // and its selected API backend, without saving anything to the archive.
+      diagnostics.imageImportSources = [];
+
+      // The real IMDb editor flow is two requests: resolve metadata first,
+      // then send the resolved poster/Wikipedia image URL to image optimization.
+      const imdbMetadataStartedAt = Date.now();
+      const imdbMetadataResponse = await fetch(baseURL + '/api/fetch-show-info', {
+        method: 'POST',
+        headers: {
+          ...archiveHeaders,
+          'content-type': 'application/json',
+          'X-BankResaneh-Api-Base': baseURL,
+        },
+        body: JSON.stringify({
+          url: 'https://www.imdb.com/title/tt0163501/',
+          category: 'تاک‌شو',
+          showName: 'Top Gear',
+          isDecor: false,
+        }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      const imdbMetadata = await imdbMetadataResponse.json().catch(() => ({}));
+      const imdbImageUrl = imdbMetadata.info?.programImage || imdbMetadata.info?.image || imdbMetadata.info?.decorImage || '';
+      diagnostics.imdbAutoFetch = {
+        status: imdbMetadataResponse.status,
+        durationMs: Date.now() - imdbMetadataStartedAt,
+        responseBytes: Buffer.byteLength(JSON.stringify(imdbMetadata)),
+        title: imdbMetadata.info?.title || null,
+        imageHost: (() => { try { return new URL(imdbImageUrl).hostname; } catch { return null; } })(),
+        error: imdbMetadata.error || null,
+      };
+      assert.equal(imdbMetadataResponse.status, 200, 'IMDb metadata lookup must return HTTP 200');
+      assert.ok(/^https:\/\//i.test(imdbImageUrl), 'IMDb metadata lookup must resolve a usable HTTPS image URL');
+
+      const imdbImageStartedAt = Date.now();
+      const imdbImageResponse = await fetch(baseURL + '/api/import-image', {
+        method: 'POST',
+        headers: {
+          ...archiveHeaders,
+          'content-type': 'application/json',
+          'X-BankResaneh-Api-Base': baseURL,
+        },
+        body: JSON.stringify({ url: imdbImageUrl }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      const imdbImagePayload = await imdbImageResponse.json().catch(() => ({}));
+      const imdbDataUrl = typeof imdbImagePayload.dataUrl === 'string' ? imdbImagePayload.dataUrl : '';
+      const imdbBase64 = imdbDataUrl.includes(',') ? imdbDataUrl.slice(imdbDataUrl.indexOf(',') + 1) : '';
+      const imdbOutputBytes = imdbBase64 ? Math.floor(imdbBase64.length * 3 / 4) : 0;
+      diagnostics.imageImportSources.push({
+        source: 'IMDb resolved poster',
+        status: imdbImageResponse.status,
+        durationMs: Date.now() - imdbImageStartedAt,
+        outputBytes: imdbOutputBytes,
+        contentType: imdbDataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
+        error: imdbImagePayload.error || null,
+      });
+      assert.equal(imdbImageResponse.status, 200, 'IMDb resolved poster must import successfully');
+      assert.ok(imdbDataUrl.startsWith('data:image/webp;base64,'), 'IMDb resolved poster must return optimized WebP');
+      assert.ok(imdbOutputBytes > 0 && imdbOutputBytes <= 2 * 1024 * 1024, 'IMDb output image must be non-empty and <= 2 MiB');
+
       const imageImportCases = [
-        { label: 'IMDb title page', url: 'https://www.imdb.com/title/tt0163501/' },
         { label: 'Wikipedia article', url: 'https://en.wikipedia.org/wiki/Top_Gear' },
         { label: 'Wikimedia Commons file page', url: 'https://commons.wikimedia.org/wiki/File:Wikimedia-logo.svg' },
         { label: 'Direct Wikimedia image URL', url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/fd/De_Wereld_Draait_Door-studio.jpg/1280px-De_Wereld_Draait_Door-studio.jpg' },
       ];
-      diagnostics.imageImportSources = [];
       for (const source of imageImportCases) {
         const startedAt = Date.now();
         const response = await fetch(baseURL + '/api/import-image', {
@@ -198,7 +256,7 @@ let browser;
           error: payload.error || null,
         });
         assert.equal(response.status, 200, source.label + ' must import successfully through the live Worker');
-        assert.match(dataUrl, /^data:image\/webp;base64,/, source.label + ' must return optimized WebP');
+        assert.ok(dataUrl.startsWith('data:image/webp;base64,'), source.label + ' must return optimized WebP');
         assert.ok(outputBytes > 0 && outputBytes <= 2 * 1024 * 1024, source.label + ' output image must be non-empty and <= 2 MiB');
       }
 
