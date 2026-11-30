@@ -7078,6 +7078,37 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const [botConfig, setBotConfig] = useState<SocialBotConfig | null>(() => loadBotConfig());
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
+
+  // Render the same uploaded organization logo in the preview that is embedded
+  // into the final composed cover. The endpoint is private, so fetch it with
+  // the signed-in session and use a temporary object URL.
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl = '';
+    (async () => {
+      try {
+        const response = await fetch('/api/settings/logo', {
+          headers: authHeaders(),
+          cache: 'no-store',
+        });
+        if (!response.ok) throw new Error('Organization logo is unavailable');
+        const blob = await response.blob();
+        objectUrl = URL.createObjectURL(blob);
+        if (cancelled) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        setOrganizationLogoPreviewUrl(objectUrl);
+      } catch {
+        if (!cancelled) setOrganizationLogoPreviewUrl(CLIENT_BRANDING.logoColorPath);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, []);
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageUrl = shows.length === 1
@@ -7100,6 +7131,16 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
           return false;
         }
       })
+    : undefined;
+  const directProgramImageUrl = shows.length === 1
+    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\\//i.test(image) || /^https:\\/\\//i.test(image)))
+        || (shows[0].decorIncluded !== true
+          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\\//i.test(image) || /^https:\\/\\//i.test(image)))
+          : undefined))
+    : undefined;
+  const directProgramLogoUrl = shows.length === 1 && typeof shows[0].programLogo === 'string'
+    && (/^data:image\\//i.test(shows[0].programLogo) || /^https:\\/\\//i.test(shows[0].programLogo))
+    ? shows[0].programLogo
     : undefined;
   const mediaCaptionLimit = directImageUrl || directVideoUrl ? 1024 : 4096;
   const directCaptionTooLong = postText.length > mediaCaptionLimit;
@@ -7671,19 +7712,48 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
               {directVideoUrl && (
                 <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
                   <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
-                  <video src={directVideoUrl} controls playsInline muted preload="metadata"
-                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'contain', background: '#000' }} />
+                  <video
+                    data-testid="social-post-preview-video"
+                    src={directVideoUrl}
+                    controls
+                    playsInline
+                    muted
+                    preload="metadata"
+                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'contain', background: '#000' }}
+                  />
                 </div>
               )}
               <div className="rounded-xl overflow-hidden" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)' }}>
                 {directVideoUrl && <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر و معرفی برنامه</div>}
-                {shows.length === 1 && (shows[0].programLogo || (shows[0].programImages || [])[0] || (shows[0].decorIncluded !== true ? (shows[0].images || [])[0] : undefined)) && (
-                  <img src={shows[0].programLogo || (shows[0].programImages || [])[0] || (shows[0].decorIncluded !== true ? (shows[0].images || [])[0] : undefined)} alt={shows[0].name}
-                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'cover', display: 'block' }}
-                    onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                <div className="flex justify-center items-center px-4 pt-4 pb-2">
+                  <img
+                    data-testid="social-post-preview-organization-logo"
+                    src={organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath}
+                    alt="مانیتورینگ مرکز طرح و برنامه سیما"
+                    style={{ maxWidth: '78%', maxHeight: 76, objectFit: 'contain' }}
+                  />
+                </div>
+                {directProgramImageUrl && (
+                  <div className="relative">
+                    <img
+                      data-testid="social-post-preview-cover"
+                      src={directProgramImageUrl}
+                      alt={shows[0].name}
+                      style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'cover', display: 'block' }}
+                      onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                    />
+                    {directProgramLogoUrl && (
+                      <img
+                        data-testid="social-post-preview-program-logo"
+                        src={directProgramLogoUrl}
+                        alt="لوگوی برنامه"
+                        style={{ position: 'absolute', top: 12, right: 12, maxWidth: 96, maxHeight: 72, padding: 6, objectFit: 'contain', borderRadius: 10, background: 'rgba(255,255,255,.94)', boxShadow: '0 4px 16px rgba(0,0,0,.24)' }}
+                      />
+                    )}
+                  </div>
                 )}
                 <div className="relative z-10 p-5 text-center text-white">
-                  <div className="text-xs mb-2 opacity-70">بانک رسانه</div>
+                  <div className="text-xs mb-2 opacity-70">مانیتورینگ مرکز طرح و برنامه سیما</div>
                   <div className="text-xl font-bold mb-3">
                     {shows.length === 1 ? shows[0].name : `${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب`}
                   </div>
