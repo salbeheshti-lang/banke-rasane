@@ -113,6 +113,9 @@ export async function POST(request: NextRequest) {
     if (hasVideo && !body.videoUrl!.startsWith('data:video/') && !isDirectVideoUrl(body.videoUrl!)) {
       return NextResponse.json({ ok: false, error: 'ویدئو باید فایل MP4 مستقیم یا خروجی MP4 ویرایشگر باشد؛ ابتدا فرمت‌های دیگر را با ویرایشگر به MP4 تبدیل کنید.' }, { status: 400 });
     }
+    if (hasVideo && body.videoUrl!.startsWith('data:video/') && !parseVideoDataUrl(body.videoUrl!)) {
+      return NextResponse.json({ ok: false, error: 'خروجی ویدئوی داخلی معتبر نیست؛ دوباره با ویرایشگر خروجی MP4 بگیرید.' }, { status: 400 });
+    }
     const hasImage = typeof imageUrl === 'string' && imageUrl.length > 0;
     let imageData: ReturnType<typeof parseImageDataUrl> = null;
     if (hasImage) {
