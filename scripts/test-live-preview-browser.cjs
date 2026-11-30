@@ -164,6 +164,44 @@ let browser;
       assert.equal(loginResponse.status, 200, 'Preview admin login must succeed before archive acceptance');
       assert.ok(loginData.token, 'Preview login must return a session token');
       const archiveHeaders = { authorization: 'Bearer ' + loginData.token };
+      // Exercise each source type independently through the deployed Worker
+      // and its selected API backend, without saving anything to the archive.
+      const imageImportCases = [
+        { label: 'IMDb title page', url: 'https://www.imdb.com/title/tt0163501/' },
+        { label: 'Wikipedia article', url: 'https://en.wikipedia.org/wiki/Top_Gear' },
+        { label: 'Wikimedia Commons file page', url: 'https://commons.wikimedia.org/wiki/File:Wikimedia-logo.svg' },
+        { label: 'Direct Wikimedia image URL', url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/fd/De_Wereld_Draait_Door-studio.jpg/1280px-De_Wereld_Draait_Door-studio.jpg' },
+      ];
+      diagnostics.imageImportSources = [];
+      for (const source of imageImportCases) {
+        const startedAt = Date.now();
+        const response = await fetch(baseURL + '/api/import-image', {
+          method: 'POST',
+          headers: {
+            ...archiveHeaders,
+            'content-type': 'application/json',
+            'X-BankResaneh-Api-Base': baseURL,
+          },
+          body: JSON.stringify({ url: source.url }),
+          signal: AbortSignal.timeout(60_000),
+        });
+        const payload = await response.json().catch(() => ({}));
+        const dataUrl = typeof payload.dataUrl === 'string' ? payload.dataUrl : '';
+        const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
+        const outputBytes = base64 ? Math.floor(base64.length * 3 / 4) : 0;
+        diagnostics.imageImportSources.push({
+          source: source.label,
+          status: response.status,
+          durationMs: Date.now() - startedAt,
+          outputBytes,
+          contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
+          error: payload.error || null,
+        });
+        assert.equal(response.status, 200, source.label + ' must import successfully through the live Worker');
+        assert.match(dataUrl, /^data:image\/webp;base64,/, source.label + ' must return optimized WebP');
+        assert.ok(outputBytes > 0 && outputBytes <= 2 * 1024 * 1024, source.label + ' output image must be non-empty and <= 2 MiB');
+      }
+
       let totalShows = 0;
       let totalPages = 1;
       const loadedNumbers = new Set();
