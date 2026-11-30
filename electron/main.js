@@ -481,12 +481,17 @@ function createWindow() {
   });
   mainWindow.webContents.on('console-message', (_event, details) => {
     const level = Number(details?.level ?? 0);
-    if (level >= 2) log('RENDERER CONSOLE ERROR: ' + JSON.stringify({
-      level,
-      message: details?.message || '',
-      line: details?.lineNumber || 0,
-      sourceId: details?.sourceId || '',
-    }));
+    const message = String(details?.message || '');
+    // Persist auto-fetch request status/timing diagnostics as well as errors.
+    // These messages contain source hosts and byte counts, never auth tokens.
+    if (level >= 2 || message.startsWith('[show-import]')) {
+      log((level >= 2 ? 'RENDERER CONSOLE ERROR: ' : 'RENDERER DIAGNOSTIC: ') + JSON.stringify({
+        level,
+        message,
+        line: details?.lineNumber || 0,
+        sourceId: details?.sourceId || '',
+      }));
+    }
   });
   mainWindow.on('closed', () => { mainWindow = null; });
 }
