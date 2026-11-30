@@ -510,6 +510,9 @@ let cleanupFixtureBase = '';
       await page.getByRole('button', { name: 'برنامه‌ها', exact: true }).click();
       const imageSearch = page.getByTestId('archive-search-input');
       await imageSearch.waitFor({ state: 'visible', timeout: 20_000 });
+      const islamicFilter = page.getByRole('button', { name: '🌍 اسلامی', exact: true });
+      const islamicFilterActive = await islamicFilter.evaluate(element => getComputedStyle(element).backgroundImage.includes('linear-gradient'));
+      if (islamicFilterActive) await islamicFilter.click();
 
       await imageSearch.fill(fixtureName);
       const fixtureCard = page.locator('.premium-show-card').filter({
