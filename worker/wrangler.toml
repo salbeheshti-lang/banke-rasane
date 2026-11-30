@@ -1,7 +1,7 @@
 name = "banke-rasane-api"
 main = "index.js"
 compatibility_date = "2024-09-23"
-account_id = "34fe29bd9259dcb2c47fd320f40b2eac"
+account_id = "128caa74c4d03e4cf84cd0d2b3f07bbf"
 
 [[d1_databases]]
 binding = "DB"
