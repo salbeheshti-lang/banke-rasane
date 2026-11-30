@@ -5029,7 +5029,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
       });
       const metadataDurationMs = Date.now() - metadataStartedAt;
-      if (handleAuthFailure(res)) return;
       const data = await res.json().catch(() => ({}));
       console.info('[show-import] metadata request completed', {
         status: res.status,
@@ -5038,6 +5037,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         responseBytes: new TextEncoder().encode(JSON.stringify(data)).byteLength,
         sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
       });
+      if (handleAuthFailure(res)) return;
       if (!res.ok || data.error) {
         showToast(`خطا: ${data.error || 'دریافت اطلاعات ناموفق بود'}`);
         return;
@@ -5087,7 +5087,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               body: JSON.stringify({ url: importedImage }),
             });
             const imageDurationMs = Date.now() - imageStartedAt;
-            if (handleAuthFailure(imageResponse)) return;
             const imageResult = await imageResponse.json().catch(() => ({}));
             const dataUrl = typeof imageResult.dataUrl === 'string' ? imageResult.dataUrl : '';
             const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
@@ -5100,6 +5099,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               sourceHost: (() => { try { return new URL(importedImage).hostname; } catch { return 'invalid-url'; } })(),
               contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
             });
+            if (handleAuthFailure(imageResponse)) return;
             if (!imageResponse.ok || !dataUrl.startsWith('data:image/')) {
               imageFailure = imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.';
             } else {
