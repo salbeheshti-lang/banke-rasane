@@ -4,6 +4,7 @@ const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
+const http = require('node:http');
 const crypto = require('node:crypto');
 
 const root = path.resolve(__dirname, '..');
@@ -96,11 +97,12 @@ function assert(condition, message) {
 }
 
 async function main() {
-  const [apiPort, nextPort, customApiPort, unavailableApiPort] = await freePorts();
+  const [apiPort, nextPort, customApiPort, unavailableApiPort, slowAuthPort] = await freePorts();
   const apiBase = 'http://127.0.0.1:' + apiPort;
   const nextBase = 'http://127.0.0.1:' + nextPort;
   const customApiBase = 'http://127.0.0.1:' + customApiPort;
   const unavailableApiBase = 'http://127.0.0.1:' + unavailableApiPort;
+  const slowAuthBase = 'http://127.0.0.1:' + slowAuthPort;
   const bun = process.env.BUN_BINARY || 'bun';
 
   launch(bun, [apiEntry], {
@@ -133,6 +135,31 @@ async function main() {
   });
   await waitFor(customApiBase + '/api/health', 'Custom Bun API');
 
+  // This fake auth backend intentionally takes 6.5 seconds to answer.
+  // The old five-second gate misclassified this valid session as 401.
+  const slowAuthServer = http.createServer((req, res) => {
+    if (req.url !== '/api/auth/me' || !String(req.headers.authorization || '').startsWith('Bearer ')) {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    setTimeout(() => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 7001,
+        username: 'slow-auth-test',
+        role: 'admin',
+        name: 'Slow Auth Test',
+        isSuperAdmin: true,
+        permissions: ['add_shows', 'edit_shows', 'export_reports'],
+      }));
+    }, 6500);
+  });
+  await new Promise((resolve, reject) => {
+    slowAuthServer.once('error', reject);
+    slowAuthServer.listen(slowAuthPort, '127.0.0.1', resolve);
+  });
+
   if (!require('node:fs').existsSync(nextEntry)) {
     throw new Error('Next.js standalone server is missing. Run the production build before this test.');
   }
@@ -145,7 +172,7 @@ async function main() {
       PORT: String(nextPort),
       HOSTNAME: '127.0.0.1',
       BANKRESANEH_API_BASE: apiBase,
-      BANKRESANEH_ALLOWED_API_ORIGINS: customApiBase + ',' + unavailableApiBase,
+      BANKRESANEH_ALLOWED_API_ORIGINS: [customApiBase, unavailableApiBase, slowAuthBase].join(','),
       BANKRESANEH_STARTUP_TOKEN: startupToken,
       BANKRESANEH_DATA_DIR: dataDir,
       DATABASE_URL: 'file:' + path.join(tempDir, 'translation.sqlite').replace(/\\/g, '/'),
@@ -259,6 +286,15 @@ async function main() {
   });
   assert(unavailableImageAuth.status === 503,
     'image import reports an unavailable auth backend as 503 instead of a false authentication error');
+
+  const slowAuthResponse = await request(nextBase, '/api/fetch-show-info', {
+    method: 'POST',
+    token: 'slow-auth-test-token',
+    apiBase: slowAuthBase,
+    body: { url: 'not-a-valid-url' },
+  });
+  assert(slowAuthResponse.status === 400,
+    'a valid session whose auth backend responds after 6.5 seconds is accepted instead of being misclassified as 401');
 
   const invalidImageImport = await request(apiBase, '/api/import-image', {
     method: 'POST', token: adminToken, body: { url: 'https://example.com/not-allowed.png' },
@@ -522,6 +558,7 @@ main().catch(error => {
   console.error('Process output:\n' + output);
   process.exitCode = 1;
 }).finally(() => {
+  try { slowAuthServer?.close(); } catch {}
   for (const child of children) {
     try { child.kill(); } catch {}
   }
