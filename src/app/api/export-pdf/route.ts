@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
-import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
+import { gatePermission, getSameOriginApiHeaders, getSameOriginApiUrl } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 
@@ -31,11 +31,9 @@ export async function POST(request: NextRequest) {
     if (!shows || !Array.isArray(shows) || shows.length === 0) {
       return NextResponse.json({ error: 'No shows provided' }, { status: 400 });
     }
-    const apiBase = getApiBaseForRequest(request);
-    if (!apiBase) return NextResponse.json({ error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });
-    const authorization = request.headers.get('Authorization') || '';
-    const settingsResponse = await fetch(apiBase + '/api/settings/report', {
-      headers: { Authorization: authorization }, cache: 'no-store', signal: AbortSignal.timeout(10_000),
+    const apiHeaders = getSameOriginApiHeaders(request);
+    const settingsResponse = await fetch(getSameOriginApiUrl(request, 'settings/report'), {
+      headers: apiHeaders, cache: 'no-store', signal: AbortSignal.timeout(10_000),
     });
     if (!settingsResponse.ok) return NextResponse.json({ error: 'دریافت تنظیمات گزارش ناموفق بود' }, { status: settingsResponse.status });
     const saved = await settingsResponse.json();
@@ -43,8 +41,8 @@ export async function POST(request: NextRequest) {
     const subtitle = body.subtitle || saved.subtitle;
     const organization = body.organization || saved.organization;
     let logoDataUrl = '';
-    const logoResponse = await fetch(apiBase + '/api/settings/logo', {
-      headers: { Authorization: authorization }, cache: 'no-store', signal: AbortSignal.timeout(10_000),
+    const logoResponse = await fetch(getSameOriginApiUrl(request, 'settings/logo'), {
+      headers: apiHeaders, cache: 'no-store', signal: AbortSignal.timeout(10_000),
     });
     if (logoResponse.ok) {
       const mime = logoResponse.headers.get('content-type') || 'image/png';
