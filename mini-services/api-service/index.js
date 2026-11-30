@@ -1209,7 +1209,7 @@ const server = Bun.serve({
       // that determines whether regular admins can review user suggestions.
       // An admin's manage_settings permission must never let them reverse a
       // restriction imposed by the manager.
-      if (!user.is_super_admin) return json({ enabled: settings.enabled }, req);
+      if (!user.is_super_admin) return json({ enabled: settings.enabled, canViewInbox: settings.adminViewAllowed && hasPermission(user, 'manage_users') }, req);
       return json(settings, req);
     }
     if (pathname === '/api/settings/suggestions' && method === 'POST') {
