@@ -4591,10 +4591,10 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
                 {show.videos.map((url, idx) => {
                   const platform = getVideoPlatformInfo(url);
                   const thumbUrl = getYoutubeThumbnail(url);
-                  const playableMp4 = /^data:video\\/mp4;base64,/i.test(url) || (() => {
+                  const playableMp4 = /^data:video\/mp4;base64,/i.test(url) || (() => {
                     try {
                       const parsed = new URL(url);
-                      return parsed.protocol === 'https:' && !parsed.username && !parsed.password && /\\.mp4$/i.test(parsed.pathname);
+                      return parsed.protocol === 'https:' && !parsed.username && !parsed.password && /\.mp4$/i.test(parsed.pathname);
                     } catch {
                       return false;
                     }
