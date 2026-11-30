@@ -55,6 +55,24 @@ function resolveAllowedOrigins(): string {
  * always allowed; additional production backends must be explicitly listed
  * in BANKRESANEH_ALLOWED_API_ORIGINS (comma-separated HTTPS origins).
  */
+/**
+ * Build a same-origin URL and headers for an API request made by another
+ * Next.js route. Using the same catch-all proxy as the browser keeps Cloudflare
+ * and Render on the exact same runtime backend selection path.
+ */
+export function getSameOriginApiUrl(req: NextRequest, apiPath: string): string {
+  const cleanPath = apiPath.replace(/^\\/+/, '');
+  return new URL('/api/' + cleanPath, req.nextUrl.origin).toString();
+}
+
+export function getSameOriginApiHeaders(req: NextRequest): Headers {
+  const headers = new Headers();
+  const authorization = req.headers.get('Authorization');
+  if (authorization) headers.set('Authorization', authorization);
+  headers.set('X-BankResaneh-Api-Base', req.headers.get('x-bankresaneh-api-base') || req.nextUrl.origin);
+  return headers;
+}
+
 export function getApiBaseForRequest(req: NextRequest): string | null {
   // Resolve per-request so Cloudflare runtime bindings are available.
   const base = resolveApiBase();
@@ -128,8 +146,11 @@ async function resolveUser(req: NextRequest): Promise<UserResolution> {
   try { upstreamHost = new URL(apiBase).host; } catch { /* keep safe fallback */ }
 
   try {
-    const response = await fetch(`${apiBase}/api/auth/me`, {
-      headers: { Authorization: auth },
+    // Ask the same-origin API proxy used by the SPA to resolve the backend.
+    // On Render, Cloudflare and packaged environments this avoids subtle
+    // differences between process.env and runtime bindings in a route handler.
+    const response = await fetch(getSameOriginApiUrl(req, 'auth/me'), {
+      headers: getSameOriginApiHeaders(req),
       // Free hosted API instances can need longer than five seconds to wake.
       // A timeout/network/5xx failure is NOT evidence that the user's token is
       // invalid; keep it distinct from a genuine 401 so the UI won't log out.
