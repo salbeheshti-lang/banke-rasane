@@ -189,28 +189,7 @@ let browser;
         };
       });
       assert.equal(diagnostics.sessionProbe.status, 200, 'A token stored by the UI must resolve through same-origin /api/auth/me');
-      assert.ok(imageCandidate?.num, 'Archive acceptance must find at least one database-backed program image');
-      diagnostics.reportThumbnailAuth = await page.evaluate(async (num) => {
-        const token = localStorage.getItem('bankresaneh_token') || '';
-        const startedAt = performance.now();
-        const response = await fetch('/api/image/' + num, {
-          headers: {
-            Authorization: 'Bearer ' + token,
-            'X-BankResaneh-Api-Base': window.location.origin,
-          },
-          cache: 'no-store',
-        });
-        const bytes = await response.arrayBuffer();
-        return {
-          status: response.status,
-          durationMs: Math.round(performance.now() - startedAt),
-          contentType: response.headers.get('content-type') || '',
-          imageBytes: bytes.byteLength,
-        };
-      }, imageCandidate.num);
-      assert.equal(diagnostics.reportThumbnailAuth.status, 200, 'The same stored UI session must authorize PDF report thumbnails');
-      assert.ok(diagnostics.reportThumbnailAuth.contentType.startsWith('image/'), 'PDF report thumbnail endpoint must return image bytes');
-      assert.ok(diagnostics.reportThumbnailAuth.imageBytes > 0, 'PDF report thumbnail must not be empty');
+
 
       // Reproduce the user's single-select and multi-select report exports
       // against the live Worker after a real authenticated login.
@@ -366,6 +345,7 @@ let browser;
       let totalPages = 1;
       const loadedNumbers = new Set();
       let imageCandidate = null;
+      let reportImageCandidate = null;
       const imageCandidates = [];
       for (let archivePage = 1; archivePage <= totalPages; archivePage += 1) {
         const response = await fetch(baseURL + '/api/shows?page=' + archivePage + '&limit=500', { headers: archiveHeaders });
@@ -378,6 +358,7 @@ let browser;
           const dedicatedArtwork = Array.isArray(show.programImages) ? show.programImages.find(isRenderableArtwork) : undefined;
           const legacyArtwork = show.decorIncluded !== true && Array.isArray(show.images) ? show.images.find(isRenderableArtwork) : undefined;
           const hasStoredArtwork = show.hasImage === true || (show.hasImage === undefined && Boolean(show.imageSource));
+          if (!reportImageCandidate && hasStoredArtwork) reportImageCandidate = { num: Number(show.num), name: String(show.name || '') };
           const candidate = dedicatedArtwork
             ? { num: Number(show.num), name: String(show.name || ''), source: 'programImages', imageUrl: dedicatedArtwork }
             : hasStoredArtwork
@@ -394,6 +375,28 @@ let browser;
       }
       assert.equal(loadedNumbers.size, totalShows, 'Archive pages must contain unique program records');
       assert.equal(totalShows, Number(process.env.PREVIEW_EXPECTED_SHOWS || 1302), 'Preview archive must contain the expected number of programs');
+      assert.ok(reportImageCandidate?.num, 'Archive acceptance must find at least one database-backed program image');
+      diagnostics.reportThumbnailAuth = await page.evaluate(async (num) => {
+        const token = localStorage.getItem('bankresaneh_token') || '';
+        const startedAt = performance.now();
+        const response = await fetch('/api/image/' + num, {
+          headers: {
+            Authorization: 'Bearer ' + token,
+            'X-BankResaneh-Api-Base': window.location.origin,
+          },
+          cache: 'no-store',
+        });
+        const bytes = await response.arrayBuffer();
+        return {
+          status: response.status,
+          durationMs: Math.round(performance.now() - startedAt),
+          contentType: response.headers.get('content-type') || '',
+          imageBytes: bytes.byteLength,
+        };
+      }, reportImageCandidate.num);
+      assert.equal(diagnostics.reportThumbnailAuth.status, 200, 'The same stored UI session must authorize PDF report thumbnails');
+      assert.ok(diagnostics.reportThumbnailAuth.contentType.startsWith('image/'), 'PDF report thumbnail endpoint must return image bytes');
+      assert.ok(diagnostics.reportThumbnailAuth.imageBytes > 0, 'PDF report thumbnail must not be empty');
       await page.evaluate(token => localStorage.setItem('bankresaneh_token', token), loginData.token);
       const uiPageResponses = Array.from({ length: totalPages }, (_, index) =>
         page.waitForResponse(response => {
