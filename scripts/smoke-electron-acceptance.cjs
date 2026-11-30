@@ -96,6 +96,9 @@ async function run() {
     const context = browser.contexts()[0];
     if (!context) throw new Error('Electron did not expose a browser context through DevTools.');
     const page = context.pages()[0] || await context.newPage();
+    const rendererFailures = [];
+    page.on('pageerror', error => rendererFailures.push(error.message));
+    page.on('crash', () => rendererFailures.push('renderer process crashed'));
 
     await expect(page.locator('#login-username')).toBeVisible({ timeout: 30_000 });
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -191,6 +194,52 @@ async function run() {
     await expect(page.getByRole('heading', { name: 'ویرایش برنامه' })).toBeVisible();
 
     const nameInput = page.locator('label').filter({ hasText: 'نام برنامه *' }).locator('xpath=following-sibling::input');
+
+    // Reproduce the exact editor flow with an image-optimization failure:
+    // metadata succeeds, the second request fails, and the form must stay
+    // mounted with its existing values intact instead of closing/crashing.
+    const autoFetchInput = page.locator('input[placeholder*="IMDb / Wikipedia / Wikimedia Commons"]:visible').last();
+    const autoFetchButton = page.locator('.auto-fetch-button:visible').last();
+    await expect(autoFetchInput).toBeVisible();
+    await expect(autoFetchButton).toBeVisible();
+    await autoFetchInput.fill('https://www.imdb.com/title/tt1234567/');
+    await page.route('**/api/fetch-show-info', route => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ info: {
+        title: 'Imported metadata must not overwrite an existing title',
+        description: 'Metadata remains available when the image host fails.',
+        programImage: 'https://m.media-amazon.com/images/acceptance-fixture.jpg',
+      } }),
+    }));
+    await page.route('**/api/import-image', route => route.fulfill({
+      status: 502,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'Acceptance fixture: image optimizer unavailable' }),
+    }));
+    const metadataImportPromise = page.waitForResponse(
+      response => response.url().includes('/api/fetch-show-info') && response.request().method() === 'POST',
+      { timeout: 20_000 },
+    );
+    const imageImportPromise = page.waitForResponse(
+      response => response.url().includes('/api/import-image') && response.request().method() === 'POST',
+      { timeout: 20_000 },
+    );
+    await autoFetchButton.click();
+    const metadataImportResponse = await metadataImportPromise;
+    const imageImportResponse = await imageImportPromise;
+    if (metadataImportResponse.status() !== 200 || imageImportResponse.status() !== 502) {
+      throw new Error('Auto-fetch failure fixture returned unexpected responses: ' +
+        JSON.stringify({ metadata: metadataImportResponse.status(), image: imageImportResponse.status() }));
+    }
+    await expect(page.getByRole('heading', { name: 'ویرایش برنامه' })).toBeVisible();
+    await expect(nameInput).toHaveValue(FIXTURE_NAME);
+    if (rendererFailures.length) {
+      throw new Error('Renderer failed during auto-fetch image error: ' + rendererFailures.join(' | '));
+    }
+    await page.unroute('**/api/fetch-show-info');
+    await page.unroute('**/api/import-image');
+
     const editedName = FIXTURE_NAME + ' — ویرایش‌شده';
     await nameInput.fill(editedName);
     const editResponsePromise = page.waitForResponse(
