@@ -30,3 +30,18 @@ A matching schema does not make the legacy `worker/index.js` compatible with the
 - The current API's `sessions_new` table is a temporary SQLite table used only inside an atomic session migration. It is intentionally not part of the persistent D1 schema.
 - The current API's `shows_fts` table is an SQLite FTS5 virtual table with synchronization triggers. D1/SQLite compatibility must not be assumed for this virtual table; the replacement Worker must implement and test an explicit D1-compatible search strategy before traffic is switched.
 - The API's `SHOW_COLUMNS` list and all persistent auxiliary tables are covered by the schema CI test. Passing this test validates the schema shape only, not Worker API behavior or D1 runtime compatibility.
+
+
+## Legacy Worker is not a safe replacement
+
+A source audit of `worker/index.js` against `mini-services/api-service/index.js` found blocking incompatibilities. Do not route Preview traffic to the legacy Worker:
+
+- The Worker uses PBKDF2 with a per-user salt column, while the current API stores/verifies scrypt hashes. Existing accounts cannot authenticate through the Worker without a deliberate, tested hash-verification migration strategy.
+- The Worker session schema uses `expires_at`; the current API uses integer `created` and `expires` values. These are not interchangeable without an explicit migration.
+- The Worker contains a hard-coded JWT secret. It must be removed; secrets must be provisioned as Worker secrets and never committed.
+- Worker authorization uses coarse role checks (admin/editor) and does not implement the current manager/admin hierarchy and per-user permission model.
+- The Worker route surface is substantially smaller than the current API. Missing parity includes report settings and organization logo, genre file management, image import/fetch and optimization, video transcode, user/profile/password management, suggestions workflow, activity and analytics endpoints, permissions, translation rate limits, and full archive behavior.
+- The Worker show write path omits current fields including operational capacity, tags, country, decor flag, and program-logo index; it also uses a different response envelope in places.
+- Current API search uses SQLite FTS5 with triggers. The Worker has a basic LIKE search and is not behaviorally equivalent.
+
+These are release blockers, not cosmetic differences. The existing Worker must be treated as legacy and must not be deployed as the Preview replacement. A new Worker adapter should be built from the current API contract and verified route-by-route with contract tests before any DNS/API-base change.
