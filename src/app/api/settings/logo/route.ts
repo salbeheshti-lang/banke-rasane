@@ -1,22 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSameOriginApiHeaders, getSameOriginApiUrl } from '@/lib/server-auth';
+import { getApiBaseForRequest } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 
 async function selectedBackend(request: NextRequest) {
-  const headers = getSameOriginApiHeaders(request);
-  if (!headers.has('Authorization')) {
+  const apiBase = getApiBaseForRequest(request);
+  const authorization = request.headers.get('Authorization');
+  if (!authorization) {
     return { error: NextResponse.json({ ok: false, error: 'احراز هویت لازم است' }, { status: 401 }) };
   }
-  return { headers };
+  if (!apiBase) {
+    return { error: NextResponse.json({ ok: false, error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 }) };
+  }
+  return { apiBase, authorization };
 }
 
 export async function GET(request: NextRequest) {
   const selected = await selectedBackend(request);
   if (selected.error) return selected.error;
   try {
-    const response = await fetch(getSameOriginApiUrl(request, 'settings/logo'), {
-      headers: selected.headers,
+    const response = await fetch(selected.apiBase + '/api/settings/logo', {
+      headers: { Authorization: selected.authorization },
       cache: 'no-store',
       signal: AbortSignal.timeout(10_000),
     });
@@ -44,9 +48,9 @@ export async function POST(request: NextRequest) {
     }
     const outgoing = new FormData();
     outgoing.append('file', file, file.name || 'report-logo');
-    const response = await fetch(getSameOriginApiUrl(request, 'settings/logo'), {
+    const response = await fetch(selected.apiBase + '/api/settings/logo', {
       method: 'POST',
-      headers: selected.headers,
+      headers: { Authorization: selected.authorization },
       body: outgoing,
       cache: 'no-store',
       signal: AbortSignal.timeout(20_000),
