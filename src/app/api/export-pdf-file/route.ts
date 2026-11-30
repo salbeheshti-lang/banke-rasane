@@ -419,7 +419,22 @@ export async function POST(request: NextRequest) {
       ],
     };
 
-    const buffer = await pdfMake.createPdf(docDefinition).getBuffer();
+    // pdfmake's Node getBuffer API is callback-based (it returns void).
+    // Awaiting it directly resolves immediately with undefined and silently
+    // produced an empty application/pdf response in the packaged Electron app.
+    const buffer = await new Promise<Uint8Array>((resolve, reject) => {
+      try {
+        pdfMake.createPdf(docDefinition).getBuffer((value: Uint8Array) => {
+          if (!value || value.byteLength === 0) {
+            reject(new Error('pdfmake returned an empty PDF buffer'));
+            return;
+          }
+          resolve(value);
+        });
+      } catch (error) {
+        reject(error);
+      }
+    });
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
     return new NextResponse(bytes, {
       status: 200,
