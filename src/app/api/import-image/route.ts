@@ -5,6 +5,34 @@ import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 export const runtime = 'nodejs';
 export const maxDuration = 45;
 
+async function readBodyWithinLimit(request: NextRequest, maxBytes: number): Promise<Uint8Array | null> {
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 /**
  * Image import proxy.
  *
@@ -51,8 +79,8 @@ export async function POST(request: NextRequest) {
       if (declaredBytes > 26 * 1024 * 1024) {
         return NextResponse.json({ error: 'حجم درخواست تصویر بیشتر از حد مجاز است' }, { status: 413 });
       }
-      const uploadBytes = await request.arrayBuffer();
-      if (uploadBytes.byteLength > 26 * 1024 * 1024) {
+      const uploadBytes = await readBodyWithinLimit(request, 26 * 1024 * 1024);
+      if (!uploadBytes) {
         return NextResponse.json({ error: 'حجم درخواست تصویر بیشتر از حد مجاز است' }, { status: 413 });
       }
       const upstream = await fetch(new URL('/api/import-image', apiBase).toString(), {
