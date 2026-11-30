@@ -457,7 +457,7 @@ async function main() {
   const apiStopped = new Promise(resolve => oldApi.once('exit', resolve));
   oldApi.kill('SIGTERM');
   await apiStopped;
-  launch(bun, [apiEntry], {
+  const restartedApi = launch(bun, [apiEntry], {
     cwd: path.dirname(apiEntry),
     env: {
       ...process.env,
@@ -479,6 +479,25 @@ async function main() {
   });
   assert(afterRestart.status === 429 && Number(afterRestart.headers.get('Retry-After')) > 0,
     'active login lockout persists across API restart and cannot be bypassed with a spoofed forwarding header');
+
+  // An unavailable auth backend is an upstream outage, not an invalid user
+  // session. Protected routes must return 502 rather than misleading 401/403.
+  const apiStoppedForOutage = new Promise(resolve => restartedApi.once('exit', resolve));
+  restartedApi.kill('SIGTERM');
+  await apiStoppedForOutage;
+  const pdfDuringOutage = await request(nextBase, '/api/export-pdf-file', {
+    method: 'POST', token: adminToken,
+    body: { shows: [{ num: 1, name: 'Outage probe' }] },
+  });
+  assert(pdfDuringOutage.status === 502 &&
+    /سرویس احراز هویت موقتاً در دسترس نیست/.test(String(pdfDuringOutage.data?.error || '')),
+    'binary PDF export reports an auth-backend outage as 502, not 401');
+  const imageDuringOutage = await request(nextBase, '/api/import-image', {
+    method: 'POST', token: adminToken, body: { url: 'not-a-url' },
+  });
+  assert(imageDuringOutage.status === 502 &&
+    /سرویس احراز هویت موقتاً در دسترس نیست/.test(String(imageDuringOutage.data?.error || '')),
+    'image import reports an auth-backend outage as 502, not 403');
 
   console.log('Next.js API route integration suite completed successfully.');
 }
