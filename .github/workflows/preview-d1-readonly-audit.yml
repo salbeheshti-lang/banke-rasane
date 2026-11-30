@@ -37,7 +37,10 @@ jobs:
             });
             const payload = await response.json().catch(() => ({}));
             if (!response.ok || payload.success !== true) {
-              throw new Error('Cloudflare read-only API request failed with HTTP ' + response.status);
+              const safeErrors = Array.isArray(payload.errors)
+                ? payload.errors.map(error => ({ code: error.code, message: error.message }))
+                : [];
+              throw new Error(JSON.stringify({ http_status: response.status, errors: safeErrors }));
             }
             return payload.result;
           }
