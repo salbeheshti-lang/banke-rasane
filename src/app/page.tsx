@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, handleAuthFailure, confirmSessionExpiry, isAuthError } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, confirmSessionExpiry, isAuthError } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
