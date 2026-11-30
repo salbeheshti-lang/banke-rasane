@@ -113,12 +113,12 @@ export interface AuthUser {
  */
 type UserResolution =
   | { kind: 'authenticated'; user: AuthUser }
-  | { kind: 'unauthenticated' }
-  | { kind: 'unavailable'; reason: string; upstreamStatus?: number };
+  | { kind: 'unauthenticated'; reason: 'missing-bearer' | 'upstream-401' | 'upstream-403'; upstreamStatus?: number; apiHost?: string }
+  | { kind: 'unavailable'; reason: string; upstreamStatus?: number; apiHost?: string };
 
 async function resolveUser(req: NextRequest): Promise<UserResolution> {
   const auth = req.headers.get('Authorization') || '';
-  if (!auth.startsWith('Bearer ')) return { kind: 'unauthenticated' };
+  if (!auth.startsWith('Bearer ')) return { kind: 'unauthenticated', reason: 'missing-bearer' };
 
   const apiBase = getApiBaseForRequest(req);
   if (!apiBase) return { kind: 'unavailable', reason: 'api-origin-not-allowed' };
@@ -138,7 +138,7 @@ async function resolveUser(req: NextRequest): Promise<UserResolution> {
     });
 
     if (response.status === 401 || response.status === 403) {
-      return { kind: 'unauthenticated' };
+      return { kind: 'unauthenticated', reason: response.status === 401 ? 'upstream-401' : 'upstream-403', upstreamStatus: response.status, apiHost: upstreamHost };
     }
     if (!response.ok) {
       console.warn('[auth-gate] auth backend returned an unavailable status', {
@@ -230,9 +230,9 @@ export async function requirePermissionAny(
 
 export type AuthGate =
   | { ok: true; user: AuthUser }
-  | { ok: false; status: 401; reason: 'unauthenticated' }
-  | { ok: false; status: 403; reason: 'permission-denied' }
-  | { ok: false; status: 503; reason: 'auth-service-unavailable' };
+  | { ok: false; status: 401; reason: 'unauthenticated'; debug?: string }
+  | { ok: false; status: 403; reason: 'permission-denied'; debug?: string }
+  | { ok: false; status: 503; reason: 'auth-service-unavailable'; debug?: string };
 
 /**
  * Check authentication + a single permission, returning a gate result that
@@ -243,8 +243,8 @@ export async function gatePermission(
   permission: string
 ): Promise<AuthGate> {
   const resolution = await resolveUser(req);
-  if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated' };
-  if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable' };
+  if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
+  if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   const user = resolution.user;
   if (user.isSuperAdmin) return { ok: true, user };
   if (Array.isArray(user.permissions) && user.permissions.includes(permission)) {
