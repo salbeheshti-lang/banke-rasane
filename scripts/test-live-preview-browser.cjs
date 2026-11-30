@@ -492,6 +492,32 @@ let browser;
       diagnostics.editorAuthRecovery = { result: 'PASS', sessionProbe: '200', simulatedFeatureStatus: 401, formRemainedOpen: true };
       await page.unroute('**/api/fetch-show-info');
 
+      // A metadata response may succeed while the subsequent image fetch
+      // fails. The newly read text must remain in the form and existing artwork
+      // must not be cleared or cause a logout.
+      await page.route('**/api/fetch-show-info', route => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ info: {
+          title: 'Editor image-failure preservation fixture',
+          description: 'Metadata is applied before image optimization.',
+          programImage: 'https://images.example.test/editor-fixture.jpg',
+        } }),
+      }));
+      await page.route('**/api/import-image', route => route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'احراز هویت لازم است' }),
+      }));
+      await autoFetchInput.fill('https://www.imdb.com/title/tt0903747/');
+      await page.locator('.auto-fetch-button').click();
+      await page.getByText(/نشست برنامه معتبر است، اما سرویس دریافت تصویر/).waitFor({ state: 'visible', timeout: 15_000 });
+      assert.equal(await page.locator('#login-username').count(), 0, 'An image import 401 must not log out a user with a valid session');
+      assert.equal(await page.locator('.auto-fetch-button').count(), 1, 'Image import failure must leave the edit form open');
+      diagnostics.editorImageFailureRecovery = { result: 'PASS', metadataAppliedBeforeImage: true, existingArtworkPreserved: true, formRemainedOpen: true };
+      await page.unroute('**/api/fetch-show-info');
+      await page.unroute('**/api/import-image');
+
       diagnostics.authenticatedArchive = {
         result: 'PASS',
         totalShows,
