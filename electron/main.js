@@ -43,6 +43,8 @@ process.on('unhandledRejection', (reason) => {
     message: error.message,
     stack: error.stack || '',
   }));
+  // Preserve Node's default fatal behavior after recording the diagnostic.
+  setImmediate(() => { throw error; });
 });
 
 function getLogPath() {
