@@ -168,6 +168,7 @@ let browser;
       let totalPages = 1;
       const loadedNumbers = new Set();
       let imageCandidate = null;
+      const imageCandidates = [];
       for (let archivePage = 1; archivePage <= totalPages; archivePage += 1) {
         const response = await fetch(baseURL + '/api/shows?page=' + archivePage + '&limit=500', { headers: archiveHeaders });
         assert.equal(response.status, 200, 'Authenticated preview archive page ' + archivePage + ' must return HTTP 200');
@@ -179,13 +180,15 @@ let browser;
           const dedicatedArtwork = Array.isArray(show.programImages) ? show.programImages.find(isRenderableArtwork) : undefined;
           const legacyArtwork = show.decorIncluded !== true && Array.isArray(show.images) ? show.images.find(isRenderableArtwork) : undefined;
           const hasStoredArtwork = show.hasImage === true || (show.hasImage === undefined && Boolean(show.imageSource));
-          if (!imageCandidate && dedicatedArtwork) {
-            imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'programImages', imageUrl: dedicatedArtwork };
-          } else if (!imageCandidate && hasStoredArtwork) {
-            imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'database', imageUrl: '/api/image/' + Number(show.num) };
-          } else if (!imageCandidate && legacyArtwork) {
-            imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'legacy-images', imageUrl: legacyArtwork };
-          }
+          const candidate = dedicatedArtwork
+            ? { num: Number(show.num), name: String(show.name || ''), source: 'programImages', imageUrl: dedicatedArtwork }
+            : hasStoredArtwork
+              ? { num: Number(show.num), name: String(show.name || ''), source: 'database', imageUrl: '/api/image/' + Number(show.num) }
+              : legacyArtwork
+                ? { num: Number(show.num), name: String(show.name || ''), source: 'legacy-images', imageUrl: legacyArtwork }
+                : null;
+          if (candidate && candidate.name && imageCandidates.length < 8) imageCandidates.push(candidate);
+          if (!imageCandidate && candidate) imageCandidate = candidate;
         });
         totalShows = Number(payload.pagination?.total);
         totalPages = Number(payload.pagination?.totalPages) || 1;
@@ -251,6 +254,22 @@ let browser;
       await cardImage.waitFor({ state: 'visible', timeout: 20_000 });
       await page.waitForFunction(img => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0, await cardImage.elementHandle(), { timeout: 30_000 });
       diagnostics.programCardImage = { result: 'PASS', programNum: imageCandidate.num, programName: imageCandidate.name, naturalWidth: await cardImage.evaluate(img => img.naturalWidth), src: await cardImage.getAttribute('src') };
+
+      // Validate a spread of real archive cards, not just the first image-backed
+      // record. This catches partial image regressions hidden by one passing card.
+      diagnostics.programCardImages = [];
+      for (const candidate of imageCandidates) {
+        await imageSearch.fill(candidate.name);
+        const candidateCard = page.locator('.premium-show-card').filter({
+          has: page.getByRole('heading', { name: candidate.name, exact: true }),
+        }).first();
+        await candidateCard.waitFor({ state: 'visible', timeout: 20_000 });
+        const candidateImage = candidateCard.locator('img').first();
+        await candidateImage.waitFor({ state: 'visible', timeout: 15_000 });
+        await page.waitForFunction(img => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0, await candidateImage.elementHandle(), { timeout: 20_000 });
+        diagnostics.programCardImages.push({ num: candidate.num, name: candidate.name, source: candidate.source, naturalWidth: await candidateImage.evaluate(img => img.naturalWidth) });
+      }
+      assert.ok(diagnostics.programCardImages.length >= 5, 'At least five real archive card images must be loaded and decoded');
 
       diagnostics.authenticatedArchive = {
         result: 'PASS',
