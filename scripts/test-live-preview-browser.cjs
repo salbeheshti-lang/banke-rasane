@@ -183,10 +183,10 @@ let browser;
           const dedicatedArtwork = Array.isArray(show.programImages) ? show.programImages.find(isRenderableArtwork) : undefined;
           const legacyArtwork = show.decorIncluded !== true && Array.isArray(show.images) ? show.images.find(isRenderableArtwork) : undefined;
           const hasStoredArtwork = show.hasImage === true || (show.hasImage === undefined && Boolean(show.imageSource));
-          if (!imageCandidate && dedicatedArtwork) {
-            imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'programImages', imageUrl: dedicatedArtwork };
-          } else if (!imageCandidate && hasStoredArtwork) {
+          if (!imageCandidate && hasStoredArtwork) {
             imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'database', imageUrl: '/api/image/' + Number(show.num) };
+          } else if (!imageCandidate && dedicatedArtwork) {
+            imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'programImages', imageUrl: dedicatedArtwork };
           } else if (!imageCandidate && legacyArtwork) {
             imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'legacy-images', imageUrl: legacyArtwork };
           }
@@ -272,24 +272,30 @@ let browser;
       const imageSearch = page.getByTestId('archive-search-input');
       await imageSearch.waitFor({ state: 'visible', timeout: 20_000 });
       await imageSearch.fill(imageCandidate.name);
-      const matchingCards = page.locator('.premium-show-card');
-      await matchingCards.first().waitFor({ state: 'visible', timeout: 30_000 });
+      const matchingCard = page.locator('.premium-show-card[data-show-num="' + imageCandidate.num + '"]');
+      await matchingCard.waitFor({ state: 'visible', timeout: 30_000 });
       diagnostics.programCardImage = { result: 'PENDING', programNum: imageCandidate.num, programName: imageCandidate.name, source: imageCandidate.source, expectedImageUrl: imageCandidate.imageUrl };
-      // The archive may contain duplicate titles and the UI's displayed
-      // sequence number is not guaranteed to equal the API's stable num.
-      // Verify the actual rendered cards, selecting the first decoded image.
-      await page.waitForFunction(() => [...document.querySelectorAll('.premium-show-card img')]
-        .some(img => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0), { timeout: 30_000 });
-      const decodedCardImage = await matchingCards.evaluateAll(cards => {
-        for (const card of cards) {
-          const img = card.querySelector('img');
-          if (img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0) {
-            return { num: card.getAttribute('data-show-num'), name: img.alt, naturalWidth: img.naturalWidth, src: img.currentSrc || img.src };
-          }
-        }
-        return null;
+      // Verify the exact API record selected above. Do not let a different
+      // card with a duplicate title make this acceptance test pass.
+      await matchingCard.locator('img').waitFor({ state: 'attached', timeout: 15_000 });
+      await page.waitForFunction(num => {
+        const card = document.querySelector('.premium-show-card[data-show-num="' + num + '"]');
+        const img = card?.querySelector('img');
+        return img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0;
+      }, imageCandidate.num, { timeout: 30_000 });
+      const decodedCardImage = await matchingCard.evaluate(card => {
+        const img = card.querySelector('img');
+        return img instanceof HTMLImageElement
+          ? { num: card.getAttribute('data-show-num'), name: img.alt, naturalWidth: img.naturalWidth, src: img.currentSrc || img.src }
+          : null;
       });
-      assert.ok(decodedCardImage, 'At least one real archive card must display a decoded program image');
+      assert.ok(decodedCardImage, 'The selected archive record must display its own decoded programme image');
+      const decodedUrl = new URL(decodedCardImage.src);
+      if (imageCandidate.source === 'database') {
+        assert.equal(decodedUrl.pathname, '/api/image/' + imageCandidate.num, 'Card must load the stored database image for the selected programme');
+      } else {
+        assert.equal(decodedCardImage.src, new URL(imageCandidate.imageUrl, baseURL).href, 'Card must load the selected programme artwork URL');
+      }
       diagnostics.programCardImage = { result: 'PASS', programNum: decodedCardImage.num, programName: decodedCardImage.name, naturalWidth: decodedCardImage.naturalWidth, src: decodedCardImage.src };
 
       // Verify that stored source links are rendered as real, safe external
