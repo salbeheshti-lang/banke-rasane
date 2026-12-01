@@ -97,12 +97,15 @@ function isImdbHost(host) {
   return host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com';
 }
 
-async function scrapePageOgImage(pageUrl, fetchImpl) {
-  const response = await fetchRetry(pageUrl.href, {
-    headers: { ...BROWSER_HEADERS, Accept: 'text/html,application/xhtml+xml' },
-  }, 1, fetchImpl);
-  if (!response) return null;
-  const html = await response.text();
+function isKnownPageUrl(pageUrl) {
+  const host = pageUrl.hostname.toLowerCase();
+  if (isWikiHost(host)) {
+    return pageUrl.pathname.startsWith('/wiki/') || pageUrl.searchParams.has('title') || pageUrl.searchParams.has('search');
+  }
+  return isImdbHost(host) && /(?:^|\\/)title\\/(tt\\d+)/i.test(pageUrl.pathname);
+}
+
+function extractPageOgImage(html, pageUrl) {
   const candidates = [
     /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
     /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
@@ -116,11 +119,25 @@ async function scrapePageOgImage(pageUrl, fetchImpl) {
     const match = html.match(pattern);
     if (!match?.[1]) continue;
     const raw = decodeHtml(match[1].replace(/\\u0026/g, '&'));
-    const resolved = new URL(raw, pageUrl);
+    let resolved;
+    try { resolved = new URL(raw, pageUrl); } catch { continue; }
     const image = isAcceptableImageUrl(resolved.href);
     if (image) return image;
   }
   return null;
+}
+
+async function scrapePageOgImage(pageUrl, fetchImpl) {
+  const response = await fetchRetry(pageUrl.href, {
+    headers: { ...BROWSER_HEADERS, Accept: 'text/html,application/xhtml+xml' },
+  }, 1, fetchImpl);
+  if (!response) return null;
+  try {
+    const html = (await readLimitedBody(response, 2 * 1024 * 1024)).toString('utf8');
+    return extractPageOgImage(html, pageUrl);
+  } catch {
+    return null;
+  }
 }
 
 async function resolveKnownPageImageUrl(pageUrl, fetchImpl) {
@@ -257,14 +274,15 @@ function failure(status, error) {
 
 export async function importImageFromUrl(rawUrl, fetchImpl = fetch) {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return failure(400, 'لینک تصویر الزامی است');
-  let target = isAcceptableImageUrl(rawUrl.trim());
+  let pageUrl;
+  try {
+    pageUrl = new URL(rawUrl.trim());
+  } catch {
+    return failure(400, 'لینک تصویر یا صفحهٔ وب معتبر نیست');
+  }
+  // Resolve known article pages before treating HTTPS as a direct image URL.
+  let target = isKnownPageUrl(pageUrl) ? null : isAcceptableImageUrl(rawUrl.trim());
   if (!target) {
-    let pageUrl;
-    try {
-      pageUrl = new URL(rawUrl.trim());
-    } catch {
-      return failure(400, 'لینک تصویر یا صفحهٔ وب معتبر نیست');
-    }
     if (pageUrl.protocol !== 'https:') {
       return failure(400, 'فقط لینک HTTPS پذیرفته می‌شود');
     }
@@ -289,8 +307,9 @@ export async function importImageFromUrl(rawUrl, fetchImpl = fetch) {
   }
 
   let response = null;
+  let pageFallbackUsed = false;
   try {
-    for (let redirectCount = 0; redirectCount <= 5; redirectCount++) {
+    for (let redirectCount = 0; redirectCount <= 6; redirectCount++) {
       response = await fetchImpl(target.href, {
         headers: { ...BROWSER_HEADERS, Referer: target.origin + '/' },
         redirect: 'manual',
@@ -298,11 +317,26 @@ export async function importImageFromUrl(rawUrl, fetchImpl = fetch) {
       });
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
-        if (!location || redirectCount === 5) return failure(502, 'مسیر انتقال لینک تصویر معتبر نیست');
+        if (!location || redirectCount === 6) return failure(502, 'مسیر انتقال لینک تصویر معتبر نیست');
         const redirected = isAcceptableImageUrl(new URL(location, target).href);
         if (!redirected) return failure(400, 'مسیر انتقال تصویر به نشانی غیرمجاز انجام می‌شود');
         await response.body?.cancel();
         target = redirected;
+        continue;
+      }
+      const responseMime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (response.ok && !pageFallbackUsed && (responseMime === 'text/html' || responseMime === 'application/xhtml+xml')) {
+        let html;
+        try {
+          html = (await readLimitedBody(response, 2 * 1024 * 1024)).toString('utf8');
+        } catch (error) {
+          if (error?.code === 'IMAGE_TOO_LARGE') return failure(413, 'صفحهٔ منبع بیش از حد بزرگ است');
+          throw error;
+        }
+        const pageImage = extractPageOgImage(html, target);
+        if (!pageImage) return failure(404, 'از این صفحه تصویر قابل دریافت پیدا نشد');
+        target = pageImage;
+        pageFallbackUsed = true;
         continue;
       }
       break;
