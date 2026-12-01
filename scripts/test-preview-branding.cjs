@@ -49,7 +49,7 @@ async function localCheck() {
   const thumbnailEnd = pageSource.indexOf('function generateThumbnailColors', thumbnailStart);
   assert(thumbnailStart >= 0 && thumbnailEnd > thumbnailStart, 'Archive card thumbnail resolver must exist');
   const thumbnailSource = pageSource.slice(thumbnailStart, thumbnailEnd);
-  assert(thumbnailSource.includes('data:image/'), 'Archive cards must render optimized imported image data URLs');
+  assert(thumbnailSource.includes('const inlineImage = images.find') && thumbnailSource.includes('base64,'), 'Archive cards must render optimized imported image data URLs');
   assert(thumbnailSource.indexOf('inlineImage') < thumbnailSource.indexOf('externalUrl'), 'Stored optimized images must be preferred over remote hotlinks');
 
   const pdfSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
