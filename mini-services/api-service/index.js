@@ -1515,7 +1515,7 @@ const server = Bun.serve({
       const contentType = (req.headers.get('content-type') || '').toLowerCase();
       if (contentType.includes('multipart/form-data')) {
         const declaredUploadBytes = Number(req.headers.get('content-length') || 0);
-        if (declaredUploadBytes > 26 * 1024 * 1024) return json({ error: 'حجم درخواست تصویر بیشتر از حد مجاز است' }, 413, req);
+        if (declaredUploadBytes > 51 * 1024 * 1024) return json({ error: 'حجم درخواست تصویر بیشتر از حد مجاز است' }, 413, req);
         let form;
         try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری تصویر نامعتبر است' }, 400, req); }
         const file = form.get('file');
@@ -1527,8 +1527,8 @@ const server = Bun.serve({
         if (!(String(file.type || '').toLowerCase().startsWith('image/') || supportedExtensions.has(extension))) {
           return json({ error: 'نوع فایل تصویر پشتیبانی نمی‌شود' }, 415, req);
         }
-        if (file.size < 1 || file.size > 25 * 1024 * 1024) {
-          return json({ error: 'حجم تصویر اولیه باید حداکثر ۲۵ مگابایت باشد' }, 413, req);
+        if (file.size < 1 || file.size > 50 * 1024 * 1024) {
+          return json({ error: 'حجم تصویر اولیه باید حداکثر ۵۰ مگابایت باشد' }, 413, req);
         }
         try {
           const output = await optimizeImageBuffer(Buffer.from(await file.arrayBuffer()));
@@ -1537,7 +1537,7 @@ const server = Bun.serve({
           return json({ dataUrl: 'data:image/webp;base64,' + output.toString('base64'), size: output.length }, 200, req);
         } catch (error) {
           const message = error instanceof Error ? error.message : '';
-          if (message.includes('2 MiB')) return json({ error: 'حجم تصویر پس از بهینه‌سازی هنوز زیاد است' }, 413, req);
+          if (message.includes('4 MiB')) return json({ error: 'حجم تصویر پس از بهینه‌سازی هنوز زیاد است' }, 413, req);
           return json({ error: 'فایل تصویر معتبر یا قابل پردازش نیست؛ فرمت را بررسی کنید' }, 415, req);
         }
       }
