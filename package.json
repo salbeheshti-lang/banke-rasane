@@ -30,7 +30,8 @@
     "test:rate-limit": "bun scripts/test-rate-limit-atomic.mjs",
     "test:cloudflare-preview": "node scripts/test-cloudflare-preview.cjs",
     "test:electron-navigation": "node scripts/test-electron-navigation.cjs",
-    "test:preview-d1-schema": "bun scripts/test-preview-d1-schema.mjs"
+    "test:preview-d1-schema": "bun scripts/test-preview-d1-schema.mjs",
+    "test:password-verifier": "bun scripts/test-password-verifier-endpoint.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
