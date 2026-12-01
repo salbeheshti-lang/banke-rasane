@@ -124,9 +124,15 @@ export async function POST(request: NextRequest) {
       signal: AbortSignal.timeout(10_000),
     });
     if (logoResponse.ok) {
-      const mime = logoResponse.headers.get('content-type') || 'image/png';
-      const encoded = Buffer.from(await logoResponse.arrayBuffer()).toString('base64');
-      logoDataUrl = `data:${mime};base64,${encoded}`;
+      const mime = (logoResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      const bytes = Buffer.from(await logoResponse.arrayBuffer());
+      // Do not wrap an empty response or JSON error payload as an image. Fall
+      // back to the packaged official organization logo in that case.
+      if (/^image\/(?:png|jpe?g|webp|gif)$/i.test(mime) && bytes.length > 0) {
+        logoDataUrl = `data:${mime};base64,${bytes.toString('base64')}`;
+      } else {
+        console.warn('[PDF] Saved organization logo endpoint returned no usable image; using packaged branding fallback');
+      }
     }
     const clientLogoDataUrl = getClientLogoDataUrl();
     const appLogoDataUrl = getAppLogoDataUrl();
@@ -143,6 +149,7 @@ export async function POST(request: NextRequest) {
     // The image column is bounded for very large reports to keep PDF generation
     // predictable; all textual rows and metadata remain complete.
     const showImageMap = new Map<number, string>();
+    const showLogoMap = new Map<number, string>();
     const imageCandidates = shows.slice(0, 24);
     if (imageCandidates.some(show =>
       !!show.programLogo ||
@@ -155,9 +162,13 @@ export async function POST(request: NextRequest) {
         await Promise.all(batch.map(async (show) => {
           if (!show.num) return;
           try {
+            const logo = typeof show.programLogo === 'string' && /^data:image\/(?:jpeg|png|webp|gif);base64,/i.test(show.programLogo)
+              ? show.programLogo
+              : '';
+            if (logo) showLogoMap.set(show.num, logo);
+
             let imageDataUrl = '';
             const artworkCandidates = [
-              show.programLogo,
               ...(Array.isArray(show.programImages) ? show.programImages : []),
               ...(Array.isArray(show.images) ? show.images : []),
             ];
@@ -221,9 +232,12 @@ export async function POST(request: NextRequest) {
     // Repeat the first selected programme's artwork and the organization logo
     // in the running header on every content page. The app logo remains on cover.
     const firstProgramArtwork = shows[0]?.num ? showImageMap.get(shows[0].num) || '' : '';
+    const firstProgramLogo = shows[0]?.num
+      ? showLogoMap.get(shows[0].num) || firstProgramArtwork
+      : firstProgramArtwork;
     const organizationLogoDataUrl = logoDataUrl || clientLogoDataUrl;
     const headerColumns: any[] = [];
-    if (firstProgramArtwork) headerColumns.push({ image: firstProgramArtwork, fit: [24, 24], alignment: 'right', margin: [0, 0, 0, 0] });
+    if (firstProgramLogo) headerColumns.push({ image: firstProgramLogo, fit: [30, 30], alignment: 'right', margin: [0, 0, 0, 0] });
     headerColumns.push({
       width: '*',
       text: title,
@@ -233,7 +247,7 @@ export async function POST(request: NextRequest) {
       bold: true,
       margin: [0, 4, 0, 0],
     });
-    if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, fit: [24, 24], alignment: 'left', margin: [0, 0, 0, 0] });
+    if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, fit: [30, 30], alignment: 'left', margin: [0, 0, 0, 0] });
 
     const docDefinition: any = {
       pageSize: 'A4',
@@ -298,9 +312,9 @@ export async function POST(request: NextRequest) {
           margin: [0, 0, 0, 24],
         },
         // Programme artwork + organization logo — both prominent on the cover.
-        ...((firstProgramArtwork || organizationLogoDataUrl) ? [{
+        ...((firstProgramLogo || organizationLogoDataUrl) ? [{
           columns: [
-            ...(firstProgramArtwork ? [{ image: firstProgramArtwork, fit: [118, 118], alignment: 'right' }] : []),
+            ...(firstProgramLogo ? [{ image: firstProgramLogo, fit: [118, 118], alignment: 'right' }] : []),
             { width: '*', text: CLIENT_BRANDING.organizationFa, alignment: 'center', bold: true, fontSize: 11, color: brandGreen, margin: [0, 42, 0, 0] },
             ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [118, 118], alignment: 'left' }] : []),
           ],
