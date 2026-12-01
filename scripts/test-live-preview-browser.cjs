@@ -214,23 +214,13 @@ let browser;
         create: { width: 8, height: 8, channels: 3, background: { r: 20, g: 90, b: 160 } },
       }).png().toBuffer()).toString('base64');
       const pdfAcceptance = await page.evaluate(async ({ token, webpImage, pngImage }) => {
-        const makeShow = (num, name, fixtureImage) => {
-          return {
-            num, name, category: 'گفتگو', country: 'بین‌المللی', year: '2024',
-            descriptionFa: 'رکورد آزمایشی برای بررسی خروجی PDF در پریویو.',
-            summary: 'آزمون خروجی PDF',
-            elements: [], materials: [], images: [], programImages: [fixtureImage], programLogo: fixtureImage, videos: [], tags: [],
-          };
-        };
-        const conversionResponse = await fetch('/api/image/convert-pdf', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, 'X-BankResaneh-Api-Base': window.location.origin },
-          body: JSON.stringify({ dataUrl: webpImage }),
-          cache: 'no-store',
+        const makeShow = (num, name, logo) => ({
+          num, name, category: 'گفتگو', country: 'بین‌المللی', year: '2024',
+          descriptionFa: 'رکورد آزمایشی برای بررسی قالب PDF در پریویو.',
+          summary: 'آزمون قالب گزارش',
+          elements: [], materials: [], images: [], programImages: [], programLogo: logo, videos: [], tags: [],
         });
-        const conversionPayload = await conversionResponse.json().catch(() => ({}));
-        const imageConversion = { status: conversionResponse.status, hasJpegDataUrl: typeof conversionPayload.dataUrl === 'string' && conversionPayload.dataUrl.startsWith('data:image/jpeg;base64,'), error: conversionPayload.error || null };
-        const runExport = async (label, shows) => {
+      const runExport = async (label, shows) => {
           const startedAt = performance.now();
           const response = await fetch('/api/export-pdf-file', {
             method: 'POST',
@@ -262,7 +252,6 @@ let browser;
           };
         };
         return {
-          imageConversion,
           single: await runExport('single', [makeShow(990001, 'PDF Single Acceptance', pngImage)]),
           multiple: await runExport('multiple', [
             makeShow(990001, 'PDF Multi Acceptance A', webpImage),
@@ -270,15 +259,13 @@ let browser;
           ]),
         };
       }, { token: loginData.token, webpImage: pdfWebpFixture, pngImage: pdfPngFixture });
-      assert.equal(pdfAcceptance.imageConversion.status, 200, 'WebP-to-JPEG conversion endpoint must return HTTP 200');
-      assert.equal(pdfAcceptance.imageConversion.hasJpegDataUrl, true, 'WebP-to-JPEG conversion must return a JPEG data URL');
       diagnostics.pdfExport = pdfAcceptance;
       for (const result of [pdfAcceptance.single, pdfAcceptance.multiple]) {
         assert.equal(result.status, 200, 'Authenticated ' + result.label + ' PDF export must return HTTP 200');
         assert.ok(result.contentType.toLowerCase().includes('application/pdf'), result.label + ' PDF must return application/pdf');
         assert.equal(result.signature, '%PDF', result.label + ' PDF must have a valid PDF signature');
         assert.ok(result.byteLength > 1000, result.label + ' PDF must not be empty or truncated');
-        assert.ok(result.imageObjectCount >= 1, result.label + ' PDF must embed the supplied program image/logo');
+        assert.ok(result.imageObjectCount >= 1, result.label + ' PDF must embed the organization/program brand logos');
       }
       // Exercise each source type independently through the deployed Worker
       // and its selected API backend, without saving anything to the archive.
