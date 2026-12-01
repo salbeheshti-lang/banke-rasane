@@ -138,7 +138,10 @@ test('falls back from a blocked IMDb page to an exact Wikidata IMDb-ID image', a
       return new Response(null, { status: 403 });
     }
     if (parsed.hostname === 'query.wikidata.org') {
-      assert.match(decodeURIComponent(parsed.searchParams.get('query') || ''), /P345 "tt1083863"/);
+      const query = decodeURIComponent(parsed.searchParams.get('query') || '');
+      assert.match(query, /P345 "tt1083863"/);
+      assert.match(query, /P3383/);
+      assert.match(query, /P18/);
       return new Response(JSON.stringify({
         results: { bindings: [{ image: { value: 'https://commons.wikimedia.org/wiki/Special:FilePath/Example_poster.jpg' } }] },
       }), { status: 200, headers: { 'content-type': 'application/sparql-results+json' } });
