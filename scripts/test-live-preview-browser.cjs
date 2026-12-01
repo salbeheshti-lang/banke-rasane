@@ -210,7 +210,7 @@ let browser;
       const pdfWebpFixture = 'data:image/webp;base64,' + (await sharp({
         create: { width: 2, height: 2, channels: 3, background: { r: 30, g: 120, b: 80 } },
       }).webp().toBuffer()).toString('base64');
-      const pdfAcceptance = await page.evaluate(async (token, fixtureImage) => {
+      const pdfAcceptance = await page.evaluate(async ({ token, fixtureImage }) => {
         const makeShow = (num, name) => {
           return {
             num, name, category: 'گفتگو', country: 'بین‌المللی', year: '2024',
@@ -257,7 +257,7 @@ let browser;
             makeShow(990002, 'PDF Multi Acceptance B'),
           ]),
         };
-      }, loginData.token, pdfWebpFixture);
+      }, { token: loginData.token, fixtureImage: pdfWebpFixture });
       diagnostics.pdfExport = pdfAcceptance;
       for (const result of [pdfAcceptance.single, pdfAcceptance.multiple]) {
         assert.equal(result.status, 200, 'Authenticated ' + result.label + ' PDF export must return HTTP 200');
