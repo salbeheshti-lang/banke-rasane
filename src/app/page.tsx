@@ -663,8 +663,17 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   const thumb = generateThumbnailColors(show);
   const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
 
-  // 1. Programme artwork is the archive-card cover. Prefer the dedicated
-  // programme gallery and never mix in explicitly classified decor galleries.
+  // A database-backed image is the authoritative, normalized copy of an
+  // imported Wikipedia/IMDb/uploaded image. Prefer it over external gallery
+  // URLs: a stale or hotlink-blocked URL must not mask a valid stored image.
+  // Cards are rendered only inside the authenticated archive, so the API's
+  // hasImage flag—not a second localStorage check—is the source of truth.
+  if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
+    const cacheBuster = encodeURIComponent(show.imageSource || '0');
+    return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
+  }
+
+  // Fall back to the dedicated programme gallery when no database image exists.
   const cardImages = show.programImages || [];
   const isRenderableImage = (value: unknown): value is string =>
     typeof value === 'string' && (
@@ -675,16 +684,6 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   const dedicatedArtwork = [...cardImages].reverse().find(isRenderableImage);
   if (dedicatedArtwork) {
     return { ...thumb, image: dedicatedArtwork };
-  }
-
-  // 2. Prefer the database-backed image when the API confirms that its BLOB
-  // exists. Some legacy rows also contain an old poster URL in images[]; that
-  // URL may be stale even though the curated image stored in SQLite is valid.
-  // Checking the confirmed BLOB first prevents a broken legacy URL from
-  // masking the image that the archive actually owns.
-  if (loggedIn && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
-    const cacheBuster = encodeURIComponent(show.imageSource || '0');
-    return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
 
   // Older imported archive records stored their selected poster in images[]
