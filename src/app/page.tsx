@@ -661,7 +661,6 @@ function adjustColor(hex: string, amount: number): string {
 // When the user is NOT logged in, we show only the gradient placeholder.
 function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
-  const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
 
   // 1. Programme artwork is the archive-card cover. Prefer the dedicated
   // programme gallery and never mix in explicitly classified decor galleries.
@@ -690,7 +689,9 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
 
   // 3. For other genres, prefer the database-backed image when the API
   // confirms that its BLOB exists.
-  if (loggedIn && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
+  // Archive-card artwork is public catalogue content: do not hide the stored image BLOB
+  // behind a login check. Authentication controls editing, not whether visitors can see covers.
+  if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
     const cacheBuster = encodeURIComponent(show.imageSource || '0');
     return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
