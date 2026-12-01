@@ -313,9 +313,9 @@ let browser;
       await linkCard.click();
       const linkChecks = [];
       for (const [field, label, hostPattern] of [
-        ['youtube', 'تماشا در یوتیوب', /(^|\\.)youtube\\.com$|(^|\\.)youtu\\.be$/i],
-        ['imdb', 'صفحهٔ IMDb', /(^|\\.)imdb\\.com$/i],
-        ['wikipedia', 'ویکی‌پدیا', /(^|\\.)wikipedia\\.org$/i],
+        ['youtube', 'تماشا در یوتیوب', /(^|\.)youtube\.com$|(^|\.)youtu\.be$/i],
+        ['imdb', 'صفحهٔ IMDb', /(^|\.)imdb\.com$/i],
+        ['wikipedia', 'ویکی‌پدیا', /(^|\.)wikipedia\.org$/i],
       ]) {
         const value = linkCandidate[field];
         if (!value) continue;
