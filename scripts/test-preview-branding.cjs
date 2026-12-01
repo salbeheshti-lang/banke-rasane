@@ -52,8 +52,10 @@ async function localCheck() {
   const thumbnailEnd = pageSource.indexOf('function generateThumbnailColors', thumbnailStart);
   assert(thumbnailStart >= 0 && thumbnailEnd > thumbnailStart, 'Archive card thumbnail resolver must exist');
   const thumbnailSource = pageSource.slice(thumbnailStart, thumbnailEnd);
-  assert(thumbnailSource.includes('[...cardImages].reverse().find'), 'Archive cards must prefer the newest imported programme image');
-  assert(thumbnailSource.indexOf('if (show.hasImage === true') < thumbnailSource.indexOf('const cardImages = show.programImages || []'), 'Stored database artwork must take priority over external gallery URLs');
+  assert(thumbnailSource.includes('[...programImages, ...legacyImages].reverse().find'), 'Archive cards must prefer the newest imported image from either gallery field');
+  assert(thumbnailSource.includes('data:image\\/'), 'Archive cards must recognize optimized inline image data URLs');
+  assert(thumbnailSource.indexOf('if (inlineImage)') < thumbnailSource.indexOf('if (show.hasImage === true'), 'Newest imported inline artwork must not be hidden by an older database image');
+  assert(thumbnailSource.includes('getApiUrl(\'api/image/\' + show.num)'), 'Archive cards must retain the database image fallback');
 
   const listRowStart = pageSource.indexOf('function ProgramListRow(');
   const listRowEnd = pageSource.indexOf('function ShowDetailsModal(', listRowStart);
