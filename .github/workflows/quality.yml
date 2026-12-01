@@ -109,5 +109,8 @@ jobs:
         env:
           DATABASE_URL: file:./db/custom.db
 
+      - name: Verify archive card images and PDF Worker logos
+        run: node scripts/test-preview-branding.cjs
+
       - name: Smoke-test local Cloudflare Worker preview
         run: bun run test:cloudflare-preview
