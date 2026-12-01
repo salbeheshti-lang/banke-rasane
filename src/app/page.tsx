@@ -684,7 +684,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   const latestGalleryImage = [...galleryImages].reverse().find((value) =>
     typeof value === 'string' && (value.startsWith('https://') || value.startsWith('http://') || value.startsWith('data:image/'))
   );
-  if (show.decorIncluded === true && latestGalleryImage) {
+  if (show.decorIncluded !== false && latestGalleryImage) {
     return { ...thumb, image: latestGalleryImage };
   }
 
