@@ -150,73 +150,12 @@ export async function POST(request: NextRequest) {
       .sort((a, b) => b[1] - a[1])
       .map(([category, count]) => [category, count.toLocaleString('fa-IR'), (count / shows.length * 100).toFixed(1) + '٪']);
 
-    // Add a small, real program image beside each row where the archive has one.
-    // The image column is bounded for very large reports to keep PDF generation
-    // predictable; all textual rows and metadata remain complete.
-    const showImageMap = new Map<number, string>();
-    const imageCandidates = shows.slice(0, 200);
-    const galleryDataUrl = (show: ShowRow) =>
-      [ ...(show.programImages || []), ...(show.images || []), show.programLogo || '' ]
-        .reverse()
-        .find((value) => typeof value === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/i.test(value));
-    if (imageCandidates.some(show => !!galleryDataUrl(show) || !!show.imageSource)) {
-      for (let offset = 0; offset < imageCandidates.length; offset += 6) {
-        const batch = imageCandidates.slice(offset, offset + 6);
-        await Promise.all(batch.map(async (show) => {
-          if (!show.num) return;
-          try {
-            let imageDataUrl = '';
-            const inlineImage = galleryDataUrl(show);
-            if (inlineImage) {
-              const mime = inlineImage.slice(5, inlineImage.indexOf(';')).toLowerCase();
-              if (mime === 'image/jpeg' || mime === 'image/jpg' || mime === 'image/png') {
-                imageDataUrl = inlineImage;
-              } else {
-                const converted = await fetch(apiBase + '/api/image/convert-pdf', {
-                  method: 'POST',
-                  headers: { Authorization: authorization, 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ dataUrl: inlineImage }),
-                  cache: 'no-store',
-                  signal: AbortSignal.timeout(15_000),
-                });
-                if (converted.ok) {
-                  const payload = await converted.json();
-                  if (typeof payload?.dataUrl === 'string' && /^data:image\/(?:jpeg|png);base64,/i.test(payload.dataUrl)) {
-                    imageDataUrl = payload.dataUrl;
-                  } else {
-                    console.warn('[PDF] Image conversion returned no supported data URL', { showNum: show.num });
-                  }
-                } else {
-                  const detail = await converted.clone().json().catch(() => ({}));
-                  console.warn('[PDF] Image conversion failed', { showNum: show.num, status: converted.status, error: detail?.error || 'unknown' });
-                }
-              }
-            }
-            if (!imageDataUrl && show.imageSource) {
-              const imageResponse = await fetch(apiBase + '/api/image/' + show.num + '?format=jpeg&v=' + encodeURIComponent(show.imageSource), {
-                headers: { Authorization: authorization },
-                cache: 'no-store',
-                signal: AbortSignal.timeout(12_000),
-              });
-              if (imageResponse.ok && /^image\/jpeg$/i.test((imageResponse.headers.get('content-type') || '').split(';')[0].trim())) {
-                const imageBytes = Buffer.from(await imageResponse.arrayBuffer());
-                if (imageBytes.length) imageDataUrl = 'data:image/jpeg;base64,' + imageBytes.toString('base64');
-              }
-            }
-            if (imageDataUrl) {
-              showImageMap.set(show.num, imageDataUrl);
-            } else if (inlineImage || show.imageSource) {
-              console.warn('[PDF] No embeddable image available for show', { showNum: show.num, hasInlineImage: !!inlineImage, hasImageSource: !!show.imageSource });
-            }
-          } catch {
-            // A missing or invalid optional image must not prevent a report.
-          }
-        }));
-      }
-    }
-    const imageLimitNote = shows.length > 200
-      ? 'برای حفظ حجم و سرعت فایل، تصویر برنامه فقط برای ۲۰۰ ردیف نخست درج شده است؛ تمام اطلاعات متنی همه ردیف‌ها کامل است.'
-      : '';
+    // PDF content remains text-only. Only the programme and organization
+    // brand marks are embedded in the cover and running header.
+    const programLogoDataUrls = [...new Set(shows
+      .map(show => show.programLogo)
+      .filter((value): value is string => typeof value === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/i.test(value)))].slice(0, 6);
+    const primaryProgramLogoDataUrl = programLogoDataUrls[0] || '';
 
     const pdfModule: any = await import('@digicole/pdfmake-rtl');
     const pdfMake: any = pdfModule.default || pdfModule;
@@ -252,6 +191,7 @@ export async function POST(request: NextRequest) {
     //    (left). ──
     const headerColumns: any[] = [];
     if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 22, alignment: 'right', margin: [0, 0, 0, 0] });
+    if (primaryProgramLogoDataUrl) headerColumns.push({ image: primaryProgramLogoDataUrl, width: 24, alignment: 'right', margin: [0, 0, 0, 0] });
     headerColumns.push({
       width: '*',
       text: title,
@@ -328,6 +268,12 @@ export async function POST(request: NextRequest) {
         },
         // Organization logo — prominent, centered.
         ...(logoDataUrl ? [{ image: logoDataUrl, width: 90, alignment: 'center', margin: [0, 8, 0, 12] }] : []),
+        ...(programLogoDataUrls.length ? [{
+          columns: programLogoDataUrls.map((image) => ({ image, fit: [54, 54], alignment: 'center', margin: [4, 4, 4, 10] })),
+          columnGap: 10,
+          alignment: 'center',
+          margin: [0, 4, 0, 12],
+        }] : []),
         // Report title + subtitle.
         { text: title, style: 'coverTitle' },
         { text: subtitle, style: 'coverSubtitle' },
@@ -393,12 +339,11 @@ export async function POST(request: NextRequest) {
         {
           table: {
             headerRows: 1,
-            widths: [28, 48, 108, 78, 140, '*'],
+            widths: [34, 120, 88, 150, '*'],
             dontBreakRows: false,
             body: [
               [
                 { text: 'ردیف', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
-                { text: 'تصویر', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
                 { text: 'نام برنامه', bold: true, color: '#FFFFFF', fillColor: brandGreen },
                 { text: 'دسته‌بندی', bold: true, color: '#FFFFFF', fillColor: brandGreen },
                 { text: 'مشخصات', bold: true, color: '#FFFFFF', fillColor: brandGreen },
@@ -406,9 +351,6 @@ export async function POST(request: NextRequest) {
               ],
               ...shows.map((show, index) => [
                 (index + 1).toLocaleString('fa-IR'),
-                showImageMap.get(show.num || -1)
-                  ? { image: showImageMap.get(show.num || -1), fit: [40, 40], alignment: 'center' }
-                  : { text: '—', alignment: 'center', color: '#94A3B8' },
                 text(show.name),
                 text(show.category),
                 [
