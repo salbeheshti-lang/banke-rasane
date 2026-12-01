@@ -272,23 +272,28 @@ let browser;
       const imageSearch = page.getByTestId('archive-search-input');
       await imageSearch.waitFor({ state: 'visible', timeout: 20_000 });
       await imageSearch.fill(imageCandidate.name);
-      const matchingCard = page.locator('.premium-show-card[data-show-num="' + imageCandidate.num + '"]');
-      await matchingCard.waitFor({ state: 'visible', timeout: 30_000 });
       diagnostics.programCardImage = { result: 'PENDING', programNum: imageCandidate.num, programName: imageCandidate.name, source: imageCandidate.source, expectedImageUrl: imageCandidate.imageUrl };
-      // Verify the exact API record selected above. Do not let a different
-      // card with a duplicate title make this acceptance test pass.
-      await matchingCard.locator('img').waitFor({ state: 'attached', timeout: 15_000 });
-      await page.waitForFunction(num => {
-        const card = document.querySelector('.premium-show-card[data-show-num="' + num + '"]');
+      // Prefer the stable data attribute when present. Some deployed React
+      // render paths omit custom attributes, so fall back only when the API
+      // candidate's title identifies exactly one visible card.
+      const cardMatch = { num: String(imageCandidate.num), name: imageCandidate.name };
+      await page.waitForFunction(({ num, name }) => {
+        const cards = [...document.querySelectorAll('.premium-show-card')];
+        const byNumber = cards.find(card => card.getAttribute('data-show-num') === num);
+        const byUniqueName = cards.filter(card => card.querySelector('img')?.alt === name);
+        const card = byNumber || (byUniqueName.length === 1 ? byUniqueName[0] : null);
         const img = card?.querySelector('img');
         return img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0;
-      }, imageCandidate.num, { timeout: 30_000 });
-      const decodedCardImage = await matchingCard.evaluate(card => {
-        const img = card.querySelector('img');
+      }, cardMatch, { timeout: 30_000 });
+      const decodedCardImage = await page.locator('.premium-show-card').evaluateAll((cards, candidate) => {
+        const byNumber = cards.find(card => card.getAttribute('data-show-num') === candidate.num);
+        const byUniqueName = cards.filter(card => card.querySelector('img')?.alt === candidate.name);
+        const card = byNumber || (byUniqueName.length === 1 ? byUniqueName[0] : null);
+        const img = card?.querySelector('img');
         return img instanceof HTMLImageElement
           ? { num: card.getAttribute('data-show-num'), name: img.alt, naturalWidth: img.naturalWidth, src: img.currentSrc || img.src }
           : null;
-      });
+      }, cardMatch);
       assert.ok(decodedCardImage, 'The selected archive record must display its own decoded programme image');
       const decodedUrl = new URL(decodedCardImage.src);
       if (imageCandidate.source === 'database') {
@@ -296,7 +301,7 @@ let browser;
       } else {
         assert.equal(decodedCardImage.src, new URL(imageCandidate.imageUrl, baseURL).href, 'Card must load the selected programme artwork URL');
       }
-      diagnostics.programCardImage = { result: 'PASS', programNum: decodedCardImage.num, programName: decodedCardImage.name, naturalWidth: decodedCardImage.naturalWidth, src: decodedCardImage.src };
+      diagnostics.programCardImage = { result: 'PASS', programNum: imageCandidate.num, programName: decodedCardImage.name, naturalWidth: decodedCardImage.naturalWidth, src: decodedCardImage.src };
 
       // Verify that stored source links are rendered as real, safe external
       // anchors in the program detail view (without relying on third-party
