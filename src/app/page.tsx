@@ -650,19 +650,21 @@ function adjustColor(hex: string, amount: number): string {
 //      via the fetch-image endpoint.
 //   3. Gradient placeholder (no image).
 //
-// Note: show.images[] may also contain LOCAL file paths (e.g. /program-images/
-// p4_img1.png) from the original seed data. The user has stated these are
-// "incorrect movie posters, not actual decor photos", so we deliberately
-// SKIP any image that doesn't start with http(s)://.
-//
-// When the user is NOT logged in, we show only the gradient placeholder.
+// Note: show.images[] may contain LOCAL file paths from the original seed data;
+// those paths are not rendered directly. Optimized data URLs and external HTTPS
+// image URLs are renderable. The DB-backed BLOB fallback still requires login.
 function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
   const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
 
-  // 1. Prefer the first EXTERNAL image URL the user fetched (Wikipedia/IMDb).
+  // 1. Prefer the optimized imported image first. Data URLs are self-contained,
+  // so cards render immediately without another network request or stale cache.
   if (show.images && show.images.length > 0) {
-    const externalUrl = show.images.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
+    const dataUrl = show.images.find((u) => typeof u === 'string' && /^data:image\\//i.test(u));
+    if (dataUrl) {
+      return { ...thumb, image: dataUrl };
+    }
+    const externalUrl = show.images.find((u) => typeof u === 'string' && /^https?:\\/\\//i.test(u));
     if (externalUrl) {
       return { ...thumb, image: externalUrl };
     }
@@ -671,14 +673,11 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
 
   // 2. Try the DB-backed image BLOB (may return 404 → onError hides the <img>).
   if (loggedIn) {
-    // Use imageSource as a cache-buster so that when an image is freshly
-    // fetched, the URL changes and the browser re-requests it instead of
-    // serving a stale 404 from its internal cache.
     const cacheBuster = show.imageSource ? encodeURIComponent(show.imageSource) : '0';
     return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
 
-  // 3. Not logged in — no image.
+  // 3. No renderable imported image and no authenticated BLOB access.
   return { ...thumb, image: null };
 }
 
