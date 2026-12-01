@@ -182,7 +182,7 @@ async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
     // IMDb can return a bot challenge without image metadata. Use OMDb as a
     // fallback, then try the page's og:image if the lookup has no poster.
     const omdbUrl = new URL('https://www.omdbapi.com/');
-    omdbUrl.search = new URLSearchParams({ i: match[1], apikey: 'demo' }).toString();
+    omdbUrl.search = new URLSearchParams({ i: match[1], apikey: process.env.OMDB_API_KEY || 'demo' }).toString();
     const omdbResponse = await fetchRetry(omdbUrl.href, {
       headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
     });
