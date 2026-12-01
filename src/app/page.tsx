@@ -672,7 +672,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
       /^data:image\//i.test(value) ||
       /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
     );
-  const dedicatedArtwork = cardImages.find(isRenderableImage);
+  const dedicatedArtwork = [...cardImages].reverse().find(isRenderableImage);
   if (dedicatedArtwork) {
     return { ...thumb, image: dedicatedArtwork };
   }
