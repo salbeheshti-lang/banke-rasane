@@ -75,9 +75,6 @@ type ShowRow = {
   socialPost?: string;
   tags?: string[];
   videos?: string[];
-  images?: string[];
-  programImages?: string[];
-  imageSource?: string;
   isFilm?: boolean;
   decorIncluded?: boolean;
   programLogo?: string;
@@ -247,7 +244,7 @@ export async function POST(request: NextRequest) {
       },
       content: [
         // ────────────────────────────────────────────────────────────────
-        // COVER PAGE — professional first page with both logos, title,
+        // COVER PAGE — professional first page with organization/programme logos, title,
         // organization, date and summary stats.
         // ────────────────────────────────────────────────────────────────
         // Top brand band: app logo + app name on a green ribbon.
