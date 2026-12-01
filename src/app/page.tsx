@@ -685,7 +685,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   // confirms that its BLOB exists.
   // Archive-card artwork is public catalogue content: do not hide the stored image BLOB
   // behind a login check. Authentication controls editing, not whether visitors can see covers.
-  if (show.hasImage === true || !!show.imageSource) {
+  if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
     const cacheBuster = encodeURIComponent(show.imageSource || '0');
     return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
