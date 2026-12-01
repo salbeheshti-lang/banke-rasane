@@ -7,23 +7,48 @@ import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-function getClientLogoDataUrl(): string {
-  const fileName = path.basename(CLIENT_BRANDING.logoColorPath);
-  const candidate = path.join(process.cwd(), 'public', fileName);
+// Logo loading strategy: try the local filesystem first (works on Node /
+// Electron / standalone builds where process.cwd()/public exists), then fall
+// back to fetching the asset over HTTP from the deployed origin. The HTTP
+// fallback is what makes the logos appear on Cloudflare Workers, where `fs`
+// is unavailable and `process.cwd()/public` does not resolve to the bundled
+// assets — the Worker serves /banke-rasane-logo.png etc. as static assets.
+async function fetchStaticAssetAsDataUrl(request: NextRequest, assetPath: string): Promise<string> {
+  // 1. Local filesystem (Node / Electron / standalone).
   try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without optional client branding. */ }
-  console.warn('[PDF] Client logo not found in packaged public paths');
+    const candidate = path.join(process.cwd(), 'public', assetPath);
+    if (fs.existsSync(candidate)) {
+      const buf = fs.readFileSync(candidate);
+      const ext = path.extname(assetPath).slice(1).toLowerCase();
+      const mime = ext === 'svg' ? 'image/svg+xml' : ext === 'webp' ? 'image/webp' : 'image/png';
+      return `data:${mime};base64,${buf.toString('base64')}`;
+    }
+  } catch { /* not on a filesystem-backed runtime — fall through to HTTP */ }
+
+  // 2. HTTP fetch from the deployed origin (Cloudflare Worker / Render / any
+  //    deployment that serves /public as static assets).
+  try {
+    const origin = request.nextUrl.origin;
+    const url = new URL('/' + assetPath.replace(/^\/+/, ''), origin).toString();
+    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+    if (response.ok) {
+      const mime = (response.headers.get('content-type') || 'image/png').split(';')[0].trim();
+      if (/^image\//i.test(mime) || mime === 'application/octet-stream') {
+        const buf = Buffer.from(await response.arrayBuffer());
+        if (buf.length) return `data:${mime};base64,${buf.toString('base64')}`;
+      }
+    }
+  } catch { /* origin fetch failed — logo will be omitted */ }
+  console.warn('[PDF] Logo asset not found via fs or origin fetch:', assetPath);
   return '';
 }
 
-function getAppLogoDataUrl(): string {
-  const candidate = path.join(process.cwd(), 'public', 'banke-rasane-logo.png');
-  try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without the optional app logo. */ }
-  console.warn('[PDF] BankResaneh app logo not found in packaged public paths');
-  return '';
+function getClientLogoDataUrl(request: NextRequest): Promise<string> {
+  return fetchStaticAssetAsDataUrl(request, path.basename(CLIENT_BRANDING.logoColorPath));
+}
+
+function getAppLogoDataUrl(request: NextRequest): Promise<string> {
+  return fetchStaticAssetAsDataUrl(request, 'banke-rasane-logo.png');
 }
 
 type ShowRow = {
@@ -112,8 +137,8 @@ export async function POST(request: NextRequest) {
       const encoded = Buffer.from(await logoResponse.arrayBuffer()).toString('base64');
       logoDataUrl = `data:${mime};base64,${encoded}`;
     }
-    const clientLogoDataUrl = getClientLogoDataUrl();
-    const appLogoDataUrl = getAppLogoDataUrl();
+    const clientLogoDataUrl = await getClientLogoDataUrl(request);
+    const appLogoDataUrl = await getAppLogoDataUrl(request);
     const categories = new Map<string, number>();
     for (const show of shows) {
       const category = text(show.category, 'سایر').replace(/^\d+\.\s*/, '');
