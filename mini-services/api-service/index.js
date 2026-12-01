@@ -25,6 +25,8 @@ const NORMALIZED_HOST = HOST.replace(/^\[|\]$/g, '').toLowerCase();
 const IS_LOOPBACK_HOST = NORMALIZED_HOST === 'localhost' || NORMALIZED_HOST === '::1' ||
   /^127(?:\.\d{1,3}){3}$/.test(NORMALIZED_HOST);
 const INITIAL_ADMIN_PASSWORD = process.env.BANKRESANEH_ADMIN_PASSWORD || '';
+// Single-flight guard protects the 512 MiB preview API instance from concurrent video uploads.
+let videoTranscodeInProgress = false;
 
 // ---------------------------------------------------------------------------
 // DB setup
@@ -1516,45 +1518,69 @@ const server = Bun.serve({
     if (pathname === '/api/video/transcode' && method === 'POST') {
       const user = requirePermission(req, 'edit_shows');
       if (!user) return permissionFailure(req, 'شما اجازه ویرایش و پردازش ویدیو را ندارید');
-      const declaredUploadBytes = Number(req.headers.get('content-length') || 0);
-      if (declaredUploadBytes > 210 * 1024 * 1024) return json({ error: 'حجم درخواست ویدئو بیشتر از حد مجاز است' }, 413, req);
-      let form;
-      try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری ویدیو نامعتبر است' }, 400, req); }
-      const file = form.get('file');
-      if (!file || typeof file.arrayBuffer !== 'function' || typeof file.size !== 'number') {
-        return json({ error: 'فایل ویدیو انتخاب نشده است' }, 400, req);
+      // The free API instance has a 512 MiB memory ceiling. Do not let multiple
+      // multipart uploads/transcoders allocate memory and FFmpeg workers at once.
+      if (videoTranscodeInProgress) {
+        return json({ error: 'پردازش ویدیوی دیگری در حال انجام است؛ کمی بعد دوباره تلاش کنید' }, 429, req);
       }
-      const extension = String(file.name || '').split('.').pop()?.toLowerCase() || '';
-      const supportedExtensions = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'mpeg', 'mpg', '3gp', 'ts', 'flv', 'wmv']);
-      if (!(String(file.type || '').toLowerCase().startsWith('video/') || supportedExtensions.has(extension))) {
-        return json({ error: 'نوع فایل ویدیو پشتیبانی نمی‌شود' }, 415, req);
-      }
-      if (file.size < 1 || file.size > VIDEO_TRANSCODE_LIMITS.maxInputBytes) {
-        return json({ error: 'حجم فایل ورودی باید حداکثر ۲۰۰ مگابایت باشد' }, 413, req);
-      }
-      const startSeconds = Number(form.get('start'));
-      const endSeconds = Number(form.get('end'));
-      if (!Number.isFinite(startSeconds) || !Number.isFinite(endSeconds) ||
-          startSeconds < 0 || endSeconds <= startSeconds ||
-          endSeconds - startSeconds > VIDEO_TRANSCODE_LIMITS.maxClipSeconds) {
-        return json({ error: 'بازه برش باید معتبر و حداکثر ۳۰ ثانیه باشد' }, 400, req);
-      }
+      videoTranscodeInProgress = true;
       try {
-        const output = await transcodeVideoToMp4(file, startSeconds, endSeconds);
-        logActivity(user, 'transcode_video', 'video', String(file.name || 'uploaded video').slice(0, 120),
-          'Created H.264/AAC MP4 clip (' + (endSeconds - startSeconds).toFixed(1) + ' seconds)');
-        return json({
-          dataUrl: 'data:video/mp4;base64,' + output.toString('base64'),
-          mime: 'video/mp4',
-          size: output.length,
-          duration: Number((endSeconds - startSeconds).toFixed(3)),
-        }, 200, req);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Video conversion failed';
-        if (message.includes('larger than 8 MiB')) return json({ error: 'حجم خروجی MP4 بیشتر از ۸ مگابایت است؛ بازه کوتاه‌تری انتخاب کنید' }, 413, req);
-        if (message.includes('180-second')) return json({ error: 'پردازش ویدیو بیش از سه دقیقه طول کشید؛ فایل سبک‌تر یا بازه کوتاه‌تری انتخاب کنید' }, 504, req);
-        console.error('[video-transcode] conversion failed:', message.slice(0, 1400));
-        return json({ error: 'تبدیل ویدیو به MP4 ناموفق بود؛ سلامت فایل و پشتیبانی کدک ورودی را بررسی کنید' }, 422, req);
+        const declaredUploadBytes = Number(req.headers.get('content-length') || 0);
+        if (declaredUploadBytes > 210 * 1024 * 1024) return json({ error: 'حجم درخواست ویدئو بیشتر از حد مجاز است' }, 413, req);
+        let form;
+        try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری ویدیو نامعتبر است' }, 400, req); }
+        const file = form.get('file');
+        if (!file || typeof file.arrayBuffer !== 'function' || typeof file.size !== 'number') {
+          return json({ error: 'فایل ویدیو انتخاب نشده است' }, 400, req);
+        }
+        const extension = String(file.name || '').split('.').pop()?.toLowerCase() || '';
+        const supportedExtensions = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'mpeg', 'mpg', '3gp', 'ts', 'flv', 'wmv']);
+        if (!(String(file.type || '').toLowerCase().startsWith('video/') || supportedExtensions.has(extension))) {
+          return json({ error: 'نوع فایل ویدیو پشتیبانی نمی‌شود' }, 415, req);
+        }
+        if (file.size < 1 || file.size > VIDEO_TRANSCODE_LIMITS.maxInputBytes) {
+          return json({ error: 'حجم فایل ورودی باید حداکثر ۲۰۰ مگابایت باشد' }, 413, req);
+        }
+        const startSeconds = Number(form.get('start'));
+        const endSeconds = Number(form.get('end'));
+        if (!Number.isFinite(startSeconds) || !Number.isFinite(endSeconds) ||
+            startSeconds < 0 || endSeconds <= startSeconds ||
+            endSeconds - startSeconds > VIDEO_TRANSCODE_LIMITS.maxClipSeconds) {
+          return json({ error: 'بازه برش باید معتبر و حداکثر ۳۰ ثانیه باشد' }, 400, req);
+        }
+        const startedAt = Date.now();
+        console.info('[video-transcode] started', JSON.stringify({
+          inputBytes: file.size,
+          durationSeconds: Number((endSeconds - startSeconds).toFixed(3)),
+        }));
+        try {
+          const output = await transcodeVideoToMp4(file, startSeconds, endSeconds);
+          logActivity(user, 'transcode_video', 'video', String(file.name || 'uploaded video').slice(0, 120),
+            'Created H.264/AAC MP4 clip (' + (endSeconds - startSeconds).toFixed(1) + ' seconds)');
+          console.info('[video-transcode] completed', JSON.stringify({
+            inputBytes: file.size,
+            outputBytes: output.length,
+            elapsedMs: Date.now() - startedAt,
+          }));
+          return json({
+            dataUrl: 'data:video/mp4;base64,' + output.toString('base64'),
+            mime: 'video/mp4',
+            size: output.length,
+            duration: Number((endSeconds - startSeconds).toFixed(3)),
+          }, 200, req);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Video conversion failed';
+          if (message.includes('larger than 8 MiB')) return json({ error: 'حجم خروجی MP4 بیشتر از ۸ مگابایت است؛ بازه کوتاه‌تری انتخاب کنید' }, 413, req);
+          if (message.includes('180-second')) return json({ error: 'پردازش ویدیو بیش از سه دقیقه طول کشید؛ فایل سبک‌تر یا بازه کوتاه‌تری انتخاب کنید' }, 504, req);
+          console.error('[video-transcode] conversion failed:', JSON.stringify({
+            inputBytes: file.size,
+            elapsedMs: Date.now() - startedAt,
+            message: message.slice(0, 1400),
+          }));
+          return json({ error: 'تبدیل ویدیو به MP4 ناموفق بود؛ سلامت فایل و پشتیبانی کدک ورودی را بررسی کنید' }, 422, req);
+        }
+      } finally {
+        videoTranscodeInProgress = false;
       }
     }
 
