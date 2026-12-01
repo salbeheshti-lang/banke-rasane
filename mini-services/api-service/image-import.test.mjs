@@ -80,9 +80,19 @@ test('rejects redirect to an unapproved image host', async () => {
   assert.equal(result.status, 400);
 });
 
-test('rejects arbitrary source hosts before making a network request', async () => {
+test('accepts direct image URLs from any public HTTPS host', async () => {
   let called = false;
   const result = await importImageFromUrl('https://evil.example/image.png', async () => {
+    called = true;
+    return imageResponse();
+  });
+  assert.equal(result.status, 200);
+  assert.equal(called, true);
+});
+
+test('rejects private network image hosts before making a request', async () => {
+  let called = false;
+  const result = await importImageFromUrl('https://127.0.0.1/image.png', async () => {
     called = true;
     return imageResponse();
   });
@@ -94,7 +104,7 @@ test('rejects oversized streamed images even when Content-Length is absent', asy
   const body = new ReadableStream({
     start(controller) {
       const chunk = new Uint8Array(5 * 1024 * 1024);
-      for (let index = 0; index < 6; index++) controller.enqueue(chunk);
+      for (let index = 0; index < 11; index++) controller.enqueue(chunk);
       controller.close();
     },
   });
