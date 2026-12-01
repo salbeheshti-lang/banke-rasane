@@ -8079,38 +8079,25 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const pdfReady = format === 'pdf' && !!pdfPreviewBlob && !!pdfPreviewUrl && pdfPreviewKey === previewKey;
   const pdfPreviewLoading = format === 'pdf' && !pdfReady && !pdfPreviewError;
 
-  const makePdfThumbnail = async (blob: Blob): Promise<string | null> => {
-    const objectUrl = URL.createObjectURL(blob);
-    try {
-      const image = new window.Image();
-      await new Promise<void>((resolve, reject) => {
-        image.onload = () => resolve();
-        image.onerror = () => reject(new Error('تصویر برنامه قابل خواندن نیست'));
-        image.src = objectUrl;
-      });
-      if (!image.naturalWidth || !image.naturalHeight) return null;
-      const scale = Math.min(1, 96 / image.naturalWidth, 96 / image.naturalHeight);
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-      const context = canvas.getContext('2d');
-      if (!context) return null;
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/jpeg', 0.76);
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-    }
+  const makePdfLogoDataUrl = async (blob: Blob): Promise<string | null> => {
+    if (!blob.type.startsWith('image/')) return null;
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
   };
 
   const preparePdfShows = async (sourceShows: TalkShow[], signal: AbortSignal): Promise<TalkShow[]> => {
-    // Keep the request payload small while preserving the dedicated programme
-    // logo separately from the poster/thumbnail. The logo is required on the
-    // report cover and in every running page header.
+    // PDF reports use only the programme logo and the organization logo.
+    // Posters, gallery photos and archive thumbnails are deliberately excluded.
     const prepared: TalkShow[] = sourceShows.map((show) => ({
       ...show,
       programLogo: undefined,
       images: [],
       programImages: [],
+      imageSource: undefined,
     }));
     const candidates = sourceShows.slice(0, 24);
     for (let offset = 0; offset < candidates.length; offset += 6) {
@@ -8118,34 +8105,13 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       await Promise.all(batch.map(async (show, batchIndex) => {
         const targetIndex = offset + batchIndex;
         try {
-          let compactProgramLogo: string | undefined;
-          if (typeof show.programLogo === 'string' && show.programLogo) {
-            const logoResponse = await fetch(show.programLogo, { signal });
-            if (logoResponse.ok) {
-              compactProgramLogo = (await makePdfThumbnail(await logoResponse.blob())) || undefined;
-            }
-          }
-
-          const artwork = (show.programImages || []).find((image) =>
-            typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image))
-          );
-          let imageBlob: Blob | null = null;
-          if (artwork) {
-            const response = await fetch(artwork, { signal });
-            if (response.ok) imageBlob = await response.blob();
-          } else if (show.imageSource) {
-            const imageUrl = getApiUrl('api/image/' + show.num + '?v=' + encodeURIComponent(show.imageSource));
-            const response = await fetch(imageUrl, { headers: authHeaders(), cache: 'no-store', signal });
-            if (response.ok) imageBlob = await response.blob();
-          }
-          const thumbnail = imageBlob ? await makePdfThumbnail(imageBlob) : undefined;
-          prepared[targetIndex] = {
-            ...show,
-            programLogo: compactProgramLogo,
-            images: thumbnail ? [thumbnail] : [],
-          };
+          if (typeof show.programLogo !== 'string' || !show.programLogo) return;
+          const logoResponse = await fetch(show.programLogo, { signal, cache: 'no-store' });
+          if (!logoResponse.ok) return;
+          const logoDataUrl = await makePdfLogoDataUrl(await logoResponse.blob());
+          if (logoDataUrl) prepared[targetIndex] = { ...prepared[targetIndex], programLogo: logoDataUrl };
         } catch {
-          // A missing optional image must not prevent the complete text report.
+          // A missing optional programme logo must not prevent the text report.
         }
       }));
       if (signal.aborted) break;
