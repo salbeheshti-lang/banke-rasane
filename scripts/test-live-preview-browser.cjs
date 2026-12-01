@@ -208,10 +208,13 @@ let browser;
       // Reproduce the user's single-select and multi-select report exports
       // against the live Worker after a real authenticated login.
       const pdfWebpFixture = 'data:image/webp;base64,' + (await sharp({
-        create: { width: 2, height: 2, channels: 3, background: { r: 30, g: 120, b: 80 } },
+        create: { width: 8, height: 8, channels: 3, background: { r: 30, g: 120, b: 80 } },
       }).webp().toBuffer()).toString('base64');
-      const pdfAcceptance = await page.evaluate(async ({ token, fixtureImage }) => {
-        const makeShow = (num, name) => {
+      const pdfPngFixture = 'data:image/png;base64,' + (await sharp({
+        create: { width: 8, height: 8, channels: 3, background: { r: 20, g: 90, b: 160 } },
+      }).png().toBuffer()).toString('base64');
+      const pdfAcceptance = await page.evaluate(async ({ token, webpImage, pngImage }) => {
+        const makeShow = (num, name, fixtureImage) => {
           return {
             num, name, category: 'گفتگو', country: 'بین‌المللی', year: '2024',
             descriptionFa: 'رکورد آزمایشی برای بررسی خروجی PDF در پریویو.',
@@ -219,6 +222,14 @@ let browser;
             elements: [], materials: [], images: [], programImages: [fixtureImage], programLogo: fixtureImage, videos: [], tags: [],
           };
         };
+        const conversionResponse = await fetch('/api/image/convert-pdf', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, 'X-BankResaneh-Api-Base': window.location.origin },
+          body: JSON.stringify({ dataUrl: webpImage }),
+          cache: 'no-store',
+        });
+        const conversionPayload = await conversionResponse.json().catch(() => ({}));
+        const imageConversion = { status: conversionResponse.status, hasJpegDataUrl: typeof conversionPayload.dataUrl === 'string' && conversionPayload.dataUrl.startsWith('data:image/jpeg;base64,'), error: conversionPayload.error || null };
         const runExport = async (label, shows) => {
           const startedAt = performance.now();
           const response = await fetch('/api/export-pdf-file', {
@@ -251,13 +262,16 @@ let browser;
           };
         };
         return {
-          single: await runExport('single', [makeShow(990001, 'PDF Single Acceptance')]),
+          imageConversion,
+          single: await runExport('single', [makeShow(990001, 'PDF Single Acceptance', pngImage)]),
           multiple: await runExport('multiple', [
-            makeShow(990001, 'PDF Multi Acceptance A'),
-            makeShow(990002, 'PDF Multi Acceptance B'),
+            makeShow(990001, 'PDF Multi Acceptance A', webpImage),
+            makeShow(990002, 'PDF Multi Acceptance B', pngImage),
           ]),
         };
-      }, { token: loginData.token, fixtureImage: pdfWebpFixture });
+      }, { token: loginData.token, webpImage: pdfWebpFixture, pngImage: pdfPngFixture });
+      assert.equal(pdfAcceptance.imageConversion.status, 200, 'WebP-to-JPEG conversion endpoint must return HTTP 200');
+      assert.equal(pdfAcceptance.imageConversion.hasJpegDataUrl, true, 'WebP-to-JPEG conversion must return a JPEG data URL');
       diagnostics.pdfExport = pdfAcceptance;
       for (const result of [pdfAcceptance.single, pdfAcceptance.multiple]) {
         assert.equal(result.status, 200, 'Authenticated ' + result.label + ' PDF export must return HTTP 200');
