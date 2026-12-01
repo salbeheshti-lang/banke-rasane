@@ -1,35 +1,62 @@
 import sharp from 'sharp';
 
-const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
-const MAX_SOURCE_PIXELS = 40_000_000;
-const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
-const ALLOWED_IMAGE_HOSTS = new Set([
-  'm.media-amazon.com',
-  'images-na.ssl-images-amazon.com',
-  'upload.wikimedia.org',
-  'thumb.wikimedia.org',
-  'images.unsplash.com',
-  'i.imgur.com',
-  'cdn.pixabay.com',
-  'images.pexels.com',
-  'image.tmdb.org',
-  'media.themoviedb.org',
-  'static.wikia.nocookie.net',
-  'ichef.bbci.co.uk',
-  'media.cnn.com',
-  'cdn.cnn.com',
-]);
+// Mirrors src/lib/edge-image-fetch.ts: accept ANY HTTPS image URL (with SSRF
+// guard), resolve Wikipedia / Wikimedia Commons / IMDb page URLs, and fall
+// back to og:image scraping for any other public page URL. The edge Worker
+// normally downloads bytes and forwards them as multipart; this JSON-{url}
+// path is used by direct callers (e.g. the Electron desktop app).
+
+const MAX_SOURCE_BYTES = 50 * 1024 * 1024; // 50 MiB
+const MAX_SOURCE_PIXELS = 60_000_000;
+const MAX_OUTPUT_BYTES = 4 * 1024 * 1024; // 4 MiB — raised from 2 so large posters survive
+
 const SUPPORTED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg', 'image/jpg', 'image/png', 'image/x-png', 'image/webp', 'image/gif', 'image/avif',
   'image/tiff', 'image/x-tiff', 'image/bmp', 'image/x-ms-bmp', 'image/svg+xml', 'image/heic', 'image/heif',
   'image/jp2', 'image/jpx', 'image/jxl', 'image/x-icon', 'image/vnd.microsoft.icon', 'application/octet-stream', 'binary/octet-stream',
 ]);
 
-function isAllowedImageUrl(value) {
+const BROWSER_HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  Accept:
+    'image/avif,image/webp,image/png,image/jpeg,image/gif,image/tiff,image/bmp,image/svg+xml,image/heic,image/heif,image/jp2,image/jpx,image/jxl,image/x-icon,*/*;q=0.8',
+  'Accept-Language': 'en-US,en;q=0.9,fa;q=0.8',
+  'Sec-Fetch-Dest': 'image',
+  'Sec-Fetch-Mode': 'no-cors',
+  'Sec-Fetch-Site': 'cross-site',
+};
+
+function isPrivateOrReservedHost(hostname) {
+  const h = String(hostname || '').toLowerCase();
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  if (h === 'metadata.google.internal' || h === 'metadata') return true;
+  if (h === '169.254.169.254') return true;
+  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+  }
+  if (h === '::1' || h === '::' || h.startsWith('fe80') || h.startsWith('fc') || h.startsWith('fd')) return true;
+  if (h.startsWith('[') && h.endsWith(']')) {
+    const inner = h.slice(1, -1);
+    if (inner === '::1' || inner === '::' || inner.startsWith('fe80') || inner.startsWith('fc') || inner.startsWith('fd')) return true;
+  }
+  return false;
+}
+
+function isAcceptableImageUrl(value) {
   try {
     const url = new URL(value);
-    if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return null;
-    if (!ALLOWED_IMAGE_HOSTS.has(url.hostname.toLowerCase())) return null;
+    if (url.protocol !== 'https:') return null;
+    if (url.username || url.password) return null;
+    if (url.port && url.port !== '443') return null;
+    if (isPrivateOrReservedHost(url.hostname)) return null;
     return url;
   } catch {
     return null;
@@ -45,7 +72,58 @@ function decodeHtml(value) {
     .replace(/&gt;/g, '>');
 }
 
-async function resolvePageImageUrl(pageUrl, fetchImpl) {
+async function fetchRetry(url, opts = {}, retries = 1, fetchImpl = fetch) {
+  for (let i = 0; i <= retries; i++) {
+    try {
+      const r = await fetchImpl(url, { ...opts, signal: opts.signal || AbortSignal.timeout(15_000) });
+      if (r.ok) return r;
+      if (r.status === 429 || r.status === 503) {
+        await new Promise((x) => setTimeout(x, 2500 * (i + 1)));
+        continue;
+      }
+      return null;
+    } catch {
+      if (i === retries) return null;
+      await new Promise((x) => setTimeout(x, 1200));
+    }
+  }
+  return null;
+}
+
+function isWikiHost(host) {
+  return host === 'wikipedia.org' || host.endsWith('.wikipedia.org') || host === 'commons.wikimedia.org';
+}
+function isImdbHost(host) {
+  return host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com';
+}
+
+async function scrapePageOgImage(pageUrl, fetchImpl) {
+  const response = await fetchRetry(pageUrl.href, {
+    headers: { ...BROWSER_HEADERS, Accept: 'text/html,application/xhtml+xml' },
+  }, 1, fetchImpl);
+  if (!response) return null;
+  const html = await response.text();
+  const candidates = [
+    /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
+    /<meta[^>]+name=["']og:image["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i,
+    /<meta[^>]+property=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
+    /<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']/i,
+  ];
+  for (const pattern of candidates) {
+    const match = html.match(pattern);
+    if (!match?.[1]) continue;
+    const raw = decodeHtml(match[1].replace(/\\u0026/g, '&'));
+    const resolved = new URL(raw, pageUrl);
+    const image = isAcceptableImageUrl(resolved.href);
+    if (image) return image;
+  }
+  return null;
+}
+
+async function resolveKnownPageImageUrl(pageUrl, fetchImpl) {
   const host = pageUrl.hostname.toLowerCase();
   if (host === 'commons.wikimedia.org') {
     let fileTitle = '';
@@ -64,15 +142,14 @@ async function resolvePageImageUrl(pageUrl, fetchImpl) {
       action: 'query', format: 'json', prop: 'imageinfo', iiprop: 'url',
       iiurlwidth: '1600', titles: fileTitle.trim(),
     }).toString();
-    const response = await fetchImpl(apiUrl.href, {
-      headers: { 'User-Agent': 'BankResaneh/2.0 (image import)', Accept: 'application/json' },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!response.ok) return null;
+    const response = await fetchRetry(apiUrl.href, {
+      headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+    }, 1, fetchImpl);
+    if (!response) return null;
     const data = await response.json();
     const page = Object.values(data?.query?.pages || {})[0];
     const candidate = page?.imageinfo?.[0]?.thumburl || page?.imageinfo?.[0]?.url;
-    return typeof candidate === 'string' ? isAllowedImageUrl(candidate) : null;
+    return typeof candidate === 'string' ? isAcceptableImageUrl(candidate) : null;
   }
   if (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) {
     const firstLabel = host.split('.')[0];
@@ -90,45 +167,40 @@ async function resolvePageImageUrl(pageUrl, fetchImpl) {
     }
     if (!title.trim()) return null;
     const summaryUrl = 'https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.trim());
-    const response = await fetchImpl(summaryUrl, {
-      headers: { 'User-Agent': 'BankResaneh/2.0 (image import)', Accept: 'application/json' },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!response.ok) return null;
+    const response = await fetchRetry(summaryUrl, {
+      headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+    }, 1, fetchImpl);
+    if (!response) return null;
     const data = await response.json();
     const candidate = data?.originalimage?.source || data?.thumbnail?.source;
-    return typeof candidate === 'string' ? isAllowedImageUrl(candidate) : null;
+    return typeof candidate === 'string' ? isAcceptableImageUrl(candidate) : null;
   }
-
-  if (host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com') {
-    const match = pageUrl.pathname.match(/^\/title\/(tt\d+)/i);
+  if (isImdbHost(host)) {
+    const match = pageUrl.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || pageUrl.href.match(/\b(tt\d+)\b/i);
     if (!match) return null;
-    // IMDb pages are behind Cloudflare bot protection — datacenter IPs (and
-    // the Electron host in some regions) get a 202 challenge instead of HTML.
-    // Use the OMDb API to resolve the poster URL reliably.
-    const omdbKey = (typeof process !== 'undefined' && process.env?.OMDB_API_KEY) || 'thewdb';
-    const omdbResponse = await fetchImpl(
-      'https://www.omdbapi.com/?i=' + encodeURIComponent(match[1]) + '&apikey=' + encodeURIComponent(omdbKey),
-      { headers: { 'User-Agent': 'BankResaneh/2.0 (image import)', Accept: 'application/json' }, signal: AbortSignal.timeout(12_000) },
-    );
-    if (!omdbResponse.ok) return null;
-    try {
-      const data = await omdbResponse.json();
-      const poster = typeof data?.Poster === 'string' ? data.Poster : '';
-      if (poster && /^https:\/\//i.test(poster) && poster !== 'N/A') {
-        const image = isAllowedImageUrl(poster);
-        if (image) return image;
-      }
-    } catch {
-      // Malformed OMDb JSON — fall through.
-    }
+    return await scrapePageOgImage(pageUrl, fetchImpl);
   }
   return null;
 }
 
+function looksLikeImage(bytes) {
+  if (!bytes || bytes.length < 4) return false;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return true;
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return true;
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return true;
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[8] === 0x57) return true;
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) return true;
+  if ((bytes[0] === 0x49 && bytes[1] === 0x49) || (bytes[0] === 0x4d && bytes[1] === 0x4d)) return true;
+  if (bytes.length > 5 && bytes[0] === 0x3c && bytes[1] === 0x3f) return true;
+  if (bytes.length > 4 && bytes[0] === 0x3c && bytes[1] === 0x73) return true;
+  if (bytes.length >= 12 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) return true;
+  if (bytes[0] === 0x00 && bytes[1] === 0x00 && bytes[2] === 0x01 && bytes[3] === 0x00) return true;
+  return false;
+}
+
 export async function optimizeImageBuffer(source) {
   const bytes = Buffer.isBuffer(source) ? source : Buffer.from(source);
-  if (!bytes.length || bytes.length > MAX_SOURCE_BYTES) throw new Error('Image source exceeds the 25 MiB limit.');
+  if (!bytes.length || bytes.length > MAX_SOURCE_BYTES) throw new Error('Image source exceeds the 50 MiB limit.');
   const metadata = await sharp(bytes, { limitInputPixels: MAX_SOURCE_PIXELS, failOn: 'error' }).metadata();
   if (metadata.format === 'svg') {
     const svg = bytes.toString('utf8');
@@ -140,10 +212,10 @@ export async function optimizeImageBuffer(source) {
   if (!metadata.format || !supportedFormats.has(metadata.format)) throw new Error('Unsupported image format.');
   const output = await sharp(bytes, { limitInputPixels: MAX_SOURCE_PIXELS, failOn: 'error' })
     .rotate()
-    .resize(1200, 1800, { fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 82 })
+    .resize(1600, 2400, { fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: 86 })
     .toBuffer();
-  if (output.length > MAX_OUTPUT_BYTES) throw new Error('Optimized image exceeds the 2 MiB output limit.');
+  if (output.length > MAX_OUTPUT_BYTES) throw new Error('Optimized image exceeds the 4 MiB output limit.');
   return output;
 }
 
@@ -185,50 +257,50 @@ function failure(status, error) {
 
 export async function importImageFromUrl(rawUrl, fetchImpl = fetch) {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return failure(400, 'لینک تصویر الزامی است');
-  let target = isAllowedImageUrl(rawUrl.trim());
+  let target = isAcceptableImageUrl(rawUrl.trim());
   if (!target) {
     let pageUrl;
     try {
       pageUrl = new URL(rawUrl.trim());
     } catch {
-      return failure(400, 'لینک تصویر یا صفحهٔ ویکی‌پدیا/IMDb معتبر نیست');
+      return failure(400, 'لینک تصویر یا صفحهٔ وب معتبر نیست');
     }
-    if (pageUrl.protocol !== 'https:' || pageUrl.username || pageUrl.password || (pageUrl.port && pageUrl.port !== '443')) {
-      return failure(400, 'فقط لینک HTTPS معتبر پذیرفته می‌شود');
+    if (pageUrl.protocol !== 'https:') {
+      return failure(400, 'فقط لینک HTTPS پذیرفته می‌شود');
     }
-    const host = pageUrl.hostname.toLowerCase();
-    const isWikipediaPage = host === 'wikipedia.org' || host.endsWith('.wikipedia.org');
-    const isCommonsPage = host === 'commons.wikimedia.org';
-    const isImdbPage = host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com';
-    if (!isWikipediaPage && !isCommonsPage && !isImdbPage) {
-      return failure(400, 'دامنهٔ این لینک برای دریافت امن تصویر پشتیبانی نمی‌شود؛ صفحهٔ ویکی‌پدیا، ویکی‌مدیا یا IMDb را وارد کنید');
+    if (pageUrl.username || pageUrl.password || (pageUrl.port && pageUrl.port !== '443')) {
+      return failure(400, 'لینک نباید شامل اطلاعات ورود یا پورت غیراستاندارد باشد');
+    }
+    if (isPrivateOrReservedHost(pageUrl.hostname)) {
+      return failure(400, 'لینک به یک نشانی شبکهٔ داخلی اشاره می‌کند و قابل پذیرش نیست');
     }
     try {
-      target = await resolvePageImageUrl(pageUrl, fetchImpl);
+      if (isWikiHost(pageUrl.hostname) || isImdbHost(pageUrl.hostname)) {
+        target = await resolveKnownPageImageUrl(pageUrl, fetchImpl);
+      } else {
+        target = await scrapePageOgImage(pageUrl, fetchImpl);
+      }
     } catch (error) {
-      return failure(502, 'استخراج تصویر از صفحهٔ ویکی‌پدیا، ویکی‌مدیا یا IMDb ناموفق بود؛ صفحه را بررسی کنید و دوباره تلاش کنید');
+      return failure(502, 'استخراج تصویر از صفحهٔ وب ناموفق بود؛ لینک مستقیم تصویر را امتحان کنید');
     }
     if (!target) {
-      return failure(404, 'از این صفحه تصویر قابل دریافت پیدا نشد؛ لینک صفحهٔ دقیق فایل یا لینک مستقیم تصویر را وارد کنید.');
+      return failure(404, 'از این صفحه تصویری پیدا نشد. لینک مستقیم تصویر (پایان‌یافته با jpg/png/webp/...) یا صفحهٔ ویکی‌پدیا/IMDb را بدهید.');
     }
   }
 
   let response = null;
   try {
-    for (let redirectCount = 0; redirectCount <= 3; redirectCount++) {
+    for (let redirectCount = 0; redirectCount <= 5; redirectCount++) {
       response = await fetchImpl(target.href, {
-        headers: {
-          'User-Agent': 'BankResaneh/2.0 (image import)',
-          Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif,image/tiff,image/bmp,image/svg+xml,image/heic,image/heif,image/jp2,image/jpx,image/jxl,image/x-icon,application/octet-stream',
-        },
+        headers: { ...BROWSER_HEADERS, Referer: target.origin + '/' },
         redirect: 'manual',
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(20_000),
       });
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
-        if (!location || redirectCount === 3) return failure(502, 'مسیر انتقال لینک تصویر معتبر نیست');
-        const redirected = isAllowedImageUrl(new URL(location, target).href);
-        if (!redirected) return failure(400, 'مسیر انتقال تصویر به دامنهٔ تأییدنشده انجام می‌شود');
+        if (!location || redirectCount === 5) return failure(502, 'مسیر انتقال لینک تصویر معتبر نیست');
+        const redirected = isAcceptableImageUrl(new URL(location, target).href);
+        if (!redirected) return failure(400, 'مسیر انتقال تصویر به نشانی غیرمجاز انجام می‌شود');
         await response.body?.cancel();
         target = redirected;
         continue;
@@ -236,29 +308,31 @@ export async function importImageFromUrl(rawUrl, fetchImpl = fetch) {
       break;
     }
 
-    if (!response?.ok) return failure(502, 'دریافت تصویر از منبع ناموفق بود');
+    if (!response?.ok) return failure(502, 'دریافت تصویر از منبع ناموفق بود (ممکن است مسدود یا حذف‌شده باشد)');
     const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    if (!SUPPORTED_IMAGE_MIME_TYPES.has(mime)) return failure(415, 'لینک واردشده به فایل تصویر پشتیبانی‌شده اشاره نمی‌کند');
     const declaredLength = Number(response.headers.get('content-length') || 0);
     if (declaredLength > MAX_SOURCE_BYTES) {
       await response.body?.cancel();
-      return failure(413, 'حجم تصویر اولیه بیشتر از ۲۵ مگابایت است');
+      return failure(413, 'حجم تصویر اولیه بیشتر از ۵۰ مگابایت است');
     }
     let source;
     try {
       source = await readLimitedBody(response, MAX_SOURCE_BYTES);
     } catch (error) {
-      if (error?.code === 'IMAGE_TOO_LARGE') return failure(413, 'حجم تصویر نامعتبر یا بیشتر از ۲۵ مگابایت است');
+      if (error?.code === 'IMAGE_TOO_LARGE') return failure(413, 'حجم تصویر بیشتر از ۵۰ مگابایت است');
       throw error;
     }
     if (!source.length) return failure(415, 'فایل تصویر خالی است');
+    if (!SUPPORTED_IMAGE_MIME_TYPES.has(mime) && !looksLikeImage(source)) {
+      return failure(415, 'لینک واردشده به فایل تصویر پشتیبانی‌شده اشاره نمی‌کند');
+    }
 
     let output;
     try {
       output = await optimizeImageBuffer(source);
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
-      if (message.includes('2 MiB')) return failure(413, 'حجم تصویر پس از بهینه‌سازی هنوز زیاد است');
+      if (message.includes('4 MiB')) return failure(413, 'حجم تصویر پس از بهینه‌سازی هنوز زیاد است');
       return failure(415, 'فایل دریافت‌شده تصویر معتبر یا قابل پردازش نیست');
     }
     return {
