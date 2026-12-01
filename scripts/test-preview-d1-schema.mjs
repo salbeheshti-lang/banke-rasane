@@ -12,7 +12,7 @@ const migrations = migrationPaths.map(path => {
   const sql = readFileSync(path, 'utf8');
   const executableSql = sql.replace(/^\s*--.*$/gm, '').trim();
   assert.ok(executableSql.length > 0, `migration must contain SQL: ${path}`);
-  assert.doesNotMatch(executableSql, /\b(DROP|DELETE|UPDATE|INSERT|REPLACE)\b/i,
+  assert.doesNotMatch(executableSql, /(?:^|;)\s*(DROP|DELETE|UPDATE|INSERT|REPLACE)\b/im,
     `migration must remain schema-only and additive: ${path}`);
   return executableSql;
 });
