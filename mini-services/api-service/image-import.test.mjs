@@ -51,15 +51,13 @@ test('resolves a Wikipedia article through its fixed summary API', async () => {
   assert.ok(calls[0].includes('en.wikipedia.org/api/rest_v1/'));
 });
 
-test('resolves an IMDb title page through the OMDb API poster', async () => {
+test('resolves an IMDb title page through its Open Graph image', async () => {
   const calls = [];
   const result = await importImageFromUrl('https://www.imdb.com/title/tt1234567/', async (url) => {
     calls.push(String(url));
-    // The resolver now calls OMDb (not IMDb HTML) because IMDb pages are behind
-    // Cloudflare bot protection. Mock the OMDb JSON response.
-    if (String(url).includes('omdbapi.com')) {
-      return new Response(JSON.stringify({ Response: 'True', Poster: 'https://m.media-amazon.com/images/test-poster.jpg' }), {
-        status: 200, headers: { 'content-type': 'application/json' },
+    if (String(url).includes('imdb.com/title/tt1234567/')) {
+      return new Response('<html><meta property="og:image" content="https://m.media-amazon.com/images/test-poster.jpg"></html>', {
+        status: 200, headers: { 'content-type': 'text/html' },
       });
     }
     return imageResponse();
@@ -130,3 +128,57 @@ test('sniffs valid image bytes when the source server sends application/octet-st
   assert.equal(result.status, 200);
   assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
 });
+
+test('falls back from a blocked IMDb page to an exact Wikidata IMDb-ID image', async () => {
+  const calls = [];
+  const result = await importImageFromUrl('https://www.imdb.com/title/tt1083863/?ref_=mv_close', async (url) => {
+    const parsed = new URL(String(url));
+    calls.push(parsed.href);
+    if (parsed.hostname === 'www.imdb.com') {
+      return new Response(null, { status: 403 });
+    }
+    if (parsed.hostname === 'query.wikidata.org') {
+      assert.match(decodeURIComponent(parsed.searchParams.get('query') || ''), /P345 "tt1083863"/);
+      return new Response(JSON.stringify({
+        results: { bindings: [{ image: { value: 'https://commons.wikimedia.org/wiki/Special:FilePath/Example_poster.jpg' } }] },
+      }), { status: 200, headers: { 'content-type': 'application/sparql-results+json' } });
+    }
+    if (parsed.hostname === 'commons.wikimedia.org') {
+      return new Response(JSON.stringify({
+        query: { pages: { 123: { imageinfo: [{ thumburl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Example_poster.jpg/1600px-Example_poster.jpg' }] } } },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return imageResponse();
+  });
+
+  assert.equal(result.status, 200);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.equal(calls.length, 4);
+  assert.ok(calls.some((url) => url.includes('query.wikidata.org/sparql')));
+});
+
+test('falls back to the Wikipedia pageimages API when the article summary has no image', async () => {
+  const calls = [];
+  const result = await importImageFromUrl('https://en.wikipedia.org/wiki/Ayuready', async (url) => {
+    const parsed = new URL(String(url));
+    calls.push(parsed.href);
+    if (parsed.pathname.includes('/api/rest_v1/page/summary/')) {
+      return new Response(JSON.stringify({ title: 'Ayuready', type: 'standard' }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (parsed.pathname === '/w/api.php') {
+      assert.equal(parsed.searchParams.get('prop'), 'pageimages');
+      return new Response(JSON.stringify({
+        query: { pages: { 456: { original: { source: 'https://upload.wikimedia.org/wikipedia/commons/ayuready-image.jpg' } } } },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return imageResponse();
+  });
+
+  assert.equal(result.status, 200);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.equal(calls.length, 3);
+  assert.ok(calls.some((url) => url.includes('prop=pageimages')));
+});
+
