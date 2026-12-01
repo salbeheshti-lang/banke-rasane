@@ -41,10 +41,12 @@ export async function transcodeVideoToMp4(input, startSeconds, endSeconds) {
       // filter graph: it was CPU-heavy on the free Render instance and made
       // even short clips take several minutes. A single scale+pad pass is
       // materially faster while retaining the complete source frame.
+      '-filter_threads', '1',
       '-vf', 'scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=0x071b14,fps=24',
       '-map', '0:v:0',
       '-map', '0:a?',
       '-c:v', 'libx264',
+      '-threads', '1',
       '-preset', 'ultrafast',
       '-profile:v', 'baseline',
       '-level', '3.1',
