@@ -57,7 +57,7 @@ async function fetchWikidataImageByImdbId(imdbId: string): Promise<string | null
   // Wikidata links IMDb IDs (P345) to Commons artwork (P18). This is an
   // exact-identifier fallback and avoids guessing from a similarly named show.
   try {
-    if (!/^tt\\d+$/i.test(imdbId)) return null;
+    if (!/^tt\d+$/i.test(imdbId)) return null;
     const query = `SELECT ?image WHERE { ?item wdt:P345 "${imdbId}" ; wdt:P18 ?image. } LIMIT 1`;
     const endpoint = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query);
     const response = await fetchRetry(endpoint, {
