@@ -178,6 +178,22 @@ async function resolveKnownPageImageUrl(pageUrl, fetchImpl) {
   if (isImdbHost(host)) {
     const match = pageUrl.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || pageUrl.href.match(/\b(tt\d+)\b/i);
     if (!match) return null;
+    // IMDb often serves bot-challenge HTML without og:image. Try OMDb's
+    // title lookup first, then fall back to IMDb page metadata when available.
+    const omdbUrl = new URL('https://www.omdbapi.com/');
+    omdbUrl.search = new URLSearchParams({
+      i: match[1],
+      apikey: process.env.OMDB_API_KEY || 'demo',
+    }).toString();
+    const omdbResponse = await fetchRetry(omdbUrl.href, {
+      headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+    }, 1, fetchImpl);
+    if (omdbResponse) {
+      const data = await omdbResponse.json();
+      const poster = typeof data?.Poster === 'string' && data.Poster !== 'N/A' ? data.Poster : '';
+      const image = poster ? isAcceptableImageUrl(poster) : null;
+      if (image) return image;
+    }
     return await scrapePageOgImage(pageUrl, fetchImpl);
   }
   return null;
