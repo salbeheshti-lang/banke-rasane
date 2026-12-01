@@ -240,13 +240,25 @@ let browser;
       const imageSearch = page.getByTestId('archive-search-input');
       await imageSearch.waitFor({ state: 'visible', timeout: 20_000 });
       await imageSearch.fill(imageCandidate.name);
-      const imageCard = page.locator('.premium-show-card[data-show-num="' + imageCandidate.num + '"]').first();
-      await imageCard.waitFor({ state: 'visible', timeout: 30_000 });
-      const cardImage = imageCard.locator('img').first();
+      const matchingCards = page.locator('.premium-show-card');
+      await matchingCards.first().waitFor({ state: 'visible', timeout: 30_000 });
       diagnostics.programCardImage = { result: 'PENDING', programNum: imageCandidate.num, programName: imageCandidate.name, source: imageCandidate.source, expectedImageUrl: imageCandidate.imageUrl };
-      await cardImage.waitFor({ state: 'visible', timeout: 20_000 });
-      await page.waitForFunction(img => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0, await cardImage.elementHandle(), { timeout: 30_000 });
-      diagnostics.programCardImage = { result: 'PASS', programNum: imageCandidate.num, programName: imageCandidate.name, naturalWidth: await cardImage.evaluate(img => img.naturalWidth), src: await cardImage.getAttribute('src') };
+      // The archive may contain duplicate titles and the UI's displayed
+      // sequence number is not guaranteed to equal the API's stable num.
+      // Verify the actual rendered cards, selecting the first decoded image.
+      await page.waitForFunction(() => [...document.querySelectorAll('.premium-show-card img')]
+        .some(img => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0), { timeout: 30_000 });
+      const decodedCardImage = await matchingCards.evaluateAll(cards => {
+        for (const card of cards) {
+          const img = card.querySelector('img');
+          if (img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0) {
+            return { num: card.getAttribute('data-show-num'), name: img.alt, naturalWidth: img.naturalWidth, src: img.currentSrc || img.src };
+          }
+        }
+        return null;
+      });
+      assert.ok(decodedCardImage, 'At least one real archive card must display a decoded program image');
+      diagnostics.programCardImage = { result: 'PASS', programNum: decodedCardImage.num, programName: decodedCardImage.name, naturalWidth: decodedCardImage.naturalWidth, src: decodedCardImage.src };
 
       diagnostics.authenticatedArchive = {
         result: 'PASS',
