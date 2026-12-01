@@ -49,6 +49,13 @@ function isWikiHost(host: string): boolean {
 function isImdbHost(host: string): boolean {
   return host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com';
 }
+function isKnownPageUrl(pageUrl: URL): boolean {
+  const host = pageUrl.hostname.toLowerCase();
+  if (isWikiHost(host)) {
+    return pageUrl.pathname.startsWith('/wiki/') || pageUrl.searchParams.has('title') || pageUrl.searchParams.has('search');
+  }
+  return isImdbHost(host) && /(?:^|\\/)title\\/(tt\\d+)/i.test(pageUrl.pathname);
+}
 
 /** Reject hostnames that point at private / loopback / reserved addresses (SSRF guard). */
 function isPrivateOrReservedHost(hostname: string): boolean {
@@ -189,17 +196,7 @@ async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
   return null;
 }
 
-/**
- * Generic scraper: fetch a page's HTML and extract the first og:image /
- * twitter:image meta tag URL. Used for IMDb and for ANY other public page URL
- * the user pastes (news sites, network sites, etc.).
- */
-async function scrapePageOgImage(pageUrl: URL): Promise<URL | null> {
-  const response = await fetchRetry(pageUrl.href, {
-    headers: { ...BROWSER_HEADERS, Accept: 'text/html,application/xhtml+xml' },
-  });
-  if (!response) return null;
-  const html = await response.text();
+function extractPageOgImage(html: string, pageUrl: URL): URL | null {
   const candidates = [
     /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
     /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
@@ -213,11 +210,54 @@ async function scrapePageOgImage(pageUrl: URL): Promise<URL | null> {
     const match = html.match(pattern);
     if (!match?.[1]) continue;
     const raw = decodeHtml(match[1].replace(/\\u0026/g, '&'));
-    const resolved = new URL(raw, pageUrl);
+    let resolved: URL;
+    try { resolved = new URL(raw, pageUrl); } catch { continue; }
     const image = isAcceptableImageUrl(resolved.href);
     if (image) return image;
   }
   return null;
+}
+
+async function readLimitedPageText(response: Response, maxBytes: number): Promise<string | null> {
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const text = await response.text();
+    return new TextEncoder().encode(text).byteLength <= maxBytes ? text : null;
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(merged);
+}
+
+/**
+ * Generic scraper: fetch a page's HTML and extract the first og:image /
+ * twitter:image meta tag URL. Used for IMDb and for ANY other public page URL
+ * the user pastes (news sites, network sites, etc.).
+ */
+async function scrapePageOgImage(pageUrl: URL): Promise<URL | null> {
+  const response = await fetchRetry(pageUrl.href, {
+    headers: { ...BROWSER_HEADERS, Accept: 'text/html,application/xhtml+xml' },
+  });
+  if (!response) return null;
+  const html = await readLimitedPageText(response, 2 * 1024 * 1024);
+  return html ? extractPageOgImage(html, pageUrl) : null;
 }
 
 /** Quick magic-byte sniff so a non-image response can't reach Sharp. */
@@ -265,12 +305,11 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
     throw Object.assign(new Error('لینک تصویر الزامی است'), { statusCode: 400 });
   }
 
-  let target = isAcceptableImageUrl(rawUrl.trim());
+  let pageUrl: URL | null = null;
+  try { pageUrl = new URL(rawUrl.trim()); } catch { /* reported below */ }
+  let target = pageUrl && isKnownPageUrl(pageUrl) ? null : isAcceptableImageUrl(rawUrl.trim());
   if (!target) {
-    let pageUrl: URL;
-    try {
-      pageUrl = new URL(rawUrl.trim());
-    } catch {
+    if (!pageUrl) {
       throw Object.assign(new Error('لینک تصویر یا صفحهٔ وب معتبر نیست'), { statusCode: 400 });
     }
     if (pageUrl.protocol !== 'https:') {
@@ -305,7 +344,8 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
   // must land on an acceptable (HTTPS, non-private) host.
   let response: Response | null = null;
   let current = target;
-  for (let redirectCount = 0; redirectCount <= 5; redirectCount++) {
+  let pageFallbackUsed = false;
+  for (let redirectCount = 0; redirectCount <= 6; redirectCount++) {
     response = await fetch(current.href, {
       headers: { ...BROWSER_HEADERS, Referer: current.origin + '/' },
       redirect: 'manual',
@@ -313,7 +353,7 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
     });
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
-      if (!location || redirectCount === 5) {
+      if (!location || redirectCount === 6) {
         throw Object.assign(new Error('مسیر انتقال لینک تصویر معتبر نیست'), { statusCode: 502 });
       }
       const redirected = isAcceptableImageUrl(new URL(location, current).href);
@@ -322,6 +362,17 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
       }
       await response.body?.cancel();
       current = redirected;
+      continue;
+    }
+    const responseMime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (response.ok && !pageFallbackUsed && (responseMime === 'text/html' || responseMime === 'application/xhtml+xml')) {
+      await response.body?.cancel();
+      const pageImage = await scrapePageOgImage(current);
+      if (!pageImage) {
+        throw Object.assign(new Error('از این صفحه تصویر قابل دریافت پیدا نشد'), { statusCode: 404 });
+      }
+      current = pageImage;
+      pageFallbackUsed = true;
       continue;
     }
     break;
