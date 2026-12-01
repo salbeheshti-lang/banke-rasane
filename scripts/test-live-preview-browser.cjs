@@ -18,6 +18,14 @@ const candidateUse = browserTestSource.search(/^\s*assert\.ok\(imageCandidate &&
 assert.ok(candidateDeclaration >= 0 && candidateUse > candidateDeclaration,
   'imageCandidate must be initialized before any archive-image assertion');
 const appSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'page.tsx'), 'utf8');
+const thumbnailSource = appSource.match(/function getShowThumbnail\(show: TalkShow\):[\s\S]*?\n}\n\nfunction generateThumbnailColors/);
+assert.ok(thumbnailSource, 'Archive card thumbnail resolver must exist');
+assert.equal(thumbnailSource[0].includes('decorIncluded'), false,
+  'Decor classification flags must never suppress archive-card images');
+assert.equal(thumbnailSource[0].includes('show.hasImage === undefined'), false,
+  'A false hasImage flag must not suppress a valid stored image source');
+assert.ok(/show\.hasImage === true \|\| !!show\.imageSource/.test(thumbnailSource[0]),
+  'A stored image source must remain eligible even when hasImage is false');
 assert.ok(appSource.includes("fetch('/api/import-image'"),
   'Image import must use the same-origin Worker route');
 assert.equal(appSource.includes("fetch(getApiUrl('api/import-image')"), false,
@@ -400,7 +408,7 @@ let browser;
           const decorGalleryArtwork = Array.isArray(show.images)
             ? [...show.images].reverse().find(isRenderableArtwork)
             : undefined;
-          const hasStoredArtwork = show.hasImage === true || (show.hasImage === undefined && Boolean(show.imageSource));
+          const hasStoredArtwork = show.hasImage === true || Boolean(show.imageSource);
           const showName = String(show.name || '');
           if (!reportImageCandidate?.num && hasStoredArtwork) reportImageCandidate = { num: Number(show.num), name: showName };
           if (!ayureadyCandidate && showName.toLowerCase().replace(/[\s_-]/g, '').includes('ayuready')) {
