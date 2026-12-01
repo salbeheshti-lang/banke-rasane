@@ -169,12 +169,14 @@ let browser;
       const loadedNumbers = new Set();
       let imageCandidate = null;
       let pdfCandidate = null;
+      let linkCandidate = null;
       for (let archivePage = 1; archivePage <= totalPages; archivePage += 1) {
         const response = await fetch(baseURL + '/api/shows?page=' + archivePage + '&limit=500', { headers: archiveHeaders });
         assert.equal(response.status, 200, 'Authenticated preview archive page ' + archivePage + ' must return HTTP 200');
         const payload = await response.json();
         assert.ok(Array.isArray(payload.shows), 'Archive page must contain a shows array');
         if (!pdfCandidate && payload.shows.length) pdfCandidate = payload.shows[0];
+        if (!linkCandidate) linkCandidate = payload.shows.find(show => show.youtube || show.imdb || show.wikipedia) || null;
         payload.shows.forEach(show => {
           loadedNumbers.add(Number(show.num));
           const isRenderableArtwork = value => typeof value === 'string' && (/^https?:\/\//i.test(value) || /^data:image\//i.test(value) || /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value));
@@ -289,6 +291,35 @@ let browser;
       });
       assert.ok(decodedCardImage, 'At least one real archive card must display a decoded program image');
       diagnostics.programCardImage = { result: 'PASS', programNum: decodedCardImage.num, programName: decodedCardImage.name, naturalWidth: decodedCardImage.naturalWidth, src: decodedCardImage.src };
+
+      // Verify that stored source links are rendered as real, safe external
+      // anchors in the program detail view (without relying on third-party
+      // sites' bot protection or uptime).
+      assert.ok(linkCandidate, 'Archive must include at least one program with a source link');
+      await imageSearch.fill(linkCandidate.name);
+      const linkCard = page.locator('.premium-show-card').first();
+      await linkCard.waitFor({ state: 'visible', timeout: 20_000 });
+      await linkCard.click();
+      const linkChecks = [];
+      for (const [field, label, hostPattern] of [
+        ['youtube', 'تماشا در یوتیوب', /(^|\\.)youtube\\.com$|(^|\\.)youtu\\.be$/i],
+        ['imdb', 'صفحهٔ IMDb', /(^|\\.)imdb\\.com$/i],
+        ['wikipedia', 'ویکی‌پدیا', /(^|\\.)wikipedia\\.org$/i],
+      ]) {
+        const value = linkCandidate[field];
+        if (!value) continue;
+        const parsed = new URL(value);
+        assert.equal(parsed.protocol, 'https:', field + ' link must use HTTPS');
+        assert.match(parsed.hostname, hostPattern, field + ' link must point to the expected provider');
+        const anchor = page.locator('a').filter({ hasText: label }).first();
+        await anchor.waitFor({ state: 'visible', timeout: 10_000 });
+        assert.equal(await anchor.getAttribute('href'), value, field + ' detail link must preserve the stored URL');
+        assert.equal(await anchor.getAttribute('target'), '_blank', field + ' link must open separately');
+        assert.match(await anchor.getAttribute('rel') || '', /noopener/, field + ' link must be protected from opener access');
+        linkChecks.push({ field, href: value, target: '_blank' });
+      }
+      assert.ok(linkChecks.length > 0, 'At least one populated program source link must be verified');
+      diagnostics.programLinks = { result: 'PASS', links: linkChecks };
 
       diagnostics.authenticatedArchive = {
         result: 'PASS',
