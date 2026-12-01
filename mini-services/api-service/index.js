@@ -1526,7 +1526,8 @@ const server = Bun.serve({
       videoTranscodeInProgress = true;
       try {
         const declaredUploadBytes = Number(req.headers.get('content-length') || 0);
-        if (declaredUploadBytes > 210 * 1024 * 1024) return json({ error: 'حجم درخواست ویدئو بیشتر از حد مجاز است' }, 413, req);
+        const maxRequestBytes = VIDEO_TRANSCODE_LIMITS.maxInputBytes + 10 * 1024 * 1024;
+        if (declaredUploadBytes > maxRequestBytes) return json({ error: 'حجم درخواست ویدئو بیشتر از حد مجاز این سرور است' }, 413, req);
         let form;
         try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری ویدیو نامعتبر است' }, 400, req); }
         const file = form.get('file');
@@ -1539,7 +1540,8 @@ const server = Bun.serve({
           return json({ error: 'نوع فایل ویدیو پشتیبانی نمی‌شود' }, 415, req);
         }
         if (file.size < 1 || file.size > VIDEO_TRANSCODE_LIMITS.maxInputBytes) {
-          return json({ error: 'حجم فایل ورودی باید حداکثر ۲۰۰ مگابایت باشد' }, 413, req);
+          const maxMiB = Math.floor(VIDEO_TRANSCODE_LIMITS.maxInputBytes / (1024 * 1024));
+          return json({ error: `حجم فایل ورودی باید حداکثر ${maxMiB} مگابایت باشد` }, 413, req);
         }
         const startSeconds = Number(form.get('start'));
         const endSeconds = Number(form.get('end'));
