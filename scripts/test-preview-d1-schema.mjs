@@ -12,12 +12,12 @@ assert.doesNotMatch(executableSql, /\b(DROP|DELETE|UPDATE|INSERT|REPLACE)\b/i,
 
 const db = new Database(':memory:');
 try {
-  db.exec(executableSql);
+  for (const sql of migrations) db.exec(sql);
   const tables = new Set(db.query("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name));
   const requiredTables = [
     'users', 'sessions', 'login_rate_limits', 'shows', 'user_suggestions',
     'activity_log', 'custom_genres', 'genre_files', 'app_migrations',
-    'seeded_shows', 'translation_rate_buckets',
+    'seeded_shows', 'translation_rate_buckets', 'app_settings', 'media_objects',
   ];
   for (const table of requiredTables) assert.ok(tables.has(table), `missing table: ${table}`);
 
@@ -45,10 +45,20 @@ try {
   }
 
   assert.ok(!tables.has('sessions_new'), 'sessions_new is a transient migration table, not a persistent schema table');
+  const mediaColumns = columns('media_objects');
+  for (const name of ['object_key', 'media_type', 'mime_type', 'byte_size', 'sha256', 'show_num', 'created_at', 'created_by']) {
+    assert.ok(mediaColumns.has(name), `missing column: media_objects.${name}`);
+  }
+  const settingsColumns = columns('app_settings');
+  for (const name of ['setting_key', 'value_json', 'updated_at', 'updated_by']) {
+    assert.ok(settingsColumns.has(name), `missing column: app_settings.${name}`);
+  }
   const sessionFks = db.query('PRAGMA foreign_key_list(sessions)').all();
   assert.ok(sessionFks.some(fk => fk.table === 'users' && fk.from === 'user_id'), 'sessions must reference users');
+  const mediaFks = db.query('PRAGMA foreign_key_list(media_objects)').all();
+  assert.ok(mediaFks.some(fk => fk.table === 'shows' && fk.from === 'show_num'), 'media_objects must reference shows');
   const indexes = new Set(db.query("SELECT name FROM sqlite_master WHERE type='index'").all().map(row => row.name));
-  for (const name of ['idx_login_rate_limits_expiry', 'idx_user_suggestions_created', 'idx_user_suggestions_status']) {
+  for (const name of ['idx_login_rate_limits_expiry', 'idx_user_suggestions_created', 'idx_user_suggestions_status', 'idx_media_objects_show_num', 'idx_media_objects_created']) {
     assert.ok(indexes.has(name), `missing index: ${name}`);
   }
   console.log(`Preview D1 schema baseline valid: ${requiredTables.length} tables, required columns, FK and indexes.`);
