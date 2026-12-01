@@ -662,8 +662,24 @@ function adjustColor(hex: string, amount: number): string {
 function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
 
-  // 1. Programme artwork is the archive-card cover. Prefer the dedicated
-  // programme gallery and never mix in explicitly classified decor galleries.
+  // 1. The latest image added to the show's decor/studio gallery is the
+  // card image, regardless of decorIncluded. A new URL or uploaded image must
+  // replace the previous card artwork immediately.
+  const galleryImages = show.images || [];
+  const latestGalleryImage = [...galleryImages].reverse().find((value) =>
+    typeof value === 'string' && (
+      value.startsWith('https://') ||
+      value.startsWith('http://') ||
+      /^data:image\//i.test(value) ||
+      /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
+    )
+  );
+  if (latestGalleryImage) {
+    return { ...thumb, image: latestGalleryImage };
+  }
+
+  // 2. If no decor/studio image was added, use the latest dedicated
+  // programme artwork as the archive-card cover.
   const cardImages = show.programImages || [];
   const isRenderableImage = (value: unknown): value is string =>
     typeof value === 'string' && (
@@ -674,17 +690,6 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   const dedicatedArtwork = [...cardImages].reverse().find(isRenderableImage);
   if (dedicatedArtwork) {
     return { ...thumb, image: dedicatedArtwork };
-  }
-
-  // 2. Decor cards must use their own latest gallery image first. The
-  // database poster BLOB can be a different/stale asset and must not mask
-  // the curated decor photo shown in the program's details.
-  const galleryImages = show.images || [];
-  const latestGalleryImage = [...galleryImages].reverse().find((value) =>
-    typeof value === 'string' && (value.startsWith('https://') || value.startsWith('http://') || value.startsWith('data:image/'))
-  );
-  if (show.decorIncluded !== false && latestGalleryImage) {
-    return { ...thumb, image: latestGalleryImage };
   }
 
   // 3. For other genres, prefer the database-backed image when the API
