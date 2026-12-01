@@ -240,7 +240,7 @@ let browser;
       const imageSearch = page.getByTestId('archive-search-input');
       await imageSearch.waitFor({ state: 'visible', timeout: 20_000 });
       await imageSearch.fill(imageCandidate.name);
-      const imageCard = page.locator('.premium-show-card').filter({ hasText: imageCandidate.name }).first();
+      const imageCard = page.locator('.premium-show-card[data-show-num="' + imageCandidate.num + '"]').first();
       await imageCard.waitFor({ state: 'visible', timeout: 30_000 });
       const cardImage = imageCard.locator('img').first();
       diagnostics.programCardImage = { result: 'PENDING', programNum: imageCandidate.num, programName: imageCandidate.name, source: imageCandidate.source, expectedImageUrl: imageCandidate.imageUrl };
