@@ -271,25 +271,41 @@ async function run() {
     if (!String(pdfResponse.headers()['content-type'] || '').includes('application/pdf')) {
       throw new Error('Installed app PDF route did not return application/pdf.');
     }
-    const pdfBytes = await pdfResponse.body();
-    const pdfSignature = pdfBytes.subarray(0, 4).toString('latin1');
-    console.log('[Installed PDF acceptance]', JSON.stringify({
-      status: pdfResponse.status(),
-      contentType: pdfResponse.headers()['content-type'] || '',
-      contentLengthHeader: pdfResponse.headers()['content-length'] || '',
-      bodyBytes: pdfBytes.length,
-      signature: pdfSignature,
-      firstBytes: pdfBytes.subarray(0, 24).toString('hex'),
-    }));
-    if (pdfSignature !== '%PDF' || pdfBytes.length < 1000) {
-      const preview = pdfBytes.subarray(0, 400).toString('utf8').replace(/[\\r\\n]+/g, ' ');
-      throw new Error('Installed app PDF response is not a valid non-empty PDF: ' +
-        JSON.stringify({ bodyBytes: pdfBytes.length, signature: pdfSignature, contentLength: pdfResponse.headers()['content-length'] || '', preview }));
+    // Electron's Chromium DevTools protocol can expose an attachment response's
+    // headers while returning an empty response.body() for the download stream.
+    // Re-fetch the exact authenticated POST payload in the renderer context so
+    // the acceptance test validates the bytes delivered by the installed API,
+    // rather than mistaking a CDP download-body limitation for a broken PDF.
+    const pdfRequestBody = pdfResponse.request().postData();
+    if (!pdfRequestBody) throw new Error('Installed app PDF request did not retain its POST body.');
+    const pdfBytesInfo = await page.evaluate(async (postData) => {
+      const token = localStorage.getItem('bankresaneh_token') || '';
+      const response = await fetch('/api/export-pdf-file', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: postData,
+        cache: 'no-store',
+      });
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const signature = String.fromCharCode(...bytes.subarray(0, 4));
+      const pdfSource = new TextDecoder('latin1').decode(bytes);
+      return {
+        status: response.status,
+        contentType: response.headers.get('content-type') || '',
+        contentLengthHeader: response.headers.get('content-length') || '',
+        bodyBytes: bytes.byteLength,
+        signature,
+        firstBytes: Array.from(bytes.subarray(0, 24), value => value.toString(16).padStart(2, '0')).join(''),
+        embeddedImageCount: (pdfSource.match(/\/Subtype\s*\/Image\b/g) || []).length,
+      };
+    }, pdfRequestBody);
+    console.log('[Installed PDF acceptance]', JSON.stringify(pdfBytesInfo));
+    if (pdfBytesInfo.status !== 200 || !pdfBytesInfo.contentType.includes('application/pdf')
+      || pdfBytesInfo.signature !== '%PDF' || pdfBytesInfo.bodyBytes < 1000) {
+      throw new Error('Installed app PDF endpoint did not return a valid non-empty PDF: ' + JSON.stringify(pdfBytesInfo));
     }
-    const pdfSource = pdfBytes.toString('latin1');
-    const embeddedImageCount = (pdfSource.match(/\/Subtype\s*\/Image\b/g) || []).length;
-    if (embeddedImageCount < 2) {
-      throw new Error('PDF must embed both the organization logo and the program artwork; found only ' + embeddedImageCount + ' image object(s).');
+    if (pdfBytesInfo.embeddedImageCount < 2) {
+      throw new Error('PDF must embed both the organization logo and the program artwork; found only ' + pdfBytesInfo.embeddedImageCount + ' image object(s).');
     }
     await expect(page.locator('iframe[title="پیش‌نمایش واقعی PDF گزارش"]')).toBeVisible();
     await page.locator('.modal-backdrop').last().getByRole('button').first().click();
