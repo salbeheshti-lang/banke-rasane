@@ -56,7 +56,9 @@ async function localCheck() {
   const resolver = pageSource.slice(resolverStart, resolverEnd);
   assert(resolver.includes('[...cardImages].reverse().find(isRenderableImage)'), 'Genre cards must select the newest programme-gallery image');
   assert(resolver.includes('const galleryImages = show.images || []') && resolver.includes('[...galleryImages].reverse().find'), 'Decor genre cards must use the newest image from the decor gallery');
-assert(resolver.includes('show.decorIncluded !== false && latestGalleryImage'), 'Decor cards must prioritize gallery photos for both explicit and legacy-included shows');
+assert(resolver.includes('if (latestGalleryImage)') && resolver.indexOf('if (latestGalleryImage)') < resolver.indexOf('const cardImages = show.programImages || []'), 'The newest gallery image must take priority over existing programme artwork');
+  assert(!resolver.includes('show.decorIncluded !== false'), 'Gallery image selection must not depend on decorIncluded');
+  assert(resolver.includes("/^\\/program-images\\/[a-zA-Z0-9._/-]+\\.(?:png|jpe?g|webp|gif)$/i.test(value)"), 'Gallery and programme artwork must accept uploaded /program-images paths');
   const listStart = pageSource.indexOf('function ProgramListRow(');
   const listEnd = pageSource.indexOf('function ShowDetailsModal(', listStart);
   assert(listStart >= 0 && listEnd > listStart, 'Genre list-card component must exist');
