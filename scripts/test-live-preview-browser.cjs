@@ -23,10 +23,8 @@ assert.ok(thumbnailSource, 'Archive card thumbnail resolver must exist');
 const thumbnailLogic = thumbnailSource[0].replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
 assert.equal(thumbnailLogic.includes('decorIncluded'), false,
   'Decor classification flags must never suppress archive-card images');
-assert.equal(thumbnailLogic.includes('show.hasImage === undefined'), false,
-  'A false hasImage flag must not suppress a valid stored image source');
-assert.ok(/show\.hasImage === true \|\| !!show\.imageSource/.test(thumbnailLogic),
-  'A stored image source must remain eligible even when hasImage is false');
+assert.ok(/show\.hasImage === true \|\| \(show\.hasImage === undefined && !!show\.imageSource\)/.test(thumbnailLogic),
+  'The database image endpoint must only be used when the API confirms a BLOB or omits the legacy existence flag');
 assert.ok(appSource.includes("fetch('/api/import-image'"),
   'Image import must use the same-origin Worker route');
 assert.equal(appSource.includes("fetch(getApiUrl('api/import-image')"), false,
