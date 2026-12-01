@@ -1694,6 +1694,34 @@ const server = Bun.serve({
       return json({ success: true, source, size: processed.length }, req);
     }
 
+    // ----- Internal password verifier for the D1-backed Preview gateway -----
+    // Cloudflare Workers Free cannot safely run the current 128 MiB scrypt
+    // workload within its per-invocation memory/CPU budget. The Preview Worker
+    // may delegate ONLY password verification to this stateless endpoint.
+    // It must send the 256-bit hex secret through a Worker secret binding.
+    // This endpoint never creates a session and never returns stored hashes.
+    if (pathname === '/api/internal/verify-password' && method === 'POST') {
+      const expectedKey = String(process.env.BANKRESANEH_PASSWORD_VERIFY_SECRET || '');
+      if (!/^[a-f0-9]{64}$/i.test(expectedKey)) {
+        return json({ error: 'سرویس بررسی رمز عبور پیکربندی نشده است' }, 503, req);
+      }
+      const suppliedKey = req.headers.get('x-bankresaneh-internal-key') || '';
+      if (!constantTimeHexEqual(suppliedKey, expectedKey)) {
+        return json({ error: 'Not found' }, 404, req);
+      }
+      let body;
+      try { body = await req.json(); } catch { return json({ error: 'درخواست نامعتبر است' }, 400, req); }
+      const password = typeof body?.password === 'string' ? body.password : '';
+      const passwordHash = typeof body?.passwordHash === 'string' ? body.passwordHash : '';
+      if (!password || password.length > 1024 || !passwordHash || passwordHash.length > 512) {
+        return json({ error: 'درخواست نامعتبر است' }, 400, req);
+      }
+      const valid = await verifyPassword(password, passwordHash);
+      const response = json({ valid }, req);
+      response.headers.set('Cache-Control', 'no-store');
+      return response;
+    }
+
     // ----- Auth: login -----
     if (pathname === '/api/auth/login' && method === 'POST') {
       const ip = getClientIP(req, server);
