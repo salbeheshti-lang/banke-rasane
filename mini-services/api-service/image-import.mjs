@@ -102,7 +102,7 @@ function isKnownPageUrl(pageUrl) {
   if (isWikiHost(host)) {
     return pageUrl.pathname.startsWith('/wiki/') || pageUrl.searchParams.has('title') || pageUrl.searchParams.has('search');
   }
-  return isImdbHost(host) && /(?:^|\\/)title\\/(tt\\d+)/i.test(pageUrl.pathname);
+  return isImdbHost(host) && /(?:^|\/)title\/(tt\d+)/i.test(pageUrl.pathname);
 }
 
 function extractPageOgImage(html, pageUrl) {
