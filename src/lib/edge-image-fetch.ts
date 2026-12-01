@@ -134,6 +134,7 @@ async function resolveWikidataImageByImdbId(imdbId: string): Promise<URL | null>
     const imageValue = data?.results?.bindings?.[0]?.image?.value;
     if (typeof imageValue !== 'string') return null;
     const imageUrl = new URL(imageValue);
+    if (imageUrl.protocol === 'http:') imageUrl.protocol = 'https:';
     if (imageUrl.protocol !== 'https:') return null;
     if (imageUrl.hostname === 'upload.wikimedia.org' || imageUrl.hostname === 'thumb.wikimedia.org') {
       return isAcceptableImageUrl(imageUrl.href);
