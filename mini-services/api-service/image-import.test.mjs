@@ -69,12 +69,12 @@ test('resolves an IMDb title page through the OMDb API poster', async () => {
   assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
 });
 
-test('rejects redirect to an unapproved image host', async () => {
+test('rejects redirects to private network image hosts', async () => {
   const result = await importImageFromUrl(
     'https://upload.wikimedia.org/wikipedia/commons/test-image.png',
     async () => new Response(null, {
       status: 302,
-      headers: { location: 'https://evil.example/private.png' },
+      headers: { location: 'https://127.0.0.1/private.png' },
     }),
   );
   assert.equal(result.status, 400);
