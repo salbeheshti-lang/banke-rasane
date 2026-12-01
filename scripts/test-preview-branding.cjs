@@ -53,6 +53,15 @@ async function localCheck() {
   assert(thumbnailStart >= 0 && thumbnailEnd > thumbnailStart, 'Archive card thumbnail resolver must exist');
   const thumbnailSource = pageSource.slice(thumbnailStart, thumbnailEnd);
   assert(thumbnailSource.includes('[...cardImages].reverse().find'), 'Archive cards must prefer the newest imported programme image');
+  assert(thumbnailSource.indexOf('if (show.hasImage === true') < thumbnailSource.indexOf('const cardImages = show.programImages || []'), 'Stored database artwork must take priority over external gallery URLs');
+
+  const autoFetchStart = pageSource.indexOf('const handleAutoFetch = async');
+  const autoFetchEnd = pageSource.indexOf('const handleSubmit = async', autoFetchStart);
+  assert(autoFetchStart >= 0 && autoFetchEnd > autoFetchStart, 'Automatic programme metadata import must exist');
+  const autoFetchSource = pageSource.slice(autoFetchStart, autoFetchEnd);
+  assert(autoFetchSource.includes('isDecor: false'), 'Automatic IMDb/Wikipedia lookup must request programme artwork rather than decor photos');
+  assert(autoFetchSource.includes("const targetKey = 'programImages'"), 'Automatic IMDb/Wikipedia artwork must be saved to the programme-card gallery');
+  assert(autoFetchSource.includes('info.programImage || info.image || info.decorImage'), 'Automatic import must prefer the programme poster returned by metadata providers');
 
   const pdfSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
   assert(pdfSource.includes('getCloudflareContext'), 'PDF logo loader must access Cloudflare runtime bindings');
