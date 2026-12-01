@@ -660,11 +660,11 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   // 1. Prefer the optimized imported image first. Data URLs are self-contained,
   // so cards render immediately without another network request or stale cache.
   if (show.images && show.images.length > 0) {
-    const dataUrl = show.images.find((u) => typeof u === 'string' && /^data:image\\//i.test(u));
+    const dataUrl = show.images.find((u) => typeof u === 'string' && /^data:image\//i.test(u));
     if (dataUrl) {
       return { ...thumb, image: dataUrl };
     }
-    const externalUrl = show.images.find((u) => typeof u === 'string' && /^https?:\\/\\//i.test(u));
+    const externalUrl = show.images.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
     if (externalUrl) {
       return { ...thumb, image: externalUrl };
     }
