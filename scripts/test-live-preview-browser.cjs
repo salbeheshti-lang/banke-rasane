@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('@playwright/test');
+const sharp = require('sharp');
 
 const baseURL = (process.env.WORKER_URL || 'https://bankresaneh-visual-preview.bankresaneh.workers.dev').replace(/\/$/, '');
 const artifactDir = path.join(process.cwd(), 'artifacts', 'live-preview');
@@ -206,9 +207,11 @@ let browser;
 
       // Reproduce the user's single-select and multi-select report exports
       // against the live Worker after a real authenticated login.
-      const pdfAcceptance = await page.evaluate(async (token) => {
+      const pdfWebpFixture = 'data:image/webp;base64,' + (await sharp({
+        create: { width: 2, height: 2, channels: 3, background: { r: 30, g: 120, b: 80 } },
+      }).webp().toBuffer()).toString('base64');
+      const pdfAcceptance = await page.evaluate(async (token, fixtureImage) => {
         const makeShow = (num, name) => {
-          const fixtureImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1sAAAAASUVORK5CYII=';
           return {
             num, name, category: 'گفتگو', country: 'بین‌المللی', year: '2024',
             descriptionFa: 'رکورد آزمایشی برای بررسی خروجی PDF در پریویو.',
@@ -254,7 +257,7 @@ let browser;
             makeShow(990002, 'PDF Multi Acceptance B'),
           ]),
         };
-      }, loginData.token);
+      }, loginData.token, pdfWebpFixture);
       diagnostics.pdfExport = pdfAcceptance;
       for (const result of [pdfAcceptance.single, pdfAcceptance.multiple]) {
         assert.equal(result.status, 200, 'Authenticated ' + result.label + ' PDF export must return HTTP 200');
