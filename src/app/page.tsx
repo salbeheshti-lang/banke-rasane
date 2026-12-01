@@ -8071,7 +8071,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const fallbackSubtitle = t('app.tagline');
   const reportTitle = editTitle || title || savedReportSettings?.title || fallbackTitle;
   const reportSubtitle = editSubtitle || subtitle || savedReportSettings?.subtitle || fallbackSubtitle;
-  const reportOrganization = editOrg || organization || savedReportSettings?.organization || 'بانک رسانه';
+  const reportOrganization = editOrg || organization || savedReportSettings?.organization || 'مانیتورینگ مرکز طرح و برنامه سیما';
   const previewKey = useMemo(
     () => JSON.stringify({ shows, generateNonce, fieldsReady }),
     [shows, generateNonce, fieldsReady],
@@ -8150,14 +8150,14 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         setSavedReportSettings(saved);
         setEditTitle(title || saved.title || fallbackTitle);
         setEditSubtitle(subtitle || saved.subtitle || fallbackSubtitle);
-        setEditOrg(organization || saved.organization || 'بانک رسانه');
+        setEditOrg(organization || saved.organization || 'مانیتورینگ مرکز طرح و برنامه سیما');
         setEditReportText(saved.reportText || '');
         setFieldsReady(true);
       } catch {
         if (cancelled) return;
         setEditTitle(title || fallbackTitle);
         setEditSubtitle(subtitle || fallbackSubtitle);
-        setEditOrg(organization || 'بانک رسانه');
+        setEditOrg(organization || 'مانیتورینگ مرکز طرح و برنامه سیما');
         setFieldsReady(true);
       }
     })();
@@ -8184,7 +8184,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         const saved = savedReportSettings || {};
         const effectiveTitle = editFieldsRef.current.editTitle || saved.title || title || fallbackTitle;
         const effectiveSubtitle = editFieldsRef.current.editSubtitle || saved.subtitle || subtitle || fallbackSubtitle;
-        const effectiveOrganization = editFieldsRef.current.editOrg || saved.organization || organization || 'بانک رسانه';
+        const effectiveOrganization = editFieldsRef.current.editOrg || saved.organization || organization || 'مانیتورینگ مرکز طرح و برنامه سیما';
         const effectiveReportText = editFieldsRef.current.editReportText || saved.reportText || '';
         if (!controller.signal.aborted) {
           setPdfPreviewBlob(null);
