@@ -687,21 +687,20 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
 
-  // Older imported archive records stored their selected poster in images[]
-  // before programImages existed. Reuse those legacy artwork URLs only when
-  // the record is not explicitly marked as a decor-only gallery and no
-  // confirmed database image is available.
-  if (show.decorIncluded !== true) {
-    // Imported images are often stored as optimized data URLs in images[].
-    // Prefer the newest local data image so the card uses the same artwork
-    // already visible in the programme details/gallery.
-    const legacyImages = show.images || [];
-    const legacyArtwork =
-      [...legacyImages].reverse().find((value) => typeof value === 'string' && value.startsWith('data:image/')) ||
-      [...legacyImages].reverse().find(isRenderableImage);
-    if (legacyArtwork) {
-      return { ...thumb, image: legacyArtwork };
-    }
+  // 3. Use the latest image from the record's own gallery as a card thumbnail.
+  // This is essential in the Decor genre: its images[] gallery contains the
+  // actual studio/decor photos, and must not be discarded just because the
+  // record is explicitly marked decorIncluded=true. Ignore legacy local
+  // /program-images seed posters; they are not the curated decor gallery.
+  const galleryImages = show.images || [];
+  const latestGalleryImage = [...galleryImages].reverse().find((value) =>
+    typeof value === 'string' && (
+      /^https?:\\/\\//i.test(value) ||
+      /^data:image\\//i.test(value)
+    )
+  );
+  if (latestGalleryImage) {
+    return { ...thumb, image: latestGalleryImage };
   }
 
   // No programme artwork or stored image BLOB is available.
