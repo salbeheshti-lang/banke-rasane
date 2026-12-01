@@ -135,6 +135,7 @@ async function run() {
       videos: [],
       images: [],
       programImages: [FIXTURE_IMAGE_DATA],
+      programLogo: FIXTURE_IMAGE_DATA,
       tags: [],
       decorIncluded: false,
     }, token);
@@ -278,6 +279,10 @@ async function run() {
     // rather than mistaking a CDP download-body limitation for a broken PDF.
     const pdfRequestBody = pdfResponse.request().postData();
     if (!pdfRequestBody) throw new Error('Installed app PDF request did not retain its POST body.');
+    const submittedPdfPayload = JSON.parse(pdfRequestBody);
+    if (!submittedPdfPayload.shows?.[0]?.programLogo?.startsWith('data:image/')) {
+      throw new Error('Dedicated programme logo was stripped before reaching the PDF renderer.');
+    }
     const pdfBytesInfo = await page.evaluate(async (postData) => {
       const token = localStorage.getItem('bankresaneh_token') || '';
       const response = await fetch('/api/export-pdf-file', {
