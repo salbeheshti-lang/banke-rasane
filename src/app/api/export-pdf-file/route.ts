@@ -80,6 +80,7 @@ type ShowRow = {
   imageSource?: string;
   isFilm?: boolean;
   decorIncluded?: boolean;
+  programLogo?: string;
 };
 
 const text = (value: unknown, fallback = '—') =>
@@ -155,7 +156,7 @@ export async function POST(request: NextRequest) {
     const showImageMap = new Map<number, string>();
     const imageCandidates = shows.slice(0, 200);
     const galleryDataUrl = (show: ShowRow) =>
-      [...(show.programImages || []), ...(show.images || [])]
+      [ ...(show.programImages || []), ...(show.images || []), show.programLogo || '' ]
         .reverse()
         .find((value) => typeof value === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/i.test(value));
     if (imageCandidates.some(show => !!galleryDataUrl(show) || !!show.imageSource)) {
@@ -180,9 +181,14 @@ export async function POST(request: NextRequest) {
                 });
                 if (converted.ok) {
                   const payload = await converted.json();
-                  if (typeof payload?.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/jpeg;base64,')) {
+                  if (typeof payload?.dataUrl === 'string' && /^data:image\/(?:jpeg|png);base64,/i.test(payload.dataUrl)) {
                     imageDataUrl = payload.dataUrl;
+                  } else {
+                    console.warn('[PDF] Image conversion returned no supported data URL', { showNum: show.num });
                   }
+                } else {
+                  const detail = await converted.clone().json().catch(() => ({}));
+                  console.warn('[PDF] Image conversion failed', { showNum: show.num, status: converted.status, error: detail?.error || 'unknown' });
                 }
               }
             }
@@ -197,7 +203,11 @@ export async function POST(request: NextRequest) {
                 if (imageBytes.length) imageDataUrl = 'data:image/jpeg;base64,' + imageBytes.toString('base64');
               }
             }
-            if (imageDataUrl) showImageMap.set(show.num, imageDataUrl);
+            if (imageDataUrl) {
+              showImageMap.set(show.num, imageDataUrl);
+            } else if (inlineImage || show.imageSource) {
+              console.warn('[PDF] No embeddable image available for show', { showNum: show.num, hasInlineImage: !!inlineImage, hasImageSource: !!show.imageSource });
+            }
           } catch {
             // A missing or invalid optional image must not prevent a report.
           }
