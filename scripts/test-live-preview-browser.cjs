@@ -251,22 +251,38 @@ let browser;
             errorBody: response.ok ? '' : new TextDecoder().decode(bytes.subarray(0, 1200)),
           };
         };
-        return {
-          single: await runExport('single', [makeShow(990001, 'PDF Single Acceptance', logoA)]),
-          multiple: await runExport('multiple', [
-            makeShow(990001, 'PDF Multi Acceptance A', logoA),
-            makeShow(990002, 'PDF Multi Acceptance B', logoB),
-          ]),
-        };
+        const singleShows = [makeShow(990001, 'PDF Single Acceptance', logoA)];
+        const multipleShows = [
+          makeShow(990001, 'PDF Multi Acceptance A', logoA),
+          makeShow(990002, 'PDF Multi Acceptance B', logoB),
+        ];
+        const single = await runExport('single', singleShows);
+        const multiple = await runExport('multiple', multipleShows);
+        // Programme/gallery photos must never be embedded in report pages.
+        // Inject unique photo data URLs while keeping the fixed programme logos
+        // unchanged; image-object counts must remain identical.
+        const photoA = 'data:image/png;base64,' + logoA.split(',')[1];
+        const photoB = 'data:image/png;base64,' + logoB.split(',')[1];
+        const photoShows = multipleShows.map((show, index) => ({
+          ...show,
+          images: [index === 0 ? photoA : photoB],
+          programImages: [index === 0 ? photoB : photoA],
+        }));
+        const withProgrammePhotos = await runExport('photos-injected', photoShows);
+        return { single, multiple, withProgrammePhotos };
       }, { token: loginData.token, logoA: pdfProgramLogoA, logoB: pdfProgramLogoB });
       diagnostics.pdfExport = pdfAcceptance;
-      for (const result of [pdfAcceptance.single, pdfAcceptance.multiple]) {
+      for (const result of [pdfAcceptance.single, pdfAcceptance.multiple, pdfAcceptance.withProgrammePhotos]) {
         assert.equal(result.status, 200, 'Authenticated ' + result.label + ' PDF export must return HTTP 200');
         assert.ok(result.contentType.toLowerCase().includes('application/pdf'), result.label + ' PDF must return application/pdf');
         assert.equal(result.signature, '%PDF', result.label + ' PDF must have a valid PDF signature');
         assert.ok(result.byteLength > 1000, result.label + ' PDF must not be empty or truncated');
-        assert.ok(result.imageObjectCount >= 2, result.label + ' PDF must embed both the organization logo and programme logo, without poster thumbnails');
       }
+      assert.equal(
+        pdfAcceptance.withProgrammePhotos.imageObjectCount,
+        pdfAcceptance.multiple.imageObjectCount,
+        'Adding programme/gallery photos must not add any image objects to the PDF; only fixed template logos are allowed',
+      );
       // Exercise each source type independently through the deployed Worker
       // and its selected API backend, without saving anything to the archive.
       diagnostics.pageMetadata = [];
@@ -382,9 +398,8 @@ let browser;
           const isRenderableArtwork = value => typeof value === 'string' && (/^https?:\/\//i.test(value) || /^data:image\//i.test(value) || /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value));
           const dedicatedArtwork = Array.isArray(show.programImages) ? [...show.programImages].reverse().find(isRenderableArtwork) : undefined;
           const decorGalleryArtwork = Array.isArray(show.images)
-            ? [...show.images].reverse().find(value => typeof value === 'string' && (/^https?:\/\//i.test(value) || /^data:image\//i.test(value)))
+            ? [...show.images].reverse().find(isRenderableArtwork)
             : undefined;
-          const legacyArtwork = show.decorIncluded !== true && Array.isArray(show.images) ? [...show.images].reverse().find(isRenderableArtwork) : undefined;
           const hasStoredArtwork = show.hasImage === true || (show.hasImage === undefined && Boolean(show.imageSource));
           const showName = String(show.name || '');
           if (!reportImageCandidate?.num && hasStoredArtwork) reportImageCandidate = { num: Number(show.num), name: showName };
@@ -397,15 +412,13 @@ let browser;
               hasStoredArtwork,
             };
           }
-          const candidate = dedicatedArtwork
-            ? { num: Number(show.num), name: showName, source: 'programImages', imageUrl: dedicatedArtwork }
-            : decorGalleryArtwork
-              ? { num: Number(show.num), name: showName, source: 'decor-gallery', imageUrl: decorGalleryArtwork }
+          const candidate = decorGalleryArtwork
+            ? { num: Number(show.num), name: showName, source: 'decor-gallery', imageUrl: decorGalleryArtwork }
+            : dedicatedArtwork
+              ? { num: Number(show.num), name: showName, source: 'programImages', imageUrl: dedicatedArtwork }
               : hasStoredArtwork
                 ? { num: Number(show.num), name: showName, source: 'database', imageUrl: '/api/image/' + Number(show.num) }
-                : legacyArtwork
-                  ? { num: Number(show.num), name: showName, source: 'legacy-images', imageUrl: legacyArtwork }
-                  : null;
+                : null;
           if (candidate && candidate.name && imageCandidates.length < 8) imageCandidates.push(candidate);
           if (!imageCandidate && candidate) imageCandidate = candidate;
         });
