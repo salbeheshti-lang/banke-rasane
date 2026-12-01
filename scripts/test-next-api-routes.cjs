@@ -394,6 +394,9 @@ async function main() {
     'PDF export returns a real binary PDF with a valid PDF signature');
   assert(binaryPdf.data.includes(Buffer.from('/Subtype /Image')),
     'PDF export embeds a real program-image thumbnail in the generated PDF');
+  const embeddedImageCount = binaryPdf.data.toString('latin1').split('/Subtype /Image').length - 1;
+  assert(embeddedImageCount >= 3,
+    'PDF export embeds the BankResaneh logo, organization logo, and programme artwork');
 
   const importValidation = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: adminToken,
