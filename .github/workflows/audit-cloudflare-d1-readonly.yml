@@ -73,7 +73,7 @@ jobs:
           D1_DATABASE_ID: ${{ steps.d1.outputs.database_id }}
         run: |
           for table in shows users sessions; do
-            payload=$(jq -nc --arg sql "SELECT COUNT(*) AS row_count FROM \\"$table\\";" '{sql: $sql}')
+            payload=$(jq -nc --arg table "$table" '{sql: ("SELECT COUNT(*) AS row_count FROM \"" + $table + "\";")}')
             raw=$(curl --silent --show-error -w '\n%{http_code}' -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "$payload" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$D1_DATABASE_ID/query")
             code=$(printf '%s\n' "$raw" | tail -n 1)
             body=$(printf '%s\n' "$raw" | sed '$d')
