@@ -1,8 +1,8 @@
 import sharp from 'sharp';
 
-const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
-const MAX_SOURCE_PIXELS = 40_000_000;
-const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
+const MAX_SOURCE_BYTES = 50 * 1024 * 1024;
+const MAX_SOURCE_PIXELS = 60_000_000;
+const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const ALLOWED_IMAGE_HOSTS = new Set([
   'm.media-amazon.com',
   'images-na.ssl-images-amazon.com',
@@ -215,7 +215,7 @@ async function resolvePageImageUrl(pageUrl, fetchImpl) {
 
 export async function optimizeImageBuffer(source) {
   const bytes = Buffer.isBuffer(source) ? source : Buffer.from(source);
-  if (!bytes.length || bytes.length > MAX_SOURCE_BYTES) throw new Error('Image source exceeds the 25 MiB limit.');
+  if (!bytes.length || bytes.length > MAX_SOURCE_BYTES) throw new Error('Image source exceeds the 50 MiB limit.');
   const metadata = await sharp(bytes, { limitInputPixels: MAX_SOURCE_PIXELS, failOn: 'error' }).metadata();
   if (metadata.format === 'svg') {
     const svg = bytes.toString('utf8');
@@ -230,7 +230,7 @@ export async function optimizeImageBuffer(source) {
     .resize(1200, 1800, { fit: 'inside', withoutEnlargement: true })
     .webp({ quality: 82 })
     .toBuffer();
-  if (output.length > MAX_OUTPUT_BYTES) throw new Error('Optimized image exceeds the 2 MiB output limit.');
+  if (output.length > MAX_OUTPUT_BYTES) throw new Error('Optimized image exceeds the 4 MiB output limit.');
   return output;
 }
 
@@ -329,7 +329,7 @@ export async function importImageFromUrl(rawUrl, fetchImpl = fetch) {
     const declaredLength = Number(response.headers.get('content-length') || 0);
     if (declaredLength > MAX_SOURCE_BYTES) {
       await response.body?.cancel();
-      return failure(413, 'حجم تصویر اولیه بیشتر از ۲۵ مگابایت است');
+      return failure(413, 'حجم تصویر اولیه بیشتر از ۵۰ مگابایت است');
     }
     let source;
     try {
@@ -345,7 +345,7 @@ export async function importImageFromUrl(rawUrl, fetchImpl = fetch) {
       output = await optimizeImageBuffer(source);
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
-      if (message.includes('2 MiB')) return failure(413, 'حجم تصویر پس از بهینه‌سازی هنوز زیاد است');
+      if (message.includes('4 MiB')) return failure(413, 'حجم تصویر پس از بهینه‌سازی هنوز زیاد است');
       return failure(415, 'فایل دریافت‌شده تصویر معتبر یا قابل پردازش نیست');
     }
     return {
