@@ -273,14 +273,16 @@ function failure(status, error) {
 
 export async function importImageFromUrl(rawUrl, fetchImpl = fetch) {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return failure(400, 'لینک تصویر الزامی است');
-  let target = isAcceptableImageUrl(rawUrl.trim());
+  let pageUrl;
+  try {
+    pageUrl = new URL(rawUrl.trim());
+  } catch {
+    return failure(400, 'لینک تصویر یا صفحهٔ وب معتبر نیست');
+  }
+  const directImagePath = /\.(?:jpe?g|png|webp|gif|avif|tiff?|bmp|svg|heic|heif|jp2|jxl|ico)$/i.test(pageUrl.pathname);
+  const knownPage = isWikiHost(pageUrl.hostname) || isImdbHost(pageUrl.hostname);
+  let target = directImagePath && !knownPage ? isAcceptableImageUrl(rawUrl.trim()) : null;
   if (!target) {
-    let pageUrl;
-    try {
-      pageUrl = new URL(rawUrl.trim());
-    } catch {
-      return failure(400, 'لینک تصویر یا صفحهٔ وب معتبر نیست');
-    }
     if (pageUrl.protocol !== 'https:') {
       return failure(400, 'فقط لینک HTTPS پذیرفته می‌شود');
     }
@@ -299,6 +301,9 @@ export async function importImageFromUrl(rawUrl, fetchImpl = fetch) {
     } catch (error) {
       return failure(502, 'استخراج تصویر از صفحهٔ وب ناموفق بود؛ لینک مستقیم تصویر را امتحان کنید');
     }
+    // A public CDN may expose a direct image URL without a file extension.
+    // Try that URL only after page metadata resolution has been attempted.
+    if (!target && !knownPage) target = isAcceptableImageUrl(rawUrl.trim());
     if (!target) {
       return failure(404, 'از این صفحه تصویری پیدا نشد. لینک مستقیم تصویر (پایان‌یافته با jpg/png/webp/...) یا صفحهٔ ویکی‌پدیا/IMDb را بدهید.');
     }
