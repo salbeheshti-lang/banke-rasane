@@ -47,6 +47,18 @@ function assertFeatures(chunks, label) {
 }
 
 async function localCheck() {
+  const pageSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'page.tsx'), 'utf8');
+  const thumbnailStart = pageSource.indexOf('function getShowThumbnail(');
+  const thumbnailEnd = pageSource.indexOf('function generateThumbnailColors', thumbnailStart);
+  assert(thumbnailStart >= 0 && thumbnailEnd > thumbnailStart, 'Archive card thumbnail resolver must exist');
+  const thumbnailSource = pageSource.slice(thumbnailStart, thumbnailEnd);
+  assert(thumbnailSource.includes('[...cardImages].reverse().find'), 'Archive cards must prefer the newest imported programme image');
+
+  const pdfSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
+  assert(pdfSource.includes('getCloudflareContext'), 'PDF logo loader must access Cloudflare runtime bindings');
+  assert(pdfSource.includes('ASSETS'), 'PDF logo loader must read the deployed Workers Static Assets binding');
+  assert(pdfSource.includes('getClientLogoDataUrl(request)'), 'PDF must load organization branding through the request-aware asset loader');
+
   const assetRoot = path.join(process.cwd(), '.open-next', 'assets');
   for (const name of ASSETS) {
     const file = path.join(assetRoot, name);
