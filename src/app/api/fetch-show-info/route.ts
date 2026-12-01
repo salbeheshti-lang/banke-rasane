@@ -308,7 +308,8 @@ export async function POST(request: NextRequest) {
           : (info.title || String(showName || ''));
         const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
         if (fallbackImage) {
-          info.decorImage = fallbackImage;
+          if (isDecor) info.decorImage = fallbackImage;
+          else info.programImage = fallbackImage;
           if (!info.image) info.image = fallbackImage;
         }
       }
@@ -346,7 +347,8 @@ export async function POST(request: NextRequest) {
           : (info.title || pageTitle || String(showName || ''));
         const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
         if (fallbackImage) {
-          info.decorImage = fallbackImage;
+          if (isDecor) info.decorImage = fallbackImage;
+          else info.programImage = fallbackImage;
           if (!info.image) info.image = fallbackImage;
         }
       }
