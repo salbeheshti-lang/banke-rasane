@@ -168,11 +168,13 @@ let browser;
       let totalPages = 1;
       const loadedNumbers = new Set();
       let imageCandidate = null;
+      let pdfCandidate = null;
       for (let archivePage = 1; archivePage <= totalPages; archivePage += 1) {
         const response = await fetch(baseURL + '/api/shows?page=' + archivePage + '&limit=500', { headers: archiveHeaders });
         assert.equal(response.status, 200, 'Authenticated preview archive page ' + archivePage + ' must return HTTP 200');
         const payload = await response.json();
         assert.ok(Array.isArray(payload.shows), 'Archive page must contain a shows array');
+        if (!pdfCandidate && payload.shows.length) pdfCandidate = payload.shows[0];
         payload.shows.forEach(show => {
           loadedNumbers.add(Number(show.num));
           const isRenderableArtwork = value => typeof value === 'string' && (/^https?:\/\//i.test(value) || /^data:image\//i.test(value) || /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value));
@@ -193,6 +195,34 @@ let browser;
       }
       assert.equal(loadedNumbers.size, totalShows, 'Archive pages must contain unique program records');
       assert.equal(totalShows, Number(process.env.PREVIEW_EXPECTED_SHOWS || 1302), 'Preview archive must contain the expected number of programs');
+
+      // Generate a real PDF through the deployed Next route using the live
+      // authenticated session; verify both HTTP headers and the PDF signature.
+      assert.ok(pdfCandidate, 'A real archive record is required for PDF acceptance');
+      const pdfResponse = await fetch(baseURL + '/api/export-pdf-file', {
+        method: 'POST',
+        headers: { ...archiveHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: 'گزارش آزمایشی بانک رسانه',
+          subtitle: 'آزمون خروجی واقعی',
+          organization: 'مانیتورینگ مرکز طرح و برنامه سیما',
+          shows: [{
+            num: pdfCandidate.num,
+            name: pdfCandidate.name,
+            category: pdfCandidate.category,
+            summary: pdfCandidate.summary,
+            descriptionFa: pdfCandidate.descriptionFa,
+            imdb: pdfCandidate.imdb,
+            wikipedia: pdfCandidate.wikipedia,
+          }],
+        }),
+      });
+      assert.equal(pdfResponse.status, 200, 'Live PDF export route must return HTTP 200');
+      assert.match(pdfResponse.headers.get('content-type') || '', /application\\/pdf/i, 'Live PDF export must return a PDF content type');
+      const pdfBytes = new Uint8Array(await pdfResponse.arrayBuffer());
+      assert.ok(pdfBytes.length > 1000, 'Generated PDF must contain a non-empty report');
+      assert.equal(new TextDecoder().decode(pdfBytes.slice(0, 4)), '%PDF', 'Generated report must have a valid PDF file signature');
+      diagnostics.pdfExport = { result: 'PASS', bytes: pdfBytes.length, contentType: pdfResponse.headers.get('content-type') };
       await page.evaluate(token => localStorage.setItem('bankresaneh_token', token), loginData.token);
       const uiPageResponses = Array.from({ length: totalPages }, (_, index) =>
         page.waitForResponse(response => {
