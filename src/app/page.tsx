@@ -677,25 +677,26 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     return { ...thumb, image: dedicatedArtwork };
   }
 
-  // 2. Prefer the database-backed image when the API confirms that its BLOB
-  // exists. Some legacy rows also contain an old poster URL in images[]; that
-  // URL may be stale even though the curated image stored in SQLite is valid.
-  // Checking the confirmed BLOB first prevents a broken legacy URL from
-  // masking the image that the archive actually owns.
+  // 2. Decor cards must use their own latest gallery image first. The
+  // database poster BLOB can be a different/stale asset and must not mask
+  // the curated decor photo shown in the program's details.
+  const galleryImages = show.images || [];
+  const latestGalleryImage = [...galleryImages].reverse().find((value) =>
+    typeof value === 'string' && (value.startsWith('https://') || value.startsWith('http://') || value.startsWith('data:image/'))
+  );
+  if (show.decorIncluded === true && latestGalleryImage) {
+    return { ...thumb, image: latestGalleryImage };
+  }
+
+  // 3. For other genres, prefer the database-backed image when the API
+  // confirms that its BLOB exists.
   if (loggedIn && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
     const cacheBuster = encodeURIComponent(show.imageSource || '0');
     return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
 
-  // 3. Use the latest image from the record's own gallery as a card thumbnail.
-  // This is essential in the Decor genre: its images[] gallery contains the
-  // actual studio/decor photos, and must not be discarded just because the
-  // record is explicitly marked decorIncluded=true. Ignore legacy local
-  // /program-images seed posters; they are not the curated decor gallery.
-  const galleryImages = show.images || [];
-  const latestGalleryImage = [...galleryImages].reverse().find((value) =>
-    typeof value === 'string' && (value.startsWith('https://') || value.startsWith('http://') || value.startsWith('data:image/'))
-  );
+  // Fallback to the latest image in the record's own gallery. Ignore old
+  // local /program-images seed posters; they are not curated decor photos.
   if (latestGalleryImage) {
     return { ...thumb, image: latestGalleryImage };
   }
