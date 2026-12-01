@@ -365,6 +365,7 @@ let browser;
       let totalPages = 1;
       const loadedNumbers = new Set();
       let imageCandidate = null;
+      let ayureadyCandidate = null;
       let reportImageCandidate = null;
       const imageCandidates = [];
       for (let archivePage = 1; archivePage <= totalPages; archivePage += 1) {
@@ -375,17 +376,32 @@ let browser;
         payload.shows.forEach(show => {
           loadedNumbers.add(Number(show.num));
           const isRenderableArtwork = value => typeof value === 'string' && (/^https?:\/\//i.test(value) || /^data:image\//i.test(value) || /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value));
-          const dedicatedArtwork = Array.isArray(show.programImages) ? show.programImages.find(isRenderableArtwork) : undefined;
-          const legacyArtwork = show.decorIncluded !== true && Array.isArray(show.images) ? show.images.find(isRenderableArtwork) : undefined;
+          const dedicatedArtwork = Array.isArray(show.programImages) ? [...show.programImages].reverse().find(isRenderableArtwork) : undefined;
+          const decorGalleryArtwork = Array.isArray(show.images)
+            ? [...show.images].reverse().find(value => typeof value === 'string' && (/^https?:\/\//i.test(value) || /^data:image\//i.test(value)))
+            : undefined;
+          const legacyArtwork = show.decorIncluded !== true && Array.isArray(show.images) ? [...show.images].reverse().find(isRenderableArtwork) : undefined;
           const hasStoredArtwork = show.hasImage === true || (show.hasImage === undefined && Boolean(show.imageSource));
-          if (!reportImageCandidate && hasStoredArtwork) reportImageCandidate = { num: Number(show.num), name: String(show.name || '') };
+          const showName = String(show.name || '');
+          if (!reportImageCandidate?.num && hasStoredArtwork) reportImageCandidate = { num: Number(show.num), name: showName };
+          if (!ayureadyCandidate && showName.toLowerCase().replace(/[\s_-]/g, '').includes('ayuready')) {
+            ayureadyCandidate = {
+              num: Number(show.num), name: showName,
+              decorIncluded: show.decorIncluded,
+              decorGalleryImage: Boolean(decorGalleryArtwork),
+              programArtwork: Boolean(dedicatedArtwork),
+              hasStoredArtwork,
+            };
+          }
           const candidate = dedicatedArtwork
-            ? { num: Number(show.num), name: String(show.name || ''), source: 'programImages', imageUrl: dedicatedArtwork }
-            : hasStoredArtwork
-              ? { num: Number(show.num), name: String(show.name || ''), source: 'database', imageUrl: '/api/image/' + Number(show.num) }
-              : legacyArtwork
-                ? { num: Number(show.num), name: String(show.name || ''), source: 'legacy-images', imageUrl: legacyArtwork }
-                : null;
+            ? { num: Number(show.num), name: showName, source: 'programImages', imageUrl: dedicatedArtwork }
+            : decorGalleryArtwork
+              ? { num: Number(show.num), name: showName, source: 'decor-gallery', imageUrl: decorGalleryArtwork }
+              : hasStoredArtwork
+                ? { num: Number(show.num), name: showName, source: 'database', imageUrl: '/api/image/' + Number(show.num) }
+                : legacyArtwork
+                  ? { num: Number(show.num), name: showName, source: 'legacy-images', imageUrl: legacyArtwork }
+                  : null;
           if (candidate && candidate.name && imageCandidates.length < 8) imageCandidates.push(candidate);
           if (!imageCandidate && candidate) imageCandidate = candidate;
         });
@@ -458,6 +474,27 @@ let browser;
       assert.ok(headerBrand.labelRight <= headerBrand.logoLeft + 1, 'Organization logo must be on the right of the Persian organization name');
       assert.ok(Math.abs(headerBrand.logoCenterY - headerBrand.labelCenterY) < 3, 'Organization logo and name must be vertically centered');
       assert.equal(await page.getByTestId('password-change-required').count(), 0, 'Login must not force a password-change screen');
+
+      // Explicitly reproduce the user's path: Dashboard → Decor genre →
+      // Ayuready program card. This is separate from the generic archive test.
+      diagnostics.ayureadyDecorCard = { result: 'PENDING', record: ayureadyCandidate };
+      assert.ok(ayureadyCandidate, 'Ayuready must exist in the live archive response');
+      await page.getByText('دکور برنامه‌ها', { exact: true }).first().click();
+      const decorSearch = page.getByTestId('archive-search-input');
+      await decorSearch.waitFor({ state: 'visible', timeout: 20_000 });
+      await decorSearch.fill(ayureadyCandidate.name);
+      const ayureadyCard = page.locator('.premium-show-card').filter({
+        has: page.getByRole('heading', { name: ayureadyCandidate.name, exact: true }),
+      }).first();
+      await ayureadyCard.waitFor({ state: 'visible', timeout: 30_000 });
+      const ayureadyImage = ayureadyCard.locator('img').first();
+      await ayureadyImage.waitFor({ state: 'visible', timeout: 20_000 });
+      await page.waitForFunction(img => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0, await ayureadyImage.elementHandle(), { timeout: 30_000 });
+      diagnostics.ayureadyDecorCard = {
+        result: 'PASS', record: ayureadyCandidate,
+        naturalWidth: await ayureadyImage.evaluate(img => img.naturalWidth),
+        src: await ayureadyImage.getAttribute('src'),
+      };
 
       // Verify an actual seeded program artwork on the real archive card, not
       // merely that image URLs exist in API payloads. This catches broken
