@@ -661,8 +661,6 @@ function adjustColor(hex: string, amount: number): string {
 // When the user is NOT logged in, we show only the gradient placeholder.
 function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
-  const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
-
   // A database-backed image is the authoritative, normalized copy of an
   // imported Wikipedia/IMDb/uploaded image. Prefer it over external gallery
   // URLs: a stale or hotlink-blocked URL must not mask a valid stored image.
