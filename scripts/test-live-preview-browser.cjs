@@ -220,7 +220,7 @@ let browser;
         }),
       });
       assert.equal(pdfResponse.status, 200, 'Live PDF export route must return HTTP 200');
-      assert.match(pdfResponse.headers.get('content-type') || '', /application\\/pdf/i, 'Live PDF export must return a PDF content type');
+      assert.match(pdfResponse.headers.get('content-type') || '', /application\/pdf/i, 'Live PDF export must return a PDF content type');
       const pdfBytes = new Uint8Array(await pdfResponse.arrayBuffer());
       assert.ok(pdfBytes.length > 1000, 'Generated PDF must contain a non-empty report');
       assert.equal(new TextDecoder().decode(pdfBytes.slice(0, 4)), '%PDF', 'Generated report must have a valid PDF file signature');
