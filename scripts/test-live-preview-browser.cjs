@@ -207,13 +207,13 @@ let browser;
 
       // Reproduce the user's single-select and multi-select report exports
       // against the live Worker after a real authenticated login.
-      const pdfWebpFixture = 'data:image/webp;base64,' + (await sharp({
-        create: { width: 8, height: 8, channels: 3, background: { r: 30, g: 120, b: 80 } },
-      }).webp().toBuffer()).toString('base64');
-      const pdfPngFixture = 'data:image/png;base64,' + (await sharp({
-        create: { width: 8, height: 8, channels: 3, background: { r: 20, g: 90, b: 160 } },
+      const pdfProgramLogoA = 'data:image/png;base64,' + (await sharp({
+        create: { width: 32, height: 32, channels: 3, background: { r: 30, g: 120, b: 80 } },
       }).png().toBuffer()).toString('base64');
-      const pdfAcceptance = await page.evaluate(async ({ token, webpImage, pngImage }) => {
+      const pdfProgramLogoB = 'data:image/png;base64,' + (await sharp({
+        create: { width: 32, height: 32, channels: 3, background: { r: 20, g: 90, b: 160 } },
+      }).png().toBuffer()).toString('base64');
+      const pdfAcceptance = await page.evaluate(async ({ token, logoA, logoB }) => {
         const makeShow = (num, name, logo) => ({
           num, name, category: 'گفتگو', country: 'بین‌المللی', year: '2024',
           descriptionFa: 'رکورد آزمایشی برای بررسی قالب PDF در پریویو.',
@@ -252,20 +252,20 @@ let browser;
           };
         };
         return {
-          single: await runExport('single', [makeShow(990001, 'PDF Single Acceptance', pngImage)]),
+          single: await runExport('single', [makeShow(990001, 'PDF Single Acceptance', logoA)]),
           multiple: await runExport('multiple', [
-            makeShow(990001, 'PDF Multi Acceptance A', webpImage),
-            makeShow(990002, 'PDF Multi Acceptance B', pngImage),
+            makeShow(990001, 'PDF Multi Acceptance A', logoA),
+            makeShow(990002, 'PDF Multi Acceptance B', logoB),
           ]),
         };
-      }, { token: loginData.token, webpImage: pdfWebpFixture, pngImage: pdfPngFixture });
+      }, { token: loginData.token, logoA: pdfProgramLogoA, logoB: pdfProgramLogoB });
       diagnostics.pdfExport = pdfAcceptance;
       for (const result of [pdfAcceptance.single, pdfAcceptance.multiple]) {
         assert.equal(result.status, 200, 'Authenticated ' + result.label + ' PDF export must return HTTP 200');
         assert.ok(result.contentType.toLowerCase().includes('application/pdf'), result.label + ' PDF must return application/pdf');
         assert.equal(result.signature, '%PDF', result.label + ' PDF must have a valid PDF signature');
         assert.ok(result.byteLength > 1000, result.label + ' PDF must not be empty or truncated');
-        assert.ok(result.imageObjectCount >= 1, result.label + ' PDF must embed the organization/program brand logos');
+        assert.ok(result.imageObjectCount >= 2, result.label + ' PDF must embed both the organization logo and programme logo, without poster thumbnails');
       }
       // Exercise each source type independently through the deployed Worker
       // and its selected API backend, without saving anything to the archive.
