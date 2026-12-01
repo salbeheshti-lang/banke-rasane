@@ -55,6 +55,12 @@ async function localCheck() {
   assert(thumbnailSource.includes('[...cardImages].reverse().find'), 'Archive cards must prefer the newest imported programme image');
   assert(thumbnailSource.indexOf('if (show.hasImage === true') < thumbnailSource.indexOf('const cardImages = show.programImages || []'), 'Stored database artwork must take priority over external gallery URLs');
 
+  const listRowStart = pageSource.indexOf('function ProgramListRow(');
+  const listRowEnd = pageSource.indexOf('function ShowDetailsModal(', listRowStart);
+  assert(listRowStart >= 0 && listRowEnd > listRowStart, 'Genre list card component must exist');
+  const listRowSource = pageSource.slice(listRowStart, listRowEnd);
+  assert(listRowSource.includes('{thumb.image && (') && listRowSource.includes('src={thumb.image}'), 'Genre list cards must render the same resolved programme artwork as grid cards');
+
   const autoFetchStart = pageSource.indexOf('const handleAutoFetch = async');
   const autoFetchEnd = pageSource.indexOf('const handleSubmit = async', autoFetchStart);
   assert(autoFetchStart >= 0 && autoFetchEnd > autoFetchStart, 'Automatic programme metadata import must exist');
