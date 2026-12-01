@@ -5118,8 +5118,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
       // Select artwork by intent: decor imports populate the decor gallery;
       // programme imports populate the independent poster gallery.
-      const importedImage = hasDecor(form)
-        ? (info.decorImage || info.image)
+      // A poster returned by IMDb/Wikipedia is programme artwork even when
+      // the show is eligible for decor analysis. Only an explicitly identified
+      // decorImage belongs in the decor gallery; otherwise keep it visible on
+      // archive cards by storing it in programImages.
+      const isDecorArtwork = !info.programImage && !!info.decorImage && hasDecor(form);
+      const importedImage = isDecorArtwork
+        ? info.decorImage
         : (info.programImage || info.image || info.decorImage);
       if (typeof importedImage === 'string' && importedImage) {
         let optimizedImage: string | undefined;
@@ -5164,7 +5169,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
 
         if (optimizedImage) {
-          const targetKey = hasDecor(form) ? 'images' : 'programImages';
+          const targetKey = isDecorArtwork ? 'images' : 'programImages';
           const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
           if (existingImages.includes(optimizedImage)) {
             showToast('این تصویر قبلاً در همین بخش ثبت شده است.');
