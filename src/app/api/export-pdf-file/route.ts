@@ -76,6 +76,7 @@ type ShowRow = {
   tags?: string[];
   videos?: string[];
   images?: string[];
+  programImages?: string[];
   imageSource?: string;
   isFilm?: boolean;
   decorIncluded?: boolean;
@@ -152,28 +153,48 @@ export async function POST(request: NextRequest) {
     // The image column is bounded for very large reports to keep PDF generation
     // predictable; all textual rows and metadata remain complete.
     const showImageMap = new Map<number, string>();
-    const imageCandidates = shows.slice(0, 24);
-    if (imageCandidates.some(show => (show.images || []).some(image => image.startsWith('data:image/')) || !!show.imageSource)) {
+    const imageCandidates = shows.slice(0, 200);
+    const galleryDataUrl = (show: ShowRow) =>
+      [...(show.programImages || []), ...(show.images || [])]
+        .reverse()
+        .find((value) => typeof value === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/i.test(value));
+    if (imageCandidates.some(show => !!galleryDataUrl(show) || !!show.imageSource)) {
       for (let offset = 0; offset < imageCandidates.length; offset += 6) {
         const batch = imageCandidates.slice(offset, offset + 6);
         await Promise.all(batch.map(async (show) => {
           if (!show.num) return;
           try {
             let imageDataUrl = '';
-            const inlineImage = (show.images || []).find(image => /^data:image\/(?:jpeg|png);base64,/i.test(image));
-            if (inlineImage) imageDataUrl = inlineImage;
+            const inlineImage = galleryDataUrl(show);
+            if (inlineImage) {
+              const mime = inlineImage.slice(5, inlineImage.indexOf(';')).toLowerCase();
+              if (mime === 'image/jpeg' || mime === 'image/jpg' || mime === 'image/png') {
+                imageDataUrl = inlineImage;
+              } else {
+                const converted = await fetch(apiBase + '/api/image/convert-pdf', {
+                  method: 'POST',
+                  headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ dataUrl: inlineImage }),
+                  cache: 'no-store',
+                  signal: AbortSignal.timeout(15_000),
+                });
+                if (converted.ok) {
+                  const payload = await converted.json();
+                  if (typeof payload?.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/jpeg;base64,')) {
+                    imageDataUrl = payload.dataUrl;
+                  }
+                }
+              }
+            }
             if (!imageDataUrl && show.imageSource) {
-              const imageResponse = await fetch(apiBase + '/api/image/' + show.num + '?v=' + encodeURIComponent(show.imageSource), {
+              const imageResponse = await fetch(apiBase + '/api/image/' + show.num + '?format=jpeg&v=' + encodeURIComponent(show.imageSource), {
                 headers: { Authorization: authorization },
                 cache: 'no-store',
                 signal: AbortSignal.timeout(12_000),
               });
-              if (imageResponse.ok) {
-                const mime = (imageResponse.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
-                if (/^image\/(?:jpeg|png)$/i.test(mime)) {
-                  const imageBytes = Buffer.from(await imageResponse.arrayBuffer());
-                  if (imageBytes.length) imageDataUrl = 'data:' + mime + ';base64,' + imageBytes.toString('base64');
-                }
+              if (imageResponse.ok && /^image\/jpeg$/i.test((imageResponse.headers.get('content-type') || '').split(';')[0].trim())) {
+                const imageBytes = Buffer.from(await imageResponse.arrayBuffer());
+                if (imageBytes.length) imageDataUrl = 'data:image/jpeg;base64,' + imageBytes.toString('base64');
               }
             }
             if (imageDataUrl) showImageMap.set(show.num, imageDataUrl);
