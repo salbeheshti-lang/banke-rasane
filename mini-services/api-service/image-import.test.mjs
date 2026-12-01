@@ -64,7 +64,7 @@ test('resolves an IMDb title page through its Open Graph poster', async () => {
   });
   assert.equal(result.status, 200);
   assert.equal(calls.length, 2);
-  assert.match(result.body.dataUrl, /^data:image\\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
 });
 
 test('rejects redirects to private or reserved hosts', async () => {
@@ -126,7 +126,7 @@ test('resolves a generic public page through its Open Graph image', async () => 
   });
   assert.equal(result.status, 200);
   assert.equal(calls.length, 2);
-  assert.match(result.body.dataUrl, /^data:image\\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
 });
 
 test('resolves a Wikimedia Commons file page through the Commons imageinfo API', async () => {
