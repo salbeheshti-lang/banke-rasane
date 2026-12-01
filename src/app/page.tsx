@@ -672,7 +672,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
       /^data:image\//i.test(value) ||
       /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
     );
-  const dedicatedArtwork = cardImages.find(isRenderableImage);
+  const dedicatedArtwork = [...cardImages].reverse().find(isRenderableImage);
   if (dedicatedArtwork) {
     return { ...thumb, image: dedicatedArtwork };
   }
@@ -4398,7 +4398,17 @@ function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, o
         style={{ background: thumb.gradient }}
       >
         <div className="absolute inset-0" style={{ background: thumb.pattern }}></div>
-        <div className="absolute inset-0 flex items-center justify-center">
+        {thumb.image && (
+          <img
+            src={thumb.image}
+            alt={show.name}
+            loading="lazy"
+            decoding="async"
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
+            onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+          />
+        )}
+        <div className="absolute inset-0 flex items-center justify-center" style={{ display: thumb.image ? 'none' : 'flex' }}>
           <span className="text-lg font-black" style={{ color: 'white', textShadow: '0 1px 4px rgba(0,0,0,0.4)' }}>
             {show.name.charAt(0).toUpperCase()}
           </span>
