@@ -1463,7 +1463,9 @@ const server = Bun.serve({
         status: 200,
         headers: {
           'Content-Type': row.image_mime || 'image/jpeg',
-          'Cache-Control': 'public, max-age=86400, immutable',
+          // Image data is mutable when an admin replaces a programme poster.
+          // Do not let browsers/CDNs pin an old image under the same show URL.
+          'Cache-Control': 'private, no-store, max-age=0',
           'Access-Control-Allow-Origin': corsOrigin,
           'Access-Control-Allow-Methods': 'GET, OPTIONS',
           'X-Content-Type-Options': 'nosniff',
