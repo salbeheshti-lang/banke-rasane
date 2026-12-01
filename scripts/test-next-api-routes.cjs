@@ -225,9 +225,9 @@ async function main() {
   const adminToken = changed.data.token;
 
   const invalidImageImport = await request(apiBase, '/api/import-image', {
-    method: 'POST', token: adminToken, body: { url: 'https://example.com/not-allowed.png' },
+    method: 'POST', token: adminToken, body: { url: 'https://127.0.0.1/not-allowed.png' },
   });
-  assert(invalidImageImport.status === 400, 'Bun image import rejects unapproved hosts before fetching');
+  assert(invalidImageImport.status === 400, 'Bun image import rejects private hosts before fetching');
   const imageUploadForm = new FormData();
   imageUploadForm.set('file', new Blob([
     '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#167a50"/></svg>',
