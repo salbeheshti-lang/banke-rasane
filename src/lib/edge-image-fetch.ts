@@ -274,14 +274,16 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
     throw Object.assign(new Error('لینک تصویر الزامی است'), { statusCode: 400 });
   }
 
-  let target = isAcceptableImageUrl(rawUrl.trim());
+  let pageUrl: URL;
+  try {
+    pageUrl = new URL(rawUrl.trim());
+  } catch {
+    throw Object.assign(new Error('لینک تصویر یا صفحهٔ وب معتبر نیست'), { statusCode: 400 });
+  }
+  const directImagePath = /\.(?:jpe?g|png|webp|gif|avif|tiff?|bmp|svg|heic|heif|jp2|jxl|ico)$/i.test(pageUrl.pathname);
+  const knownPage = isWikiHost(pageUrl.hostname) || isImdbHost(pageUrl.hostname);
+  let target = directImagePath && !knownPage ? isAcceptableImageUrl(rawUrl.trim()) : null;
   if (!target) {
-    let pageUrl: URL;
-    try {
-      pageUrl = new URL(rawUrl.trim());
-    } catch {
-      throw Object.assign(new Error('لینک تصویر یا صفحهٔ وب معتبر نیست'), { statusCode: 400 });
-    }
     if (pageUrl.protocol !== 'https:') {
       throw Object.assign(new Error('فقط لینک HTTPS پذیرفته می‌شود'), { statusCode: 400 });
     }
@@ -302,6 +304,9 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
     } catch {
       throw Object.assign(new Error('استخراج تصویر از صفحهٔ وب ناموفق بود؛ لینک مستقیم تصویر را امتحان کنید'), { statusCode: 502 });
     }
+    // Some CDNs expose direct image bytes at extensionless HTTPS URLs.
+    // Try that URL only after webpage metadata resolution has been attempted.
+    if (!target && !knownPage) target = isAcceptableImageUrl(rawUrl.trim());
     if (!target) {
       throw Object.assign(
         new Error('از این صفحه تصویری پیدا نشد. لینک مستقیم تصویر (پایان‌یافته با jpg/png/webp/...) یا صفحهٔ ویکی‌پدیا/IMDb را بدهید.'),
