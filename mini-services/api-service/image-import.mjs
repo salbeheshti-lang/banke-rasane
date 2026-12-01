@@ -67,7 +67,9 @@ async function fetchCommonsFileImage(fileTitle, fetchImpl) {
 async function resolveWikidataImageByImdbId(imdbId, fetchImpl) {
   try {
     if (!/^tt\d+$/i.test(imdbId)) return null;
-    const query = 'SELECT ?image WHERE { ?item wdt:P345 "' + imdbId + '" ; wdt:P18 ?image. } LIMIT 1';
+    // Film/TV poster artwork is commonly stored as P3383, while general
+    // item images use P18. Accept either, preferring the title-specific poster.
+    const query = 'SELECT ?image WHERE { ?item wdt:P345 "' + imdbId + '". { ?item wdt:P3383 ?image. } UNION { ?item wdt:P18 ?image. } } LIMIT 1';
     const endpoint = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query);
     const response = await fetchImpl(endpoint, {
       headers: {
