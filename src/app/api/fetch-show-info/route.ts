@@ -58,10 +58,10 @@ async function fetchImdbSuggestionPoster(imdbId: string, title: string): Promise
   // the HTML page is blocked and OMDb reports Poster=N/A. Match the exact ID;
   // never use a poster belonging to a similarly named programme.
   try {
-    if (!/^tt\\d+$/i.test(imdbId)) return null;
+    if (!/^tt\d+$/i.test(imdbId)) return null;
     const query = cleanQuery(title);
     if (!query) return null;
-    const slug = query.replace(/\\s+/g, '_');
+    const slug = query.replace(/\s+/g, '_');
     const endpoint = 'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(slug) + '.json';
     const response = await fetchRetry(endpoint, {
       headers: { 'User-Agent': UA, 'Accept': 'application/json' },
