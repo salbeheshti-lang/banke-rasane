@@ -179,10 +179,19 @@ async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
   if (isImdbHost(host)) {
     const match = pageUrl.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || pageUrl.href.match(/\b(tt\d+)\b/i);
     if (!match) return null;
-    // IMDb is behind Cloudflare bot protection, but a real Chrome User-Agent
-    // + Accept-Language usually gets the real HTML (not the challenge page).
-    // Scrape og:image directly instead of relying on the rate-limited OMDb
-    // demo key, which is exhausted most days.
+    // IMDb can return a bot challenge without image metadata. Use OMDb as a
+    // fallback, then try the page's og:image if the lookup has no poster.
+    const omdbUrl = new URL('https://www.omdbapi.com/');
+    omdbUrl.search = new URLSearchParams({ i: match[1], apikey: 'demo' }).toString();
+    const omdbResponse = await fetchRetry(omdbUrl.href, {
+      headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+    });
+    if (omdbResponse) {
+      const data = await omdbResponse.json();
+      const poster = typeof data?.Poster === 'string' && data.Poster !== 'N/A' ? data.Poster : '';
+      const image = poster ? isAcceptableImageUrl(poster) : null;
+      if (image) return image;
+    }
     return await scrapePageOgImage(pageUrl);
   }
 
