@@ -121,6 +121,35 @@ async function fetchRetry(url: string, opts: RequestInit = {}, retries = 1): Pro
 }
 
 /** Resolve a Wikipedia / Wikimedia Commons / IMDb page URL to a direct image URL. */
+async function resolveWikidataImageByImdbId(imdbId: string): Promise<URL | null> {
+  try {
+    if (!/^tt\d+$/i.test(imdbId)) return null;
+    const query = 'SELECT ?image WHERE { ?item wdt:P345 "' + imdbId + '" ; wdt:P18 ?image. } LIMIT 1';
+    const endpoint = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query);
+    const response = await fetchRetry(endpoint, {
+      headers: { ...BROWSER_HEADERS, Accept: 'application/sparql-results+json' },
+    });
+    if (!response) return null;
+    const data = await response.json();
+    const imageValue = data?.results?.bindings?.[0]?.image?.value;
+    if (typeof imageValue !== 'string') return null;
+    const imageUrl = new URL(imageValue);
+    if (imageUrl.protocol !== 'https:') return null;
+    if (imageUrl.hostname === 'upload.wikimedia.org' || imageUrl.hostname === 'thumb.wikimedia.org') {
+      return isAcceptableImageUrl(imageUrl.href);
+    }
+    if (imageUrl.hostname !== 'commons.wikimedia.org') return null;
+    const marker = '/wiki/Special:FilePath/';
+    const markerIndex = imageUrl.pathname.indexOf(marker);
+    if (markerIndex < 0) return null;
+    const fileName = decodeURIComponent(imageUrl.pathname.slice(markerIndex + marker.length)).replace(/_/g, ' ');
+    const filePage = new URL('https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(fileName));
+    return await resolveKnownPageImageUrl(filePage);
+  } catch {
+    return null;
+  }
+}
+
 async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
   const host = pageUrl.hostname.toLowerCase();
 
@@ -192,7 +221,9 @@ async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
       const image = poster ? isAcceptableImageUrl(poster) : null;
       if (image) return image;
     }
-    return await scrapePageOgImage(pageUrl);
+    const pageImage = await scrapePageOgImage(pageUrl);
+    if (pageImage) return pageImage;
+    return await resolveWikidataImageByImdbId(match[1]);
   }
 
   return null;
