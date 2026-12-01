@@ -662,8 +662,10 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   const images = Array.isArray(show.images) ? show.images : [];
 
   // Images fetched through /api/import-image are optimized and saved as data
-  // URLs in show.images. They must be treated as renderable card artwork.
-  const inlineImage = images.find((value) =>
+  // URLs in show.images. Use the MOST RECENT imported gallery image as the card
+  // cover; older records may already have a first image, so find() would keep
+  // showing that stale cover after a new image is added.
+  const inlineImage = [...images].reverse().find((value) =>
     typeof value === 'string' && /^data:image\/(?:avif|webp|png|jpe?g|gif);base64,/i.test(value)
   );
   if (inlineImage) return { ...thumb, image: inlineImage };
