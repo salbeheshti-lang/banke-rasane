@@ -168,21 +168,25 @@ let browser;
       let totalPages = 1;
       const loadedNumbers = new Set();
       let imageCandidate = null;
+      let pdfCandidate = null;
+      let linkCandidate = null;
       for (let archivePage = 1; archivePage <= totalPages; archivePage += 1) {
         const response = await fetch(baseURL + '/api/shows?page=' + archivePage + '&limit=500', { headers: archiveHeaders });
         assert.equal(response.status, 200, 'Authenticated preview archive page ' + archivePage + ' must return HTTP 200');
         const payload = await response.json();
         assert.ok(Array.isArray(payload.shows), 'Archive page must contain a shows array');
+        if (!pdfCandidate && payload.shows.length) pdfCandidate = payload.shows[0];
+        if (!linkCandidate) linkCandidate = payload.shows.find(show => show.youtube || show.imdb || show.wikipedia) || null;
         payload.shows.forEach(show => {
           loadedNumbers.add(Number(show.num));
           const isRenderableArtwork = value => typeof value === 'string' && (/^https?:\/\//i.test(value) || /^data:image\//i.test(value) || /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value));
           const dedicatedArtwork = Array.isArray(show.programImages) ? show.programImages.find(isRenderableArtwork) : undefined;
           const legacyArtwork = show.decorIncluded !== true && Array.isArray(show.images) ? show.images.find(isRenderableArtwork) : undefined;
           const hasStoredArtwork = show.hasImage === true || (show.hasImage === undefined && Boolean(show.imageSource));
-          if (!imageCandidate && dedicatedArtwork) {
-            imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'programImages', imageUrl: dedicatedArtwork };
-          } else if (!imageCandidate && hasStoredArtwork) {
+          if (!imageCandidate && hasStoredArtwork) {
             imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'database', imageUrl: '/api/image/' + Number(show.num) };
+          } else if (!imageCandidate && dedicatedArtwork) {
+            imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'programImages', imageUrl: dedicatedArtwork };
           } else if (!imageCandidate && legacyArtwork) {
             imageCandidate = { num: Number(show.num), name: String(show.name || ''), source: 'legacy-images', imageUrl: legacyArtwork };
           }
@@ -193,6 +197,34 @@ let browser;
       }
       assert.equal(loadedNumbers.size, totalShows, 'Archive pages must contain unique program records');
       assert.equal(totalShows, Number(process.env.PREVIEW_EXPECTED_SHOWS || 1302), 'Preview archive must contain the expected number of programs');
+
+      // Generate a real PDF through the deployed Next route using the live
+      // authenticated session; verify both HTTP headers and the PDF signature.
+      assert.ok(pdfCandidate, 'A real archive record is required for PDF acceptance');
+      const pdfResponse = await fetch(baseURL + '/api/export-pdf-file', {
+        method: 'POST',
+        headers: { ...archiveHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: 'گزارش آزمایشی بانک رسانه',
+          subtitle: 'آزمون خروجی واقعی',
+          organization: 'مانیتورینگ مرکز طرح و برنامه سیما',
+          shows: [{
+            num: pdfCandidate.num,
+            name: pdfCandidate.name,
+            category: pdfCandidate.category,
+            summary: pdfCandidate.summary,
+            descriptionFa: pdfCandidate.descriptionFa,
+            imdb: pdfCandidate.imdb,
+            wikipedia: pdfCandidate.wikipedia,
+          }],
+        }),
+      });
+      assert.equal(pdfResponse.status, 200, 'Live PDF export route must return HTTP 200');
+      assert.match(pdfResponse.headers.get('content-type') || '', /application\/pdf/i, 'Live PDF export must return a PDF content type');
+      const pdfBytes = new Uint8Array(await pdfResponse.arrayBuffer());
+      assert.ok(pdfBytes.length > 1000, 'Generated PDF must contain a non-empty report');
+      assert.equal(new TextDecoder().decode(pdfBytes.slice(0, 4)), '%PDF', 'Generated report must have a valid PDF file signature');
+      diagnostics.pdfExport = { result: 'PASS', bytes: pdfBytes.length, contentType: pdfResponse.headers.get('content-type') };
       await page.evaluate(token => localStorage.setItem('bankresaneh_token', token), loginData.token);
       const uiPageResponses = Array.from({ length: totalPages }, (_, index) =>
         page.waitForResponse(response => {
@@ -240,13 +272,65 @@ let browser;
       const imageSearch = page.getByTestId('archive-search-input');
       await imageSearch.waitFor({ state: 'visible', timeout: 20_000 });
       await imageSearch.fill(imageCandidate.name);
-      const imageCard = page.locator('.premium-show-card').filter({ hasText: imageCandidate.name }).first();
-      await imageCard.waitFor({ state: 'visible', timeout: 30_000 });
-      const cardImage = imageCard.locator('img').first();
       diagnostics.programCardImage = { result: 'PENDING', programNum: imageCandidate.num, programName: imageCandidate.name, source: imageCandidate.source, expectedImageUrl: imageCandidate.imageUrl };
-      await cardImage.waitFor({ state: 'visible', timeout: 20_000 });
-      await page.waitForFunction(img => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0, await cardImage.elementHandle(), { timeout: 30_000 });
-      diagnostics.programCardImage = { result: 'PASS', programNum: imageCandidate.num, programName: imageCandidate.name, naturalWidth: await cardImage.evaluate(img => img.naturalWidth), src: await cardImage.getAttribute('src') };
+      // Prefer the stable data attribute when present. Some deployed React
+      // render paths omit custom attributes, so fall back only when the API
+      // candidate's title identifies exactly one visible card.
+      const cardMatch = { num: String(imageCandidate.num), name: imageCandidate.name };
+      await page.waitForFunction(({ num, name }) => {
+        const cards = [...document.querySelectorAll('.premium-show-card')];
+        const byNumber = cards.find(card => card.getAttribute('data-show-num') === num);
+        const byUniqueName = cards.filter(card => card.querySelector('img')?.alt === name);
+        const card = byNumber || (byUniqueName.length === 1 ? byUniqueName[0] : null);
+        const img = card?.querySelector('img');
+        return img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0;
+      }, cardMatch, { timeout: 30_000 });
+      const decodedCardImage = await page.locator('.premium-show-card').evaluateAll((cards, candidate) => {
+        const byNumber = cards.find(card => card.getAttribute('data-show-num') === candidate.num);
+        const byUniqueName = cards.filter(card => card.querySelector('img')?.alt === candidate.name);
+        const card = byNumber || (byUniqueName.length === 1 ? byUniqueName[0] : null);
+        const img = card?.querySelector('img');
+        return img instanceof HTMLImageElement
+          ? { num: card.getAttribute('data-show-num'), name: img.alt, naturalWidth: img.naturalWidth, src: img.currentSrc || img.src }
+          : null;
+      }, cardMatch);
+      assert.ok(decodedCardImage, 'The selected archive record must display its own decoded programme image');
+      const decodedUrl = new URL(decodedCardImage.src);
+      if (imageCandidate.source === 'database') {
+        assert.equal(decodedUrl.pathname, '/api/image/' + imageCandidate.num, 'Card must load the stored database image for the selected programme');
+      } else {
+        assert.equal(decodedCardImage.src, new URL(imageCandidate.imageUrl, baseURL).href, 'Card must load the selected programme artwork URL');
+      }
+      diagnostics.programCardImage = { result: 'PASS', programNum: imageCandidate.num, programName: decodedCardImage.name, naturalWidth: decodedCardImage.naturalWidth, src: decodedCardImage.src };
+
+      // Verify that stored source links are rendered as real, safe external
+      // anchors in the program detail view (without relying on third-party
+      // sites' bot protection or uptime).
+      assert.ok(linkCandidate, 'Archive must include at least one program with a source link');
+      await imageSearch.fill(linkCandidate.name);
+      const linkCard = page.locator('.premium-show-card').first();
+      await linkCard.waitFor({ state: 'visible', timeout: 20_000 });
+      await linkCard.click();
+      const linkChecks = [];
+      for (const [field, label, hostPattern] of [
+        ['youtube', 'تماشا در یوتیوب', /(^|\.)youtube\.com$|(^|\.)youtu\.be$/i],
+        ['imdb', 'صفحهٔ IMDb', /(^|\.)imdb\.com$/i],
+        ['wikipedia', 'ویکی‌پدیا', /(^|\.)wikipedia\.org$/i],
+      ]) {
+        const value = linkCandidate[field];
+        if (!value) continue;
+        const parsed = new URL(value);
+        assert.equal(parsed.protocol, 'https:', field + ' link must use HTTPS');
+        assert.match(parsed.hostname, hostPattern, field + ' link must point to the expected provider');
+        const anchor = page.locator('a').filter({ hasText: label }).first();
+        await anchor.waitFor({ state: 'visible', timeout: 10_000 });
+        assert.equal(await anchor.getAttribute('href'), value, field + ' detail link must preserve the stored URL');
+        assert.equal(await anchor.getAttribute('target'), '_blank', field + ' link must open separately');
+        assert.match(await anchor.getAttribute('rel') || '', /noopener/, field + ' link must be protected from opener access');
+        linkChecks.push({ field, href: value, target: '_blank' });
+      }
+      assert.ok(linkChecks.length > 0, 'At least one populated program source link must be verified');
+      diagnostics.programLinks = { result: 'PASS', links: linkChecks };
 
       diagnostics.authenticatedArchive = {
         result: 'PASS',

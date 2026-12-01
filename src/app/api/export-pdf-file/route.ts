@@ -7,23 +7,41 @@ import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-function getClientLogoDataUrl(): string {
-  const fileName = path.basename(CLIENT_BRANDING.logoColorPath);
-  const candidate = path.join(process.cwd(), 'public', fileName);
+async function getPublicAssetDataUrl(request: NextRequest, publicPath: string): Promise<string> {
+  const normalizedPath = publicPath.startsWith('/') ? publicPath : '/' + publicPath;
   try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without optional client branding. */ }
-  console.warn('[PDF] Client logo not found in packaged public paths');
+    const { getCloudflareContext } = await import('@opennextjs/cloudflare');
+    const context = getCloudflareContext();
+    const assets = (context.env as unknown as { ASSETS?: { fetch: (request: Request) => Promise<Response> } }).ASSETS;
+    if (assets?.fetch) {
+      const response = await assets.fetch(new Request(new URL(normalizedPath, request.url)));
+      if (response.ok) {
+        const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (/^image\/(?:png|jpeg|webp|gif)$/i.test(mime)) {
+          const bytes = Buffer.from(await response.arrayBuffer());
+          if (bytes.length) return 'data:' + mime + ';base64,' + bytes.toString('base64');
+        }
+      }
+    }
+  } catch (error) {
+    console.warn('[pdf-export] Cloudflare static asset binding unavailable; using packaged asset:', String(error).slice(0, 180));
+  }
+  try {
+    const candidate = path.join(process.cwd(), 'public', path.basename(normalizedPath));
+    if (fs.existsSync(candidate)) {
+      const bytes = fs.readFileSync(candidate);
+      if (bytes.length) return 'data:image/png;base64,' + bytes.toString('base64');
+    }
+  } catch { /* Optional packaged logo. */ }
   return '';
 }
 
-function getAppLogoDataUrl(): string {
-  const candidate = path.join(process.cwd(), 'public', 'banke-rasane-logo.png');
-  try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without the optional app logo. */ }
-  console.warn('[PDF] BankResaneh app logo not found in packaged public paths');
-  return '';
+async function getClientLogoDataUrl(request: NextRequest): Promise<string> {
+  return getPublicAssetDataUrl(request, CLIENT_BRANDING.logoColorPath);
+}
+
+async function getAppLogoDataUrl(request: NextRequest): Promise<string> {
+  return getPublicAssetDataUrl(request, '/banke-rasane-logo.png');
 }
 
 type ShowRow = {
@@ -147,8 +165,10 @@ export async function POST(request: NextRequest) {
           : 'دریافت لوگوی گزارش از سرویس ذخیره‌سازی ناموفق بود';
       return NextResponse.json({ error }, { status: logoResponse.status });
     }
-    const clientLogoDataUrl = getClientLogoDataUrl();
-    const appLogoDataUrl = getAppLogoDataUrl();
+    const [clientLogoDataUrl, appLogoDataUrl] = await Promise.all([
+      getClientLogoDataUrl(request),
+      getAppLogoDataUrl(request),
+    ]);
     const categories = new Map<string, number>();
     for (const show of shows) {
       const category = text(show.category, 'سایر').replace(/^\d+\.\s*/, '');
@@ -291,6 +311,7 @@ export async function POST(request: NextRequest) {
           columns: [
             { text: organization, fontSize: 8, color: '#64748B', alignment: 'right' },
             { text: CLIENT_BRANDING.organizationFa, fontSize: 8, color: '#64748B', alignment: 'center' },
+            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, width: 18, alignment: 'center', margin: [0, -3, 0, 0] }] : []),
             { text: `صفحه ${page.toLocaleString('fa-IR')} از ${pages.toLocaleString('fa-IR')}`, fontSize: 8, color: '#64748B', alignment: 'left' },
           ],
         };

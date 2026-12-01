@@ -661,44 +661,41 @@ function adjustColor(hex: string, amount: number): string {
 // When the user is NOT logged in, we show only the gradient placeholder.
 function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
-  const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
 
-  // 1. Programme artwork is the archive-card cover. Prefer the dedicated
-  // programme gallery and never mix in explicitly classified decor galleries.
-  const cardImages = show.programImages || [];
+  // The image importer stores optimized artwork as data:image URLs in either
+  // gallery field. Prefer the newest saved image so a stale first image cannot
+  // hide the poster the user just imported.
+  const programImages = Array.isArray(show.programImages) ? show.programImages : [];
+  const legacyImages = Array.isArray(show.images) ? show.images : [];
+  const inlineImage = [...programImages, ...legacyImages].reverse().find((value) =>
+    typeof value === 'string' && /^data:image\/(?:avif|webp|png|jpe?g|gif);base64,/i.test(value)
+  );
+  if (inlineImage) return { ...thumb, image: inlineImage };
+
+  // Prefer the server-stored copy when the importer saved an image BLOB.
+  if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
+    const cacheBuster = encodeURIComponent(show.imageSource || '0');
+    return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
+  }
+
   const isRenderableImage = (value: unknown): value is string =>
     typeof value === 'string' && (
       /^https?:\/\//i.test(value) ||
       /^data:image\//i.test(value) ||
       /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
     );
-  const dedicatedArtwork = cardImages.find(isRenderableImage);
-  if (dedicatedArtwork) {
-    return { ...thumb, image: dedicatedArtwork };
-  }
 
-  // 2. Prefer the database-backed image when the API confirms that its BLOB
-  // exists. Some legacy rows also contain an old poster URL in images[]; that
-  // URL may be stale even though the curated image stored in SQLite is valid.
-  // Checking the confirmed BLOB first prevents a broken legacy URL from
-  // masking the image that the archive actually owns.
-  if (loggedIn && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
-    const cacheBuster = encodeURIComponent(show.imageSource || '0');
-    return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
-  }
+  // Use the newest dedicated programme artwork URL next.
+  const dedicatedArtwork = [...programImages].reverse().find(isRenderableImage);
+  if (dedicatedArtwork) return { ...thumb, image: dedicatedArtwork };
 
-  // Older imported archive records stored their selected poster in images[]
-  // before programImages existed. Reuse those legacy artwork URLs only when
-  // the record is not explicitly marked as a decor-only gallery and no
-  // confirmed database image is available.
+  // Legacy image URLs are programme artwork only for records not explicitly
+  // marked as decor galleries. Inline imported artwork above remains usable.
   if (show.decorIncluded !== true) {
-    const legacyArtwork = (show.images || []).find(isRenderableImage);
-    if (legacyArtwork) {
-      return { ...thumb, image: legacyArtwork };
-    }
+    const legacyArtwork = [...legacyImages].reverse().find(isRenderableImage);
+    if (legacyArtwork) return { ...thumb, image: legacyArtwork };
   }
 
-  // No programme artwork or stored image BLOB is available.
   return { ...thumb, image: null };
 }
 
@@ -4130,6 +4127,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
   const userTags = show.tags && show.tags.length > 0 ? show.tags : [];
   return (
     <div
+      data-show-num={show.num}
       onClick={selectionMode ? onToggle : onClick}
       className="premium-show-card"
       style={selected ? {
@@ -4398,7 +4396,17 @@ function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, o
         style={{ background: thumb.gradient }}
       >
         <div className="absolute inset-0" style={{ background: thumb.pattern }}></div>
-        <div className="absolute inset-0 flex items-center justify-center">
+        {thumb.image && (
+          <img
+            src={thumb.image}
+            alt={show.name}
+            loading="lazy"
+            decoding="async"
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
+            onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+          />
+        )}
+        <div className="absolute inset-0 flex items-center justify-center" style={{ display: thumb.image ? 'none' : 'flex' }}>
           <span className="text-lg font-black" style={{ color: 'white', textShadow: '0 1px 4px rgba(0,0,0,0.4)' }}>
             {show.name.charAt(0).toUpperCase()}
           </span>
@@ -5019,7 +5027,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const res = await fetch('/api/fetch-show-info', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
+        // This action enriches programme metadata, so its image belongs in
+        // the programme-poster gallery. Decor photos are imported separately
+        // through the dedicated decor gallery editor.
+        body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: false }),
       });
       if (handleAuthFailure(res)) return;
       const data = await res.json();
@@ -5029,11 +5040,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
-      // Select artwork by intent: decor imports populate the legacy decor
-      // gallery; programme imports populate the independent poster gallery.
-      let importedImage = hasDecor(form)
-        ? (info.decorImage || info.image)
-        : (info.programImage || info.image || info.decorImage);
+      // Automatic IMDb/Wikipedia lookup is programme artwork, not studio decor.
+      // Keep it in programImages so the archive card can display it regardless
+      // of the record's decor-analysis classification.
+      let importedImage = info.programImage || info.image || info.decorImage;
       if (typeof importedImage === 'string' && /^https:\/\//i.test(importedImage)) {
         const imageResponse = await fetch('/api/import-image', {
           method: 'POST',
@@ -5062,7 +5072,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (info.imdbUrl && !updated.imdb) updated.imdb = info.imdbUrl;
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
       if (importedImage) {
-        const targetKey = hasDecor(form) ? 'images' : 'programImages';
+        const targetKey = 'programImages';
         const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
         if (!existingImages.includes(importedImage) && existingImages.length < 8) {
           updated[targetKey] = [...existingImages, importedImage];

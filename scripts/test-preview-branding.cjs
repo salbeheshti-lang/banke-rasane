@@ -47,6 +47,35 @@ function assertFeatures(chunks, label) {
 }
 
 async function localCheck() {
+  const pageSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'page.tsx'), 'utf8');
+  const thumbnailStart = pageSource.indexOf('function getShowThumbnail(');
+  const thumbnailEnd = pageSource.indexOf('function generateThumbnailColors', thumbnailStart);
+  assert(thumbnailStart >= 0 && thumbnailEnd > thumbnailStart, 'Archive card thumbnail resolver must exist');
+  const thumbnailSource = pageSource.slice(thumbnailStart, thumbnailEnd);
+  assert(thumbnailSource.includes('[...programImages, ...legacyImages].reverse().find'), 'Archive cards must prefer the newest imported image from either gallery field');
+  assert(thumbnailSource.includes('data:image\\/'), 'Archive cards must recognize optimized inline image data URLs');
+  assert(thumbnailSource.indexOf('if (inlineImage)') < thumbnailSource.indexOf('if (show.hasImage === true'), 'Newest imported inline artwork must not be hidden by an older database image');
+  assert(thumbnailSource.includes('getApiUrl(\'api/image/\' + show.num)'), 'Archive cards must retain the database image fallback');
+
+  const listRowStart = pageSource.indexOf('function ProgramListRow(');
+  const listRowEnd = pageSource.indexOf('function ShowDetailsModal(', listRowStart);
+  assert(listRowStart >= 0 && listRowEnd > listRowStart, 'Genre list card component must exist');
+  const listRowSource = pageSource.slice(listRowStart, listRowEnd);
+  assert(listRowSource.includes('{thumb.image && (') && listRowSource.includes('src={thumb.image}'), 'Genre list cards must render the same resolved programme artwork as grid cards');
+
+  const autoFetchStart = pageSource.indexOf('const handleAutoFetch = async');
+  const autoFetchEnd = pageSource.indexOf('const handleSubmit = async', autoFetchStart);
+  assert(autoFetchStart >= 0 && autoFetchEnd > autoFetchStart, 'Automatic programme metadata import must exist');
+  const autoFetchSource = pageSource.slice(autoFetchStart, autoFetchEnd);
+  assert(autoFetchSource.includes('isDecor: false'), 'Automatic IMDb/Wikipedia lookup must request programme artwork rather than decor photos');
+  assert(autoFetchSource.includes("const targetKey = 'programImages'"), 'Automatic IMDb/Wikipedia artwork must be saved to the programme-card gallery');
+  assert(autoFetchSource.includes('info.programImage || info.image || info.decorImage'), 'Automatic import must prefer the programme poster returned by metadata providers');
+
+  const pdfSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
+  assert(pdfSource.includes('getCloudflareContext'), 'PDF logo loader must access Cloudflare runtime bindings');
+  assert(pdfSource.includes('ASSETS'), 'PDF logo loader must read the deployed Workers Static Assets binding');
+  assert(pdfSource.includes('getClientLogoDataUrl(request)'), 'PDF must load organization branding through the request-aware asset loader');
+
   const assetRoot = path.join(process.cwd(), '.open-next', 'assets');
   for (const name of ASSETS) {
     const file = path.join(assetRoot, name);
