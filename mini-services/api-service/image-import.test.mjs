@@ -128,3 +128,57 @@ test('sniffs valid image bytes when the source server sends application/octet-st
   assert.equal(result.status, 200);
   assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
 });
+
+test('falls back from a blocked IMDb page to an exact Wikidata IMDb-ID image', async () => {
+  const calls = [];
+  const result = await importImageFromUrl('https://www.imdb.com/title/tt1083863/?ref_=mv_close', async (url) => {
+    const parsed = new URL(String(url));
+    calls.push(parsed.href);
+    if (parsed.hostname === 'www.imdb.com') {
+      return new Response(null, { status: 403 });
+    }
+    if (parsed.hostname === 'query.wikidata.org') {
+      assert.match(decodeURIComponent(parsed.searchParams.get('query') || ''), /P345 "tt1083863"/);
+      return new Response(JSON.stringify({
+        results: { bindings: [{ image: { value: 'https://commons.wikimedia.org/wiki/Special:FilePath/Example_poster.jpg' } }] },
+      }), { status: 200, headers: { 'content-type': 'application/sparql-results+json' } });
+    }
+    if (parsed.hostname === 'commons.wikimedia.org') {
+      return new Response(JSON.stringify({
+        query: { pages: { 123: { imageinfo: [{ thumburl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Example_poster.jpg/1600px-Example_poster.jpg' }] } } },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return imageResponse();
+  });
+
+  assert.equal(result.status, 200);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.equal(calls.length, 4);
+  assert.ok(calls.some((url) => url.includes('query.wikidata.org/sparql')));
+});
+
+test('falls back to the Wikipedia pageimages API when the article summary has no image', async () => {
+  const calls = [];
+  const result = await importImageFromUrl('https://en.wikipedia.org/wiki/Ayuready', async (url) => {
+    const parsed = new URL(String(url));
+    calls.push(parsed.href);
+    if (parsed.pathname.includes('/api/rest_v1/page/summary/')) {
+      return new Response(JSON.stringify({ title: 'Ayuready', type: 'standard' }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (parsed.pathname === '/w/api.php') {
+      assert.equal(parsed.searchParams.get('prop'), 'pageimages');
+      return new Response(JSON.stringify({
+        query: { pages: { 456: { original: { source: 'https://upload.wikimedia.org/wikipedia/commons/ayuready-image.jpg' } } } },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return imageResponse();
+  });
+
+  assert.equal(result.status, 200);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.equal(calls.length, 3);
+  assert.ok(calls.some((url) => url.includes('prop=pageimages')));
+});
+
