@@ -692,7 +692,13 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   // the record is not explicitly marked as a decor-only gallery and no
   // confirmed database image is available.
   if (show.decorIncluded !== true) {
-    const legacyArtwork = (show.images || []).find(isRenderableImage);
+    // Imported images are often stored as optimized data URLs in images[].
+    // Prefer the newest local data image so the card uses the same artwork
+    // already visible in the programme details/gallery.
+    const legacyImages = show.images || [];
+    const legacyArtwork =
+      [...legacyImages].reverse().find((value) => typeof value === 'string' && /^data:image\\//i.test(value)) ||
+      [...legacyImages].reverse().find(isRenderableImage);
     if (legacyArtwork) {
       return { ...thumb, image: legacyArtwork };
     }
