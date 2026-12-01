@@ -644,21 +644,10 @@ function adjustColor(hex: string, amount: number): string {
   return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
 }
 
-// Get show's real image if available, otherwise generate thumbnail from decor properties.
-//
-// Image source priority (first match wins):
-//   1. First EXTERNAL URL in show.images[] (https://...) — these are real
-//      images the user fetched from Wikipedia/IMDb via the auto-fetch feature.
-//   2. /api/image/<num> BLOB endpoint — images stored in the DB by an admin
-//      via the fetch-image endpoint.
-//   3. Gradient placeholder (no image).
-//
-// Note: show.images[] may also contain LOCAL file paths (e.g. /program-images/
-// p4_img1.png) from the original seed data. The user has stated these are
-// "incorrect movie posters, not actual decor photos", so we deliberately
-// SKIP any image that doesn't start with http(s)://.
-//
-// When the user is NOT logged in, we show only the gradient placeholder.
+// Resolve the newest usable programme image for every archive card.
+// Gallery images (URL, data URL, or uploaded /program-images path) take priority,
+// then dedicated programme artwork, then the database-backed image endpoint.
+// Decor classification and login state must never suppress an existing image.
 function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
 
@@ -696,7 +685,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   // confirms that its BLOB exists.
   // Archive-card artwork is public catalogue content: do not hide the stored image BLOB
   // behind a login check. Authentication controls editing, not whether visitors can see covers.
-  if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
+  if (show.hasImage === true || !!show.imageSource) {
     const cacheBuster = encodeURIComponent(show.imageSource || '0');
     return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
