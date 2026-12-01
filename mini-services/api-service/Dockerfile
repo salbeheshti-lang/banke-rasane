@@ -15,6 +15,8 @@ COPY public/talk-shows-data.json ./talk-shows-data.json
 # Render must be able to reach the Bun server from outside the container.
 ENV PORT=10000
 ENV BANKRESANEH_HOST=0.0.0.0
+# Free Render API has 512 MiB RAM; cap multipart video uploads to limit peak memory.
+ENV BANKRESANEH_VIDEO_MAX_INPUT_BYTES=67108864
 ENV BANKRESANEH_SEED_PATH=/app/talk-shows-data.json
 
 EXPOSE 10000
