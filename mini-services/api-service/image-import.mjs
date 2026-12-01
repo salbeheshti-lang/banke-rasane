@@ -45,6 +45,65 @@ function decodeHtml(value) {
     .replace(/&gt;/g, '>');
 }
 
+async function fetchCommonsFileImage(fileTitle, fetchImpl) {
+  const title = String(fileTitle || '').trim();
+  if (!/^File:/i.test(title)) return null;
+  const apiUrl = new URL('https://commons.wikimedia.org/w/api.php');
+  apiUrl.search = new URLSearchParams({
+    action: 'query', format: 'json', prop: 'imageinfo', iiprop: 'url',
+    iiurlwidth: '1600', titles: title,
+  }).toString();
+  const response = await fetchImpl(apiUrl.href, {
+    headers: { 'User-Agent': 'BankResaneh/2.0 (image import)', Accept: 'application/json' },
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) return null;
+  const data = await response.json();
+  const page = Object.values(data?.query?.pages || {})[0];
+  const candidate = page?.imageinfo?.[0]?.thumburl || page?.imageinfo?.[0]?.url;
+  return typeof candidate === 'string' ? isAllowedImageUrl(candidate) : null;
+}
+
+async function resolveWikidataImageByImdbId(imdbId, fetchImpl) {
+  try {
+    if (!/^tt\d+$/i.test(imdbId)) return null;
+    // Film/TV poster artwork is commonly stored as P3383, while general
+    // item images use P18. Accept either, preferring the title-specific poster.
+    const query = 'SELECT ?image WHERE { ?item wdt:P345 "' + imdbId + '". { ?item wdt:P3383 ?image. } UNION { ?item wdt:P18 ?image. } } LIMIT 1';
+    const endpoint = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query);
+    const response = await fetchImpl(endpoint, {
+      headers: {
+        'User-Agent': 'BankResaneh/2.0 (image import)',
+        Accept: 'application/sparql-results+json',
+      },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    const imageValue = data?.results?.bindings?.[0]?.image?.value;
+    if (typeof imageValue !== 'string') return null;
+    const imageUrl = new URL(imageValue);
+    if (imageUrl.protocol !== 'https:') return null;
+    if (imageUrl.hostname === 'upload.wikimedia.org' || imageUrl.hostname === 'thumb.wikimedia.org') {
+      return isAllowedImageUrl(imageUrl.href);
+    }
+    if (imageUrl.hostname !== 'commons.wikimedia.org') return null;
+    const marker = '/wiki/Special:FilePath/';
+    const markerIndex = imageUrl.pathname.indexOf(marker);
+    if (markerIndex < 0) return null;
+    let fileName = '';
+    try {
+      fileName = decodeURIComponent(imageUrl.pathname.slice(markerIndex + marker.length)).replace(/_/g, ' ');
+    } catch {
+      return null;
+    }
+    return fileName ? fetchCommonsFileImage('File:' + fileName, fetchImpl) : null;
+  } catch {
+    // Wikidata/Commons failures must not break manual image import.
+    return null;
+  }
+}
+
 async function resolvePageImageUrl(pageUrl, fetchImpl) {
   const host = pageUrl.hostname.toLowerCase();
   if (host === 'commons.wikimedia.org') {
@@ -58,21 +117,7 @@ async function resolvePageImageUrl(pageUrl, fetchImpl) {
     } else {
       fileTitle = pageUrl.searchParams.get('title') || '';
     }
-    if (!/^File:/i.test(fileTitle.trim())) return null;
-    const apiUrl = new URL('https://commons.wikimedia.org/w/api.php');
-    apiUrl.search = new URLSearchParams({
-      action: 'query', format: 'json', prop: 'imageinfo', iiprop: 'url',
-      iiurlwidth: '1600', titles: fileTitle.trim(),
-    }).toString();
-    const response = await fetchImpl(apiUrl.href, {
-      headers: { 'User-Agent': 'BankResaneh/2.0 (image import)', Accept: 'application/json' },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!response.ok) return null;
-    const data = await response.json();
-    const page = Object.values(data?.query?.pages || {})[0];
-    const candidate = page?.imageinfo?.[0]?.thumburl || page?.imageinfo?.[0]?.url;
-    return typeof candidate === 'string' ? isAllowedImageUrl(candidate) : null;
+    return fetchCommonsFileImage(fileTitle, fetchImpl);
   }
   if (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) {
     const firstLabel = host.split('.')[0];
@@ -89,39 +134,83 @@ async function resolvePageImageUrl(pageUrl, fetchImpl) {
       title = pageUrl.searchParams.get('title') || pageUrl.searchParams.get('search') || '';
     }
     if (!title.trim()) return null;
-    const summaryUrl = 'https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.trim());
-    const response = await fetchImpl(summaryUrl, {
-      headers: { 'User-Agent': 'BankResaneh/2.0 (image import)', Accept: 'application/json' },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!response.ok) return null;
-    const data = await response.json();
-    const candidate = data?.originalimage?.source || data?.thumbnail?.source;
-    return typeof candidate === 'string' ? isAllowedImageUrl(candidate) : null;
+
+    // First try the REST summary endpoint (best-quality lead image).
+    try {
+      const summaryUrl = 'https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.trim());
+      const response = await fetchImpl(summaryUrl, {
+        headers: { 'User-Agent': 'BankResaneh/2.0 (image import)', Accept: 'application/json' },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (response.ok) {
+        const data = await response.json();
+        const candidate = data?.originalimage?.source || data?.thumbnail?.source;
+        const allowed = typeof candidate === 'string' ? isAllowedImageUrl(candidate) : null;
+        if (allowed) return allowed;
+      }
+    } catch {
+      // Continue to MediaWiki pageimages if the summary API is unavailable.
+    }
+
+    // Some articles have an infobox/lead image but no REST summary image.
+    // Ask MediaWiki's pageimages API before reporting that no image exists.
+    try {
+      const apiUrl = new URL('https://' + lang + '.wikipedia.org/w/api.php');
+      apiUrl.search = new URLSearchParams({
+        action: 'query',
+        format: 'json',
+        prop: 'pageimages',
+        piprop: 'original|thumbnail',
+        pithumbsize: '1600',
+        redirects: '1',
+        titles: title.trim(),
+      }).toString();
+      const response = await fetchImpl(apiUrl.href, {
+        headers: { 'User-Agent': 'BankResaneh/2.0 (image import)', Accept: 'application/json' },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!response.ok) return null;
+      const data = await response.json();
+      const page = Object.values(data?.query?.pages || {})[0];
+      const candidate = page?.original?.source || page?.thumbnail?.source;
+      return typeof candidate === 'string' ? isAllowedImageUrl(candidate) : null;
+    } catch {
+      return null;
+    }
   }
 
   if (host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com') {
     const match = pageUrl.pathname.match(/^\/title\/(tt\d+)/i);
     if (!match) return null;
-    // IMDb pages are behind Cloudflare bot protection — datacenter IPs (and
-    // the Electron host in some regions) get a 202 challenge instead of HTML.
-    // Use the OMDb API to resolve the poster URL reliably.
-    const omdbKey = (typeof process !== 'undefined' && process.env?.OMDB_API_KEY) || 'thewdb';
-    const omdbResponse = await fetchImpl(
-      'https://www.omdbapi.com/?i=' + encodeURIComponent(match[1]) + '&apikey=' + encodeURIComponent(omdbKey),
-      { headers: { 'User-Agent': 'BankResaneh/2.0 (image import)', Accept: 'application/json' }, signal: AbortSignal.timeout(12_000) },
-    );
-    if (!omdbResponse.ok) return null;
+    // IMDb often returns 403 to server-side requests. If its metadata is
+    // blocked or has no usable image, continue with an exact IMDb-ID lookup.
     try {
-      const data = await omdbResponse.json();
-      const poster = typeof data?.Poster === 'string' ? data.Poster : '';
-      if (poster && /^https:\/\//i.test(poster) && poster !== 'N/A') {
-        const image = isAllowedImageUrl(poster);
-        if (image) return image;
+      const response = await fetchImpl('https://www.imdb.com/title/' + match[1] + '/', {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (response.ok) {
+        const html = await response.text();
+        const patterns = [
+          /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
+          /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
+          /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
+          /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i,
+        ];
+        for (const pattern of patterns) {
+          const found = html.match(pattern);
+          if (!found?.[1]) continue;
+          const image = isAllowedImageUrl(decodeHtml(found[1]));
+          if (image) return image;
+        }
       }
     } catch {
-      // Malformed OMDb JSON — fall through.
+      // Ignore IMDb blocks/timeouts and try the exact Wikidata identifier.
     }
+    return resolveWikidataImageByImdbId(match[1], fetchImpl);
   }
   return null;
 }
