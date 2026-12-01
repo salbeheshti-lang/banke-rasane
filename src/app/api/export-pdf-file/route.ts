@@ -269,10 +269,9 @@ export async function POST(request: NextRequest) {
         section: { fontSize: 14, bold: true, color: brandGreen, margin: [0, 16, 0, 8] },
         small: { fontSize: 8, color: '#64748B' },
       },
-      header: (page: number) => {
-        // The cover page (page 1) has its own full logo block; skip the
-        // running header there to avoid duplication.
-        if (page === 1) return null;
+      header: (_page: number) => {
+        // Keep both official marks in the running header on every page,
+        // including the cover; the cover also receives their larger feature row.
         return {
           margin: [32, 14, 32, 4],
           columns: headerColumns,
