@@ -7,23 +7,48 @@ import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-function getClientLogoDataUrl(): string {
-  const fileName = path.basename(CLIENT_BRANDING.logoColorPath);
-  const candidate = path.join(process.cwd(), 'public', fileName);
+// Logo loading strategy: try the local filesystem first (works on Node /
+// Electron / standalone builds where process.cwd()/public exists), then fall
+// back to fetching the asset over HTTP from the deployed origin. The HTTP
+// fallback is what makes the logos appear on Cloudflare Workers, where `fs`
+// is unavailable and `process.cwd()/public` does not resolve to the bundled
+// assets — the Worker serves /banke-rasane-logo.png etc. as static assets.
+async function fetchStaticAssetAsDataUrl(request: NextRequest, assetPath: string): Promise<string> {
+  // 1. Local filesystem (Node / Electron / standalone).
   try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without optional client branding. */ }
-  console.warn('[PDF] Client logo not found in packaged public paths');
+    const candidate = path.join(process.cwd(), 'public', assetPath);
+    if (fs.existsSync(candidate)) {
+      const buf = fs.readFileSync(candidate);
+      const ext = path.extname(assetPath).slice(1).toLowerCase();
+      const mime = ext === 'svg' ? 'image/svg+xml' : ext === 'webp' ? 'image/webp' : 'image/png';
+      return `data:${mime};base64,${buf.toString('base64')}`;
+    }
+  } catch { /* not on a filesystem-backed runtime — fall through to HTTP */ }
+
+  // 2. HTTP fetch from the deployed origin (Cloudflare Worker / Render / any
+  //    deployment that serves /public as static assets).
+  try {
+    const origin = request.nextUrl.origin;
+    const url = new URL('/' + assetPath.replace(/^\/+/, ''), origin).toString();
+    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+    if (response.ok) {
+      const mime = (response.headers.get('content-type') || 'image/png').split(';')[0].trim();
+      if (/^image\//i.test(mime) || mime === 'application/octet-stream') {
+        const buf = Buffer.from(await response.arrayBuffer());
+        if (buf.length) return `data:${mime};base64,${buf.toString('base64')}`;
+      }
+    }
+  } catch { /* origin fetch failed — logo will be omitted */ }
+  console.warn('[PDF] Logo asset not found via fs or origin fetch:', assetPath);
   return '';
 }
 
-function getAppLogoDataUrl(): string {
-  const candidate = path.join(process.cwd(), 'public', 'banke-rasane-logo.png');
-  try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without the optional app logo. */ }
-  console.warn('[PDF] BankResaneh app logo not found in packaged public paths');
-  return '';
+function getClientLogoDataUrl(request: NextRequest): Promise<string> {
+  return fetchStaticAssetAsDataUrl(request, path.basename(CLIENT_BRANDING.logoColorPath));
+}
+
+function getAppLogoDataUrl(request: NextRequest): Promise<string> {
+  return fetchStaticAssetAsDataUrl(request, 'banke-rasane-logo.png');
 }
 
 type ShowRow = {
@@ -51,8 +76,6 @@ type ShowRow = {
   tags?: string[];
   videos?: string[];
   images?: string[];
-  programImages?: string[];
-  programLogo?: string;
   imageSource?: string;
   isFilm?: boolean;
   decorIncluded?: boolean;
@@ -64,24 +87,10 @@ const text = (value: unknown, fallback = '—') =>
 export async function POST(request: NextRequest) {
   const gate = await gatePermission(request, 'export_reports');
   if (!gate.ok) {
-    const response = NextResponse.json(
-      { error: gate.status === 401 ? 'احراز هویت لازم است' : gate.status === 503 ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' },
+    return NextResponse.json(
+      { error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' },
       { status: gate.status },
     );
-    // Temporary, opt-in diagnostics for live preview acceptance only. Never
-    // expose tokens; report only header presence, selected API origin and the
-    // safe reason/status returned by the auth gate.
-    if (request.headers.get('x-bankresaneh-debug-auth') === '1') {
-      const apiBase = getApiBaseForRequest(request);
-      response.headers.set('X-BankResaneh-Auth-Debug', JSON.stringify({
-        reason: gate.reason,
-        detail: gate.debug || 'none',
-        authorizationPresent: Boolean(request.headers.get('Authorization')),
-        apiOrigin: apiBase ? new URL(apiBase).origin : 'unresolved',
-        requestOrigin: request.nextUrl.origin,
-      }));
-    }
-    return response;
   }
 
   try {
@@ -124,18 +133,12 @@ export async function POST(request: NextRequest) {
       signal: AbortSignal.timeout(10_000),
     });
     if (logoResponse.ok) {
-      const mime = (logoResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-      const bytes = Buffer.from(await logoResponse.arrayBuffer());
-      // Do not wrap an empty response or JSON error payload as an image. Fall
-      // back to the packaged official organization logo in that case.
-      if (/^image\/(?:png|jpe?g|webp|gif)$/i.test(mime) && bytes.length > 0) {
-        logoDataUrl = `data:${mime};base64,${bytes.toString('base64')}`;
-      } else {
-        console.warn('[PDF] Saved organization logo endpoint returned no usable image; using packaged branding fallback');
-      }
+      const mime = logoResponse.headers.get('content-type') || 'image/png';
+      const encoded = Buffer.from(await logoResponse.arrayBuffer()).toString('base64');
+      logoDataUrl = `data:${mime};base64,${encoded}`;
     }
-    const clientLogoDataUrl = getClientLogoDataUrl();
-    const appLogoDataUrl = getAppLogoDataUrl();
+    const clientLogoDataUrl = await getClientLogoDataUrl(request);
+    const appLogoDataUrl = await getAppLogoDataUrl(request);
     const categories = new Map<string, number>();
     for (const show of shows) {
       const category = text(show.category, 'سایر').replace(/^\d+\.\s*/, '');
@@ -149,32 +152,15 @@ export async function POST(request: NextRequest) {
     // The image column is bounded for very large reports to keep PDF generation
     // predictable; all textual rows and metadata remain complete.
     const showImageMap = new Map<number, string>();
-    const showLogoMap = new Map<number, string>();
     const imageCandidates = shows.slice(0, 24);
-    if (imageCandidates.some(show =>
-      !!show.programLogo ||
-      (show.programImages || []).some(image => /^data:image\/(?:jpeg|png);base64,/i.test(image)) ||
-      (show.images || []).some(image => /^data:image\/(?:jpeg|png);base64,/i.test(image)) ||
-      !!show.imageSource
-    )) {
+    if (imageCandidates.some(show => (show.images || []).some(image => image.startsWith('data:image/')) || !!show.imageSource)) {
       for (let offset = 0; offset < imageCandidates.length; offset += 6) {
         const batch = imageCandidates.slice(offset, offset + 6);
         await Promise.all(batch.map(async (show) => {
           if (!show.num) return;
           try {
-            const logo = typeof show.programLogo === 'string' && /^data:image\/(?:jpeg|png|webp|gif);base64,/i.test(show.programLogo)
-              ? show.programLogo
-              : '';
-            if (logo) showLogoMap.set(show.num, logo);
-
             let imageDataUrl = '';
-            const artworkCandidates = [
-              ...(Array.isArray(show.programImages) ? show.programImages : []),
-              ...(Array.isArray(show.images) ? show.images : []),
-            ];
-            const inlineImage = artworkCandidates.find(image =>
-              typeof image === 'string' && /^data:image\/(?:jpeg|png);base64,/i.test(image)
-            );
+            const inlineImage = (show.images || []).find(image => /^data:image\/(?:jpeg|png);base64,/i.test(image));
             if (inlineImage) imageDataUrl = inlineImage;
             if (!imageDataUrl && show.imageSource) {
               const imageResponse = await fetch(apiBase + '/api/image/' + show.num + '?v=' + encodeURIComponent(show.imageSource), {
@@ -229,15 +215,12 @@ export async function POST(request: NextRequest) {
     const brandGreen = '#075B3B';
     const lightGreen = '#E8F5EE';
 
-    // Repeat the first selected programme's artwork and the organization logo
-    // in the running header on every content page. The app logo remains on cover.
-    const firstProgramArtwork = shows[0]?.num ? showImageMap.get(shows[0].num) || '' : '';
-    const firstProgramLogo = shows[0]?.num
-      ? showLogoMap.get(shows[0].num) || firstProgramArtwork
-      : firstProgramArtwork;
-    const organizationLogoDataUrl = logoDataUrl || clientLogoDataUrl;
+    // ── Running header: both logos + report title on every page (except the
+    //    cover, which has its own prominent logo block). In RTL the first
+    //    column is rightmost: app logo (right) → title (center) → org logo
+    //    (left). ──
     const headerColumns: any[] = [];
-    if (firstProgramLogo) headerColumns.push({ image: firstProgramLogo, fit: [30, 30], alignment: 'right', margin: [0, 0, 0, 0] });
+    if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 22, alignment: 'right', margin: [0, 0, 0, 0] });
     headerColumns.push({
       width: '*',
       text: title,
@@ -247,7 +230,8 @@ export async function POST(request: NextRequest) {
       bold: true,
       margin: [0, 4, 0, 0],
     });
-    if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, fit: [30, 30], alignment: 'left', margin: [0, 0, 0, 0] });
+    if (logoDataUrl) headerColumns.push({ image: logoDataUrl, width: 22, alignment: 'left', margin: [0, 0, 0, 0] });
+    else if (clientLogoDataUrl) headerColumns.push({ image: clientLogoDataUrl, width: 22, alignment: 'left', margin: [0, 0, 0, 0] });
 
     const docDefinition: any = {
       pageSize: 'A4',
@@ -269,9 +253,10 @@ export async function POST(request: NextRequest) {
         section: { fontSize: 14, bold: true, color: brandGreen, margin: [0, 16, 0, 8] },
         small: { fontSize: 8, color: '#64748B' },
       },
-      header: (_page: number) => {
-        // Keep both official marks in the running header on every page,
-        // including the cover; the cover also receives their larger feature row.
+      header: (page: number) => {
+        // The cover page (page 1) has its own full logo block; skip the
+        // running header there to avoid duplication.
+        if (page === 1) return null;
         return {
           margin: [32, 14, 32, 4],
           columns: headerColumns,
@@ -310,16 +295,8 @@ export async function POST(request: NextRequest) {
           layout: 'noBorders',
           margin: [0, 0, 0, 24],
         },
-        // Programme artwork + organization logo — both prominent on the cover.
-        ...((firstProgramLogo || organizationLogoDataUrl) ? [{
-          columns: [
-            ...(firstProgramLogo ? [{ image: firstProgramLogo, fit: [118, 118], alignment: 'right' }] : []),
-            { width: '*', text: CLIENT_BRANDING.organizationFa, alignment: 'center', bold: true, fontSize: 11, color: brandGreen, margin: [0, 42, 0, 0] },
-            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [118, 118], alignment: 'left' }] : []),
-          ],
-          columnGap: 18,
-          margin: [0, 8, 0, 16],
-        }] : []),
+        // Organization logo — prominent, centered.
+        ...(logoDataUrl ? [{ image: logoDataUrl, width: 90, alignment: 'center', margin: [0, 8, 0, 12] }] : []),
         // Report title + subtitle.
         { text: title, style: 'coverTitle' },
         { text: subtitle, style: 'coverSubtitle' },
@@ -446,43 +423,9 @@ export async function POST(request: NextRequest) {
       ],
     };
 
-    // pdfmake 0.3 returns a Promise, while older builds of the RTL fork
-    // require a callback. Support both APIs: call without arguments first,
-    // then use the legacy callback only when the installed build explicitly
-    // reports that a callback is required.
-    const pdfDocument = pdfMake.createPdf(docDefinition);
-    let buffer: Uint8Array;
-    try {
-      const generated = pdfDocument.getBuffer();
-      buffer = generated && typeof generated.then === 'function'
-        ? await generated
-        : generated;
-      if (!buffer || buffer.byteLength === 0) {
-        throw new Error('pdfmake returned an empty PDF buffer');
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (!/callback argument|needs a callback/i.test(message)) throw error;
-      buffer = await new Promise<Uint8Array>((resolve, reject) => {
-        try {
-          pdfDocument.getBuffer((value: Uint8Array) => {
-            if (!value || value.byteLength === 0) {
-              reject(new Error('pdfmake returned an empty PDF buffer'));
-              return;
-            }
-            resolve(value);
-          });
-        } catch (callbackError) {
-          reject(callbackError);
-        }
-      });
-    }
+    const buffer = await pdfMake.createPdf(docDefinition).getBuffer();
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-    // Use a standalone ArrayBuffer to satisfy the Fetch BodyInit type and
-    // avoid leaking a larger backing buffer into the HTTP response.
-    const responseBody = new ArrayBuffer(bytes.byteLength);
-    new Uint8Array(responseBody).set(bytes);
-    return new NextResponse(responseBody, {
+    return new NextResponse(bytes, {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
