@@ -56,6 +56,7 @@ async function localCheck() {
   const resolver = pageSource.slice(resolverStart, resolverEnd);
   assert(resolver.includes('[...cardImages].reverse().find(isRenderableImage)'), 'Genre cards must select the newest programme-gallery image');
   assert(resolver.includes('const galleryImages = show.images || []') && resolver.includes('[...galleryImages].reverse().find'), 'Decor genre cards must use the newest image from the decor gallery');
+assert(resolver.includes('show.decorIncluded !== false && latestGalleryImage'), 'Decor cards must prioritize gallery photos for both explicit and legacy-included shows');
   const listStart = pageSource.indexOf('function ProgramListRow(');
   const listEnd = pageSource.indexOf('function ShowDetailsModal(', listStart);
   assert(listStart >= 0 && listEnd > listStart, 'Genre list-card component must exist');
