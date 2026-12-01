@@ -694,10 +694,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   // /program-images seed posters; they are not the curated decor gallery.
   const galleryImages = show.images || [];
   const latestGalleryImage = [...galleryImages].reverse().find((value) =>
-    typeof value === 'string' && (
-      /^https?:\\/\\//i.test(value) ||
-      /^data:image\\//i.test(value)
-    )
+    typeof value === 'string' && (value.startsWith('https://') || value.startsWith('http://') || value.startsWith('data:image/'))
   );
   if (latestGalleryImage) {
     return { ...thumb, image: latestGalleryImage };
