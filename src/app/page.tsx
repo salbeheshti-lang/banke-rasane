@@ -5019,7 +5019,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const res = await fetch('/api/fetch-show-info', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
+        // This action enriches programme metadata, so its image belongs in
+        // the programme-poster gallery. Decor photos are imported separately
+        // through the dedicated decor gallery editor.
+        body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: false }),
       });
       if (handleAuthFailure(res)) return;
       const data = await res.json();
@@ -5029,11 +5032,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
-      // Select artwork by intent: decor imports populate the legacy decor
-      // gallery; programme imports populate the independent poster gallery.
-      let importedImage = hasDecor(form)
-        ? (info.decorImage || info.image)
-        : (info.programImage || info.image || info.decorImage);
+      // Automatic IMDb/Wikipedia lookup is programme artwork, not studio decor.
+      // Keep it in programImages so the archive card can display it regardless
+      // of the record's decor-analysis classification.
+      let importedImage = info.programImage || info.image || info.decorImage;
       if (typeof importedImage === 'string' && /^https:\/\//i.test(importedImage)) {
         const imageResponse = await fetch('/api/import-image', {
           method: 'POST',
@@ -5062,7 +5064,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (info.imdbUrl && !updated.imdb) updated.imdb = info.imdbUrl;
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
       if (importedImage) {
-        const targetKey = hasDecor(form) ? 'images' : 'programImages';
+        const targetKey = 'programImages';
         const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
         if (!existingImages.includes(importedImage) && existingImages.length < 8) {
           updated[targetKey] = [...existingImages, importedImage];
