@@ -17,6 +17,7 @@
     "smoke:desktop": "node scripts/smoke-electron.cjs",
     "test:api-crud": "node scripts/test-api-crud.cjs",
     "test:decor-image": "node scripts/test-decor-image-fallback.cjs",
+    "test:image-import": "node --test mini-services/api-service/image-import.test.mjs",
     "test:next-api": "node scripts/test-next-api-routes.cjs",
     "test:seed-data": "node scripts/audit-seed-data.cjs",
     "test:seed-sources": "bun run scripts/audit-seed-sources.ts",
