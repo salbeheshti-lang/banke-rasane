@@ -118,13 +118,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'دریافت تنظیمات گزارش از سرور انتخاب‌شده ناموفق بود' }, { status: settingsResponse.status });
     }
     const saved = await settingsResponse.json();
-    const title = text(body.title, saved.title);
-    const subtitle = text(body.subtitle, saved.subtitle);
-    const organization = text(body.organization, saved.organization);
-    // The default report text is editable by admin/manager via the Reports
-    // settings panel (or directly in the export modal). It appears as the
-    // closing note of the report.
-    const reportText = text(body.reportText, saved.reportText);
+    // Only administrators/managers may customize the report template.
+    // Enforce this on the server too; hiding edit controls in the UI is not
+    // an authorization boundary.
+    const canCustomizeReport = gate.user.role === 'admin' ||
+      gate.user.isSuperAdmin === true ||
+      (Array.isArray(gate.user.permissions) && gate.user.permissions.includes('manage_settings'));
+    const title = canCustomizeReport ? text(body.title, saved.title) : text(saved.title);
+    const subtitle = canCustomizeReport ? text(body.subtitle, saved.subtitle) : text(saved.subtitle);
+    const organization = canCustomizeReport ? text(body.organization, saved.organization) : text(saved.organization);
+    const reportText = canCustomizeReport ? text(body.reportText, saved.reportText) : text(saved.reportText);
 
     // Organization logo (uploaded by admin via Settings) — appears in the
     // header of every page and on the cover.
@@ -185,12 +188,9 @@ export async function POST(request: NextRequest) {
     const brandGreen = '#075B3B';
     const lightGreen = '#E8F5EE';
 
-    // ── Running header: both logos + report title on every page (except the
-    //    cover, which has its own prominent logo block). In RTL the first
-    //    column is rightmost: app logo (right) → title (center) → org logo
-    //    (left). ──
+    // ── Running header: programme logo + organization logo + report title.
+    //    The app mark remains on the cover ribbon, not in the report header. ──
     const headerColumns: any[] = [];
-    if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 22, alignment: 'right', margin: [0, 0, 0, 0] });
     if (primaryProgramLogoDataUrl) headerColumns.push({ image: primaryProgramLogoDataUrl, width: 24, alignment: 'right', margin: [0, 0, 0, 0] });
     headerColumns.push({
       width: '*',
