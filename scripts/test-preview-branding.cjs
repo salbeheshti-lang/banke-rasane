@@ -49,6 +49,17 @@ function assertFeatures(chunks, label) {
 }
 
 async function localCheck() {
+  const pageSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'page.tsx'), 'utf8');
+  const resolverStart = pageSource.indexOf('function getShowThumbnail(');
+  const resolverEnd = pageSource.indexOf('function generateThumbnailColors', resolverStart);
+  assert(resolverStart >= 0 && resolverEnd > resolverStart, 'Programme thumbnail resolver must exist');
+  const resolver = pageSource.slice(resolverStart, resolverEnd);
+  assert(resolver.includes('[...cardImages].reverse().find(isRenderableImage)'), 'Genre cards must select the newest programme-gallery image');
+  const listStart = pageSource.indexOf('function ProgramListRow(');
+  const listEnd = pageSource.indexOf('function ShowDetailsModal(', listStart);
+  assert(listStart >= 0 && listEnd > listStart, 'Genre list-card component must exist');
+  const listCard = pageSource.slice(listStart, listEnd);
+  assert(listCard.includes('thumb.image && (') && listCard.includes('src={thumb.image}'), 'Genre list cards must render the resolved programme image');
   const assetRoot = path.join(process.cwd(), '.open-next', 'assets');
   for (const name of ASSETS) {
     const file = path.join(assetRoot, name);
