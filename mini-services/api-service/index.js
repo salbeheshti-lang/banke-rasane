@@ -1461,18 +1461,51 @@ const server = Bun.serve({
       if (!Number.isFinite(num) || num < 1) return json({ error: 'invalid show number' }, 400, req);
       const row = db.prepare('SELECT image_data, image_mime FROM shows WHERE num = ?').get(num);
       if (!row || !row.image_data) return json({ error: 'no image for show ' + num }, 404, req);
+      const requestUrl = new URL(req.url);
+      const wantsJpeg = requestUrl.searchParams.get('format') === 'jpeg';
+      let imageBytes = Buffer.from(row.image_data);
+      let imageMime = row.image_mime || 'image/jpeg';
+      if (wantsJpeg && imageMime !== 'image/jpeg' && imageMime !== 'image/jpg') {
+        try {
+          const sharp = (await import('sharp')).default;
+          imageBytes = await sharp(imageBytes, { limitInputPixels: 60_000_000 }).rotate().jpeg({ quality: 86, mozjpeg: true }).toBuffer();
+          imageMime = 'image/jpeg';
+        } catch {
+          return json({ error: 'تبدیل تصویر برای درج در PDF ناموفق بود' }, 415, req);
+        }
+      }
       const origin = req.headers.get('origin') || '';
       const corsOrigin = isAllowedOrigin(origin) ? origin : '*';
-      return new Response(new Uint8Array(row.image_data), {
+      return new Response(new Uint8Array(imageBytes), {
         status: 200,
         headers: {
-          'Content-Type': row.image_mime || 'image/jpeg',
-          'Cache-Control': 'public, max-age=86400, immutable',
+          'Content-Type': imageMime,
+          'Cache-Control': wantsJpeg ? 'private, no-store' : 'public, max-age=86400, immutable',
           'Access-Control-Allow-Origin': corsOrigin,
           'Access-Control-Allow-Methods': 'GET, OPTIONS',
           'X-Content-Type-Options': 'nosniff',
         },
       });
+    }
+
+    // Convert an already-saved gallery data URL to JPEG for PDFMake (which
+    // accepts JPEG/PNG but not WebP). This endpoint is read-only.
+    if (pathname === '/api/image/convert-pdf' && method === 'POST') {
+      const user = requirePermission(req, 'export_reports');
+      if (!user) return permissionFailure(req, 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری');
+      let body;
+      try { body = await req.json(); } catch { return json({ error: 'درخواست تبدیل تصویر نامعتبر است' }, 400, req); }
+      const dataUrl = typeof body?.dataUrl === 'string' ? body.dataUrl : '';
+      const match = dataUrl.match(/^data:image\/[a-z0-9.+-]+;base64,([a-z0-9+/=]+)$/i);
+      if (!match || match[1].length > 12 * 1024 * 1024) return json({ error: 'تصویر گالری برای PDF معتبر نیست یا بیش از حد بزرگ است' }, 413, req);
+      try {
+        const sharp = (await import('sharp')).default;
+        const input = Buffer.from(match[1], 'base64');
+        const output = await sharp(input, { limitInputPixels: 60_000_000 }).rotate().resize(1000, 1000, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 84, mozjpeg: true }).toBuffer();
+        return json({ dataUrl: 'data:image/jpeg;base64,' + output.toString('base64') }, 200, req);
+      } catch {
+        return json({ error: 'قالب تصویر گالری برای PDF قابل تبدیل نیست' }, 415, req);
+      }
     }
 
     // ----- Authenticated safe image import (Wikipedia/IMDb/direct image URL) -----
