@@ -644,10 +644,8 @@ function adjustColor(hex: string, amount: number): string {
 // Get show's real image if available, otherwise generate thumbnail from decor properties.
 //
 // Image source priority (first match wins):
-//   1. First EXTERNAL URL in show.images[] (https://...) — these are real
-//      images the user fetched from Wikipedia/IMDb via the auto-fetch feature.
-//   2. /api/image/<num> BLOB endpoint — images stored in the DB by an admin
-//      via the fetch-image endpoint.
+//   1. Optimized imported data URL or external HTTPS URL in show.images[].
+//   2. /api/image/<num> BLOB endpoint — images stored in the DB by an admin.
 //   3. Gradient placeholder (no image).
 //
 // Note: show.images[] may contain LOCAL file paths from the original seed data;
