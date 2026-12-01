@@ -267,7 +267,7 @@ export async function POST(request: NextRequest) {
           margin: [0, 0, 0, 24],
         },
         // Organization logo — prominent, centered.
-        ...(logoDataUrl ? [{ image: logoDataUrl, width: 90, alignment: 'center', margin: [0, 8, 0, 12] }] : []),
+        ...((logoDataUrl || clientLogoDataUrl) ? [{ image: logoDataUrl || clientLogoDataUrl, width: 90, alignment: 'center', margin: [0, 8, 0, 12] }] : []),
         ...(programLogoDataUrls.length ? [{
           columns: programLogoDataUrls.map((image) => ({ image, fit: [54, 54], alignment: 'center', margin: [4, 4, 4, 10] })),
           columnGap: 10,
@@ -389,7 +389,6 @@ export async function POST(request: NextRequest) {
             paddingBottom: () => 4,
           },
         },
-        ...(imageLimitNote ? [{ text: imageLimitNote, fontSize: 7, color: '#64748B', margin: [0, 4, 0, 4] }] : []),
         // Closing note — the editable default report text.
         { text: 'یادداشت', style: 'section' },
         { text: reportText || 'این گزارش به‌صورت خودکار از داده‌های انتخاب‌شده در آرشیو بانک رسانه تهیه شده است. اطلاعات و دسته‌بندی‌ها مطابق داده‌های ثبت‌شده در زمان تهیه گزارش هستند.', fontSize: 8, color: '#475569' },
