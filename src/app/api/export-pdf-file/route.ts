@@ -2,30 +2,59 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-function getClientLogoDataUrl(): string {
-  const fileName = path.basename(CLIENT_BRANDING.logoColorPath);
-  const candidate = path.join(process.cwd(), 'public', fileName);
+async function getPublicAssetDataUrl(request: NextRequest, publicPath: string): Promise<string> {
+  const normalizedPath = publicPath.startsWith('/') ? publicPath : '/' + publicPath;
+
+  // Cloudflare Workers do not expose the repository's public directory as a
+  // normal filesystem. Read the exact deployed asset through OpenNext's
+  // Workers Static Assets binding instead.
   try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without optional client branding. */ }
-  console.warn('[PDF] Client logo not found in packaged public paths');
+    const context = getCloudflareContext();
+    const assets = (context.env as unknown as {
+      ASSETS?: { fetch: (request: Request) => Promise<Response> };
+    }).ASSETS;
+    if (assets?.fetch) {
+      const response = await assets.fetch(new Request(new URL(normalizedPath, request.url)));
+      if (response.ok) {
+        const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (/^image\/(?:png|jpeg|webp|gif)$/i.test(mime)) {
+          const bytes = Buffer.from(await response.arrayBuffer());
+          if (bytes.length > 0) return `data:${mime};base64,${bytes.toString('base64')}`;
+        }
+      }
+    }
+  } catch (error) {
+    // Expected outside a Worker (for example Render, Electron, or local Node).
+    console.warn('[PDF] Cloudflare asset binding unavailable; trying packaged file:', String(error).slice(0, 180));
+  }
+
+  // Keep the existing Node.js/Electron path working.
+  const candidate = path.join(process.cwd(), 'public', path.basename(normalizedPath));
+  try {
+    if (fs.existsSync(candidate)) {
+      const bytes = fs.readFileSync(candidate);
+      if (bytes.length > 0) return `data:image/png;base64,${bytes.toString('base64')}`;
+    }
+  } catch {
+    // The report can still be generated if an optional logo is unavailable.
+  }
+  console.warn('[PDF] Public logo asset could not be loaded:', normalizedPath);
   return '';
 }
 
-function getAppLogoDataUrl(): string {
-  const candidate = path.join(process.cwd(), 'public', 'banke-rasane-logo.png');
-  try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without the optional app logo. */ }
-  console.warn('[PDF] BankResaneh app logo not found in packaged public paths');
-  return '';
+async function getClientLogoDataUrl(request: NextRequest): Promise<string> {
+  return getPublicAssetDataUrl(request, CLIENT_BRANDING.logoColorPath);
 }
 
+async function getAppLogoDataUrl(request: NextRequest): Promise<string> {
+  return getPublicAssetDataUrl(request, '/banke-rasane-logo.png');
+}
 type ShowRow = {
   num?: number;
   name?: string;
@@ -101,12 +130,17 @@ export async function POST(request: NextRequest) {
       signal: AbortSignal.timeout(10_000),
     });
     if (logoResponse.ok) {
-      const mime = logoResponse.headers.get('content-type') || 'image/png';
-      const encoded = Buffer.from(await logoResponse.arrayBuffer()).toString('base64');
-      logoDataUrl = `data:${mime};base64,${encoded}`;
+      const mime = (logoResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (/^image\/(?:png|jpe?g|webp|gif)$/i.test(mime)) {
+        const bytes = Buffer.from(await logoResponse.arrayBuffer());
+        if (bytes.length > 0) logoDataUrl = `data:${mime};base64,${bytes.toString('base64')}`;
+      }
     }
-    const clientLogoDataUrl = getClientLogoDataUrl();
-    const appLogoDataUrl = getAppLogoDataUrl();
+    const [clientLogoDataUrl, appLogoDataUrl] = await Promise.all([
+      getClientLogoDataUrl(request),
+      getAppLogoDataUrl(request),
+    ]);
+    const organizationLogoDataUrl = logoDataUrl || clientLogoDataUrl;
     const categories = new Map<string, number>();
     for (const show of shows) {
       const category = text(show.category, 'سایر').replace(/^\d+\.\s*/, '');
@@ -183,7 +217,7 @@ export async function POST(request: NextRequest) {
     const docDefinition: any = {
       pageSize: 'A4',
       pageOrientation: 'landscape',
-      pageMargins: [32, 48, 32, 44],
+      pageMargins: [32, 60, 32, 48],
       rtl: true,
       info: {
         title,
@@ -198,19 +232,22 @@ export async function POST(request: NextRequest) {
         section: { fontSize: 14, bold: true, color: '#075B3B', margin: [0, 16, 0, 8] },
         small: { fontSize: 8, color: '#64748B' },
       },
-      header: (page: number) => ({
-        margin: [32, 16, 32, 0],
+      header: (_page: number) => ({
+        margin: [32, 14, 32, 4],
         columns: [
-          { text: 'بانک رسانه', color: '#075B3B', bold: true, fontSize: 9, alignment: 'right' },
-          { text: 'گزارش آرشیو برنامه‌های تلویزیونی', color: '#64748B', fontSize: 8, alignment: 'left' },
+          ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [24, 24], alignment: 'right' }] : []),
+          { width: '*', text: 'بانک رسانه', color: '#075B3B', bold: true, fontSize: 10, alignment: 'right', margin: [0, 5, 0, 0] },
+          { width: '*', text: 'گزارش آرشیو برنامه‌های تلویزیونی', color: '#64748B', fontSize: 8, alignment: 'left', margin: [0, 6, 0, 0] },
+          ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [24, 24], alignment: 'left' }] : []),
         ],
+        columnGap: 8,
       }),
       footer: (page: number, pages: number) => ({
         margin: [32, 0, 32, 16],
         columns: [
           { text: organization, fontSize: 8, color: '#64748B', alignment: 'right' },
           { text: CLIENT_BRANDING.organizationFa, fontSize: 8, color: '#64748B', alignment: 'center' },
-          ...(clientLogoDataUrl ? [{ image: clientLogoDataUrl, width: 18, alignment: 'center', margin: [0, -3, 0, 0] }] : []),
+          ...(clientLogoDataUrl ? [{ image: organizationLogoDataUrl, width: 18, alignment: 'center', margin: [0, -3, 0, 0] }] : []),
           { text: `صفحه ${page.toLocaleString('fa-IR')} از ${pages.toLocaleString('fa-IR')}`, fontSize: 8, color: '#64748B', alignment: 'left' },
         ],
       }),
@@ -221,7 +258,7 @@ export async function POST(request: NextRequest) {
             {
               width: '*',
               stack: [
-                ...(logoDataUrl ? [{ image: logoDataUrl, width: 60, alignment: 'center', margin: [0, 0, 0, 4] }] : []),
+                ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, width: 60, alignment: 'center', margin: [0, 0, 0, 4] }] : []),
                 { text: title, style: 'title', alignment: 'center' },
                 { text: subtitle, style: 'subtitle', alignment: 'center' },
               ],
@@ -240,7 +277,7 @@ export async function POST(request: NextRequest) {
         {
           columns: [
             { text: CLIENT_BRANDING.organizationFa, alignment: 'right', fontSize: 9, color: '#334155' },
-            ...(clientLogoDataUrl ? [{ image: clientLogoDataUrl, width: 30, alignment: 'left' }] : []),
+            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, width: 30, alignment: 'left' }] : []),
           ],
           margin: [0, 0, 0, 18],
         },
