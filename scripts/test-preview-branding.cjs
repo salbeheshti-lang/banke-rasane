@@ -57,6 +57,7 @@ async function localCheck() {
   assert(pdfSource.includes('ASSETS'), 'PDF logo loader must read the deployed Workers Static Assets binding');
   assert(pdfSource.includes('image: appLogoDataUrl'), 'PDF running header must include the BankResaneh logo');
   assert(pdfSource.includes('image: organizationLogoDataUrl'), 'PDF running header/footer must include the organization logo');
+  assert(/footer:[\\s\\S]*organizationLogoDataUrl/.test(pdfSource), 'PDF footer must use the resolved organization logo');
 
   const assetRoot = path.join(process.cwd(), '.open-next', 'assets');
   for (const name of ASSETS) {
