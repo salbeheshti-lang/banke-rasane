@@ -8,7 +8,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
-const MAX_INPUT_BYTES = 200 * 1024 * 1024;
+const DEFAULT_MAX_INPUT_BYTES = 200 * 1024 * 1024;
+const configuredMaxInputBytes = Number(process.env.BANKRESANEH_VIDEO_MAX_INPUT_BYTES || DEFAULT_MAX_INPUT_BYTES);
+const MAX_INPUT_BYTES = Number.isSafeInteger(configuredMaxInputBytes) && configuredMaxInputBytes > 0
+  ? configuredMaxInputBytes
+  : DEFAULT_MAX_INPUT_BYTES;
 const MAX_CLIP_SECONDS = 30;
 const TRANSCODE_TIMEOUT_MS = 180_000;
 
@@ -34,6 +38,7 @@ export async function transcodeVideoToMp4(input, startSeconds, endSeconds) {
     }
     const args = [
       '-hide_banner', '-loglevel', 'error', '-y',
+      '-threads', '1',
       '-ss', startSeconds.toFixed(3),
       '-i', inputPath,
       '-t', (endSeconds - startSeconds).toFixed(3),
