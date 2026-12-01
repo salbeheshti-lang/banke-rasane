@@ -311,6 +311,7 @@ export async function POST(request: NextRequest) {
           columns: [
             { text: organization, fontSize: 8, color: '#64748B', alignment: 'right' },
             { text: CLIENT_BRANDING.organizationFa, fontSize: 8, color: '#64748B', alignment: 'center' },
+            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, width: 18, alignment: 'center', margin: [0, -3, 0, 0] }] : []),
             { text: `صفحه ${page.toLocaleString('fa-IR')} از ${pages.toLocaleString('fa-IR')}`, fontSize: 8, color: '#64748B', alignment: 'left' },
           ],
         };
