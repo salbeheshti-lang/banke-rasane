@@ -661,41 +661,41 @@ function adjustColor(hex: string, amount: number): string {
 // When the user is NOT logged in, we show only the gradient placeholder.
 function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
-  // A database-backed image is the authoritative, normalized copy of an
-  // imported Wikipedia/IMDb/uploaded image. Prefer it over external gallery
-  // URLs: a stale or hotlink-blocked URL must not mask a valid stored image.
-  // Cards are rendered only inside the authenticated archive, so the API's
-  // hasImage flag—not a second localStorage check—is the source of truth.
+
+  // The image importer stores optimized artwork as data:image URLs in either
+  // gallery field. Prefer the newest saved image so a stale first image cannot
+  // hide the poster the user just imported.
+  const programImages = Array.isArray(show.programImages) ? show.programImages : [];
+  const legacyImages = Array.isArray(show.images) ? show.images : [];
+  const inlineImage = [...programImages, ...legacyImages].reverse().find((value) =>
+    typeof value === 'string' && /^data:image\/(?:avif|webp|png|jpe?g|gif);base64,/i.test(value)
+  );
+  if (inlineImage) return { ...thumb, image: inlineImage };
+
+  // Prefer the server-stored copy when the importer saved an image BLOB.
   if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
     const cacheBuster = encodeURIComponent(show.imageSource || '0');
     return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
 
-  // Fall back to the dedicated programme gallery when no database image exists.
-  const cardImages = show.programImages || [];
   const isRenderableImage = (value: unknown): value is string =>
     typeof value === 'string' && (
       /^https?:\/\//i.test(value) ||
       /^data:image\//i.test(value) ||
       /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
     );
-  const dedicatedArtwork = [...cardImages].reverse().find(isRenderableImage);
-  if (dedicatedArtwork) {
-    return { ...thumb, image: dedicatedArtwork };
-  }
 
-  // Older imported archive records stored their selected poster in images[]
-  // before programImages existed. Reuse those legacy artwork URLs only when
-  // the record is not explicitly marked as a decor-only gallery and no
-  // confirmed database image is available.
+  // Use the newest dedicated programme artwork URL next.
+  const dedicatedArtwork = [...programImages].reverse().find(isRenderableImage);
+  if (dedicatedArtwork) return { ...thumb, image: dedicatedArtwork };
+
+  // Legacy image URLs are programme artwork only for records not explicitly
+  // marked as decor galleries. Inline imported artwork above remains usable.
   if (show.decorIncluded !== true) {
-    const legacyArtwork = (show.images || []).find(isRenderableImage);
-    if (legacyArtwork) {
-      return { ...thumb, image: legacyArtwork };
-    }
+    const legacyArtwork = [...legacyImages].reverse().find(isRenderableImage);
+    if (legacyArtwork) return { ...thumb, image: legacyArtwork };
   }
 
-  // No programme artwork or stored image BLOB is available.
   return { ...thumb, image: null };
 }
 
