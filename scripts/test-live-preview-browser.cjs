@@ -20,16 +20,25 @@ assert.ok(candidateDeclaration >= 0 && candidateUse > candidateDeclaration,
 const appSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'page.tsx'), 'utf8');
 const thumbnailSource = appSource.match(/function getShowThumbnail\(show: TalkShow\):[\s\S]*?\n}\n\nfunction generateThumbnailColors/);
 assert.ok(thumbnailSource, 'Archive card thumbnail resolver must exist');
-assert.equal(thumbnailSource[0].includes('decorIncluded'), false,
+const thumbnailLogic = thumbnailSource[0].replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+assert.equal(thumbnailLogic.includes('decorIncluded'), false,
   'Decor classification flags must never suppress archive-card images');
-assert.equal(thumbnailSource[0].includes('show.hasImage === undefined'), false,
+assert.equal(thumbnailLogic.includes('show.hasImage === undefined'), false,
   'A false hasImage flag must not suppress a valid stored image source');
-assert.ok(/show\.hasImage === true \|\| !!show\.imageSource/.test(thumbnailSource[0]),
+assert.ok(/show\.hasImage === true \|\| !!show\.imageSource/.test(thumbnailLogic),
   'A stored image source must remain eligible even when hasImage is false');
 assert.ok(appSource.includes("fetch('/api/import-image'"),
   'Image import must use the same-origin Worker route');
 assert.equal(appSource.includes("fetch(getApiUrl('api/import-image')"), false,
   'Image import must not bypass the Worker through the direct API host');
+const binaryPdfSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
+const legacyPdfSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'export-pdf', 'route.ts'), 'utf8');
+assert.equal(/show\.(?:images|programImages)\b/.test(binaryPdfSource), false,
+  'Binary PDF content must not read programme/gallery photos');
+assert.equal(legacyPdfSource.includes('s.images[0]'), false,
+  'Legacy report HTML must not insert programme/gallery photos');
+assert.equal(legacyPdfSource.includes('program-card-image'), false,
+  'Legacy report HTML must not render programme photo blocks');
 let browser;
 
 (async () => {
