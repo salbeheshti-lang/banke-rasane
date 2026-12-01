@@ -18,9 +18,9 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN is not configured"; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::CLOUDFLARE_ACCOUNT_ID is not configured"; exit 1; }
-          raw=$(curl --silent --show-error -w '\\n%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify)
-          code=$(printf '%s\\n' "$raw" | tail -n 1)
-          body=$(printf '%s\\n' "$raw" | sed '$d')
+          raw=$(curl --silent --show-error -w '\n%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify)
+          code=$(printf '%s\n' "$raw" | tail -n 1)
+          body=$(printf '%s\n' "$raw" | sed '$d')
           if [[ "$code" != "200" ]] || [[ "$(echo "$body" | jq -r '.success // false')" != "true" ]]; then
             echo "::error::Cloudflare token verification failed (HTTP $code)."
             exit 1
@@ -33,9 +33,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          raw=$(curl --silent --show-error -w '\\n%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database")
-          code=$(printf '%s\\n' "$raw" | tail -n 1)
-          body=$(printf '%s\\n' "$raw" | sed '$d')
+          raw=$(curl --silent --show-error -w '\n%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database")
+          code=$(printf '%s\n' "$raw" | tail -n 1)
+          body=$(printf '%s\n' "$raw" | sed '$d')
           if [[ "$code" != "200" ]] || [[ "$(echo "$body" | jq -r '.success // false')" != "true" ]]; then
             echo "::error::Cannot list D1 databases in the configured account (HTTP $code). Check Account > D1 > Read."
             echo "$body" | jq -r '.errors[]?.message' || true
@@ -56,9 +56,9 @@ jobs:
           D1_DATABASE_ID: ${{ steps.d1.outputs.database_id }}
         run: |
           payload=$(jq -nc --arg sql "SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name;" '{sql: $sql}')
-          raw=$(curl --silent --show-error -w '\\n%{http_code}' -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "$payload" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$D1_DATABASE_ID/query")
-          code=$(printf '%s\\n' "$raw" | tail -n 1)
-          body=$(printf '%s\\n' "$raw" | sed '$d')
+          raw=$(curl --silent --show-error -w '\n%{http_code}' -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "$payload" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$D1_DATABASE_ID/query")
+          code=$(printf '%s\n' "$raw" | tail -n 1)
+          body=$(printf '%s\n' "$raw" | sed '$d')
           if [[ "$code" != "200" ]] || [[ "$(echo "$body" | jq -r '.success // false')" != "true" ]]; then
             echo "::error::Read-only D1 schema query failed (HTTP $code)."
             echo "$body" | jq -r '.errors[]?.message' || true
@@ -74,9 +74,9 @@ jobs:
         run: |
           for table in shows users sessions; do
             payload=$(jq -nc --arg sql "SELECT COUNT(*) AS row_count FROM \\"$table\\";" '{sql: $sql}')
-            raw=$(curl --silent --show-error -w '\\n%{http_code}' -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "$payload" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$D1_DATABASE_ID/query")
-            code=$(printf '%s\\n' "$raw" | tail -n 1)
-            body=$(printf '%s\\n' "$raw" | sed '$d')
+            raw=$(curl --silent --show-error -w '\n%{http_code}' -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "$payload" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$D1_DATABASE_ID/query")
+            code=$(printf '%s\n' "$raw" | tail -n 1)
+            body=$(printf '%s\n' "$raw" | sed '$d')
             if [[ "$code" != "200" ]] || [[ "$(echo "$body" | jq -r '.success // false')" != "true" ]]; then
               echo "Table $table: not present or not queryable (HTTP $code)."
             else
