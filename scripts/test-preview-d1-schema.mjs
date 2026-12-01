@@ -6,7 +6,7 @@ import { Database } from 'bun:sqlite';
 const migrationPaths = [
   'worker/migrations/0001_preview_schema.sql',
   'worker/migrations/0002_preview_settings_and_media.sql',
-].map(resolve);
+].map(path => resolve(path));
 
 const migrations = migrationPaths.map(path => {
   const sql = readFileSync(path, 'utf8');
