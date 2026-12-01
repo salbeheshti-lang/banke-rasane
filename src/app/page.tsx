@@ -4130,6 +4130,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
   const userTags = show.tags && show.tags.length > 0 ? show.tags : [];
   return (
     <div
+      data-show-num={show.num}
       onClick={selectionMode ? onToggle : onClick}
       className="premium-show-card"
       style={selected ? {
