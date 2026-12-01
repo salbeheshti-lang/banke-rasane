@@ -54,7 +54,7 @@ function isKnownPageUrl(pageUrl: URL): boolean {
   if (isWikiHost(host)) {
     return pageUrl.pathname.startsWith('/wiki/') || pageUrl.searchParams.has('title') || pageUrl.searchParams.has('search');
   }
-  return isImdbHost(host) && /(?:^|\\/)title\\/(tt\\d+)/i.test(pageUrl.pathname);
+  return isImdbHost(host) && /(?:^|\/)title\/(tt\d+)/i.test(pageUrl.pathname);
 }
 
 /** Reject hostnames that point at private / loopback / reserved addresses (SSRF guard). */
