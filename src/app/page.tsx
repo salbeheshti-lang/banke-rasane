@@ -8090,14 +8090,14 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   };
 
   const preparePdfShows = async (sourceShows: TalkShow[], signal: AbortSignal): Promise<TalkShow[]> => {
-    // Keep the request payload small: archive rows may carry large base64 images.
-    // Only the first 24 rows are eligible for thumbnails; strip image payloads
-    // from every remaining row while retaining all text and metadata.
+    // Keep the request payload small while preserving the dedicated programme
+    // logo separately from the poster/thumbnail. The logo is required on the
+    // report cover and in every running page header.
     const prepared: TalkShow[] = sourceShows.map((show) => ({
       ...show,
-      programLogo: undefined, // Not used in the archive PDF and may be a large inline image.
-      images: [], // Only compact thumbnails created below are sent to the PDF endpoint.
-      programImages: [], // Avoid sending full poster payloads to the PDF endpoint.
+      programLogo: undefined,
+      images: [],
+      programImages: [],
     }));
     const candidates = sourceShows.slice(0, 24);
     for (let offset = 0; offset < candidates.length; offset += 6) {
@@ -8105,22 +8105,34 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       await Promise.all(batch.map(async (show, batchIndex) => {
         const targetIndex = offset + batchIndex;
         try {
-          const inlineImage = (show.programImages || []).find((image) => image.startsWith('data:image/'));
+          let compactProgramLogo: string | undefined;
+          if (typeof show.programLogo === 'string' && show.programLogo) {
+            const logoResponse = await fetch(show.programLogo, { signal });
+            if (logoResponse.ok) {
+              compactProgramLogo = (await makePdfThumbnail(await logoResponse.blob())) || undefined;
+            }
+          }
+
+          const artwork = (show.programImages || []).find((image) =>
+            typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image))
+          );
           let imageBlob: Blob | null = null;
-          if (inlineImage) {
-            const response = await fetch(inlineImage, { signal });
+          if (artwork) {
+            const response = await fetch(artwork, { signal });
             if (response.ok) imageBlob = await response.blob();
           } else if (show.imageSource) {
             const imageUrl = getApiUrl('api/image/' + show.num + '?v=' + encodeURIComponent(show.imageSource));
             const response = await fetch(imageUrl, { headers: authHeaders(), cache: 'no-store', signal });
             if (response.ok) imageBlob = await response.blob();
           }
-          if (imageBlob) {
-            const thumbnail = await makePdfThumbnail(imageBlob);
-            if (thumbnail) prepared[targetIndex] = { ...show, images: [thumbnail] };
-          }
+          const thumbnail = imageBlob ? await makePdfThumbnail(imageBlob) : undefined;
+          prepared[targetIndex] = {
+            ...show,
+            programLogo: compactProgramLogo,
+            images: thumbnail ? [thumbnail] : [],
+          };
         } catch {
-          // A missing image must not prevent the complete text report from being generated.
+          // A missing optional image must not prevent the complete text report.
         }
       }));
       if (signal.aborted) break;
