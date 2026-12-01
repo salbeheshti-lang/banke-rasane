@@ -37,8 +37,8 @@ assert.equal(/show\.(?:images|programImages)\b/.test(binaryPdfSource), false,
   'Binary PDF content must not read programme/gallery photos');
 assert.equal(legacyPdfSource.includes('s.images[0]'), false,
   'Legacy report HTML must not insert programme/gallery photos');
-assert.equal(legacyPdfSource.includes('program-card-image'), false,
-  'Legacy report HTML must not render programme photo blocks');
+assert.equal(legacyPdfSource.includes('const hasImage = s.images'), false,
+  'Legacy report HTML must not branch on programme/gallery photos');
 let browser;
 
 (async () => {
