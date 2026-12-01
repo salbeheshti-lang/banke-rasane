@@ -659,29 +659,36 @@ function adjustColor(hex: string, amount: number): string {
 function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
   const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
+  const images = Array.isArray(show.images) ? show.images : [];
 
-  // 1. Prefer the first EXTERNAL image URL the user fetched (Wikipedia/IMDb).
-  if (show.images && show.images.length > 0) {
-    const externalUrl = show.images.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
-    if (externalUrl) {
-      return { ...thumb, image: externalUrl };
-    }
-    // If only local paths exist (seed data), fall through to the BLOB endpoint.
-  }
+  // Images fetched through /api/import-image are optimized and saved as data
+  // URLs in show.images. They must be treated as renderable card artwork.
+  const inlineImage = images.find((value) =>
+    typeof value === 'string' && /^data:image\/(?:avif|webp|png|jpe?g|gif);base64,/i.test(value)
+  );
+  if (inlineImage) return { ...thumb, image: inlineImage };
 
-  // 2. Try the DB-backed image BLOB (may return 404 → onError hides the <img>).
-  if (loggedIn) {
-    // Use imageSource as a cache-buster so that when an image is freshly
-    // fetched, the URL changes and the browser re-requests it instead of
-    // serving a stale 404 from its internal cache.
-    const cacheBuster = show.imageSource ? encodeURIComponent(show.imageSource) : '0';
+  // Prefer the database-owned image over a remote Wikipedia/IMDb hotlink.
+  // A browser may be blocked from loading the source CDN even though the
+  // server successfully fetched and stored the image.
+  if (loggedIn && show.imageSource) {
+    const cacheBuster = encodeURIComponent(show.imageSource);
     return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
 
-  // 3. Not logged in — no image.
+  // Older records may still contain a direct external image URL.
+  const externalUrl = images.find((value) =>
+    typeof value === 'string' && /^https?:\/\//i.test(value)
+  );
+  if (externalUrl) return { ...thumb, image: externalUrl };
+
+  // Preserve the legacy BLOB fallback for older authenticated records.
+  if (loggedIn) {
+    return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=0' };
+  }
+
   return { ...thumb, image: null };
 }
-
 function generateThumbnailColors(show: TalkShow): { gradient: string; pattern: string; accent: string } {
   // Extract colors from show's color field
   const colorStr = show.colors || '';

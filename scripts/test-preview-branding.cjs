@@ -44,6 +44,20 @@ function assertFeatures(chunks, label) {
 }
 
 async function localCheck() {
+  const pageSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'page.tsx'), 'utf8');
+  const thumbnailStart = pageSource.indexOf('function getShowThumbnail(');
+  const thumbnailEnd = pageSource.indexOf('function generateThumbnailColors', thumbnailStart);
+  assert(thumbnailStart >= 0 && thumbnailEnd > thumbnailStart, 'Archive card thumbnail resolver must exist');
+  const thumbnailSource = pageSource.slice(thumbnailStart, thumbnailEnd);
+  assert(thumbnailSource.includes('const inlineImage = images.find') && thumbnailSource.includes('base64,'), 'Archive cards must render optimized imported image data URLs');
+  assert(thumbnailSource.indexOf('inlineImage') < thumbnailSource.indexOf('externalUrl'), 'Stored optimized images must be preferred over remote hotlinks');
+
+  const pdfSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
+  assert(pdfSource.includes('getCloudflareContext'), 'PDF logo loader must access Cloudflare runtime bindings');
+  assert(pdfSource.includes('ASSETS'), 'PDF logo loader must read the deployed Workers Static Assets binding');
+  assert(pdfSource.includes('image: appLogoDataUrl'), 'PDF running header must include the BankResaneh logo');
+  assert(pdfSource.includes('image: organizationLogoDataUrl'), 'PDF running header/footer must include the organization logo');
+
   const assetRoot = path.join(process.cwd(), '.open-next', 'assets');
   for (const name of ASSETS) {
     const file = path.join(assetRoot, name);
