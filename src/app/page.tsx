@@ -697,7 +697,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     // already visible in the programme details/gallery.
     const legacyImages = show.images || [];
     const legacyArtwork =
-      [...legacyImages].reverse().find((value) => typeof value === 'string' && /^data:image\\//i.test(value)) ||
+      [...legacyImages].reverse().find((value) => typeof value === 'string' && value.startsWith('data:image/')) ||
       [...legacyImages].reverse().find(isRenderableImage);
     if (legacyArtwork) {
       return { ...thumb, image: legacyArtwork };
