@@ -353,6 +353,24 @@ async function main() {
   const viewerReportSettings = await request(nextBase, '/api/settings/report', { token: viewerToken });
   assert(viewerReportSettings.status === 200, 'authenticated viewer can read non-sensitive report defaults');
 
+  // A viewer may receive only the explicit PDF export grant; attempted
+  // content or user-management grants are ignored by the role policy.
+  const viewerPdfGrant = await request(apiBase, '/api/users?id=' + viewerCreated.data.id, {
+    method: 'PUT', token: adminToken,
+    body: { permissions: ['export_reports', 'add_shows', 'edit_shows', 'delete_shows', 'manage_users'] },
+  });
+  assert(viewerPdfGrant.status === 200, 'admin can grant viewer PDF export permission');
+  const viewerPdf = await request(nextBase, '/api/export-pdf-file', {
+    method: 'POST', token: viewerToken,
+    body: { shows: [{ num: 7001, name: 'Viewer PDF Permission Test', category: 'آزمون' }] },
+  });
+  assert(viewerPdf.status === 200 && viewerPdf.contentType.includes('application/pdf'),
+    'viewer with explicit export_reports grant can generate PDF without re-authentication');
+  const viewerStillReadOnly = await request(nextBase, '/metadata/fetch-show-info', {
+    method: 'POST', token: viewerToken, body: { url: 'not-a-url', showName: 'Viewer Test' },
+  });
+  assert(viewerStillReadOnly.status === 403, 'PDF export grant never gives a viewer content-edit or metadata-import permissions');
+
   const fakeBotToken = '1234567890:abcdefghijklmnopqrstuvwxyz123456';
   const invalidVideoUrl = await request(nextBase, '/api/publish-social', {
     method: 'POST', token: adminToken,
