@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
@@ -14,9 +15,32 @@ export const maxDuration = 60;
 // is unavailable and `process.cwd()/public` does not resolve to the bundled
 // assets — the Worker serves /banke-rasane-logo.png etc. as static assets.
 async function fetchStaticAssetAsDataUrl(request: NextRequest, assetPath: string): Promise<string> {
-  // 1. Local filesystem (Node / Electron / standalone).
+  const normalizedPath = assetPath.replace(/^\\/+/, '');
+
+  // 1. Cloudflare Workers Static Assets binding. A same-origin HTTP fetch can
+  // re-enter the Worker; the binding reads the packaged asset directly.
   try {
-    const candidate = path.join(process.cwd(), 'public', assetPath);
+    const context = getCloudflareContext();
+    const assets = (context.env as unknown as {
+      ASSETS?: { fetch: (request: Request) => Promise<Response> };
+    }).ASSETS;
+    if (assets?.fetch) {
+      const response = await assets.fetch(new Request(new URL('/' + normalizedPath, request.url)));
+      if (response.ok) {
+        const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (/^image\\/(?:png|jpeg|webp|gif)$/i.test(mime)) {
+          const bytes = Buffer.from(await response.arrayBuffer());
+          if (bytes.length > 0) return `data:${mime};base64,${bytes.toString('base64')}`;
+        }
+      }
+    }
+  } catch (error) {
+    console.warn('[PDF] Cloudflare static asset binding unavailable; trying filesystem/origin:', String(error).slice(0, 180));
+  }
+
+  // 2. Local filesystem (Node / Electron / standalone).
+  try {
+    const candidate = path.join(process.cwd(), 'public', normalizedPath);
     if (fs.existsSync(candidate)) {
       const buf = fs.readFileSync(candidate);
       const ext = path.extname(assetPath).slice(1).toLowerCase();
@@ -39,7 +63,7 @@ async function fetchStaticAssetAsDataUrl(request: NextRequest, assetPath: string
       }
     }
   } catch { /* origin fetch failed — logo will be omitted */ }
-  console.warn('[PDF] Logo asset not found via fs or origin fetch:', assetPath);
+  console.warn('[PDF] Logo asset not found via Cloudflare binding, fs, or origin fetch:', normalizedPath);
   return '';
 }
 
