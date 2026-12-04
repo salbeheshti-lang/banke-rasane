@@ -322,9 +322,19 @@ export async function generateReportPdfBlob(p: ReportPdfPayload): Promise<Blob> 
   });
 
   const docDefinition = buildReportDocDefinition(p);
-  const buffer: ArrayBuffer | Uint8Array = await pdfMake.createPdf(docDefinition).getBuffer();
-  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  return new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
+  // Use pdfmake's browser-native Blob API directly. Re-wrapping its Buffer
+  // through Uint8Array can produce an empty/invalid Blob with some browser
+  // Buffer implementations, which the preview iframe then displays as a
+  // completely white page.
+  const pdfBlob: Blob = await pdfMake.createPdf(docDefinition).getBlob();
+  if (!(pdfBlob instanceof Blob) || pdfBlob.size < 8) {
+    throw new Error('تولید فایل PDF در مرورگر خروجی معتبری نداشت');
+  }
+  const signature = new TextDecoder().decode(await pdfBlob.slice(0, 5).arrayBuffer());
+  if (signature !== '%PDF-') {
+    throw new Error('ساختار فایل PDF تولیدشده معتبر نیست');
+  }
+  return pdfBlob;
 }
 
 // Deliberate integration hook: acceptance tests (and power users) can call
