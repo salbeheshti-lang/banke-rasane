@@ -154,8 +154,8 @@ async function resolveWikidataImageByImdbId(imdbId: string): Promise<URL | null>
 /** Resolve IMDb's title-suggestion JSON by exact title ID when OMDb has no poster. */
 async function resolveImdbSuggestionImage(imdbId: string, title: string): Promise<URL | null> {
   try {
-    if (!/^tt\\d+$/i.test(imdbId) || !title.trim()) return null;
-    const slug = title.trim().replace(/\\s+/g, '_');
+    if (!/^tt\d+$/i.test(imdbId) || !title.trim()) return null;
+    const slug = title.trim().replace(/\s+/g, '_');
     const endpoint = 'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(slug) + '.json';
     const response = await fetchRetry(endpoint, {
       headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
