@@ -1,6 +1,7 @@
 // API client for BankResaneh API
 
 const TOKEN_KEY = 'bankresaneh_token';
+const USER_CACHE_KEY = 'bankresaneh_user';
 
 function isHostedPreview(): boolean {
   if (typeof window === 'undefined') return false;
@@ -80,9 +81,25 @@ export function setApiBase(url: string): void {
   const cleaned = (url || '').trim().replace(/\/+$/, '');
   const previous = (localStorage.getItem('server_url') || defaultApiBase()).replace(/\/+$/, '');
   const next = cleaned || defaultApiBase();
-  if (previous !== next) localStorage.removeItem(TOKEN_KEY);
+  if (previous !== next) {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_CACHE_KEY);
+  }
   if (cleaned) localStorage.setItem('server_url', cleaned);
   else localStorage.removeItem('server_url');
+}
+
+/** Last authenticated identity, used only to restore the UI during temporary
+ * API outages. Protected API routes still validate the Bearer token and role. */
+export function getCachedCurrentUser(): User | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const value = JSON.parse(localStorage.getItem(USER_CACHE_KEY) || 'null');
+    if (!value || typeof value.id !== 'number' || !['admin', 'manager', 'viewer'].includes(value.role)) return null;
+    return value as User;
+  } catch {
+    return null;
+  }
 }
 
 export function getApiBaseUrl(): string { return getApiBase(); }
@@ -153,6 +170,7 @@ export function isAuthError(error: unknown): boolean {
 export function handleAuthFailure(res: Response): boolean {
   if (res.status !== 401 || typeof window === 'undefined') return false;
   localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_CACHE_KEY);
   const now = Date.now();
   if (now - lastSessionExpiredAt > 4000) {
     lastSessionExpiredAt = now;
@@ -246,7 +264,10 @@ export const api = {
     const data = await request<{ token: string; user: User }>(getApiUrl('api/auth/login'), {
       method: 'POST', body: JSON.stringify({ username, password }),
     });
-    if (typeof window !== 'undefined') localStorage.setItem(TOKEN_KEY, data.token);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(TOKEN_KEY, data.token);
+      localStorage.setItem(USER_CACHE_KEY, JSON.stringify(data.user));
+    }
     return data;
   },
   async logout() {
@@ -259,7 +280,10 @@ export const api = {
         });
       } catch {}
     }
-    if (typeof window !== 'undefined') localStorage.removeItem(TOKEN_KEY);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_CACHE_KEY);
+    }
   },
   async getShows() { return request<{ shows: any[]; pagination?: { totalPages?: number } }>(getApiUrl('api/shows?page=1&limit=500')); },
   async getAllShows() {
@@ -373,9 +397,17 @@ export const api = {
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         signal,
       });
-      if (!response.ok) return null;
-      return await response.json() as User;
+      if (!response.ok) {
+        // Only a canonical /auth/me 401 invalidates the session. A 5xx,
+        // timeout, sleeping API, or network error must not log the user out.
+        if (response.status === 401) handleAuthFailure(response);
+        return null;
+      }
+      const user = await response.json() as User;
+      localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+      return user;
     } catch {
+      // Preserve the token and cached identity through temporary outages.
       return null;
     }
   },
