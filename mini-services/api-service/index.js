@@ -284,6 +284,7 @@ db.exec('CREATE TABLE IF NOT EXISTS seeded_shows (num INTEGER PRIMARY KEY)');
 addColumnIfMissing('shows', 'image_data', 'BLOB');
 addColumnIfMissing('shows', 'image_mime', "TEXT NOT NULL DEFAULT 'image/jpeg'");
 addColumnIfMissing('shows', 'image_source', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('shows', 'image_updated_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('shows', 'is_film', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('shows', 'tags', "TEXT NOT NULL DEFAULT '[]'");
 addColumnIfMissing('shows', 'country', "TEXT NOT NULL DEFAULT ''");
@@ -462,6 +463,7 @@ function rowToShow(r) {
     //   1. know whether a BLOB image exists (non-empty string)
     //   2. use it as a cache-buster (?v=wikipedia) so cards re-fetch after update
     imageSource: r.image_source || '',
+    imageUpdatedAt: Number(r.image_updated_at || 0),
     hasImage: !!(r.image_data && Number(r.image_data.length || r.image_data.byteLength || 0) > 0),
   };
 }
@@ -1135,8 +1137,8 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/settings/report' && method === 'POST') {
-      const user = requireRole(req, ['admin']);
-      if (!user) return permissionFailure(req, 'فقط مدیر سیستم یا مدیر دارای مجوز مدیریت تنظیمات می‌تواند متن و تنظیمات پیش‌فرض گزارش را تغییر دهد');
+      const user = requireRole(req, ['admin', 'manager']);
+      if (!user) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند متن پیش‌فرض گزارش را تغییر دهد');
       let body;
       try { body = await req.json(); } catch { return json({ ok: false, error: 'بدنه درخواست معتبر نیست' }, 400, req); }
       let current = { ...DEFAULT_REPORT_SETTINGS };
@@ -1749,7 +1751,7 @@ const server = Bun.serve({
         processed = await sharp(Buffer.from(raw)).resize(400, 600, { fit:'inside', withoutEnlargement:true }).jpeg({ quality:85, mozjpeg:true }).toBuffer();
       } catch(e) { processed = Buffer.from(raw); }
 
-      db.prepare('UPDATE shows SET image_data = ?, image_mime = ?, image_source = ? WHERE num = ?').run(new Uint8Array(processed), 'image/jpeg', source, num);
+      db.prepare('UPDATE shows SET image_data = ?, image_mime = ?, image_source = ?, image_updated_at = ? WHERE num = ?').run(new Uint8Array(processed), 'image/jpeg', source, nowSec(), num);
       // SECURITY: only persist the wikipedia URL if it points to a valid
       // Wikipedia/Wikimedia host. Previously the raw user-supplied URL was
       // stored without hostname validation, which could allow a
@@ -2005,6 +2007,7 @@ const server = Bun.serve({
         body.num = (max?.m || 0) + 1;
       }
       db.prepare(`INSERT INTO shows (${SHOW_COLUMNS.join(', ')}) VALUES (${SHOW_COLUMNS.map(() => '?').join(', ')})`).run(...showToValues(body));
+      db.prepare('UPDATE shows SET image_updated_at = ? WHERE num = ?').run(nowSec(), body.num);
       // User-created records are also protected from future seed resurrection.
       db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(body.num);
       logActivity(user, 'create_show', 'show', body.num, `Created show "${body.name}"`);
@@ -2054,9 +2057,13 @@ const server = Bun.serve({
       if (existing) {
         db.prepare(`UPDATE shows SET ${SHOW_COLUMNS.filter(column => column !== 'num').map(column => column + ' = ?').join(', ')} WHERE num = ?`)
           .run(...showToValues(merged).slice(1), num);
+        if (['images', 'programImages', 'programLogo'].some(key => Object.prototype.hasOwnProperty.call(body, key))) {
+          db.prepare('UPDATE shows SET image_updated_at = ? WHERE num = ?').run(nowSec(), num);
+        }
       } else {
         db.prepare(`INSERT INTO shows (${SHOW_COLUMNS.join(', ')}) VALUES (${SHOW_COLUMNS.map(() => '?').join(', ')})`)
           .run(...showToValues(merged));
+        db.prepare('UPDATE shows SET image_updated_at = ? WHERE num = ?').run(nowSec(), num);
         db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(num);
         logActivity(user, 'restore_show', 'show', num, `Restored missing show "${merged.name}" during edit`);
       }
