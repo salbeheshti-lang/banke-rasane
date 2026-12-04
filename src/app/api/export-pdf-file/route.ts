@@ -141,7 +141,7 @@ export async function POST(request: NextRequest) {
     // Only administrators/managers may customize the report template.
     // Enforce this on the server too; hiding edit controls in the UI is not
     // an authorization boundary.
-    const canCustomizeReport = gate.user.role === 'admin' || gate.user.role === 'manager' ||
+    const canCustomizeReport = gate.user.role === 'admin' ||
       gate.user.isSuperAdmin === true ||
       (Array.isArray(gate.user.permissions) && gate.user.permissions.includes('manage_settings'));
     const title = canCustomizeReport ? text(body.title, saved.title) : text(saved.title);
