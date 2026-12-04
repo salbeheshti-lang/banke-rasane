@@ -7536,70 +7536,57 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       if (line && lines.length < maxLines) lines.push(line);
       return lines;
     };
-    // Cinematic 16:9 card: full image, translucent title band, official logo signature.
-    const photoX = 22, photoY = 22, photoW = 1876, photoH = 900;
-    const footerY = 922, footerHeight = 136;
-    ctx.fillStyle = '#071b15';
-    ctx.fillRect(0, 0, 1920, 1080);
+    // Concept 4: diagonal editorial split, full-bleed programme photo and bright logo zone.
     const firstShow = shows[0] as any;
     const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
     const legacyImages = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
     const coverSource = imageList.find((v: unknown) => typeof v === 'string' && v.length > 0)
       || legacyImages.find((v: unknown) => typeof v === 'string' && (/^data:image\//i.test(v as string) || /^https:\/\//i.test(v as string)))
       || '';
+    ctx.fillStyle = '#e9e5d8';
+    ctx.fillRect(0, 0, 1920, 1080);
     if (coverSource) {
       try {
         const artwork = await loadImage(coverSource);
         ctx.save();
         ctx.beginPath();
-        ctx.roundRect(photoX, photoY, photoW, photoH, 18);
+        ctx.moveTo(0, 0); ctx.lineTo(1420, 0); ctx.lineTo(1010, 1080); ctx.lineTo(0, 1080); ctx.closePath();
         ctx.clip();
-        drawCover(artwork, photoX, photoY, photoW, photoH);
+        drawCover(artwork, 0, 0, 1450, 1080);
         ctx.restore();
       } catch {
-        ctx.fillStyle = '#102d23';
-        ctx.fillRect(photoX, photoY, photoW, photoH);
+        ctx.fillStyle = '#173b30'; ctx.fillRect(0, 0, 1450, 1080);
       }
     } else {
-      ctx.fillStyle = '#102d23';
-      ctx.fillRect(photoX, photoY, photoW, photoH);
+      ctx.fillStyle = '#173b30'; ctx.fillRect(0, 0, 1450, 1080);
     }
-    ctx.strokeStyle = 'rgba(211,180,112,.78)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(photoX, photoY, photoW, photoH, 18);
-    ctx.stroke();
-    // A very light translucent strip sits over the top edge of the photo.
-    const titleBand = ctx.createLinearGradient(0, photoY, 0, photoY + 150);
-    titleBand.addColorStop(0, 'rgba(3,18,14,.78)');
-    titleBand.addColorStop(1, 'rgba(3,18,14,0)');
-    ctx.fillStyle = titleBand;
-    ctx.fillRect(photoX + 2, photoY + 2, photoW - 4, 154);
+    // A slim champagne line traces the diagonal cut.
+    ctx.beginPath(); ctx.moveTo(1422, 0); ctx.lineTo(1012, 1080);
+    ctx.strokeStyle = '#c9a85d'; ctx.lineWidth = 5; ctx.stroke();
+    // Pale jade/ivory title field keeps the title crisp without covering the photo.
+    const panel = ctx.createLinearGradient(1120, 0, 1920, 1080);
+    panel.addColorStop(0, '#f4f0e5'); panel.addColorStop(1, '#dce8df');
+    ctx.fillStyle = panel;
+    ctx.beginPath(); ctx.moveTo(1428, 0); ctx.lineTo(1920, 0); ctx.lineTo(1920, 1080); ctx.lineTo(1018, 1080); ctx.closePath(); ctx.fill();
     const heading = shows.length === 1 ? String(firstShow?.name || '') : 'برنامه‌های منتخب';
-    ctx.direction = 'rtl';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#fffdf6';
-    ctx.shadowColor = 'rgba(0,0,0,.42)';
-    ctx.shadowBlur = 12;
-    ctx.font = 'bold 62px Vazirmatn, sans-serif';
-    ctx.fillText(heading, 960, 112, 1660);
-    ctx.shadowBlur = 0;
-    // The bottom strip is the visual signature; no description or metadata is drawn on the card.
-    ctx.fillStyle = '#061711';
-    ctx.fillRect(0, footerY, 1920, footerHeight);
-    ctx.fillStyle = 'rgba(211,180,112,.82)';
-    ctx.fillRect(0, footerY, 1920, 2);
+    ctx.direction = 'rtl'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#103b30'; ctx.shadowColor = 'rgba(255,255,255,.55)'; ctx.shadowBlur = 5;
+    ctx.font = 'bold 68px Vazirmatn, sans-serif';
+    ctx.fillText(heading, 1510, 475, 700); ctx.shadowBlur = 0;
+    // Bright logo signatures on the lower-right panel; no near-black footer.
+    ctx.fillStyle = 'rgba(255,255,255,.48)';
+    ctx.fillRect(1110, 820, 810, 230);
+    ctx.fillStyle = 'rgba(190,157,83,.8)'; ctx.fillRect(1110, 820, 810, 3);
     try {
       const appMark = await loadImage('/banke-rasane-logo.png');
-      drawContained(appMark, 830, footerY + 22, 118, 92);
-    } catch { /* bundled app logo is optional only if the asset cannot be decoded */ }
+      drawContained(appMark, 1290, 865, 220, 130);
+    } catch { /* preserve the frame if the bundled logo cannot be decoded */ }
     try {
       const organizationMark = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath);
-      drawContained(organizationMark, 972, footerY + 22, 118, 92);
-    } catch { /* keep the footer clean if the official mark cannot be decoded */ }
-    ctx.strokeStyle = 'rgba(211,180,112,.48)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(22, 22, 1876, 1036);
+      drawContained(organizationMark, 1550, 865, 220, 130);
+    } catch { /* preserve the frame if the official mark cannot be decoded */ }
+    ctx.strokeStyle = 'rgba(201,168,93,.9)'; ctx.lineWidth = 3;
+    ctx.strokeRect(12, 12, 1896, 1056);
     canvas.toBlob(async (blob) => {
       if (!blob) {
         setSendResult({ ok: false, msg: 'ساخت تصویر افقی ناموفق بود؛ دوباره تلاش کنید.' });
@@ -7686,45 +7673,35 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
               {directVideoUrl && (
                 <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
                   <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
-                  <div className="relative mx-auto" style={{ width: '100%', maxWidth: '900px', aspectRatio: '16 / 9', background: '#000' }}>
+                  <div className="relative mx-auto overflow-hidden" style={{ width: '100%', maxWidth: '900px', aspectRatio: '16 / 9', background: '#173b30' }}>
                     <video data-testid="social-post-preview-video" src={directVideoUrl} controls playsInline muted preload="metadata"
-                      style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
-                    <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 px-3 py-2" style={{ background: 'rgba(4,19,14,.88)', borderTop: '1px solid rgba(211,180,112,.7)' }}>
-                      <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ width: 78, height: 32, objectFit: 'contain' }} />
-                      <img src={organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath} alt={CLIENT_BRANDING.organizationFa} style={{ width: 78, height: 32, objectFit: 'contain' }} />
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                    <div className="absolute right-0 bottom-0 flex items-center justify-center gap-3 px-3 py-2" style={{ width: '48%', background: 'rgba(239,239,222,.94)', borderTop: '1px solid rgba(201,168,93,.9)', clipPath: 'polygon(12% 0,100% 0,100% 100%,0 100%)' }}>
+                      <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ width: 76, height: 34, objectFit: 'contain' }} />
+                      <img src={organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath} alt={CLIENT_BRANDING.organizationFa} style={{ width: 76, height: 34, objectFit: 'contain' }} />
                     </div>
                   </div>
                 </div>
               )}
-              <div className="rounded-xl overflow-hidden" style={{ background: '#071b15', border: '1px solid rgba(211,180,112,.58)', aspectRatio: '16 / 9', display: 'flex', flexDirection: 'column' }}>
+              <div className="rounded-xl overflow-hidden" style={{ background: '#e9e5d8', border: '1px solid rgba(201,168,93,.75)', aspectRatio: '16 / 9' }}>
                 {directVideoUrl && <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — کارت تصویری برنامه</div>}
-                <div className="relative overflow-hidden" style={{ width: '100%', flex: '1 1 auto', minHeight: 0, background: '#102d23' }}>
+                <div className="relative overflow-hidden" style={{ width: '100%', aspectRatio: '16 / 9', background: '#173b30' }}>
                   {directProgramImageUrl ? (
-                    <img
-                      data-testid="social-post-preview-cover"
-                      src={directProgramImageUrl}
-                      alt={shows[0].name}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                      onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                    />
-                  ) : (
-                    <div className="absolute inset-0" style={{ background: 'linear-gradient(135deg,#123c2d,#061711)' }} />
-                  )}
-                  <div className="absolute inset-x-0 top-0 px-4 py-4 text-center" style={{ background: 'linear-gradient(180deg,rgba(3,18,14,.82),rgba(3,18,14,0))' }}>
-                    <div className="text-xl sm:text-2xl font-bold" style={{ color: '#fffdf6', textShadow: '0 2px 8px rgba(0,0,0,.55)' }}>
+                    <img data-testid="social-post-preview-cover" src={directProgramImageUrl} alt={shows[0].name}
+                      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', clipPath: 'polygon(0 0,74% 0,53% 100%,0 100%)' }}
+                      onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                  ) : <div className="absolute inset-0" style={{ background: '#173b30', clipPath: 'polygon(0 0,74% 0,53% 100%,0 100%)' }} />}
+                  <div className="absolute inset-0" style={{ background: 'linear-gradient(115deg,transparent 0 57%,#f4f0e5 57.2%,#dce8df 100%)', pointerEvents: 'none' }} />
+                  <div className="absolute right-0 top-0 bottom-0 flex items-center justify-center px-3" style={{ width: '47%', paddingBottom: '14%' }}>
+                    <div className="text-xl sm:text-2xl md:text-3xl font-bold text-center" style={{ color: '#103b30', overflowWrap: 'anywhere' }}>
                       {shows.length === 1 ? shows[0].name : 'برنامه‌های منتخب'}
                     </div>
                   </div>
-                </div>
-                <div className="flex items-center justify-center gap-6 px-4 py-3" style={{ flex: '0 0 13%', minHeight: 34, background: '#061711', borderTop: '1px solid rgba(211,180,112,.72)' }}>
-                  <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه"
-                    style={{ width: '10%', height: '72%', objectFit: 'contain' }} />
-                  <img
-                    data-testid="social-post-preview-organization-logo"
-                    src={organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath}
-                    alt={CLIENT_BRANDING.organizationFa}
-                    style={{ maxWidth: '10%', width: '10%', height: '72%', objectFit: 'contain' }}
-                  />
+                  <div className="absolute right-0 bottom-0 flex items-center justify-center gap-3 px-3 py-2" style={{ width: '48%', minHeight: '18%', background: 'rgba(255,255,255,.48)', borderTop: '1px solid rgba(201,168,93,.9)', clipPath: 'polygon(12% 0,100% 0,100% 100%,0 100%)' }}>
+                    <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ width: '27%', height: '100%', maxHeight: 54, objectFit: 'contain' }} />
+                    <img data-testid="social-post-preview-organization-logo" src={organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath}
+                      alt={CLIENT_BRANDING.organizationFa} style={{ width: '27%', height: '100%', maxHeight: 54, objectFit: 'contain' }} />
+                  </div>
                 </div>
               </div>
               <div className="px-2">
