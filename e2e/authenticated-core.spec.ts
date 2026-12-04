@@ -124,11 +124,11 @@ test('authenticated app shell, edit persistence, real PDF preview, and video tri
   const pdfBytes = await pdfResponse.body();
   expect(pdfBytes.subarray(0, 4).toString()).toBe('%PDF');
   expect(pdfBytes.byteLength).toBeGreaterThan(1_000);
-  await expect(page.locator('iframe[title="پیش‌نمایش واقعی PDF گزارش"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[role="document"][aria-label="پیش‌نمایش سند گزارش"]')).toBeVisible({ timeout: 30_000 });
 
   // The details modal remains mounted underneath the PDF preview; close the topmost export modal.
   await page.locator('.modal-backdrop').last().getByRole('button').first().click();
-  await expect(page.locator('iframe[title="پیش‌نمایش واقعی PDF گزارش"]')).toHaveCount(0);
+  await expect(page.locator('[role="document"][aria-label="پیش‌نمایش سند گزارش"]')).toHaveCount(0);
   await page.getByRole('button', { name: /ویرایش/ }).click();
   await expect(page.getByRole('heading', { name: 'ویرایش برنامه' })).toBeVisible();
 
