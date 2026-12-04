@@ -42,12 +42,12 @@ export async function transcodeVideoToMp4(input, startSeconds, endSeconds) {
       '-ss', startSeconds.toFixed(3),
       '-i', inputPath,
       '-t', (endSeconds - startSeconds).toFixed(3),
-      // Keep the 9:16 social output, but avoid the previous split/blur/overlay
+      // Keep a landscape 16:9 programme output, but avoid the previous split/blur/overlay
       // filter graph: it was CPU-heavy on the free Render instance and made
       // even short clips take several minutes. A single scale+pad pass is
       // materially faster while retaining the complete source frame.
       '-filter_threads', '1',
-      '-vf', 'scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=0x071b14,fps=24',
+      '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=0x071b14,fps=24',
       '-map', '0:v:0',
       '-map', '0:a?',
       '-c:v', 'libx264',
@@ -56,9 +56,9 @@ export async function transcodeVideoToMp4(input, startSeconds, endSeconds) {
       '-profile:v', 'baseline',
       '-level', '3.1',
       '-pix_fmt', 'yuv420p',
-      '-b:v', '750k',
-      '-maxrate', '900k',
-      '-bufsize', '1500k',
+      '-b:v', '1100k',
+      '-maxrate', '1400k',
+      '-bufsize', '2200k',
       '-c:a', 'aac',
       '-b:a', '64k',
       '-ac', '2',
