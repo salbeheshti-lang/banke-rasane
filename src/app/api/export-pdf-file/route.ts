@@ -178,12 +178,9 @@ export async function POST(request: NextRequest) {
       .sort((a, b) => b[1] - a[1])
       .map(([category, count]) => [category, count.toLocaleString('fa-IR'), (count / shows.length * 100).toFixed(1) + '٪']);
 
-    // The report template is text-only except for two explicit brand marks:
-    // the dedicated programme logo (never a poster/gallery image) and the
-    // organization logo. No catalogue artwork or poster fields are read here.
-    const primaryProgramLogoDataUrl = shows
-      .map(show => show.programLogo)
-      .find((value): value is string => typeof value === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) || '';
+    // Fixed report branding only: the BankResaneh app logo and organization
+    // logo. Program posters, gallery photos and per-program artwork are never
+    // included in the PDF.
     const organizationLogoDataUrl = logoDataUrl || clientLogoDataUrl;
 
     const pdfModule: any = await import('@digicole/pdfmake-rtl');
@@ -214,9 +211,9 @@ export async function POST(request: NextRequest) {
     const brandGreen = '#075B3B';
     const lightGreen = '#E8F5EE';
 
-    // ── Running header on EVERY page: dedicated programme + organization logos.
+    // ── Running header on EVERY page: fixed BankResaneh + organization logos.
     const headerColumns: any[] = [];
-    if (primaryProgramLogoDataUrl) headerColumns.push({ image: primaryProgramLogoDataUrl, width: 26, alignment: 'right', margin: [0, 0, 0, 0] });
+    if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 26, alignment: 'right', margin: [0, 0, 0, 0] });
     headerColumns.push({
       width: '*',
       text: title,
@@ -286,9 +283,9 @@ export async function POST(request: NextRequest) {
           margin: [0, 0, 0, 24],
         },
         // The two fixed report marks only: programme logo + organization logo.
-        ...((primaryProgramLogoDataUrl || organizationLogoDataUrl) ? [{
+        ...((appLogoDataUrl || organizationLogoDataUrl) ? [{
           columns: [
-            ...(primaryProgramLogoDataUrl ? [{ image: primaryProgramLogoDataUrl, fit: [72, 72], alignment: 'right' }] : []),
+            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [72, 72], alignment: 'right' }] : []),
             ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [72, 72], alignment: 'left' }] : []),
           ],
           columnGap: 18,
