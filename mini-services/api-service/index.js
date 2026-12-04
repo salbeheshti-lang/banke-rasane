@@ -203,6 +203,8 @@ addColumnIfMissing('users', 'deputy', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'phone', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
+// Normalize the retired editor role without changing existing accounts or sessions.
+db.prepare("UPDATE users SET role = 'manager' WHERE role = 'editor'").run();
 // Password rotation is optional. Clear the legacy forced-rotation flag so
 // accounts created by older builds regain their normal role permissions.
 db.prepare('UPDATE users SET must_change_password = 0 WHERE must_change_password <> 0').run();
@@ -572,14 +574,14 @@ const ALL_PERMISSIONS = {
   manage_users:     ['admin'],           // create/list/update/delete users
   create_admins:    ['admin'],           // create new admin-role users
   suspend_users:    ['admin'],           // suspend/activate users
-  add_shows:        ['admin', 'editor'], // add new programs
-  edit_shows:       ['admin', 'editor'], // edit existing programs
+  add_shows:        ['admin', 'manager'], // add new programs
+  edit_shows:       ['admin', 'manager'], // edit existing programs
   delete_shows:     ['admin'],           // delete programs
   manage_genres:    ['admin'],           // add/edit/delete custom genres
   manage_settings:  ['admin'],           // change server URL, report settings
   view_activity:    ['admin'],           // view activity log
   view_user_phone:  ['admin'],           // view users' phone numbers (explicitly granted by super admin)
-  export_reports:   ['admin', 'editor'], // export PDF/Excel
+  export_reports:   ['admin', 'manager'], // export PDF/Excel
 };
 
 // Parse a user's permissions string into a Set of granted permissions.
@@ -604,8 +606,7 @@ function getUserPermissions(user) {
   }
   
   // No custom permissions — use role-based defaults.
-  if (user.role === 'admin') return new Set(Object.keys(ALL_PERMISSIONS).filter(p => p !== 'view_user_phone'));
-  if (user.role === 'editor') return new Set(['add_shows', 'edit_shows', 'export_reports']);
+  if (user.role === 'admin' || user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS).filter(p => p !== 'view_user_phone'));
   return new Set();
 }
 
@@ -1241,7 +1242,7 @@ const server = Bun.serve({
 
     // ----- Shared custom genres -----
     if (pathname === '/api/genres' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const rows = db.prepare('SELECT id, name_fa, name, color, description, aliases, is_active FROM custom_genres ORDER BY created_at, name_fa').all();
       return json({ genres: rows.map(g => ({
@@ -1366,10 +1367,10 @@ const server = Bun.serve({
     }
 
     // ----- Image serving -----
-    // ----- Shared genre file attachments (admin/editor upload, all users download) -----
+    // ----- Shared genre file attachments (admin/manager upload, all users download) -----
     const genreFileMatch = pathname.match(/^\/api\/genres\/([a-zA-Z0-9_-]{1,64})\/file$/);
     if (genreFileMatch && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'viewer']);
       if (!user) return permissionFailure(req, 'برای دریافت فایل وارد شوید');
       const genreId = genreFileMatch[1];
       const file = db.prepare('SELECT file_name, mime_type, data, size, updated_at FROM genre_files WHERE genre_id = ?').get(genreId);
@@ -1404,7 +1405,7 @@ const server = Bun.serve({
     }
 
     if (genreFileMatch && method === 'POST') {
-      const user = requireRole(req, ['admin', 'editor']);
+      const user = requireRole(req, ['admin', 'manager']);
       if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر بارگذاری کند');
       let form;
       try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری نامعتبر است' }, 400, req); }
@@ -1447,7 +1448,7 @@ const server = Bun.serve({
     }
 
     if (genreFileMatch && method === 'DELETE') {
-      const user = requireRole(req, ['admin', 'editor']);
+      const user = requireRole(req, ['admin', 'manager']);
       if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر را حذف کند');
       const result = db.prepare('DELETE FROM genre_files WHERE genre_id = ?').run(genreFileMatch[1]);
       if (!result.changes) return json({ error: 'فایلی برای این ژانر ثبت نشده است' }, 404, req);
@@ -1887,7 +1888,7 @@ const server = Bun.serve({
 
     // ----- Persian full-text archive search with bounded pagination -----
     if (pathname === '/api/shows/search' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
 
       const normalize = (value) => String(value || '').normalize('NFKC').toLowerCase()
@@ -1959,7 +1960,7 @@ const server = Bun.serve({
     // The default (no params) returns page 1 limit 100 so existing callers
     // that ignore pagination still get a useful first page.
     if (pathname === '/api/shows' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const page = Math.max(1, Math.min(1000000, parseInt(url.searchParams.get('page') || '1', 10) || 1));
       const limit = Math.max(1, Math.min(500, parseInt(url.searchParams.get('limit') || '100', 10) || 100));
@@ -2083,7 +2084,7 @@ const server = Bun.serve({
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       // Creating an admin requires the create_admins permission
-      const role = ['admin', 'editor', 'viewer'].includes(body.role) ? body.role : 'viewer';
+      const role = ['admin', 'manager', 'viewer'].includes(body.role) ? body.role : 'viewer';
       if (role === 'admin' && !hasPermission(admin, 'create_admins')) {
         return json({ error: 'شما اجازه ساخت مدیر جدید ندارید' }, 403, req);
       }
@@ -2121,6 +2122,9 @@ const server = Bun.serve({
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       const target = getUserById(id);
       if (!target) return json({ error: 'user not found' }, 404, req);
+      if (target.role === 'manager' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
+        return json({ error: 'ادمین اجازه تغییر یا تعلیق حساب مدیر را ندارد' }, 403, req);
+      }
 
       // Super admin protection: cannot demote or suspend super admin
       if (isSuperAdmin(target) && body.role && body.role !== 'admin') {
@@ -2161,8 +2165,8 @@ const server = Bun.serve({
       // Regular admins CANNOT modify permissions (theirs or anyone else's)
       let newPerms = target.permissions || '';
       if (Array.isArray(body.permissions)) {
-        if (!isSuperAdmin(admin)) {
-          return json({ error: 'تنها مدیر اصلی می‌تواند اختیارات را تغییر دهد' }, 403, req);
+        if (!isSuperAdmin(admin) && !(admin.role === 'manager' && target.role === 'admin')) {
+          return json({ error: 'فقط مدیر می‌تواند اختیارات ادمین را تغییر دهد' }, 403, req);
         }
         // Super admin can set any permissions (including empty = revoke all)
         newPerms = body.permissions.filter(p => ALL_PERMISSIONS[p]).join(',');
