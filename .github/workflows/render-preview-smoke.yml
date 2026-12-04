@@ -1,9 +1,9 @@
 name: Cloudflare Canonical Preview Browser Verification
 
 on:
-  push:
-    branches:
-      - preview/visual-only
+  # The canonical Cloudflare Preview workflow already runs the live browser
+  # acceptance suite after deploying. Keep this Render/Worker diagnostic manual
+  # so it cannot race the deployment and report a false stale-preview failure.
   workflow_dispatch:
 
 permissions:
