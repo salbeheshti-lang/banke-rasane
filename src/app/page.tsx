@@ -1040,7 +1040,7 @@ function HomeInner() {
           try { await api.saveShow(show); }
           catch (error) { remaining.added.push(show); console.warn('[migration] added show retained locally:', show.name, error); }
         }
-        if (currentUser.role === 'admin') {
+        if (currentUser.role === 'admin' || currentUser.role === 'manager') {
           for (const num of saved.deleted) {
             try { await api.deleteShow(num); }
             catch (error) { remaining.deleted.push(num); console.warn('[migration] deleted show retained locally:', num, error); }
