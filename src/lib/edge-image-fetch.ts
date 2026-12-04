@@ -343,7 +343,7 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
   }
   const directImagePath = /\.(?:jpe?g|png|webp|gif|avif|tiff?|bmp|svg|heic|heif|jp2|jxl|ico)$/i.test(pageUrl.pathname);
   const knownPage = isWikiHost(pageUrl.hostname) || isImdbHost(pageUrl.hostname);
-  let target = directImagePath && !knownPage ? isAcceptableImageUrl(rawUrl.trim()) : null;
+  let target = directImagePath && !knownPage ? isAcceptableImageUrl(pageUrl.href) : null;
   if (!target) {
     if (pageUrl.protocol !== 'https:') {
       throw Object.assign(new Error('فقط لینک HTTPS پذیرفته می‌شود'), { statusCode: 400 });
@@ -367,7 +367,7 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
     }
     // Some CDNs expose direct image bytes at extensionless HTTPS URLs.
     // Try that URL only after webpage metadata resolution has been attempted.
-    if (!target && !knownPage) target = isAcceptableImageUrl(rawUrl.trim());
+    if (!target && !knownPage) target = isAcceptableImageUrl(pageUrl.href);
     if (!target) {
       throw Object.assign(
         new Error('از این صفحه تصویری پیدا نشد. لینک مستقیم تصویر (پایان‌یافته با jpg/png/webp/...) یا صفحهٔ ویکی‌پدیا/IMDb را بدهید.'),
