@@ -10312,7 +10312,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
             }}
           >
             <option value="viewer" style={{ background: '#0a1f14', color: '#f0fdf4' }}>بیننده (فقط مشاهده)</option>
-            {(currentUser.role === 'manager' || currentUser.isSuperAdmin) && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر (دسترسی مدیریتی)</option>}
+            {(currentUser.role === 'admin' || currentUser.isSuperAdmin) && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر (دسترسی مدیریتی)</option>}
             <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین (دسترسی کامل)</option>
           </select>
         </div>
@@ -10387,7 +10387,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                 <select
                   value={u.role}
                   onChange={(e) => handleChangeRole(u, e.target.value)}
-                  disabled={u.id === currentUser.id || u.isSuperAdmin || (u.role === 'manager' && currentUser.role !== 'manager' && !currentUser.isSuperAdmin)}
+                  disabled={u.id === currentUser.id || u.isSuperAdmin || false}
                   style={{
                     background: 'rgba(255, 255, 255, 0.1)',
                     border: '1px solid rgba(255, 255, 255, 0.25)',
@@ -10397,13 +10397,13 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     color: '#f0fdf4',
                     outline: 'none',
                     fontFamily: 'inherit',
-                    cursor: (u.id === currentUser.id || u.isSuperAdmin || (u.role === 'manager' && currentUser.role !== 'manager' && !currentUser.isSuperAdmin)) ? 'not-allowed' : 'pointer',
-                    opacity: (u.id === currentUser.id || u.isSuperAdmin || (u.role === 'manager' && currentUser.role !== 'manager' && !currentUser.isSuperAdmin)) ? 0.6 : 1,
+                    cursor: (u.id === currentUser.id || u.isSuperAdmin || false) ? 'not-allowed' : 'pointer',
+                    opacity: (u.id === currentUser.id || u.isSuperAdmin || false) ? 0.6 : 1,
                   }}
                   title={u.isSuperAdmin ? t('settings.users.cannotChangeSuper') : u.id === currentUser.id ? 'نمی‌توانید نقش خودتان را تغییر دهید' : 'تغییر نقش'}
                 >
                   <option value="viewer" style={{ background: '#0a1f14', color: '#f0fdf4' }}>بیننده</option>
-                  {(currentUser.role === 'manager' || currentUser.isSuperAdmin) && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>}
+                  {(currentUser.role === 'admin' || currentUser.isSuperAdmin) && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>}
                   <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین</option>
                 </select>
                 {/* Suspend/Activate button — only for admins, not for super admin or self */}
@@ -10433,13 +10433,13 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                 {/* Delete button — disabled for super admin and self */}
                 <button
                   onClick={() => handleDelete(u)}
-                  disabled={u.id === currentUser.id || u.isSuperAdmin || (u.role === 'manager' && currentUser.role !== 'manager' && !currentUser.isSuperAdmin)}
+                  disabled={u.id === currentUser.id || u.isSuperAdmin || false}
                   className="p-2 rounded-lg transition-colors flex-shrink-0"
                   style={{
                     color: (u.id === currentUser.id || u.isSuperAdmin) ? 'rgba(107, 143, 122, 0.4)' : '#dc2626',
                     background: (u.id === currentUser.id || u.isSuperAdmin) ? 'transparent' : 'rgba(220, 38, 38, 0.1)',
                     border: '1px solid rgba(220, 38, 38, 0.25)',
-                    cursor: (u.id === currentUser.id || u.isSuperAdmin || (u.role === 'manager' && currentUser.role !== 'manager' && !currentUser.isSuperAdmin)) ? 'not-allowed' : 'pointer',
+                    cursor: (u.id === currentUser.id || u.isSuperAdmin || false) ? 'not-allowed' : 'pointer',
                     opacity: (u.id === currentUser.id || u.isSuperAdmin) ? 0.4 : 1,
                   }}
                   title={u.isSuperAdmin ? t('settings.users.cannotDeleteSuper') : u.id === currentUser.id ? 'نمی‌توانید خودتان را حذف کنید' : `حذف ${u.username}`}
