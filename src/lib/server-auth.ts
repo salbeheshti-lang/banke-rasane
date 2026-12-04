@@ -209,7 +209,7 @@ export async function requirePermissionAny(
   const user = await requireUser(req);
   if (!user) return null;
   // Super admin has all permissions.
-  if (user.isSuperAdmin) return user;
+  if (user.isSuperAdmin || user.role === 'admin' || user.role === 'manager') return user;
   // Otherwise, check if they have ANY of the listed permissions.
   if (Array.isArray(user.permissions)) {
     for (const p of permissions) {
@@ -265,7 +265,7 @@ export async function gatePermissionAny(
   if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated' };
   if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable' };
   const user = resolution.user;
-  if (user.isSuperAdmin) return { ok: true, user };
+  if (user.isSuperAdmin || user.role === 'admin' || user.role === 'manager') return { ok: true, user };
   if (Array.isArray(user.permissions)) {
     for (const p of permissions) {
       if (user.permissions.includes(p)) return { ok: true, user };
