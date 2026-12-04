@@ -7543,49 +7543,52 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     const coverSource = imageList.find((v: unknown) => typeof v === 'string' && v.length > 0)
       || legacyImages.find((v: unknown) => typeof v === 'string' && (/^data:image\//i.test(v as string) || /^https:\/\//i.test(v as string)))
       || '';
-    // Full-bleed photograph under a layered, translucent editorial glass panel.
+    // Full-bleed photograph with a compact sculpted glass corner plaque.
     ctx.clearRect(0, 0, 1920, 1080);
     ctx.fillStyle = '#123b30'; ctx.fillRect(0, 0, 1920, 1080);
     if (coverSource) {
-      try {
-        const artwork = await loadImage(coverSource);
-        ctx.save();
-        ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(1510,0); ctx.lineTo(1080,1080); ctx.lineTo(0,1080); ctx.closePath(); ctx.clip();
-        drawCover(artwork, 0, 0, 1510, 1080);
-        ctx.restore();
-      } catch { /* retain branded background if the source image is unavailable */ }
+      try { const artwork = await loadImage(coverSource); drawCover(artwork, 0, 0, 1920, 1080); } catch {}
     }
-    // Deep translucent glass panel, not an opaque block.
-    const glass = ctx.createLinearGradient(1060, 0, 1920, 1080);
-    glass.addColorStop(0, 'rgba(238,241,226,.82)');
-    glass.addColorStop(.52, 'rgba(226,237,226,.76)');
-    glass.addColorStop(1, 'rgba(190,218,204,.83)');
-    ctx.fillStyle = glass;
-    ctx.beginPath(); ctx.moveTo(1518,0); ctx.lineTo(1920,0); ctx.lineTo(1920,1080); ctx.lineTo(1088,1080); ctx.closePath(); ctx.fill();
-    // Fine layered glass highlights and diagonal metallic pinstripes.
+    // Floating, diagonal glass piece occupies only the lower-right corner.
     ctx.save();
-    ctx.beginPath(); ctx.moveTo(1484,0); ctx.lineTo(1520,0); ctx.lineTo(1090,1080); ctx.lineTo(1054,1080); ctx.closePath();
-    ctx.fillStyle='rgba(255,255,255,.22)'; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(1504,0); ctx.lineTo(1510,0); ctx.lineTo(1080,1080); ctx.lineTo(1074,1080); ctx.closePath();
-    ctx.fillStyle='rgba(201,168,93,.95)'; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(1530,0); ctx.lineTo(1920,0); ctx.lineTo(1920,18); ctx.lineTo(1522,18); ctx.closePath();
-    ctx.fillStyle='rgba(255,255,255,.30)'; ctx.fill();
+    ctx.shadowColor = 'rgba(5,25,20,.48)'; ctx.shadowBlur = 54; ctx.shadowOffsetX = -12; ctx.shadowOffsetY = -18;
+    const plaque = new Path2D();
+    plaque.moveTo(1430, 650); plaque.lineTo(1920, 565); plaque.lineTo(1920, 1080); plaque.lineTo(1195, 1080);
+    plaque.closePath();
+    const glass = ctx.createLinearGradient(1280, 620, 1900, 1080);
+    glass.addColorStop(0, 'rgba(232,246,239,.70)');
+    glass.addColorStop(.42, 'rgba(207,231,218,.56)');
+    glass.addColorStop(1, 'rgba(16,91,67,.66)');
+    ctx.fillStyle = glass; ctx.fill(plaque);
     ctx.restore();
-    // Title is set into the glass panel with a subtle luminous shadow.
+    // Refractive inner layers, bevels and restrained emerald/gold cuts.
+    ctx.save(); ctx.clip(plaque);
+    const sheen = ctx.createLinearGradient(1320, 620, 1870, 1020);
+    sheen.addColorStop(0, 'rgba(255,255,255,.50)'); sheen.addColorStop(.24, 'rgba(255,255,255,.06)'); sheen.addColorStop(.62, 'rgba(255,255,255,.16)'); sheen.addColorStop(1, 'rgba(255,255,255,.02)');
+    ctx.fillStyle = sheen; ctx.fillRect(1180, 560, 800, 560);
+    ctx.globalCompositeOperation = 'screen';
+    const lightWave = ctx.createLinearGradient(1300, 680, 1900, 930);
+    lightWave.addColorStop(0, 'rgba(255,255,255,0)'); lightWave.addColorStop(.46, 'rgba(255,255,255,.02)'); lightWave.addColorStop(.54, 'rgba(255,255,255,.42)'); lightWave.addColorStop(.62, 'rgba(255,255,255,.03)'); lightWave.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = lightWave; ctx.beginPath(); ctx.moveTo(1240,880); ctx.quadraticCurveTo(1540,700,1970,790); ctx.lineTo(1970,835); ctx.quadraticCurveTo(1540,745,1240,925); ctx.closePath(); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = 'rgba(255,255,255,.76)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(1430,650); ctx.lineTo(1920,565); ctx.stroke();
+    ctx.strokeStyle = 'rgba(202,166,83,.98)'; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(1405,665); ctx.lineTo(1895,580); ctx.stroke();
+    ctx.strokeStyle = 'rgba(21,105,76,.88)'; ctx.lineWidth = 13;
+    ctx.beginPath(); ctx.moveTo(1210,1060); ctx.lineTo(1910,1060); ctx.stroke();
+    // Compact title and equal-sized official marks, aligned on one baseline.
     const heading = shows.length === 1 ? String(firstShow?.name || '') : 'برنامه‌های منتخب';
     ctx.direction='rtl'; ctx.textAlign='center';
-    ctx.fillStyle='#174538'; ctx.shadowColor='rgba(255,255,255,.7)'; ctx.shadowBlur=18;
-    ctx.font='bold 72px Vazirmatn, sans-serif'; ctx.fillText(heading, 1510, 430, 700); ctx.shadowBlur=0;
-    // Layered translucent logo shelf; bright enough to keep both official marks legible.
-    ctx.fillStyle='rgba(255,255,255,.42)'; ctx.fillRect(1130,790,790,250);
-    ctx.fillStyle='rgba(255,255,255,.30)'; ctx.fillRect(1144,804,762,222);
-    ctx.strokeStyle='rgba(255,255,255,.68)'; ctx.lineWidth=2; ctx.strokeRect(1144,804,762,222);
-    ctx.fillStyle='rgba(201,168,93,.92)'; ctx.fillRect(1130,790,790,3);
-    try { const appMark=await loadImage('/banke-rasane-logo.png'); drawContained(appMark,1300,842,220,150); } catch {}
-    try { const orgMark=await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath); drawContained(orgMark,1570,842,220,150); } catch {}
-    // Delicate outer frame with a second inset highlight.
-    ctx.strokeStyle='rgba(201,168,93,.95)'; ctx.lineWidth=3; ctx.strokeRect(12,12,1896,1056);
-    ctx.strokeStyle='rgba(255,255,255,.38)'; ctx.lineWidth=1; ctx.strokeRect(20,20,1880,1040);
+    ctx.shadowColor='rgba(0,35,25,.32)'; ctx.shadowBlur=18; ctx.shadowOffsetY=5;
+    ctx.fillStyle='#123e31'; ctx.font='bold 78px Vazirmatn, sans-serif';
+    ctx.fillText(heading, 1570, 825, 610); ctx.shadowBlur=0; ctx.shadowOffsetY=0;
+    ctx.fillStyle='rgba(255,255,255,.34)'; ctx.fillRect(1325,875,540,2);
+    try { const appMark=await loadImage('/banke-rasane-logo.png'); drawContained(appMark,1430,905,170,112); } catch {}
+    try { const orgMark=await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath); drawContained(orgMark,1640,905,170,112); } catch {}
+    ctx.restore();
+    // No heavy frame around the photograph; only a fine inset glint.
+    ctx.strokeStyle='rgba(255,255,255,.22)'; ctx.lineWidth=2; ctx.strokeRect(8,8,1904,1064);
     canvas.toBlob(async (blob) => {
       if (!blob) {
         setSendResult({ ok: false, msg: 'ساخت تصویر افقی ناموفق بود؛ دوباره تلاش کنید.' });
