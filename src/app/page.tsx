@@ -6735,6 +6735,8 @@ function saveBotConfig(cfg: SocialBotConfig | null) {
   } catch {
     // ignore storage errors
   }
+  // Keep an already-open PublishModal in sync when the bot settings modal saves.
+  window.dispatchEvent(new Event('bankresaneh-bot-config-updated'));
 }
 
 // ============================================
@@ -7148,6 +7150,11 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   });
   // Direct-send state (Telegram / Bale only)
   const [botConfig, setBotConfig] = useState<SocialBotConfig | null>(() => loadBotConfig());
+  useEffect(() => {
+    const refreshBotConfig = () => setBotConfig(loadBotConfig());
+    window.addEventListener('bankresaneh-bot-config-updated', refreshBotConfig);
+    return () => window.removeEventListener('bankresaneh-bot-config-updated', refreshBotConfig);
+  }, []);
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
 
