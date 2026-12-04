@@ -70,13 +70,32 @@ jobs:
           BANKRESANEH_ALLOWED_API_ORIGINS: http://127.0.0.1:3002
 
       - name: Deploy isolated preview Worker
+        id: deploy
         if: steps.config.outputs.ready == 'true'
         run: |
+          set -o pipefail
           bunx wrangler deploy --name bankresaneh-visual-preview \
             --var "BANKRESANEH_API_BASE:${BANKRESANEH_API_BASE}" \
-            --var "BANKRESANEH_ALLOWED_API_ORIGINS:${BANKRESANEH_ALLOWED_API_ORIGINS}"
+            --var "BANKRESANEH_ALLOWED_API_ORIGINS:${BANKRESANEH_ALLOWED_API_ORIGINS}" \
+            | tee /tmp/wrangler-deploy.log
+          # The token may be a user token with access to more than one Cloudflare
+          # account; without an explicit account wrangler silently picks the
+          # token's default account. That mismatch silently deployed the fresh
+          # build to a WRONG-account worker while every verification step (and
+          # the user's bookmarked preview URL) kept hitting the intended one,
+          # which stayed stale. Pin the account and FAIL LOUDLY if the deployed
+          # URL is not the expected workers.dev address.
+          URL=$(grep -oE 'https://[a-zA-Z0-9._-]+\.workers\.dev' /tmp/wrangler-deploy.log | tail -1 | tr -d '\r')
+          echo "Deployed URL: $URL"
+          if [[ "$URL" != "https://bankresaneh-visual-preview.bankresaneh.workers.dev" ]]; then
+            echo "::error::Worker deployed to the WRONG account/URL: $URL — expected https://bankresaneh-visual-preview.bankresaneh.workers.dev. The CLOUDFLARE_API_TOKEN does not grant access to account \$CLOUDFLARE_ACCOUNT_ID (vars.CLOUDFLARE_ACCOUNT_ID); regenerate the token with that account included or update the variable."
+            exit 1
+          fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # Pin the target account so wrangler cannot silently pick the token's
+          # default account when the token has multi-account access.
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           BANKRESANEH_API_BASE: ${{ vars.BANKRESANEH_API_BASE || 'https://bankresaneh-preview-api.onrender.com' }}
           BANKRESANEH_ALLOWED_API_ORIGINS: ${{ vars.BANKRESANEH_ALLOWED_API_ORIGINS || 'https://bankresaneh-preview-api.onrender.com' }}
 
