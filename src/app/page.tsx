@@ -8269,7 +8269,7 @@ function PdfBlobPreview({ blob }: { blob: Blob }) {
     <div
       ref={scrollRef}
       role="document"
-      aria-label="پیش‌نمایش دقیق فایل PDF"
+      aria-label="پیش‌نمایش سند گزارش"
       dir="ltr"
       className="w-full overflow-y-auto"
       style={{ maxHeight: '72vh', background: '#e8ece9', padding: '16px 8px' }}
