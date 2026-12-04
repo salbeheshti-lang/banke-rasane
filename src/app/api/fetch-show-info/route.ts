@@ -365,6 +365,10 @@ export async function POST(request: NextRequest) {
         info.detectedTitle = info.title;
         info.titleMismatch = true;
         info.title = String(showName).trim();
+        // Discard all metadata and artwork belonging to the mismatched IMDb title.
+        for (const key of ['description', 'rating', 'genres', 'year', 'duration', 'actors', 'country', 'imdbUrl', 'wikiUrl']) {
+          delete info[key];
+        }
         info.programImage = undefined;
         info.image = undefined;
       }
