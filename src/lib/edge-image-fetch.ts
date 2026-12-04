@@ -335,6 +335,12 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
   } catch {
     throw Object.assign(new Error('لینک تصویر یا صفحهٔ وب معتبر نیست'), { statusCode: 400 });
   }
+  // Accept pasted HTTP links by upgrading to HTTPS before any network request.
+  // We intentionally never fetch plaintext HTTP, preserving the transport guard.
+  if (pageUrl.protocol === 'http:') pageUrl.protocol = 'https:';
+  if (pageUrl.protocol !== 'https:') {
+    throw Object.assign(new Error('فقط لینک‌های HTTP/HTTPS عمومی پذیرفته می‌شوند'), { statusCode: 400 });
+  }
   const directImagePath = /\.(?:jpe?g|png|webp|gif|avif|tiff?|bmp|svg|heic|heif|jp2|jxl|ico)$/i.test(pageUrl.pathname);
   const knownPage = isWikiHost(pageUrl.hostname) || isImdbHost(pageUrl.hostname);
   let target = directImagePath && !knownPage ? isAcceptableImageUrl(rawUrl.trim()) : null;
