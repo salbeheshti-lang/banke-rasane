@@ -8491,7 +8491,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             });
             if (!logoResponse.ok) return '';
             const logoBlob = await logoResponse.blob();
-            if (logoBlob.size < 100) return '';
+            if (!logoBlob.type.startsWith('image/') || logoBlob.size < 100) return '';
             return await new Promise<string>((resolve) => {
               const reader = new FileReader();
               reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
@@ -8514,10 +8514,15 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           // (unlimited client CPU). Node runtimes never return this marker.
           if (errorInfo?.pdfMode === 'client' || response.headers.get('x-bankresaneh-pdf-mode') === 'client') {
             const { generateReportPdfBlob } = await import('@/lib/pdf-client');
-            const [appLogoDataUrl, organizationLogoDataUrl] = await Promise.all([
+            const [appLogoDataUrl, uploadedOrganizationLogoDataUrl] = await Promise.all([
               fetchStaticAssetDataUrl('/banke-rasane-logo.png'),
               fetchSettingsLogoDataUrl(),
             ]);
+            // Prefer the logo uploaded in report settings. If no uploaded logo is
+            // available, always use the official organization mark shipped with
+            // the app so the cover and every running header still carry both logos.
+            const organizationLogoDataUrl = uploadedOrganizationLogoDataUrl
+              || await fetchStaticAssetDataUrl(CLIENT_BRANDING.logoColorPath);
             const clientBlob = await generateReportPdfBlob({
               shows: preparedShows,
               title: effectiveTitle,
@@ -8630,6 +8635,17 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       value = Math.floor((value - 1) / 26);
     }
     return name;
+  };
+
+  // Open the very same PDF Blob used by the on-screen preview. Printing
+  // from the browser's PDF viewer therefore cannot switch to a different
+  // HTML layout or regenerate a different document.
+  const handlePrintPdf = () => {
+    if (!pdfReady || !pdfPreviewUrl) return;
+    const printWindow = window.open(pdfPreviewUrl, '_blank');
+    if (!printWindow) {
+      setDownloadError('مرورگر بازکردن نسخه آماده چاپ را مسدود کرد؛ اجازه بازشدن پنجره جدید را بدهید.');
+    }
   };
 
   const handleDownload = async () => {
@@ -8857,7 +8873,17 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             <p role="alert" className="mt-3 text-sm" style={{ color: '#fca5a5' }}>{downloadError}</p>
           )}
 
-          <div className="mt-6 flex gap-3">
+          <div className="mt-6 flex gap-3 flex-wrap">
+            {format === 'pdf' && (
+              <button
+                onClick={handlePrintPdf}
+                disabled={!pdfReady || pdfPreviewLoading}
+                className="px-5 py-3 rounded-xl text-sm font-bold"
+                style={{ background: '#D1FAE5', color: '#075B3B', opacity: !pdfReady || pdfPreviewLoading ? 0.5 : 1 }}
+              >
+                🖨 چاپ همین پیش‌نمایش
+              </button>
+            )}
             <button
               onClick={handleDownload}
               disabled={downloading || (format === 'pdf' && (pdfPreviewLoading || !pdfReady))}
