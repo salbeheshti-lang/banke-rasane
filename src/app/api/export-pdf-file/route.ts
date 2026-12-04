@@ -176,7 +176,7 @@ export async function POST(request: NextRequest) {
 
     // The report template is text-only except for two explicit brand marks:
     // the dedicated programme logo (never a poster/gallery image) and the
-    // organization logo. Ignore show.images and show.programImages entirely.
+    // organization logo. No catalogue artwork or poster fields are read here.
     const primaryProgramLogoDataUrl = shows
       .map(show => show.programLogo)
       .find((value): value is string => typeof value === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) || '';
