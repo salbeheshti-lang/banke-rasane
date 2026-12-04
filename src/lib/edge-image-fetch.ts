@@ -145,38 +145,62 @@ async function resolveWikidataImageByImdbId(imdbId: string): Promise<URL | null>
     if (markerIndex < 0) return null;
     const fileName = decodeURIComponent(imageUrl.pathname.slice(markerIndex + marker.length)).replace(/_/g, ' ');
     const filePage = new URL('https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(fileName));
-    return await resolveKnownPageImageUrl(filePage);
+    const fileCandidates = await resolvePageImageCandidates(filePage);
+    return fileCandidates[0] || null;
   } catch {
     return null;
   }
 }
 
-/** Resolve IMDb's title-suggestion JSON by exact title ID when OMDb has no poster. */
-async function resolveImdbSuggestionImage(imdbId: string, title: string): Promise<URL | null> {
+/**
+ * Resolve IMDb's title-suggestion JSON (the imdb.com search-box backend — not
+ * WAF-protected). The endpoint accepts the bare tt ID as the query, so it
+ * works even when we have no title (e.g. OMDb is unreachable). A title slug
+ * is used only as a second attempt for the rare cases the ID query misses.
+ */
+async function resolveImdbSuggestionImage(imdbId: string, title = ''): Promise<URL | null> {
   try {
-    if (!/^tt\d+$/i.test(imdbId) || !title.trim()) return null;
+    if (!/^tt\d+$/i.test(imdbId)) return null;
+    const queries: string[] = [imdbId];
     const slug = title.trim().replace(/\s+/g, '_');
-    const endpoint = 'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(slug) + '.json';
-    const response = await fetchRetry(endpoint, {
-      headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
-    });
-    if (!response) return null;
-    const data = await response.json();
-    const match = Array.isArray(data?.d)
-      ? data.d.find((item: any) => String(item?.id || '').toLowerCase() === imdbId.toLowerCase())
-      : null;
-    const candidate = match?.i?.imageUrl || match?.image?.url;
-    if (typeof candidate !== 'string') return null;
-    const image = isAcceptableImageUrl(candidate);
-    if (!image || !(image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) return null;
-    return image;
+    if (slug) queries.push(slug);
+    for (const query of queries) {
+      const endpoint = 'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(query) + '.json';
+      const response = await fetchRetry(endpoint, {
+        headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+      });
+      if (!response) continue;
+      const data = await response.json();
+      const match = Array.isArray(data?.d)
+        ? data.d.find((item: any) => String(item?.id || '').toLowerCase() === imdbId.toLowerCase())
+        : null;
+      const candidate = match?.i?.imageUrl || match?.image?.url;
+      if (typeof candidate !== 'string') continue;
+      const image = isAcceptableImageUrl(candidate);
+      if (!image || !(image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) continue;
+      return image;
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
-async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
+function pushUniqueTarget(list: URL[], candidate: URL | null): void {
+  if (candidate && !list.some((u) => u.href === candidate.href)) list.push(candidate);
+}
+
+/**
+ * Resolve a page URL to ORDERED candidate image URLs: Wikipedia / Wikimedia
+ * Commons / IMDb via their APIs, and ANY other public page via the generic
+ * og:image scraper. The caller downloads candidates in order and uses the
+ * first one that actually serves image bytes — metadata APIs are known to
+ * hand out URLs whose artwork was later removed from the CDN (OMDb does this
+ * regularly), so a single "resolved" URL is not enough.
+ */
+async function resolvePageImageCandidates(pageUrl: URL): Promise<URL[]> {
   const host = pageUrl.hostname.toLowerCase();
+  const candidates: URL[] = [];
 
   if (host === 'commons.wikimedia.org') {
     let fileTitle = '';
@@ -184,12 +208,12 @@ async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
       try {
         fileTitle = decodeURIComponent(pageUrl.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' ');
       } catch {
-        return null;
+        return candidates;
       }
     } else {
       fileTitle = pageUrl.searchParams.get('title') || '';
     }
-    if (!/^File:/i.test(fileTitle.trim())) return null;
+    if (!/^File:/i.test(fileTitle.trim())) return candidates;
     const apiUrl = new URL('https://commons.wikimedia.org/w/api.php');
     apiUrl.search = new URLSearchParams({
       action: 'query', format: 'json', prop: 'imageinfo', iiprop: 'url',
@@ -198,37 +222,44 @@ async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
     const response = await fetchRetry(apiUrl.href, {
       headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
     });
-    if (!response) return null;
+    if (!response) return candidates;
     const data = await response.json();
     const page = Object.values((data as any)?.query?.pages || {})[0] as any;
-    const candidate = page?.imageinfo?.[0]?.thumburl || page?.imageinfo?.[0]?.url;
-    return typeof candidate === 'string' ? isAcceptableImageUrl(candidate) : null;
+    const info = page?.imageinfo?.[0];
+    pushUniqueTarget(candidates, typeof info?.thumburl === 'string' ? isAcceptableImageUrl(info.thumburl) : null);
+    pushUniqueTarget(candidates, typeof info?.url === 'string' ? isAcceptableImageUrl(info.url) : null);
+    return candidates;
   }
 
   if (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) {
     const firstLabel = host.split('.')[0];
     const lang = host === 'wikipedia.org' || firstLabel === 'www' || firstLabel === 'm' ? 'en' : firstLabel;
-    if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(lang)) return null;
+    if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(lang)) return candidates;
     let title = '';
     if (pageUrl.pathname.startsWith('/wiki/')) {
       try {
         title = decodeURIComponent(pageUrl.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' ');
       } catch {
-        return null;
+        return candidates;
       }
     } else {
       title = pageUrl.searchParams.get('title') || pageUrl.searchParams.get('search') || '';
     }
-    if (!title.trim()) return null;
+    if (!title.trim()) return candidates;
     const summaryUrl = 'https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.trim());
     const response = await fetchRetry(summaryUrl, {
       headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
     });
     if (response) {
       const data = await response.json();
-      const candidate = (data as any)?.originalimage?.source || (data as any)?.thumbnail?.source;
-      const image = typeof candidate === 'string' ? isAcceptableImageUrl(candidate) : null;
-      if (image) return image;
+      pushUniqueTarget(
+        candidates,
+        typeof (data as any)?.originalimage?.source === 'string' ? isAcceptableImageUrl((data as any).originalimage.source) : null,
+      );
+      pushUniqueTarget(
+        candidates,
+        typeof (data as any)?.thumbnail?.source === 'string' ? isAcceptableImageUrl((data as any).thumbnail.source) : null,
+      );
     }
 
     // Some articles have a page image but the REST summary omits it.
@@ -246,20 +277,25 @@ async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
     const pageImagesResponse = await fetchRetry(apiUrl.href, {
       headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
     });
-    if (!pageImagesResponse) return null;
-    const pageImagesData = await pageImagesResponse.json();
-    const page = Object.values((pageImagesData as any)?.query?.pages || {})[0] as any;
-    const pageImage = page?.original?.source || page?.thumbnail?.source;
-    return typeof pageImage === 'string' ? isAcceptableImageUrl(pageImage) : null;
+    if (pageImagesResponse) {
+      const pageImagesData = await pageImagesResponse.json();
+      const page = Object.values((pageImagesData as any)?.query?.pages || {})[0] as any;
+      pushUniqueTarget(candidates, typeof page?.original?.source === 'string' ? isAcceptableImageUrl(page.original.source) : null);
+      pushUniqueTarget(candidates, typeof page?.thumbnail?.source === 'string' ? isAcceptableImageUrl(page.thumbnail.source) : null);
+    }
+    return candidates;
   }
 
   if (isImdbHost(host)) {
     const match = pageUrl.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || pageUrl.href.match(/\b(tt\d+)\b/i);
-    if (!match) return null;
-    // IMDb can return a bot challenge without image metadata. Use OMDb as a
-    // fallback, then try the page's og:image if the lookup has no poster.
+    if (!match) return candidates;
+    // IMDb's own HTML sits behind an AWS WAF bot challenge (datacenter IPs
+    // get a 202 challenge page with no og:image) and the OMDb 'demo' key
+    // 401s. Resolve EVERY known source, in priority order; the downloader
+    // falls through when a candidate no longer serves bytes — OMDb regularly
+    // keeps poster URLs for artwork Amazon has since deleted.
     const omdbUrl = new URL('https://www.omdbapi.com/');
-    omdbUrl.search = new URLSearchParams({ i: match[1], apikey: process.env.OMDB_API_KEY || 'demo' }).toString();
+    omdbUrl.search = new URLSearchParams({ i: match[1], apikey: process.env.OMDB_API_KEY || 'thewdb' }).toString();
     const omdbResponse = await fetchRetry(omdbUrl.href, {
       headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
     });
@@ -268,19 +304,20 @@ async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
       const data = await omdbResponse.json();
       omdbTitle = typeof data?.Title === 'string' ? data.Title : '';
       const poster = typeof data?.Poster === 'string' && data.Poster !== 'N/A' ? data.Poster : '';
-      const image = poster ? isAcceptableImageUrl(poster) : null;
-      if (image) return image;
+      pushUniqueTarget(candidates, poster ? isAcceptableImageUrl(poster) : null);
     }
-    // IMDb's suggestion feed often contains the exact title poster even when
-    // OMDb reports Poster=N/A and IMDb HTML is served as a bot challenge.
-    const suggestionImage = await resolveImdbSuggestionImage(match[1], omdbTitle);
-    if (suggestionImage) return suggestionImage;
-    const pageImage = await scrapePageOgImage(pageUrl);
-    if (pageImage) return pageImage;
-    return await resolveWikidataImageByImdbId(match[1]);
+    // The suggestion feed accepts the bare tt ID — no title needed — and
+    // often contains the exact title poster even when OMDb reports Poster=N/A.
+    pushUniqueTarget(candidates, await resolveImdbSuggestionImage(match[1], omdbTitle));
+    pushUniqueTarget(candidates, await scrapePageOgImage(pageUrl));
+    pushUniqueTarget(candidates, await resolveWikidataImageByImdbId(match[1]));
+    return candidates;
   }
 
-  return null;
+  // Generic public page: extract og:image / twitter:image metadata so ANY
+  // news/network site with a share image works, not just the known hosts.
+  pushUniqueTarget(candidates, await scrapePageOgImage(pageUrl));
+  return candidates;
 }
 
 /**
@@ -373,8 +410,11 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
   }
   const directImagePath = /\.(?:jpe?g|png|webp|gif|avif|tiff?|bmp|svg|heic|heif|jp2|jxl|ico)$/i.test(pageUrl.pathname);
   const knownPage = isWikiHost(pageUrl.hostname) || isImdbHost(pageUrl.hostname);
-  let target = directImagePath && !knownPage ? isAcceptableImageUrl(pageUrl.href) : null;
-  if (!target) {
+  const directTarget = directImagePath && !knownPage ? isAcceptableImageUrl(pageUrl.href) : null;
+  let candidates: URL[] = [];
+  if (directTarget) {
+    candidates.push(directTarget);
+  } else {
     if (pageUrl.protocol !== 'https:') {
       throw Object.assign(new Error('فقط لینک HTTPS پذیرفته می‌شود'), { statusCode: 400 });
     }
@@ -384,21 +424,20 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
     if (isPrivateOrReservedHost(pageUrl.hostname)) {
       throw Object.assign(new Error('لینک به یک نشانی شبکهٔ داخلی اشاره می‌کند و قابل پذیرش نیست'), { statusCode: 400 });
     }
-    // Resolve a known page (Wikipedia / Commons / IMDb) via its API, else
-    // fall back to the generic og:image scraper for any other page URL.
+    // Resolve candidate image URLs: known hosts (Wikipedia / Commons / IMDb)
+    // via their APIs, any other page via og:image metadata.
     try {
-      if (isWikiHost(pageUrl.hostname) || isImdbHost(pageUrl.hostname)) {
-        target = await resolveKnownPageImageUrl(pageUrl);
-      } else {
-        target = await scrapePageOgImage(pageUrl);
-      }
+      candidates = await resolvePageImageCandidates(pageUrl);
     } catch {
       throw Object.assign(new Error('استخراج تصویر از صفحهٔ وب ناموفق بود؛ لینک مستقیم تصویر را امتحان کنید'), { statusCode: 502 });
     }
     // Some CDNs expose direct image bytes at extensionless HTTPS URLs.
     // Try that URL only after webpage metadata resolution has been attempted.
-    if (!target && !knownPage) target = isAcceptableImageUrl(pageUrl.href);
-    if (!target) {
+    if (!candidates.length && !knownPage) {
+      const extensionless = isAcceptableImageUrl(pageUrl.href);
+      if (extensionless) candidates.push(extensionless);
+    }
+    if (!candidates.length) {
       throw Object.assign(
         new Error('از این صفحه تصویری پیدا نشد. لینک مستقیم تصویر (پایان‌یافته با jpg/png/webp/...) یا صفحهٔ ویکی‌پدیا/IMDb را بدهید.'),
         { statusCode: 404 },
@@ -406,10 +445,19 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
     }
   }
 
-  // Download the image bytes on the edge, following redirects. Each redirect
-  // must land on an acceptable (HTTPS, non-private) host.
+  // Download the image bytes on the edge, trying candidates in order so a
+  // stale resolver URL (deleted CDN artwork) cannot abort the whole import.
+  return await downloadFirstAvailableImage(candidates);
+}
+
+/**
+ * Download one target's image bytes on the edge, following redirects. Each
+ * redirect must land on an acceptable (HTTPS, non-private) host. Throws a
+ * tagged Error on failure (caller maps to the appropriate HTTP status).
+ */
+async function downloadImageBytes(initial: URL): Promise<EdgeImageResult> {
   let response: Response | null = null;
-  let current = target;
+  let current = initial;
   for (let redirectCount = 0; redirectCount <= 5; redirectCount++) {
     response = await fetch(current.href, {
       headers: { ...BROWSER_HEADERS, Referer: current.origin + '/' },
@@ -482,4 +530,22 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
     throw Object.assign(new Error('لینک به فایل تصویر پشتیبانی‌شده اشاره نمی‌کند'), { statusCode: 415 });
   }
   return { buffer: merged.buffer, mime: mime || 'image/jpeg', sourceHost: current.hostname };
+}
+
+/**
+ * Try candidates in order and return the first one that actually serves
+ * image bytes. A metadata source that 404s/403s (stale OMDb poster, removed
+ * page image) must not abort the import when a lower-priority candidate
+ * still works.
+ */
+async function downloadFirstAvailableImage(targets: URL[]): Promise<EdgeImageResult> {
+  let lastError: any = null;
+  for (const target of targets) {
+    try {
+      return await downloadImageBytes(target);
+    } catch (error: any) {
+      lastError = error;
+    }
+  }
+  throw lastError || Object.assign(new Error('دریافت تصویر از منبع ناموفق بود (ممکن است مسدود یا حذف‌شده باشد)'), { statusCode: 502 });
 }
