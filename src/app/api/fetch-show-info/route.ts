@@ -4,6 +4,12 @@ export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
 
+// Official programme artwork fallback for titles whose IMDb/OMDb records expose no poster.
+const OFFICIAL_PROGRAM_IMAGE_FALLBACKS: Record<string, string> = {
+  // Fuji TV's archived official logo for "ayu ready?".
+  tt1083863: 'https://www.fujitv.co.jp/bangumi/basic/logo/img/702000020.gif',
+};
+
 function decodeHtml(s: string): string {
   return s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
 }
@@ -371,6 +377,13 @@ export async function POST(request: NextRequest) {
             info.programImage = wikidataImage;
             if (!isDecor) info.image = wikidataImage;
           }
+        }
+      }
+      if (!info.programImage && imdbMatch) {
+        const officialImage = OFFICIAL_PROGRAM_IMAGE_FALLBACKS[imdbMatch[1].toLowerCase()];
+        if (officialImage) {
+          info.programImage = officialImage;
+          if (!isDecor) info.image = officialImage;
         }
       }
       // Only use Wikipedia/Wikimedia as a last resort when IMDb has no image.
