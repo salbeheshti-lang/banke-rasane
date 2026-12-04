@@ -203,7 +203,7 @@ export async function POST(request: NextRequest) {
 
     const docDefinition: any = {
       pageSize: 'A4',
-      pageOrientation: 'landscape',
+      pageOrientation: 'portrait',
       pageMargins: [32, 52, 32, 48],
       rtl: true,
       info: {
