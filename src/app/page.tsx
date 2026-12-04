@@ -644,21 +644,34 @@ function adjustColor(hex: string, amount: number): string {
 // Get show's real image if available, otherwise generate thumbnail from decor properties.
 //
 // Image source priority (first match wins):
-//   1. First EXTERNAL URL in show.images[] (https://...) — these are real
-//      images the user fetched from Wikipedia/IMDb via the auto-fetch feature.
-//   2. /api/image/<num> BLOB endpoint — images stored in the DB by an admin
-//      via the fetch-image endpoint.
-//   3. Gradient placeholder (no image).
+//   0. The user-selected program logo (programLogo) — external URL or inline
+//      data: URL produced by upload/import. This is the strongest signal of
+//      which image should represent the program on cards.
+//   1. First EXTERNAL URL in show.images[] (https://...) — real images the
+//      user fetched from Wikipedia/IMDb via the auto-fetch feature.
+//   2. First INLINE data: URL in show.images[] — images uploaded from disk
+//      or imported by link (optimized to WebP by the API). These were
+//      previously skipped entirely, so uploaded images NEVER appeared on
+//      program cards (the DB BLOB endpoint was never written for them).
+//   3. /api/image/<num> BLOB endpoint — images synced into the DB on save.
+//   4. Gradient placeholder (no image).
 //
 // Note: show.images[] may also contain LOCAL file paths (e.g. /program-images/
 // p4_img1.png) from the original seed data. The user has stated these are
 // "incorrect movie posters, not actual decor photos", so we deliberately
-// SKIP any image that doesn't start with http(s)://.
+// SKIP any image that doesn't start with http(s):// or data:image/.
 //
 // When the user is NOT logged in, we show only the gradient placeholder.
 function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
   const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
+
+  // 0. The user-chosen program logo wins (external or inline data: URL).
+  const logo = show.programLogo;
+  if (typeof logo === 'string' && logo &&
+      (/^https?:\/\//i.test(logo) || /^data:image\//i.test(logo))) {
+    return { ...thumb, image: logo };
+  }
 
   // 1. Prefer the first EXTERNAL image URL the user fetched (Wikipedia/IMDb).
   if (show.images && show.images.length > 0) {
@@ -666,19 +679,30 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     if (externalUrl) {
       return { ...thumb, image: externalUrl };
     }
+    // 2. Inline data: URLs — uploaded/imported images. Render them directly
+    //    on the card so the user immediately sees the image they added.
+    const dataUrl = show.images.find((u) => typeof u === 'string' && /^data:image\//i.test(u));
+    if (dataUrl) {
+      return { ...thumb, image: dataUrl };
+    }
     // If only local paths exist (seed data), fall through to the BLOB endpoint.
   }
 
-  // 2. Try the DB-backed image BLOB (may return 404 → onError hides the <img>).
+  // 3. Try the DB-backed image BLOB (may return 404 → onError hides the <img>).
   if (loggedIn) {
     // Use imageSource as a cache-buster so that when an image is freshly
     // fetched, the URL changes and the browser re-requests it instead of
     // serving a stale 404 from its internal cache.
+    // NOTE: the query string must be part of the path passed to getApiUrl —
+    // appending '?v=' after the call produced URLs like
+    //   /api/image/3?XTransformPort=3002?v=0
+    // behind the preview gateway (a second '?' instead of '&'), which the
+    // gateway refused with 502, breaking every BLOB-backed card image.
     const cacheBuster = show.imageSource ? encodeURIComponent(show.imageSource) : '0';
-    return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
+    return { ...thumb, image: getApiUrl('api/image/' + show.num + '?v=' + cacheBuster) };
   }
 
-  // 3. Not logged in — no image.
+  // 4. Not logged in — no image.
   return { ...thumb, image: null };
 }
 
@@ -1810,8 +1834,11 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
           <Image
             src="/banke-rasane-logo.png"
             alt={t('app.title')}
-            width={isMobile ? 110 : 160}
-            height={isMobile ? 30 : 42}
+            /* Mobile: 96px keeps the same visual ratio as before (110/30) while
+               leaving enough room so the logo NEVER overlaps the hamburger
+               button even on 320px-wide screens. */
+            width={isMobile ? 96 : 160}
+            height={isMobile ? 26 : 42}
             priority
             style={{
               /* Brighter, clearer logo — brighter shadow + slight brightness boost */
@@ -1837,17 +1864,45 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
               </div>
             </div>
           )}
-          {/* Mobile: compact organization name + logo next to the main logo */}
-          {isMobile && (
-            <div data-testid="header-organization-brand" dir="rtl" style={{ display: 'flex', flexDirection: 'row-reverse', alignItems: 'flex-start', justifyContent: 'flex-start', flexShrink: 0, gap: '5px', maxWidth: '112px' }}>
-              <img src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={25} height={25} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
-              <span style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '8px', fontWeight: 700, lineHeight: 1.2, whiteSpace: 'normal', textAlign: 'right' }}>{CLIENT_BRANDING.organizationFa}</span>
-            </div>
-          )}
+          {/* Mobile: the center holds ONLY the app logo — the organization
+              logo moved into the controls group next to the language and
+              day/night toggles (same 36px size) so nothing crowds or
+              overlaps the hamburger button. */}
         </div>
 
-        {/* Left: theme + language toggles, then back button (when there is history), else status badge */}
+        {/* Left: organization logo (mobile, same size as the toggles) +
+            language and day/night toggles, then back button (when there is
+            history), else status badge */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '44px', justifyContent: 'flex-end' }}>
+          {/* Mobile: organization logo as a 36px button beside the toggles.
+              Desktop keeps its richer inline identity block in the center. */}
+          {isMobile && (
+            <button
+              type="button"
+              data-testid="header-organization-brand"
+              title={CLIENT_BRANDING.organizationFa}
+              aria-label={CLIENT_BRANDING.organizationFa}
+              className="flex items-center justify-center transition-all"
+              style={{
+                background: 'rgba(45, 212, 191, 0.1)',
+                border: '1px solid rgba(45, 212, 191, 0.25)',
+                borderRadius: '10px',
+                minWidth: '36px',
+                minHeight: '36px',
+                padding: '3px',
+              }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(45, 212, 191, 0.2)'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(45, 212, 191, 0.1)'; }}
+            >
+              <img
+                src={CLIENT_BRANDING.logoWhitePath}
+                alt={CLIENT_BRANDING.organizationFa}
+                width={30}
+                height={30}
+                style={{ opacity: 1, objectFit: 'contain', display: 'block' }}
+              />
+            </button>
+          )}
           {/* Language toggle — FA/EN */}
           <button
             onClick={onToggleLang}
