@@ -142,14 +142,14 @@ async function main() {
     assert(capacitySave.status === 200 && capacitySave.data.operationalCapacity === 'ظرفیت نمونه برای آزمون' && capacitySave.data.videos?.[0] === editedClip, 'unrelated show edits preserve the previously saved video clip');
     const capacityReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
     assert(capacityReload.status === 200 && capacityReload.data.shows?.[0]?.operationalCapacity === 'ظرفیت نمونه برای آزمون' && capacityReload.data.shows?.[0]?.videos?.[0] === editedClip, 'operational capacity and the saved video clip both persist after a fresh archive search');
-    const editorCreated = await request('/api/users', { method: 'POST', token, body: JSON.stringify({ username: 'capacity_editor', password: 'EditorCap!2026', role: 'editor', name: 'Capacity Editor', phone: '09120000001' }) });
-    assert(editorCreated.status === 200, 'admin can create an editor for capacity permission tests');
-    const editorLogin = await request('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: 'capacity_editor', password: 'EditorCap!2026' }) });
-    assert(editorLogin.status === 200 && !!editorLogin.data.token, 'editor can authenticate for capacity permission tests');
-    const editorPassword = await request('/api/auth/change-password', { method: 'PUT', token: editorLogin.data.token, body: JSON.stringify({ oldPassword: 'EditorCap!2026', newPassword: 'EditorCapChanged!2026' }) });
-    assert(editorPassword.status === 200 && !!editorPassword.data.token, 'editor completes the required first-login password change');
-    const editorCapacityEdit = await request(`/api/shows/${num}`, { method: 'PUT', token: editorPassword.data.token, body: JSON.stringify({ operationalCapacity: 'تغییر غیرمجاز توسط ویراستار' }) });
-    assert(editorCapacityEdit.status === 403, 'editor cannot change the admin-only operational capacity field');
+    const viewerCreated = await request('/api/users', { method: 'POST', token, body: JSON.stringify({ username: 'capacity_viewer', password: 'ViewerCap!2026', role: 'viewer', name: 'Capacity Viewer', phone: '09120000001' }) });
+    assert(viewerCreated.status === 200, 'admin can create an viewer for capacity permission tests');
+    const viewerLogin = await request('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: 'capacity_viewer', password: 'ViewerCap!2026' }) });
+    assert(viewerLogin.status === 200 && !!viewerLogin.data.token, 'viewer can authenticate for capacity permission tests');
+    const viewerPassword = await request('/api/auth/change-password', { method: 'PUT', token: viewerLogin.data.token, body: JSON.stringify({ oldPassword: 'ViewerCap!2026', newPassword: 'ViewerCapChanged!2026' }) });
+    assert(viewerPassword.status === 200 && !!viewerPassword.data.token, 'viewer completes the required first-login password change');
+    const viewerCapacityEdit = await request(`/api/shows/${num}`, { method: 'PUT', token: viewerPassword.data.token, body: JSON.stringify({ operationalCapacity: 'تغییر غیرمجاز توسط ویراستار' }) });
+    assert(viewerCapacityEdit.status === 403, 'viewer cannot change the admin-only operational capacity field');
 
     const sameRecordUpdate = await request('/api/shows/' + num, {
       method: 'PUT', token,
