@@ -73,7 +73,7 @@ async function localCheck() {
   const edgeImageSource = fs.readFileSync(path.join(process.cwd(), 'src', 'lib', 'edge-image-fetch.ts'), 'utf8');
   assert(edgeImageSource.includes('P3383') && edgeImageSource.includes('pageimages'), 'Manual IMDb/Wikipedia image links must use exact poster and pageimages fallbacks');
   assert(fetchInfoSource.includes("item?.id || '').toLowerCase() === imdbId.toLowerCase()"), 'IMDb suggestion results must match the exact supplied title ID');
-  assert(pdfSource.includes('show.programLogo'), 'PDF template may include the dedicated programme logo');
+  assert(pdfSource.includes('appLogoDataUrl') && pdfSource.includes('organizationLogoDataUrl') && !pdfSource.includes('show.programLogo'), 'PDF template must use only the fixed BankResaneh app logo and organization logo');
   assert(pdfSource.includes('getCloudflareContext') && pdfSource.includes('ASSETS'), 'PDF logos must load from the Cloudflare Static Assets binding');
   assert(!pdfSource.includes('show.images') && !pdfSource.includes('show.programImages') && !pdfSource.includes('show.imageSource'), 'PDF export must never embed programme gallery photos or card artwork');
 
