@@ -10413,7 +10413,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                   <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین</option>
                 </select>
                 {/* Suspend/Activate button — only for admins, not for super admin or self */}
-                {(currentUser.isSuperAdmin || currentUser.role === 'manager') && u.role === 'admin' && !u.isSuperAdmin && u.id !== currentUser.id && (
+                {(currentUser.role === 'admin' || currentUser.isSuperAdmin) && u.role === 'admin' && !u.isSuperAdmin && u.id !== currentUser.id && (
                   <button
                     onClick={() => handleToggleSuspend(u)}
                     className="p-2 rounded-lg transition-colors flex-shrink-0"
@@ -10455,8 +10455,8 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                   </svg>
                 </button>
-              {/* Permissions panel for admins (super admin can edit, others see read-only) */}
-              {u.role === 'admin' && (currentUser.isSuperAdmin || currentUser.role === 'manager') && !u.isSuperAdmin && (
+              {/* Viewer PDF export permission is managed by admins only. */}
+              {u.role === 'viewer' && currentUser.role === 'admin' && !u.isSuperAdmin && (
                 <PermissionsPanel
                   user={u}
                   currentUser={currentUser}
@@ -10466,8 +10466,8 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                   }}
                 />
               )}
-              {/* Read-only permissions display for non-super-admin viewers */}
-              {u.role === 'admin' && !currentUser.isSuperAdmin && currentUser.role !== 'manager' && u.permissions && u.permissions.length > 0 && (
+              {/* Show the viewer's explicitly granted PDF export permission. */}
+              {u.role === 'viewer' && u.permissions && u.permissions.length > 0 && (
                 <div className="w-full mt-2 p-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)' }}>
                   <div className="text-[10px] font-bold mb-1" style={{ color: '#54D9C0' }}>اختیارات:</div>
                   <div className="flex flex-wrap gap-1">
