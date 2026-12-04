@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getApiBaseForRequest } from '@/lib/server-auth';
+import { POST as fetchShowInfo } from '../fetch-show-info/route';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,6 +33,15 @@ const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
 ]);
 
 async function proxy(request: NextRequest, context: RouteContext): Promise<Response> {
+  const { path } = await context.params;
+  // OpenNext's catch-all API proxy can receive this route on some Worker
+  // deployments. Keep the metadata resolver on the Next server so its exact
+  // IMDb-title validation and programme-specific artwork fallback are used,
+  // rather than an older API-side resolver.
+  if (path.join('/') === 'fetch-show-info' && request.method === 'POST') {
+    return fetchShowInfo(request);
+  }
+
   // Resolve the same selected backend as every authenticated server route.
   // This honors the safe allowlist for custom API origins while keeping the
   // default Worker/Render proxy on its configured backend.
@@ -43,7 +53,6 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<Respo
     );
   }
 
-  const { path } = await context.params;
   const incomingUrl = new URL(request.url);
   const upstreamUrl = new URL(
     'api/' + path.map((segment) => encodeURIComponent(segment)).join('/') + incomingUrl.search,
