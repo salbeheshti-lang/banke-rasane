@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { gatePermissionAny, getApiBaseForRequest } from '@/lib/server-auth';
+import { gatePermissionAny, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 
 export const runtime = 'nodejs';
@@ -34,7 +34,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error }, { status: gate.status });
   }
 
-  const apiBase = getApiBaseForRequest(request);
+  // The image bytes are forwarded for Sharp optimization to the backend that
+  // owns the session; a disallowed client-selected origin falls back to the
+  // configured backend instead of a phantom 403 + forced logout.
+  const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
   if (!apiBase) {
     return NextResponse.json({ error: 'سرور API انتخاب‌شده مجاز نیست' }, { status: 403 });
   }

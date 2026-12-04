@@ -74,6 +74,16 @@ function getPublicRequestOrigin(req: NextRequest): string | null {
 }
 
 /**
+ * The configured backend origin (BANKRESANEH_API_BASE). This is the origin
+ * that owns the `sessions` table and issues every Bearer token. Always safe
+ * to fetch from — used as the last-resort fallback so a mismatched client
+ * preference can never turn a valid session into a phantom auth error.
+ */
+export function getConfiguredApiBase(): string {
+  return resolveApiBase();
+}
+
+/**
  * Resolve the API origin selected by the client without turning this route
  * into an unrestricted server-side request proxy. The configured backend is
  * always allowed; additional production backends must be explicitly listed
@@ -148,8 +158,12 @@ export interface AuthUser {
 export async function requireUser(req: NextRequest): Promise<AuthUser | null> {
   const auth = req.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return null;
-  const apiBase = getApiBaseForRequest(req);
-  if (!apiBase) return null;
+  // Session validity is a property of (token, configured backend) — the
+  // backend that owns the `sessions` table — never of the client-selected
+  // origin. A disallowed/stale X-BankResaneh-Api-Base previously produced
+  // phantom auth failures (PDF export 503, import 403, forced logout);
+  // fall back to the configured backend instead.
+  const apiBase = getApiBaseForRequest(req) || getConfiguredApiBase();
   try {
     const r = await fetch(`${apiBase}/api/auth/me`, {
       headers: { Authorization: auth },

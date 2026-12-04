@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
-import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
+import { gatePermission, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -78,7 +78,10 @@ export async function POST(request: NextRequest) {
     }
 
     const shows = body.shows as ShowRow[];
-    const apiBase = getApiBaseForRequest(request);
+    // Report settings and logos are read from the backend that owns the
+    // session; a disallowed client-selected origin falls back to the
+    // configured backend instead of hard-failing the report.
+    const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
     const authorization = request.headers.get('Authorization') || '';
     if (!apiBase) return NextResponse.json({ error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });
 
