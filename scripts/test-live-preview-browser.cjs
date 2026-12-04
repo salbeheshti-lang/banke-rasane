@@ -526,6 +526,14 @@ let browser;
       // A transient feature-level 401 must be retried once when the same
       // stored token still passes /api/auth/me. This prevents a false auth
       // toast from blocking an otherwise valid image/metadata action.
+      // Stub only the canonical session probe for this controlled scenario.
+      // This verifies the retry path when the session endpoint confirms the
+      // stored token is valid; real session expiry is covered separately.
+      await page.route('**/api/auth/me', route => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ user: { id: 1, username: 'preview-admin', role: 'admin', isActive: true } }),
+      }));
       let metadataRetryAttempts = 0;
       let resolveMetadataRetry;
       const metadataRetryObserved = new Promise(resolve => { resolveMetadataRetry = resolve; });
@@ -557,6 +565,7 @@ let browser;
       page.off('request', captureAuthProbeOrigin);
       await page.evaluate(() => localStorage.removeItem('server_url'));
       await page.unroute('**/api/fetch-show-info');
+      await page.unroute('**/api/auth/me');
 
       await page.route('**/api/fetch-show-info', route => route.fulfill({
         status: 401,
