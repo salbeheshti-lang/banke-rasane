@@ -131,7 +131,7 @@ async function fetchWikipediaShowImage(title: string): Promise<string | null> {
   // Search the English and Persian encyclopedias before falling back to
   // Wikimedia Commons. This matters for Iranian programmes whose articles
   // or studio images are indexed only in Persian.
-  for (const lang of ['en', 'fa']) {
+  for (const lang of ['en', 'fa', 'ja']) {
     const search = await fetchRetry(
       `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=0&gsrlimit=6&prop=pageimages&piprop=original|thumbnail&pithumbsize=1200&format=json`,
       { headers: { 'User-Agent': UA, 'Accept': 'application/json' } },
@@ -144,7 +144,8 @@ async function fetchWikipediaShowImage(title: string): Promise<string | null> {
     for (const page of pages) {
       // Require a close title match; never attach the first vaguely related
       // Wikipedia image to an unrelated programme with an ambiguous name.
-      if (normalizeTitle(String(page?.title || '')) !== normalizedQuery) continue;
+      const pageTitle = normalizeTitle(String(page?.title || ''));
+      if (pageTitle !== normalizedQuery && pageTitle.replace(/\s+/g, '') !== normalizedQuery.replace(/\s+/g, '')) continue;
       const candidate = page?.original?.source || page?.thumbnail?.source;
       if (typeof candidate !== 'string') continue;
       try {
@@ -381,8 +382,10 @@ export async function POST(request: NextRequest) {
           : (info.title || String(showName || ''));
         const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
         if (fallbackImage) {
+          // A Wikipedia image for the programme itself must remain available
+          // to the programme card even when the record is decor-enabled.
+          info.programImage = fallbackImage;
           if (isDecor) info.decorImage = fallbackImage;
-          else info.programImage = fallbackImage;
           if (!info.image) info.image = fallbackImage;
         }
       }
