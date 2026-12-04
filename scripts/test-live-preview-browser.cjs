@@ -248,6 +248,7 @@ let browser;
           source: label,
           status: metadataResponse.status,
           resolverHeader: metadataResponse.headers.get('x-bankresaneh-info-resolver'),
+          proxyPathHeader: metadataResponse.headers.get('x-bankresaneh-api-proxy-path'),
           durationMs: Date.now() - metadataStartedAt,
           responseBytes: Buffer.byteLength(JSON.stringify(metadata)),
           title: metadata.info?.title || null,
