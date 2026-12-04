@@ -225,7 +225,7 @@ let browser;
       diagnostics.pageMetadata = [];
       diagnostics.imageImportSources = [];
 
-      const importResolvedPageImage = async (label, pageUrl, showName, isDecor = false) => {
+      const importResolvedPageImage = async (label, pageUrl, showName, isDecor = false, requireProgramImage = false) => {
         const metadataStartedAt = Date.now();
         const metadataResponse = await fetch(baseURL + '/api/fetch-show-info', {
           method: 'POST',
@@ -244,6 +244,7 @@ let browser;
         });
         const metadata = await metadataResponse.json().catch(() => ({}));
         const imageUrl = metadata.info?.programImage || metadata.info?.image || metadata.info?.decorImage || '';
+        if (requireProgramImage) assert.ok(typeof metadata.info?.programImage === 'string' && /^https:\/\//i.test(metadata.info.programImage), label + ' must return a dedicated programme poster, not only a decor image');
         diagnostics.pageMetadata.push({
           source: label,
           status: metadataResponse.status,
@@ -287,7 +288,7 @@ let browser;
       // Match the UI's actual two-stage page workflow for IMDb, Wikipedia,
       // and Wikimedia Commons; direct image URLs go straight to image import.
       await importResolvedPageImage('IMDb title page', 'https://www.imdb.com/title/tt1628033/', 'Top Gear');
-      await importResolvedPageImage('Ayuready exact IMDb ID in decor mode', 'https://www.imdb.com/title/tt1083863/', 'Ayuready', true);
+      await importResolvedPageImage('Ayuready exact IMDb ID in decor mode', 'https://www.imdb.com/title/tt1083863/', 'Ayuready', true, true);
       await importResolvedPageImage('Wikipedia article', 'https://en.wikipedia.org/wiki/Breaking_Bad', 'Breaking Bad');
       await importResolvedPageImage('Wikimedia Commons file page', 'https://commons.wikimedia.org/wiki/File:Wikimedia-logo.svg', 'Wikimedia logo');
 
