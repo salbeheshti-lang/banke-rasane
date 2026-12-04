@@ -260,29 +260,32 @@ export async function POST(request: NextRequest) {
         // ────────────────────────────────────────────────────────────────
         {
           stack: [
-            { text: 'گزارش رسمی آرشیو برنامه‌ها', fontSize: 9, color: '#64748B', alignment: 'center', margin: [0, 42, 0, 0], characterSpacing: 2 },
-            // Main application logo — prominent, centered.
-            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, width: 150, alignment: 'center', margin: [0, 10, 0, 0] }] : []),
-            { text: 'بانک رسانه', fontSize: 24, bold: true, color: brandGreen, alignment: 'center', margin: [0, 8, 0, 24] },
+            { text: 'گزارش رسمی آرشیو برنامه‌ها', fontSize: 9, color: '#64748B', alignment: 'center', margin: [0, 6, 0, 0], characterSpacing: 2 },
+            // Main application logo — prominent, centered. `fit` bounds keep
+            // the whole cover inside ONE page for any logo aspect ratio.
+            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [112, 56], alignment: 'center', margin: [0, 8, 0, 0] }] : []),
+            { text: 'بانک رسانه', fontSize: 22, bold: true, color: brandGreen, alignment: 'center', margin: [0, 4, 0, 12] },
             // Thin decorative divider.
             {
               table: { widths: ['*'], body: [[{ text: '', fillColor: brandGreen, margin: [0, 1.2, 0, 1.2] }]] },
               layout: 'noBorders',
-              margin: [150, 0, 150, 26],
+              margin: [130, 0, 130, 14],
             },
             // Organization logo (uploaded by admin) — prominent, centered.
-            ...(logoDataUrl ? [{ image: logoDataUrl, width: 92, alignment: 'center', margin: [0, 0, 0, 8] }] : []),
-            ...(logoDataUrl ? [] : (clientLogoDataUrl ? [{ image: clientLogoDataUrl, width: 92, alignment: 'center', margin: [0, 0, 0, 8] }] : [])),
-            { text: organization, fontSize: 13, bold: true, color: '#334155', alignment: 'center', margin: [0, 4, 0, 26] },
-            { text: title, style: 'coverTitle' },
-            { text: subtitle, style: 'coverSubtitle' },
+            ...(logoDataUrl ? [{ image: logoDataUrl, fit: [60, 60], alignment: 'center', margin: [0, 0, 0, 6] }] : []),
+            ...(logoDataUrl ? [] : (clientLogoDataUrl ? [{ image: clientLogoDataUrl, fit: [60, 60], alignment: 'center', margin: [0, 0, 0, 6] }] : [])),
+            // Organization name + preparation date on one line keeps the
+            // entire cover safely inside a single page for any logo shape.
             {
               text: [
-                { text: 'تاریخ تهیه: ', bold: true, color: '#334155' },
-                { text: todayFa, color: '#334155' },
+                { text: organization, bold: true, color: '#334155' },
+                { text: '   |   تاریخ تهیه: ', color: '#475569' },
+                { text: todayFa, color: '#475569' },
               ],
-              fontSize: 11, alignment: 'center', margin: [0, 22, 0, 0],
+              fontSize: 11, alignment: 'center', margin: [0, 2, 0, 10],
             },
+            { text: title, style: 'coverTitle' },
+            { text: subtitle, style: 'coverSubtitle' },
           ],
           pageBreak: 'after',
         },
@@ -348,13 +351,13 @@ export async function POST(request: NextRequest) {
           ],
           margin: [0, 0, 0, 8],
         },
-        // Force the detailed content onto a fresh page.
-        { text: '', pageBreak: 'after' },
 
         // ────────────────────────────────────────────────────────────────
-        // BODY — genre distribution + detailed program list.
+        // BODY — genre distribution + detailed program list. `before` break
+        // starts the body on a fresh page without leaving a blank page when
+        // the info page happens to end exactly at a page boundary.
         // ────────────────────────────────────────────────────────────────
-        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section' },
+        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', pageBreak: 'before' },
         {
           table: {
             headerRows: 1,
