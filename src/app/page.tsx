@@ -7149,7 +7149,6 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const [botConfig, setBotConfig] = useState<SocialBotConfig | null>(() => loadBotConfig());
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
 
   // Use the same organization logo as the final composed post, not a placeholder.
   useEffect(() => {
@@ -8148,6 +8147,137 @@ function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
   );
 }
 
+// Render the actual generated PDF pages with PDF.js instead of rebuilding
+// the report in HTML. This keeps logos, pagination, tables and typography
+// identical to the downloaded file, including on iOS browsers without an
+// embedded native PDF viewer.
+function PdfBlobPreview({ blob }: { blob: Blob }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [status, setStatus] = useState('در حال بارگذاری موتور نمایش PDF…');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    let pdfDocument: any = null;
+    let observer: IntersectionObserver | null = null;
+    const container = containerRef.current;
+    if (!container) return;
+
+    const loadPdfJs = () => new Promise<any>((resolve, reject) => {
+      const w = window as Window & { pdfjsLib?: any };
+      if (w.pdfjsLib) { resolve(w.pdfjsLib); return; }
+      const existing = document.querySelector<HTMLScriptElement>('script[data-bankresaneh-pdfjs]');
+      if (existing) {
+        existing.addEventListener('load', () => resolve(w.pdfjsLib), { once: true });
+        existing.addEventListener('error', () => reject(new Error('بارگذاری موتور نمایش PDF ناموفق بود')), { once: true });
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+      script.async = true;
+      script.crossOrigin = 'anonymous';
+      script.dataset.bankresanehPdfjs = 'true';
+      script.onload = () => w.pdfjsLib ? resolve(w.pdfjsLib) : reject(new Error('موتور نمایش PDF در دسترس نیست'));
+      script.onerror = () => reject(new Error('بارگذاری موتور نمایش PDF ناموفق بود؛ اتصال اینترنت را بررسی کنید'));
+      document.head.appendChild(script);
+    });
+
+    void (async () => {
+      try {
+        const pdfjs = await loadPdfJs();
+        if (cancelled) return;
+        pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        pdfDocument = await pdfjs.getDocument({ data: bytes }).promise;
+        if (cancelled) return;
+        container.replaceChildren();
+        setStatus('');
+        const pageElements: Array<{ pageNumber: number; host: HTMLDivElement; width: number; height: number }> = [];
+
+        for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber++) {
+          const page = await pdfDocument.getPage(pageNumber);
+          if (cancelled) return;
+          const baseViewport = page.getViewport({ scale: 1 });
+          const host = document.createElement('div');
+          host.setAttribute('aria-label', `صفحه ${pageNumber} از ${pdfDocument.numPages}`);
+          host.style.width = 'min(100%, 794px)';
+          host.style.aspectRatio = `${baseViewport.width} / ${baseViewport.height}`;
+          host.style.position = 'relative';
+          host.style.margin = '0 auto 18px';
+          host.style.background = '#fff';
+          host.style.boxShadow = '0 3px 16px rgba(15,23,42,.16)';
+          host.style.overflow = 'hidden';
+          container.appendChild(host);
+          pageElements.push({ pageNumber, host, width: baseViewport.width, height: baseViewport.height });
+        }
+
+        const rendered = new Set<number>();
+        const renderPage = async (entry: typeof pageElements[number]) => {
+          if (cancelled || rendered.has(entry.pageNumber)) return;
+          rendered.add(entry.pageNumber);
+          const page = await pdfDocument.getPage(entry.pageNumber);
+          if (cancelled) return;
+          const availableWidth = Math.max(240, Math.min(entry.host.clientWidth || 794, 794));
+          const scale = availableWidth / entry.width;
+          const viewport = page.getViewport({ scale });
+          const canvas = document.createElement('canvas');
+          const context = canvas.getContext('2d', { alpha: false });
+          if (!context) throw new Error('امکان نمایش صفحه PDF وجود ندارد');
+          const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+          canvas.width = Math.ceil(viewport.width * pixelRatio);
+          canvas.height = Math.ceil(viewport.height * pixelRatio);
+          canvas.style.width = '100%';
+          canvas.style.height = '100%';
+          canvas.style.display = 'block';
+          entry.host.appendChild(canvas);
+          await page.render({
+            canvasContext: context,
+            viewport,
+            transform: pixelRatio === 1 ? undefined : [pixelRatio, 0, 0, pixelRatio, 0, 0],
+          }).promise;
+        };
+
+        observer = new IntersectionObserver((entries) => {
+          for (const item of entries) {
+            if (!item.isIntersecting) continue;
+            const entry = pageElements.find((candidate) => candidate.host === item.target);
+            if (!entry) continue;
+            observer?.unobserve(item.target);
+            void renderPage(entry).catch((renderError) => {
+              if (!cancelled) setError(renderError instanceof Error ? renderError.message : 'نمایش صفحه PDF ناموفق بود');
+            });
+          }
+        }, { root: container, rootMargin: '900px 0px' });
+        for (const entry of pageElements) observer.observe(entry.host);
+        if (pageElements[0]) await renderPage(pageElements[0]);
+      } catch (renderError) {
+        if (!cancelled) setError(renderError instanceof Error ? renderError.message : 'نمایش فایل PDF ناموفق بود');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+      try { pdfDocument?.destroy(); } catch { /* ignore cleanup errors */ }
+      container.replaceChildren();
+    };
+  }, [blob]);
+
+  return (
+    <div
+      ref={containerRef}
+      role="document"
+      aria-label="پیش‌نمایش دقیق فایل PDF"
+      dir="ltr"
+      className="w-full overflow-y-auto"
+      style={{ maxHeight: '72vh', background: '#e8ece9', padding: '16px 8px' }}
+    >
+      {status && <div className="p-8 text-center text-sm" style={{ color: '#166534' }}>{status}</div>}
+      {error && <div role="alert" className="p-5 text-sm" style={{ color: '#b91c1c', background: '#fef2f2' }}>{error}</div>}
+    </div>
+  );
+}
+
 // ============================================
 // EXPORT PREVIEW MODAL — preview PDF/Excel before download
 // ============================================
@@ -8189,7 +8319,6 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const fallbackSubtitle = t('app.tagline');
   const reportTitle = editTitle || title || savedReportSettings?.title || fallbackTitle;
   const reportSubtitle = editSubtitle || subtitle || savedReportSettings?.subtitle || fallbackSubtitle;
-  const reportOrganization = editOrg || organization || savedReportSettings?.organization || 'مانیتورینگ مرکز طرح و برنامه سیما';
   const previewKey = useMemo(
     () => JSON.stringify({ shows, generateNonce, fieldsReady }),
     [shows, generateNonce, fieldsReady],
@@ -8250,32 +8379,6 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     }
     return prepared;
   };
-
-  // Load the organization logo for the document-style preview. This is
-  // presentation-only; a failed optional logo request never affects the PDF
-  // download or the authenticated session.
-  useEffect(() => {
-    if (format !== 'pdf') return;
-    const controller = new AbortController();
-    let objectUrl = '';
-    void fetch('/api/settings/logo', {
-      headers: authHeaders(),
-      cache: 'no-store',
-      signal: controller.signal,
-    }).then(async (response) => {
-      if (!response.ok) return;
-      const blob = await response.blob();
-      if (!blob.type.startsWith('image/') || blob.size < 100 || controller.signal.aborted) return;
-      objectUrl = URL.createObjectURL(blob);
-      setOrganizationLogoPreviewUrl(objectUrl);
-    }).catch(() => {
-      // The report remains readable when an optional organization logo is absent.
-    });
-    return () => {
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [format]);
 
   // Load saved report settings once on mount and initialize the editable
   // fields so the first preview matches what the user sees in the inputs.
@@ -8590,29 +8693,6 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     }
   };
 
-  const pdfGenreRows = (() => {
-    const counts = new Map<string, number>();
-    for (const show of shows) {
-      const genre = (show.category || 'سایر').replace(/^\d+\.\s*/, '').trim() || 'سایر';
-      counts.set(genre, (counts.get(genre) || 0) + 1);
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  })();
-  const pdfPreviewDetails = shows.map((show, index) => ({
-    index: index + 1,
-    name: show.name || '—',
-    category: (show.category || '—').replace(/^\d+\.\s*/, ''),
-    description: show.summary || show.descriptionFa || '—',
-    details: [
-      show.country && 'کشور: ' + show.country,
-      show.source && 'منبع: ' + show.source,
-      show.size && 'اندازه: ' + show.size,
-      show.style && 'سبک: ' + show.style,
-      show.viewers && 'مخاطب: ' + show.viewers,
-      show.operationalCapacity && 'ظرفیت بهره‌برداری: ' + show.operationalCapacity,
-    ].filter(Boolean).join(' · ') || '—',
-  }));
-
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-content animate-modal-enter" style={{ maxWidth: '1100px' }} onClick={(e) => e.stopPropagation()}>
@@ -8707,10 +8787,10 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           </div>
 
           {format === 'pdf' && (
-            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid rgba(13,124,74,0.25)', background: '#fff' }}>
+            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid rgba(13,124,74,0.25)', background: '#e8ece9' }}>
               {pdfPreviewLoading && (
                 <div className="p-12 text-center text-sm" style={{ color: '#166534' }}>
-                  در حال ساخت پیش‌نمایش از فایل PDF واقعی؛ این همان فایلی است که دانلود می‌شود…
+                  در حال آماده‌سازی پیش‌نمایش دقیق فایل PDF…
                 </div>
               )}
               {pdfPreviewError && (
@@ -8718,108 +8798,8 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                   {pdfPreviewError}
                 </div>
               )}
-              {pdfReady && !pdfPreviewLoading && (
-                <div
-                  role="document"
-                  aria-label="پیش‌نمایش سند گزارش"
-                  dir="rtl"
-                  className="w-full overflow-y-auto"
-                  style={{ maxHeight: '72vh', background: '#e8ece9', padding: '18px 10px' }}
-                >
-                  <article
-                    className="mx-auto"
-                    style={{
-                      width: '100%',
-                      maxWidth: '794px',
-                      minHeight: '1050px',
-                      padding: 'clamp(20px, 5vw, 52px)',
-                      background: '#fff',
-                      color: '#172b22',
-                      boxShadow: '0 4px 22px rgba(15, 23, 42, 0.14)',
-                      fontFamily: 'Vazirmatn, Tahoma, sans-serif',
-                      lineHeight: 1.9,
-                    }}
-                  >
-                    <header style={{ textAlign: 'center', borderBottom: '3px solid #075B3B', paddingBottom: 22, marginBottom: 24 }}>
-                      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 18, marginBottom: 14 }}>
-                        <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ width: 76, height: 76, objectFit: 'contain' }} />
-                        {organizationLogoPreviewUrl && <img src={organizationLogoPreviewUrl} alt="لوگوی سازمان" style={{ width: 76, height: 76, objectFit: 'contain' }} />}
-                      </div>
-                      <div style={{ color: '#64748b', fontSize: 12, marginBottom: 8 }}>گزارش رسمی آرشیو برنامه‌ها</div>
-                      <div style={{ color: '#075B3B', fontWeight: 900, fontSize: 27 }}>بانک رسانه</div>
-                      <div style={{ color: '#334155', fontWeight: 700, fontSize: 13, marginTop: 10 }}>{reportOrganization}</div>
-                      <h3 style={{ color: '#075B3B', fontWeight: 900, fontSize: 23, margin: '26px 0 4px' }}>{reportTitle}</h3>
-                      <div style={{ color: '#64748b', fontSize: 13 }}>{reportSubtitle}</div>
-                      <div style={{ color: '#64748b', fontSize: 11, marginTop: 14 }}>تاریخ تهیه: {new Date().toLocaleDateString('fa-IR')}</div>
-                    </header>
-
-                    <section style={{ marginBottom: 26 }}>
-                      <h4 style={{ color: '#075B3B', fontWeight: 800, fontSize: 16, borderBottom: '1px solid #d7e5dc', paddingBottom: 7, marginBottom: 12 }}>خلاصه اجرایی</h4>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
-                        <div style={{ background: '#e8f5ee', borderRadius: 8, padding: 12, textAlign: 'center' }}>
-                          <div style={{ color: '#64748b', fontSize: 11 }}>تعداد برنامه‌ها</div>
-                          <strong style={{ color: '#075B3B', fontSize: 20 }}>{shows.length.toLocaleString('fa-IR')}</strong>
-                        </div>
-                        <div style={{ background: '#e8f5ee', borderRadius: 8, padding: 12, textAlign: 'center' }}>
-                          <div style={{ color: '#64748b', fontSize: 11 }}>تعداد ژانرها</div>
-                          <strong style={{ color: '#075B3B', fontSize: 20 }}>{pdfGenreRows.length.toLocaleString('fa-IR')}</strong>
-                        </div>
-                      </div>
-                    </section>
-
-                    <section style={{ marginBottom: 26 }}>
-                      <h4 style={{ color: '#075B3B', fontWeight: 800, fontSize: 16, borderBottom: '1px solid #d7e5dc', paddingBottom: 7, marginBottom: 10 }}>توزیع برنامه‌ها بر اساس ژانر</h4>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                        <thead><tr style={{ background: '#075B3B', color: '#fff' }}>
-                          <th style={{ padding: 8, textAlign: 'right' }}>ژانر</th>
-                          <th style={{ padding: 8, textAlign: 'center' }}>تعداد</th>
-                          <th style={{ padding: 8, textAlign: 'center' }}>سهم از کل</th>
-                        </tr></thead>
-                        <tbody>{pdfGenreRows.map(([genre, count]) => (
-                          <tr key={genre}>
-                            <td style={{ borderBottom: '1px solid #e2e8f0', padding: 7 }}>{genre}</td>
-                            <td style={{ borderBottom: '1px solid #e2e8f0', padding: 7, textAlign: 'center' }}>{count.toLocaleString('fa-IR')}</td>
-                            <td style={{ borderBottom: '1px solid #e2e8f0', padding: 7, textAlign: 'center' }}>{shows.length ? (count / shows.length * 100).toFixed(1).replace('.', '٫') + '٪' : '۰٪'}</td>
-                          </tr>
-                        ))}</tbody>
-                      </table>
-                    </section>
-
-                    <section>
-                      <h4 style={{ color: '#075B3B', fontWeight: 800, fontSize: 16, borderBottom: '1px solid #d7e5dc', paddingBottom: 7, marginBottom: 10 }}>فهرست تفصیلی برنامه‌ها</h4>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
-                        <thead><tr style={{ background: '#075B3B', color: '#fff' }}>
-                          <th style={{ padding: 7, textAlign: 'center' }}>ردیف</th>
-                          <th style={{ padding: 7, textAlign: 'right' }}>نام برنامه و مشخصات</th>
-                          <th style={{ padding: 7, textAlign: 'right' }}>ژانر و توضیحات</th>
-                        </tr></thead>
-                        <tbody>{pdfPreviewDetails.map((item) => (
-                          <tr key={item.index}>
-                            <td style={{ borderBottom: '1px solid #e2e8f0', padding: 7, textAlign: 'center', verticalAlign: 'top' }}>{item.index.toLocaleString('fa-IR')}</td>
-                            <td style={{ borderBottom: '1px solid #e2e8f0', padding: 7, verticalAlign: 'top' }}>
-                              <strong>{item.name}</strong>
-                              <div style={{ color: '#64748b', fontSize: 10, marginTop: 3 }}>{item.details}</div>
-                            </td>
-                            <td style={{ borderBottom: '1px solid #e2e8f0', padding: 7, verticalAlign: 'top' }}>
-                              <strong>{item.category}</strong>
-                              <div style={{ marginTop: 3, whiteSpace: 'pre-wrap' }}>{item.description}</div>
-                            </td>
-                          </tr>
-                        ))}</tbody>
-                      </table>
-                    </section>
-
-                    {editReportText.trim() && (
-                      <section style={{ marginTop: 26, padding: 14, background: '#f8fafc', borderRight: '3px solid #075B3B', whiteSpace: 'pre-wrap' }}>
-                        <h4 style={{ color: '#075B3B', fontWeight: 800, marginBottom: 6 }}>یادداشت پایانی</h4>
-                        {editReportText}
-                      </section>
-                    )}
-                    <footer style={{ borderTop: '1px solid #d7e5dc', marginTop: 28, paddingTop: 10, color: '#64748b', fontSize: 10, textAlign: 'center' }}>
-                      {reportOrganization} · مانیتورینگ مرکز طرح و برنامه سیما
-                    </footer>
-                  </article>
-                </div>
+              {pdfReady && !pdfPreviewLoading && pdfPreviewBlob && (
+                <PdfBlobPreview blob={pdfPreviewBlob} />
               )}
             </div>
           )}
