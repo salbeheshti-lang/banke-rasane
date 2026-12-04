@@ -22,10 +22,6 @@ const FEATURE_MARKERS = [
   'auto-fetch-button',
   'client-logo-white.png',
   'saved-program-video',
-  'social-post-preview-video',
-  'social-post-preview-cover',
-  'social-post-preview-organization-logo',
-  'social-post-preview-program-logo',
   '/api/settings/logo',
 ];
 
@@ -79,6 +75,7 @@ assert(resolver.includes('if (latestGalleryImage)') && resolver.indexOf('if (lat
   assert(!pdfSource.includes('show.images') && !pdfSource.includes('show.programImages') && !pdfSource.includes('show.imageSource'), 'PDF export must never embed programme gallery photos or card artwork');
 
   assert(pageSource.includes('const directProgramImageUrl') && pageSource.includes('organizationLogoPreviewUrl'), 'Social post preview must compose the programme artwork and organization logo');
+  for (const marker of ['social-post-preview-video', 'social-post-preview-cover', 'social-post-preview-organization-logo', 'social-post-preview-program-logo']) assert(pageSource.includes(marker), 'Social post preview source is missing marker: ' + marker);
   const listStart = pageSource.indexOf('function ProgramListRow(');
   const listEnd = pageSource.indexOf('function ShowDetailsModal(', listStart);
   assert(listStart >= 0 && listEnd > listStart, 'Genre list-card component must exist');
