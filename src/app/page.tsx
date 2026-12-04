@@ -7134,6 +7134,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       const parts: string[] = [`🎬 ${s.name || ''}`];
       if (cat) parts.push(`🏷 دسته‌بندی: ${cat}`);
       if (s.country) parts.push(`🌍 کشور: ${s.country}`);
+      if (s.operationalCapacity && String(s.operationalCapacity).trim()) parts.push(`📦 ظرفیت بهره‌برداری: ${String(s.operationalCapacity).trim()}`);
       const desc = s.descriptionFa || s.summary || '';
       if (desc) parts.push(`📝 ${desc}`);
       const links: string[] = [];
@@ -7531,11 +7532,11 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const handlePublish = async () => {
     if (!selectedPlatform) return;
 
-    // Build a real 9:16 social cover (1080x1920). The MP4 editor exports the
-    // companion video in 720x1280, so the image and video share the same ratio.
+    // Build a polished 4:5 editorial cover for Bale and other social platforms.
+    // The video, when present, is sent as its own first album item; this image is the programme card.
     const canvas = document.createElement('canvas');
     canvas.width = 1080;
-    canvas.height = 1920;
+    canvas.height = 1350;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.direction = 'rtl';
@@ -7548,21 +7549,25 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       image.onerror = () => reject(new Error('image load failed'));
       image.src = src;
     });
+    const drawContained = (image: HTMLImageElement, x: number, y: number, width: number, height: number) => {
+      const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+      const w = image.naturalWidth * scale;
+      const h = image.naturalHeight * scale;
+      ctx.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
+    };
     const drawCover = (image: CanvasImageSource, x: number, y: number, width: number, height: number) => {
-      const source = image as HTMLImageElement | HTMLVideoElement;
-      const sw = 'videoWidth' in source ? source.videoWidth : source.naturalWidth;
-      const sh = 'videoHeight' in source ? source.videoHeight : source.naturalHeight;
+      const source = image as HTMLImageElement;
+      const sw = source.naturalWidth;
+      const sh = source.naturalHeight;
       if (!sw || !sh) return;
       const scale = Math.max(width / sw, height / sh);
       const cropWidth = width / scale;
       const cropHeight = height / scale;
-      const sx = (sw - cropWidth) / 2;
-      const sy = (sh - cropHeight) / 2;
-      ctx.drawImage(image, sx, sy, cropWidth, cropHeight, x, y, width, height);
+      ctx.drawImage(image, (sw - cropWidth) / 2, (sh - cropHeight) / 2, cropWidth, cropHeight, x, y, width, height);
     };
     const wrapText = (raw: string, font: string, maxWidth: number, maxLines: number) => {
       ctx.font = font;
-      const words = String(raw || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+      const words = String(raw || '').replace(/\\s+/g, ' ').trim().split(' ').filter(Boolean);
       const lines: string[] = [];
       let line = '';
       for (const word of words) {
@@ -7571,139 +7576,130 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
           lines.push(line);
           line = word;
           if (lines.length >= maxLines) break;
-        } else {
-          line = candidate;
-        }
+        } else line = candidate;
       }
       if (line && lines.length < maxLines) lines.push(line);
       return lines;
     };
 
-    // Deep green liquid-glass background.
-    const background = ctx.createLinearGradient(0, 0, 1080, 1920);
-    background.addColorStop(0, '#08291e');
-    background.addColorStop(0.48, '#0d7c4a');
-    background.addColorStop(1, '#061a17');
+    // Deep emerald canvas with restrained highlights.
+    const background = ctx.createLinearGradient(0, 0, 1080, 1350);
+    background.addColorStop(0, '#061f19');
+    background.addColorStop(0.52, '#0b5138');
+    background.addColorStop(1, '#041712');
     ctx.fillStyle = background;
-    ctx.fillRect(0, 0, 1080, 1920);
-    ctx.fillStyle = 'rgba(72, 220, 166, 0.10)';
-    ctx.beginPath(); ctx.arc(980, 300, 360, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(15, 90, 105, 0.18)';
-    ctx.beginPath(); ctx.arc(80, 1460, 420, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(0, 0, 1080, 1350);
+    ctx.fillStyle = 'rgba(86, 220, 166, 0.08)';
+    ctx.beginPath(); ctx.arc(1010, 100, 300, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(212, 175, 95, 0.07)';
+    ctx.beginPath(); ctx.arc(40, 1240, 260, 0, Math.PI * 2); ctx.fill();
 
-    // Real program artwork is preferred; if it cannot be decoded, try the
-    // first frame of the exported MP4 and retain the designed background.
-    let coverDrawn = false;
+    // Organization logo and BankResaneh identity share one horizontal header.
+    ctx.fillStyle = 'rgba(255,255,255,0.045)';
+    ctx.beginPath(); ctx.roundRect(56, 42, 968, 132, 28); ctx.fill();
+    ctx.strokeStyle = 'rgba(210, 178, 112, 0.34)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#f5f2e8';
+    ctx.font = 'bold 42px Vazirmatn, sans-serif';
+    ctx.fillText('بانک رسانه', 790, 98);
+    ctx.fillStyle = 'rgba(240,253,244,0.72)';
+    ctx.font = '22px Vazirmatn, sans-serif';
+    ctx.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 790, 137);
+    try {
+      const orgLogo = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath);
+      drawContained(orgLogo, 850, 57, 145, 100);
+    } catch {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#d9c18c';
+      ctx.font = 'bold 24px Vazirmatn, sans-serif';
+      ctx.fillText('آرشیو تخصصی', 925, 112);
+    }
+
+    // Main programme artwork, framed as the visual hero.
     const firstShow = shows[0] as any;
     const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
     const legacyImageList = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
     const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
-      || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\//i.test(value as string) || /^https:\/\//i.test(value as string)))
+      || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\\//i.test(value as string) || /^https:\\/\\//i.test(value as string)))
       || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
+    const artX = 56, artY = 205, artW = 968, artH = 535;
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath(); ctx.roundRect(artX, artY, artW, artH, 34); ctx.fill();
+    let coverDrawn = false;
     if (typeof coverSource === 'string') {
       try {
-        const image = await loadImage(coverSource);
+        const artwork = await loadImage(coverSource);
         ctx.save();
-        ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-        drawCover(image, 64, 300, 952, 870);
-        ctx.fillStyle = 'rgba(2, 18, 14, 0.30)';
-        ctx.fillRect(0, 0, 952, 870);
+        ctx.beginPath(); ctx.roundRect(artX, artY, artW, artH, 34); ctx.clip();
+        drawCover(artwork, artX, artY, artW, artH);
         ctx.restore();
         coverDrawn = true;
-      } catch {
-        // Try the actual video frame below.
-      }
-    }
-    if (!coverDrawn && typeof directVideoUrl === 'string' && directVideoUrl) {
-      const video = document.createElement('video');
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = 'auto';
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const timer = window.setTimeout(() => reject(new Error('video preview timeout')), 9000);
-          video.onloadeddata = () => { window.clearTimeout(timer); resolve(); };
-          video.onerror = () => { window.clearTimeout(timer); reject(new Error('video preview decode failed')); };
-          video.src = directVideoUrl;
-          video.load();
-        });
-        if (video.videoWidth > 0 && video.videoHeight > 0) {
-          ctx.save();
-          ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-          drawCover(video, 64, 300, 952, 870);
-          ctx.fillStyle = 'rgba(2, 18, 14, 0.26)';
-          ctx.fillRect(0, 0, 952, 870);
-          ctx.restore();
-          coverDrawn = true;
-        }
-      } catch {
-        // The branded background remains a valid cover if video decoding fails.
-      } finally {
-        video.removeAttribute('src');
-        video.load();
-      }
+      } catch { /* use the designed fallback below */ }
     }
     if (!coverDrawn) {
-      ctx.save();
-      ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-      const fallback = ctx.createLinearGradient(64, 300, 1016, 1170);
-      fallback.addColorStop(0, 'rgba(24, 150, 105, 0.75)');
-      fallback.addColorStop(1, 'rgba(4, 29, 31, 0.96)');
+      const fallback = ctx.createLinearGradient(artX, artY, artX + artW, artY + artH);
+      fallback.addColorStop(0, '#176c50');
+      fallback.addColorStop(1, '#09241e');
       ctx.fillStyle = fallback;
-      ctx.fillRect(64, 300, 952, 870);
-      ctx.restore();
+      ctx.beginPath(); ctx.roundRect(artX, artY, artW, artH, 34); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.font = 'bold 50px Vazirmatn, sans-serif';
+      ctx.fillText('تصویر برنامه', 540, 485);
     }
+    // Subtle lower gradient keeps the image legible without obscuring it.
+    const imageShade = ctx.createLinearGradient(0, 570, 0, 740);
+    imageShade.addColorStop(0, 'rgba(0,0,0,0)');
+    imageShade.addColorStop(1, 'rgba(0,0,0,0.42)');
+    ctx.fillStyle = imageShade;
+    ctx.fillRect(artX, 570, artW, 170);
 
-    // Brand header and logo.
-    try {
-      const logo = await loadImage('/banke-rasane-logo.png');
-      const scale = Math.min(220 / logo.naturalWidth, 112 / logo.naturalHeight);
-      const width = logo.naturalWidth * scale;
-      const height = logo.naturalHeight * scale;
-      ctx.drawImage(logo, (1080 - width) / 2, 70, width, height);
-    } catch {
-      ctx.fillStyle = '#f0fdf4';
-      ctx.font = 'bold 44px Vazirmatn, sans-serif';
-      ctx.fillText('بانک رسانه', 540, 140);
-    }
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.78)';
-    ctx.font = '26px Vazirmatn, sans-serif';
-    ctx.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 540, 230);
+    // Programme details panel.
+    ctx.fillStyle = 'rgba(2, 20, 16, 0.86)';
+    ctx.beginPath(); ctx.roundRect(56, 775, 968, 475, 34); ctx.fill();
+    ctx.strokeStyle = 'rgba(214, 185, 125, 0.36)';
+    ctx.lineWidth = 2; ctx.stroke();
 
-    // Dark glass text panel.
-    ctx.fillStyle = 'rgba(3, 23, 19, 0.78)';
-    ctx.beginPath(); ctx.roundRect(64, 1210, 952, 560, 48); ctx.fill();
-    ctx.strokeStyle = 'rgba(167, 243, 208, 0.28)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 64px Vazirmatn, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f8fafc';
     const heading = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
-    const titleLines = wrapText(heading, 'bold 64px Vazirmatn, sans-serif', 850, 2);
-    titleLines.forEach((line, index) => ctx.fillText(line, 540, 1310 + index * 78));
+    const titleLines = wrapText(heading, 'bold 58px Vazirmatn, sans-serif', 850, 2);
+    titleLines.forEach((line, index) => ctx.fillText(line, 540, 858 + index * 68));
 
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.88)';
+    const category = String(shows[0]?.category || '').replace(/^\\s*\\d+\\s*[.٫-]\\s*/, '').split('|')[0].trim();
+    if (category) {
+      ctx.font = 'bold 25px Vazirmatn, sans-serif';
+      const chipWidth = Math.min(850, Math.max(300, ctx.measureText(category).width + 76));
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.20)';
+      ctx.beginPath(); ctx.roundRect((1080 - chipWidth) / 2, 925, chipWidth, 54, 27); ctx.fill();
+      ctx.strokeStyle = 'rgba(167, 243, 208, 0.38)'; ctx.stroke();
+      ctx.fillStyle = '#d1fae5';
+      ctx.fillText(category, 540, 961);
+    }
+
+    const capacity = shows.length === 1 ? String((shows[0] as any)?.operationalCapacity || '').trim() : '';
+    if (capacity) {
+      ctx.fillStyle = 'rgba(212, 175, 95, 0.16)';
+      ctx.beginPath(); ctx.roundRect(260, 995, 560, 48, 24); ctx.fill();
+      ctx.fillStyle = '#ead6a8';
+      ctx.font = 'bold 22px Vazirmatn, sans-serif';
+      ctx.fillText('ظرفیت بهره‌برداری: ' + capacity, 540, 1027);
+    }
+
+    ctx.fillStyle = 'rgba(240, 253, 244, 0.86)';
     const description = shows.length === 1
       ? String(shows[0]?.descriptionFa || shows[0]?.summary || '')
       : shows.slice(0, 4).map((show: any) => show.name).join(' • ');
-    const descriptionLines = wrapText(description || postText, '30px Vazirmatn, sans-serif', 840, 4);
-    const descriptionY = 1310 + titleLines.length * 78 + 45;
-    descriptionLines.forEach((line, index) => ctx.fillText(line, 540, descriptionY + index * 44));
+    const descriptionLines = wrapText(description, '25px Vazirmatn, sans-serif', 850, 3);
+    const descriptionY = capacity ? 1100 : 1075;
+    descriptionLines.forEach((line, index) => ctx.fillText(line, 540, descriptionY + index * 39));
 
-    // Genre chip.
-    const category = String(shows[0]?.category || 'تاک‌شو').replace(/^\d+\.\s*/, '').split('|')[0];
-    ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
-    ctx.beginPath(); ctx.roundRect(280, 1680, 520, 62, 31); ctx.fill();
-    ctx.strokeStyle = 'rgba(167, 243, 208, 0.45)';
-    ctx.stroke();
-    ctx.fillStyle = '#d1fae5';
-    ctx.font = 'bold 28px Vazirmatn, sans-serif';
-    ctx.fillText(category, 540, 1721);
-
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.65)';
-    ctx.font = '24px Vazirmatn, sans-serif';
-    ctx.fillText('بانک رسانه  •  BankResaneh', 540, 1840);
+    ctx.strokeStyle = 'rgba(210, 178, 112, 0.28)';
+    ctx.beginPath(); ctx.moveTo(110, 1195); ctx.lineTo(970, 1195); ctx.stroke();
+    ctx.fillStyle = 'rgba(240, 253, 244, 0.66)';
+    ctx.font = '20px Vazirmatn, sans-serif';
+    ctx.fillText('BANKRESANEH  •  آرشیو تخصصی برنامه‌های تلویزیونی', 540, 1228);
 
     canvas.toBlob(async (blob) => {
       if (!blob) {
