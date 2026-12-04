@@ -184,9 +184,9 @@ async function fetchWikipediaShowImage(title: string): Promise<string | null> {
  * program link works in the add/edit flow — network sites, news pages, show
  * pages, streaming portals — not just IMDb/Wikipedia.
  */
-async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; description?: string; image?: string }> {
-  const out: { title?: string; description?: string; image?: string } = {};
-  if (isPrivateOrReservedHost(pageUrl.hostname)) return out;
+async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; description?: string; image?: string; blocked?: boolean }> {
+  const out: { title?: string; description?: string; image?: string; blocked?: boolean } = {};
+  if (isPrivateOrReservedHost(pageUrl.hostname)) return { blocked: true };
   const response = await fetchRetry(pageUrl.href, {
     headers: {
       'User-Agent': BROWSER_UA,
@@ -194,7 +194,8 @@ async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; descri
       'Accept-Language': 'fa,en;q=0.8',
     },
   }, 1);
-  if (!response) return out;
+  // Non-OK / unreachable / bot-challenge: the source refused server-side access.
+  if (!response) return { blocked: true };
   let html = '';
   try { html = await response.text(); } catch { return out; }
   if (html.length > 3_000_000) html = html.slice(0, 3_000_000);
@@ -237,6 +238,9 @@ async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; descri
       if (title) out.title = title.slice(0, 300);
     }
   }
+  // Neither share metadata nor a real <title>: this is a bot-challenge or
+  // interstitial page, i.e. the source blocked server-side access.
+  if (!out.title && !out.description && !out.image) return { blocked: true };
   return out;
 }
 
@@ -470,6 +474,12 @@ export async function POST(request: NextRequest) {
       if (generic.title && !info.title) info.title = generic.title;
       if (generic.description && !info.description) info.description = generic.description;
       if (generic.image && !info.image) info.image = generic.image;
+      if (!info.title && !info.description && !info.image) {
+        const error = generic.blocked
+          ? 'سایت منبع درخواست‌های سرور ما را مسدود می‌کند و اجازهٔ خواندن اطلاعات نمی‌دهد؛ لینک مستقیم تصویر (پایان‌یافته با jpg/png/webp) یا لینک IMDb/ویکی‌پدیا را امتحان کنید'
+          : 'از این صفحه متادیتای اشتراک‌گذاری (og:title/og:image) استخراج نشد؛ لینک صفحهٔ دقیق‌تر برنامه یا لینک مستقیم تصویر را بدهید';
+        return NextResponse.json({ error }, { status: generic.blocked ? 502 : 404 });
+      }
     }
 
     if (!info.title && !info.description && !info.image) {
