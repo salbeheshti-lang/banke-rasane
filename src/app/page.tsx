@@ -4543,6 +4543,29 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
   );
   // Detect Islamic-country mentions for the country badges.
   const countries = detectCountries(show);
+  const pdfGenreRows = (() => {
+    const counts = new Map<string, number>();
+    for (const show of shows) {
+      const genre = (show.category || 'سایر').replace(/^\\d+\\.\\s*/, '').trim() || 'سایر';
+      counts.set(genre, (counts.get(genre) || 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  })();
+  const pdfPreviewDetails = shows.map((show, index) => ({
+    index: index + 1,
+    name: show.name || '—',
+    category: (show.category || '—').replace(/^\\d+\\.\\s*/, ''),
+    description: show.summary || show.descriptionFa || '—',
+    details: [
+      show.country && 'کشور: ' + show.country,
+      show.source && 'منبع: ' + show.source,
+      show.size && 'اندازه: ' + show.size,
+      show.style && 'سبک: ' + show.style,
+      show.viewers && 'مخاطب: ' + show.viewers,
+      show.operationalCapacity && 'ظرفیت بهره‌برداری: ' + show.operationalCapacity,
+    ].filter(Boolean).join(' · ') || '—',
+  }));
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-content animate-modal-enter" onClick={(e) => e.stopPropagation()}>
@@ -8669,11 +8692,103 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                 </div>
               )}
               {pdfReady && !pdfPreviewLoading && (
-                <iframe
-                  title="پیش‌نمایش واقعی PDF گزارش"
-                  src={pdfPreviewUrl}
-                  style={{ display: 'block', width: '100%', height: '68vh', border: 0, background: '#fff' }}
-                />
+                <div
+                  role="document"
+                  aria-label="پیش‌نمایش سند گزارش"
+                  dir="rtl"
+                  className="w-full overflow-y-auto"
+                  style={{ maxHeight: '72vh', background: '#e8ece9', padding: '18px 10px' }}
+                >
+                  <article
+                    className="mx-auto"
+                    style={{
+                      width: '100%',
+                      maxWidth: '794px',
+                      minHeight: '1050px',
+                      padding: 'clamp(20px, 5vw, 52px)',
+                      background: '#fff',
+                      color: '#172b22',
+                      boxShadow: '0 4px 22px rgba(15, 23, 42, 0.14)',
+                      fontFamily: 'Vazirmatn, Tahoma, sans-serif',
+                      lineHeight: 1.9,
+                    }}
+                  >
+                    <header style={{ textAlign: 'center', borderBottom: '3px solid #075B3B', paddingBottom: 22, marginBottom: 24 }}>
+                      <div style={{ color: '#64748b', fontSize: 12, marginBottom: 8 }}>گزارش رسمی آرشیو برنامه‌ها</div>
+                      <div style={{ color: '#075B3B', fontWeight: 900, fontSize: 27 }}>بانک رسانه</div>
+                      <div style={{ color: '#334155', fontWeight: 700, fontSize: 13, marginTop: 10 }}>{reportOrganization}</div>
+                      <h3 style={{ color: '#075B3B', fontWeight: 900, fontSize: 23, margin: '26px 0 4px' }}>{reportTitle}</h3>
+                      <div style={{ color: '#64748b', fontSize: 13 }}>{reportSubtitle}</div>
+                      <div style={{ color: '#64748b', fontSize: 11, marginTop: 14 }}>تاریخ تهیه: {new Date().toLocaleDateString('fa-IR')}</div>
+                    </header>
+
+                    <section style={{ marginBottom: 26 }}>
+                      <h4 style={{ color: '#075B3B', fontWeight: 800, fontSize: 16, borderBottom: '1px solid #d7e5dc', paddingBottom: 7, marginBottom: 12 }}>خلاصه اجرایی</h4>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+                        <div style={{ background: '#e8f5ee', borderRadius: 8, padding: 12, textAlign: 'center' }}>
+                          <div style={{ color: '#64748b', fontSize: 11 }}>تعداد برنامه‌ها</div>
+                          <strong style={{ color: '#075B3B', fontSize: 20 }}>{shows.length.toLocaleString('fa-IR')}</strong>
+                        </div>
+                        <div style={{ background: '#e8f5ee', borderRadius: 8, padding: 12, textAlign: 'center' }}>
+                          <div style={{ color: '#64748b', fontSize: 11 }}>تعداد ژانرها</div>
+                          <strong style={{ color: '#075B3B', fontSize: 20 }}>{pdfGenreRows.length.toLocaleString('fa-IR')}</strong>
+                        </div>
+                      </div>
+                    </section>
+
+                    <section style={{ marginBottom: 26 }}>
+                      <h4 style={{ color: '#075B3B', fontWeight: 800, fontSize: 16, borderBottom: '1px solid #d7e5dc', paddingBottom: 7, marginBottom: 10 }}>توزیع برنامه‌ها بر اساس ژانر</h4>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                        <thead><tr style={{ background: '#075B3B', color: '#fff' }}>
+                          <th style={{ padding: 8, textAlign: 'right' }}>ژانر</th>
+                          <th style={{ padding: 8, textAlign: 'center' }}>تعداد</th>
+                          <th style={{ padding: 8, textAlign: 'center' }}>سهم از کل</th>
+                        </tr></thead>
+                        <tbody>{pdfGenreRows.map(([genre, count]) => (
+                          <tr key={genre}>
+                            <td style={{ borderBottom: '1px solid #e2e8f0', padding: 7 }}>{genre}</td>
+                            <td style={{ borderBottom: '1px solid #e2e8f0', padding: 7, textAlign: 'center' }}>{count.toLocaleString('fa-IR')}</td>
+                            <td style={{ borderBottom: '1px solid #e2e8f0', padding: 7, textAlign: 'center' }}>{shows.length ? (count / shows.length * 100).toFixed(1).replace('.', '٫') + '٪' : '۰٪'}</td>
+                          </tr>
+                        ))}</tbody>
+                      </table>
+                    </section>
+
+                    <section>
+                      <h4 style={{ color: '#075B3B', fontWeight: 800, fontSize: 16, borderBottom: '1px solid #d7e5dc', paddingBottom: 7, marginBottom: 10 }}>فهرست تفصیلی برنامه‌ها</h4>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
+                        <thead><tr style={{ background: '#075B3B', color: '#fff' }}>
+                          <th style={{ padding: 7, textAlign: 'center' }}>ردیف</th>
+                          <th style={{ padding: 7, textAlign: 'right' }}>نام برنامه و مشخصات</th>
+                          <th style={{ padding: 7, textAlign: 'right' }}>ژانر و توضیحات</th>
+                        </tr></thead>
+                        <tbody>{pdfPreviewDetails.map((item) => (
+                          <tr key={item.index}>
+                            <td style={{ borderBottom: '1px solid #e2e8f0', padding: 7, textAlign: 'center', verticalAlign: 'top' }}>{item.index.toLocaleString('fa-IR')}</td>
+                            <td style={{ borderBottom: '1px solid #e2e8f0', padding: 7, verticalAlign: 'top' }}>
+                              <strong>{item.name}</strong>
+                              <div style={{ color: '#64748b', fontSize: 10, marginTop: 3 }}>{item.details}</div>
+                            </td>
+                            <td style={{ borderBottom: '1px solid #e2e8f0', padding: 7, verticalAlign: 'top' }}>
+                              <strong>{item.category}</strong>
+                              <div style={{ marginTop: 3, whiteSpace: 'pre-wrap' }}>{item.description}</div>
+                            </td>
+                          </tr>
+                        ))}</tbody>
+                      </table>
+                    </section>
+
+                    {editReportText.trim() && (
+                      <section style={{ marginTop: 26, padding: 14, background: '#f8fafc', borderRight: '3px solid #075B3B', whiteSpace: 'pre-wrap' }}>
+                        <h4 style={{ color: '#075B3B', fontWeight: 800, marginBottom: 6 }}>یادداشت پایانی</h4>
+                        {editReportText}
+                      </section>
+                    )}
+                    <footer style={{ borderTop: '1px solid #d7e5dc', marginTop: 28, paddingTop: 10, color: '#64748b', fontSize: 10, textAlign: 'center' }}>
+                      {reportOrganization} · مانیتورینگ مرکز طرح و برنامه سیما
+                    </footer>
+                  </article>
+                </div>
               )}
             </div>
           )}
