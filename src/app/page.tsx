@@ -9987,8 +9987,9 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
     }
   };
 
-  // Super admins have all permissions and cannot be modified
+  // Admin and manager permissions are role-fixed; viewers may receive PDF export only.
   const isSuper = user.isSuperAdmin;
+  const isRoleFixed = user.role !== 'viewer';
 
   return (
     <div className="p-3 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)' }}>
@@ -9997,24 +9998,24 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
         {isSuper && <span className="mr-2 text-[10px]" style={{ color: '#10b981' }}>({lang === 'fa' ? 'مدیر اصلی — همه اختیارات' : 'Super admin — all permissions'})</span>}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {Object.keys(PERMISSION_LABELS).map(perm => {
+        {Object.keys(PERMISSION_LABELS).filter(perm => user.role !== 'viewer' || perm === 'export_reports').map(perm => {
           const label = lang === 'fa' ? PERMISSION_LABELS[perm].fa : PERMISSION_LABELS[perm].en;
-          const checked = isSuper || perms.has(perm);
+          const checked = isSuper || (isRoleFixed ? (user.role === 'admin' || user.role === 'manager') : perms.has(perm));
           return (
             <label
               key={perm}
               className="flex items-center gap-2 p-2 rounded-lg cursor-pointer transition-colors"
               style={{
                 background: checked ? 'rgba(16, 185, 129, 0.08)' : 'transparent',
-                opacity: isSuper ? 0.6 : 1,
-                cursor: isSuper ? 'not-allowed' : 'pointer',
+                opacity: isSuper || isRoleFixed ? 0.6 : 1,
+                cursor: isSuper || isRoleFixed ? 'not-allowed' : 'pointer',
               }}
             >
               <input
                 type="checkbox"
                 checked={checked}
-                disabled={isSuper}
-                onChange={() => !isSuper && toggle(perm)}
+                disabled={isSuper || isRoleFixed}
+                onChange={() => !isSuper && !isRoleFixed && toggle(perm)}
                 style={{ accentColor: '#10b981', width: '16px', height: '16px' }}
               />
               <span className="text-xs" style={{ color: checked ? '#10b981' : 'rgba(244, 255, 255, 0.7)' }}>
