@@ -1359,7 +1359,7 @@ function HomeInner() {
         onOpenSettings={() => { setShowSettings(true); setDrawerOpen(false); }}
         onOpenProfile={() => { setShowUserProfile(true); setDrawerOpen(false); }}
         currentUser={currentUser}
-        isAdmin={isAdmin}
+        isAdmin={currentUser.role === 'admin' || currentUser.isSuperAdmin === true}
         talkShows={talkShows}
         genres={genres}
       />
