@@ -1009,10 +1009,11 @@ function HomeInner() {
 
   // Role helpers — enforce the effective server-issued permission set in the UI.
   const role = currentUser?.role || null;
-  const hasPermission = (permission: string) => currentUser?.isSuperAdmin === true ||
-    (Array.isArray(currentUser?.permissions)
-      ? currentUser.permissions.includes(permission)
-      : role === 'admin' || (role === 'editor' && ['add_shows', 'edit_shows', 'export_reports'].includes(permission)));
+  const hasPermission = (permission: string) =>
+    currentUser?.isSuperAdmin === true ||
+    role === 'admin' ||
+    role === 'manager' ||
+    (Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission));
   const canEdit = hasPermission('add_shows') || hasPermission('edit_shows');
   const isAdmin = role === 'admin';
 
