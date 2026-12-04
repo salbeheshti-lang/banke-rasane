@@ -7383,85 +7383,108 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         }
       }
 
-      // Minimal cinematic 16:9 card: full-bleed programme image, subtle title strip,
-      // and the two official institutional marks in a dark footer.
+      // Shared concept-4 renderer: direct-send artwork matches the on-screen preview.
       const canvas = document.createElement('canvas');
       canvas.width = 1920;
       canvas.height = 1080;
       const context = canvas.getContext('2d');
       if (!context) throw new Error('امکان آماده‌سازی تصویر افقی برای انتشار وجود ندارد');
       context.direction = 'rtl';
-      const loadOfficialMark = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
-        const image = document.createElement('img');
-        image.onload = () => resolve(image);
-        image.onerror = () => reject(new Error('official logo decode failed'));
-        image.src = src;
-      });
-      const drawContained = (image: HTMLImageElement, x: number, y: number, width: number, height: number) => {
-        const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
-        const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
-        context.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
-      };
       const drawCover = (image: CanvasImageSource, sourceWidth: number, sourceHeight: number, x: number, y: number, width: number, height: number) => {
         const scale = Math.max(width / sourceWidth, height / sourceHeight);
         const sw = width / scale, sh = height / scale;
         context.drawImage(image, (sourceWidth - sw) / 2, (sourceHeight - sh) / 2, sw, sh, x, y, width, height);
       };
-      let appLogoImage: HTMLImageElement | null = null;
-      try { appLogoImage = await loadOfficialMark('/banke-rasane-logo.png'); } catch { appLogoImage = null; }
-      if (!organizationLogoImage) {
-        try { organizationLogoImage = await loadOfficialMark(CLIENT_BRANDING.logoColorPath); } catch { organizationLogoImage = null; }
-      }
-      const footerHeight = 136;
-      const photoX = 22, photoY = 22, photoW = 1876, photoH = 900;
-      context.fillStyle = '#071b15';
+      const drawRibbon = (x1: number, y1: number, x2: number, y2: number, ribbonWidth: number) => {
+        const dx = x2 - x1, dy = y2 - y1, length = Math.hypot(dx, dy);
+        context.save();
+        context.translate(x1, y1);
+        context.rotate(Math.atan2(dy, dx));
+        context.shadowColor = 'rgba(0,0,0,.42)';
+        context.shadowBlur = 22;
+        context.shadowOffsetY = 8;
+        const ribbon = context.createLinearGradient(0, -ribbonWidth / 2, 0, ribbonWidth / 2);
+        ribbon.addColorStop(0, 'rgba(6,24,19,.94)');
+        ribbon.addColorStop(.48, 'rgba(17,91,67,.82)');
+        ribbon.addColorStop(1, 'rgba(3,19,15,.96)');
+        context.fillStyle = ribbon;
+        context.fillRect(0, -ribbonWidth / 2, length, ribbonWidth);
+        context.shadowBlur = 0;
+        context.shadowOffsetY = 0;
+        context.strokeStyle = 'rgba(226,190,108,.98)';
+        context.lineWidth = 3;
+        context.strokeRect(1, -ribbonWidth / 2 + 2, length - 2, ribbonWidth - 4);
+        context.strokeStyle = 'rgba(89,190,145,.9)';
+        context.lineWidth = 2;
+        context.strokeRect(1, -ribbonWidth / 2 + 8, length - 2, ribbonWidth - 16);
+        for (let x = 16; x < length - 12; x += 34) {
+          context.fillStyle = 'rgba(226,238,226,.88)';
+          context.strokeStyle = 'rgba(222,181,91,.8)';
+          context.lineWidth = 1.2;
+          context.beginPath(); context.roundRect(x, -ribbonWidth / 2 + 11, 19, 10, 3); context.fill(); context.stroke();
+          context.beginPath(); context.roundRect(x, ribbonWidth / 2 - 21, 19, 10, 3); context.fill(); context.stroke();
+        }
+        context.restore();
+      };
+      context.fillStyle = '#123b30';
       context.fillRect(0, 0, 1920, 1080);
       if (coverMedia) {
         const sourceWidth = 'videoWidth' in coverMedia ? coverMedia.videoWidth : coverMedia.naturalWidth;
         const sourceHeight = 'videoHeight' in coverMedia ? coverMedia.videoHeight : coverMedia.naturalHeight;
-        if (sourceWidth > 0 && sourceHeight > 0) {
-          context.save();
-          context.beginPath();
-          context.roundRect(photoX, photoY, photoW, photoH, 18);
-          context.clip();
-          drawCover(coverMedia, sourceWidth, sourceHeight, photoX, photoY, photoW, photoH);
-          context.restore();
-        }
-      } else {
-        context.fillStyle = '#102d23';
-        context.fillRect(photoX, photoY, photoW, photoH);
+        if (sourceWidth > 0 && sourceHeight > 0) drawCover(coverMedia, sourceWidth, sourceHeight, 0, 0, 1920, 1080);
       }
-      // Fine emerald/gold frame, kept deliberately restrained.
-      context.strokeStyle = 'rgba(211,180,112,.78)';
-      context.lineWidth = 2;
-      context.beginPath();
-      context.roundRect(photoX, photoY, photoW, photoH, 18);
-      context.stroke();
-      // Translucent title band overlays the photograph; it is not a separate panel.
-      const titleBand = context.createLinearGradient(0, photoY, 0, photoY + 150);
-      titleBand.addColorStop(0, 'rgba(3,18,14,.78)');
-      titleBand.addColorStop(1, 'rgba(3,18,14,0)');
-      context.fillStyle = titleBand;
-      context.fillRect(photoX + 2, photoY + 2, photoW - 4, 154);
-      const cardTitle = shows.length === 1 ? String(shows[0]?.name || '') : 'برنامه‌های منتخب';
+      context.save();
+      context.shadowColor = 'rgba(5,25,20,.48)';
+      context.shadowBlur = 54;
+      context.shadowOffsetX = -12;
+      context.shadowOffsetY = -18;
+      const plaque = new Path2D();
+      plaque.moveTo(1430, 650); plaque.lineTo(1920, 565); plaque.lineTo(1920, 1080); plaque.lineTo(1195, 1080); plaque.closePath();
+      const glass = context.createLinearGradient(1280, 620, 1900, 1080);
+      glass.addColorStop(0, 'rgba(232,246,239,.70)');
+      glass.addColorStop(.42, 'rgba(207,231,218,.56)');
+      glass.addColorStop(1, 'rgba(16,91,67,.66)');
+      context.fillStyle = glass;
+      context.fill(plaque);
+      context.restore();
+      context.save();
+      context.clip(plaque);
+      drawRibbon(1450, 650, 1240, 1040, 76);
+      const sheen = context.createLinearGradient(1320, 620, 1870, 1020);
+      sheen.addColorStop(0, 'rgba(255,255,255,.50)');
+      sheen.addColorStop(.24, 'rgba(255,255,255,.06)');
+      sheen.addColorStop(.62, 'rgba(255,255,255,.16)');
+      sheen.addColorStop(1, 'rgba(255,255,255,.02)');
+      context.fillStyle = sheen;
+      context.fillRect(1180, 560, 800, 560);
+      context.strokeStyle = 'rgba(255,255,255,.76)';
+      context.lineWidth = 3;
+      context.beginPath(); context.moveTo(1430,650); context.lineTo(1920,565); context.stroke();
+      context.strokeStyle = 'rgba(202,166,83,.98)';
+      context.lineWidth = 7;
+      context.beginPath(); context.moveTo(1405,665); context.lineTo(1895,580); context.stroke();
+      context.strokeStyle = 'rgba(21,105,76,.88)';
+      context.lineWidth = 13;
+      context.beginPath(); context.moveTo(1210,1060); context.lineTo(1910,1060); context.stroke();
+      const heading = shows.length === 1 ? String(shows[0]?.name || '') : 'برنامه‌های منتخب';
       context.direction = 'rtl';
       context.textAlign = 'center';
-      context.fillStyle = '#fffdf6';
-      context.shadowColor = 'rgba(0,0,0,.42)';
-      context.shadowBlur = 12;
-      context.font = 'bold 62px Vazirmatn, sans-serif';
-      context.fillText(cardTitle, 960, 112, 1660);
+      context.shadowColor = 'rgba(0,35,25,.32)';
+      context.shadowBlur = 18;
+      context.shadowOffsetY = 5;
+      context.fillStyle = '#123e31';
+      context.font = 'bold 78px Vazirmatn, sans-serif';
+      context.fillText(heading, 1570, 825, 610);
       context.shadowBlur = 0;
-      // Dark signature strip with the official BankResaneh and organization logos.
-      context.fillStyle = '#061711';
-      context.fillRect(0, 922, 1920, footerHeight);
-      context.fillStyle = 'rgba(211,180,112,.82)';
-      context.fillRect(0, 922, 1920, 2);
-      if (appLogoImage) drawContained(appLogoImage, 830, 944, 118, 92);
-      if (organizationLogoImage) drawContained(organizationLogoImage, 972, 944, 118, 92);
-      context.strokeStyle = 'rgba(211,180,112,.48)';
+      context.shadowOffsetY = 0;
+      context.fillStyle = 'rgba(255,255,255,.34)';
+      context.fillRect(1325,875,540,2);
+      if (appLogoImage) drawContained(appLogoImage,1430,905,170,112);
+      if (organizationLogoImage) drawContained(organizationLogoImage,1640,905,170,112);
+      context.restore();
+      context.strokeStyle = 'rgba(255,255,255,.22)';
       context.lineWidth = 2;
-      context.strokeRect(22, 22, 1876, 1036);
+      context.strokeRect(8,8,1904,1072);
       publishImageUrl = canvas.toDataURL('image/jpeg', 0.88);
       if (coverVideo) {
         coverVideo.removeAttribute('src');
