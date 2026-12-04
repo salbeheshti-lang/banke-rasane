@@ -101,7 +101,6 @@ type ShowRow = {
   videos?: string[];
   isFilm?: boolean;
   decorIncluded?: boolean;
-  programLogo?: string;
 };
 
 const text = (value: unknown, fallback = '—') =>
@@ -142,7 +141,7 @@ export async function POST(request: NextRequest) {
     // Only administrators/managers may customize the report template.
     // Enforce this on the server too; hiding edit controls in the UI is not
     // an authorization boundary.
-    const canCustomizeReport = gate.user.role === 'admin' ||
+    const canCustomizeReport = gate.user.role === 'admin' || gate.user.role === 'manager' ||
       gate.user.isSuperAdmin === true ||
       (Array.isArray(gate.user.permissions) && gate.user.permissions.includes('manage_settings'));
     const title = canCustomizeReport ? text(body.title, saved.title) : text(saved.title);
@@ -174,12 +173,10 @@ export async function POST(request: NextRequest) {
       .sort((a, b) => b[1] - a[1])
       .map(([category, count]) => [category, count.toLocaleString('fa-IR'), (count / shows.length * 100).toFixed(1) + '٪']);
 
-    // PDF content remains text-only. Only the programme and organization
-    // brand marks are embedded in the cover and running header.
-    const programLogoDataUrls = [...new Set(shows
-      .map(show => show.programLogo)
-      .filter((value): value is string => typeof value === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/i.test(value)))].slice(0, 6);
-    const primaryProgramLogoDataUrl = programLogoDataUrls[0] || '';
+    // The report template is deliberately image-free except for the two fixed
+    // brand marks: BankResaneh and the organization. Never read show artwork,
+    // gallery images, posters, or per-program logos into the PDF.
+    const organizationLogoDataUrl = logoDataUrl || clientLogoDataUrl;
 
     const pdfModule: any = await import('@digicole/pdfmake-rtl');
     const pdfMake: any = pdfModule.default || pdfModule;
@@ -209,10 +206,9 @@ export async function POST(request: NextRequest) {
     const brandGreen = '#075B3B';
     const lightGreen = '#E8F5EE';
 
-    // ── Running header: programme logo + organization logo + report title.
-    //    The app mark remains on the cover ribbon, not in the report header. ──
+    // ── Running header on EVERY page: BankResaneh + organization logos.
     const headerColumns: any[] = [];
-    if (primaryProgramLogoDataUrl) headerColumns.push({ image: primaryProgramLogoDataUrl, width: 24, alignment: 'right', margin: [0, 0, 0, 0] });
+    if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 26, alignment: 'right', margin: [0, 0, 0, 0] });
     headerColumns.push({
       width: '*',
       text: title,
@@ -222,8 +218,7 @@ export async function POST(request: NextRequest) {
       bold: true,
       margin: [0, 4, 0, 0],
     });
-    if (logoDataUrl) headerColumns.push({ image: logoDataUrl, width: 22, alignment: 'left', margin: [0, 0, 0, 0] });
-    else if (clientLogoDataUrl) headerColumns.push({ image: clientLogoDataUrl, width: 22, alignment: 'left', margin: [0, 0, 0, 0] });
+    if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, width: 26, alignment: 'left', margin: [0, 0, 0, 0] });
 
     const docDefinition: any = {
       pageSize: 'A4',
@@ -245,11 +240,7 @@ export async function POST(request: NextRequest) {
         section: { fontSize: 14, bold: true, color: brandGreen, margin: [0, 16, 0, 8] },
         small: { fontSize: 8, color: '#64748B' },
       },
-      header: (page: number) => {
-        // The cover page (page 1) has its own full logo block; skip the
-        // running header there to avoid duplication.
-        if (page === 1) return null;
-        return {
+      header: (_page: number) => {
           margin: [32, 14, 32, 4],
           columns: headerColumns,
           columnGap: 8,
@@ -289,12 +280,6 @@ export async function POST(request: NextRequest) {
         },
         // Organization logo — prominent, centered.
         ...((logoDataUrl || clientLogoDataUrl) ? [{ image: logoDataUrl || clientLogoDataUrl, width: 90, alignment: 'center', margin: [0, 8, 0, 12] }] : []),
-        ...(programLogoDataUrls.length ? [{
-          columns: programLogoDataUrls.map((image) => ({ image, fit: [54, 54], alignment: 'center', margin: [4, 4, 4, 10] })),
-          columnGap: 10,
-          alignment: 'center',
-          margin: [0, 4, 0, 12],
-        }] : []),
         // Report title + subtitle.
         { text: title, style: 'coverTitle' },
         { text: subtitle, style: 'coverSubtitle' },
@@ -326,14 +311,9 @@ export async function POST(request: NextRequest) {
           layout: 'noBorders',
           margin: [0, 0, 0, 16],
         },
-        // Organization identity line.
-        {
-          columns: [
-            { text: CLIENT_BRANDING.organizationFa, alignment: 'right', fontSize: 9, color: '#334155' },
-            ...(clientLogoDataUrl ? [{ image: clientLogoDataUrl, width: 30, alignment: 'left' }] : []),
-          ],
-          margin: [0, 0, 0, 8],
-        },
+        // Organization identity text; the organization mark is already in
+        // the shared two-logo header on this and every subsequent page.
+        { text: CLIENT_BRANDING.organizationFa, alignment: 'center', fontSize: 9, color: '#334155', margin: [0, 0, 0, 8] },
         // Force the detailed content onto a fresh page.
         { text: '', pageBreak: 'after' },
 
