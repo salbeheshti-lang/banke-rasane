@@ -8152,7 +8152,8 @@ function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
 // identical to the downloaded file, including on iOS browsers without an
 // embedded native PDF viewer.
 function PdfBlobPreview({ blob }: { blob: Blob }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const pagesRef = useRef<HTMLDivElement | null>(null);
   const [status, setStatus] = useState('در حال بارگذاری موتور نمایش PDF…');
   const [error, setError] = useState('');
 
@@ -8160,8 +8161,9 @@ function PdfBlobPreview({ blob }: { blob: Blob }) {
     let cancelled = false;
     let pdfDocument: any = null;
     let observer: IntersectionObserver | null = null;
-    const container = containerRef.current;
-    if (!container) return;
+    const container = scrollRef.current;
+    const pagesContainer = pagesRef.current;
+    if (!container || !pagesContainer) return;
 
     const loadPdfJs = () => new Promise<any>((resolve, reject) => {
       const w = window as Window & { pdfjsLib?: any };
@@ -8190,7 +8192,7 @@ function PdfBlobPreview({ blob }: { blob: Blob }) {
         const bytes = new Uint8Array(await blob.arrayBuffer());
         pdfDocument = await pdfjs.getDocument({ data: bytes }).promise;
         if (cancelled) return;
-        container.replaceChildren();
+        pagesContainer.replaceChildren();
         setStatus('');
         const pageElements: Array<{ pageNumber: number; host: HTMLDivElement; width: number; height: number }> = [];
 
@@ -8207,7 +8209,7 @@ function PdfBlobPreview({ blob }: { blob: Blob }) {
           host.style.background = '#fff';
           host.style.boxShadow = '0 3px 16px rgba(15,23,42,.16)';
           host.style.overflow = 'hidden';
-          container.appendChild(host);
+          pagesContainer.appendChild(host);
           pageElements.push({ pageNumber, host, width: baseViewport.width, height: baseViewport.height });
         }
 
@@ -8259,13 +8261,13 @@ function PdfBlobPreview({ blob }: { blob: Blob }) {
       cancelled = true;
       observer?.disconnect();
       try { pdfDocument?.destroy(); } catch { /* ignore cleanup errors */ }
-      container.replaceChildren();
+      pagesContainer.replaceChildren();
     };
   }, [blob]);
 
   return (
     <div
-      ref={containerRef}
+      ref={scrollRef}
       role="document"
       aria-label="پیش‌نمایش دقیق فایل PDF"
       dir="ltr"
@@ -8274,6 +8276,7 @@ function PdfBlobPreview({ blob }: { blob: Blob }) {
     >
       {status && <div className="p-8 text-center text-sm" style={{ color: '#166534' }}>{status}</div>}
       {error && <div role="alert" className="p-5 text-sm" style={{ color: '#b91c1c', background: '#fef2f2' }}>{error}</div>}
+      <div ref={pagesRef} />
     </div>
   );
 }
