@@ -182,6 +182,38 @@ export async function confirmSessionExpiry(res: Response): Promise<boolean> {
   }
 }
 
+
+/**
+ * Retry one feature request when its route returns an isolated 401 but the
+ * canonical session endpoint still confirms the current login. This handles
+ * transient proxy/backend selection mismatches without bypassing auth:
+ * expired sessions are still cleared by confirmSessionExpiry, and the retry
+ * carries the same stored Bearer token plus the selected API origin.
+ */
+export async function fetchWithSessionRecovery(
+  input: RequestInfo | URL,
+  init: RequestInit = {}
+): Promise<Response> {
+  const original = new Request(input, init);
+  const first = await fetch(original.clone());
+  if (first.status !== 401 || typeof window === 'undefined') return first;
+
+  // A real session 401 logs out and clears the token. If /api/auth/me succeeds
+  // (or is temporarily unavailable), preserve the session and retry once.
+  if (await confirmSessionExpiry(first)) return first;
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) return first;
+
+  const headers = new Headers(original.headers);
+  headers.set('Authorization', 'Bearer ' + token);
+  try {
+    headers.set('X-BankResaneh-Api-Base', new URL(getApiBase()).origin);
+  } catch {
+    // The request will retain its existing API routing headers.
+  }
+  return fetch(new Request(original, { headers }));
+}
+
 async function request<T = any>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     ...options,
