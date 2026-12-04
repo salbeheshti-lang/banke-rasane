@@ -1,13 +1,15 @@
 # Blender 4.x — cinematic layered broadcast overlay
 # Run: blender -b --python tools/cinematic_layers.py
 # Outputs a transparent 1920x1080 PNG and a reusable .blend scene.
-import bpy, math
+import bpy, math, os
 from mathutils import Vector
 
 W, H = 1920, 1080
-OUT = bpy.path.abspath("//")
-PNG = OUT + "cinematic_layers_overlay.png"
-BLEND = OUT + "cinematic_layers_scene.blend"
+ROOT = bpy.path.abspath("//")
+OUT = os.path.join(ROOT, "public")
+os.makedirs(OUT, exist_ok=True)
+PNG = os.path.join(OUT, "cinematic-layers-overlay.png")
+BLEND = os.path.join(ROOT, "cinematic_layers_scene.blend")
 
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.object.delete(use_global=False)
