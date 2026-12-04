@@ -5111,12 +5111,19 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // decorImage belongs in the decor gallery; otherwise keep it visible on
       // archive cards by storing it in programImages.
       const isDecorArtwork = !info.programImage && !!info.decorImage && hasDecor(form);
+      // If the metadata parser did not expose an image, pass the original page URL
+      // to the image resolver. It can extract og:image/twitter:image or use the
+      // provider-specific Wikipedia/Commons/IMDb resolver. Never do this for a
+      // mismatched IMDb title, to avoid attaching another programme's artwork.
+      const pageImageFallback = !info.titleMismatch && /^https?:\/\//i.test(String(fetchUrl || '').trim())
+        ? String(fetchUrl).trim()
+        : undefined;
       const importedImage = isDecorArtwork
         ? info.decorImage
-        : (info.programImage || info.image || info.decorImage);
+        : (info.programImage || info.image || info.decorImage || pageImageFallback);
       if (typeof importedImage === 'string' && importedImage) {
         let optimizedImage: string | undefined;
-        if (/^https:\/\//i.test(importedImage)) {
+        if (/^https?:\/\//i.test(importedImage)) {
           const imageStartedAt = Date.now();
           try {
             const imageResponse = await fetchWithSessionRecovery('/api/import-image', {
