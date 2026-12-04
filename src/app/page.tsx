@@ -1031,7 +1031,7 @@ function HomeInner() {
 
       // One-time, loss-aware migration of old browser-only edits into the
       // shared database. Each failed item remains in the local recovery layer.
-      if (hasLegacyChanges && (currentUser.role === 'admin' || currentUser.role === 'editor')) {
+      if (hasLegacyChanges && (currentUser.role === 'admin' || currentUser.role === 'manager')) {
         for (const [key, show] of Object.entries(saved.edited)) {
           try { await api.updateShow(show); }
           catch (error) { remaining.edited[Number(key)] = show; console.warn('[migration] edited show retained locally:', key, error); }
@@ -2213,8 +2213,8 @@ function DrawerMenu({
                     <span
                       className="text-xs px-1.5 py-0.5 rounded-md font-bold"
                       style={{
-                        background: currentUser.role === 'admin' ? 'rgba(220, 38, 38, 0.3)' : currentUser.role === 'editor' ? 'rgba(245, 158, 11, 0.3)' : 'rgba(34, 185, 154, 0.3)',
-                        color: currentUser.role === 'admin' ? '#fca5a5' : currentUser.role === 'editor' ? '#fcd34d' : '#54D9C0',
+                        background: currentUser.role === 'admin' ? 'rgba(220, 38, 38, 0.3)' : currentUser.role === 'manager' ? 'rgba(245, 158, 11, 0.3)' : 'rgba(34, 185, 154, 0.3)',
+                        color: currentUser.role === 'admin' ? '#fca5a5' : currentUser.role === 'manager' ? '#fcd34d' : '#54D9C0',
                         border: '1px solid rgba(255, 255, 255, 0.15)',
                       }}
                     >
@@ -2637,7 +2637,7 @@ function UserProfileModal({ user, onClose, showToast }: {
   const [avatar, setAvatar] = useState(user.avatar || '');
   const [saving, setSaving] = useState(false);
 
-  const roleLabels: Record<string, string> = { admin: 'مدیر سیستم', editor: 'ویراستار', viewer: 'بیننده' };
+  const roleLabels: Record<string, string> = { admin: 'مدیر سیستم', manager: 'مدیر', viewer: 'بیننده' };
 
   const handleSave = async () => {
     setSaving(true);
@@ -2784,7 +2784,7 @@ function UserProfileModal({ user, onClose, showToast }: {
             </div>
             <span style={{
               fontSize: '12px', fontWeight: 700, padding: '5px 16px', borderRadius: '999px',
-              background: user.role === 'admin' ? 'rgba(220, 38, 38, 0.85)' : user.role === 'editor' ? 'rgba(245, 158, 11, 0.85)' : 'rgba(34, 185, 154, 0.85)',
+              background: user.role === 'admin' ? 'rgba(220, 38, 38, 0.85)' : user.role === 'manager' ? 'rgba(245, 158, 11, 0.85)' : 'rgba(34, 185, 154, 0.85)',
               color: '#fff',
               border: '1px solid rgba(255, 255, 255, 0.3)',
               marginTop: '4px',
@@ -9256,7 +9256,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
   const [avatar, setAvatar] = useState(currentUser.avatar || '');
   const [saving, setSaving] = useState(false);
 
-  const roleLabels: Record<string, string> = { admin: 'مدیر سیستم', editor: 'ویراستار', viewer: 'بیننده' };
+  const roleLabels: Record<string, string> = { admin: 'مدیر سیستم', manager: 'مدیر', viewer: 'بیننده' };
 
   const handleSave = async () => {
     setSaving(true);
@@ -9341,8 +9341,8 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
         <span
           style={{
             fontSize: '11px', fontWeight: 700, padding: '4px 12px', borderRadius: '999px',
-            background: currentUser.role === 'admin' ? 'rgba(220, 38, 38, 0.3)' : currentUser.role === 'editor' ? 'rgba(245, 158, 11, 0.3)' : 'rgba(34, 185, 154, 0.3)',
-            color: currentUser.role === 'admin' ? '#fca5a5' : currentUser.role === 'editor' ? '#fcd34d' : '#54D9C0',
+            background: currentUser.role === 'admin' ? 'rgba(220, 38, 38, 0.3)' : currentUser.role === 'manager' ? 'rgba(245, 158, 11, 0.3)' : 'rgba(34, 185, 154, 0.3)',
+            color: currentUser.role === 'admin' ? '#fca5a5' : currentUser.role === 'manager' ? '#fcd34d' : '#54D9C0',
           }}
         >
           {roleLabels[currentUser.role] || currentUser.role}
@@ -9640,7 +9640,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                   {report.onlineUsers.map((u: any) => (
                     <div key={u.id} className="flex items-center justify-between py-1.5" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                       <div className="flex items-center gap-2">
-                        <span style={{ fontSize: '16px' }}>{u.role === 'admin' ? '👑' : u.role === 'editor' ? '✏️' : '👁'}</span>
+                        <span style={{ fontSize: '16px' }}>{u.role === 'admin' ? '👑' : u.role === 'manager' ? '✏️' : '👁'}</span>
                         <span style={{ color: '#f0fdf4', fontWeight: 600, fontSize: '13px' }}>{u.name || u.username}</span>
                         <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: '11px' }}>@{u.username}</span>
                       </div>
@@ -10154,7 +10154,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
     }
   };
 
-  const roleLabel: Record<string, string> = { admin: 'مدیر', editor: 'ویراستار', viewer: 'بیننده' };
+  const roleLabel: Record<string, string> = { admin: 'مدیر', manager: 'مدیر', viewer: 'بیننده' };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -10354,9 +10354,9 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                 <div
                   className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 font-bold text-sm"
                   style={{
-                    background: u.role === 'admin' ? 'rgba(220, 38, 38, 0.15)' : u.role === 'editor' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(13, 124, 74, 0.15)',
-                    color: u.role === 'admin' ? '#dc2626' : u.role === 'editor' ? '#d97706' : '#0d7c4a',
-                    border: `1px solid ${u.role === 'admin' ? 'rgba(220, 38, 38, 0.35)' : u.role === 'editor' ? 'rgba(245, 158, 11, 0.35)' : 'rgba(13, 124, 74, 0.35)'}`,
+                    background: u.role === 'admin' ? 'rgba(220, 38, 38, 0.15)' : u.role === 'manager' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(13, 124, 74, 0.15)',
+                    color: u.role === 'admin' ? '#dc2626' : u.role === 'manager' ? '#d97706' : '#0d7c4a',
+                    border: `1px solid ${u.role === 'admin' ? 'rgba(220, 38, 38, 0.35)' : u.role === 'manager' ? 'rgba(245, 158, 11, 0.35)' : 'rgba(13, 124, 74, 0.35)'}`,
                   }}
                 >
                   {(u.name || u.username).charAt(0).toUpperCase()}
