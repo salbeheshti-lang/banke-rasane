@@ -509,6 +509,20 @@ let browser;
       const autoFetchInput = page.getByPlaceholder('نام برنامه را بالا وارد کنید یا لینک IMDb / Wikipedia / Wikimedia Commons');
       await autoFetchInput.waitFor({ state: 'visible', timeout: 15_000 });
 
+      // Reproduce a stale API origin left by an older build. Hosted preview
+      // must ignore it and keep both the feature request and session probe on
+      // the same-origin Worker proxy.
+      await page.evaluate(() => localStorage.setItem('server_url', 'https://bankresaneh-preview-api.onrender.com'));
+      let authProbeApiOrigin = null;
+      const captureAuthProbeOrigin = request => {
+        try {
+          if (new URL(request.url()).pathname === '/api/auth/me') {
+            authProbeApiOrigin = request.headers()['x-bankresaneh-api-base'] || null;
+          }
+        } catch {}
+      };
+      page.on('request', captureAuthProbeOrigin);
+
       // A transient feature-level 401 must be retried once when the same
       // stored token still passes /api/auth/me. This prevents a false auth
       // toast from blocking an otherwise valid image/metadata action.
@@ -539,6 +553,9 @@ let browser;
       ]);
       assert.equal(metadataRetryAttempts, 2, 'A feature 401 with a valid session must be retried exactly once');
       diagnostics.featureAuthRetry = { result: 'PASS', firstStatus: 401, retryStatus: 200, attempts: metadataRetryAttempts };
+      assert.equal(authProbeApiOrigin, new URL(baseURL).origin, 'Hosted preview auth probes must ignore stale Render server_url and use the same-origin Worker proxy');
+      page.off('request', captureAuthProbeOrigin);
+      await page.evaluate(() => localStorage.removeItem('server_url'));
       await page.unroute('**/api/fetch-show-info');
 
       await page.route('**/api/fetch-show-info', route => route.fulfill({
