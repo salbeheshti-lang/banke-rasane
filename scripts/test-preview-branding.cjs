@@ -68,7 +68,7 @@ async function localCheck() {
   assert(fetchInfoSource.includes('P3383') && fetchInfoSource.includes('P18'), 'IMDb import must prefer exact Wikidata title posters before general images');
   assert(fetchInfoSource.includes('OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE') && fetchInfoSource.includes('ayuready'), 'Ayuready artwork fallback must be keyed by programme title, not the mismatched IMDb ID');
   assert(fetchInfoSource.includes('titleMismatch') && fetchInfoSource.includes('detectedTitle'), 'Mismatched IMDb IDs must be detected and their metadata rejected');
-  assert(fetchInfoSource.includes('if (!info.programImage && imdbMatch)'), 'Exact IMDb poster fallback must run in decor mode without overwriting decor artwork');
+  assert(fetchInfoSource.includes('if (!titleMismatch && !info.programImage && imdbMatch)'), 'Exact IMDb poster fallback must run only when the IMDb title matches, including decor mode');
   assert(fetchInfoSource.includes("['en', 'fa', 'ja']") && fetchInfoSource.includes("pageTitle.replace(/\\s+/g, '')"), 'Programme image fallback must include Japanese Wikipedia titles with whitespace-insensitive matching');
   const edgeImageSource = fs.readFileSync(path.join(process.cwd(), 'src', 'lib', 'edge-image-fetch.ts'), 'utf8');
   assert(edgeImageSource.includes('P3383') && edgeImageSource.includes('pageimages'), 'Manual IMDb/Wikipedia image links must use exact poster and pageimages fallbacks');
