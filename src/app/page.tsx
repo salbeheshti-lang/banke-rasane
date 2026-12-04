@@ -7383,7 +7383,8 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         }
       }
 
-      // Compose the same landscape 16:9 branded card used by the preview.
+      // Minimal cinematic 16:9 card: full-bleed programme image, subtle title strip,
+      // and the two official institutional marks in a dark footer.
       const canvas = document.createElement('canvas');
       canvas.width = 1920;
       canvas.height = 1080;
@@ -7401,91 +7402,66 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
         context.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
       };
+      const drawCover = (image: CanvasImageSource, sourceWidth: number, sourceHeight: number, x: number, y: number, width: number, height: number) => {
+        const scale = Math.max(width / sourceWidth, height / sourceHeight);
+        const sw = width / scale, sh = height / scale;
+        context.drawImage(image, (sourceWidth - sw) / 2, (sourceHeight - sh) / 2, sw, sh, x, y, width, height);
+      };
       let appLogoImage: HTMLImageElement | null = null;
       try { appLogoImage = await loadOfficialMark('/banke-rasane-logo.png'); } catch { appLogoImage = null; }
-      const bg = context.createLinearGradient(0, 0, 1920, 1080);
-      bg.addColorStop(0, '#061f19'); bg.addColorStop(0.55, '#0b5138'); bg.addColorStop(1, '#041712');
-      context.fillStyle = bg; context.fillRect(0, 0, 1920, 1080);
-      context.fillStyle = 'rgba(255,255,255,.045)';
-      context.beginPath(); context.roundRect(56, 38, 1808, 126, 28); context.fill();
-      context.strokeStyle = 'rgba(210,178,112,.38)'; context.lineWidth = 2; context.stroke();
-      context.fillStyle = '#f5f2e8'; context.font = 'bold 48px Vazirmatn, sans-serif';
-      context.textAlign = 'right'; context.fillText('بانک رسانه', 1740, 94);
-      context.fillStyle = 'rgba(240,253,244,.75)'; context.font = '26px Vazirmatn, sans-serif';
-      context.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 1740, 137);
-      if (appLogoImage) drawContained(appLogoImage, 300, 52, 150, 94);
-      if (organizationLogoImage) drawContained(organizationLogoImage, 105, 52, 160, 94);
-
-      const artX = 56, artY = 205, artW = 1120, artH = 790;
-      context.fillStyle = 'rgba(0,0,0,.24)';
-      context.beginPath(); context.roundRect(artX, artY, artW, artH, 34); context.fill();
+      if (!organizationLogoImage) {
+        try { organizationLogoImage = await loadOfficialMark(CLIENT_BRANDING.logoColorPath); } catch { organizationLogoImage = null; }
+      }
+      const footerHeight = 112;
+      const photoX = 22, photoY = 22, photoW = 1876, photoH = 1036 - footerHeight;
+      context.fillStyle = '#071b15';
+      context.fillRect(0, 0, 1920, 1080);
       if (coverMedia) {
-        const sw = 'videoWidth' in coverMedia ? coverMedia.videoWidth : coverMedia.naturalWidth;
-        const sh = 'videoHeight' in coverMedia ? coverMedia.videoHeight : coverMedia.naturalHeight;
-        if (sw > 0 && sh > 0) {
-          const scale = Math.max(artW / sw, artH / sh);
-          const cropWidth = artW / scale, cropHeight = artH / scale;
-          context.save(); context.beginPath(); context.roundRect(artX, artY, artW, artH, 34); context.clip();
-          context.drawImage(coverMedia, (sw - cropWidth) / 2, (sh - cropHeight) / 2, cropWidth, cropHeight, artX, artY, artW, artH);
+        const sourceWidth = 'videoWidth' in coverMedia ? coverMedia.videoWidth : coverMedia.naturalWidth;
+        const sourceHeight = 'videoHeight' in coverMedia ? coverMedia.videoHeight : coverMedia.naturalHeight;
+        if (sourceWidth > 0 && sourceHeight > 0) {
+          context.save();
+          context.beginPath();
+          context.roundRect(photoX, photoY, photoW, photoH, 18);
+          context.clip();
+          drawCover(coverMedia, sourceWidth, sourceHeight, photoX, photoY, photoW, photoH);
           context.restore();
         }
       } else {
-        const fallback = context.createLinearGradient(artX, artY, artX + artW, artY + artH);
-        fallback.addColorStop(0, '#176c50'); fallback.addColorStop(1, '#09241e');
-        context.fillStyle = fallback; context.beginPath(); context.roundRect(artX, artY, artW, artH, 34); context.fill();
+        context.fillStyle = '#102d23';
+        context.fillRect(photoX, photoY, photoW, photoH);
       }
-
-      // Keep the programme logo distinct from the two permanent institutional marks.
-      if (programLogoImage) {
-        context.fillStyle = 'rgba(255,255,255,.96)';
-        context.beginPath(); context.roundRect(artX + 24, artY + 24, 210, 112, 18); context.fill();
-        const scale = Math.min(174 / programLogoImage.naturalWidth, 78 / programLogoImage.naturalHeight);
-        const w = programLogoImage.naturalWidth * scale, h = programLogoImage.naturalHeight * scale;
-        context.drawImage(programLogoImage, artX + 42 + (174 - w) / 2, artY + 41 + (78 - h) / 2, w, h);
-      }
-
-      context.fillStyle = 'rgba(2,20,16,.86)';
-      context.beginPath(); context.roundRect(1210, 205, 654, 790, 34); context.fill();
-      context.strokeStyle = 'rgba(214,185,125,.36)'; context.lineWidth = 2; context.stroke();
-      const wrap = (value: string, font: string, maxWidth: number, maxLines: number) => {
-        context.font = font;
-        const words = String(value || '').replace(/\\s+/g, ' ').trim().split(' ').filter(Boolean);
-        const lines: string[] = []; let line = '';
-        for (const word of words) {
-          const next = line ? line + ' ' + word : word;
-          if (line && context.measureText(next).width > maxWidth) {
-            lines.push(line); line = word; if (lines.length >= maxLines) break;
-          } else line = next;
-        }
-        if (line && lines.length < maxLines) lines.push(line);
-        return lines;
-      };
-      const title = String(shows[0]?.name || 'برنامه منتخب');
-      context.textAlign = 'center'; context.fillStyle = '#f8fafc';
-      const titleLines = wrap(title, 'bold 58px Vazirmatn, sans-serif', 560, 2);
-      titleLines.forEach((line, index) => context.fillText(line, 1537, 315 + index * 72));
-      const category = String(shows[0]?.category || '').replace(/^\\s*\\d+\\s*[.٫-]\\s*/, '').split('|')[0].trim();
-      if (category) {
-        context.font = 'bold 27px Vazirmatn, sans-serif';
-        const chipW = Math.min(570, Math.max(300, context.measureText(category).width + 76));
-        context.fillStyle = 'rgba(16,185,129,.2)';
-        context.beginPath(); context.roundRect(1537 - chipW / 2, 490, chipW, 62, 31); context.fill();
-        context.strokeStyle = 'rgba(167,243,208,.38)'; context.stroke();
-        context.fillStyle = '#d1fae5'; context.fillText(category, 1537, 530);
-      }
-      const capacity = String(shows[0]?.operationalCapacity || '').trim();
-      if (capacity) {
-        context.fillStyle = '#ead6a8'; context.font = 'bold 24px Vazirmatn, sans-serif';
-        context.fillText('ظرفیت بهره‌برداری: ' + capacity, 1537, 610);
-      }
-      const description = String(shows[0]?.descriptionFa || shows[0]?.summary || '');
-      context.fillStyle = 'rgba(240,253,244,.86)';
-      wrap(description, '27px Vazirmatn, sans-serif', 550, 7)
-        .forEach((line, index) => context.fillText(line, 1537, (capacity ? 690 : 640) + index * 43));
-      context.strokeStyle = 'rgba(210,178,112,.28)';
-      context.beginPath(); context.moveTo(1280, 920); context.lineTo(1794, 920); context.stroke();
-      context.fillStyle = 'rgba(240,253,244,.65)'; context.font = '20px Vazirmatn, sans-serif';
-      context.fillText('BANKRESANEH  •  آرشیو تخصصی برنامه‌های تلویزیونی', 1537, 960);
+      // Fine emerald/gold frame, kept deliberately restrained.
+      context.strokeStyle = 'rgba(211,180,112,.78)';
+      context.lineWidth = 2;
+      context.beginPath();
+      context.roundRect(photoX, photoY, photoW, photoH, 18);
+      context.stroke();
+      // Translucent title band overlays the photograph; it is not a separate panel.
+      const titleBand = context.createLinearGradient(0, photoY, 0, photoY + 150);
+      titleBand.addColorStop(0, 'rgba(3,18,14,.78)');
+      titleBand.addColorStop(1, 'rgba(3,18,14,0)');
+      context.fillStyle = titleBand;
+      context.fillRect(photoX + 2, photoY + 2, photoW - 4, 154);
+      const cardTitle = shows.length === 1 ? String(shows[0]?.name || '') : 'برنامه‌های منتخب';
+      context.direction = 'rtl';
+      context.textAlign = 'center';
+      context.fillStyle = '#fffdf6';
+      context.shadowColor = 'rgba(0,0,0,.42)';
+      context.shadowBlur = 12;
+      context.font = 'bold 62px Vazirmatn, sans-serif';
+      context.fillText(cardTitle, 960, 112, 1660);
+      context.shadowBlur = 0;
+      // Dark signature strip with the official BankResaneh and organization logos.
+      context.fillStyle = '#061711';
+      context.fillRect(0, 968, 1920, footerHeight + 112);
+      context.fillStyle = 'rgba(211,180,112,.82)';
+      context.fillRect(0, 968, 1920, 2);
+      if (appLogoImage) drawContained(appLogoImage, 830, 982, 118, 82);
+      if (organizationLogoImage) drawContained(organizationLogoImage, 972, 982, 118, 82);
+      context.strokeStyle = 'rgba(211,180,112,.48)';
+      context.lineWidth = 2;
+      context.strokeRect(22, 22, 1876, 1036);
       publishImageUrl = canvas.toDataURL('image/jpeg', 0.88);
       if (coverVideo) {
         coverVideo.removeAttribute('src');
@@ -7560,80 +7536,70 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       if (line && lines.length < maxLines) lines.push(line);
       return lines;
     };
-    const bg = ctx.createLinearGradient(0, 0, 1920, 1080);
-    bg.addColorStop(0, '#061f19'); bg.addColorStop(0.55, '#0b5138'); bg.addColorStop(1, '#041712');
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, 1920, 1080);
-    ctx.fillStyle = 'rgba(255,255,255,.045)'; ctx.beginPath(); ctx.roundRect(56, 38, 1808, 126, 28); ctx.fill();
-    ctx.strokeStyle = 'rgba(210,178,112,.38)'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#f5f2e8'; ctx.font = 'bold 48px Vazirmatn, sans-serif';
-    ctx.fillText('بانک رسانه', 1740, 94);
-    ctx.fillStyle = 'rgba(240,253,244,.75)'; ctx.font = '26px Vazirmatn, sans-serif';
-    ctx.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 1740, 137);
-    try {
-      const appMark = await loadImage('/banke-rasane-logo.png');
-      drawContained(appMark, 300, 52, 150, 94);
-    } catch { /* official app mark is optional only if the asset cannot load */ }
-    try {
-      const organizationMark = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath);
-      drawContained(organizationMark, 105, 52, 160, 94);
-    } catch { /* organization mark falls back to the official bundled asset */ }
-
+    // Cinematic 16:9 card: full image, translucent title band, official logo signature.
+    const photoX = 22, photoY = 22, photoW = 1876, photoH = 834;
+    const footerY = 856, footerHeight = 202;
+    ctx.fillStyle = '#071b15';
+    ctx.fillRect(0, 0, 1920, 1080);
     const firstShow = shows[0] as any;
-    if (typeof firstShow?.programLogo === 'string' && firstShow.programLogo) {
-      try {
-        const programmeMark = await loadImage(firstShow.programLogo);
-        ctx.fillStyle = 'rgba(255,255,255,.96)';
-        ctx.beginPath(); ctx.roundRect(artX + 24, artY + 24, 210, 112, 18); ctx.fill();
-        drawContained(programmeMark, artX + 42, artY + 41, 174, 78);
-      } catch { /* an unavailable optional programme logo must not block the card */ }
-    }
     const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
     const legacyImages = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
     const coverSource = imageList.find((v: unknown) => typeof v === 'string' && v.length > 0)
-      || legacyImages.find((v: unknown) => typeof v === 'string' && (/^data:image\//i.test(v as string) || /^https:\/\//i.test(v as string)))
-      || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
-    const artX = 56, artY = 205, artW = 1120, artH = 790;
-    ctx.fillStyle = 'rgba(0,0,0,.24)'; ctx.beginPath(); ctx.roundRect(artX, artY, artW, artH, 34); ctx.fill();
-    if (typeof coverSource === 'string') {
+      || legacyImages.find((v: unknown) => typeof v === 'string' && (/^data:image\\//i.test(v as string) || /^https:\\/\\//i.test(v as string)))
+      || '';
+    if (coverSource) {
       try {
         const artwork = await loadImage(coverSource);
-        ctx.save(); ctx.beginPath(); ctx.roundRect(artX, artY, artW, artH, 34); ctx.clip();
-        drawCover(artwork, artX, artY, artW, artH); ctx.restore();
-      } catch { /* keep designed fallback */ }
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(photoX, photoY, photoW, photoH, 18);
+        ctx.clip();
+        drawCover(artwork, photoX, photoY, photoW, photoH);
+        ctx.restore();
+      } catch {
+        ctx.fillStyle = '#102d23';
+        ctx.fillRect(photoX, photoY, photoW, photoH);
+      }
     } else {
-      const fallback = ctx.createLinearGradient(artX, artY, artX + artW, artY + artH);
-      fallback.addColorStop(0, '#176c50'); fallback.addColorStop(1, '#09241e');
-      ctx.fillStyle = fallback; ctx.beginPath(); ctx.roundRect(artX, artY, artW, artH, 34); ctx.fill();
+      ctx.fillStyle = '#102d23';
+      ctx.fillRect(photoX, photoY, photoW, photoH);
     }
-
-    // Right-hand editorial information panel.
-    ctx.fillStyle = 'rgba(2,20,16,.86)'; ctx.beginPath(); ctx.roundRect(1210, 205, 654, 790, 34); ctx.fill();
-    ctx.strokeStyle = 'rgba(214,185,125,.36)'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.textAlign = 'center'; ctx.fillStyle = '#f8fafc';
-    const heading = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
-    const titleLines = wrapText(heading, 'bold 58px Vazirmatn, sans-serif', 560, 2);
-    titleLines.forEach((line, index) => ctx.fillText(line, 1537, 315 + index * 72));
-    const category = String(firstShow?.category || '').replace(/^\s*\d+\s*[.٫-]\s*/, '').split('|')[0].trim();
-    if (category) {
-      ctx.font = 'bold 27px Vazirmatn, sans-serif';
-      const chipW = Math.min(570, Math.max(300, ctx.measureText(category).width + 76));
-      ctx.fillStyle = 'rgba(16,185,129,.2)'; ctx.beginPath(); ctx.roundRect(1537 - chipW / 2, 490, chipW, 62, 31); ctx.fill();
-      ctx.strokeStyle = 'rgba(167,243,208,.38)'; ctx.stroke();
-      ctx.fillStyle = '#d1fae5'; ctx.fillText(category, 1537, 530);
-    }
-    const capacity = shows.length === 1 ? String(firstShow?.operationalCapacity || '').trim() : '';
-    if (capacity) {
-      ctx.fillStyle = '#ead6a8'; ctx.font = 'bold 24px Vazirmatn, sans-serif';
-      ctx.fillText('ظرفیت بهره‌برداری: ' + capacity, 1537, 610);
-    }
-    const description = shows.length === 1 ? String(firstShow?.descriptionFa || firstShow?.summary || '') : shows.slice(0, 4).map((show: any) => show.name).join(' • ');
-    const lines = wrapText(description, '27px Vazirmatn, sans-serif', 550, 7);
-    ctx.fillStyle = 'rgba(240,253,244,.86)';
-    lines.forEach((line, index) => ctx.fillText(line, 1537, (capacity ? 690 : 640) + index * 43));
-    ctx.strokeStyle = 'rgba(210,178,112,.28)'; ctx.beginPath(); ctx.moveTo(1280, 920); ctx.lineTo(1794, 920); ctx.stroke();
-    ctx.fillStyle = 'rgba(240,253,244,.65)'; ctx.font = '20px Vazirmatn, sans-serif';
-    ctx.fillText('BANKRESANEH  •  آرشیو تخصصی برنامه‌های تلویزیونی', 1537, 960);
+    ctx.strokeStyle = 'rgba(211,180,112,.78)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(photoX, photoY, photoW, photoH, 18);
+    ctx.stroke();
+    // A very light translucent strip sits over the top edge of the photo.
+    const titleBand = ctx.createLinearGradient(0, photoY, 0, photoY + 150);
+    titleBand.addColorStop(0, 'rgba(3,18,14,.78)');
+    titleBand.addColorStop(1, 'rgba(3,18,14,0)');
+    ctx.fillStyle = titleBand;
+    ctx.fillRect(photoX + 2, photoY + 2, photoW - 4, 154);
+    const heading = shows.length === 1 ? String(firstShow?.name || '') : 'برنامه‌های منتخب';
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fffdf6';
+    ctx.shadowColor = 'rgba(0,0,0,.42)';
+    ctx.shadowBlur = 12;
+    ctx.font = 'bold 62px Vazirmatn, sans-serif';
+    ctx.fillText(heading, 960, 112, 1660);
+    ctx.shadowBlur = 0;
+    // The bottom strip is the visual signature; no description or metadata is drawn on the card.
+    ctx.fillStyle = '#061711';
+    ctx.fillRect(0, footerY, 1920, footerHeight);
+    ctx.fillStyle = 'rgba(211,180,112,.82)';
+    ctx.fillRect(0, footerY, 1920, 2);
+    try {
+      const appMark = await loadImage('/banke-rasane-logo.png');
+      drawContained(appMark, 830, footerY + 42, 118, 118);
+    } catch { /* bundled app logo is optional only if the asset cannot be decoded */ }
+    try {
+      const organizationMark = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath);
+      drawContained(organizationMark, 972, footerY + 42, 118, 118);
+    } catch { /* keep the footer clean if the official mark cannot be decoded */ }
+    ctx.strokeStyle = 'rgba(211,180,112,.48)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(22, 22, 1876, 1036);
     canvas.toBlob(async (blob) => {
       if (!blob) {
         setSendResult({ ok: false, msg: 'ساخت تصویر افقی ناموفق بود؛ دوباره تلاش کنید.' });
