@@ -49,12 +49,6 @@ function resolveAllowedOrigins(): string {
   return process.env.BANKRESANEH_ALLOWED_API_ORIGINS || '';
 }
 
-function isLoopbackHostname(hostname: string | null | undefined): boolean {
-  if (!hostname) return false;
-  const h = hostname.toLowerCase();
-  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1';
-}
-
 /**
  * Compute the PUBLIC origin this request was addressed to.
  *
@@ -116,15 +110,6 @@ export function getApiBaseForRequest(req: NextRequest): string | null {
   const publicOrigin = getPublicRequestOrigin(req);
   if (publicOrigin && candidate.origin === publicOrigin) return configured.origin;
   if (candidate.origin === configured.origin) return configured.origin;
-
-  // Local desktop/dev hosts (Electron on 127.0.0.1:3000): the person sitting
-  // at this machine is the administrator of the API servers they select, so
-  // any origin they choose (e.g. a hosted shared API) is trusted. Only
-  // loopback-served frontends get this relaxation; public deployments still
-  // require the explicit allowlist below.
-  const requestHostIsLoopback = isLoopbackHostname(req.headers.get('host')?.split(':')[0])
-    || isLoopbackHostname(req.nextUrl.hostname);
-  if (requestHostIsLoopback) return candidate.origin;
 
   // On Cloudflare, BANKRESANEH_ALLOWED_API_ORIGINS is also a runtime binding.
   const allowed = resolveAllowedOrigins()
