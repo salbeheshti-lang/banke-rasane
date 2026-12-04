@@ -4,10 +4,10 @@ export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
 
-// Official programme artwork fallback for titles whose IMDb/OMDb records expose no poster.
-const OFFICIAL_PROGRAM_IMAGE_FALLBACKS: Record<string, string> = {
-  // Fuji TV's archived official logo for "ayu ready?".
-  tt1083863: 'https://www.fujitv.co.jp/bangumi/basic/logo/img/702000020.gif',
+// Official programme artwork fallbacks keyed by the requested programme title,
+// never by an IMDb ID that may identify a different show.
+const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
+  ayuready: 'https://www.fujitv.co.jp/bangumi/basic/logo/img/702000020.gif',
 };
 
 function decodeHtml(s: string): string {
@@ -355,36 +355,37 @@ export async function POST(request: NextRequest) {
       // Prefer the poster belonging to the exact IMDb title ID. Do not
       // replace it with a loosely matched Wikipedia search result (which can
       // return an unrelated image for ambiguous titles such as "Top Gear").
-      // Always resolve programme artwork by exact IMDb ID, even in decor mode.
-      // Keep it separate from the decor/studio image so the programme card can
-      // display its poster without replacing the decor gallery.
-      if (!info.programImage && imdbMatch) {
+      // Do not trust an IMDb result whose title clearly conflicts with the
+      // programme being edited. Preserve the user's title and never attach
+      // another show's poster to this record.
+      const requestedTitleKey = normalizeTitle(String(showName || '')).replace(/\s+/g, '');
+      const detectedTitleKey = normalizeTitle(String(info.title || '')).replace(/\s+/g, '');
+      const titleMismatch = Boolean(requestedTitleKey && detectedTitleKey && requestedTitleKey !== detectedTitleKey && !requestedTitleKey.includes(detectedTitleKey) && !detectedTitleKey.includes(requestedTitleKey));
+      if (titleMismatch) {
+        info.detectedTitle = info.title;
+        info.titleMismatch = true;
+        info.title = String(showName).trim();
+        info.programImage = undefined;
+        info.image = undefined;
+      }
+
+      // Resolve exact-ID poster fallbacks only when the IMDb title matches.
+      if (!titleMismatch && !info.programImage && imdbMatch) {
         const fallbackPoster = await fetchImdbPoster(imdbMatch[1]);
-        if (fallbackPoster) {
-          info.programImage = fallbackPoster;
-          if (!isDecor) info.image = fallbackPoster;
-        }
+        if (fallbackPoster) { info.programImage = fallbackPoster; if (!isDecor) info.image = fallbackPoster; }
         if (!info.programImage) {
           const suggestionPoster = await fetchImdbSuggestionPoster(imdbMatch[1], info.title || String(showName || ''));
-          if (suggestionPoster) {
-            info.programImage = suggestionPoster;
-            if (!isDecor) info.image = suggestionPoster;
-          }
+          if (suggestionPoster) { info.programImage = suggestionPoster; if (!isDecor) info.image = suggestionPoster; }
         }
         if (!info.programImage) {
           const wikidataImage = await fetchWikidataImageByImdbId(imdbMatch[1]);
-          if (wikidataImage) {
-            info.programImage = wikidataImage;
-            if (!isDecor) info.image = wikidataImage;
-          }
+          if (wikidataImage) { info.programImage = wikidataImage; if (!isDecor) info.image = wikidataImage; }
         }
       }
-      if (!info.programImage && imdbMatch) {
-        const officialImage = OFFICIAL_PROGRAM_IMAGE_FALLBACKS[imdbMatch[1].toLowerCase()];
-        if (officialImage) {
-          info.programImage = officialImage;
-          if (!isDecor) info.image = officialImage;
-        }
+      const requestedTitleArtwork = OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE[requestedTitleKey];
+      if (!info.programImage && requestedTitleArtwork) {
+        info.programImage = requestedTitleArtwork;
+        if (!isDecor) info.image = requestedTitleArtwork;
       }
       // Only use Wikipedia/Wikimedia as a last resort when IMDb has no image.
       if (!info.image && (isDecor || info.title || showName)) {
