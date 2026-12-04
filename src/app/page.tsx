@@ -5057,6 +5057,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const metadataStartedAt = Date.now();
       const res = await fetchWithSessionRecovery('/api/fetch-show-info', {
         method: 'POST',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
       });
@@ -5720,6 +5721,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         try {
           const infoResponse = await fetchWithSessionRecovery('/api/fetch-show-info', {
             method: 'POST',
+            cache: 'no-store',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
             body: JSON.stringify({ url: trimmed, category, showName, isDecor: imageKind === 'decor' }),
           });
