@@ -251,8 +251,45 @@ export async function POST(request: NextRequest) {
       },
       content: [
         // ────────────────────────────────────────────────────────────────
-        // COVER PAGE — professional first page with both logos, title,
-        // organization, date and summary stats.
+        // DEDICATED COVER PAGE (جلد) — the report now opens with a real
+        // full-page cover that carries ONLY the two logos (main app logo +
+        // organization logo), the report title/subtitle and the preparation
+        // date. The running header/footer are skipped here (see
+        // header()/footer() above) so the cover reads like a printed jacket;
+        // the original opening structure follows on the next page untouched.
+        // ────────────────────────────────────────────────────────────────
+        {
+          stack: [
+            { text: 'گزارش رسمی آرشیو برنامه‌ها', fontSize: 9, color: '#64748B', alignment: 'center', margin: [0, 42, 0, 0], characterSpacing: 2 },
+            // Main application logo — prominent, centered.
+            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, width: 150, alignment: 'center', margin: [0, 10, 0, 0] }] : []),
+            { text: 'بانک رسانه', fontSize: 24, bold: true, color: brandGreen, alignment: 'center', margin: [0, 8, 0, 24] },
+            // Thin decorative divider.
+            {
+              table: { widths: ['*'], body: [[{ text: '', fillColor: brandGreen, margin: [0, 1.2, 0, 1.2] }]] },
+              layout: 'noBorders',
+              margin: [150, 0, 150, 26],
+            },
+            // Organization logo (uploaded by admin) — prominent, centered.
+            ...(logoDataUrl ? [{ image: logoDataUrl, width: 92, alignment: 'center', margin: [0, 0, 0, 8] }] : []),
+            ...(logoDataUrl ? [] : (clientLogoDataUrl ? [{ image: clientLogoDataUrl, width: 92, alignment: 'center', margin: [0, 0, 0, 8] }] : [])),
+            { text: organization, fontSize: 13, bold: true, color: '#334155', alignment: 'center', margin: [0, 4, 0, 26] },
+            { text: title, style: 'coverTitle' },
+            { text: subtitle, style: 'coverSubtitle' },
+            {
+              text: [
+                { text: 'تاریخ تهیه: ', bold: true, color: '#334155' },
+                { text: todayFa, color: '#334155' },
+              ],
+              fontSize: 11, alignment: 'center', margin: [0, 22, 0, 0],
+            },
+          ],
+          pageBreak: 'after',
+        },
+        // ────────────────────────────────────────────────────────────────
+        // REPORT INFO PAGE — the original opening structure kept intact:
+        // brand band, organization logo, title, summary stats and identity
+        // line, followed by the detailed body.
         // ────────────────────────────────────────────────────────────────
         // Top brand band: app logo + app name on a green ribbon.
         {
