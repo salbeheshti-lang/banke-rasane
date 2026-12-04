@@ -15,7 +15,7 @@ export const maxDuration = 60;
 // is unavailable and `process.cwd()/public` does not resolve to the bundled
 // assets — the Worker serves /banke-rasane-logo.png etc. as static assets.
 async function fetchStaticAssetAsDataUrl(request: NextRequest, assetPath: string): Promise<string> {
-  const normalizedPath = assetPath.replace(/^\\/+/, '');
+  const normalizedPath = assetPath.replace(/^\/+/, '');
 
   // 1. Cloudflare Workers Static Assets binding. A same-origin HTTP fetch can
   // re-enter the Worker; the binding reads the packaged asset directly.
@@ -28,7 +28,7 @@ async function fetchStaticAssetAsDataUrl(request: NextRequest, assetPath: string
       const response = await assets.fetch(new Request(new URL('/' + normalizedPath, request.url)));
       if (response.ok) {
         const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-        if (/^image\\/(?:png|jpeg|webp|gif)$/i.test(mime)) {
+        if (/^image\/(?:png|jpeg|webp|gif)$/i.test(mime)) {
           const bytes = Buffer.from(await response.arrayBuffer());
           if (bytes.length > 0) return `data:${mime};base64,${bytes.toString('base64')}`;
         }
@@ -43,17 +43,17 @@ async function fetchStaticAssetAsDataUrl(request: NextRequest, assetPath: string
     const candidate = path.join(process.cwd(), 'public', normalizedPath);
     if (fs.existsSync(candidate)) {
       const buf = fs.readFileSync(candidate);
-      const ext = path.extname(assetPath).slice(1).toLowerCase();
+      const ext = path.extname(normalizedPath).slice(1).toLowerCase();
       const mime = ext === 'svg' ? 'image/svg+xml' : ext === 'webp' ? 'image/webp' : 'image/png';
       return `data:${mime};base64,${buf.toString('base64')}`;
     }
   } catch { /* not on a filesystem-backed runtime — fall through to HTTP */ }
 
-  // 2. HTTP fetch from the deployed origin (Cloudflare Worker / Render / any
+  // 3. HTTP fetch from the deployed origin (Cloudflare Worker / Render / any
   //    deployment that serves /public as static assets).
   try {
     const origin = request.nextUrl.origin;
-    const url = new URL('/' + assetPath.replace(/^\/+/, ''), origin).toString();
+    const url = new URL('/' + normalizedPath, origin).toString();
     const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
     if (response.ok) {
       const mime = (response.headers.get('content-type') || 'image/png').split(';')[0].trim();
