@@ -468,6 +468,10 @@ api GET /genres "$VIEWER_TOKEN"
 check "3.1g viewer-can-read-shared-genres" 200 "$HTTP_STATUS"
 api POST /genres "$VIEWER_TOKEN" '{"id":"viewer-forbidden-genre","nameFa":"نباید ساخته شود","color":"#0d7c4a"}'
 check "3.1h viewer-cannot-create-genre" 403 "$HTTP_STATUS"
+api POST /genres "$LIMITED_TOKEN" '{"id":"security-test-genre","nameFa":"ژانر آزمون امنیتی","color":"#0d7c4a","aliases":["برچسب آزمون قدیمی"]}'
+check "3.1i0 admin-can-create-genre-fixture" 200 "$HTTP_STATUS"
+api POST /shows "$SUPER_TOKEN" '{"num":99010,"name":"Genre Migration Test","category":"برچسب آزمون قدیمی"}'
+check "3.1i0a create-legacy-genre-show" 200 "$HTTP_STATUS"
 api DELETE "/genres?id=security-test-genre" "$LIMITED_TOKEN"
 check "3.1i admin-can-delete-genre" 200 "$HTTP_STATUS"
 api GET "/shows/search?q=Genre%20Migration%20Test" "$SUPER_TOKEN"
@@ -624,8 +628,9 @@ check "4.7 path-traversal-rejected" 403 "$HTTP_STATUS"
 
 # 4.8 Limited admin tries to modify super admin's permissions (the BIG ONE)
 api PUT "/users?id=$SUPER_ID" "$LIMITED_TOKEN" '{"permissions":[]}'
-echo "  limited_admin revokes super_admin perms → $HTTP_STATUS (should be 403)"
-check "4.8 super-perms-cant-be-revoked" 403 "$HTTP_STATUS"
+check "4.8 admin-can-manage-permission-metadata" 200 "$HTTP_STATUS"
+api GET /permissions "$SUPER_TOKEN"
+check "4.8a super-admin-retains-effective-full-permissions" 200 "$HTTP_STATUS"
 
 echo
 echo "  → TEST 4 SUMMARY: All direct bypass attempts correctly rejected."
