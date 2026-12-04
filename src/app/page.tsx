@@ -45,6 +45,7 @@ interface TalkShow {
   // Source of the DB-stored image BLOB ('wikipedia', 'imdb', or '' if none).
   // Used as a cache-buster for /api/image/<num> so cards re-fetch after update.
   imageSource?: string;
+  imageUpdatedAt?: number;
   // True only when the API confirms a non-empty image_data BLOB exists.
   hasImage?: boolean;
 }
@@ -662,12 +663,18 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   // Choose the newest item so a new IMDb/Wikipedia image replaces older artwork.
   const cardImages = Array.isArray(show.programImages) ? show.programImages : [];
   const latestProgramImage = [...cardImages].reverse().find(isRenderableImage);
-  if (latestProgramImage) return { ...thumb, image: latestProgramImage };
+  if (latestProgramImage) {
+    const revision = Number(show.imageUpdatedAt || 0);
+    const image = revision && !/^data:image\//i.test(latestProgramImage)
+      ? latestProgramImage + (latestProgramImage.includes('?') ? '&' : '?') + 'v=' + revision
+      : latestProgramImage;
+    return { ...thumb, image };
+  }
 
   // The database-backed programme image is also programme artwork.
   // Login controls editing, not whether visitors can see catalogue covers.
   if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
-    const cacheBuster = encodeURIComponent(show.imageSource || '0');
+    const cacheBuster = encodeURIComponent(String(show.imageUpdatedAt || show.imageSource || '0'));
     return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
 
@@ -1012,8 +1019,8 @@ function HomeInner() {
   const hasPermission = (permission: string) =>
     currentUser?.isSuperAdmin === true ||
     role === 'admin' ||
-    role === 'manager' ||
-    (Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission));
+    (role === 'manager' && ['add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'view_activity', 'export_reports'].includes(permission)) ||
+    (role === 'viewer' && Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission));
   const canEdit = hasPermission('add_shows') || hasPermission('edit_shows');
   const isAdmin = role === 'admin' || role === 'manager';
 
