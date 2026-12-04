@@ -7689,58 +7689,42 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                   <div className="relative mx-auto" style={{ width: '100%', maxWidth: '900px', aspectRatio: '16 / 9', background: '#000' }}>
                     <video data-testid="social-post-preview-video" src={directVideoUrl} controls playsInline muted preload="metadata"
                       style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
-                    <div className="absolute left-3 bottom-3 flex items-center gap-2 rounded-lg px-2 py-1.5" style={{ background: 'rgba(255,255,255,.94)' }}>
-                      <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ width: 74, height: 30, objectFit: 'contain' }} />
-                      <img src={organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath} alt={CLIENT_BRANDING.organizationFa} style={{ width: 64, height: 34, objectFit: 'contain' }} />
+                    <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 px-3 py-2" style={{ background: 'rgba(4,19,14,.88)', borderTop: '1px solid rgba(211,180,112,.7)' }}>
+                      <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ width: 78, height: 32, objectFit: 'contain' }} />
+                      <img src={organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath} alt={CLIENT_BRANDING.organizationFa} style={{ width: 78, height: 32, objectFit: 'contain' }} />
                     </div>
                   </div>
                 </div>
               )}
-              <div className="rounded-xl overflow-hidden" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)' }}>
-                {directVideoUrl && <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر و معرفی برنامه</div>}
-                <div className="flex justify-between items-center gap-4 px-5 pt-4 pb-3">
-                  <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه"
-                    style={{ width: 120, height: 54, objectFit: 'contain' }} />
-                  <img
-                    data-testid="social-post-preview-organization-logo"
-                    src={organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath}
-                    alt={CLIENT_BRANDING.organizationFa}
-                    style={{ maxWidth: '58%', height: 58, objectFit: 'contain' }}
-                  />
-                </div>
-                {directProgramImageUrl && (
-                  <div className="relative">
+              <div className="rounded-xl overflow-hidden" style={{ background: '#071b15', border: '1px solid rgba(211,180,112,.58)' }}>
+                {directVideoUrl && <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — کارت تصویری برنامه</div>}
+                <div className="relative overflow-hidden" style={{ width: '100%', aspectRatio: '16 / 9', background: '#102d23' }}>
+                  {directProgramImageUrl ? (
                     <img
                       data-testid="social-post-preview-cover"
                       src={directProgramImageUrl}
                       alt={shows[0].name}
-                      style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', display: 'block' }}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                       onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
                     />
-                    {directProgramLogoUrl && (
-                      <img
-                        data-testid="social-post-preview-program-logo"
-                        src={directProgramLogoUrl}
-                        alt="لوگوی برنامه"
-                        style={{ position: 'absolute', top: 12, right: 12, maxWidth: 96, maxHeight: 72, padding: 6, objectFit: 'contain', borderRadius: 10, background: 'rgba(255,255,255,.94)', boxShadow: '0 4px 16px rgba(0,0,0,.24)' }}
-                      />
-                    )}
+                  ) : (
+                    <div className="absolute inset-0" style={{ background: 'linear-gradient(135deg,#123c2d,#061711)' }} />
+                  )}
+                  <div className="absolute inset-x-0 top-0 px-4 py-4 text-center" style={{ background: 'linear-gradient(180deg,rgba(3,18,14,.82),rgba(3,18,14,0))' }}>
+                    <div className="text-xl sm:text-2xl font-bold" style={{ color: '#fffdf6', textShadow: '0 2px 8px rgba(0,0,0,.55)' }}>
+                      {shows.length === 1 ? shows[0].name : 'برنامه‌های منتخب'}
+                    </div>
                   </div>
-                )}
-                <div className="relative z-10 p-5 text-center text-white">
-                  <div className="text-xs mb-2 opacity-70">مانیتورینگ مرکز طرح و برنامه سیما</div>
-                  <div className="text-xl font-bold mb-3">
-                    {shows.length === 1 ? shows[0].name : String(shows.length.toLocaleString('fa-IR')) + ' برنامهٔ منتخب'}
-                  </div>
-                  <div className="text-sm opacity-90" style={{ lineHeight: 1.7 }}>
-                    {shows.length === 1
-                      ? (shows[0].descriptionFa || shows[0].summary || 'توضیحات برنامه ثبت نشده است')
-                      : shows.slice(0, 3).map(s => '• ' + s.name).join('  ')
-                    }
-                  </div>
-                  <div className="mt-3 inline-block px-4 py-1.5 rounded-full text-xs" style={{ background: 'rgba(255,255,255,0.2)' }}>
-                    {shows[0]?.category?.replace(/^\d+\.\s*/, '') || 'تاک‌شو'}
-                  </div>
+                </div>
+                <div className="flex items-center justify-center gap-6 px-4 py-3" style={{ minHeight: 76, background: '#061711', borderTop: '1px solid rgba(211,180,112,.72)' }}>
+                  <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه"
+                    style={{ width: 100, height: 48, objectFit: 'contain' }} />
+                  <img
+                    data-testid="social-post-preview-organization-logo"
+                    src={organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath}
+                    alt={CLIENT_BRANDING.organizationFa}
+                    style={{ maxWidth: '42%', width: 110, height: 48, objectFit: 'contain' }}
+                  />
                 </div>
               </div>
               <div className="px-2">
