@@ -397,7 +397,7 @@ export async function POST(request: NextRequest) {
         if (fallbackImage) {
           // A Wikipedia image for the programme itself must remain available
           // to the programme card even when the record is decor-enabled.
-          info.programImage = fallbackImage;
+          if (!info.programImage) info.programImage = fallbackImage;
           if (isDecor) info.decorImage = fallbackImage;
           if (!info.image) info.image = fallbackImage;
         }
@@ -436,8 +436,8 @@ export async function POST(request: NextRequest) {
           : (info.title || pageTitle || String(showName || ''));
         const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
         if (fallbackImage) {
+          if (!info.programImage) info.programImage = fallbackImage;
           if (isDecor) info.decorImage = fallbackImage;
-          else info.programImage = fallbackImage;
           if (!info.image) info.image = fallbackImage;
         }
       }
