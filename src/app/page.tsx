@@ -4543,29 +4543,6 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
   );
   // Detect Islamic-country mentions for the country badges.
   const countries = detectCountries(show);
-  const pdfGenreRows = (() => {
-    const counts = new Map<string, number>();
-    for (const show of shows) {
-      const genre = (show.category || 'سایر').replace(/^\d+\.\s*/, '').trim() || 'سایر';
-      counts.set(genre, (counts.get(genre) || 0) + 1);
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  })();
-  const pdfPreviewDetails = shows.map((show, index) => ({
-    index: index + 1,
-    name: show.name || '—',
-    category: (show.category || '—').replace(/^\d+\.\s*/, ''),
-    description: show.summary || show.descriptionFa || '—',
-    details: [
-      show.country && 'کشور: ' + show.country,
-      show.source && 'منبع: ' + show.source,
-      show.size && 'اندازه: ' + show.size,
-      show.style && 'سبک: ' + show.style,
-      show.viewers && 'مخاطب: ' + show.viewers,
-      show.operationalCapacity && 'ظرفیت بهره‌برداری: ' + show.operationalCapacity,
-    ].filter(Boolean).join(' · ') || '—',
-  }));
-
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-content animate-modal-enter" onClick={(e) => e.stopPropagation()}>
@@ -8585,6 +8562,29 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       setDownloading(false);
     }
   };
+
+  const pdfGenreRows = (() => {
+    const counts = new Map<string, number>();
+    for (const show of shows) {
+      const genre = (show.category || 'سایر').replace(/^\d+\.\s*/, '').trim() || 'سایر';
+      counts.set(genre, (counts.get(genre) || 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  })();
+  const pdfPreviewDetails = shows.map((show, index) => ({
+    index: index + 1,
+    name: show.name || '—',
+    category: (show.category || '—').replace(/^\d+\.\s*/, ''),
+    description: show.summary || show.descriptionFa || '—',
+    details: [
+      show.country && 'کشور: ' + show.country,
+      show.source && 'منبع: ' + show.source,
+      show.size && 'اندازه: ' + show.size,
+      show.style && 'سبک: ' + show.style,
+      show.viewers && 'مخاطب: ' + show.viewers,
+      show.operationalCapacity && 'ظرفیت بهره‌برداری: ' + show.operationalCapacity,
+    ].filter(Boolean).join(' · ') || '—',
+  }));
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
