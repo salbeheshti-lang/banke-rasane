@@ -651,55 +651,33 @@ function adjustColor(hex: string, amount: number): string {
 function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
 
-  // 1. The latest image added to the show's decor/studio gallery is the
-  // card image, regardless of decorIncluded. A new URL or uploaded image must
-  // replace the previous card artwork immediately.
-  const galleryImages = show.images || [];
-  const latestGalleryImage = [...galleryImages].reverse().find((value) =>
-    typeof value === 'string' && (
-      value.startsWith('https://') ||
-      value.startsWith('http://') ||
-      /^data:image\//i.test(value) ||
-      /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
-    )
-  );
-  if (latestGalleryImage) {
-    return { ...thumb, image: latestGalleryImage };
-  }
-
-  // 2. If no decor/studio image was added, use the latest dedicated
-  // programme artwork as the archive-card cover.
-  const cardImages = show.programImages || [];
   const isRenderableImage = (value: unknown): value is string =>
     typeof value === 'string' && (
       /^https?:\/\//i.test(value) ||
       /^data:image\//i.test(value) ||
       /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
     );
-  const dedicatedArtwork = [...cardImages].reverse().find(isRenderableImage);
-  if (dedicatedArtwork) {
-    return { ...thumb, image: dedicatedArtwork };
-  }
 
-  // 3. For other genres, prefer the database-backed image when the API
-  // confirms that its BLOB exists.
-  // Archive-card artwork is public catalogue content: do not hide the stored image BLOB
-  // behind a login check. Authentication controls editing, not whether visitors can see covers.
+  // Explicit programme posters/imports always win on programme cards.
+  // Choose the newest item so a new IMDb/Wikipedia image replaces older artwork.
+  const cardImages = Array.isArray(show.programImages) ? show.programImages : [];
+  const latestProgramImage = [...cardImages].reverse().find(isRenderableImage);
+  if (latestProgramImage) return { ...thumb, image: latestProgramImage };
+
+  // The database-backed programme image is also programme artwork.
+  // Login controls editing, not whether visitors can see catalogue covers.
   if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
     const cacheBuster = encodeURIComponent(show.imageSource || '0');
     return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
   }
 
-  // Fallback to the latest image in the record's own gallery. Ignore old
-  // local /program-images seed posters; they are not curated decor photos.
-  if (latestGalleryImage) {
-    return { ...thumb, image: latestGalleryImage };
-  }
+  // Decor/studio gallery images are fallback only when no programme artwork exists.
+  const galleryImages = Array.isArray(show.images) ? show.images : [];
+  const latestGalleryImage = [...galleryImages].reverse().find(isRenderableImage);
+  if (latestGalleryImage) return { ...thumb, image: latestGalleryImage };
 
-  // No programme artwork or stored image BLOB is available.
   return { ...thumb, image: null };
 }
-
 function generateThumbnailColors(show: TalkShow): { gradient: string; pattern: string; accent: string } {
   // Extract colors from show's color field
   const colorStr = show.colors || '';
