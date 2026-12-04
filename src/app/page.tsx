@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, confirmSessionExpiry, fetchWithSessionRecovery, isAuthError } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, confirmSessionExpiry, fetchWithSessionRecovery, isAuthError, getCachedCurrentUser } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -1087,31 +1087,26 @@ function HomeInner() {
 
   // On Electron desktop, require a fresh sign-in once per application launch.
   // sessionStorage survives in-app reloads but is cleared when the app process exits.
-  // Browser/PWA sessions retain their existing persistent-login behavior.
+  // A successful first login remains active across browser reloads and
+  // Electron launches. Never clear a token because the API is asleep,
+  // unreachable, or temporarily returns a server error.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const isDesktopLaunch = params.get('desktop') === '1';
-    const launchMarker = 'bankresaneh_desktop_login_checked';
-    if (isDesktopLaunch && !sessionStorage.getItem(launchMarker)) {
-      localStorage.removeItem('bankresaneh_token');
-      sessionStorage.setItem(launchMarker, '1');
-    }
-
     const stored = localStorage.getItem('bankresaneh_token');
     if (!stored) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Resolve the initial auth gate when no persisted session exists.
       setAuthLoading(false);
       return;
     }
-    // A sleeping/free preview API or a stalled network must never leave the
-    // entire application behind the auth splash forever. Bound this bootstrap
-    // request; on timeout, fall back to the normal login screen.
     const controller = new AbortController();
     const authTimeout = window.setTimeout(() => controller.abort(), 15000);
     api.getCurrentUser(controller.signal)
-      .then((user) => setCurrentUser(user))
+      .then((user) => {
+        const restoredUser = user || getCachedCurrentUser();
+        if (restoredUser) setCurrentUser(restoredUser);
+      })
       .catch(() => {
-        localStorage.removeItem('bankresaneh_token');
+        const cachedUser = getCachedCurrentUser();
+        if (cachedUser) setCurrentUser(cachedUser);
       })
       .finally(() => {
         window.clearTimeout(authTimeout);
@@ -2018,8 +2013,8 @@ function DrawerMenu({
 
   const roleLabel: Record<string, string> = {
     admin: t('settings.role.admin'),
-    editor: t('settings.role.editor'),
-    viewer: t('settings.role.viewer'),
+    manager: 'مدیر',
+    viewer: 'کاربر مشاهده‌گر',
   };
 
   return (
@@ -10310,7 +10305,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
             }}
           >
             <option value="viewer" style={{ background: '#0a1f14', color: '#f0fdf4' }}>بیننده (فقط مشاهده)</option>
-            <option value="editor" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ویراستار (افزودن/ویرایش)</option>
+            <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر (دسترسی مدیریتی)</option>
             <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر (دسترسی کامل)</option>
           </select>
         </div>
@@ -10401,7 +10396,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                   title={u.isSuperAdmin ? t('settings.users.cannotChangeSuper') : u.id === currentUser.id ? 'نمی‌توانید نقش خودتان را تغییر دهید' : 'تغییر نقش'}
                 >
                   <option value="viewer" style={{ background: '#0a1f14', color: '#f0fdf4' }}>بیننده</option>
-                  <option value="editor" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ویراستار</option>
+                  <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>
                   <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>
                 </select>
                 {/* Suspend/Activate button — only for admins, not for super admin or self */}
