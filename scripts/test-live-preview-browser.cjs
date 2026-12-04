@@ -2,6 +2,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+const { spawnSync } = require('node:child_process');
+const ffmpegPath = require('ffmpeg-static');
 const { chromium } = require('@playwright/test');
 const sharp = require('sharp');
 
@@ -38,6 +41,9 @@ assert.equal(legacyPdfSource.includes('s.images[0]'), false,
 assert.equal(legacyPdfSource.includes('const hasImage = s.images'), false,
   'Legacy report HTML must not branch on programme/gallery photos');
 let browser;
+let cleanupFixtureNum = null;
+let cleanupFixtureToken = null;
+let cleanupFixtureBase = '';
 
 (async () => {
   try {
@@ -62,7 +68,14 @@ let browser;
       url: request.url(), error: request.failure()?.errorText || 'request failed',
     }));
     page.on('response', response => {
-      if (response.status() >= 400) diagnostics.badResponses.push({ url: response.url(), status: response.status() });
+      if (response.status() >= 400) {
+        const pathname = new URL(response.url()).pathname;
+        // A 404 means no custom report logo has been uploaded yet; the social
+        // preview deliberately falls back to the same official static logo
+        // already used by the login and archive header.
+        if (pathname === '/api/settings/logo' && response.status() === 404) return;
+        diagnostics.badResponses.push({ url: response.url(), status: response.status() });
+      }
     });
     page.on('console', message => {
       if (message.type() === 'error') diagnostics.consoleErrors.push(message.text());
@@ -365,6 +378,52 @@ let browser;
       }
       assert.equal(loadedNumbers.size, totalShows, 'Archive pages must contain unique program records');
       assert.equal(totalShows, Number(process.env.PREVIEW_EXPECTED_SHOWS || 1302), 'Preview archive must contain the expected number of programs');
+
+      // Create a temporary real MP4-backed show in the live test archive so
+      // the saved-program player and full social-post preview are exercised.
+      assert.ok(ffmpegPath, 'ffmpeg-static must be available to create the live MP4 fixture');
+      const fixtureNum = 990000 + Number(String(process.env.GITHUB_RUN_ID || '99901').slice(-4));
+      const fixtureName = 'BankResaneh Live Video Acceptance Fixture ' + fixtureNum;
+      const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bankresaneh-live-video-'));
+      const fixtureMp4Path = path.join(fixtureDir, 'fixture.mp4');
+      try {
+        const generatedVideo = spawnSync(ffmpegPath, [
+          '-hide_banner', '-loglevel', 'error', '-y',
+          '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=24:duration=1',
+          '-an', '-c:v', 'libx264', '-preset', 'ultrafast',
+          '-pix_fmt', 'yuv420p', '-movflags', '+faststart', fixtureMp4Path,
+        ], { encoding: 'utf8', timeout: 30_000 });
+        assert.equal(generatedVideo.status, 0, generatedVideo.stderr || 'Could not generate MP4 playback fixture');
+        const fixtureMp4 = fs.readFileSync(fixtureMp4Path);
+        assert.equal(fixtureMp4.subarray(4, 8).toString('ascii'), 'ftyp', 'Generated fixture must be a real MP4 container');
+        const fixtureVideoUrl = 'data:video/mp4;base64,' + fixtureMp4.toString('base64');
+        const fixtureImageUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1sAAAAASUVORK5CYII=';
+        const createFixtureResponse = await fetch(baseURL + '/api/shows', {
+          method: 'POST',
+          headers: { ...archiveHeaders, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            num: fixtureNum,
+            name: fixtureName,
+            category: 'تاک‌شو',
+            descriptionFa: 'رکورد موقت برای آزمون پخش و پیش‌نمایش انتشار',
+            images: [],
+            programImages: [fixtureImageUrl],
+            programLogo: fixtureImageUrl,
+            videos: [fixtureVideoUrl],
+            tags: [],
+            decorIncluded: false,
+          }),
+        });
+        const createdFixture = await createFixtureResponse.json().catch(() => ({}));
+        assert.equal(createFixtureResponse.status, 200, 'Temporary video fixture must be created through the live authenticated API');
+        cleanupFixtureNum = fixtureNum;
+        cleanupFixtureToken = loginData.token;
+        cleanupFixtureBase = baseURL;
+        assert.equal(createdFixture.num, fixtureNum, 'Live video fixture must be persisted');
+      } finally {
+        fs.rmSync(fixtureDir, { recursive: true, force: true });
+      }
+
       if (reportImageCandidate?.num) {
         diagnostics.reportThumbnailAuth = await page.evaluate(async (num) => {
           const token = localStorage.getItem('bankresaneh_token') || '';
@@ -465,6 +524,47 @@ let browser;
       await page.getByRole('button', { name: 'برنامه‌ها', exact: true }).click();
       const imageSearch = page.getByTestId('archive-search-input');
       await imageSearch.waitFor({ state: 'visible', timeout: 20_000 });
+      const islamicFilter = page.getByRole('button', { name: '🌍 اسلامی', exact: true });
+      const islamicFilterActive = await islamicFilter.evaluate(element => getComputedStyle(element).backgroundImage.includes('linear-gradient'));
+      if (islamicFilterActive) await islamicFilter.click();
+
+      await imageSearch.fill(fixtureName);
+      const fixtureCard = page.locator('.premium-show-card').filter({
+        has: page.getByRole('heading', { name: fixtureName, exact: true }),
+      }).first();
+      await fixtureCard.waitFor({ state: 'visible', timeout: 20_000 });
+      await fixtureCard.click();
+      const savedVideoPlayer = page.getByTestId('saved-program-video');
+      await savedVideoPlayer.waitFor({ state: 'visible', timeout: 15_000 });
+      const savedVideoHandle = await savedVideoPlayer.elementHandle();
+      await page.waitForFunction(video => video instanceof HTMLVideoElement && video.readyState >= 1 && video.videoWidth > 0,
+        savedVideoHandle, { timeout: 30_000 });
+      diagnostics.savedVideoPlayback = { result: 'PASS', fixtureNum: cleanupFixtureNum, playerVisible: true, metadataLoaded: true };
+
+      await page.getByRole('button', { name: /انتشار در شبکه‌های اجتماعی/ }).click();
+      await page.getByTestId('social-post-preview-video').waitFor({ state: 'visible', timeout: 15_000 });
+      const socialVideoHandle = await page.getByTestId('social-post-preview-video').elementHandle();
+      await page.waitForFunction(video => video instanceof HTMLVideoElement && video.readyState >= 1 && video.videoWidth > 0,
+        socialVideoHandle, { timeout: 30_000 });
+      await page.getByTestId('social-post-preview-cover').waitFor({ state: 'visible', timeout: 15_000 });
+      await page.getByTestId('social-post-preview-organization-logo').waitFor({ state: 'visible', timeout: 15_000 });
+      await page.getByTestId('social-post-preview-program-logo').waitFor({ state: 'visible', timeout: 15_000 });
+      for (const testId of ['social-post-preview-cover', 'social-post-preview-organization-logo', 'social-post-preview-program-logo']) {
+        const image = page.getByTestId(testId);
+        await page.waitForFunction(element => element instanceof HTMLImageElement && element.complete && element.naturalWidth > 0,
+          await image.elementHandle(), { timeout: 15_000 });
+      }
+      diagnostics.socialPostPreview = {
+        result: 'PASS',
+        videoSlide: true,
+        programImageSlide: true,
+        organizationLogo: true,
+        programLogo: true,
+        externalMessageSent: false,
+      };
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+
       await imageSearch.fill(imageCandidate.name);
       // Match the exact card heading, not a description that happens to
       // mention this program (the archive search can return related summaries).
@@ -743,6 +843,12 @@ let browser;
     console.error(JSON.stringify(diagnostics, null, 2));
     throw error;
   } finally {
+    if (cleanupFixtureNum && cleanupFixtureToken && cleanupFixtureBase) {
+      await fetch(cleanupFixtureBase + '/api/shows/' + cleanupFixtureNum, {
+        method: 'DELETE',
+        headers: { authorization: 'Bearer ' + cleanupFixtureToken },
+      }).catch(() => {});
+    }
     if (browser) await browser.close();
   }
 })().catch(error => {

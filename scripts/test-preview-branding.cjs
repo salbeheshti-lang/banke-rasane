@@ -23,6 +23,10 @@ const FEATURE_MARKERS = [
   'client-logo-white.png',
   'saved-program-video',
   '/api/settings/logo',
+  'social-post-preview-video',
+  'social-post-preview-organization-logo',
+  'social-post-preview-cover',
+  'social-post-preview-program-logo',
 ];
 
 function walk(dir) {
