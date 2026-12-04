@@ -225,7 +225,7 @@ let browser;
       diagnostics.pageMetadata = [];
       diagnostics.imageImportSources = [];
 
-      const importResolvedPageImage = async (label, pageUrl, showName, isDecor = false, requireProgramImage = false) => {
+      const importResolvedPageImage = async (label, pageUrl, showName, isDecor = false, requireProgramImage = false, expectTitleMismatch = false) => {
         const metadataStartedAt = Date.now();
         const metadataResponse = await fetch(baseURL + '/api/fetch-show-info', {
           method: 'POST',
@@ -250,6 +250,8 @@ let browser;
           durationMs: Date.now() - metadataStartedAt,
           responseBytes: Buffer.byteLength(JSON.stringify(metadata)),
           title: metadata.info?.title || null,
+          titleMismatch: metadata.info?.titleMismatch === true,
+          detectedTitle: metadata.info?.detectedTitle || null,
           infoKeys: metadata.info ? Object.keys(metadata.info) : [],
           programImageHost: (() => { try { return new URL(metadata.info?.programImage).hostname; } catch { return null; } })(),
           programImageType: typeof metadata.info?.programImage,
@@ -257,7 +259,12 @@ let browser;
           imageHost: (() => { try { return new URL(imageUrl).hostname; } catch { return null; } })(),
           error: metadata.error || null,
         });
-        if (requireProgramImage) assert.ok(typeof metadata.info?.programImage === 'string' && /^https:\/\//i.test(metadata.info.programImage), label + ' must return a dedicated programme poster, not only a decor image');
+        if (expectTitleMismatch) {
+          assert.equal(metadata.info?.title, showName, label + ' must preserve the requested programme title');
+          assert.equal(metadata.info?.titleMismatch, true, label + ' must flag a mismatched IMDb title');
+          assert.equal(metadata.info?.detectedTitle, 'Baisden After Dark', label + ' must identify the actual IMDb title');
+        }
+        if (requireProgramImage) assert.ok(typeof metadata.info?.programImage === 'string' && /^https:\/\//i.test(metadata.info.programImage), label + ' must return dedicated programme artwork, not only a decor image');
         assert.equal(metadataResponse.status, 200, label + ' metadata lookup must return HTTP 200');
         assert.ok(/^https:\/\//i.test(imageUrl), label + ' metadata lookup must resolve a usable HTTPS image URL');
 
@@ -293,7 +300,7 @@ let browser;
       // Match the UI's actual two-stage page workflow for IMDb, Wikipedia,
       // and Wikimedia Commons; direct image URLs go straight to image import.
       await importResolvedPageImage('IMDb title page', 'https://www.imdb.com/title/tt1628033/', 'Top Gear');
-      const ayureadyPosterDataUrl = await importResolvedPageImage('Ayuready exact IMDb ID in decor mode', 'https://www.imdb.com/title/tt1083863/', 'Ayuready', true, true);
+      const ayureadyPosterDataUrl = await importResolvedPageImage('Ayuready with mismatched IMDb ID in decor mode', 'https://www.imdb.com/title/tt1083863/', 'Ayuready', true, true, true);
       await importResolvedPageImage('Wikipedia article', 'https://en.wikipedia.org/wiki/Breaking_Bad', 'Breaking Bad');
       await importResolvedPageImage('Wikimedia Commons file page', 'https://commons.wikimedia.org/wiki/File:Wikimedia-logo.svg', 'Wikimedia logo');
 
