@@ -7130,7 +7130,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const [postText, setPostText] = useState(() => {
     if (shows.length === 1) {
       const s = shows[0] as any;
-      const cat = String(s.category || '').replace(/^\d+\.\s*/, '').split('|')[0].trim();
+      const cat = String(s.category || '').replace(/^[\s]*[0-9۰-۹٠-٩]+[.٫-]\s*/, '').split('|')[0].trim();
       const parts: string[] = [`🎬 ${s.name || ''}`];
       if (cat) parts.push(`🏷 دسته‌بندی: ${cat}`);
       if (s.country) parts.push(`🌍 کشور: ${s.country}`);
@@ -7545,7 +7545,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
     const legacyImages = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
     const coverSource = imageList.find((v: unknown) => typeof v === 'string' && v.length > 0)
-      || legacyImages.find((v: unknown) => typeof v === 'string' && (/^data:image\\//i.test(v as string) || /^https:\\/\\//i.test(v as string)))
+      || legacyImages.find((v: unknown) => typeof v === 'string' && (/^data:image\//i.test(v as string) || /^https:\/\//i.test(v as string)))
       || '';
     if (coverSource) {
       try {
