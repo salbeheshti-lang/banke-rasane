@@ -640,11 +640,14 @@ let browser;
       await page.unroute('**/api/fetch-show-info');
       await page.unroute('**/api/import-image');
 
-      // The transient retry fixture contributes one 401, while the two
-      // persistent failure fixtures each contribute an initial and retry 401.
-      // Exclude exactly those five deliberate responses from global diagnostics.
+      // The two persistent failure fixtures each contribute an initial and a
+      // retry 401: the always-401 metadata fixture yields two
+      // /api/fetch-show-info responses and the import-image fixture yields two
+      // /api/import-image responses. (An earlier transient fixture that
+      // contributed one extra 401 was removed; the UI's recovery flow issues
+      // exactly one confirmed-session retry per failed feature call.)
+      // Exclude exactly those four deliberate responses from global diagnostics.
       const expectedFeature401Paths = [
-        '/api/fetch-show-info',
         '/api/fetch-show-info',
         '/api/fetch-show-info',
         '/api/import-image',
@@ -667,7 +670,7 @@ let browser;
       diagnostics.badResponses = diagnostics.badResponses.filter((entry) => !expectedFeature401Responses.includes(entry));
 
       const expected401ConsoleErrors = diagnostics.consoleErrors.filter((message) => message.includes('status of 401 (Unauthorized)'));
-      assert.equal(expected401ConsoleErrors.length, 5, 'Only the five deliberate initial/retry feature-level 401s may produce HTTP console errors');
+      assert.equal(expected401ConsoleErrors.length, 4, 'Only the four deliberate initial/retry feature-level 401s may produce HTTP console errors');
       diagnostics.expectedFeature401ConsoleErrors = expected401ConsoleErrors;
       diagnostics.consoleErrors = diagnostics.consoleErrors.filter((message) => !expected401ConsoleErrors.includes(message));
 
