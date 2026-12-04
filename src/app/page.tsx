@@ -7567,7 +7567,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     };
     const wrapText = (raw: string, font: string, maxWidth: number, maxLines: number) => {
       ctx.font = font;
-      const words = String(raw || '').replace(/\\s+/g, ' ').trim().split(' ').filter(Boolean);
+      const words = String(raw || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
       const lines: string[] = [];
       let line = '';
       for (const word of words) {
@@ -7609,7 +7609,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     ctx.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 790, 137);
     try {
       const orgLogo = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath);
-      drawContained(orgLogo, 850, 57, 145, 100);
+      drawContained(orgLogo, 80, 57, 145, 100);
     } catch {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#d9c18c';
@@ -7622,7 +7622,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
     const legacyImageList = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
     const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
-      || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\\//i.test(value as string) || /^https:\\/\\//i.test(value as string)))
+      || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\//i.test(value as string) || /^https:\/\//i.test(value as string)))
       || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
     const artX = 56, artY = 205, artW = 968, artH = 535;
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
@@ -7667,7 +7667,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     const titleLines = wrapText(heading, 'bold 58px Vazirmatn, sans-serif', 850, 2);
     titleLines.forEach((line, index) => ctx.fillText(line, 540, 858 + index * 68));
 
-    const category = String(shows[0]?.category || '').replace(/^\\s*\\d+\\s*[.٫-]\\s*/, '').split('|')[0].trim();
+    const category = String(shows[0]?.category || '').replace(/^\s*\d+\s*[.٫-]\s*/, '').split('|')[0].trim();
     if (category) {
       ctx.font = 'bold 25px Vazirmatn, sans-serif';
       const chipWidth = Math.min(850, Math.max(300, ctx.measureText(category).width + 76));
