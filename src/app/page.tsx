@@ -7383,121 +7383,109 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         }
       }
 
+      // Compose the same landscape 16:9 branded card used by the preview.
       const canvas = document.createElement('canvas');
-      canvas.width = 1080;
-      canvas.height = 1920;
+      canvas.width = 1920;
+      canvas.height = 1080;
       const context = canvas.getContext('2d');
-      if (!context) throw new Error('امکان آماده‌سازی تصویر عمودی برای انتشار وجود ندارد');
+      if (!context) throw new Error('امکان آماده‌سازی تصویر افقی برای انتشار وجود ندارد');
       context.direction = 'rtl';
-      context.textAlign = 'center';
+      const loadOfficialMark = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = document.createElement('img');
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('official logo decode failed'));
+        image.src = src;
+      });
+      const drawContained = (image: HTMLImageElement, x: number, y: number, width: number, height: number) => {
+        const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+        const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+        context.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
+      };
+      let appLogoImage: HTMLImageElement | null = null;
+      try { appLogoImage = await loadOfficialMark('/banke-rasane-logo.png'); } catch { appLogoImage = null; }
+      const bg = context.createLinearGradient(0, 0, 1920, 1080);
+      bg.addColorStop(0, '#061f19'); bg.addColorStop(0.55, '#0b5138'); bg.addColorStop(1, '#041712');
+      context.fillStyle = bg; context.fillRect(0, 0, 1920, 1080);
+      context.fillStyle = 'rgba(255,255,255,.045)';
+      context.beginPath(); context.roundRect(56, 38, 1808, 126, 28); context.fill();
+      context.strokeStyle = 'rgba(210,178,112,.38)'; context.lineWidth = 2; context.stroke();
+      context.fillStyle = '#f5f2e8'; context.font = 'bold 48px Vazirmatn, sans-serif';
+      context.textAlign = 'right'; context.fillText('بانک رسانه', 1740, 94);
+      context.fillStyle = 'rgba(240,253,244,.75)'; context.font = '26px Vazirmatn, sans-serif';
+      context.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 1740, 137);
+      if (appLogoImage) drawContained(appLogoImage, 300, 52, 150, 94);
+      if (organizationLogoImage) drawContained(organizationLogoImage, 105, 52, 160, 94);
 
-      const background = context.createLinearGradient(0, 0, 1080, 1920);
-      background.addColorStop(0, '#08291e');
-      background.addColorStop(0.5, '#0d7c4a');
-      background.addColorStop(1, '#061a17');
-      context.fillStyle = background;
-      context.fillRect(0, 0, 1080, 1920);
-
-      // Cover image / first video frame.
-      context.save();
-      context.beginPath();
-      context.roundRect(64, 260, 952, 1010, 56);
-      context.clip();
+      const artX = 56, artY = 205, artW = 1120, artH = 790;
+      context.fillStyle = 'rgba(0,0,0,.24)';
+      context.beginPath(); context.roundRect(artX, artY, artW, artH, 34); context.fill();
       if (coverMedia) {
         const sw = 'videoWidth' in coverMedia ? coverMedia.videoWidth : coverMedia.naturalWidth;
         const sh = 'videoHeight' in coverMedia ? coverMedia.videoHeight : coverMedia.naturalHeight;
         if (sw > 0 && sh > 0) {
-          const scale = Math.max(952 / sw, 1010 / sh);
-          const cropWidth = 952 / scale;
-          const cropHeight = 1010 / scale;
-          context.drawImage(coverMedia, (sw - cropWidth) / 2, (sh - cropHeight) / 2, cropWidth, cropHeight, 64, 260, 952, 1010);
+          const scale = Math.max(artW / sw, artH / sh);
+          const cropWidth = artW / scale, cropHeight = artH / scale;
+          context.save(); context.beginPath(); context.roundRect(artX, artY, artW, artH, 34); context.clip();
+          context.drawImage(coverMedia, (sw - cropWidth) / 2, (sh - cropHeight) / 2, cropWidth, cropHeight, artX, artY, artW, artH);
+          context.restore();
         }
       } else {
-        const coverGradient = context.createLinearGradient(64, 260, 1016, 1270);
-        coverGradient.addColorStop(0, 'rgba(26, 165, 115, 0.88)');
-        coverGradient.addColorStop(1, 'rgba(3, 27, 31, 0.98)');
-        context.fillStyle = coverGradient;
-        context.fillRect(64, 260, 952, 1010);
+        const fallback = context.createLinearGradient(artX, artY, artX + artW, artY + artH);
+        fallback.addColorStop(0, '#176c50'); fallback.addColorStop(1, '#09241e');
+        context.fillStyle = fallback; context.beginPath(); context.roundRect(artX, artY, artW, artH, 34); context.fill();
       }
-      const overlay = context.createLinearGradient(0, 760, 0, 1270);
-      overlay.addColorStop(0, 'rgba(0,0,0,0)');
-      overlay.addColorStop(1, 'rgba(0,0,0,0.58)');
-      context.fillStyle = overlay;
-      context.fillRect(64, 260, 952, 1010);
-      context.restore();
 
-      // Brand, title, description, and category.
-      context.fillStyle = '#f0fdf4';
-      context.font = 'bold 42px Vazirmatn, sans-serif';
-      context.fillText('بانک رسانه', 540, 145);
-      context.fillStyle = 'rgba(240,253,244,0.78)';
-      context.font = '25px Vazirmatn, sans-serif';
-      context.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 540, 205);
+      // Keep the programme logo distinct from the two permanent institutional marks.
+      if (programLogoImage) {
+        context.fillStyle = 'rgba(255,255,255,.96)';
+        context.beginPath(); context.roundRect(artX + 24, artY + 24, 210, 112, 18); context.fill();
+        const scale = Math.min(174 / programLogoImage.naturalWidth, 78 / programLogoImage.naturalHeight);
+        const w = programLogoImage.naturalWidth * scale, h = programLogoImage.naturalHeight * scale;
+        context.drawImage(programLogoImage, artX + 42 + (174 - w) / 2, artY + 41 + (78 - h) / 2, w, h);
+      }
 
-      context.fillStyle = 'rgba(3, 23, 19, 0.84)';
-      context.beginPath();
-      context.roundRect(64, 1310, 952, 490, 46);
-      context.fill();
-      context.strokeStyle = 'rgba(167,243,208,0.35)';
-      context.lineWidth = 2;
-      context.stroke();
-
+      context.fillStyle = 'rgba(2,20,16,.86)';
+      context.beginPath(); context.roundRect(1210, 205, 654, 790, 34); context.fill();
+      context.strokeStyle = 'rgba(214,185,125,.36)'; context.lineWidth = 2; context.stroke();
       const wrap = (value: string, font: string, maxWidth: number, maxLines: number) => {
         context.font = font;
-        const words = String(value || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-        const lines: string[] = [];
-        let line = '';
+        const words = String(value || '').replace(/\\s+/g, ' ').trim().split(' ').filter(Boolean);
+        const lines: string[] = []; let line = '';
         for (const word of words) {
           const next = line ? line + ' ' + word : word;
           if (line && context.measureText(next).width > maxWidth) {
-            lines.push(line);
-            line = word;
-            if (lines.length >= maxLines) break;
+            lines.push(line); line = word; if (lines.length >= maxLines) break;
           } else line = next;
         }
         if (line && lines.length < maxLines) lines.push(line);
         return lines;
       };
       const title = String(shows[0]?.name || 'برنامه منتخب');
-      const titleLines = wrap(title, 'bold 58px Vazirmatn, sans-serif', 830, 2);
-      context.fillStyle = '#ffffff';
-      titleLines.forEach((line, index) => context.fillText(line, 540, 1415 + index * 70));
-
-      const description = String(shows[0]?.descriptionFa || shows[0]?.summary || postText || '');
-      const descriptionLines = wrap(description, '29px Vazirmatn, sans-serif', 830, 3);
-      const descriptionY = 1415 + titleLines.length * 70 + 35;
-      context.fillStyle = 'rgba(240,253,244,0.88)';
-      descriptionLines.forEach((line, index) => context.fillText(line, 540, descriptionY + index * 43));
-
-      const category = String(shows[0]?.category || 'تاک‌شو').replace(/^\d+\.\s*/, '').split('|')[0];
-      context.fillStyle = 'rgba(16,185,129,0.22)';
-      context.beginPath();
-      context.roundRect(330, 1710, 420, 56, 28);
-      context.fill();
-      context.fillStyle = '#d1fae5';
-      context.font = 'bold 25px Vazirmatn, sans-serif';
-      context.fillText(category, 540, 1747);
-
-      // Program and organization marks sit on a white footer rail.
-      const logos = [
-        { image: programLogoImage, side: 'left' as const },
-        { image: organizationLogoImage, side: 'right' as const },
-      ].filter((item): item is { image: HTMLImageElement; side: 'left' | 'right' } => Boolean(item.image));
-      if (logos.length) {
-        context.fillStyle = 'rgba(255,255,255,0.96)';
-        context.beginPath();
-        context.roundRect(64, 1815, 952, 78, 28);
-        context.fill();
-        const badgeWidth = 260;
-        const badgeHeight = 58;
-        for (const item of logos) {
-          const x = item.side === 'left' ? 110 : 710;
-          const scale = Math.min(badgeWidth / item.image.naturalWidth, badgeHeight / item.image.naturalHeight);
-          const width = Math.max(1, item.image.naturalWidth * scale);
-          const height = Math.max(1, item.image.naturalHeight * scale);
-          context.drawImage(item.image, x + (badgeWidth - width) / 2, 1825 + (badgeHeight - height) / 2, width, height);
-        }
+      context.textAlign = 'center'; context.fillStyle = '#f8fafc';
+      const titleLines = wrap(title, 'bold 58px Vazirmatn, sans-serif', 560, 2);
+      titleLines.forEach((line, index) => context.fillText(line, 1537, 315 + index * 72));
+      const category = String(shows[0]?.category || '').replace(/^\\s*\\d+\\s*[.٫-]\\s*/, '').split('|')[0].trim();
+      if (category) {
+        context.font = 'bold 27px Vazirmatn, sans-serif';
+        const chipW = Math.min(570, Math.max(300, context.measureText(category).width + 76));
+        context.fillStyle = 'rgba(16,185,129,.2)';
+        context.beginPath(); context.roundRect(1537 - chipW / 2, 490, chipW, 62, 31); context.fill();
+        context.strokeStyle = 'rgba(167,243,208,.38)'; context.stroke();
+        context.fillStyle = '#d1fae5'; context.fillText(category, 1537, 530);
       }
+      const capacity = String(shows[0]?.operationalCapacity || '').trim();
+      if (capacity) {
+        context.fillStyle = '#ead6a8'; context.font = 'bold 24px Vazirmatn, sans-serif';
+        context.fillText('ظرفیت بهره‌برداری: ' + capacity, 1537, 610);
+      }
+      const description = String(shows[0]?.descriptionFa || shows[0]?.summary || '');
+      context.fillStyle = 'rgba(240,253,244,.86)';
+      wrap(description, '27px Vazirmatn, sans-serif', 550, 7)
+        .forEach((line, index) => context.fillText(line, 1537, (capacity ? 690 : 640) + index * 43));
+      context.strokeStyle = 'rgba(210,178,112,.28)';
+      context.beginPath(); context.moveTo(1280, 920); context.lineTo(1794, 920); context.stroke();
+      context.fillStyle = 'rgba(240,253,244,.65)'; context.font = '20px Vazirmatn, sans-serif';
+      context.fillText('BANKRESANEH  •  آرشیو تخصصی برنامه‌های تلویزیونی', 1537, 960);
       publishImageUrl = canvas.toDataURL('image/jpeg', 0.88);
       if (coverVideo) {
         coverVideo.removeAttribute('src');
@@ -7636,10 +7624,10 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     ctx.fillText('BANKRESANEH  •  آرشیو تخصصی برنامه‌های تلویزیونی', 1537, 960);
     canvas.toBlob(async (blob) => {
       if (!blob) {
-        setSendResult({ ok: false, msg: 'ساخت تصویر عمودی ناموفق بود؛ دوباره تلاش کنید.' });
+        setSendResult({ ok: false, msg: 'ساخت تصویر افقی ناموفق بود؛ دوباره تلاش کنید.' });
         return;
       }
-      const file = new File([blob], 'banke-rasane-vertical-post.png', { type: 'image/png' });
+      const file = new File([blob], 'banke-rasane-16x9-post.png', { type: 'image/png' });
 
       if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
@@ -7654,7 +7642,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'banke-rasane-vertical-post.png';
+      a.download = 'banke-rasane-16x9-post.png';
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 
@@ -7669,7 +7657,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       };
       const shareUrl = platformUrls[selectedPlatform];
       if (shareUrl) window.open(shareUrl, '_blank');
-      onConfirm(selectedPlatform + ' — تصویر عمودی دانلود شد، متن کپی شد، پلتفرم باز شد');
+      onConfirm(selectedPlatform + ' — تصویر افقی ۱۶:۹ دانلود شد، متن کپی شد، پلتفرم باز شد');
     }, 'image/png');
   };
 
@@ -7721,7 +7709,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                 <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
                   <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
                   <video data-testid="social-post-preview-video" src={directVideoUrl} controls playsInline muted preload="metadata"
-                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'contain', background: '#000' }} />
+                    style={{ width: '100%', maxWidth: '900px', aspectRatio: '16 / 9', objectFit: 'contain', background: '#000', display: 'block', margin: '0 auto' }} />
                 </div>
               )}
               <div className="rounded-xl overflow-hidden" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)' }}>
@@ -7740,7 +7728,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                       data-testid="social-post-preview-cover"
                       src={directProgramImageUrl}
                       alt={shows[0].name}
-                      style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'cover', display: 'block' }}
+                      style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', display: 'block' }}
                       onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
                     />
                     {directProgramLogoUrl && (
