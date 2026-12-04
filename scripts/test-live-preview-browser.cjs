@@ -244,16 +244,20 @@ let browser;
         });
         const metadata = await metadataResponse.json().catch(() => ({}));
         const imageUrl = metadata.info?.programImage || metadata.info?.image || metadata.info?.decorImage || '';
-        if (requireProgramImage) assert.ok(typeof metadata.info?.programImage === 'string' && /^https:\/\//i.test(metadata.info.programImage), label + ' must return a dedicated programme poster, not only a decor image');
         diagnostics.pageMetadata.push({
           source: label,
           status: metadataResponse.status,
           durationMs: Date.now() - metadataStartedAt,
           responseBytes: Buffer.byteLength(JSON.stringify(metadata)),
           title: metadata.info?.title || null,
+          infoKeys: metadata.info ? Object.keys(metadata.info) : [],
+          programImageHost: (() => { try { return new URL(metadata.info?.programImage).hostname; } catch { return null; } })(),
+          programImageType: typeof metadata.info?.programImage,
+          decorImageHost: (() => { try { return new URL(metadata.info?.decorImage).hostname; } catch { return null; } })(),
           imageHost: (() => { try { return new URL(imageUrl).hostname; } catch { return null; } })(),
           error: metadata.error || null,
         });
+        if (requireProgramImage) assert.ok(typeof metadata.info?.programImage === 'string' && /^https:\/\//i.test(metadata.info.programImage), label + ' must return a dedicated programme poster, not only a decor image');
         assert.equal(metadataResponse.status, 200, label + ' metadata lookup must return HTTP 200');
         assert.ok(/^https:\/\//i.test(imageUrl), label + ' metadata lookup must resolve a usable HTTPS image URL');
 
