@@ -1217,18 +1217,18 @@ const server = Bun.serve({
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const settings = readSuggestionsSettings();
-      // Only the manager (super_admin) may inspect or change the policy
-      // that determines whether regular admins can review user suggestions.
-      // An admin's manage_settings permission must never let them reverse a
-      // restriction imposed by the manager.
-      if (!user.is_super_admin) return json({ enabled: settings.enabled, canViewInbox: settings.adminViewAllowed && hasPermission(user, 'manage_users') }, req);
+      // Admins have full system-settings access. Managers can see only the
+      // public status of the suggestion feature, never change its policy.
+      if (user.role !== 'admin' && !user.is_super_admin) {
+        return json({ enabled: settings.enabled, canViewInbox: user.role === 'manager' || settings.adminViewAllowed }, req);
+      }
       return json(settings, req);
     }
     if (pathname === '/api/settings/suggestions' && method === 'POST') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
-      if (!user.is_super_admin) {
-        return permissionFailure(req, 'فقط مدیر اصلی می‌تواند تنظیمات و محدودیت‌های دسترسی پیشنهادات را تغییر دهد');
+      if (user.role !== 'admin' && !user.is_super_admin) {
+        return permissionFailure(req, 'فقط ادمین می‌تواند تنظیمات سیستم پیشنهادات را تغییر دهد');
       }
       let body;
       try { body = await req.json(); } catch { return json({ ok: false, error: 'بدنه درخواست معتبر نیست' }, 400, req); }
@@ -2245,11 +2245,9 @@ const server = Bun.serve({
       const user = requireUser(req);
       if (!user) return permissionFailure(req, 'احراز هویت لازم است');
       const sgSettings = readSuggestionsSettings();
-      // Super admin can always view. Admins with manage_users can view only
-      // if the manager has allowed it.
-      if (!user.is_super_admin) {
-        if (!sgSettings.adminViewAllowed) return permissionFailure(req, 'مشاهده پیام‌های کاربران در حال حاضر فقط برای مدیر سیستم مجاز است');
-        if (!hasPermission(user, 'manage_users')) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند پیام‌های کاربران را ببیند');
+      // Admins and managers may review suggestions; viewers may only submit.
+      if (user.role !== 'admin' && user.role !== 'manager' && !user.is_super_admin) {
+        return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند پیام‌های کاربران را ببیند');
       }
       const requestedLimit = parseInt(url.searchParams.get('limit') || '100', 10);
       const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 200)) : 100;
@@ -2260,9 +2258,8 @@ const server = Bun.serve({
       const user = requireUser(req);
       if (!user) return permissionFailure(req, 'احراز هویت لازم است');
       const sgSettings = readSuggestionsSettings();
-      if (!user.is_super_admin) {
-        if (!sgSettings.adminViewAllowed) return permissionFailure(req, 'مدیریت پیام‌های کاربران در حال حاضر فقط برای مدیر سیستم مجاز است');
-        if (!hasPermission(user, 'manage_users')) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند وضعیت پیام را تغییر دهد');
+      if (user.role !== 'admin' && user.role !== 'manager' && !user.is_super_admin) {
+        return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند وضعیت پیام را تغییر دهد');
       }
       const id = Number(url.searchParams.get('id'));
       if (!Number.isSafeInteger(id) || id < 1) return json({ error: 'شناسه پیام معتبر نیست' }, 400, req);
