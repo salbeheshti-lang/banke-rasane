@@ -5214,9 +5214,33 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             }));
             if (await confirmSessionExpiry(imageResponse)) return;
             if (!imageResponse.ok || !dataUrl.startsWith('data:image/')) {
-              imageFailure = imageResponse.status === 401
-                ? 'نشست برنامه معتبر است، اما سرویس دریافت تصویر این درخواست را نپذیرفت؛ فرم و تصاویر قبلی حفظ شدند.'
-                : (imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.');
+              // Metadata resolvers regularly hand out artwork URLs that were
+              // later deleted from the CDN (an OMDb poster URL 404s on
+              // m.media-amazon.com while IMDb's suggestion feed still serves
+              // the artwork). Retry once with the ORIGINAL page link so the
+              // server-side candidate chain can pick artwork that exists.
+              if (pageImageFallback && pageImageFallback !== importedImage) {
+                try {
+                  const retryResponse = await fetchWithSessionRecovery('/api/import-image', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                    body: JSON.stringify({ url: pageImageFallback }),
+                  });
+                  if (await confirmSessionExpiry(retryResponse)) return;
+                  const retryResult = await retryResponse.json().catch(() => ({}));
+                  const retryDataUrl = typeof retryResult?.dataUrl === 'string' ? retryResult.dataUrl : '';
+                  if (retryResponse.ok && retryDataUrl.startsWith('data:image/')) {
+                    optimizedImage = retryDataUrl;
+                  }
+                } catch {
+                  // Fall through to the failure message below.
+                }
+              }
+              if (!optimizedImage) {
+                imageFailure = imageResponse.status === 401
+                  ? 'نشست برنامه معتبر است، اما سرویس دریافت تصویر این درخواست را نپذیرفت؛ فرم و تصاویر قبلی حفظ شدند.'
+                  : (imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.');
+              }
             } else {
               optimizedImage = dataUrl;
             }
@@ -5822,17 +5846,36 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           // Direct image URLs are not metadata pages; continue with image import.
         }
       }
-      const response = await fetchWithSessionRecovery('/api/import-image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ url: sourceUrl }),
-      });
-      if (await confirmSessionExpiry(response)) return;
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || typeof result.dataUrl !== 'string') {
-        showToast(result.error || 'دریافت تصویر از لینک ناموفق بود');
+      const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; dataUrl?: undefined; error?: undefined } | { stopped?: false; dataUrl?: string; error?: string }> => {
+        const attemptResponse = await fetchWithSessionRecovery('/api/import-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ url: candidateUrl }),
+        });
+        if (await confirmSessionExpiry(attemptResponse)) return { stopped: true };
+        const attemptPayload = await attemptResponse.json().catch(() => ({}));
+        if (!attemptResponse.ok || typeof attemptPayload?.dataUrl !== 'string') {
+          return { error: typeof attemptPayload?.error === 'string' ? attemptPayload.error : 'دریافت تصویر از لینک ناموفق بود' };
+        }
+        return { dataUrl: attemptPayload.dataUrl as string };
+      };
+      let importOutcome = await importViaUrl(sourceUrl);
+      // Metadata resolvers regularly hand out artwork URLs that were later
+      // deleted from the CDN (an OMDb poster URL 404s on m.media-amazon.com
+      // while IMDb's suggestion feed still serves the artwork). When the
+      // resolved direct URL fails and the ORIGINAL page link is still known,
+      // retry once with the page URL so the server-side candidate chain
+      // (OMDb poster → IMDb suggestion → og:image → Wikidata) can pick
+      // artwork that actually exists.
+      if (!importOutcome.stopped && !importOutcome.dataUrl && sourceUrl !== trimmed) {
+        importOutcome = await importViaUrl(trimmed);
+      }
+      if (importOutcome.stopped) return;
+      if (typeof importOutcome.dataUrl !== 'string') {
+        showToast(importOutcome.error || 'دریافت تصویر از لینک ناموفق بود');
         return;
       }
+      const result = { dataUrl: importOutcome.dataUrl };
       if (images.length >= MAX_IMAGES) {
         showToast(`حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')} تصویر مجاز است`);
         return;
