@@ -173,9 +173,12 @@ export async function POST(request: NextRequest) {
       .sort((a, b) => b[1] - a[1])
       .map(([category, count]) => [category, count.toLocaleString('fa-IR'), (count / shows.length * 100).toFixed(1) + '٪']);
 
-    // The report template is deliberately image-free except for the two fixed
-    // brand marks: BankResaneh and the organization. Never read show artwork,
-    // gallery images, posters, or per-program logos into the PDF.
+    // The report template is text-only except for two explicit brand marks:
+    // the dedicated programme logo (never a poster/gallery image) and the
+    // organization logo. Ignore show.images and show.programImages entirely.
+    const primaryProgramLogoDataUrl = shows
+      .map(show => show.programLogo)
+      .find((value): value is string => typeof value === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) || '';
     const organizationLogoDataUrl = logoDataUrl || clientLogoDataUrl;
 
     const pdfModule: any = await import('@digicole/pdfmake-rtl');
@@ -206,9 +209,9 @@ export async function POST(request: NextRequest) {
     const brandGreen = '#075B3B';
     const lightGreen = '#E8F5EE';
 
-    // ── Running header on EVERY page: BankResaneh + organization logos.
+    // ── Running header on EVERY page: dedicated programme + organization logos.
     const headerColumns: any[] = [];
-    if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 26, alignment: 'right', margin: [0, 0, 0, 0] });
+    if (primaryProgramLogoDataUrl) headerColumns.push({ image: primaryProgramLogoDataUrl, width: 26, alignment: 'right', margin: [0, 0, 0, 0] });
     headerColumns.push({
       width: '*',
       text: title,
@@ -277,8 +280,16 @@ export async function POST(request: NextRequest) {
           layout: 'noBorders',
           margin: [0, 0, 0, 24],
         },
-        // Organization logo — prominent, centered.
-        ...((logoDataUrl || clientLogoDataUrl) ? [{ image: logoDataUrl || clientLogoDataUrl, width: 90, alignment: 'center', margin: [0, 8, 0, 12] }] : []),
+        // The two fixed report marks only: programme logo + organization logo.
+        ...((primaryProgramLogoDataUrl || organizationLogoDataUrl) ? [{
+          columns: [
+            ...(primaryProgramLogoDataUrl ? [{ image: primaryProgramLogoDataUrl, fit: [72, 72], alignment: 'right' }] : []),
+            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [72, 72], alignment: 'left' }] : []),
+          ],
+          columnGap: 18,
+          alignment: 'center',
+          margin: [0, 8, 0, 12],
+        }] : []),
         // Report title + subtitle.
         { text: title, style: 'coverTitle' },
         { text: subtitle, style: 'coverSubtitle' },
