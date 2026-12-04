@@ -1412,7 +1412,7 @@ function HomeInner() {
       {publishShows && (
         <PublishModal
           shows={publishShows}
-          canManageBotConfig={isAdmin}
+          canManageBotConfig={currentUser.role === 'admin' || currentUser.isSuperAdmin === true}
           onClose={() => setPublishShows(null)}
           onConfirm={(platform) => {
             showToast(`${publishShows.length.toLocaleString('fa-IR')} برنامه به ${platform} منتشر شد`);
@@ -1423,7 +1423,7 @@ function HomeInner() {
       )}
 
       {/* Bot config modal (Telegram / Bale token + chat ID) */}
-      {showBotConfig && isAdmin && (
+      {showBotConfig && (currentUser.role === 'admin' || currentUser.isSuperAdmin === true) && (
         <BotConfigModal
           onClose={() => setShowBotConfig(false)}
           onSaved={() => { setShowBotConfig(false); showToast(t('publish.saved')); }}
@@ -1431,7 +1431,7 @@ function HomeInner() {
       )}
 
       {/* Settings modal (admin only) — server URL, users, change password */}
-      {showSettings && isAdmin && (
+      {showSettings && (currentUser.role === 'admin' || currentUser.isSuperAdmin === true) && (
         <SettingsModal
           currentUser={currentUser}
           onClose={() => setShowSettings(false)}
