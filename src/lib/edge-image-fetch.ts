@@ -151,6 +151,30 @@ async function resolveWikidataImageByImdbId(imdbId: string): Promise<URL | null>
   }
 }
 
+/** Resolve IMDb's title-suggestion JSON by exact title ID when OMDb has no poster. */
+async function resolveImdbSuggestionImage(imdbId: string, title: string): Promise<URL | null> {
+  try {
+    if (!/^tt\\d+$/i.test(imdbId) || !title.trim()) return null;
+    const slug = title.trim().replace(/\\s+/g, '_');
+    const endpoint = 'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(slug) + '.json';
+    const response = await fetchRetry(endpoint, {
+      headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+    });
+    if (!response) return null;
+    const data = await response.json();
+    const match = Array.isArray(data?.d)
+      ? data.d.find((item: any) => String(item?.id || '').toLowerCase() === imdbId.toLowerCase())
+      : null;
+    const candidate = match?.i?.imageUrl || match?.image?.url;
+    if (typeof candidate !== 'string') return null;
+    const image = isAcceptableImageUrl(candidate);
+    if (!image || !(image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) return null;
+    return image;
+  } catch {
+    return null;
+  }
+}
+
 async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
   const host = pageUrl.hostname.toLowerCase();
 
@@ -239,12 +263,18 @@ async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
     const omdbResponse = await fetchRetry(omdbUrl.href, {
       headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
     });
+    let omdbTitle = '';
     if (omdbResponse) {
       const data = await omdbResponse.json();
+      omdbTitle = typeof data?.Title === 'string' ? data.Title : '';
       const poster = typeof data?.Poster === 'string' && data.Poster !== 'N/A' ? data.Poster : '';
       const image = poster ? isAcceptableImageUrl(poster) : null;
       if (image) return image;
     }
+    // IMDb's suggestion feed often contains the exact title poster even when
+    // OMDb reports Poster=N/A and IMDb HTML is served as a bot challenge.
+    const suggestionImage = await resolveImdbSuggestionImage(match[1], omdbTitle);
+    if (suggestionImage) return suggestionImage;
     const pageImage = await scrapePageOgImage(pageUrl);
     if (pageImage) return pageImage;
     return await resolveWikidataImageByImdbId(match[1]);
