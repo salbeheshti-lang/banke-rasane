@@ -54,9 +54,9 @@ async function localCheck() {
   const resolverEnd = pageSource.indexOf('function generateThumbnailColors', resolverStart);
   assert(resolverStart >= 0 && resolverEnd > resolverStart, 'Programme thumbnail resolver must exist');
   const resolver = pageSource.slice(resolverStart, resolverEnd);
-  assert(resolver.includes('[...cardImages].reverse().find(isRenderableImage)'), 'Genre cards must select the newest programme-gallery image');
-  assert(resolver.includes('const galleryImages = show.images || []') && resolver.includes('[...galleryImages].reverse().find'), 'Decor genre cards must use the newest image from the decor gallery');
-assert(resolver.includes('if (latestGalleryImage)') && resolver.indexOf('if (latestGalleryImage)') < resolver.indexOf('const cardImages = show.programImages || []'), 'The newest gallery image must take priority over existing programme artwork');
+  assert(resolver.includes('[...cardImages].reverse().find(isRenderableImage)'), 'Programme cards must select the newest dedicated programme-gallery image');
+  assert(resolver.includes('const galleryImages = Array.isArray(show.images) ? show.images : []') && resolver.includes('[...galleryImages].reverse().find'), 'Decor gallery images must remain available as a fallback');
+  assert(resolver.indexOf('const latestProgramImage') < resolver.indexOf('const latestGalleryImage'), 'Dedicated programme artwork must take priority over decor gallery images');
   assert(!resolver.includes('show.decorIncluded !== false'), 'Gallery image selection must not depend on decorIncluded');
   assert(resolver.includes("/^\\/program-images\\/[a-zA-Z0-9._/-]+\\.(?:png|jpe?g|webp|gif)$/i.test(value)"), 'Gallery and programme artwork must accept uploaded /program-images paths');
 
