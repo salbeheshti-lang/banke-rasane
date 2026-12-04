@@ -616,7 +616,9 @@ function getUserPermissions(user) {
   );
   const storedPerms = (user.permissions || '').trim();
   if (!storedPerms || storedPerms === 'NONE') return new Set();
-  return new Set(storedPerms.split(',').filter(p => ALL_PERMISSIONS[p]));
+  // Viewers are read-only by definition. Their only optional capability is
+  // report export; content, user and system mutation permissions never apply.
+  return new Set(storedPerms.split(',').filter(p => p === 'export_reports'));
 }
 
 // Check if a user has a specific permission.
