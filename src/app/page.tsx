@@ -6415,7 +6415,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             else if (code === 3) setError('کدک ویدیو در این نسخه از مرورگر قابل رمزگشایی نیست. لطفاً فایل را به MP4 با H.264 (نه H.265/HEVC) و صدای AAC یا WebM با VP8/VP9 تبدیل کنید.');
             else if (code === 4) setError('مرورگر این ظرف یا کدک را پشتیبانی نمی‌کند. برای سازگاری مطمئن، MP4 (H.264 + AAC) یا WebM (VP8/VP9) انتخاب کنید؛ تغییر پسوند فایل کافی نیست.');
             else setError('خواندن ویدیو ناموفق بود. سالم بودن فایل و پشتیبانی کدک آن را بررسی کنید.');
-          }} style={{ width: '100%', maxHeight: 260, borderRadius: 10, background: '#000', objectFit: 'contain' }} />
+          }} style={{ width: '100%', maxWidth: 900, aspectRatio: '16 / 9', maxHeight: 'none', marginInline: 'auto', display: 'block', borderRadius: 10, background: '#000', objectFit: 'contain' }} />
           <div className="text-xs" style={{ color: '#d1fae5' }}>
             {file.name} · {(file.size / 1024 / 1024).toFixed(1)} MB · مدت اصلی {formatTime(duration)}
           </div>
@@ -7532,16 +7532,14 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const handlePublish = async () => {
     if (!selectedPlatform) return;
 
-    // Build a polished 4:5 editorial cover for Bale and other social platforms.
-    // The video, when present, is sent as its own first album item; this image is the programme card.
+    // Build a polished 16:9 landscape programme card.
     const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = 1350;
+    canvas.width = 1920;
+    canvas.height = 1080;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.direction = 'rtl';
     ctx.textAlign = 'center';
-
     const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const image = document.createElement('img');
       image.crossOrigin = 'anonymous';
@@ -7551,19 +7549,13 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     });
     const drawContained = (image: HTMLImageElement, x: number, y: number, width: number, height: number) => {
       const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
-      const w = image.naturalWidth * scale;
-      const h = image.naturalHeight * scale;
+      const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
       ctx.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
     };
-    const drawCover = (image: CanvasImageSource, x: number, y: number, width: number, height: number) => {
-      const source = image as HTMLImageElement;
-      const sw = source.naturalWidth;
-      const sh = source.naturalHeight;
-      if (!sw || !sh) return;
-      const scale = Math.max(width / sw, height / sh);
-      const cropWidth = width / scale;
-      const cropHeight = height / scale;
-      ctx.drawImage(image, (sw - cropWidth) / 2, (sh - cropHeight) / 2, cropWidth, cropHeight, x, y, width, height);
+    const drawCover = (image: HTMLImageElement, x: number, y: number, width: number, height: number) => {
+      const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+      const sw = width / scale, sh = height / scale;
+      ctx.drawImage(image, (image.naturalWidth - sw) / 2, (image.naturalHeight - sh) / 2, sw, sh, x, y, width, height);
     };
     const wrapText = (raw: string, font: string, maxWidth: number, maxLines: number) => {
       ctx.font = font;
@@ -7573,134 +7565,75 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       for (const word of words) {
         const candidate = line ? line + ' ' + word : word;
         if (line && ctx.measureText(candidate).width > maxWidth) {
-          lines.push(line);
-          line = word;
+          lines.push(line); line = word;
           if (lines.length >= maxLines) break;
         } else line = candidate;
       }
       if (line && lines.length < maxLines) lines.push(line);
       return lines;
     };
-
-    // Deep emerald canvas with restrained highlights.
-    const background = ctx.createLinearGradient(0, 0, 1080, 1350);
-    background.addColorStop(0, '#061f19');
-    background.addColorStop(0.52, '#0b5138');
-    background.addColorStop(1, '#041712');
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, 1080, 1350);
-    ctx.fillStyle = 'rgba(86, 220, 166, 0.08)';
-    ctx.beginPath(); ctx.arc(1010, 100, 300, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(212, 175, 95, 0.07)';
-    ctx.beginPath(); ctx.arc(40, 1240, 260, 0, Math.PI * 2); ctx.fill();
-
-    // Organization logo and BankResaneh identity share one horizontal header.
-    ctx.fillStyle = 'rgba(255,255,255,0.045)';
-    ctx.beginPath(); ctx.roundRect(56, 42, 968, 132, 28); ctx.fill();
-    ctx.strokeStyle = 'rgba(210, 178, 112, 0.34)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    const bg = ctx.createLinearGradient(0, 0, 1920, 1080);
+    bg.addColorStop(0, '#061f19'); bg.addColorStop(0.55, '#0b5138'); bg.addColorStop(1, '#041712');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, 1920, 1080);
+    ctx.fillStyle = 'rgba(255,255,255,.045)'; ctx.beginPath(); ctx.roundRect(56, 38, 1808, 126, 28); ctx.fill();
+    ctx.strokeStyle = 'rgba(210,178,112,.38)'; ctx.lineWidth = 2; ctx.stroke();
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#f5f2e8';
-    ctx.font = 'bold 42px Vazirmatn, sans-serif';
-    ctx.fillText('بانک رسانه', 790, 98);
-    ctx.fillStyle = 'rgba(240,253,244,0.72)';
-    ctx.font = '22px Vazirmatn, sans-serif';
-    ctx.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 790, 137);
+    ctx.fillStyle = '#f5f2e8'; ctx.font = 'bold 48px Vazirmatn, sans-serif';
+    ctx.fillText('بانک رسانه', 1740, 94);
+    ctx.fillStyle = 'rgba(240,253,244,.75)'; ctx.font = '26px Vazirmatn, sans-serif';
+    ctx.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 1740, 137);
     try {
-      const orgLogo = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath);
-      drawContained(orgLogo, 80, 57, 145, 100);
-    } catch {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#d9c18c';
-      ctx.font = 'bold 24px Vazirmatn, sans-serif';
-      ctx.fillText('آرشیو تخصصی', 925, 112);
-    }
+      const logo = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath);
+      drawContained(logo, 105, 52, 170, 98);
+    } catch { /* optional organization logo fallback */ }
 
-    // Main programme artwork, framed as the visual hero.
     const firstShow = shows[0] as any;
     const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
-    const legacyImageList = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
-    const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
-      || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\//i.test(value as string) || /^https:\/\//i.test(value as string)))
+    const legacyImages = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
+    const coverSource = imageList.find((v: unknown) => typeof v === 'string' && v.length > 0)
+      || legacyImages.find((v: unknown) => typeof v === 'string' && (/^data:image\//i.test(v as string) || /^https:\/\//i.test(v as string)))
       || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
-    const artX = 56, artY = 205, artW = 968, artH = 535;
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.beginPath(); ctx.roundRect(artX, artY, artW, artH, 34); ctx.fill();
-    let coverDrawn = false;
+    const artX = 56, artY = 205, artW = 1120, artH = 790;
+    ctx.fillStyle = 'rgba(0,0,0,.24)'; ctx.beginPath(); ctx.roundRect(artX, artY, artW, artH, 34); ctx.fill();
     if (typeof coverSource === 'string') {
       try {
         const artwork = await loadImage(coverSource);
-        ctx.save();
-        ctx.beginPath(); ctx.roundRect(artX, artY, artW, artH, 34); ctx.clip();
-        drawCover(artwork, artX, artY, artW, artH);
-        ctx.restore();
-        coverDrawn = true;
-      } catch { /* use the designed fallback below */ }
-    }
-    if (!coverDrawn) {
+        ctx.save(); ctx.beginPath(); ctx.roundRect(artX, artY, artW, artH, 34); ctx.clip();
+        drawCover(artwork, artX, artY, artW, artH); ctx.restore();
+      } catch { /* keep designed fallback */ }
+    } else {
       const fallback = ctx.createLinearGradient(artX, artY, artX + artW, artY + artH);
-      fallback.addColorStop(0, '#176c50');
-      fallback.addColorStop(1, '#09241e');
-      ctx.fillStyle = fallback;
-      ctx.beginPath(); ctx.roundRect(artX, artY, artW, artH, 34); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.9)';
-      ctx.font = 'bold 50px Vazirmatn, sans-serif';
-      ctx.fillText('تصویر برنامه', 540, 485);
+      fallback.addColorStop(0, '#176c50'); fallback.addColorStop(1, '#09241e');
+      ctx.fillStyle = fallback; ctx.beginPath(); ctx.roundRect(artX, artY, artW, artH, 34); ctx.fill();
     }
-    // Subtle lower gradient keeps the image legible without obscuring it.
-    const imageShade = ctx.createLinearGradient(0, 570, 0, 740);
-    imageShade.addColorStop(0, 'rgba(0,0,0,0)');
-    imageShade.addColorStop(1, 'rgba(0,0,0,0.42)');
-    ctx.fillStyle = imageShade;
-    ctx.fillRect(artX, 570, artW, 170);
 
-    // Programme details panel.
-    ctx.fillStyle = 'rgba(2, 20, 16, 0.86)';
-    ctx.beginPath(); ctx.roundRect(56, 775, 968, 475, 34); ctx.fill();
-    ctx.strokeStyle = 'rgba(214, 185, 125, 0.36)';
-    ctx.lineWidth = 2; ctx.stroke();
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#f8fafc';
+    // Right-hand editorial information panel.
+    ctx.fillStyle = 'rgba(2,20,16,.86)'; ctx.beginPath(); ctx.roundRect(1210, 205, 654, 790, 34); ctx.fill();
+    ctx.strokeStyle = 'rgba(214,185,125,.36)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.textAlign = 'center'; ctx.fillStyle = '#f8fafc';
     const heading = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
-    const titleLines = wrapText(heading, 'bold 58px Vazirmatn, sans-serif', 850, 2);
-    titleLines.forEach((line, index) => ctx.fillText(line, 540, 858 + index * 68));
-
-    const category = String(shows[0]?.category || '').replace(/^\s*\d+\s*[.٫-]\s*/, '').split('|')[0].trim();
+    const titleLines = wrapText(heading, 'bold 58px Vazirmatn, sans-serif', 560, 2);
+    titleLines.forEach((line, index) => ctx.fillText(line, 1537, 315 + index * 72));
+    const category = String(firstShow?.category || '').replace(/^\s*\d+\s*[.٫-]\s*/, '').split('|')[0].trim();
     if (category) {
-      ctx.font = 'bold 25px Vazirmatn, sans-serif';
-      const chipWidth = Math.min(850, Math.max(300, ctx.measureText(category).width + 76));
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.20)';
-      ctx.beginPath(); ctx.roundRect((1080 - chipWidth) / 2, 925, chipWidth, 54, 27); ctx.fill();
-      ctx.strokeStyle = 'rgba(167, 243, 208, 0.38)'; ctx.stroke();
-      ctx.fillStyle = '#d1fae5';
-      ctx.fillText(category, 540, 961);
+      ctx.font = 'bold 27px Vazirmatn, sans-serif';
+      const chipW = Math.min(570, Math.max(300, ctx.measureText(category).width + 76));
+      ctx.fillStyle = 'rgba(16,185,129,.2)'; ctx.beginPath(); ctx.roundRect(1537 - chipW / 2, 490, chipW, 62, 31); ctx.fill();
+      ctx.strokeStyle = 'rgba(167,243,208,.38)'; ctx.stroke();
+      ctx.fillStyle = '#d1fae5'; ctx.fillText(category, 1537, 530);
     }
-
-    const capacity = shows.length === 1 ? String((shows[0] as any)?.operationalCapacity || '').trim() : '';
+    const capacity = shows.length === 1 ? String(firstShow?.operationalCapacity || '').trim() : '';
     if (capacity) {
-      ctx.fillStyle = 'rgba(212, 175, 95, 0.16)';
-      ctx.beginPath(); ctx.roundRect(260, 995, 560, 48, 24); ctx.fill();
-      ctx.fillStyle = '#ead6a8';
-      ctx.font = 'bold 22px Vazirmatn, sans-serif';
-      ctx.fillText('ظرفیت بهره‌برداری: ' + capacity, 540, 1027);
+      ctx.fillStyle = '#ead6a8'; ctx.font = 'bold 24px Vazirmatn, sans-serif';
+      ctx.fillText('ظرفیت بهره‌برداری: ' + capacity, 1537, 610);
     }
-
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.86)';
-    const description = shows.length === 1
-      ? String(shows[0]?.descriptionFa || shows[0]?.summary || '')
-      : shows.slice(0, 4).map((show: any) => show.name).join(' • ');
-    const descriptionLines = wrapText(description, '25px Vazirmatn, sans-serif', 850, 3);
-    const descriptionY = capacity ? 1100 : 1075;
-    descriptionLines.forEach((line, index) => ctx.fillText(line, 540, descriptionY + index * 39));
-
-    ctx.strokeStyle = 'rgba(210, 178, 112, 0.28)';
-    ctx.beginPath(); ctx.moveTo(110, 1195); ctx.lineTo(970, 1195); ctx.stroke();
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.66)';
-    ctx.font = '20px Vazirmatn, sans-serif';
-    ctx.fillText('BANKRESANEH  •  آرشیو تخصصی برنامه‌های تلویزیونی', 540, 1228);
-
+    const description = shows.length === 1 ? String(firstShow?.descriptionFa || firstShow?.summary || '') : shows.slice(0, 4).map((show: any) => show.name).join(' • ');
+    const lines = wrapText(description, '27px Vazirmatn, sans-serif', 550, 7);
+    ctx.fillStyle = 'rgba(240,253,244,.86)';
+    lines.forEach((line, index) => ctx.fillText(line, 1537, (capacity ? 690 : 640) + index * 43));
+    ctx.strokeStyle = 'rgba(210,178,112,.28)'; ctx.beginPath(); ctx.moveTo(1280, 920); ctx.lineTo(1794, 920); ctx.stroke();
+    ctx.fillStyle = 'rgba(240,253,244,.65)'; ctx.font = '20px Vazirmatn, sans-serif';
+    ctx.fillText('BANKRESANEH  •  آرشیو تخصصی برنامه‌های تلویزیونی', 1537, 960);
     canvas.toBlob(async (blob) => {
       if (!blob) {
         setSendResult({ ok: false, msg: 'ساخت تصویر عمودی ناموفق بود؛ دوباره تلاش کنید.' });
