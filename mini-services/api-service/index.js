@@ -2132,6 +2132,9 @@ const server = Bun.serve({
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       const target = getUserById(id);
       if (!target) return json({ error: 'user not found' }, 404, req);
+      if (id === admin.id && ((body.role && body.role !== target.role) || (body.isActive !== undefined && !body.isActive))) {
+        return json({ error: 'تغییر نقش یا تعلیق حساب خودتان مجاز نیست' }, 403, req);
+      }
       if (target.role === 'manager' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
         return json({ error: 'ادمین اجازه تغییر یا تعلیق حساب مدیر را ندارد' }, 403, req);
       }
