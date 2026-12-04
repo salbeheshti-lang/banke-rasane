@@ -400,7 +400,7 @@ let browser;
             },
             body: JSON.stringify({
               programImages: [...existingProgramImages, ayureadyPosterDataUrl],
-              imdb: ayureadyRecord.imdb || 'https://www.imdb.com/title/tt1083863/',
+              imdb: /tt1083863/i.test(String(ayureadyRecord.imdb || '')) ? '' : (ayureadyRecord.imdb || ''),
             }),
             signal: AbortSignal.timeout(60_000),
           });
