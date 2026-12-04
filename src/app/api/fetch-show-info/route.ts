@@ -3,6 +3,28 @@ import { gatePermissionAny } from '@/lib/server-auth';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
+// Realistic desktop UA for arbitrary public pages — many sites 403 unknown bots.
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+/** Reject hostnames that point at private / loopback / reserved addresses (SSRF guard). */
+function isPrivateOrReservedHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  if (h === 'metadata.google.internal' || h === 'metadata' || h === '169.254.169.254') return true;
+  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const a = Number(v4[1]);
+    const b = Number(v4[2]);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+  }
+  if (h === '::1' || h === '::' || h.startsWith('fe80') || h.startsWith('fc') || h.startsWith('fd')) return true;
+  return false;
+}
 
 function decodeHtml(s: string): string {
   return s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
@@ -156,6 +178,68 @@ async function fetchWikipediaShowImage(title: string): Promise<string | null> {
   return null;
 }
 
+/**
+ * Generic public-page scraper: read og:title / og:description / og:image (with
+ * twitter:* and <title> fallbacks) from ANY public HTTPS page so every
+ * program link works in the add/edit flow — network sites, news pages, show
+ * pages, streaming portals — not just IMDb/Wikipedia.
+ */
+async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; description?: string; image?: string }> {
+  const out: { title?: string; description?: string; image?: string } = {};
+  if (isPrivateOrReservedHost(pageUrl.hostname)) return out;
+  const response = await fetchRetry(pageUrl.href, {
+    headers: {
+      'User-Agent': BROWSER_UA,
+      'Accept': 'text/html,application/xhtml+xml',
+      'Accept-Language': 'fa,en;q=0.8',
+    },
+  }, 1);
+  if (!response) return out;
+  let html = '';
+  try { html = await response.text(); } catch { return out; }
+  if (html.length > 3_000_000) html = html.slice(0, 3_000_000);
+  const meta = (prop: string): string | null => {
+    const patterns = [
+      new RegExp(`<meta[^>]+(?:property|name)=['"]${prop}['"][^>]*content=['"]([^'"]+)['"]`, 'i'),
+      new RegExp(`<meta[^>]+content=['"]([^'"]+)['"][^>]*(?:property|name)=['"]${prop}['"]`, 'i'),
+    ];
+    for (const pattern of patterns) {
+      const match = html.match(pattern);
+      if (match?.[1]) return match[1];
+    }
+    return null;
+  };
+  const decode = (value: unknown): string => decodeHtml(String(value ?? '').trim());
+  const rawTitle = meta('og:title') || meta('twitter:title');
+  const rawDescription = meta('og:description') || meta('twitter:description') || meta('description');
+  const rawImage = meta('og:image:secure_url') || meta('og:image') || meta('twitter:image');
+  if (rawTitle) {
+    const title = decode(rawTitle);
+    if (title) out.title = title.slice(0, 300);
+  }
+  if (rawDescription) {
+    const description = decode(rawDescription);
+    if (description) out.description = description.slice(0, 2000);
+  }
+  if (rawImage) {
+    const raw = decode(rawImage).replace(/\\u0026/g, '&');
+    try {
+      const resolved = new URL(raw, pageUrl);
+      if (resolved.protocol === 'https:' && !isPrivateOrReservedHost(resolved.hostname)) {
+        out.image = resolved.href;
+      }
+    } catch { /* ignore malformed share images */ }
+  }
+  if (!out.title) {
+    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+    if (titleMatch?.[1]) {
+      const title = decodeHtml(titleMatch[1]).replace(/\s+/g, ' ').trim();
+      if (title) out.title = title.slice(0, 300);
+    }
+  }
+  return out;
+}
+
 async function fetchRetry(url: string, opts: any = {}, retries = 2) {
   for (let i=0; i<=retries; i++) {
     try { const r = await fetch(url, { ...opts, signal: opts.signal || AbortSignal.timeout(12000) }); if (r.ok) return r; if (r.status===429) { await new Promise(x=>setTimeout(x,3000*(i+1))); continue; } }
@@ -266,7 +350,9 @@ export async function POST(request: NextRequest) {
     const isImdb = host === 'imdb.com' || host.endsWith('.imdb.com');
     const isWikipedia = host === 'wikipedia.org' || host.endsWith('.wikipedia.org');
     const isCommons = host === 'commons.wikimedia.org';
-    if (!isImdb && !isWikipedia && !isCommons) return NextResponse.json({ error: 'فعلاً فقط لینک IMDb، ویکی‌پدیا و صفحهٔ فایل ویکی‌مدیا پشتیبانی می‌شود' }, { status: 400 });
+    if (isPrivateOrReservedHost(host)) {
+      return NextResponse.json({ error: 'لینک به یک نشانی شبکهٔ داخلی اشاره می‌کند و قابل پذیرش نیست' }, { status: 400 });
+    }
 
     if (isCommons) {
       let fileTitle = parsed.searchParams.get('title') || '';
@@ -371,6 +457,19 @@ export async function POST(request: NextRequest) {
         const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
         if (fallbackImage) info.image = fallbackImage;
       }
+    }
+
+    // ── Any other public HTTPS page ────────────────────────────────────
+    // Every program link must work: read og:title / og:description / og:image
+    // from the page itself, then let the client-side image importer download
+    // the artwork. This is the same pipeline the image importer uses for
+    // arbitrary pages, so "add program from link" no longer rejects network,
+    // news or streaming-site URLs.
+    if (!isImdb && !isWikipedia && !isCommons) {
+      const generic = await scrapeGenericPage(parsed);
+      if (generic.title && !info.title) info.title = generic.title;
+      if (generic.description && !info.description) info.description = generic.description;
+      if (generic.image && !info.image) info.image = generic.image;
     }
 
     if (!info.title && !info.description && !info.image) {

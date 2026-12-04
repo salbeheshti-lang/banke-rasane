@@ -1,0 +1,102 @@
+name: Rotate preview admin password
+
+# Rotates the admin password of the hosted preview API without ever
+# exposing the current secret value: the job logs in with the existing
+# PREVIEW_ADMIN_USERNAME / PREVIEW_ADMIN_PASSWORD secrets, calls the API's
+# change-password endpoint with the new password supplied via workflow input,
+# and verifies the new credential works. The caller supplies the new password,
+# so no secret value is ever printed.
+#
+# The caller is responsible for updating the PREVIEW_ADMIN_PASSWORD GitHub
+# secret afterwards (libsodium sealed box via the REST API), so the CI
+# browser smoke-tests keep authenticating.
+
+on:
+  workflow_dispatch:
+    inputs:
+      new_password:
+        description: 'New admin password for the preview API (min 12 chars, no quotes/backslashes)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-admin-rotate
+
+jobs:
+  rotate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Rotate the preview admin password via the preview API
+        id: rotate
+        shell: bash
+        env:
+          API_BASE: ${{ vars.BANKRESANEH_API_BASE || 'https://bankresaneh-preview-api.onrender.com' }}
+          PREVIEW_USERNAME: ${{ secrets.PREVIEW_ADMIN_USERNAME }}
+          OLD_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
+          NEW_PASSWORD: ${{ inputs.new_password }}
+        run: |
+          set -euo pipefail
+          API_BASE="${API_BASE%/}"
+          if [[ ${#NEW_PASSWORD} -lt 12 ]]; then
+            echo "::error::New password must be at least 12 characters."
+            exit 1
+          fi
+          if [[ "$NEW_PASSWORD" == *'"'* || "$NEW_PASSWORD" == *'\'* ]]; then
+            echo "::error::New password must not contain quotes or backslashes."
+            exit 1
+          fi
+
+          echo "Logging into the preview API as the configured admin (username kept private)…"
+          login_json=$(curl --fail --silent --show-error --retry 4 --retry-all-errors --max-time 90 \
+            -X POST "$API_BASE/api/auth/login" \
+            -H 'Content-Type: application/json' \
+            -d "{\"username\":\"$PREVIEW_USERNAME\",\"password\":\"$OLD_PASSWORD\"}")
+          token=$(node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{process.stdout.write(String(JSON.parse(d).token||''))}catch{process.stdout.write('')}})" <<<"$login_json")
+          if [[ -z "$token" ]]; then
+            echo "::error::Login failed — the current PREVIEW_ADMIN_PASSWORD secret does not match the live preview API. No change was made."
+            exit 1
+          fi
+
+          echo "Password verified. Rotating…"
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 60 \
+            -X PUT "$API_BASE/api/auth/change-password" \
+            -H "Authorization: Bearer $token" \
+            -H 'Content-Type: application/json' \
+            -d "{\"oldPassword\":\"$OLD_PASSWORD\",\"newPassword\":\"$NEW_PASSWORD\"}" >/dev/null
+
+          echo "Verifying the new credential…"
+          verify_json=$(curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 90 \
+            -X POST "$API_BASE/api/auth/login" \
+            -H 'Content-Type: application/json' \
+            -d "{\"username\":\"$PREVIEW_USERNAME\",\"password\":\"$NEW_PASSWORD\"}")
+          new_token=$(node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{process.stdout.write(String(JSON.parse(d).token||''))}catch{process.stdout.write('')}})" <<<"$verify_json")
+          if [[ -z "$new_token" ]]; then
+            echo "::error::Verification failed — the new password did not authenticate. Check the API logs immediately."
+            exit 1
+          fi
+          echo "rotate=ok" >> "$GITHUB_OUTPUT"
+          echo "## Preview admin password rotated and verified" >> "$GITHUB_STEP_SUMMARY"
+          echo "The new password authenticates against $API_BASE. Update the PREVIEW_ADMIN_PASSWORD secret to keep CI browser smoke-tests working." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Confirm the authenticated archive is reachable with the new credential
+        if: steps.rotate.outputs.rotate == 'ok'
+        shell: bash
+        env:
+          API_BASE: ${{ vars.BANKRESANEH_API_BASE || 'https://bankresaneh-preview-api.onrender.com' }}
+          PREVIEW_USERNAME: ${{ secrets.PREVIEW_ADMIN_USERNAME }}
+          NEW_PASSWORD: ${{ inputs.new_password }}
+        run: |
+          set -euo pipefail
+          API_BASE="${API_BASE%/}"
+          login_json=$(curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 90 \
+            -X POST "$API_BASE/api/auth/login" \
+            -H 'Content-Type: application/json' \
+            -d "{\"username\":\"$PREVIEW_USERNAME\",\"password\":\"$NEW_PASSWORD\"}")
+          token=$(node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{process.stdout.write(String(JSON.parse(d).token||''))}catch{process.stdout.write('')}})" <<<"$login_json")
+          shows=$(curl --fail --silent --show-error --max-time 60 \
+            -H "Authorization: Bearer $token" "$API_BASE/api/shows?page=1&limit=1")
+          node -e "const d=JSON.parse(process.argv[1]);if(!d.shows||!d.shows.length)process.exit(1);console.log('Authenticated archive OK — total shows:',d.pagination?.total??d.shows.length)" <<<"$shows"
