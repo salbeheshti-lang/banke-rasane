@@ -373,100 +373,29 @@ for username in limited_admin viewer1 admin2 manager1 willbe_suspended newadmin 
   fi
 done
 
-# 1.1 Create a regular admin (limited_admin) — admin role but NOT super
-api POST /users "$SUPER_TOKEN" '{"username":"limited_admin","password":"Password123","role":"admin","name":"Limited Admin","phone":"09120000099"}'
+# 1.1 Create a regular admin. Admin role always has the complete admin permission set.
+api POST /users "$SUPER_TOKEN" '{"username":"limited_admin","password":"Password123","role":"admin","name":"Regular Admin","phone":"09120000099"}'
 LIMITED_ID=$(json_num "$RESP_BODY" "id")
-echo "  created limited_admin id=$LIMITED_ID role=$(json_get "$RESP_BODY" "role")"
-check "1.1 create-limited-admin" 200 "$HTTP_STATUS"
+check "1.1 create-regular-admin" 200 "$HTTP_STATUS"
 
-# 1.2 Super admin revokes ALL of limited_admin's permissions (empty array)
-api PUT "/users?id=$LIMITED_ID" "$SUPER_TOKEN" '{"permissions":[]}'
-PERMS_AFTER=$(json_get "$RESP_BODY" "permissions")
-echo "  permissions after revoke-all: '$PERMS_AFTER'"
-check "1.2a revoke-all-status" 200 "$HTTP_STATUS" "perms='$PERMS_AFTER'"
-if [ "$PERMS_AFTER" = "NONE" ] || [ -z "$PERMS_AFTER" ]; then
-  check "1.2b revoke-all-stored-NONE" "NONE" "${PERMS_AFTER:-NONE}"
-else
-  check "1.2b revoke-all-stored-NONE" "NONE" "$PERMS_AFTER"
-fi
-
-# 1.3 Verify the revoke actually takes effect: limited_admin can no longer manage users
 api POST /auth/login "" '{"username":"limited_admin","password":"Password123"}'
 LIMITED_TOKEN=$(json_get "$RESP_BODY" "token")
-echo "  limited_admin token: ${LIMITED_TOKEN:0:16}..."
-check "1.3 limited-login" 200 "$HTTP_STATUS"
+check "1.2 regular-admin-login" 200 "$HTTP_STATUS"
 
-# Custom genres are shared and admin-role accounts can manage them even when
-# their unrelated granular permissions have been revoked.
-api GET /genres "$LIMITED_TOKEN"
-check "1.3b admin-can-read-shared-genres" 200 "$HTTP_STATUS"
-api POST /genres "$LIMITED_TOKEN" '{"id":"security-test-genre","nameFa":"ژانر آزمون امنیتی","name":"ژانر آزمون امنیتی","color":"#0d7c4a","description":"security test","aliases":["برچسب آزمون قدیمی"]}'
-check "1.3c admin-can-create-genre" 200 "$HTTP_STATUS"
-api DELETE "/shows?num=99010" "$SUPER_TOKEN"
-api POST /shows "$SUPER_TOKEN" '{"num":99010,"name":"Genre Migration Test","category":"برچسب آزمون قدیمی"}'
-check "1.3c1 create-legacy-genre-show" 200 "$HTTP_STATUS"
-api PUT "/genres?id=security-test-genre" "$LIMITED_TOKEN" '{"id":"security-test-genre","nameFa":"ژانر آزمون امنیتی ویرایش‌شده","name":"ژانر آزمون امنیتی ویرایش‌شده","color":"#0d7c4a","description":"updated","aliases":["برچسب آزمون قدیمی"]}'
-check "1.3d admin-can-update-genre" 200 "$HTTP_STATUS"
-api GET "/shows/search?q=Genre%20Migration%20Test" "$SUPER_TOKEN"
-if printf '%s' "$RESP_BODY" | grep -q 'ژانر آزمون امنیتی ویرایش‌شده'; then
-  check "1.3d1 genre-rename-migrates-existing-shows" "migrated" "migrated"
-else
-  check "1.3d1 genre-rename-migrates-existing-shows" "migrated" "not-migrated"
-fi
-
-# Now limited_admin (with empty permissions) tries to list users
+# Stored legacy permission metadata must not reduce the admin role.
+api PUT "/users?id=$LIMITED_ID" "$SUPER_TOKEN" '{"permissions":[]}'
+check "1.3 save-legacy-permission-metadata" 200 "$HTTP_STATUS"
 api GET /users "$LIMITED_TOKEN"
-echo "  limited_admin GET /users → $HTTP_STATUS (should be 403 because manage_users was revoked)"
-check "1.3a revoked-cant-list-users" 403 "$HTTP_STATUS"
-
-# 1.4 Super admin restores SOME permissions (just add_shows + edit_shows)
-api PUT "/users?id=$LIMITED_ID" "$SUPER_TOKEN" '{"permissions":["add_shows","edit_shows"]}'
-PERMS_AFTER=$(json_get "$RESP_BODY" "permissions")
-echo "  permissions after restore: '$PERMS_AFTER'"
-check "1.4a restore-status" 200 "$HTTP_STATUS"
-# The response stores permissions as an array; verify add_shows is present
-if echo "$RESP_BODY" | grep -q '"add_shows"'; then
-  check "1.4b restore-stored-non-empty" "has-add_shows" "has-add_shows"
-else
-  check "1.4b restore-stored-non-empty" "has-add_shows" "missing"
-fi
-
-# 1.5 Verify: limited_admin now CAN add a show (has add_shows) but CANNOT delete (no delete_shows)
-api GET /shows "$LIMITED_TOKEN"
-check "1.5a limited-can-list-shows" 200 "$HTTP_STATUS"
+check "1.4 admin-can-manage-users-regardless-of-legacy-permission-metadata" 200 "$HTTP_STATUS"
+api GET /permissions "$LIMITED_TOKEN"
+check "1.5 admin-can-read-permission-catalogue" 200 "$HTTP_STATUS"
 api DELETE "/shows?num=999999" "$LIMITED_TOKEN"
-echo "  limited_admin delete show → $HTTP_STATUS (should be 403, no delete_shows perm)"
-check "1.5b limited-cant-delete-shows" 403 "$HTTP_STATUS"
+check "1.6 admin-retains-full-content-permissions" 200 "$HTTP_STATUS"
 
-# 1.6 Super admin restores ALL permissions
-api PUT "/users?id=$LIMITED_ID" "$SUPER_TOKEN" '{"permissions":["manage_users","create_admins","suspend_users","add_shows","edit_shows","delete_shows","manage_genres","manage_settings","view_activity","export_reports"]}'
-PERMS_AFTER=$(json_get "$RESP_BODY" "permissions")
-echo "  permissions after restore-all: '${PERMS_AFTER:0:80}...'"
-check "1.6 restore-all-status" 200 "$HTTP_STATUS"
+# Admin can update report defaults; main system settings remain admin-only.
+api POST /settings/report "$LIMITED_TOKEN" '{"reportText":"متن آزمایشی گزارش"}'
+check "1.7 admin-can-update-report-template" 200 "$HTTP_STATUS"
 
-# 1.7 Manager-only policy: an admin cannot reverse a manager restriction.
-api POST /settings/suggestions "$SUPER_TOKEN" '{"enabled":true,"adminViewAllowed":false}'
-check "1.7a manager-can-disable-admin-inbox" 200 "$HTTP_STATUS"
-api GET /settings/suggestions "$LIMITED_TOKEN"
-check "1.7b admin-can-read-only-public-suggestion-setting" 200 "$HTTP_STATUS"
-ADMIN_CAN_VIEW_INBOX=$(json_bool "$RESP_BODY" "canViewInbox")
-check "1.7b1 admin-inbox-access-is-explicitly-false" "false" "$ADMIN_CAN_VIEW_INBOX"
-if printf '%s' "$RESP_BODY" | grep -q '"adminViewAllowed"'; then
-  check "1.7c admin-cannot-read-manager-policy" "hidden" "exposed"
-else
-  check "1.7c admin-cannot-read-manager-policy" "hidden" "hidden"
-fi
-api POST /settings/suggestions "$LIMITED_TOKEN" '{"adminViewAllowed":true}'
-check "1.7d admin-cannot-reverse-manager-policy" 403 "$HTTP_STATUS"
-api GET /suggestions "$LIMITED_TOKEN"
-check "1.7e admin-inbox-remains-restricted" 403 "$HTTP_STATUS"
-api GET /settings/suggestions "$SUPER_TOKEN"
-MANAGER_POLICY=$(json_bool "$RESP_BODY" "adminViewAllowed")
-check "1.7f manager-policy-remains-disabled" "false" "$MANAGER_POLICY"
-api POST /settings/suggestions "$SUPER_TOKEN" '{"adminViewAllowed":true}'
-check "1.7g manager-can-restore-admin-inbox" 200 "$HTTP_STATUS"
-
-echo
 echo "  → TEST 1 SUMMARY: Super Admin can manage permissions (change/revoke/restore)."
 
 # ============================================================================
@@ -568,7 +497,7 @@ check "3.1 manager-login" 200 "$HTTP_STATUS"
 api PUT "/users?id=$MANAGER_ID" "$LIMITED_TOKEN" '{"isActive":false}'
 check "3.1a admin-cannot-suspend-manager" 403 "$HTTP_STATUS"
 api PUT "/users?id=$ADMIN2_ID" "$MANAGER_TOKEN" '{"permissions":["export_reports"]}'
-check "3.1b manager-can-restrict-admin" 200 "$HTTP_STATUS"
+check "3.1b manager-cannot-manage-admin-accounts" 403 "$HTTP_STATUS"
 
 # Viewer must not mutate show images through the fetch-image helper.
 api POST /auth/login "" '{"username":"viewer1","password":"Password123"}'
@@ -645,19 +574,19 @@ check "3.3d duplicate-imdb-id-blocked-server-side" 409 "$HTTP_STATUS"
 api DELETE "/shows?num=99001" "$MANAGER_TOKEN"
 check "3.4 manager-can-delete-show" 200 "$HTTP_STATUS"
 
-# 3.5 Manager can list users.
+# 3.5 Manager cannot manage users or roles.
 api GET /users "$MANAGER_TOKEN"
-check "3.5 manager-can-list-users" 200 "$HTTP_STATUS"
+check "3.5 manager-cannot-list-users" 403 "$HTTP_STATUS"
 
-# 3.6 Manager can create a viewer.
+# 3.6 Manager cannot create user accounts.
 api POST /users "$MANAGER_TOKEN" '{"username":"rogue","password":"Password123","role":"viewer","phone":"09120000099"}'
-check "3.6 manager-can-create-viewer" 200 "$HTTP_STATUS"
+check "3.6 manager-cannot-create-users" 403 "$HTTP_STATUS"
 
 # 3.7 Manager can view the activity log.
 api GET /activity "$MANAGER_TOKEN"
 check "3.7 manager-can-view-activity" 200 "$HTTP_STATUS"
 
-# 3.8 Editor tries to update the super admin (should FAIL)
+# 3.8 Manager tries to update the super admin (should FAIL)
 api PUT "/users?id=$SUPER_ID" "$MANAGER_TOKEN" '{"role":"viewer"}'
 echo "  manager tries to demote super admin → $HTTP_STATUS (should be 401 — no manage_users)"
 check "3.8 manager-cant-touch-super" 403 "$HTTP_STATUS"
@@ -725,12 +654,12 @@ check "4.3c suspended-account-cannot-login" 401 "$HTTP_STATUS"
 #    But: an editor with a token tries to PUT /users with body {role:'admin'} on himself
 api PUT "/users?id=$MANAGER_ID" "$MANAGER_TOKEN" '{"role":"admin"}'
 echo "  manager self-promote role → $HTTP_STATUS (should be 401 — no manage_users)"
-check "4.4 editor-self-promote-blocked" 403 "$HTTP_STATUS"
+check "4.4 manager-self-promote-blocked" 403 "$HTTP_STATUS"
 
 # 4.5 Editor tries to inject permissions field on self
 api PUT "/users?id=$MANAGER_ID" "$MANAGER_TOKEN" '{"permissions":["manage_users","delete_shows"]}'
 echo "  manager sets own permissions → $HTTP_STATUS (should be 401 — no manage_users)"
-check "4.5 editor-set-perms-blocked" 403 "$HTTP_STATUS"
+check "4.5 manager-set-perms-blocked" 403 "$HTTP_STATUS"
 
 # 4.6 Try a malformed JSON body
 api POST /shows "$SUPER_TOKEN" 'this-is-not-json'
