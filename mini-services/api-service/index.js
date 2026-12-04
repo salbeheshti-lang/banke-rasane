@@ -2167,10 +2167,6 @@ const server = Bun.serve({
         return json({ error: 'مدیر اصلی قابل تنزل سطح دسترسی نیست' }, 403, req);
       }
 
-      // Only a manager can promote another account to the manager role.
-      if (body.role === 'manager' && target.role !== 'manager' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
-        return json({ error: 'ادمین اجازه ارتقای کاربر به مدیر را ندارد' }, 403, req);
-      }
       // If upgrading a user TO admin role, check create_admins permission
       if (body.role === 'admin' && target.role !== 'admin') {
         if (!hasPermission(admin, 'create_admins')) {
