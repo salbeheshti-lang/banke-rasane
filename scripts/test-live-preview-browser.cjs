@@ -225,7 +225,7 @@ let browser;
       diagnostics.pageMetadata = [];
       diagnostics.imageImportSources = [];
 
-      const importResolvedPageImage = async (label, pageUrl, showName) => {
+      const importResolvedPageImage = async (label, pageUrl, showName, isDecor = false) => {
         const metadataStartedAt = Date.now();
         const metadataResponse = await fetch(baseURL + '/api/fetch-show-info', {
           method: 'POST',
@@ -238,7 +238,7 @@ let browser;
             url: pageUrl,
             category: 'تاک‌شو',
             showName,
-            isDecor: false,
+            isDecor,
           }),
           signal: AbortSignal.timeout(60_000),
         });
@@ -287,7 +287,7 @@ let browser;
       // Match the UI's actual two-stage page workflow for IMDb, Wikipedia,
       // and Wikimedia Commons; direct image URLs go straight to image import.
       await importResolvedPageImage('IMDb title page', 'https://www.imdb.com/title/tt1628033/', 'Top Gear');
-      await importResolvedPageImage('Ayuready exact IMDb ID', 'https://www.imdb.com/title/tt1083863/', 'Ayuready');
+      await importResolvedPageImage('Ayuready exact IMDb ID in decor mode', 'https://www.imdb.com/title/tt1083863/', 'Ayuready', true);
       await importResolvedPageImage('Wikipedia article', 'https://en.wikipedia.org/wiki/Breaking_Bad', 'Breaking Bad');
       await importResolvedPageImage('Wikimedia Commons file page', 'https://commons.wikimedia.org/wiki/File:Wikimedia-logo.svg', 'Wikimedia logo');
 
