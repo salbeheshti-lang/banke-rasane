@@ -103,7 +103,11 @@ export function getCachedCurrentUser(): User | null {
 }
 
 export function getApiBaseUrl(): string { return getApiBase(); }
-export function getShowImageUrl(showNum: number): string { return getApiUrl('api/image/' + showNum); }
+export function getShowImageUrl(showNum: number, imageRevision?: string | number): string {
+  const base = getApiUrl('api/image/' + showNum);
+  if (imageRevision === undefined || imageRevision === null || imageRevision === '') return base;
+  return base + (base.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(String(imageRevision));
+}
 
 export interface User {
   id: number;
