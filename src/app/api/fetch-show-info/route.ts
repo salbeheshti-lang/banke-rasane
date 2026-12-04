@@ -212,7 +212,7 @@ export async function POST(request: NextRequest) {
     const isDecor = typeof explicitIsDecor === 'boolean'
       ? explicitIsDecor
       : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
-    const info: Record<string, any> = {};
+    const info: Record<string, string | boolean> = {};
 
     // ── Name-only search mode ──────────────────────────────────────────
     // When the user provides just a program name (no URL), automatically
