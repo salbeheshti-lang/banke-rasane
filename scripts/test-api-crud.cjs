@@ -139,12 +139,12 @@ async function main() {
     const capacityReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
     assert(capacityReload.status === 200 && capacityReload.data.shows?.[0]?.operationalCapacity === 'ظرفیت نمونه برای آزمون' && capacityReload.data.shows?.[0]?.videos?.[0] === editedClip, 'operational capacity and the saved video clip both persist after a fresh archive search');
     const genreViewerCreated = await request('/api/users', { method: 'POST', token, body: JSON.stringify({ username: 'capacity_viewer', password: 'ViewerCap!2026', role: 'viewer', name: 'Capacity Viewer', phone: '09120000001' }) });
-    assert(viewerCreated.status === 200, 'admin can create an viewer for capacity permission tests');
+    assert(genreViewerCreated.status === 200, 'admin can create a viewer for capacity permission tests');
     const genreViewerLogin = await request('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: 'capacity_viewer', password: 'ViewerCap!2026' }) });
-    assert(viewerLogin.status === 200 && !!viewerLogin.data.token, 'viewer can authenticate for capacity permission tests');
-    const viewerMe = await request('/api/auth/me', { token: viewerLogin.data.token });
+    assert(genreViewerLogin.status === 200 && !!genreViewerLogin.data.token, 'viewer can authenticate for capacity permission tests');
+    const viewerMe = await request('/api/auth/me', { token: genreViewerLogin.data.token });
     assert(viewerMe.status === 200 && viewerMe.data.role === 'viewer', 'viewer session is ready immediately after login without a forced password-change step');
-    const viewerCapacityEdit = await request(`/api/shows/${num}`, { method: 'PUT', token: viewerLogin.data.token, body: JSON.stringify({ operationalCapacity: 'تغییر غیرمجاز توسط مشاهده‌گر' }) });
+    const viewerCapacityEdit = await request(`/api/shows/${num}`, { method: 'PUT', token: genreViewerLogin.data.token, body: JSON.stringify({ operationalCapacity: 'تغییر غیرمجاز توسط مشاهده‌گر' }) });
     assert(viewerCapacityEdit.status === 403, 'viewer cannot change the admin-only operational capacity field');
 
     const sameRecordUpdate = await request('/api/shows/' + num, {
