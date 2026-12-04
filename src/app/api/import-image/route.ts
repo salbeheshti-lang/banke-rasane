@@ -40,18 +40,30 @@ export async function POST(request: NextRequest) {
   }
 
   const authorization = request.headers.get('authorization') || '';
-  const contentType = (request.headers.get('content-type') || '').toLowerCase();
+  // Keep the ORIGINAL content-type value for forwarding. The multipart
+  // `boundary` parameter is CASE-SENSITIVE: lowercasing the header (as the
+  // old code did for the `includes()` check) rewrote the boundary to
+  // lowercase while the body still used the original mixed-case boundary,
+  // so the API service's formData() parser could not find it and EVERY
+  // browser file upload failed with "فرم بارگذاری تصویر نامعتبر است".
+  const contentTypeHeader = request.headers.get('content-type') || '';
+  const contentType = contentTypeHeader.toLowerCase();
 
   try {
     // ── Mode 1: file upload (multipart) — forward verbatim to the API. ──
     if (contentType.includes('multipart/form-data')) {
+      const body = await request.arrayBuffer();
       const upstream = await fetch(new URL('/api/import-image', apiBase).toString(), {
         method: 'POST',
         headers: {
           ...(authorization ? { authorization } : {}),
-          'content-type': contentType,
+          'content-type': contentTypeHeader,
+          // The API's multipart parser requires a fixed-length body; without
+          // an explicit Content-Length the request is sent chunked and
+          // req.formData() throws on it.
+          'content-length': String(body.byteLength),
         },
-        body: await request.arrayBuffer(),
+        body,
         cache: 'no-store',
         redirect: 'manual',
         signal: AbortSignal.timeout(40_000),
