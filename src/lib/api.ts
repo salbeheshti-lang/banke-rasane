@@ -52,6 +52,11 @@ function getStoredApiBase(): string | null {
 }
 
 export function getApiBase(): string {
+  // Hosted previews must always use the same-origin Worker/Next proxy. An old
+  // server_url saved by a previous build must never send auth probes or feature
+  // requests directly to Render, where they could validate against a different
+  // backend/session than the request routed through the preview Worker.
+  if (isHostedPreview()) return defaultApiBase();
   return getStoredApiBase() || defaultApiBase();
 }
 
