@@ -2092,7 +2092,7 @@ const server = Bun.serve({
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       // Creating an admin requires the create_admins permission
       const role = ['admin', 'manager', 'viewer'].includes(body.role) ? body.role : 'viewer';
-      if (role === 'manager' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
+      if (role === 'manager' && admin.role !== 'admin' && !isSuperAdmin(admin)) {
         return json({ error: 'فقط مدیر می‌تواند حساب مدیر ایجاد کند' }, 403, req);
       }
       if (role === 'admin' && !hasPermission(admin, 'create_admins')) {
