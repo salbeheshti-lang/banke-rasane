@@ -7412,8 +7412,8 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       if (!organizationLogoImage) {
         try { organizationLogoImage = await loadOfficialMark(CLIENT_BRANDING.logoColorPath); } catch { organizationLogoImage = null; }
       }
-      const footerHeight = 112;
-      const photoX = 22, photoY = 22, photoW = 1876, photoH = 1036 - footerHeight;
+      const footerHeight = 136;
+      const photoX = 22, photoY = 22, photoW = 1876, photoH = 900;
       context.fillStyle = '#071b15';
       context.fillRect(0, 0, 1920, 1080);
       if (coverMedia) {
@@ -7454,11 +7454,11 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       context.shadowBlur = 0;
       // Dark signature strip with the official BankResaneh and organization logos.
       context.fillStyle = '#061711';
-      context.fillRect(0, 968, 1920, footerHeight + 112);
+      context.fillRect(0, 922, 1920, footerHeight);
       context.fillStyle = 'rgba(211,180,112,.82)';
-      context.fillRect(0, 968, 1920, 2);
-      if (appLogoImage) drawContained(appLogoImage, 830, 982, 118, 82);
-      if (organizationLogoImage) drawContained(organizationLogoImage, 972, 982, 118, 82);
+      context.fillRect(0, 922, 1920, 2);
+      if (appLogoImage) drawContained(appLogoImage, 830, 944, 118, 92);
+      if (organizationLogoImage) drawContained(organizationLogoImage, 972, 944, 118, 92);
       context.strokeStyle = 'rgba(211,180,112,.48)';
       context.lineWidth = 2;
       context.strokeRect(22, 22, 1876, 1036);
@@ -7537,8 +7537,8 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       return lines;
     };
     // Cinematic 16:9 card: full image, translucent title band, official logo signature.
-    const photoX = 22, photoY = 22, photoW = 1876, photoH = 834;
-    const footerY = 856, footerHeight = 202;
+    const photoX = 22, photoY = 22, photoW = 1876, photoH = 900;
+    const footerY = 922, footerHeight = 136;
     ctx.fillStyle = '#071b15';
     ctx.fillRect(0, 0, 1920, 1080);
     const firstShow = shows[0] as any;
@@ -7591,11 +7591,11 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     ctx.fillRect(0, footerY, 1920, 2);
     try {
       const appMark = await loadImage('/banke-rasane-logo.png');
-      drawContained(appMark, 830, footerY + 42, 118, 118);
+      drawContained(appMark, 830, footerY + 22, 118, 92);
     } catch { /* bundled app logo is optional only if the asset cannot be decoded */ }
     try {
       const organizationMark = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath);
-      drawContained(organizationMark, 972, footerY + 42, 118, 118);
+      drawContained(organizationMark, 972, footerY + 22, 118, 92);
     } catch { /* keep the footer clean if the official mark cannot be decoded */ }
     ctx.strokeStyle = 'rgba(211,180,112,.48)';
     ctx.lineWidth = 2;
