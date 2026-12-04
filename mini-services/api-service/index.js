@@ -578,17 +578,17 @@ function isSuperAdmin(user) {
 
 // All permission keys and their default roles (what each role CAN do by default).
 const ALL_PERMISSIONS = {
-  manage_users:     ['admin', 'manager'], // create/list/update/delete users
-  create_admins:    ['admin', 'manager'], // create new admin-role users
-  suspend_users:    ['admin', 'manager'], // suspend/activate users
-  add_shows:        ['admin', 'manager'], // add new programs
-  edit_shows:       ['admin', 'manager'], // edit existing programs
-  delete_shows:     ['admin', 'manager'], // delete programs
-  manage_genres:    ['admin', 'manager'], // add/edit/delete custom genres
-  manage_settings:  ['admin', 'manager'], // change server URL, report settings
-  view_activity:    ['admin', 'manager'], // view activity log
-  view_user_phone:  ['admin'],           // view users' phone numbers (explicitly granted by super admin)
-  export_reports:   ['admin', 'manager'], // export PDF/Excel
+  manage_users:     ['admin'],          // create/list/update/delete users and roles
+  create_admins:    ['admin'],          // create admin-role users
+  suspend_users:    ['admin'],          // suspend/activate users
+  add_shows:        ['admin', 'manager'],
+  edit_shows:       ['admin', 'manager'],
+  delete_shows:     ['admin', 'manager'],
+  manage_genres:    ['admin', 'manager'],
+  manage_settings:  ['admin'],          // main system settings
+  view_activity:    ['admin', 'manager'],
+  view_user_phone:  ['admin'],
+  export_reports:   ['admin', 'manager'], // viewers only when explicitly granted
 };
 
 // Parse a user's permissions string into a Set of granted permissions.
@@ -602,19 +602,19 @@ function getUserPermissions(user) {
   if (!user) return new Set();
   if (isSuperAdmin(user)) return new Set(Object.keys(ALL_PERMISSIONS));
   
-  // If user has a custom permissions string stored, use ONLY those.
+  // The three roles have fixed defaults. Admin is always full-access;
+  // manager can operate content, images, genres, activity and reports but
+  // cannot manage users/roles or main system settings. Only viewer grants
+  // are individually permission-scoped.
+  if (user.role === 'admin') return new Set(Object.keys(ALL_PERMISSIONS));
+  if (user.role === 'manager') return new Set(
+    Object.keys(ALL_PERMISSIONS).filter(p =>
+      ['add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'view_activity', 'export_reports'].includes(p)
+    )
+  );
   const storedPerms = (user.permissions || '').trim();
-  if (storedPerms === 'NONE') {
-    // Explicitly revoked all permissions
-    return new Set();
-  }
-  if (storedPerms) {
-    return new Set(storedPerms.split(',').filter(p => ALL_PERMISSIONS[p]));
-  }
-  
-  // No custom permissions — use role-based defaults.
-  if (user.role === 'admin' || user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS).filter(p => p !== 'view_user_phone'));
-  return new Set();
+  if (!storedPerms || storedPerms === 'NONE') return new Set();
+  return new Set(storedPerms.split(',').filter(p => ALL_PERMISSIONS[p]));
 }
 
 // Check if a user has a specific permission.
@@ -1135,7 +1135,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/settings/report' && method === 'POST') {
-      const user = requireRole(req, ['admin', 'manager']) || requirePermission(req, 'manage_settings');
+      const user = requireRole(req, ['admin']);
       if (!user) return permissionFailure(req, 'فقط مدیر سیستم یا مدیر دارای مجوز مدیریت تنظیمات می‌تواند متن و تنظیمات پیش‌فرض گزارش را تغییر دهد');
       let body;
       try { body = await req.json(); } catch { return json({ ok: false, error: 'بدنه درخواست معتبر نیست' }, 400, req); }
@@ -1181,7 +1181,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/settings/logo' && method === 'POST') {
-      const user = requireRole(req, ['admin', 'manager']) || requirePermission(req, 'manage_settings');
+      const user = requireRole(req, ['admin']);
       if (!user) return permissionFailure(req, 'فقط مدیر سیستم یا مدیر دارای مجوز مدیریت تنظیمات می‌تواند لوگوی گزارش را تغییر دهد');
       try {
         const form = await req.formData();
@@ -2208,7 +2208,7 @@ const server = Bun.serve({
       db.prepare('UPDATE users SET name = ?, role = ?, is_active = ?, permissions = ? WHERE id = ?').run(newName, newRole, newActive, newPerms, id);
       // SECURITY: if the user was just suspended, immediately destroy all
       // their sessions. Their tokens would otherwise linger in the DB for
-      // up to 7 days (requireUser already blocks them at the auth gate, but
+      // up to 365 days (requireUser already blocks them at the auth gate, but
       // leaving stale rows is a forensic nuisance and inconsistent with
       // the delete path which DOES clean up sessions).
       if (newActive === 0 && target.is_active === 1) {
