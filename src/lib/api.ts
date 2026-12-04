@@ -91,7 +91,7 @@ export function getShowImageUrl(showNum: number): string { return getApiUrl('api
 export interface User {
   id: number;
   username: string;
-  role: 'admin' | 'editor' | 'viewer';
+  role: 'admin' | 'manager' | 'viewer';
   name: string;
   jobTitle?: string;
   deputy?: string;
@@ -226,11 +226,10 @@ async function request<T = any>(url: string, options: RequestInit = {}): Promise
     ...options,
     headers: { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers },
   });
-  // 401 = session expired/invalid. Handle centrally: clear the stale token,
-  // fire a single debounced event, and throw a tagged error so callers can
-  // suppress their per-action toasts (the global handler already informed
-  // the user and returned them to the login screen).
-  if (handleAuthFailure(res)) {
+  // A feature endpoint can return an isolated 401 even while the user's
+  // canonical session is still valid (for example, proxy/backend routing).
+  // Only log out after /api/auth/me independently confirms the session expired.
+  if (res.status === 401 && await confirmSessionExpiry(res)) {
     const err = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
     err.isAuthExpired = true;
     throw err;
