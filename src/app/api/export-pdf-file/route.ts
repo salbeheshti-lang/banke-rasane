@@ -62,12 +62,16 @@ const text = (value: unknown, fallback = '—') =>
   typeof value === 'string' && value.trim() ? value.trim() : fallback;
 
 export async function POST(request: NextRequest) {
+  const requestId = request.headers.get('x-request-id') || request.headers.get('cf-ray') || 'none';
   const gate = await gatePermission(request, 'export_reports');
   if (!gate.ok) {
-    return NextResponse.json(
-      { error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' },
-      { status: gate.status },
-    );
+    const error = gate.status === 401
+      ? 'احراز هویت لازم است'
+      : gate.status === 502
+        ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید'
+        : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری';
+    console.warn('[pdf-export] stage=auth_gate status=' + gate.status + ' request_id=' + requestId);
+    return NextResponse.json({ error }, { status: gate.status });
   }
 
   try {
@@ -82,14 +86,25 @@ export async function POST(request: NextRequest) {
     const shows = body.shows as ShowRow[];
     const apiBase = getApiBaseForRequest(request);
     const authorization = request.headers.get('Authorization') || '';
-    if (!apiBase) return NextResponse.json({ error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });
+    if (!apiBase) {
+      console.warn('[pdf-export] stage=resolve_api_base status=403 request_id=' + requestId);
+      return NextResponse.json({ error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });
+    }
 
-    const settingsResponse = await fetch(apiBase + '/api/settings/report', {
-      headers: { Authorization: authorization },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10_000),
-    });
+    let settingsResponse: Response;
+    try {
+      settingsResponse = await fetch(apiBase + '/api/settings/report', {
+        headers: { Authorization: authorization },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (error) {
+      const errorName = error instanceof Error ? error.name : 'unknown';
+      console.warn('[pdf-export] stage=report_settings error=' + errorName + ' request_id=' + requestId);
+      return NextResponse.json({ error: 'سرویس دریافت تنظیمات گزارش موقتاً در دسترس نیست' }, { status: 502 });
+    }
     if (!settingsResponse.ok) {
+      console.warn('[pdf-export] stage=report_settings status=' + settingsResponse.status + ' request_id=' + requestId);
       return NextResponse.json({ error: 'دریافت تنظیمات گزارش از سرور انتخاب‌شده ناموفق بود' }, { status: settingsResponse.status });
     }
     const saved = await settingsResponse.json();
@@ -104,15 +119,33 @@ export async function POST(request: NextRequest) {
     // Organization logo (uploaded by admin via Settings) — appears in the
     // header of every page and on the cover.
     let logoDataUrl = '';
-    const logoResponse = await fetch(apiBase + '/api/settings/logo', {
-      headers: { Authorization: authorization },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10_000),
-    });
+    let logoResponse: Response;
+    try {
+      logoResponse = await fetch(apiBase + '/api/settings/logo', {
+        headers: { Authorization: authorization },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (error) {
+      const errorName = error instanceof Error ? error.name : 'unknown';
+      console.warn('[pdf-export] stage=organization_logo error=' + errorName + ' request_id=' + requestId);
+      return NextResponse.json({ error: 'سرویس دریافت لوگوی گزارش موقتاً در دسترس نیست' }, { status: 502 });
+    }
     if (logoResponse.ok) {
       const mime = logoResponse.headers.get('content-type') || 'image/png';
       const encoded = Buffer.from(await logoResponse.arrayBuffer()).toString('base64');
       logoDataUrl = `data:${mime};base64,${encoded}`;
+    } else if (logoResponse.status !== 404) {
+      console.warn('[pdf-export] stage=organization_logo status=' + logoResponse.status + ' request_id=' + requestId);
+      // 404 means no custom organization logo has been uploaded yet; the
+      // report may still use the packaged branding. Auth and upstream errors
+      // must not be silently hidden as a successful logo-less PDF.
+      const error = logoResponse.status === 401
+        ? 'نشست شما منقضی شده است؛ دوباره وارد شوید'
+        : logoResponse.status === 403
+          ? 'دسترسی به لوگوی گزارش مجاز نیست'
+          : 'دریافت لوگوی گزارش از سرویس ذخیره‌سازی ناموفق بود';
+      return NextResponse.json({ error }, { status: logoResponse.status });
     }
     const clientLogoDataUrl = getClientLogoDataUrl();
     const appLogoDataUrl = getAppLogoDataUrl();
@@ -432,7 +465,8 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
-    console.error('Binary PDF export error:', error);
+    const errorName = error instanceof Error ? error.name : 'unknown';
+    console.error('[pdf-export] stage=render error=' + errorName + ' request_id=' + requestId);
     return NextResponse.json(
       { error: 'ساخت فایل PDF ناموفق بود', details: error instanceof Error ? error.message : String(error) },
       { status: 500 },

@@ -111,24 +111,52 @@ export interface AuthUser {
  * (missing token, invalid token, expired session, suspended user,
  * API service down, etc.).
  */
-export async function requireUser(req: NextRequest): Promise<AuthUser | null> {
+type UserVerification =
+  | { ok: true; user: AuthUser }
+  | { ok: false; reason: 'unauthenticated' | 'auth-service-unavailable' };
+
+async function verifyUser(req: NextRequest): Promise<UserVerification> {
+  const requestId = req.headers.get('x-request-id') || req.headers.get('cf-ray') || 'none';
   const auth = req.headers.get('Authorization') || '';
-  if (!auth.startsWith('Bearer ')) return null;
-  const apiBase = getApiBaseForRequest(req);
-  if (!apiBase) return null;
+  if (!auth.startsWith('Bearer ')) return { ok: false, reason: 'unauthenticated' };
   try {
-    const r = await fetch(`${apiBase}/api/auth/me`, {
+    const apiBase = getApiBaseForRequest(req);
+    if (!apiBase) {
+      console.warn('[auth-proxy] stage=resolve_api_base status=502 request_id=' + requestId);
+      return { ok: false, reason: 'auth-service-unavailable' };
+    }
+    const response = await fetch(`${apiBase}/api/auth/me`, {
       headers: { Authorization: auth },
       // Short timeout so a down API service doesn't hang the request.
       signal: AbortSignal.timeout(5000),
+      cache: 'no-store',
     });
-    if (!r.ok) return null;
-    const u = (await r.json()) as AuthUser;
-    if (!u || typeof u.id !== 'number') return null;
-    return u;
-  } catch {
-    return null;
+    // Only an explicit 401 from the auth service proves that the session is
+    // invalid. A 5xx, proxy error, or unexpected response is an outage, not
+    // an authentication failure.
+    if (response.status === 401) {
+      console.warn('[auth-proxy] stage=auth_me status=401 request_id=' + requestId);
+      return { ok: false, reason: 'unauthenticated' };
+    }
+    if (!response.ok) {
+      console.warn('[auth-proxy] stage=auth_me status=' + response.status + ' request_id=' + requestId);
+      return { ok: false, reason: 'auth-service-unavailable' };
+    }
+    const user = (await response.json()) as AuthUser;
+    if (!user || typeof user.id !== 'number') {
+      return { ok: false, reason: 'auth-service-unavailable' };
+    }
+    return { ok: true, user };
+  } catch (error) {
+    const errorName = error instanceof Error ? error.name : 'unknown';
+    console.warn('[auth-proxy] stage=auth_me error=' + errorName + ' request_id=' + requestId);
+    return { ok: false, reason: 'auth-service-unavailable' };
   }
+}
+
+export async function requireUser(req: NextRequest): Promise<AuthUser | null> {
+  const result = await verifyUser(req);
+  return result.ok ? result.user : null;
 }
 
 /**
@@ -191,7 +219,8 @@ export async function requirePermissionAny(
 export type AuthGate =
   | { ok: true; user: AuthUser }
   | { ok: false; status: 401; reason: 'unauthenticated' }
-  | { ok: false; status: 403; reason: 'permission-denied' };
+  | { ok: false; status: 403; reason: 'permission-denied' }
+  | { ok: false; status: 502; reason: 'auth-service-unavailable' };
 
 /**
  * Check authentication + a single permission, returning a gate result that
@@ -201,8 +230,13 @@ export async function gatePermission(
   req: NextRequest,
   permission: string
 ): Promise<AuthGate> {
-  const user = await requireUser(req);
-  if (!user) return { ok: false, status: 401, reason: 'unauthenticated' };
+  const verification = await verifyUser(req);
+  if (!verification.ok) {
+    return verification.reason === 'unauthenticated'
+      ? { ok: false, status: 401, reason: 'unauthenticated' }
+      : { ok: false, status: 502, reason: 'auth-service-unavailable' };
+  }
+  const user = verification.user;
   if (user.isSuperAdmin) return { ok: true, user };
   if (Array.isArray(user.permissions) && user.permissions.includes(permission)) {
     return { ok: true, user };
@@ -212,18 +246,24 @@ export async function gatePermission(
 
 /**
  * Check authentication + at-least-one of several permissions, returning a
- * gate result that distinguishes 401 (unauthenticated) from 403 (forbidden).
+ * gate result that distinguishes invalid sessions, unavailable auth service,
+ * and authenticated callers without the required permission.
  */
 export async function gatePermissionAny(
   req: NextRequest,
   ...permissions: string[]
 ): Promise<AuthGate> {
-  const user = await requireUser(req);
-  if (!user) return { ok: false, status: 401, reason: 'unauthenticated' };
+  const verification = await verifyUser(req);
+  if (!verification.ok) {
+    return verification.reason === 'unauthenticated'
+      ? { ok: false, status: 401, reason: 'unauthenticated' }
+      : { ok: false, status: 502, reason: 'auth-service-unavailable' };
+  }
+  const user = verification.user;
   if (user.isSuperAdmin) return { ok: true, user };
   if (Array.isArray(user.permissions)) {
-    for (const p of permissions) {
-      if (user.permissions.includes(p)) return { ok: true, user };
+    for (const permission of permissions) {
+      if (user.permissions.includes(permission)) return { ok: true, user };
     }
   }
   return { ok: false, status: 403, reason: 'permission-denied' };

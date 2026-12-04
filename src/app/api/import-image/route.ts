@@ -5,6 +5,35 @@ import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 export const runtime = 'nodejs';
 export const maxDuration = 45;
 
+async function readBodyWithinLimit(request: NextRequest, maxBytes: number): Promise<ArrayBuffer | null> {
+  const reader = request.body?.getReader();
+  if (!reader) return new ArrayBuffer(0);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const body = new ArrayBuffer(total);
+  const view = new Uint8Array(body);
+  let offset = 0;
+  for (const chunk of chunks) {
+    view.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 /**
  * Image import proxy.
  *
@@ -22,38 +51,52 @@ export const maxDuration = 45;
  * reliably in production. Sharp (native binding) stays on the API host.
  */
 export async function POST(request: NextRequest) {
+  const requestId = request.headers.get('x-request-id') || request.headers.get('cf-ray') || 'none';
   // Authenticate up front so anonymous callers can't make the Worker fetch
   // arbitrary image URLs. The API service re-checks the same permission.
   const gate = await gatePermissionAny(request, 'add_shows', 'edit_shows');
   if (!gate.ok) {
     const error = gate.reason === 'unauthenticated'
       ? 'احراز هویت لازم است'
-      : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
+      : gate.reason === 'auth-service-unavailable'
+        ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید'
+        : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
+    console.warn('[image-import] stage=auth_gate status=' + gate.status + ' request_id=' + requestId);
     return NextResponse.json({ error }, { status: gate.status });
-  }
-
-  const apiBase = getApiBaseForRequest(request);
-  if (!apiBase) {
-    return NextResponse.json({ error: 'سرور API انتخاب‌شده مجاز نیست' }, { status: 403 });
   }
 
   const authorization = request.headers.get('authorization') || '';
   const contentType = (request.headers.get('content-type') || '').toLowerCase();
 
   try {
+    const apiBase = getApiBaseForRequest(request);
+    if (!apiBase) {
+      console.warn('[image-import] stage=resolve_api_base status=403 request_id=' + requestId);
+      return NextResponse.json({ error: 'سرور API انتخاب‌شده مجاز نیست' }, { status: 403 });
+    }
     // ── Mode 1: file upload (multipart) — forward verbatim to the API. ──
     if (contentType.includes('multipart/form-data')) {
+      const declaredBytes = Number(request.headers.get('content-length') || 0);
+      if (declaredBytes > 26 * 1024 * 1024) {
+        return NextResponse.json({ error: 'حجم درخواست تصویر بیشتر از حد مجاز است' }, { status: 413 });
+      }
+      const uploadBytes = await readBodyWithinLimit(request, 26 * 1024 * 1024);
+      if (!uploadBytes) {
+        return NextResponse.json({ error: 'حجم درخواست تصویر بیشتر از حد مجاز است' }, { status: 413 });
+      }
       const upstream = await fetch(new URL('/api/import-image', apiBase).toString(), {
         method: 'POST',
         headers: {
           ...(authorization ? { authorization } : {}),
           'content-type': contentType,
         },
-        body: await request.arrayBuffer(),
+        body: uploadBytes,
         cache: 'no-store',
         redirect: 'manual',
         signal: AbortSignal.timeout(40_000),
       });
+      console.info('[image-import] mode=multipart stage=api_optimize status=' + upstream.status +
+        ' request_bytes=' + uploadBytes.byteLength + ' request_id=' + requestId);
       const responseHeaders = new Headers({
         'content-type': upstream.headers.get('content-type') || 'application/json; charset=utf-8',
         'cache-control': 'no-store',
@@ -81,6 +124,8 @@ export async function POST(request: NextRequest) {
       edgeResult = await fetchImageOnEdge(rawUrl);
     } catch (error: any) {
       const status = typeof error?.statusCode === 'number' ? error.statusCode : 502;
+      const errorName = error instanceof Error ? error.name : 'unknown';
+      console.warn('[image-import] stage=edge_fetch status=' + status + ' error=' + errorName + ' request_id=' + requestId);
       return NextResponse.json(
         { error: error?.message || 'دریافت تصویر ناموفق بود' },
         { status },
@@ -110,6 +155,8 @@ export async function POST(request: NextRequest) {
       signal: AbortSignal.timeout(35_000),
     });
 
+    console.info('[image-import] mode=url stage=api_optimize status=' + upstream.status +
+      ' source_bytes=' + edgeResult.buffer.byteLength + ' request_id=' + requestId);
     const responseHeaders = new Headers({
       'content-type': upstream.headers.get('content-type') || 'application/json; charset=utf-8',
       'cache-control': 'no-store',
@@ -121,6 +168,8 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     const timedOut = error instanceof Error && error.name === 'TimeoutError';
+    const errorName = error instanceof Error ? error.name : 'unknown';
+    console.warn('[image-import] stage=proxy error=' + errorName + ' request_id=' + requestId);
     return NextResponse.json(
       { error: timedOut ? 'دریافت و بهینه‌سازی تصویر بیش از حد طول کشید؛ دوباره تلاش کنید' : 'ارتباط با سرویس دریافت تصویر برقرار نشد' },
       { status: timedOut ? 504 : 502 },
