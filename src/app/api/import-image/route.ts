@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { gatePermissionAny, getApiBaseForRequest } from '@/lib/server-auth';
+import { gatePermissionAny, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 
 export const runtime = 'nodejs';
@@ -34,7 +34,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error }, { status: gate.status });
   }
 
-  const apiBase = getApiBaseForRequest(request);
+  // The image bytes are forwarded for Sharp optimization to the backend that
+  // owns the session. A disallowed client-selected origin (stale server_url,
+  // allow-list mismatch) previously answered a phantom 403 here and then
+  // forced a logout; fall back to the configured backend instead.
+  const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
   if (!apiBase) {
     return NextResponse.json({ error: 'سرور API انتخاب‌شده مجاز نیست' }, { status: 403 });
   }

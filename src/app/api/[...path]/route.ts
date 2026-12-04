@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getApiBaseForRequest } from '@/lib/server-auth';
+import { getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 import { POST as fetchShowInfo } from '../fetch-show-info/route';
 
 export const runtime = 'nodejs';
@@ -44,8 +44,10 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<Respo
 
   // Resolve the same selected backend as every authenticated server route.
   // This honors the safe allowlist for custom API origins while keeping the
-  // default Worker/Render proxy on its configured backend.
-  const apiBase = getApiBaseForRequest(request);
+  // default Worker/Render proxy on its configured backend. A disallowed
+  // selection falls back to the configured backend (which owns the session)
+  // rather than failing the whole proxy with a phantom 403.
+  const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
   if (!apiBase) {
     return NextResponse.json(
       { error: 'Preview API is not configured or the selected origin is not allowed' },

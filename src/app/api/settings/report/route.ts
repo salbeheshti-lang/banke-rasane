@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getApiBaseForRequest } from '@/lib/server-auth';
+import { getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 
 async function forward(request: NextRequest, method: 'GET' | 'POST') {
-  const apiBase = getApiBaseForRequest(request);
+  // A disallowed client-selected origin falls back to the configured backend
+  // (which owns the session) instead of answering a phantom 403 on preview
+  // gateways.
+  const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
   const authorization = request.headers.get('Authorization');
   if (!authorization) return NextResponse.json({ ok: false, error: 'احراز هویت لازم است' }, { status: 401 });
   if (!apiBase) return NextResponse.json({ ok: false, error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });

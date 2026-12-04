@@ -74,6 +74,16 @@ function getPublicRequestOrigin(req: NextRequest): string | null {
 }
 
 /**
+ * The configured backend origin (BANKRESANEH_API_BASE). This is the origin
+ * that owns the `sessions` table and issues every Bearer token. Always safe
+ * to fetch from — used as the last-resort fallback so a mismatched client
+ * preference can never turn a valid session into a phantom auth error.
+ */
+export function getConfiguredApiBase(): string {
+  return resolveApiBase();
+}
+
+/**
  * Resolve the API origin selected by the client without turning this route
  * into an unrestricted server-side request proxy. The configured backend is
  * always allowed; additional production backends must be explicitly listed
@@ -164,8 +174,16 @@ async function resolveUser(req: NextRequest): Promise<UserResolution> {
   const auth = req.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return { kind: 'unauthenticated', reason: 'missing-bearer' };
 
-  const apiBase = getApiBaseForRequest(req);
-  if (!apiBase) return { kind: 'unavailable', reason: 'api-origin-not-allowed' };
+  // Session validity is a property of (token, configured backend) — the
+  // backend that owns the `sessions` table — never of the client-selected
+  // origin. When the browser sends an X-BankResaneh-Api-Base that is not
+  // allowed (stale localStorage `server_url`, old preview URL, allow-list
+  // mismatch), fall back to the configured backend instead of answering 503
+  // "auth service unavailable". That mismatch previously produced exactly
+  // the phantom errors: PDF export 503, import/fetch 403, then a forced
+  // logout when /api/auth/me was probed against the real backend.
+  // Genuinely allowed custom origins (desktop remote-server mode) still win.
+  const apiBase = getApiBaseForRequest(req) || getConfiguredApiBase();
 
   const startedAt = Date.now();
   let upstreamHost = 'unknown';
