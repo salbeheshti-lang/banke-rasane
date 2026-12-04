@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, handleAuthFailure, isAuthError } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, confirmSessionExpiry, fetchWithSessionRecovery, isAuthError } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -5048,12 +5048,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
     setFetching(true);
     try {
-      const res = await fetch('/api/fetch-show-info', {
+      const res = await fetchWithSessionRecovery('/api/fetch-show-info', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
       });
-      if (handleAuthFailure(res)) return;
+      // An isolated 401 from this route must not erase the user's work; only a
+      // 401 confirmed by /api/auth/me logs out (debounced, single toast).
+      if (await confirmSessionExpiry(res)) return;
       const data = await res.json();
       if (!res.ok || data.error) {
         showToast(`خطا: ${data.error || 'دریافت اطلاعات ناموفق بود'}`);
@@ -5063,12 +5065,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const info = data.info || {};
       let importedImage = info.image;
       if (typeof importedImage === 'string' && /^https:\/\//i.test(importedImage)) {
-        const imageResponse = await fetch('/api/import-image', {
+        const imageResponse = await fetchWithSessionRecovery('/api/import-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ url: importedImage }),
         });
-        if (handleAuthFailure(imageResponse)) return;
+        if (await confirmSessionExpiry(imageResponse)) return;
         const imageResult = await imageResponse.json().catch(() => ({}));
         if (!imageResponse.ok || typeof imageResult.dataUrl !== 'string') {
           // Don't abort the whole import — the text info (name, description,
@@ -5619,12 +5621,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
 
     setImportingUrl(true);
     try {
-      const response = await fetch('/api/import-image', {
+      const response = await fetchWithSessionRecovery('/api/import-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: trimmed }),
       });
-      if (handleAuthFailure(response)) return;
+      if (await confirmSessionExpiry(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || typeof result.dataUrl !== 'string') {
         showToast(result.error || 'دریافت تصویر از لینک ناموفق بود');
@@ -5660,12 +5662,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       try {
         const formData = new FormData();
         formData.set('file', file, file.name);
-        const response = await fetch('/api/import-image', {
+        const response = await fetchWithSessionRecovery('/api/import-image', {
           method: 'POST',
           headers: authHeaders(),
           body: formData,
         });
-        if (handleAuthFailure(response)) break;
+        if (await confirmSessionExpiry(response)) break;
         const result = await response.json().catch(() => ({}));
         if (!response.ok || typeof result.dataUrl !== 'string') {
           throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
@@ -8028,7 +8030,10 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           setPdfPreviewError('');
         }
         const preparedShows = await preparePdfShows(shows, controller.signal);
-        const response = await fetch('/api/export-pdf-file', {
+        // An isolated 401 (proxy/backend hiccup) must not look like an expired
+        // session; fetchWithSessionRecovery retries once after confirming the
+        // login against /api/auth/me.
+        const response = await fetchWithSessionRecovery('/api/export-pdf-file', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({
@@ -8040,9 +8045,80 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           }),
           signal: controller.signal,
         });
+        if (await confirmSessionExpiry(response)) return;
+        const applyPreviewBlob = (blob: Blob) => {
+          const objectUrl = URL.createObjectURL(blob);
+          if (!controller.signal.aborted) {
+            if (pdfObjectUrlRef.current) URL.revokeObjectURL(pdfObjectUrlRef.current);
+            pdfObjectUrlRef.current = objectUrl;
+            setPdfPreviewBlob(blob);
+            setPdfPreviewUrl(objectUrl);
+            setPdfPreviewKey(previewKey);
+          } else {
+            URL.revokeObjectURL(objectUrl);
+          }
+        };
+        const fetchStaticAssetDataUrl = async (assetPath: string): Promise<string> => {
+          try {
+            const assetResponse = await fetch(assetPath, { signal: controller.signal, cache: 'force-cache' });
+            if (!assetResponse.ok) return '';
+            const assetBlob = await assetResponse.blob();
+            if (assetBlob.size < 100) return '';
+            return await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+              reader.onerror = () => resolve('');
+              reader.readAsDataURL(assetBlob);
+            });
+          } catch {
+            return '';
+          }
+        };
+        const fetchSettingsLogoDataUrl = async (): Promise<string> => {
+          try {
+            const logoResponse = await fetchWithSessionRecovery('/api/settings/logo', {
+              headers: authHeaders(),
+              cache: 'no-store',
+              signal: controller.signal,
+            });
+            if (!logoResponse.ok) return '';
+            const logoBlob = await logoResponse.blob();
+            if (logoBlob.size < 100) return '';
+            return await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+              reader.onerror = () => resolve('');
+              reader.readAsDataURL(logoBlob);
+            });
+          } catch {
+            return '';
+          }
+        };
         if (!response.ok) {
-          const error = await response.json().catch(() => ({}));
-          throw new Error(error.error || 'ساخت پیش‌نمایش PDF ناموفق بود');
+          const errorInfo = await response.json().catch(() => ({}));
+          // Cloudflare Workers FREE plan cannot run pdfmake server-side (the
+          // Worker aborts with "exceeded resource limits"). The server answers
+          // with pdfMode:'client' — generate the SAME report in the browser
+          // (unlimited client CPU). Node runtimes never return this marker.
+          if (errorInfo?.pdfMode === 'client' || response.headers.get('x-bankresaneh-pdf-mode') === 'client') {
+            const { generateReportPdfBlob } = await import('@/lib/pdf-client');
+            const [appLogoDataUrl, organizationLogoDataUrl] = await Promise.all([
+              fetchStaticAssetDataUrl('/banke-rasane-logo.png'),
+              fetchSettingsLogoDataUrl(),
+            ]);
+            const clientBlob = await generateReportPdfBlob({
+              shows: preparedShows,
+              title: effectiveTitle,
+              subtitle: effectiveSubtitle,
+              organization: effectiveOrganization,
+              reportText: effectiveReportText,
+              appLogoDataUrl,
+              organizationLogoDataUrl,
+            });
+            applyPreviewBlob(clientBlob);
+            return;
+          }
+          throw new Error(errorInfo.error || 'ساخت پیش‌نمایش PDF ناموفق بود');
         }
         const blob = await response.blob();
         if (blob.type !== 'application/pdf' || blob.size < 8) {

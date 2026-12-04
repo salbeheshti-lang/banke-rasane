@@ -151,13 +151,22 @@ export interface AuthUser {
 
 /**
  * Validate the caller's session by proxying to the Bun API service.
- * Returns the user object on success, or null on any failure
- * (missing token, invalid token, expired session, suspended user,
- * API service down, etc.).
+ *
+ * A timeout / network failure / 5xx from the auth backend is NOT evidence
+ * that the user's token is invalid — free hosted API instances can need
+ * longer than five seconds to wake (Render cold starts). Those cases return
+ * kind:'unavailable' so routes can answer 503 "try again" instead of 401,
+ * which previously force-logged users out mid-action (PDF, image import,
+ * fetch-from-link) whenever the backend was slow.
  */
-export async function requireUser(req: NextRequest): Promise<AuthUser | null> {
+type UserResolution =
+  | { kind: 'authenticated'; user: AuthUser }
+  | { kind: 'unauthenticated'; reason: 'missing-bearer' | 'upstream-401' | 'upstream-403' }
+  | { kind: 'unavailable'; reason: 'auth-backend-unreachable' | 'auth-backend-http-error' | 'invalid-auth-payload'; upstreamStatus?: number };
+
+async function resolveUser(req: NextRequest): Promise<UserResolution> {
   const auth = req.headers.get('Authorization') || '';
-  if (!auth.startsWith('Bearer ')) return null;
+  if (!auth.startsWith('Bearer ')) return { kind: 'unauthenticated', reason: 'missing-bearer' };
   // Session validity is a property of (token, configured backend) — the
   // backend that owns the `sessions` table — never of the client-selected
   // origin. A disallowed/stale X-BankResaneh-Api-Base previously produced
@@ -167,16 +176,30 @@ export async function requireUser(req: NextRequest): Promise<AuthUser | null> {
   try {
     const r = await fetch(`${apiBase}/api/auth/me`, {
       headers: { Authorization: auth },
-      // Short timeout so a down API service doesn't hang the request.
-      signal: AbortSignal.timeout(5000),
+      // Long enough for cold-starting free-tier API hosts; a slow backend
+      // must degrade to 503, never to a phantom 401 logout.
+      signal: AbortSignal.timeout(15_000),
+      cache: 'no-store',
     });
-    if (!r.ok) return null;
+    if (r.status === 401 || r.status === 403) {
+      return { kind: 'unauthenticated', reason: r.status === 401 ? 'upstream-401' : 'upstream-403' };
+    }
+    if (!r.ok) {
+      return { kind: 'unavailable', reason: 'auth-backend-http-error', upstreamStatus: r.status };
+    }
     const u = (await r.json()) as AuthUser;
-    if (!u || typeof u.id !== 'number') return null;
-    return u;
+    if (!u || typeof u.id !== 'number') {
+      return { kind: 'unavailable', reason: 'invalid-auth-payload' };
+    }
+    return { kind: 'authenticated', user: u };
   } catch {
-    return null;
+    return { kind: 'unavailable', reason: 'auth-backend-unreachable' };
   }
+}
+
+export async function requireUser(req: NextRequest): Promise<AuthUser | null> {
+  const resolution = await resolveUser(req);
+  return resolution.kind === 'authenticated' ? resolution.user : null;
 }
 
 /**
@@ -229,9 +252,10 @@ export async function requirePermissionAny(
 
 // ---------------------------------------------------------------------------
 // Gate helpers — return a discriminated result that lets the caller
-// distinguish "unauthenticated" (401) from "authenticated but forbidden" (403).
-// This fixes the issue where requirePermission returns null for BOTH cases,
-// causing some routes to respond 403 to unauthenticated callers.
+// distinguish "unauthenticated" (401) from "authenticated but forbidden" (403)
+// and from "auth backend temporarily unreachable" (503). Answering 401 for a
+// mere backend outage made the client clear a perfectly valid session and
+// force-log the user out mid-action.
 //
 // Each gate makes exactly ONE call to the Bun API service (no double-fetch).
 // ---------------------------------------------------------------------------
@@ -239,18 +263,21 @@ export async function requirePermissionAny(
 export type AuthGate =
   | { ok: true; user: AuthUser }
   | { ok: false; status: 401; reason: 'unauthenticated' }
-  | { ok: false; status: 403; reason: 'password-change-required' | 'permission-denied' };
+  | { ok: false; status: 403; reason: 'password-change-required' | 'permission-denied' }
+  | { ok: false; status: 503; reason: 'auth-service-unavailable' };
 
 /**
  * Check authentication + a single permission, returning a gate result that
- * distinguishes 401 (unauthenticated) from 403 (forbidden).
+ * distinguishes 401 (unauthenticated), 403 (forbidden) and 503 (unavailable).
  */
 export async function gatePermission(
   req: NextRequest,
   permission: string
 ): Promise<AuthGate> {
-  const user = await requireUser(req);
-  if (!user) return { ok: false, status: 401, reason: 'unauthenticated' };
+  const resolution = await resolveUser(req);
+  if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated' };
+  if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable' };
+  const user = resolution.user;
   if (user.mustChangePassword) return { ok: false, status: 403, reason: 'password-change-required' };
   if (user.isSuperAdmin) return { ok: true, user };
   if (Array.isArray(user.permissions) && user.permissions.includes(permission)) {
@@ -261,14 +288,17 @@ export async function gatePermission(
 
 /**
  * Check authentication + at-least-one of several permissions, returning a
- * gate result that distinguishes 401 (unauthenticated) from 403 (forbidden).
+ * gate result that distinguishes 401 (unauthenticated), 403 (forbidden) and
+ * 503 (unavailable).
  */
 export async function gatePermissionAny(
   req: NextRequest,
   ...permissions: string[]
 ): Promise<AuthGate> {
-  const user = await requireUser(req);
-  if (!user) return { ok: false, status: 401, reason: 'unauthenticated' };
+  const resolution = await resolveUser(req);
+  if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated' };
+  if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable' };
+  const user = resolution.user;
   if (user.mustChangePassword) return { ok: false, status: 403, reason: 'password-change-required' };
   if (user.isSuperAdmin) return { ok: true, user };
   if (Array.isArray(user.permissions)) {

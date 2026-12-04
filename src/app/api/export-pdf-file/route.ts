@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
 import { gatePermission, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -63,7 +64,7 @@ export async function POST(request: NextRequest) {
   const gate = await gatePermission(request, 'export_reports');
   if (!gate.ok) {
     return NextResponse.json(
-      { error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' },
+      { error: gate.status === 401 ? 'احراز هویت لازم است' : gate.status === 503 ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' },
       { status: gate.status },
     );
   }
@@ -75,6 +76,31 @@ export async function POST(request: NextRequest) {
     }
     if (body.shows.length > 5000) {
       return NextResponse.json({ error: 'حداکثر ۵۰۰۰ برنامه در هر گزارش قابل خروجی است' }, { status: 413 });
+    }
+
+    // Cloudflare Workers FREE plan aborts pdfmake generation with
+    // "Worker exceeded resource limits" (the PDF build costs 1-2s of CPU vs
+    // the 10ms free-plan allowance). Tell the UI to generate the report in
+    // the BROWSER instead (src/lib/pdf-client.ts — same doc definition,
+    // unlimited client CPU). Node runtimes (Electron/standalone) keep
+    // serving the PDF from this route.
+    try {
+      getCloudflareContext();
+      return NextResponse.json(
+        {
+          error: 'تولید سمت سرور PDF روی پلن رایگان Cloudflare ممکن نیست؛ گزارش در مرورگر شما ساخته می‌شود.',
+          pdfMode: 'client',
+        },
+        {
+          status: 503,
+          headers: {
+            'Cache-Control': 'no-store',
+            'x-bankresaneh-pdf-mode': 'client',
+          },
+        },
+      );
+    } catch {
+      // Not in the Cloudflare Workers runtime — continue with Node generation.
     }
 
     const shows = body.shows as ShowRow[];

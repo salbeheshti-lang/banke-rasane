@@ -1,6 +1,7 @@
 // API client for BankResaneh API
 
 const TOKEN_KEY = 'bankresaneh_token';
+const USER_CACHE_KEY = 'bankresaneh_user';
 
 function isHostedPreview(): boolean {
   if (typeof window === 'undefined') return false;
@@ -75,7 +76,10 @@ export function setApiBase(url: string): void {
   const cleaned = (url || '').trim().replace(/\/+$/, '');
   const previous = (localStorage.getItem('server_url') || defaultApiBase()).replace(/\/+$/, '');
   const next = cleaned || defaultApiBase();
-  if (previous !== next) localStorage.removeItem(TOKEN_KEY);
+  if (previous !== next) {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_CACHE_KEY);
+  }
   if (cleaned) localStorage.setItem('server_url', cleaned);
   else localStorage.removeItem('server_url');
 }
@@ -120,6 +124,19 @@ export function authHeaders(): Record<string, string> {
   return headers;
 }
 
+/** Last authenticated identity, used only to restore the UI during temporary
+ * API outages. Protected API routes still validate the Bearer token and role. */
+export function getCachedCurrentUser(): User | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const value = JSON.parse(localStorage.getItem(USER_CACHE_KEY) || 'null');
+    if (!value || typeof value.id !== 'number' || !['admin', 'editor', 'viewer'].includes(value.role)) return null;
+    return value as User;
+  } catch {
+    return null;
+  }
+}
+
 // Centralized session-expiry handling. When any authenticated request
 // receives a 401, we clear the stale token and emit a single debounced
 // "session-expired" event so the UI can log out and show ONE toast instead
@@ -148,6 +165,7 @@ export function isAuthError(error: unknown): boolean {
 export function handleAuthFailure(res: Response): boolean {
   if (res.status !== 401 || typeof window === 'undefined') return false;
   localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_CACHE_KEY);
   const now = Date.now();
   if (now - lastSessionExpiredAt > 4000) {
     lastSessionExpiredAt = now;
@@ -156,16 +174,75 @@ export function handleAuthFailure(res: Response): boolean {
   return true;
 }
 
+/**
+ * A single feature endpoint can occasionally return 401 because it was routed
+ * to a different API origin, hit a cold-starting backend, or raced a proxy
+ * retry. Do not clear a healthy app session (and close the user's work) on
+ * that response. Confirm the actual session against /api/auth/me first; only
+ * a confirmed 401 from the session endpoint logs the user out.
+ */
+export async function confirmSessionExpiry(res: Response): Promise<boolean> {
+  if (res.status !== 401 || typeof window === 'undefined') return false;
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) return handleAuthFailure(res);
+  try {
+    const sessionUrl = isHostedPreview() ? '/api/auth/me' : getApiUrl('api/auth/me');
+    const sessionResponse = await fetch(sessionUrl, {
+      headers: authHeaders(),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (sessionResponse.status === 401) return handleAuthFailure(sessionResponse);
+    // A valid session, permission denial, or temporary auth-service failure
+    // must not erase the user's work or close the current modal.
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Retry one feature request when its route returns an isolated 401 but the
+ * canonical session endpoint still confirms the current login. This handles
+ * transient proxy/backend selection mismatches without bypassing auth:
+ * expired sessions are still cleared by confirmSessionExpiry, and the retry
+ * carries the same stored Bearer token plus the selected API origin.
+ */
+export async function fetchWithSessionRecovery(
+  input: string | URL,
+  init: RequestInit = {}
+): Promise<Response> {
+  const first = await fetch(input, init);
+  if (first.status !== 401 || typeof window === 'undefined') return first;
+
+  // A real session 401 logs out and clears the token. If /api/auth/me succeeds
+  // (or is temporarily unavailable), preserve the session and retry once.
+  if (await confirmSessionExpiry(first)) return first;
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) return first;
+
+  // Reuse the caller's string/FormData body directly. These feature requests
+  // use replayable JSON strings or FormData, avoiding a consumed Request stream.
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', 'Bearer ' + token);
+  try {
+    headers.set('X-BankResaneh-Api-Base', new URL(getApiBase()).origin);
+  } catch {
+    // The request will retain its existing API routing headers.
+  }
+  return fetch(input, { ...init, headers });
+}
+
 async function request<T = any>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers },
   });
-  // 401 = session expired/invalid. Handle centrally: clear the stale token,
-  // fire a single debounced event, and throw a tagged error so callers can
-  // suppress their per-action toasts (the global handler already informed
-  // the user and returned them to the login screen).
-  if (handleAuthFailure(res)) {
+  // 401 on a feature endpoint can be an isolated routing/cold-start hiccup.
+  // Only log out when /api/auth/me independently confirms the session ended;
+  // otherwise throw a regular error so the UI shows a retryable message and
+  // the user's work stays intact.
+  if (res.status === 401 && await confirmSessionExpiry(res)) {
     const err = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
     err.isAuthExpired = true;
     throw err;
@@ -182,7 +259,10 @@ export const api = {
     const data = await request<{ token: string; user: User }>(getApiUrl('api/auth/login'), {
       method: 'POST', body: JSON.stringify({ username, password }),
     });
-    if (typeof window !== 'undefined') localStorage.setItem(TOKEN_KEY, data.token);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(TOKEN_KEY, data.token);
+      if (data.user) localStorage.setItem(USER_CACHE_KEY, JSON.stringify(data.user));
+    }
     return data;
   },
   async logout() {
@@ -195,7 +275,10 @@ export const api = {
         });
       } catch {}
     }
-    if (typeof window !== 'undefined') localStorage.removeItem(TOKEN_KEY);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_CACHE_KEY);
+    }
   },
   async getShows() { return request<{ shows: any[]; pagination?: { totalPages?: number } }>(getApiUrl('api/shows?page=1&limit=500')); },
   async getAllShows() {
@@ -310,7 +393,11 @@ export const api = {
         signal,
       });
       if (!response.ok) return null;
-      return await response.json() as User;
+      const user = await response.json() as User;
+      if (typeof window !== 'undefined' && user) {
+        localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+      }
+      return user;
     } catch {
       return null;
     }
