@@ -97,7 +97,7 @@ export function getApiBaseForRequest(req: NextRequest): string | null {
 export interface AuthUser {
   id: number;
   username: string;
-  role: 'admin' | 'editor' | 'viewer';
+  role: 'admin' | 'manager' | 'viewer';
   name: string;
   isSuperAdmin?: boolean;
   isActive?: boolean;
@@ -185,8 +185,8 @@ export async function requirePermission(
 ): Promise<AuthUser | null> {
   const user = await requireUser(req);
   if (!user) return null;
-  // Super admin has all permissions.
-  if (user.isSuperAdmin) return user;
+  // Admin and manager have broad operational access; viewer access remains permission-scoped.
+  if (user.isSuperAdmin || user.role === 'admin' || user.role === 'manager') return user;
   // Otherwise, check the permissions array.
   if (Array.isArray(user.permissions) && user.permissions.includes(permission)) {
     return user;
@@ -246,7 +246,7 @@ export async function gatePermission(
   if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   const user = resolution.user;
-  if (user.isSuperAdmin) return { ok: true, user };
+  if (user.isSuperAdmin || user.role === 'admin' || user.role === 'manager') return { ok: true, user };
   if (Array.isArray(user.permissions) && user.permissions.includes(permission)) {
     return { ok: true, user };
   }
