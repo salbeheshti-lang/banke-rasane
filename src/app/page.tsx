@@ -7450,7 +7450,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         if (sourceWidth > 0 && sourceHeight > 0) drawCover(coverMedia, sourceWidth, sourceHeight, 0, 0, 1920, 1080);
       }
       const architecture = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const image = new Image();
+        const image = document.createElement('img');
         image.onload = () => resolve(image);
         image.onerror = () => reject(new Error('cinematic glass overlay failed to load'));
         image.src = '/cinematic-layers-overlay.svg';
