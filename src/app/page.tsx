@@ -5085,7 +5085,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (!updated.summary) updated.summary = info.description.substring(0, 200);
       }
       if (info.country && !updated.country) updated.country = info.country;
-      if (info.imdbUrl && !updated.imdb) updated.imdb = info.imdbUrl;
+      if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
+      if (info.titleMismatch && updated.imdb && fetchUrl && updated.imdb === fetchUrl) updated.imdb = '';
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
       try {
         const sourceUrl = new URL(fetchUrl);
@@ -5170,6 +5171,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
       if (imageFailure) {
         showToast(imageFailure);
+      } else if (info.titleMismatch) {
+        showToast(`لینک IMDb مربوط به «${info.detectedTitle}» است؛ عنوان «${info.title}» حفظ شد و تصویر از منبع رسمی دریافت شد.`);
       } else {
         showToast(t('add.autoFetchSuccess'));
       }
