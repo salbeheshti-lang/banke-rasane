@@ -515,7 +515,7 @@ let browser;
       let metadataRetryAttempts = 0;
       let resolveMetadataRetry;
       const metadataRetryObserved = new Promise(resolve => { resolveMetadataRetry = resolve; });
-      await page.route('**/api/fetch-show-info', route => {
+      await page.route('**/api/fetch-show-info', async route => {
         metadataRetryAttempts += 1;
         if (metadataRetryAttempts === 1) {
           return route.fulfill({
