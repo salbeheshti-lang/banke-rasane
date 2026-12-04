@@ -283,12 +283,13 @@ let browser;
         assert.equal(imageResponse.status, 200, label + ' resolved image must import successfully');
         assert.ok(dataUrl.startsWith('data:image/webp;base64,'), label + ' must return optimized WebP');
         assert.ok(outputBytes > 0 && outputBytes <= 2 * 1024 * 1024, label + ' output image must be non-empty and <= 2 MiB');
+        return dataUrl;
       };
 
       // Match the UI's actual two-stage page workflow for IMDb, Wikipedia,
       // and Wikimedia Commons; direct image URLs go straight to image import.
       await importResolvedPageImage('IMDb title page', 'https://www.imdb.com/title/tt1628033/', 'Top Gear');
-      await importResolvedPageImage('Ayuready exact IMDb ID in decor mode', 'https://www.imdb.com/title/tt1083863/', 'Ayuready', true, true);
+      const ayureadyPosterDataUrl = await importResolvedPageImage('Ayuready exact IMDb ID in decor mode', 'https://www.imdb.com/title/tt1083863/', 'Ayuready', true, true);
       await importResolvedPageImage('Wikipedia article', 'https://en.wikipedia.org/wiki/Breaking_Bad', 'Breaking Bad');
       await importResolvedPageImage('Wikimedia Commons file page', 'https://commons.wikimedia.org/wiki/File:Wikimedia-logo.svg', 'Wikimedia logo');
 
@@ -325,6 +326,7 @@ let browser;
       const loadedNumbers = new Set();
       let imageCandidate = null;
       let ayureadyCandidate = null;
+      let ayureadyRecord = null;
       let reportImageCandidate = null;
       const imageCandidates = [];
       for (let archivePage = 1; archivePage <= totalPages; archivePage += 1) {
@@ -350,6 +352,7 @@ let browser;
               programArtwork: Boolean(dedicatedArtwork),
               hasStoredArtwork,
             };
+            ayureadyRecord = show;
           }
           const candidate = decorGalleryArtwork
             ? { num: Number(show.num), name: showName, source: 'decor-gallery', imageUrl: decorGalleryArtwork }
@@ -367,6 +370,37 @@ let browser;
       }
       assert.equal(loadedNumbers.size, totalShows, 'Archive pages must contain unique program records');
       assert.equal(totalShows, Number(process.env.PREVIEW_EXPECTED_SHOWS || 1302), 'Preview archive must contain the expected number of programs');
+
+      // Repair the known Ayuready preview record once if it has no dedicated
+      // programme artwork. This is idempotent and preserves any existing
+      // curated poster; it only appends the official IMDb-linked fallback.
+      if (ayureadyCandidate?.num && ayureadyRecord && ayureadyPosterDataUrl) {
+        const existingProgramImages = Array.isArray(ayureadyRecord.programImages) ? ayureadyRecord.programImages : [];
+        const hasDedicatedProgramArtwork = existingProgramImages.some(value =>
+          typeof value === 'string' && (/^https?:\/\//i.test(value) || /^data:image\//i.test(value) || /^\/program-images\//i.test(value))
+        );
+        if (!hasDedicatedProgramArtwork) {
+          const repairResponse = await fetch(baseURL + '/api/shows/' + ayureadyCandidate.num, {
+            method: 'PUT',
+            headers: {
+              ...archiveHeaders,
+              'content-type': 'application/json',
+              'X-BankResaneh-Api-Base': baseURL,
+            },
+            body: JSON.stringify({
+              programImages: [...existingProgramImages, ayureadyPosterDataUrl],
+              imdb: ayureadyRecord.imdb || 'https://www.imdb.com/title/tt1083863/',
+            }),
+            signal: AbortSignal.timeout(60_000),
+          });
+          const repairedShow = await repairResponse.json().catch(() => ({}));
+          assert.equal(repairResponse.status, 200, 'Ayuready programme artwork must persist to the preview archive');
+          assert.ok(Array.isArray(repairedShow.programImages) && repairedShow.programImages.some(value => typeof value === 'string' && value.startsWith('data:image/webp;base64,')), 'Ayuready preview record must retain the optimized programme poster');
+          diagnostics.ayureadyImageRepair = { result: 'PASS', num: ayureadyCandidate.num, action: 'added official programme artwork', programImageCount: repairedShow.programImages.length };
+        } else {
+          diagnostics.ayureadyImageRepair = { result: 'SKIP', num: ayureadyCandidate.num, action: 'existing dedicated programme artwork preserved' };
+        }
+      }
       if (reportImageCandidate?.num) {
         diagnostics.reportThumbnailAuth = await page.evaluate(async (num) => {
           const token = localStorage.getItem('bankresaneh_token') || '';
