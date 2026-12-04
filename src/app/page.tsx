@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, confirmSessionExpiry, isAuthError } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, confirmSessionExpiry, fetchWithSessionRecovery, isAuthError } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -5073,7 +5073,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }));
     try {
       const metadataStartedAt = Date.now();
-      const res = await fetch('/api/fetch-show-info', {
+      const res = await fetchWithSessionRecovery('/api/fetch-show-info', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
@@ -5139,7 +5139,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (/^https:\/\//i.test(importedImage)) {
           const imageStartedAt = Date.now();
           try {
-            const imageResponse = await fetch('/api/import-image', {
+            const imageResponse = await fetchWithSessionRecovery('/api/import-image', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...authHeaders() },
               body: JSON.stringify({ url: importedImage }),
@@ -5726,7 +5726,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       // then import artwork into the gallery selected by the user.
       if (!trimmed.startsWith('data:image/')) {
         try {
-          const infoResponse = await fetch('/api/fetch-show-info', {
+          const infoResponse = await fetchWithSessionRecovery('/api/fetch-show-info', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
             body: JSON.stringify({ url: trimmed, category, showName, isDecor: imageKind === 'decor' }),
@@ -5764,7 +5764,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           // Direct image URLs are not metadata pages; continue with image import.
         }
       }
-      const response = await fetch('/api/import-image', {
+      const response = await fetchWithSessionRecovery('/api/import-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: sourceUrl }),
@@ -5809,7 +5809,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       try {
         const formData = new FormData();
         formData.set('file', file, file.name);
-        const response = await fetch('/api/import-image', {
+        const response = await fetchWithSessionRecovery('/api/import-image', {
           method: 'POST',
           headers: authHeaders(),
           body: formData,
@@ -7157,7 +7157,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       // This avoids asking Bale to fetch a temporary or unsupported image format.
       if (publishImageUrl && /^https:\/\//i.test(publishImageUrl)) {
         try {
-          const normalizedResponse = await fetch('/api/import-image', {
+          const normalizedResponse = await fetchWithSessionRecovery('/api/import-image', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
             body: JSON.stringify({ url: publishImageUrl }),
@@ -7215,7 +7215,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         try {
           let logoSource = selectedProgramLogo;
           if (/^https:\/\//i.test(logoSource)) {
-            const logoResponse = await fetch('/api/import-image', {
+            const logoResponse = await fetchWithSessionRecovery('/api/import-image', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...authHeaders() },
               body: JSON.stringify({ url: logoSource }),
@@ -8187,7 +8187,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           setPdfPreviewError('');
         }
         const preparedShows = await preparePdfShows(shows, controller.signal);
-        const response = await fetch('/api/export-pdf-file', {
+        const response = await fetchWithSessionRecovery('/api/export-pdf-file', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({
