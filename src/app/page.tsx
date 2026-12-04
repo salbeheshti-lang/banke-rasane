@@ -7124,6 +7124,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const { t, lang } = useLang();
   useEscapeKey(onClose);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
+  const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
   const [postText, setPostText] = useState(() => {
     if (shows.length === 1) {
       const s = shows[0] as any;
@@ -8301,7 +8302,6 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const [pdfPreviewBlob, setPdfPreviewBlob] = useState<Blob | null>(null);
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
   const [pdfPreviewError, setPdfPreviewError] = useState('');
-  const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
   const [pdfPreviewKey, setPdfPreviewKey] = useState('');
   const pdfObjectUrlRef = useRef<string | null>(null);
   const [savedReportSettings, setSavedReportSettings] = useState<{ title?: string; subtitle?: string; organization?: string; reportText?: string } | null>(null);
