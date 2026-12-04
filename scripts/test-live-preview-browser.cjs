@@ -433,6 +433,14 @@ let browser;
       // Ayuready program card. If the live record contains no artwork at all,
       // record that data gap as PENDING instead of aborting unrelated auth tests.
       assert.ok(ayureadyCandidate, 'Ayuready must exist in the live archive response');
+      await page.getByText('دکور برنامه‌ها', { exact: true }).first().click();
+      const decorSearch = page.getByTestId('archive-search-input');
+      await decorSearch.waitFor({ state: 'visible', timeout: 20_000 });
+      await decorSearch.fill(ayureadyCandidate.name);
+      const ayureadyCard = page.locator('.premium-show-card').filter({
+        has: page.getByRole('heading', { name: ayureadyCandidate.name, exact: true }),
+      }).first();
+      await ayureadyCard.waitFor({ state: 'visible', timeout: 30_000 });
       if (!ayureadyCandidate.decorGalleryImage && !ayureadyCandidate.programArtwork && !ayureadyCandidate.hasStoredArtwork) {
         diagnostics.ayureadyDecorCard = {
           result: 'PENDING',
@@ -440,14 +448,6 @@ let browser;
           reason: 'The live Ayuready record has no gallery image, programme artwork, or stored image BLOB.',
         };
       } else {
-        await page.getByText('دکور برنامه‌ها', { exact: true }).first().click();
-        const decorSearch = page.getByTestId('archive-search-input');
-        await decorSearch.waitFor({ state: 'visible', timeout: 20_000 });
-        await decorSearch.fill(ayureadyCandidate.name);
-        const ayureadyCard = page.locator('.premium-show-card').filter({
-          has: page.getByRole('heading', { name: ayureadyCandidate.name, exact: true }),
-        }).first();
-        await ayureadyCard.waitFor({ state: 'visible', timeout: 30_000 });
         const ayureadyImage = ayureadyCard.locator('img').first();
         await ayureadyImage.waitFor({ state: 'visible', timeout: 20_000 });
         await page.waitForFunction(img => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0, await ayureadyImage.elementHandle(), { timeout: 30_000 });
