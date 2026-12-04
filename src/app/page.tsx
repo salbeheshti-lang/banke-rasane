@@ -7682,20 +7682,23 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
               <div className="relative rounded-xl overflow-hidden" data-testid="social-post-preview-cover"
                 style={{ width: '100%', aspectRatio: '16 / 9', background: '#123b30', border: '1px solid rgba(201,168,93,.9)', isolation: 'isolate' }}>
                 {directProgramImageUrl ? <img src={directProgramImageUrl} alt={shows[0].name}
-                  style={{ position:'absolute',inset:0,width:'100%',height:'100%',objectFit:'cover',clipPath:'polygon(0 0,78.5% 0,56.2% 100%,0 100%)' }}
+                  style={{ position:'absolute',inset:0,width:'100%',height:'100%',objectFit:'cover' }}
                   onError={(e)=>{(e.target as HTMLImageElement).style.display='none';}} /> : null}
-                <div className="absolute inset-0" style={{ background:'linear-gradient(112deg,transparent 0 55.8%,rgba(255,255,255,.18) 56%,rgba(238,241,226,.82) 78%,rgba(190,218,204,.84) 100%)',clipPath:'polygon(56% 0,100% 0,100% 100%,56% 100%)',backdropFilter:'blur(12px)',WebkitBackdropFilter:'blur(12px)' }} />
-                <div className="absolute inset-0 pointer-events-none" style={{ background:'linear-gradient(112deg,transparent 0 55.6%,rgba(255,255,255,.24) 55.9%,transparent 57%),linear-gradient(180deg,rgba(255,255,255,.16),transparent 22%)' }} />
-                <div className="absolute right-0 top-0 bottom-0 flex items-center justify-center px-4" style={{ width:'44%',paddingBottom:'9%' }}>
-                  <div className="font-bold text-center text-xl sm:text-2xl md:text-3xl" style={{ color:'#174538',textShadow:'0 1px 12px rgba(255,255,255,.72)',overflowWrap:'anywhere' }}>
+                <div className="absolute pointer-events-none" style={{right:0,bottom:0,width:'43%',height:'47%',clipPath:'polygon(28% 16%,100% 0,100% 100%,0 100%)',background:'linear-gradient(138deg,rgba(244,255,249,.68),rgba(209,235,220,.48) 48%,rgba(16,91,67,.62))',backdropFilter:'blur(18px) saturate(145%)',WebkitBackdropFilter:'blur(18px) saturate(145%)',boxShadow:'-18px -18px 38px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.82),inset 0 -2px 0 rgba(12,75,53,.34)'}} />
+                <div className="absolute pointer-events-none" style={{right:0,bottom:0,width:'43%',height:'47%',clipPath:'polygon(28% 16%,100% 0,100% 100%,0 100%)',background:'linear-gradient(115deg,transparent 35%,rgba(255,255,255,.24) 48%,transparent 58%)'}} />
+                <div className="absolute pointer-events-none" style={{right:0,bottom:'45%',width:'34%',height:'2px',transform:'rotate(-9deg)',transformOrigin:'right center',background:'linear-gradient(90deg,transparent,rgba(255,255,255,.95),rgba(207,171,91,.98))',filter:'drop-shadow(0 2px 5px rgba(0,0,0,.35))'}} />
+                <div className="absolute pointer-events-none" style={{right:0,bottom:0,width:'40%',height:'5px',background:'linear-gradient(90deg,rgba(18,103,73,.1),rgba(18,103,73,.95))',boxShadow:'0 -2px 12px rgba(255,255,255,.22)'}} />
+                <div className="absolute flex flex-col items-center justify-end" style={{right:'2.5%',bottom:'3%',width:'36%',height:'38%',padding:'0 2% 2%',textAlign:'center'}}>
+                  <div className="font-bold text-lg sm:text-xl md:text-2xl lg:text-3xl" style={{color:'#123e31',textShadow:'0 3px 12px rgba(255,255,255,.58),0 5px 16px rgba(0,0,0,.22)',lineHeight:1.35,overflowWrap:'anywhere'}}>
                     {shows.length===1?shows[0].name:'برنامه‌های منتخب'}
                   </div>
+                  <div className="mt-2 mb-2" style={{width:'84%',height:'1px',background:'linear-gradient(90deg,transparent,rgba(193,153,69,.95),rgba(255,255,255,.9),transparent)'}} />
+                  <div className="flex items-center justify-center gap-3 w-full" style={{height:'32%',maxHeight:48}}>
+                    <img data-testid="social-post-preview-program-logo" src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{width:'38%',height:'100%',objectFit:'contain',filter:'drop-shadow(0 2px 5px rgba(0,0,0,.18))'}} />
+                    <img data-testid="social-post-preview-organization-logo" src={organizationLogoPreviewUrl||CLIENT_BRANDING.logoColorPath} alt={CLIENT_BRANDING.organizationFa} style={{width:'38%',height:'100%',objectFit:'contain',filter:'drop-shadow(0 2px 5px rgba(0,0,0,.18))'}} />
+                  </div>
                 </div>
-                <div className="absolute right-0 bottom-0 flex items-center justify-center gap-3 px-3" style={{ width:'42%',height:'23%',background:'rgba(255,255,255,.40)',border:'1px solid rgba(255,255,255,.68)',borderRight:0,backdropFilter:'blur(14px)',WebkitBackdropFilter:'blur(14px)',boxShadow:'0 -8px 24px rgba(24,60,46,.08)' }}>
-                  <img data-testid="social-post-preview-program-logo" src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ width:'29%',height:'78%',objectFit:'contain' }} />
-                  <img data-testid="social-post-preview-organization-logo" src={organizationLogoPreviewUrl||CLIENT_BRANDING.logoColorPath} alt={CLIENT_BRANDING.organizationFa} style={{ width:'29%',height:'78%',objectFit:'contain' }} />
-                </div>
-                <div className="absolute inset-0 pointer-events-none rounded-xl" style={{ border:'2px solid rgba(201,168,93,.72)',boxShadow:'inset 0 0 0 5px rgba(255,255,255,.12)' }} />
+                <div className="absolute inset-0 pointer-events-none rounded-xl" style={{border:'1px solid rgba(255,255,255,.24)',boxShadow:'inset 0 0 0 1px rgba(201,168,93,.22)'}} />
               </div>
               <div className="px-2">
                 <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
