@@ -2092,6 +2092,9 @@ const server = Bun.serve({
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       // Creating an admin requires the create_admins permission
       const role = ['admin', 'manager', 'viewer'].includes(body.role) ? body.role : 'viewer';
+      if (role === 'manager' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
+        return json({ error: 'فقط مدیر می‌تواند حساب مدیر ایجاد کند' }, 403, req);
+      }
       if (role === 'admin' && !hasPermission(admin, 'create_admins')) {
         return json({ error: 'شما اجازه ساخت مدیر جدید ندارید' }, 403, req);
       }
@@ -2154,6 +2157,10 @@ const server = Bun.serve({
         return json({ error: 'مدیر اصلی قابل تنزل سطح دسترسی نیست' }, 403, req);
       }
 
+      // Only a manager can promote another account to the manager role.
+      if (body.role === 'manager' && target.role !== 'manager' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
+        return json({ error: 'ادمین اجازه ارتقای کاربر به مدیر را ندارد' }, 403, req);
+      }
       // If upgrading a user TO admin role, check create_admins permission
       if (body.role === 'admin' && target.role !== 'admin') {
         if (!hasPermission(admin, 'create_admins')) {
