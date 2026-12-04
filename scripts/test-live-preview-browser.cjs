@@ -227,10 +227,12 @@ let browser;
 
       const importResolvedPageImage = async (label, pageUrl, showName, isDecor = false, requireProgramImage = false, expectTitleMismatch = false) => {
         const metadataStartedAt = Date.now();
-        const metadataResponse = await fetch(baseURL + '/api/fetch-show-info', {
+        const metadataResponse = await fetch(baseURL + '/api/fetch-show-info?resolver_probe=' + Date.now(), {
           method: 'POST',
+          cache: 'no-store',
           headers: {
             ...archiveHeaders,
+            'cache-control': 'no-cache',
             'content-type': 'application/json',
             'X-BankResaneh-Api-Base': baseURL,
           },
@@ -249,6 +251,8 @@ let browser;
           status: metadataResponse.status,
           resolverHeader: metadataResponse.headers.get('x-bankresaneh-info-resolver'),
           proxyPathHeader: metadataResponse.headers.get('x-bankresaneh-api-proxy-path'),
+          cacheControl: metadataResponse.headers.get('cache-control'),
+          ageHeader: metadataResponse.headers.get('age'),
           durationMs: Date.now() - metadataStartedAt,
           responseBytes: Buffer.byteLength(JSON.stringify(metadata)),
           title: metadata.info?.title || null,
