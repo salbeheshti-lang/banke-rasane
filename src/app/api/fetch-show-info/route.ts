@@ -451,7 +451,7 @@ export async function POST(request: NextRequest) {
     if (!info.title && !info.description && !info.image) {
       return NextResponse.json({ error: 'اطلاعات قابل استخراج نیست؛ لینک را بررسی کنید یا لینک صفحهٔ دقیق برنامه را بفرستید' }, { status: 404 });
     }
-    return NextResponse.json({ info });
+    return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v2' } });
   } catch (e) {
     return NextResponse.json({ error: 'خطا در دریافت اطلاعات' }, { status: 500 });
   }
