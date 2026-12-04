@@ -99,7 +99,6 @@ type ShowRow = {
   socialPost?: string;
   tags?: string[];
   videos?: string[];
-  programLogo?: string;
   isFilm?: boolean;
   decorIncluded?: boolean;
 };
@@ -263,7 +262,7 @@ export async function POST(request: NextRequest) {
       },
       content: [
         // ────────────────────────────────────────────────────────────────
-        // COVER PAGE — professional first page with organization/programme logos, title,
+        // COVER PAGE — professional first page with the fixed app and organization logos,
         // organization, date and summary stats.
         // ────────────────────────────────────────────────────────────────
         // Top brand band: app logo + app name on a green ribbon.
@@ -282,7 +281,7 @@ export async function POST(request: NextRequest) {
           layout: 'noBorders',
           margin: [0, 0, 0, 24],
         },
-        // The two fixed report marks only: programme logo + organization logo.
+        // The two fixed report marks only: BankResaneh app logo + organization logo.
         ...((appLogoDataUrl || organizationLogoDataUrl) ? [{
           columns: [
             ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [72, 72], alignment: 'right' }] : []),
