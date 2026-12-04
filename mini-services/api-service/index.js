@@ -542,12 +542,19 @@ function rewriteGenreCategory(category, oldName, newName) {
 function getUserById(id) { return db.prepare('SELECT * FROM users WHERE id = ?').get(id); }
 function getUserByUsername(username) { return db.prepare('SELECT * FROM users WHERE username = ?').get(username); }
 function getUserByToken(token) {
-  const row = db.prepare('SELECT user_id FROM sessions WHERE token = ? AND expires > ?').get(token, nowSec());
-  return row ? getUserById(row.user_id) : null;
+  const now = nowSec();
+  const row = db.prepare('SELECT user_id, expires FROM sessions WHERE token = ? AND expires > ?').get(token, now);
+  if (!row) return null;
+  // Sliding one-year session: normal use never asks the user to log in again.
+  // Extend only near expiry to avoid a database write on every API request.
+  if (row.expires < now + 30 * 86400) {
+    db.prepare('UPDATE sessions SET expires = ? WHERE token = ?').run(now + 365 * 86400, token);
+  }
+  return getUserById(row.user_id);
 }
 function createSession(userId) {
   const token = genToken();
-  db.prepare('INSERT INTO sessions (token, user_id, created, expires) VALUES (?, ?, ?, ?)').run(token, userId, nowSec(), nowSec() + 7 * 86400);
+  db.prepare('INSERT INTO sessions (token, user_id, created, expires) VALUES (?, ?, ?, ?)').run(token, userId, nowSec(), nowSec() + 365 * 86400);
   return token;
 }
 function destroySession(token) { db.prepare('DELETE FROM sessions WHERE token = ?').run(token); }
@@ -571,15 +578,15 @@ function isSuperAdmin(user) {
 
 // All permission keys and their default roles (what each role CAN do by default).
 const ALL_PERMISSIONS = {
-  manage_users:     ['admin'],           // create/list/update/delete users
-  create_admins:    ['admin'],           // create new admin-role users
-  suspend_users:    ['admin'],           // suspend/activate users
+  manage_users:     ['admin', 'manager'], // create/list/update/delete users
+  create_admins:    ['admin', 'manager'], // create new admin-role users
+  suspend_users:    ['admin', 'manager'], // suspend/activate users
   add_shows:        ['admin', 'manager'], // add new programs
   edit_shows:       ['admin', 'manager'], // edit existing programs
-  delete_shows:     ['admin'],           // delete programs
-  manage_genres:    ['admin'],           // add/edit/delete custom genres
-  manage_settings:  ['admin'],           // change server URL, report settings
-  view_activity:    ['admin'],           // view activity log
+  delete_shows:     ['admin', 'manager'], // delete programs
+  manage_genres:    ['admin', 'manager'], // add/edit/delete custom genres
+  manage_settings:  ['admin', 'manager'], // change server URL, report settings
+  view_activity:    ['admin', 'manager'], // view activity log
   view_user_phone:  ['admin'],           // view users' phone numbers (explicitly granted by super admin)
   export_reports:   ['admin', 'manager'], // export PDF/Excel
 };
@@ -589,8 +596,8 @@ const ALL_PERMISSIONS = {
 // Regular admins have ALL permissions by default UNLESS the super admin has
 // explicitly set a custom permissions string (non-empty) — in which case
 // only the stored permissions are granted.
-// Editors have: add_shows, edit_shows, export_reports.
-// Viewers have: none.
+// Managers and admins have broad operational access by default.
+// Viewers receive only the viewer capabilities explicitly enabled for them.
 function getUserPermissions(user) {
   if (!user) return new Set();
   if (isSuperAdmin(user)) return new Set(Object.keys(ALL_PERMISSIONS));
@@ -2208,9 +2215,12 @@ const server = Bun.serve({
       const id = parseInt(url.searchParams.get('id') || '0');
       // Cannot delete self
       if (id === admin.id) return json({ error: 'نمی‌توانید حساب خودتان را حذف کنید' }, 400, req);
-      // Cannot delete super admin
+      // Cannot delete super admin or a manager from an admin account.
       const target = getUserById(id);
       if (!target) return json({ error: 'کاربر یافت نشد' }, 404, req);
+      if (target.role === 'manager' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
+        return json({ error: 'ادمین اجازه حذف حساب مدیر را ندارد' }, 403, req);
+      }
       if (isSuperAdmin(target)) return json({ error: 'مدیر اصلی قابل حذف نیست' }, 403, req);
       // Destroy all sessions of the deleted user
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
