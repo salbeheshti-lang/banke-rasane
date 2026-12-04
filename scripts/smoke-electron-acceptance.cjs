@@ -12,7 +12,6 @@ const ffmpegPath = require('ffmpeg-static');
 
 const API = 'http://127.0.0.1:3002';
 const DEVTOOLS = 'http://127.0.0.1:9229';
-const ADMIN_PASSWORD = 'SmokeTest!2026';
 const FIXTURE_NUM = 987651;
 const FIXTURE_NAME = 'BankResaneh Installed Desktop Acceptance Fixture';
 const ORG_LABEL = 'مانیتورینگ مرکز طرح و برنامه سیما';
@@ -73,30 +72,38 @@ async function run() {
       if (!uiReady || !apiReady) await new Promise(resolve => setTimeout(resolve, 500));
     }
     if (!uiReady || !apiReady) throw new Error('Installed Electron UI/API did not become ready before acceptance testing.');
-    const firstLogin = await apiRequest('/api/auth/login', 'POST', {
+    const bootstrapLogin = await apiRequest('/api/auth/login', 'POST', {
       username: 'admin',
-      password: ADMIN_PASSWORD,
+      password: 'admin',
     });
-    let loginData = firstLogin.data;
-    if (!firstLogin.response.ok) {
-      const bootstrapLogin = await apiRequest('/api/auth/login', 'POST', {
-        username: 'admin',
-        password: 'admin',
-      });
-      if (!bootstrapLogin.response.ok || !bootstrapLogin.data.token) {
-        throw new Error('Could not authenticate the isolated Windows runner admin account: ' + JSON.stringify(bootstrapLogin.data));
-      }
-      const changed = await apiRequest('/api/auth/change-password', 'PUT', {
-        oldPassword: 'admin',
-        newPassword: ADMIN_PASSWORD,
-      }, bootstrapLogin.data.token);
-      if (!changed.response.ok || !changed.data.token) {
-        throw new Error('Could not initialize the Windows runner admin password: ' + JSON.stringify(changed.data));
-      }
-      loginData = changed.data;
+    if (!bootstrapLogin.response.ok || !bootstrapLogin.data.token || bootstrapLogin.data.user?.mustChangePassword !== false) {
+      throw new Error('Fresh Windows acceptance database must allow the seeded admin to use assigned permissions without forced password rotation: ' + JSON.stringify(bootstrapLogin.data));
     }
-    token = loginData.token;
-    if (!token) throw new Error('Admin login did not return a session token.');
+    const bootstrapToken = bootstrapLogin.data.token;
+    const videoGate = await apiRequest('/api/video/transcode', 'POST', {}, bootstrapToken);
+    if (videoGate.response.status === 403 && videoGate.data.error === 'Password change required') {
+      throw new Error('Video endpoint is still blocked by forced password rotation: ' + JSON.stringify(videoGate.data));
+    }
+    const imageGate = await apiRequest('/api/import-image', 'POST', { url: 'not-a-valid-url' }, bootstrapToken);
+    if (imageGate.response.status === 403 && imageGate.data.error === 'Password change required') {
+      throw new Error('Image import endpoint is still blocked by forced password rotation: ' + JSON.stringify(imageGate.data));
+    }
+
+    await waitForPage();
+    browser = await chromium.connectOverCDP(DEVTOOLS);
+    const context = browser.contexts()[0];
+    if (!context) throw new Error('Electron did not expose a browser context through DevTools.');
+    const page = context.pages()[0] || await context.newPage();
+
+    await expect(page.locator('#login-username')).toBeVisible({ timeout: 30_000 });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('#login-username').fill('admin');
+    await page.locator('#login-password').fill('admin');
+    await page.getByRole('button', { name: /ورود/ }).click();
+
+    await expect(page.getByTestId('password-change-required')).toHaveCount(0);
+    token = await page.evaluate(() => localStorage.getItem('bankresaneh_token'));
+    if (!token) throw new Error('Admin login did not persist its session token.');
 
     await apiRequest('/api/shows?num=' + FIXTURE_NUM, 'DELETE', undefined, token);
     const created = await apiRequest('/api/shows', 'POST', {
@@ -111,20 +118,8 @@ async function run() {
       tags: [],
       decorIncluded: false,
     }, token);
-    if (!created.response.ok) throw new Error('Could not create desktop acceptance fixture: ' + JSON.stringify(created.data));
+    if (!created.response.ok) throw new Error('Could not create desktop acceptance fixture after login: ' + JSON.stringify(created.data));
     fixtureCreated = true;
-
-    await waitForPage();
-    browser = await chromium.connectOverCDP(DEVTOOLS);
-    const context = browser.contexts()[0];
-    if (!context) throw new Error('Electron did not expose a browser context through DevTools.');
-    const page = context.pages()[0] || await context.newPage();
-
-    await expect(page.locator('#login-username')).toBeVisible({ timeout: 30_000 });
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.locator('#login-username').fill('admin');
-    await page.locator('#login-password').fill(ADMIN_PASSWORD);
-    await page.getByRole('button', { name: /ورود/ }).click();
 
     const footer = page.locator('[data-testid="app-brand-footer"]');
     await expect(footer).toHaveCount(1);
@@ -138,7 +133,7 @@ async function run() {
     });
     if (!(desktopBrandLayout.logoRight <= desktopBrandLayout.labelLeft + 1
       && Math.abs(desktopBrandLayout.logoTop - desktopBrandLayout.labelTop) < 3)) {
-      throw new Error('Desktop organization logo must sit to the right of its name, aligned at the top: ' + JSON.stringify(desktopBrandLayout));
+      throw new Error('Desktop organization logo must sit to the left of its name, aligned at the top: ' + JSON.stringify(desktopBrandLayout));
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -150,7 +145,7 @@ async function run() {
     });
     if (!(mobileBrandLayout.logoRight <= mobileBrandLayout.labelLeft + 1
       && Math.abs(mobileBrandLayout.logoTop - mobileBrandLayout.labelTop) < 3)) {
-      throw new Error('Mobile organization logo must sit to the right of its name, aligned at the top: ' + JSON.stringify(mobileBrandLayout));
+      throw new Error('Mobile organization logo must sit to the left of its name, aligned at the top: ' + JSON.stringify(mobileBrandLayout));
     }
     await expect(page.locator('[data-testid="mobile-bottom-nav"]')).toBeVisible();
     await expect(footer.getByText(ORG_LABEL)).toBeVisible();

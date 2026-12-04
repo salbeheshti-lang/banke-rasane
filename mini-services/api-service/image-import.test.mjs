@@ -51,21 +51,23 @@ test('resolves a Wikipedia article through its fixed summary API', async () => {
   assert.ok(calls[0].includes('en.wikipedia.org/api/rest_v1/'));
 });
 
-test('resolves an IMDb title page through the OMDb API poster', async () => {
+test('resolves an IMDb title page through the OMDb poster API', async () => {
   const calls = [];
   const result = await importImageFromUrl('https://www.imdb.com/title/tt1234567/', async (url) => {
     calls.push(String(url));
-    // The resolver now calls OMDb (not IMDb HTML) because IMDb pages are behind
-    // Cloudflare bot protection. Mock the OMDb JSON response.
-    if (String(url).includes('omdbapi.com')) {
-      return new Response(JSON.stringify({ Response: 'True', Poster: 'https://m.media-amazon.com/images/test-poster.jpg' }), {
-        status: 200, headers: { 'content-type': 'application/json' },
-      });
+    if (String(url).startsWith('https://www.omdbapi.com/')) {
+      const omdbUrl = new URL(String(url));
+      assert.equal(omdbUrl.searchParams.get('i'), 'tt1234567');
+      return new Response(JSON.stringify({
+        Response: 'True',
+        Poster: 'https://m.media-amazon.com/images/test-poster.jpg',
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     return imageResponse();
   });
   assert.equal(result.status, 200);
   assert.equal(calls.length, 2);
+  assert.ok(calls[0].startsWith('https://www.omdbapi.com/'));
   assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
 });
 

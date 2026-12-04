@@ -196,6 +196,9 @@ addColumnIfMissing('users', 'deputy', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'phone', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
+// Password rotation is optional. Clear the legacy forced-rotation flag so
+// accounts created by older builds regain their normal role permissions.
+db.prepare('UPDATE users SET must_change_password = 0 WHERE must_change_password <> 0').run();
 addColumnIfMissing('users', 'is_active', 'INTEGER NOT NULL DEFAULT 1');
 addColumnIfMissing('users', 'is_super_admin', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'permissions', "TEXT NOT NULL DEFAULT ''");
@@ -406,7 +409,7 @@ function publicUser(u, viewer) {
     createdAt: u.created_at, lastSeen: u.last_seen,
     online: u.last_seen && (nowSec() - u.last_seen) < 120,
     jobTitle: u.job_title || '', deputy: u.deputy || '', avatar: u.avatar || '',
-    mustChangePassword: !!u.must_change_password,
+    mustChangePassword: false,
     isActive: !u.is_active ? false : true,
     isSuperAdmin: !!u.is_super_admin,
     permissions: Array.from(perms),
@@ -604,7 +607,7 @@ function hasPermission(user, perm) {
 // Require a specific permission (not just a role).
 function requirePermission(req, perm) {
   const user = requireUser(req);
-  if (!user || user.must_change_password) return null;
+  if (!user) return null;
   if (!hasPermission(user, perm)) return null;
   return user;
 }
@@ -613,7 +616,6 @@ function requirePermission(req, perm) {
 function permissionFailure(req, message = 'Forbidden') {
   const user = requireUser(req);
   if (!user) return json({ error: 'Unauthorized' }, 401, req);
-  if (user.must_change_password) return json({ error: 'Password change required' }, 403, req);
   return json({ error: message }, 403, req);
 }
 
@@ -627,9 +629,7 @@ function requireUser(req) {
 }
 function requireRole(req, roles) {
   const user = requireUser(req);
-  // A forced password rotation must not lock users out of read-only archive
-  // access. All write/administrative endpoints use requirePermission(), which
-  // continues to enforce must_change_password until the password is changed.
+  // Authentication and role checks are independent of optional password changes.
   if (!user || !roles.includes(user.role)) return null;
   return user;
 }
@@ -884,16 +884,16 @@ async function seedDefaultAdmin() {
 
   if (existing.c === 0) {
     const initialHash = IS_LOOPBACK_HOST ? sha256('admin') : await hashPassword(INITIAL_ADMIN_PASSWORD);
-    db.prepare('INSERT INTO users (username, password_hash, role, name, must_change_password) VALUES (?, ?, ?, ?, 1)')
+    db.prepare('INSERT INTO users (username, password_hash, role, name, must_change_password) VALUES (?, ?, ?, ?, 0)')
       .run('admin', initialHash, 'admin', 'مدیر سیستم');
-    console.log('[seed] created default admin; password change is required at first login');
+    console.log('[seed] created default admin using the configured initial credential');
   } else if (stillUsingPublicDefault) {
     if (!IS_LOOPBACK_HOST) {
-      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?')
+      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?')
         .run(await hashPassword(INITIAL_ADMIN_PASSWORD), defaultAdmin.id);
       console.log('[security] replaced public default admin credential using BANKRESANEH_ADMIN_PASSWORD');
     } else {
-      db.prepare('UPDATE users SET must_change_password = 1 WHERE id = ?').run(defaultAdmin.id);
+      db.prepare('UPDATE users SET must_change_password = 0 WHERE id = ?').run(defaultAdmin.id);
     }
   }
 }
@@ -1111,7 +1111,6 @@ const server = Bun.serve({
     if (pathname === '/api/settings/report' && method === 'GET') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
-      if (user.must_change_password) return json({ error: 'Password change required' }, 403, req);
       let saved = {};
       try { if (existsSync(REPORT_SETTINGS_FILE)) saved = JSON.parse(readFileSync(REPORT_SETTINGS_FILE, 'utf8')); } catch {}
       return json({ ...DEFAULT_REPORT_SETTINGS, ...saved }, req);

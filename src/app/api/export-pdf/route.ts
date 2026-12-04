@@ -22,7 +22,10 @@ export async function POST(request: NextRequest) {
   // PDFs from caller-supplied show data — a minor abuse vector. ---
   const gate = await gatePermission(request, 'export_reports');
   if (!gate.ok) {
-    return NextResponse.json({ error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' }, { status: gate.status });
+    const error = gate.reason === 'unauthenticated'
+      ? 'احراز هویت لازم است'
+      : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری';
+    return NextResponse.json({ error }, { status: gate.status });
   }
   const user = gate.user;
   try {

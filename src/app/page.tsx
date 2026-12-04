@@ -1831,7 +1831,7 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
               <span style={{ color: '#54D9C0', fontSize: '11px', marginTop: '2px' }}>
                 {t('app.title')} — {totalShows?.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') || '0'} {t('dashboard.programs')} {t('dashboard.stripTitle').includes('ژانر') ? 'در' : 'in'} {totalGenres?.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') || '0'} {t('drawer.genres')}
               </span>
-              <div title={CLIENT_BRANDING.organizationFa} data-testid="header-organization-brand" dir="rtl" style={{ marginTop: '4px', display: 'flex', flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'flex-start', gap: '6px', opacity: 0.98 }}>
+              <div title={CLIENT_BRANDING.organizationFa} data-testid="header-organization-brand" dir="rtl" style={{ marginTop: '4px', display: 'flex', flexDirection: 'row-reverse', alignItems: 'flex-start', justifyContent: 'flex-start', gap: '6px', opacity: 0.98 }}>
                 <img src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={30} height={30} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
                 <span style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '10px', fontWeight: 700, lineHeight: 1.35, textAlign: 'right', whiteSpace: 'normal' }}>{CLIENT_BRANDING.organizationFa}</span>
               </div>
@@ -10382,7 +10382,7 @@ function SettingsPasswordTab({
       <div>
         <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>🔑 تغییر رمز عبور</h3>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          رمز عبور خود را تغییر دهید. پس از تغییر، تمام نشست‌های فعال شما باطل شده و باید دوباره وارد شوید.
+          برای حفظ امنیت، نشست‌های قبلی باطل می‌شوند و پس از تغییر رمز، همین نشست با توکن تازه ادامه پیدا می‌کند.
         </p>
       </div>
 
@@ -10396,14 +10396,15 @@ function SettingsPasswordTab({
       </div>
 
       {[
-        { label: 'رمز فعلی', val: oldPw, set: setOldPw },
-        { label: 'رمز جدید', val: newPw, set: setNewPw },
-        { label: 'تکرار رمز جدید', val: confirmPw, set: setConfirmPw },
+        { label: 'رمز فعلی', testId: 'password-change-old', val: oldPw, set: setOldPw },
+        { label: 'رمز جدید', testId: 'password-change-new', val: newPw, set: setNewPw },
+        { label: 'تکرار رمز جدید', testId: 'password-change-confirm', val: confirmPw, set: setConfirmPw },
       ].map((f, i) => (
         <div key={i}>
           <label className="block text-sm font-bold mb-2" style={{ color: '#f0fdf4' }}>{f.label}</label>
           <div className="relative">
             <input
+              data-testid={f.testId}
               type={showPw ? 'text' : 'password'}
               dir="ltr"
               value={f.val}
@@ -10443,6 +10444,7 @@ function SettingsPasswordTab({
       )}
 
       <button
+        data-testid="password-change-submit"
         onClick={handleChange}
         disabled={saving}
         className="px-4 py-2.5 rounded-xl text-sm font-bold transition-all"
