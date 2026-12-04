@@ -524,12 +524,12 @@ let browser;
             body: JSON.stringify({ error: 'temporary feature auth mismatch' }),
           });
         }
-        resolveMetadataRetry();
-        return route.fulfill({
+        await route.fulfill({
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({ info: {} }),
         });
+        resolveMetadataRetry();
       });
       await autoFetchInput.fill('https://www.imdb.com/title/tt0903747/');
       await page.locator('.auto-fetch-button').click();
