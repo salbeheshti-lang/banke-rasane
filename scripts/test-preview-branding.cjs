@@ -64,8 +64,8 @@ assert(resolver.includes('if (latestGalleryImage)') && resolver.indexOf('if (lat
   const pdfSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
   assert(pdfSource.includes("pageSize: 'A4'") && pdfSource.includes("pageOrientation: 'portrait'"), 'PDF export must use A4 portrait pages');
   assert(pdfSource.includes('show.programLogo'), 'PDF template may include the dedicated programme logo');
+  assert(pdfSource.includes('getCloudflareContext') && pdfSource.includes('ASSETS'), 'PDF logos must load from the Cloudflare Static Assets binding');
   assert(!pdfSource.includes('show.images') && !pdfSource.includes('show.programImages') && !pdfSource.includes('show.imageSource'), 'PDF export must never embed programme gallery photos or card artwork');
-  assert(pdfSource.includes('pageOrientation: \'portrait\''), 'PDF page orientation must remain portrait');
 
   const listStart = pageSource.indexOf('function ProgramListRow(');
   const listEnd = pageSource.indexOf('function ShowDetailsModal(', listStart);
