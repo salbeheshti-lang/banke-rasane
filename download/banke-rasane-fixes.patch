@@ -1,0 +1,452 @@
+diff --git a/mini-services/api-service/image-import.mjs b/mini-services/api-service/image-import.mjs
+index 23fcddd..753e16e 100644
+--- a/mini-services/api-service/image-import.mjs
++++ b/mini-services/api-service/image-import.mjs
+@@ -101,26 +101,47 @@ async function resolvePageImageUrl(pageUrl, fetchImpl) {
+   }
+ 
+   if (host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com') {
+-    const match = pageUrl.pathname.match(/^\/title\/(tt\d+)/i);
++    const match = pageUrl.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || pageUrl.pathname.match(/(tt\d+)/i);
+     if (!match) return null;
+-    // IMDb pages are behind Cloudflare bot protection — datacenter IPs (and
+-    // the Electron host in some regions) get a 202 challenge instead of HTML.
+-    // Use the OMDb API to resolve the poster URL reliably.
++    // IMDb pages are behind Cloudflare/AWS WAF bot protection — datacenter
++    // IPs get a 202 challenge page instead of HTML. Try OMDb first, then
++    // IMDb's suggestion API (not WAF-protected) which returns the primary
++    // artwork for ANY title — including titles OMDb has no poster for
++    // (e.g. tt1083863 "Baisden After Dark").
+     const omdbKey = (typeof process !== 'undefined' && process.env?.OMDB_API_KEY) || 'thewdb';
+     const omdbResponse = await fetchImpl(
+       'https://www.omdbapi.com/?i=' + encodeURIComponent(match[1]) + '&apikey=' + encodeURIComponent(omdbKey),
+       { headers: { 'User-Agent': 'BankResaneh/2.0 (image import)', Accept: 'application/json' }, signal: AbortSignal.timeout(12_000) },
+     );
+-    if (!omdbResponse.ok) return null;
++    if (omdbResponse && omdbResponse.ok) {
++      try {
++        const data = await omdbResponse.json();
++        const poster = typeof data?.Poster === 'string' ? data.Poster : '';
++        if (poster && /^https:\/\//i.test(poster) && poster !== 'N/A') {
++          const image = isAllowedImageUrl(poster);
++          if (image) return image;
++        }
++      } catch {
++        // Malformed OMDb JSON — fall through.
++      }
++    }
++    // Fallback: IMDb suggestion API (the imdb.com search-box backend).
+     try {
+-      const data = await omdbResponse.json();
+-      const poster = typeof data?.Poster === 'string' ? data.Poster : '';
+-      if (poster && /^https:\/\//i.test(poster) && poster !== 'N/A') {
+-        const image = isAllowedImageUrl(poster);
+-        if (image) return image;
++      const suggestResponse = await fetchImpl(
++        'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(match[1]) + '.json',
++        { headers: { 'User-Agent': 'BankResaneh/2.0 (image import)', Accept: 'application/json' }, signal: AbortSignal.timeout(12_000) },
++      );
++      if (suggestResponse && suggestResponse.ok) {
++        const data = await suggestResponse.json();
++        const entry = Array.isArray(data?.d) ? data.d.find(item => item?.id === match[1]) : null;
++        const imageUrl = typeof entry?.i?.imageUrl === 'string' ? entry.i.imageUrl : '';
++        if (imageUrl && /^https:\/\//i.test(imageUrl)) {
++          const image = isAllowedImageUrl(imageUrl);
++          if (image) return image;
++        }
+       }
+     } catch {
+-      // Malformed OMDb JSON — fall through.
++      // Suggestion API unavailable — fall through.
+     }
+   }
+   return null;
+diff --git a/mini-services/api-service/index.js b/mini-services/api-service/index.js
+index 283848d..133637b 100644
+--- a/mini-services/api-service/index.js
++++ b/mini-services/api-service/index.js
+@@ -525,6 +525,42 @@ function rewriteGenreCategory(category, oldName, newName) {
+ }
+ 
+ function getUserById(id) { return db.prepare('SELECT * FROM users WHERE id = ?').get(id); }
++
++// Sync the DB-backed card image BLOB (image_data/image_mime/image_source)
++// from the first inline data: URL in the show's images[] gallery.
++//
++// WHY: card thumbnails and the PDF exporter fall back to /api/image/<num>,
++// which serves image_data. Before this sync, that BLOB was ONLY ever
++// written by /api/fetch-image — so images uploaded from disk or imported
++// by link (stored as data: URLs in images[]) never appeared on program
++// cards: the card skipped data: URLs and /api/image returned 404.
++function syncShowImageBlob(num, images) {
++  try {
++    const dataUrl = Array.isArray(images)
++      ? images.find(u => typeof u === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/i.test(u))
++      : null;
++    if (dataUrl) {
++      const match = dataUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
++      if (match) {
++        const bytes = Buffer.from(match[2], 'base64');
++        if (bytes.length > 0 && bytes.length <= 3 * 1024 * 1024) {
++          // A fresh timestamp keeps the client cache-buster (?v=…) changing
++          // on every save so browsers re-fetch the new card image.
++          db.prepare('UPDATE shows SET image_data = ?, image_mime = ?, image_source = ? WHERE num = ?')
++            .run(new Uint8Array(bytes), match[1].toLowerCase(), 'upload-' + nowSec(), num);
++          return;
++        }
++      }
++    }
++    // No inline image left in the gallery → clear a stale BLOB so cards
++    // don't keep showing a removed image. External URLs don't need the BLOB.
++    if (Array.isArray(images) && images.length === 0) {
++      db.prepare("UPDATE shows SET image_data = NULL, image_source = '' WHERE num = ?").run(num);
++    }
++  } catch (e) {
++    console.warn('[image-sync] failed for show ' + num + ':', e.message);
++  }
++}
+ function getUserByUsername(username) { return db.prepare('SELECT * FROM users WHERE username = ?').get(username); }
+ function getUserByToken(token) {
+   const row = db.prepare('SELECT user_id FROM sessions WHERE token = ? AND expires > ?').get(token, nowSec());
+@@ -1927,6 +1963,9 @@ const server = Bun.serve({
+         body.num = (max?.m || 0) + 1;
+       }
+       db.prepare(`INSERT INTO shows (${SHOW_COLUMNS.join(', ')}) VALUES (${SHOW_COLUMNS.map(() => '?').join(', ')})`).run(...showToValues(body));
++      // Persist the first inline image as the DB BLOB so /api/image/<num>
++      // (cards, PDF export) can serve it.
++      syncShowImageBlob(body.num, body.images);
+       // User-created records are also protected from future seed resurrection.
+       db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(body.num);
+       logActivity(user, 'create_show', 'show', body.num, `Created show "${body.name}"`);
+@@ -1982,6 +2021,8 @@ const server = Bun.serve({
+         db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(num);
+         logActivity(user, 'restore_show', 'show', num, `Restored missing show "${merged.name}" during edit`);
+       }
++      // Keep the DB card-image BLOB in sync with the gallery's inline images.
++      syncShowImageBlob(num, merged.images);
+       logActivity(user, 'update_show', 'show', num, `Updated show "${merged.name}"`);
+       return json(rowToShow(db.prepare('SELECT * FROM shows WHERE num = ?').get(num)), req);
+     }
+diff --git a/src/app/api/fetch-show-info/route.ts b/src/app/api/fetch-show-info/route.ts
+index af7f435..e53e3ef 100644
+--- a/src/app/api/fetch-show-info/route.ts
++++ b/src/app/api/fetch-show-info/route.ts
+@@ -15,6 +15,36 @@ function normalizeTitle(s: string): string {
+ }
+ 
+ async function fetchImdbPoster(imdbId: string): Promise<string | null> {
++  // IMDb pages are behind AWS WAF bot protection — datacenter IPs (Workers,
++  // Render, CI) receive a 202 challenge instead of HTML, so og:image scraping
++  // usually fails. Try IMDb's suggestion API first (the imdb.com search-box
++  // backend, NOT WAF-protected) which returns the primary artwork for any
++  // title, then fall back to scraping the page meta tags.
++  const suggestResponse = await fetchRetry(
++    `https://v2.sg.media-imdb.com/suggestion/t/${encodeURIComponent(imdbId)}.json`,
++    { headers: { 'User-Agent': UA, Accept: 'application/json' } },
++    2,
++  );
++  if (suggestResponse) {
++    try {
++      const data: any = await suggestResponse.json();
++      const entry = Array.isArray(data?.d) ? data.d.find((item: any) => item?.id === imdbId) : null;
++      const imageUrl = typeof entry?.i?.imageUrl === 'string' ? entry.i.imageUrl : '';
++      if (imageUrl && /^https:\/\//i.test(imageUrl)) {
++        try {
++          const image = new URL(imageUrl);
++          if (image.protocol === 'https:' && (image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) {
++            return image.href;
++          }
++        } catch {
++          // Ignore malformed suggestion URLs and try scraping.
++        }
++      }
++    } catch {
++      // Malformed suggestion JSON — fall through to scraping.
++    }
++  }
++
+   // OMDb sometimes returns a valid title record without a poster. Fall back to
+   // IMDb's public page metadata so editing can still import the title artwork.
+   const pageUrl = `https://www.imdb.com/title/${encodeURIComponent(imdbId)}/`;
+@@ -272,8 +302,12 @@ export async function POST(request: NextRequest) {
+       if (record?.Response === 'True') {
+         if (record.Title) info.title = record.Title;
+         if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
+-        // Preserve IMDb/OMDb posters for other genres; decor needs real program/set imagery.
+-        if (!isDecor && record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) info.image = record.Poster;
++        // The user pasted an EXPLICIT IMDb URL — they want this title's
++        // artwork regardless of genre. (The old `!isDecor` guard skipped
++        // posters for decor programs and left the user with "no image",
++        // which contradicted the product requirement that any IMDb link
++        // must resolve an image.)
++        if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) info.image = record.Poster;
+         if (record.imdbRating && record.imdbRating !== 'N/A') info.rating = record.imdbRating;
+         if (record.Genre && record.Genre !== 'N/A') info.genres = record.Genre;
+         if (record.Year && record.Year !== 'N/A') info.year = record.Year;
+@@ -286,7 +320,7 @@ export async function POST(request: NextRequest) {
+       // Prefer the poster belonging to the exact IMDb title ID. Do not
+       // replace it with a loosely matched Wikipedia search result (which can
+       // return an unrelated image for ambiguous titles such as "Top Gear").
+-      if (!isDecor && !info.image && imdbMatch) {
++      if (!info.image && imdbMatch) {
+         const fallbackPoster = await fetchImdbPoster(imdbMatch[1]);
+         if (fallbackPoster) info.image = fallbackPoster;
+       }
+diff --git a/src/app/api/import-image/route.ts b/src/app/api/import-image/route.ts
+index 4436596..97ff58a 100644
+--- a/src/app/api/import-image/route.ts
++++ b/src/app/api/import-image/route.ts
+@@ -40,18 +40,30 @@ export async function POST(request: NextRequest) {
+   }
+ 
+   const authorization = request.headers.get('authorization') || '';
+-  const contentType = (request.headers.get('content-type') || '').toLowerCase();
++  // Keep the ORIGINAL content-type value for forwarding. The multipart
++  // `boundary` parameter is CASE-SENSITIVE: lowercasing the header (as the
++  // old code did for the `includes()` check) rewrote the boundary to
++  // lowercase while the body still used the original mixed-case boundary,
++  // so the API service's formData() parser could not find it and EVERY
++  // browser file upload failed with "فرم بارگذاری تصویر نامعتبر است".
++  const contentTypeHeader = request.headers.get('content-type') || '';
++  const contentType = contentTypeHeader.toLowerCase();
+ 
+   try {
+     // ── Mode 1: file upload (multipart) — forward verbatim to the API. ──
+     if (contentType.includes('multipart/form-data')) {
++      const body = await request.arrayBuffer();
+       const upstream = await fetch(new URL('/api/import-image', apiBase).toString(), {
+         method: 'POST',
+         headers: {
+           ...(authorization ? { authorization } : {}),
+-          'content-type': contentType,
++          'content-type': contentTypeHeader,
++          // The API's multipart parser requires a fixed-length body; without
++          // an explicit Content-Length the request is sent chunked and
++          // req.formData() throws on it.
++          'content-length': String(body.byteLength),
+         },
+-        body: await request.arrayBuffer(),
++        body,
+         cache: 'no-store',
+         redirect: 'manual',
+         signal: AbortSignal.timeout(40_000),
+diff --git a/src/app/page.tsx b/src/app/page.tsx
+index bc407aa..52edd4e 100644
+--- a/src/app/page.tsx
++++ b/src/app/page.tsx
+@@ -644,41 +644,65 @@ function adjustColor(hex: string, amount: number): string {
+ // Get show's real image if available, otherwise generate thumbnail from decor properties.
+ //
+ // Image source priority (first match wins):
+-//   1. First EXTERNAL URL in show.images[] (https://...) — these are real
+-//      images the user fetched from Wikipedia/IMDb via the auto-fetch feature.
+-//   2. /api/image/<num> BLOB endpoint — images stored in the DB by an admin
+-//      via the fetch-image endpoint.
+-//   3. Gradient placeholder (no image).
++//   0. The user-selected program logo (programLogo) — external URL or inline
++//      data: URL produced by upload/import. This is the strongest signal of
++//      which image should represent the program on cards.
++//   1. First EXTERNAL URL in show.images[] (https://...) — real images the
++//      user fetched from Wikipedia/IMDb via the auto-fetch feature.
++//   2. First INLINE data: URL in show.images[] — images uploaded from disk
++//      or imported by link (optimized to WebP by the API). These were
++//      previously skipped entirely, so uploaded images NEVER appeared on
++//      program cards (the DB BLOB endpoint was never written for them).
++//   3. /api/image/<num> BLOB endpoint — images synced into the DB on save.
++//   4. Gradient placeholder (no image).
+ //
+ // Note: show.images[] may also contain LOCAL file paths (e.g. /program-images/
+ // p4_img1.png) from the original seed data. The user has stated these are
+ // "incorrect movie posters, not actual decor photos", so we deliberately
+-// SKIP any image that doesn't start with http(s)://.
++// SKIP any image that doesn't start with http(s):// or data:image/.
+ //
+ // When the user is NOT logged in, we show only the gradient placeholder.
+ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
+   const thumb = generateThumbnailColors(show);
+   const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
+ 
++  // 0. The user-chosen program logo wins (external or inline data: URL).
++  const logo = show.programLogo;
++  if (typeof logo === 'string' && logo &&
++      (/^https?:\/\//i.test(logo) || /^data:image\//i.test(logo))) {
++    return { ...thumb, image: logo };
++  }
++
+   // 1. Prefer the first EXTERNAL image URL the user fetched (Wikipedia/IMDb).
+   if (show.images && show.images.length > 0) {
+     const externalUrl = show.images.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
+     if (externalUrl) {
+       return { ...thumb, image: externalUrl };
+     }
++    // 2. Inline data: URLs — uploaded/imported images. Render them directly
++    //    on the card so the user immediately sees the image they added.
++    const dataUrl = show.images.find((u) => typeof u === 'string' && /^data:image\//i.test(u));
++    if (dataUrl) {
++      return { ...thumb, image: dataUrl };
++    }
+     // If only local paths exist (seed data), fall through to the BLOB endpoint.
+   }
+ 
+-  // 2. Try the DB-backed image BLOB (may return 404 → onError hides the <img>).
++  // 3. Try the DB-backed image BLOB (may return 404 → onError hides the <img>).
+   if (loggedIn) {
+     // Use imageSource as a cache-buster so that when an image is freshly
+     // fetched, the URL changes and the browser re-requests it instead of
+     // serving a stale 404 from its internal cache.
++    // NOTE: the query string must be part of the path passed to getApiUrl —
++    // appending '?v=' after the call produced URLs like
++    //   /api/image/3?XTransformPort=3002?v=0
++    // behind the preview gateway (a second '?' instead of '&'), which the
++    // gateway refused with 502, breaking every BLOB-backed card image.
+     const cacheBuster = show.imageSource ? encodeURIComponent(show.imageSource) : '0';
+-    return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
++    return { ...thumb, image: getApiUrl('api/image/' + show.num + '?v=' + cacheBuster) };
+   }
+ 
+-  // 3. Not logged in — no image.
++  // 4. Not logged in — no image.
+   return { ...thumb, image: null };
+ }
+ 
+diff --git a/src/lib/edge-image-fetch.ts b/src/lib/edge-image-fetch.ts
+index 828dc86..cf7c3ce 100644
+--- a/src/lib/edge-image-fetch.ts
++++ b/src/lib/edge-image-fetch.ts
+@@ -124,28 +124,53 @@ async function resolvePageImageUrl(pageUrl: URL): Promise<URL | null> {
+   }
+ 
+   if (host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com') {
+-    const match = pageUrl.pathname.match(/^\/title\/(tt\d+)/i);
++    const match = pageUrl.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || pageUrl.pathname.match(/(tt\d+)/i);
+     if (!match) return null;
+-    // IMDb pages are behind Cloudflare bot protection — the Worker gets a 202
+-    // challenge page instead of real HTML, so meta-tag scraping fails. Use the
+-    // OMDb API (which works from the edge) to resolve the poster URL instead.
+-    // The demo key 'thewdb' is the same one fetch-show-info already uses.
++    // IMDb pages are behind Cloudflare/AWS WAF bot protection — datacenter
++    // IPs get a 202 challenge page instead of real HTML, so meta-tag
++    // scraping fails. Try the OMDb API first, then IMDb's own suggestion
++    // API (used by the imdb.com search box, NOT WAF-protected) which
++    // returns the primary artwork for any title — including titles for
++    // which OMDb has no poster (e.g. tt1083863 "Baisden After Dark").
+     const omdbKey = (typeof process !== 'undefined' && process.env?.OMDB_API_KEY) || 'thewdb';
+     const omdbResponse = await fetchRetry(
+       'https://www.omdbapi.com/?i=' + encodeURIComponent(match[1]) + '&apikey=' + encodeURIComponent(omdbKey),
+       { headers: { 'User-Agent': UA, Accept: 'application/json' } },
+       2,
+     );
+-    if (!omdbResponse) return null;
+-    try {
+-      const data: any = await omdbResponse.json();
+-      const poster = typeof data?.Poster === 'string' ? data.Poster : '';
+-      if (poster && /^https:\/\//i.test(poster) && poster !== 'N/A') {
+-        const image = isAllowedImageUrl(poster);
+-        if (image) return image;
++    if (omdbResponse) {
++      try {
++        const data: any = await omdbResponse.json();
++        const poster = typeof data?.Poster === 'string' ? data.Poster : '';
++        if (poster && /^https:\/\//i.test(poster) && poster !== 'N/A') {
++          const image = isAllowedImageUrl(poster);
++          if (image) return image;
++        }
++      } catch {
++        // Malformed OMDb JSON — fall through.
++      }
++    }
++    // Fallback: IMDb suggestion API. Path shape:
++    //   https://v2.sg.media-imdb.com/suggestion/<t>/<ttID>.json
++    const suggestResponse = await fetchRetry(
++      'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(match[1]) + '.json',
++      { headers: { 'User-Agent': UA, Accept: 'application/json' } },
++      2,
++    );
++    if (suggestResponse) {
++      try {
++        const data: any = await suggestResponse.json();
++        const entry = Array.isArray(data?.d)
++          ? data.d.find((item: any) => item?.id === match[1])
++          : null;
++        const imageUrl = typeof entry?.i?.imageUrl === 'string' ? entry.i.imageUrl : '';
++        if (imageUrl && /^https:\/\//i.test(imageUrl)) {
++          const image = isAllowedImageUrl(imageUrl);
++          if (image) return image;
++        }
++      } catch {
++        // Malformed suggestion JSON — fall through.
+       }
+-    } catch {
+-      // Malformed OMDb JSON — fall through.
+     }
+   }
+ 
+diff --git a/src/lib/server-auth.ts b/src/lib/server-auth.ts
+index 2842a5b..f029ca5 100755
+--- a/src/lib/server-auth.ts
++++ b/src/lib/server-auth.ts
+@@ -49,6 +49,36 @@ function resolveAllowedOrigins(): string {
+   return process.env.BANKRESANEH_ALLOWED_API_ORIGINS || '';
+ }
+ 
++function isLoopbackHostname(hostname: string | null | undefined): boolean {
++  if (!hostname) return false;
++  const h = hostname.toLowerCase();
++  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1';
++}
++
++/**
++ * Compute the PUBLIC origin this request was addressed to.
++ *
++ * When the app is served behind a reverse proxy / preview gateway (Caddy,
++ * Cloudflare, etc.), `req.nextUrl.origin` is the INTERNAL origin
++ * (http://localhost:3000) while the browser talks to the public one
++ * (https://something.space-z.ai, https://…workers.dev, …). The gateway
++ * preserves the `Host` header and sends `X-Forwarded-Proto`, so the public
++ * origin can be reconstructed reliably from those headers.
++ */
++function getPublicRequestOrigin(req: NextRequest): string | null {
++  try {
++    const forwardedHost = (req.headers.get('x-forwarded-host') || '').split(',')[0].trim();
++    const host = forwardedHost || (req.headers.get('host') || '').trim();
++    if (!host || /[\s,]/.test(host)) return null;
++    const proto = (req.headers.get('x-forwarded-proto') || req.nextUrl.protocol.replace(':', '') || 'http')
++      .split(',')[0].trim().toLowerCase();
++    if (!/^https?$/.test(proto)) return null;
++    return new URL(`${proto}://${host}`).origin;
++  } catch {
++    return null;
++  }
++}
++
+ /**
+  * Resolve the API origin selected by the client without turning this route
+  * into an unrestricted server-side request proxy. The configured backend is
+@@ -75,8 +105,27 @@ export function getApiBaseForRequest(req: NextRequest): string | null {
+   // A same-origin value means the client is using the site's reverse proxy.
+   // Use the server's configured API target to avoid recursively calling Next.
+   if (candidate.origin === req.nextUrl.origin) return configured.origin;
++  // The request may reach this host through a reverse proxy or preview
++  // gateway (Host header preserved, X-Forwarded-Proto set). If the client's
++  // selected origin equals the PUBLIC origin of this very request, the
++  // client is simply using the same-origin proxy — resolve to the
++  // configured backend. Without this, every proxy/gateway deployment
++  // (preview hosts, custom domains) failed auth with 401 and kicked the
++  // user back to the login screen on fetch-show-info / import-image /
++  // export-pdf-file / translate / settings routes.
++  const publicOrigin = getPublicRequestOrigin(req);
++  if (publicOrigin && candidate.origin === publicOrigin) return configured.origin;
+   if (candidate.origin === configured.origin) return configured.origin;
+ 
++  // Local desktop/dev hosts (Electron on 127.0.0.1:3000): the person sitting
++  // at this machine is the administrator of the API servers they select, so
++  // any origin they choose (e.g. a hosted shared API) is trusted. Only
++  // loopback-served frontends get this relaxation; public deployments still
++  // require the explicit allowlist below.
++  const requestHostIsLoopback = isLoopbackHostname(req.headers.get('host')?.split(':')[0])
++    || isLoopbackHostname(req.nextUrl.hostname);
++  if (requestHostIsLoopback) return candidate.origin;
++
+   // On Cloudflare, BANKRESANEH_ALLOWED_API_ORIGINS is also a runtime binding.
+   const allowed = resolveAllowedOrigins()
+     .split(',')

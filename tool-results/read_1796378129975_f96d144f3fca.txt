@@ -1,0 +1,562 @@
+   900→function seedShows() {
+   901→  const candidates = [
+   902→    process.env.BANKRESANEH_SEED_PATH,
+   903→    resolve(import.meta.dir, 'talk-shows-data.json'),
+   904→    resolve(import.meta.dir, '../../public/talk-shows-data.json'),
+   905→    resolve(import.meta.dir, '../../../public/talk-shows-data.json'),
+   906→    resolve(process.resourcesPath || '', 'api-service', 'talk-shows-data.json'),
+   907→    resolve(process.resourcesPath || '', 'next-service-dist', 'public', 'talk-shows-data.json'),
+   908→  ].filter(Boolean);
+   909→  let jsonPath = null;
+   910→  for (const p of candidates) {
+   911→    if (existsSync(p)) { jsonPath = p; break; }
+   912→  }
+   913→  if (!jsonPath) {
+   914→    console.warn('[seed] talk-shows-data.json not found — skipping shows seed');
+   915→    return;
+   916→  }
+   917→  console.log(`[seed] loading shows from ${jsonPath}`);
+   918→  let shows;
+   919→  try { shows = JSON.parse(readFileSync(jsonPath, 'utf8')); } catch (e) {
+   920→    console.warn('[seed] failed to parse:', e.message); return;
+   921→  }
+   922→  if (!Array.isArray(shows)) { console.warn('[seed] expected array'); return; }
+   923→  const metadataMigrationId = 'legacy-show-metadata-v1';
+   924→  const metadataMigration = db.prepare('SELECT 1 FROM app_migrations WHERE id = ?').get(metadataMigrationId);
+   925→  if (!metadataMigration) {
+   926→    let migrated = 0;
+   927→    const read = db.prepare('SELECT country, tags, is_film, decor_included FROM shows WHERE num = ?');
+   928→    const update = db.prepare('UPDATE shows SET country = ?, tags = ?, is_film = ?, decor_included = ? WHERE num = ?');
+   929→    db.exec('BEGIN IMMEDIATE');
+   930→    try {
+   931→      for (const show of shows) {
+   932→        const num = Number(show?.num);
+   933→        if (!Number.isSafeInteger(num) || num < 1) continue;
+   934→        const current = read.get(num);
+   935→        if (!current) continue;
+   936→        let country = current.country || '';
+   937→        let tags = current.tags || '[]';
+   938→        let isFilm = Number(current.is_film) || 0;
+   939→        let decorIncluded = current.decor_included == null ? null : Number(current.decor_included);
+   940→        let changed = false;
+   941→        if (!country && typeof show.country === 'string' && show.country.trim()) {
+   942→          country = show.country.trim(); changed = true;
+   943→        }
+   944→        if ((!tags || tags === '[]') && Array.isArray(show.tags) && show.tags.length) {
+   945→          tags = JSON.stringify(show.tags); changed = true;
+   946→        }
+   947→        if (!isFilm && show.isFilm === true) { isFilm = 1; changed = true; }
+   948→        if (decorIncluded === null && typeof show.decorIncluded === 'boolean') {
+   949→          decorIncluded = show.decorIncluded ? 1 : 0; changed = true;
+   950→        }
+   951→        if (changed) { update.run(country, tags, isFilm, decorIncluded, num); migrated++; }
+   952→      }
+   953→      db.prepare('INSERT INTO app_migrations (id, applied_at) VALUES (?, ?)').run(metadataMigrationId, nowSec());
+   954→      db.exec('COMMIT');
+   955→      console.log(`[migration] backfilled legacy metadata for ${migrated} existing shows`);
+   956→    } catch (error) {
+   957→      try { db.exec('ROLLBACK'); } catch {}
+   958→      throw error;
+   959→    }
+   960→  }
+   961→
+   962→  const seedBaselineId = 'seed-baseline-v1';
+   963→  const seedBaseline = db.prepare('SELECT 1 FROM app_migrations WHERE id = ?').get(seedBaselineId);
+   964→  const hasSeeded = db.prepare('SELECT 1 FROM seeded_shows WHERE num = ?');
+   965→  const markSeeded = db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)');
+   966→  const insertShow = db.prepare(`INSERT OR IGNORE INTO shows (${SHOW_COLUMNS.join(', ')}) VALUES (${SHOW_COLUMNS.map(() => '?').join(', ')})`);
+   967→  let inserted = 0;
+   968→  let marked = 0;
+   969→
+   970→  const seedTx = db.transaction(() => {
+   971→    if (!seedBaseline) {
+   972→      const currentShowCount = db.prepare('SELECT COUNT(*) AS c FROM shows').get().c;
+   973→      const isExistingArchive = databaseExistedBeforeOpen && (databaseHadUsersBeforeStartup || currentShowCount > 0);
+   974→      if (isExistingArchive) {
+   975→        // Existing DB is authoritative. Mark every current record plus the
+   976→        // bundled baseline as considered, so neither deleted seeded records
+   977→        // nor previously user-added records can be resurrected by later seed updates.
+   978→        const existingNums = db.prepare('SELECT num FROM shows').all();
+   979→        for (const row of existingNums) {
+   980→          const num = Number(row.num);
+   981→          if (Number.isSafeInteger(num) && num > 0 && !hasSeeded.get(num)) {
+   982→            markSeeded.run(num); marked++;
+   983→          }
+   984→        }
+   985→        for (const show of shows) {
+   986→          const num = Number(show?.num);
+   987→          if (!Number.isSafeInteger(num) || num < 1) continue;
+   988→          if (!hasSeeded.get(num)) { markSeeded.run(num); marked++; }
+   989→        }
+   990→      } else {
+   991→        // New installation: seed every bundled record and remember its ID.
+   992→        for (const show of shows) {
+   993→          const num = Number(show?.num);
+   994→          if (!Number.isSafeInteger(num) || num < 1) continue;
+   995→          if (hasSeeded.get(num)) continue;
+   996→          try {
+   997→            insertShow.run(...showToValues({ ...show, num }));
+   998→            markSeeded.run(num);
+   999→            inserted++;
+  1000→          } catch (error) {
+  1001→            console.warn(`[seed] failed to insert show num=${num}:`, error.message);
+  1002→          }
+  1003→        }
+  1004→      }
+  1005→      db.prepare('INSERT INTO app_migrations (id, applied_at) VALUES (?, ?)').run(seedBaselineId, nowSec());
+  1006→    } else {
+  1007→      // Future bundled data additions are inserted once by stable show ID.
+  1008→      // A deleted seeded record remains marked and is never resurrected.
+  1009→      for (const show of shows) {
+  1010→        const num = Number(show?.num);
+  1011→        if (!Number.isSafeInteger(num) || num < 1 || hasSeeded.get(num)) continue;
+  1012→        try {
+  1013→          insertShow.run(...showToValues({ ...show, num }));
+  1014→          markSeeded.run(num);
+  1015→          inserted++;
+  1016→        } catch (error) {
+  1017→          console.warn(`[seed] failed to insert new show num=${num}:`, error.message);
+  1018→        }
+  1019→      }
+  1020→    }
+  1021→  });
+  1022→  seedTx();
+  1023→  const total = db.prepare('SELECT COUNT(*) AS c FROM shows').get().c;
+  1024→  console.log(`[seed] baseline handled; inserted ${inserted}, marked ${marked}; archive now has ${total} shows`);
+  1025→}
+  1026→
+  1027→// Capture whether this was an established user database before the
+  1028→// default admin bootstrap creates a user in a genuinely fresh database.
+  1029→const databaseHadUsersBeforeStartup = (db.prepare('SELECT COUNT(*) AS c FROM users').get()?.c || 0) > 0;
+  1030→await seedDefaultAdmin();
+  1031→seedShows();
+  1032→
+  1033→// Mark the first user (id=1) as super admin — cannot be deleted or demoted.
+  1034→// Runs AFTER seeding so the row exists. Safe to call on every startup (idempotent).
+  1035→try {
+  1036→  db.prepare("UPDATE users SET is_super_admin = 1, role = 'admin' WHERE id = 1").run();
+  1037→} catch(e) { console.warn('[seed] failed to mark super admin:', e.message); }
+  1038→
+  1039→// ---------------------------------------------------------------------------
+  1040→// Bun server
+  1041→// ---------------------------------------------------------------------------
+  1042→const server = Bun.serve({
+  1043→  // Bound every request globally while allowing the documented 200 MiB video
+  1044→  // input plus multipart framing. Individual image/video routes enforce tighter
+  1045→  // per-file limits after parsing; this ceiling also protects chunked requests.
+  1046→  maxRequestBodySize: 220 * 1024 * 1024,
+  1047→  port: PORT,
+  1048→  // Default to loopback (127.0.0.1) for security: the API service owns auth,
+  1049→  // sessions, and the database, so it must not be exposed to the network by
+  1050→  // default. Public deployments must explicitly opt-in via BANKRESANEH_HOST=0.0.0.0
+  1051→  // (plus HTTPS, CORS allow-list, and a changed admin password).
+  1052→  hostname: HOST,
+  1053→  async fetch(req, server) {
+  1054→    const url = new URL(req.url);
+  1055→    const pathname = url.pathname;
+  1056→    const method = req.method;
+  1057→
+  1058→    if (method === 'OPTIONS') return corsOptions(req);
+  1059→
+  1060→    // Private readiness handshake: prevents mistaking another local service for this API.
+  1061→    if (pathname === '/api/internal/ready' && method === 'GET') {
+  1062→      if (!process.env.BANKRESANEH_STARTUP_TOKEN || req.headers.get('x-bankresaneh-startup-token') !== process.env.BANKRESANEH_STARTUP_TOKEN) {
+  1063→        return json({ error: 'Not Found' }, 404, req);
+  1064→      }
+  1065→      return json({ status: 'ready' }, req);
+  1066→    }
+  1067→
+  1068→    // ----- Health -----
+  1069→    if (pathname === '/api/health' && method === 'GET') {
+  1070→      const showsCount = db.prepare('SELECT COUNT(*) AS count FROM shows').get()?.count || 0;
+  1071→      return json({ status: 'ok', time: nowSec(), showsCount }, req);
+  1072→    }
+  1073→
+  1074→    if (pathname === '/api/rate-limit/translate' && method === 'POST') {
+  1075→      const user = requirePermission(req, 'add_shows') || requirePermission(req, 'edit_shows');
+  1076→      if (!user) return permissionFailure(req, 'مجوز ترجمه ندارید');
+  1077→      const now = nowSec();
+  1078→      const resetAt = now + 60;
+  1079→      db.exec(`CREATE TABLE IF NOT EXISTS translation_rate_buckets (
+  1080→        user_id INTEGER PRIMARY KEY,
+  1081→        count INTEGER NOT NULL DEFAULT 0,
+  1082→        reset_at INTEGER NOT NULL
+  1083→      )`);
+  1084→      // A single SQLite upsert makes the per-user increment atomic across
+  1085→      // concurrent requests and survives API/Next process restarts.
+  1086→      db.prepare(`
+  1087→        INSERT INTO translation_rate_buckets (user_id, count, reset_at)
+  1088→        VALUES (?, 1, ?)
+  1089→        ON CONFLICT(user_id) DO UPDATE SET
+  1090→          count = CASE
+  1091→            WHEN translation_rate_buckets.reset_at <= ? THEN 1
+  1092→            WHEN translation_rate_buckets.count < 11 THEN translation_rate_buckets.count + 1
+  1093→            ELSE translation_rate_buckets.count
+  1094→          END,
+  1095→          reset_at = CASE
+  1096→            WHEN translation_rate_buckets.reset_at <= ? THEN excluded.reset_at
+  1097→            ELSE translation_rate_buckets.reset_at
+  1098→          END
+  1099→      `).run(user.id, resetAt, now, now);
+  1100→      const bucket = db.prepare('SELECT count, reset_at FROM translation_rate_buckets WHERE user_id = ?').get(user.id);
+  1101→      if (bucket && bucket.count > 10) {
+  1102→        const retryAfter = Math.max(1, bucket.reset_at - now);
+  1103→        const response = json({ error: `محدودیت ترجمه: ${retryAfter} ثانیه صبر کنید` }, 429, req);
+  1104→        response.headers.set('Retry-After', String(retryAfter));
+  1105→        return response;
+  1106→      }
+  1107→      return json({ ok: true, remaining: Math.max(0, 10 - (bucket?.count || 0)) }, req);
+  1108→    }
+  1109→
+  1110→    // ----- Shared report defaults and logo (stored with the selected API backend) -----
+  1111→    if (pathname === '/api/settings/report' && method === 'GET') {
+  1112→      const user = requireUser(req);
+  1113→      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+  1114→      if (user.must_change_password) return json({ error: 'Password change required' }, 403, req);
+  1115→      let saved = {};
+  1116→      try { if (existsSync(REPORT_SETTINGS_FILE)) saved = JSON.parse(readFileSync(REPORT_SETTINGS_FILE, 'utf8')); } catch {}
+  1117→      return json({ ...DEFAULT_REPORT_SETTINGS, ...saved }, req);
+  1118→    }
+  1119→
+  1120→    if (pathname === '/api/settings/report' && method === 'POST') {
+  1121→      const user = requireRole(req, ['admin']) || requirePermission(req, 'manage_settings');
+  1122→      if (!user) return permissionFailure(req, 'فقط مدیر سیستم یا مدیر دارای مجوز مدیریت تنظیمات می‌تواند متن و تنظیمات پیش‌فرض گزارش را تغییر دهد');
+  1123→      let body;
+  1124→      try { body = await req.json(); } catch { return json({ ok: false, error: 'بدنه درخواست معتبر نیست' }, 400, req); }
+  1125→      let current = { ...DEFAULT_REPORT_SETTINGS };
+  1126→      try { if (existsSync(REPORT_SETTINGS_FILE)) current = { ...current, ...JSON.parse(readFileSync(REPORT_SETTINGS_FILE, 'utf8')) }; } catch {}
+  1127→      const next = {
+  1128→        title: typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 180) : current.title,
+  1129→        subtitle: typeof body.subtitle === 'string' && body.subtitle.trim() ? body.subtitle.trim().slice(0, 240) : current.subtitle,
+  1130→        organization: typeof body.organization === 'string' && body.organization.trim() ? body.organization.trim().slice(0, 160) : current.organization,
+  1131→        reportText: typeof body.reportText === 'string' ? body.reportText.trim().slice(0, 4000) : current.reportText,
+  1132→        updatedAt: new Date().toISOString(),
+  1133→      };
+  1134→      try {
+  1135→        const temporary = REPORT_SETTINGS_FILE + '.tmp';
+  1136→        writeFileSync(temporary, JSON.stringify(next, null, 2), 'utf8');
+  1137→        renameSync(temporary, REPORT_SETTINGS_FILE);
+  1138→        return json({ ok: true, settings: next }, req);
+  1139→      } catch (error) {
+  1140→        return json({ ok: false, error: 'ذخیره تنظیمات گزارش ناموفق بود' }, 500, req);
+  1141→      }
+  1142→    }
+  1143→
+  1144→    if (pathname === '/api/settings/logo' && method === 'GET') {
+  1145→      const user = requirePermission(req, 'export_reports') || requirePermission(req, 'manage_settings');
+  1146→      if (!user) return permissionFailure(req, 'دسترسی به لوگوی گزارش مجاز نیست');
+  1147→      if (!existsSync(REPORT_LOGO_FILE) || !existsSync(REPORT_LOGO_META_FILE)) {
+  1148→        return json({ ok: false, error: 'لوگوی سفارشی ثبت نشده است' }, 404, req);
+  1149→      }
+  1150→      try {
+  1151→        const meta = JSON.parse(readFileSync(REPORT_LOGO_META_FILE, 'utf8'));
+  1152→        const bytes = readFileSync(REPORT_LOGO_FILE);
+  1153→        return new Response(bytes, { status: 200, headers: {
+  1154→          'Content-Type': meta.contentType || 'image/png',
+  1155→          'Content-Length': String(bytes.length),
+  1156→          'Cache-Control': 'private, no-store, max-age=0',
+  1157→          'Access-Control-Allow-Origin': getCorsHeader(req),
+  1158→          'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-BankResaneh-Api-Base',
+  1159→          'X-Content-Type-Options': 'nosniff',
+  1160→        }});
+  1161→      } catch {
+  1162→        return json({ ok: false, error: 'خواندن لوگوی گزارش ناموفق بود' }, 500, req);
+  1163→      }
+  1164→    }
+  1165→
+  1166→    if (pathname === '/api/settings/logo' && method === 'POST') {
+  1167→      const user = requireRole(req, ['admin']) || requirePermission(req, 'manage_settings');
+  1168→      if (!user) return permissionFailure(req, 'فقط مدیر سیستم یا مدیر دارای مجوز مدیریت تنظیمات می‌تواند لوگوی گزارش را تغییر دهد');
+  1169→      try {
+  1170→        const form = await req.formData();
+  1171→        const file = form.get('file');
+  1172→        if (!(file instanceof File) || file.size <= 0) return json({ ok: false, error: 'فایل تصویری ارسال نشده است' }, 400, req);
+  1173→        if (file.size > 5 * 1024 * 1024) return json({ ok: false, error: 'حجم فایل بیش از ۵ مگابایت است' }, 413, req);
+  1174→        const bytes = Buffer.from(await file.arrayBuffer());
+  1175→        const png = bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+  1176→        const jpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  1177→        if (!png && !jpeg) return json({ ok: false, error: 'فقط تصویر PNG یا JPEG معتبر پذیرفته می‌شود' }, 415, req);
+  1178→        const contentType = png ? 'image/png' : 'image/jpeg';
+  1179→        const temporary = REPORT_LOGO_FILE + '.tmp';
+  1180→        writeFileSync(temporary, bytes);
+  1181→        renameSync(temporary, REPORT_LOGO_FILE);
+  1182→        writeFileSync(REPORT_LOGO_META_FILE, JSON.stringify({
+  1183→          contentType,
+  1184→          name: String(file.name || 'report-logo').replace(/[\\/\\0-\\x1f]/g, '_').slice(0, 120),
+  1185→          updatedAt: new Date().toISOString(),
+  1186→          size: bytes.length,
+  1187→        }), 'utf8');
+  1188→        return json({ ok: true, url: '/api/settings/logo', size: bytes.length }, req);
+  1189→      } catch (error) {
+  1190→        return json({ ok: false, error: 'ذخیره لوگوی گزارش ناموفق بود' }, 500, req);
+  1191→      }
+  1192→    }
+  1193→
+  1194→    // ----- Suggestions feature settings -----
+  1195→    // Manager (super_admin or manage_settings) can enable/disable the user
+  1196→    // suggestion box and control whether admins can view the inbox.
+  1197→    if (pathname === '/api/settings/suggestions' && method === 'GET') {
+  1198→      const user = requireUser(req);
+  1199→      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+  1200→      const settings = readSuggestionsSettings();
+  1201→      const isManager = !!user.is_super_admin || hasPermission(user, 'manage_settings');
+  1202→      // Regular users only need to know whether they can submit.
+  1203→      if (!isManager) return json({ enabled: settings.enabled }, req);
+  1204→      return json(settings, req);
+  1205→    }
+  1206→    if (pathname === '/api/settings/suggestions' && method === 'POST') {
+  1207→      const user = requireUser(req);
+  1208→      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+  1209→      if (!user.is_super_admin && !hasPermission(user, 'manage_settings')) {
+  1210→        return permissionFailure(req, 'فقط مدیر سیستم می‌تواند تنظیمات پیشنهادات را تغییر دهد');
+  1211→      }
+  1212→      let body;
+  1213→      try { body = await req.json(); } catch { return json({ ok: false, error: 'بدنه درخواست معتبر نیست' }, 400, req); }
+  1214→      const current = readSuggestionsSettings();
+  1215→      const next = {
+  1216→        enabled: typeof body.enabled === 'boolean' ? body.enabled : current.enabled,
+  1217→        adminViewAllowed: typeof body.adminViewAllowed === 'boolean' ? body.adminViewAllowed : current.adminViewAllowed,
+  1218→        updatedAt: new Date().toISOString(),
+  1219→      };
+  1220→      try {
+  1221→        const temporary = SUGGESTIONS_SETTINGS_FILE + '.tmp';
+  1222→        writeFileSync(temporary, JSON.stringify(next, null, 2), 'utf8');
+  1223→        renameSync(temporary, SUGGESTIONS_SETTINGS_FILE);
+  1224→        logActivity(user, 'update_settings', 'settings', 'suggestions', 'enabled=' + next.enabled + ' adminView=' + next.adminViewAllowed);
+  1225→        return json({ ok: true, settings: next }, req);
+  1226→      } catch (error) {
+  1227→        return json({ ok: false, error: 'ذخیره تنظیمات پیشنهادات ناموفق بود' }, 500, req);
+  1228→      }
+  1229→    }
+  1230→
+  1231→    // ----- Shared custom genres -----
+  1232→    if (pathname === '/api/genres' && method === 'GET') {
+  1233→      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+  1234→      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+  1235→      const rows = db.prepare('SELECT id, name_fa, name, color, description, aliases, is_active FROM custom_genres ORDER BY created_at, name_fa').all();
+  1236→      return json({ genres: rows.map(g => ({
+  1237→        id: g.id, nameFa: g.name_fa, name: g.name || g.name_fa,
+  1238→        color: g.color, description: g.description || '', isActive: !!g.is_active,
+  1239→        aliases: (() => { try { const value = JSON.parse(g.aliases || '[]'); return Array.isArray(value) ? value.filter(x => typeof x === 'string') : []; } catch { return []; } })(),
+  1240→      })) }, req);
+  1241→    }
+  1242→
+  1243→    if (pathname === '/api/genres' && method === 'POST') {
+  1244→      const admin = requireRole(req, ['admin']);
+  1245→      if (!admin) return permissionFailure(req, 'فقط مدیران می‌توانند ژانر بسازند');
+  1246→      let body;
+  1247→      try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
+  1248→      const id = String(body?.id || '').trim();
+  1249→      const nameFa = String(body?.nameFa || '').trim();
+  1250→      const name = String(body?.name || nameFa).trim();
+  1251→      const color = String(body?.color || '#0d7c4a').trim();
+  1252→      const description = String(body?.description || '').trim();
+  1253→      const aliases = Array.isArray(body?.aliases) ? [...new Set(body.aliases.filter(x => typeof x === 'string').map(x => x.trim()).filter(x => x && x.length <= 80))].slice(0, 20) : [];
+  1254→      if (!id || id.length > 100 || !nameFa || nameFa.length > 80 || name.length > 80 ||
+  1255→          !/^#[0-9a-fA-F]{6}$/.test(color) || description.length > 1000) {
+  1256→        return json({ error: 'اطلاعات ژانر معتبر نیست' }, 400, req);
+  1257→      }
+  1258→      try {
+  1259→        db.prepare('INSERT INTO custom_genres (id, name_fa, name, color, description, aliases, is_active, created_by, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)')
+  1260→          .run(id, nameFa, name, color, description, JSON.stringify(aliases), admin.id, admin.id, nowSec(), nowSec());
+  1261→      } catch (error) {
+  1262→        if (String(error?.message || '').includes('UNIQUE')) return json({ error: 'شناسه ژانر تکراری است' }, 409, req);
+  1263→        throw error;
+  1264→      }
+  1265→      logActivity(admin, 'create_genre', 'genre', id, 'Created custom genre "' + nameFa + '"');
+  1266→      return json({ genre: { id, nameFa, name, color, description, aliases } }, req);
+  1267→    }
+  1268→
+  1269→    if (pathname === '/api/genres' && method === 'PUT') {
+  1270→      const admin = requireRole(req, ['admin']);
+  1271→      if (!admin) return permissionFailure(req, 'فقط مدیران می‌توانند ژانر ویرایش کنند');
+  1272→      const id = String(url.searchParams.get('id') || '').trim();
+  1273→      if (!id) return json({ error: 'شناسه ژانر نامعتبر است' }, 400, req);
+  1274→      let body;
+  1275→      try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
+  1276→      const nameFa = String(body?.nameFa || '').trim();
+  1277→      const name = String(body?.name || nameFa).trim();
+  1278→      const color = String(body?.color || '#0d7c4a').trim();
+  1279→      const description = String(body?.description || '').trim();
+  1280→      const aliases = Array.isArray(body?.aliases) ? [...new Set(body.aliases.filter(x => typeof x === 'string').map(x => x.trim()).filter(x => x && x.length <= 80))].slice(0, 20) : [];
+  1281→      if (!nameFa || nameFa.length > 80 || name.length > 80 ||
+  1282→          !/^#[0-9a-fA-F]{6}$/.test(color) || description.length > 1000) {
+  1283→        return json({ error: 'اطلاعات ژانر معتبر نیست' }, 400, req);
+  1284→      }
+  1285→      const target = db.prepare('SELECT name_fa, aliases FROM custom_genres WHERE id = ?').get(id);
+  1286→      if (!target) return json({ error: 'ژانر یافت نشد' }, 404, req);
+  1287→      const oldName = target.name_fa;
+  1288→      let oldLabels = [oldName];
+  1289→      try {
+  1290→        const storedAliases = JSON.parse(target.aliases || '[]');
+  1291→        if (Array.isArray(storedAliases)) oldLabels.push(...storedAliases.filter(value => typeof value === 'string'));
+  1292→      } catch {}
+  1293→      oldLabels = [...new Set(oldLabels.map(value => String(value || '').trim()).filter(Boolean))];
+  1294→      let migratedCount = 0;
+  1295→      db.exec('BEGIN IMMEDIATE');
+  1296→      try {
+  1297→        if (oldLabels.some(label => normalizeCatalogValue(label) !== normalizeCatalogValue(nameFa))) {
+  1298→          const rows = db.prepare('SELECT num, category FROM shows').all();
+  1299→          const updateShowCategory = db.prepare('UPDATE shows SET category = ? WHERE num = ?');
+  1300→          for (const row of rows) {
+  1301→            let nextCategory = row.category;
+  1302→            for (const label of oldLabels) nextCategory = rewriteGenreCategory(nextCategory, label, nameFa);
+  1303→            if (nextCategory !== row.category) { updateShowCategory.run(nextCategory, row.num); migratedCount++; }
+  1304→          }
+  1305→        }
+  1306→        db.prepare('UPDATE custom_genres SET name_fa = ?, name = ?, color = ?, description = ?, aliases = ?, is_active = 1, updated_by = ?, updated_at = ? WHERE id = ?')
+  1307→          .run(nameFa, name, color, description, JSON.stringify(aliases), admin.id, nowSec(), id);
+  1308→        db.exec('COMMIT');
+  1309→      } catch (error) {
+  1310→        try { db.exec('ROLLBACK'); } catch {}
+  1311→        throw error;
+  1312→      }
+  1313→      logActivity(admin, 'update_genre', 'genre', id, 'Updated genre "' + oldName + '" → "' + nameFa + '"; migrated ' + migratedCount + ' shows');
+  1314→      return json({ genre: { id, nameFa, name, color, description, aliases, isActive: true }, migratedCount }, req);
+  1315→    }
+  1316→
+  1317→    if (pathname === '/api/genres' && method === 'DELETE') {
+  1318→      const admin = requireRole(req, ['admin']);
+  1319→      if (!admin) return permissionFailure(req, 'فقط مدیران می‌توانند ژانر حذف کنند');
+  1320→      const id = String(url.searchParams.get('id') || '').trim();
+  1321→      if (!id) return json({ error: 'شناسه ژانر نامعتبر است' }, 400, req);
+  1322→      const target = db.prepare('SELECT name_fa, aliases FROM custom_genres WHERE id = ?').get(id);
+  1323→      if (!target) return json({ error: 'ژانر یافت نشد' }, 404, req);
+  1324→      let oldLabels = [target.name_fa];
+  1325→      try {
+  1326→        const storedAliases = JSON.parse(target.aliases || '[]');
+  1327→        if (Array.isArray(storedAliases)) oldLabels.push(...storedAliases.filter(value => typeof value === 'string'));
+  1328→      } catch {}
+  1329→      oldLabels = [...new Set(oldLabels.map(value => String(value || '').trim()).filter(Boolean))];
+  1330→      let clearedCount = 0;
+  1331→      db.exec('BEGIN IMMEDIATE');
+  1332→      try {
+  1333→        const rows = db.prepare('SELECT num, category FROM shows').all();
+  1334→        const updateShowCategory = db.prepare('UPDATE shows SET category = ? WHERE num = ?');
+  1335→        for (const row of rows) {
+  1336→          let nextCategory = row.category;
+  1337→          for (const label of oldLabels) nextCategory = rewriteGenreCategory(nextCategory, label, null);
+  1338→          if (nextCategory !== row.category) { updateShowCategory.run(nextCategory, row.num); clearedCount++; }
+  1339→        }
+  1340→        db.prepare('UPDATE custom_genres SET is_active = 0, updated_by = ?, updated_at = ? WHERE id = ?')
+  1341→          .run(admin.id, nowSec(), id);
+  1342→        // The decor genre is backed by an explicit boolean, not category text.
+  1343→        // Deactivating it must clear that classification for every existing show.
+  1344→        if (id === 'decor') {
+  1345→          const result = db.prepare('UPDATE shows SET decor_included = 0 WHERE decor_included = 1').run();
+  1346→          clearedCount += result.changes || 0;
+  1347→        }
+  1348→        db.exec('COMMIT');
+  1349→      } catch (error) {
+  1350→        try { db.exec('ROLLBACK'); } catch {}
+  1351→        throw error;
+  1352→      }
+  1353→      logActivity(admin, 'delete_genre', 'genre', id, 'Deactivated genre "' + target.name_fa + '"; cleared ' + clearedCount + ' show categories');
+  1354→      return json({ success: true, affectedShows: clearedCount }, req);
+  1355→    }
+  1356→
+  1357→    // ----- Image serving -----
+  1358→    // ----- Shared genre file attachments (admin/editor upload, all users download) -----
+  1359→    const genreFileMatch = pathname.match(/^\/api\/genres\/([a-zA-Z0-9_-]{1,64})\/file$/);
+  1360→    if (genreFileMatch && method === 'GET') {
+  1361→      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+  1362→      if (!user) return permissionFailure(req, 'برای دریافت فایل وارد شوید');
+  1363→      const genreId = genreFileMatch[1];
+  1364→      const file = db.prepare('SELECT file_name, mime_type, data, size, updated_at FROM genre_files WHERE genre_id = ?').get(genreId);
+  1365→      if (!file) return json({ error: 'فایلی برای این ژانر ثبت نشده است' }, 404, req);
+  1366→
+  1367→      if (url.searchParams.get('download') !== '1') {
+  1368→        return json({
+  1369→          name: file.file_name,
+  1370→          type: file.mime_type,
+  1371→          size: file.size,
+  1372→          updatedAt: file.updated_at,
+  1373→        }, req);
+  1374→      }
+  1375→
+  1376→      const bytes = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data);
+  1377→      const origin = getCorsHeader(req);
+  1378→      return new Response(bytes, {
+  1379→        status: 200,
+  1380→        headers: {
+  1381→          'Content-Type': file.mime_type,
+  1382→          'Content-Length': String(file.size),
+  1383→          'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(file.file_name),
+  1384→          'Cache-Control': 'private, no-store',
+  1385→          'X-Content-Type-Options': 'nosniff',
+  1386→          'Access-Control-Allow-Origin': origin,
+  1387→          'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+  1388→          'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-BankResaneh-Api-Base',
+  1389→          'Access-Control-Expose-Headers': 'Content-Disposition',
+  1390→          'Access-Control-Allow-Credentials': 'true',
+  1391→        },
+  1392→      });
+  1393→    }
+  1394→
+  1395→    if (genreFileMatch && method === 'POST') {
+  1396→      const user = requireRole(req, ['admin', 'editor']);
+  1397→      if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر بارگذاری کند');
+  1398→      let form;
+  1399→      try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری نامعتبر است' }, 400, req); }
+  1400→      const file = form.get('file');
+  1401→      if (!file || typeof file.arrayBuffer !== 'function' || typeof file.size !== 'number') {
+  1402→        return json({ error: 'فایلی برای بارگذاری انتخاب نشده است' }, 400, req);
+  1403→      }
+  1404→      if (file.size < 1 || file.size > 5 * 1024 * 1024) {
+  1405→        return json({ error: 'حجم فایل باید حداکثر ۵ مگابایت باشد' }, 413, req);
+  1406→      }
+  1407→      const rawName = String(file.name || 'attachment');
+  1408→      const fileName = Array.from(rawName, char => {
+  1409→        const code = char.charCodeAt(0);
+  1410→        return char === '/' || char === String.fromCharCode(92) || char === '"' || code < 32 ? '_' : char;
+  1411→      }).join('').slice(0, 180);
+  1412→      const extension = fileName.includes('.') ? fileName.slice(fileName.lastIndexOf('.')).toLowerCase() : '';
+  1413→      const mimeByExtension = {
+  1414→        '.pdf': 'application/pdf',
+  1415→        '.xls': 'application/vnd.ms-excel',
+  1416→        '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  1417→        '.csv': 'text/csv',
+  1418→      };
+  1419→      const mimeType = mimeByExtension[extension];
+  1420→      if (!mimeType) return json({ error: 'فقط فایل‌های PDF، Excel و CSV مجاز هستند' }, 415, req);
+  1421→      const bytes = new Uint8Array(await file.arrayBuffer());
+  1422→      const genreId = genreFileMatch[1];
+  1423→      db.prepare(`
+  1424→        INSERT INTO genre_files (genre_id, file_name, mime_type, data, size, updated_by, updated_at)
+  1425→        VALUES (?, ?, ?, ?, ?, ?, ?)
+  1426→        ON CONFLICT(genre_id) DO UPDATE SET
+  1427→          file_name = excluded.file_name,
+  1428→          mime_type = excluded.mime_type,
+  1429→          data = excluded.data,
+  1430→          size = excluded.size,
+  1431→          updated_by = excluded.updated_by,
+  1432→          updated_at = excluded.updated_at
+  1433→      `).run(genreId, fileName, mimeType, bytes, bytes.byteLength, user.id, nowSec());
+  1434→      logActivity(user, 'upload_genre_file', 'genre', genreId, 'Uploaded ' + fileName);
+  1435→      return json({ success: true, name: fileName, type: mimeType, size: bytes.byteLength }, req);
+  1436→    }
+  1437→
+  1438→    if (genreFileMatch && method === 'DELETE') {
+  1439→      const user = requireRole(req, ['admin', 'editor']);
+  1440→      if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر را حذف کند');
+  1441→      const result = db.prepare('DELETE FROM genre_files WHERE genre_id = ?').run(genreFileMatch[1]);
+  1442→      if (!result.changes) return json({ error: 'فایلی برای این ژانر ثبت نشده است' }, 404, req);
+  1443→      logActivity(user, 'delete_genre_file', 'genre', genreFileMatch[1], 'Deleted genre attachment');
+  1444→      return json({ success: true }, req);
+  1445→    }
+  1446→
+  1447→    if (pathname.startsWith('/api/image/') && method === 'GET') {
+  1448→      const numStr = pathname.slice('/api/image/'.length).split('/')[0];
+  1449→      const num = parseInt(numStr, 10);
+  1450→      if (!Number.isFinite(num) || num < 1) return json({ error: 'invalid show number' }, 400, req);
+  1451→      const row = db.prepare('SELECT image_data, image_mime FROM shows WHERE num = ?').get(num);
+  1452→      if (!row || !row.image_data) return json({ error: 'no image for show ' + num }, 404, req);
+  1453→      const origin = req.headers.get('origin') || '';
+  1454→      const corsOrigin = isAllowedOrigin(origin) ? origin : '*';
+  1455→      return new Response(new Uint8Array(row.image_data), {
+  1456→        status: 200,
+  1457→        headers: {
+  1458→          'Content-Type': row.image_mime || 'image/jpeg',
+  1459→          'Cache-Control': 'public, max-age=86400, immutable',
+
+[showing lines 900-1459 of 2340; use offset=1460 with limit to continue reading]

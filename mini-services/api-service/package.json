@@ -1,0 +1,17 @@
+{
+  "name": "bankresaneh-api",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "bun --hot index.js"
+  },
+  "dependencies": {
+    "sharp": "^0.34.3",
+    "ffmpeg-static": "^5.2.0",
+    "detect-libc": "^2.0.4",
+    "semver": "^7.7.2"
+  },
+  "trustedDependencies": [
+    "ffmpeg-static",
+    "sharp"
+  ]
+}

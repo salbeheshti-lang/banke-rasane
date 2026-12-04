@@ -1,0 +1,1648 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* ============================================
+   IRANSans Font (Vazirmatn as fallback)
+   ============================================ */
+@font-face {
+  font-family: 'IRANSans';
+  src: url('/fonts/Vazirmatn-Thin.woff2') format('woff2');
+  font-weight: 100; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'IRANSans';
+  src: url('/fonts/Vazirmatn-Light.woff2') format('woff2');
+  font-weight: 300; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'IRANSans';
+  src: url('/fonts/Vazirmatn-Regular.woff2') format('woff2');
+  font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'IRANSans';
+  src: url('/fonts/Vazirmatn-Medium.woff2') format('woff2');
+  font-weight: 500; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'IRANSans';
+  src: url('/fonts/Vazirmatn-SemiBold.woff2') format('woff2');
+  font-weight: 600; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'IRANSans';
+  src: url('/fonts/Vazirmatn-Bold.woff2') format('woff2');
+  font-weight: 700; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'IRANSans';
+  src: url('/fonts/Vazirmatn-ExtraBold.woff2') format('woff2');
+  font-weight: 800; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'IRANSans';
+  src: url('/fonts/Vazirmatn-Black.woff2') format('woff2');
+  font-weight: 900; font-style: normal; font-display: swap;
+}
+
+/* ============================================
+   THEME VARIABLES — Cream / Olive (LIGHT = default)
+   Dark theme is the toggle option.
+   ============================================ */
+:root {
+  /* ===== LIGHT THEME (default) — emerald gradient + glass cards =====
+     This is the "روشن" theme — the green/teal gradient with vibrant glass
+     stat cards that we finalized today. */
+  --accent: #0d7c4a;
+  --accent-bright: #10b981;
+  --accent-hover: #0a6b40;
+  --accent-dark: #065f3a;
+
+  /* Background colors used by various gradient vars */
+  --bg-start: #003F34;
+  --bg-emerald: #00634F;
+  --bg-mid-green: #078E7D;
+  --bg-blue: #54BBD0;
+  --bg-pink: #DDBDDC;
+  --bg-deep: #0A5547;
+  --bg-mid: #007A5E;
+
+  /* Header colors */
+  --header-base: #087F6B;
+  --header-left: #005A48;
+  --header-center: #168F87;
+  --header-right: #A9D6E7;
+  --header-right-end: #E6C6E0;
+
+  /* Glass card tints */
+  --glass-base: #D9F2EE;
+  --glass-tint-green: #0A806B;
+  --glass-tint-blue: #B5DDF3;
+  --glass-tint-pink: #EBC9E3;
+
+  /* Glass surfaces — translucent on gradient background */
+  --glass-bg: rgba(217, 242, 238, 0.15);
+  --glass-bg-strong: rgba(217, 242, 238, 0.22);
+  --glass-bg-modal: rgba(7, 40, 35, 0.92);
+  --glass-bg-drawer: rgba(0, 50, 42, 0.88);
+  --glass-bg-topbar: rgba(8, 127, 107, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.3);
+  --glass-border-strong: rgba(255, 255, 255, 0.5);
+  --glass-shine: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, transparent 50%);
+
+  /* Text — light on the dark-green gradient */
+  --text-primary: #f0fdf4;
+  --text-secondary: #99f6e4;
+  --text-muted: #7ba8a0;
+  --input-bg: rgba(255, 255, 255, 0.08);
+  --input-border: rgba(255, 255, 255, 0.25);
+
+  /* Background: emerald (left) → blue (right) + pink only in bottom-right corner */
+  --background:
+    radial-gradient(ellipse 40% 35% at 90% 95%, rgba(200, 194, 216, 0.5) 0%, transparent 65%),
+    linear-gradient(90deg,
+      #0A5547 0%,
+      #007A5E 25%,
+      #159E89 55%,
+      #4DB8CC 85%,
+      #3A9DB0 100%);
+  --foreground: #f0fdf4;
+
+  /* Card-accent — used by stat cards (set inline per card) */
+  --card-accent-color: #0d7c4a;
+  /* Genre-color — used by genre cards (dark base + tint overlay) */
+  --genre-color: #10b981;
+
+  /* Analytics card: vibrant glass — 0.45-0.55 opacity for visible surface */
+  --analytics-bg: linear-gradient(135deg,
+    rgba(180, 240, 220, 0.55) 0%,
+    rgba(34, 185, 154, 0.45) 30%,
+    rgba(120, 200, 230, 0.45) 65%,
+    rgba(235, 201, 227, 0.55) 100%);
+  --analytics-border: rgba(255, 255, 255, 0.6);
+
+  /* Genre card: same emerald glass, slightly darker */
+  --genre-card-bg: linear-gradient(135deg, rgba(7, 55, 48, 0.55) 0%, rgba(10, 70, 60, 0.45) 100%);
+}
+
+/* ============================================
+   DARK THEME — applied via .theme-dark on <html>
+   Truly dark: deep charcoal/navy background, dark glass cards.
+   This is the "تیره" theme — darker than the default green gradient.
+   ============================================ */
+.theme-dark {
+  /* Accent stays emerald, but brighter for the darker backdrop */
+  --accent: #10b981;
+  --accent-bright: #34d399;
+  --accent-hover: #059669;
+  --accent-dark: #047857;
+
+  /* Background colors — deep midnight */
+  --bg-start: #050810;
+  --bg-emerald: #0a0f1c;
+  --bg-mid-green: #0d1424;
+  --bg-blue: #111a2e;
+  --bg-pink: #1a1228;
+  --bg-deep: #050810;
+  --bg-mid: #0a0f1c;
+
+  /* Header colors — dark with subtle emerald tint */
+  --header-base: #0d1424;
+  --header-left: #050810;
+  --header-center: #0f1a2e;
+  --header-right: #1a2540;
+  --header-right-end: #251a35;
+
+  /* Glass card tints — very dark */
+  --glass-base: #131a2b;
+  --glass-tint-green: #0d3a30;
+  --glass-tint-blue: #1a2540;
+  --glass-tint-pink: #2a1a35;
+
+  /* Glass surfaces — dark, semi-transparent on midnight background */
+  --glass-bg: rgba(20, 28, 45, 0.55);
+  --glass-bg-strong: rgba(25, 35, 55, 0.70);
+  --glass-bg-modal: rgba(8, 12, 22, 0.95);
+  --glass-bg-drawer: rgba(5, 8, 16, 0.92);
+  --glass-bg-topbar: rgba(10, 15, 28, 0.85);
+  --glass-border: rgba(80, 120, 160, 0.25);
+  --glass-border-strong: rgba(120, 160, 200, 0.40);
+  --glass-shine: linear-gradient(180deg, rgba(80, 120, 160, 0.10) 0%, transparent 50%);
+
+  /* Text — bright on dark background */
+  --text-primary: #e8eef5;
+  --text-secondary: #94a8c0;
+  --text-muted: #6b7a92;
+  --input-bg: rgba(20, 28, 45, 0.6);
+  --input-border: rgba(80, 120, 160, 0.3);
+
+  /* Background: deep midnight with subtle emerald glow */
+  --background:
+    radial-gradient(ellipse 50% 40% at 20% 10%, rgba(16, 185, 129, 0.08) 0%, transparent 60%),
+    radial-gradient(ellipse 40% 30% at 80% 90%, rgba(120, 80, 160, 0.06) 0%, transparent 65%),
+    linear-gradient(135deg,
+      #050810 0%,
+      #0a0f1c 35%,
+      #0d1424 65%,
+      #111a2e 100%);
+  --foreground: #e8eef5;
+
+  /* Card-accent — brighter emerald on dark */
+  --card-accent-color: #10b981;
+  --genre-color: #34d399;
+
+  /* Analytics card — dark glass with subtle emerald tint */
+  --analytics-bg: linear-gradient(135deg,
+    rgba(20, 35, 50, 0.65) 0%,
+    rgba(15, 50, 45, 0.55) 30%,
+    rgba(25, 40, 65, 0.55) 65%,
+    rgba(35, 25, 50, 0.65) 100%);
+  --analytics-border: rgba(80, 120, 160, 0.35);
+
+  /* Genre card — dark */
+  --genre-card-bg: linear-gradient(135deg, rgba(15, 25, 40, 0.75) 0%, rgba(20, 35, 55, 0.65) 100%);
+}
+
+* { box-sizing: border-box; }
+
+/* Keep native long-press selection, copy and paste available in editable controls,
+   especially on mobile Safari/Chrome. Do not apply user-select:none globally. */
+input, textarea, [contenteditable="true"], [role="textbox"] {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* Keep click/tap response immediate and controls reachable on touch screens. */
+button, a, [role="button"], input, textarea, select, label {
+  touch-action: manipulation;
+}
+button:not(:disabled), a, [role="button"] {
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+.app-content button:not([data-compact="true"]),
+.app-content [role="button"]:not([aria-disabled="true"]),
+.app-content a[role="button"] {
+  min-height: 46px;
+  touch-action: manipulation;
+}
+.app-content button[aria-label],
+.app-content [role="button"][aria-label] {
+  min-width: 46px;
+}
+.app-content button:not(:disabled),
+.app-content [role="button"]:not([aria-disabled="true"]),
+.app-content a {
+  pointer-events: auto;
+}
+@media (max-width: 767px) {
+  .app-content button:not([data-compact="true"]),
+  .app-content [role="button"]:not([aria-disabled="true"]) {
+    min-height: 48px;
+  }
+  .app-content button[aria-label]:not([data-compact="true"]),
+  .app-content [role="button"][aria-label]:not([data-compact="true"]) {
+    min-width: 48px;
+  }
+}
+.app-content button:focus-visible,
+.app-content [role="button"]:focus-visible,
+.app-content a:focus-visible {
+  outline: 3px solid rgba(110, 231, 183, 0.95);
+  outline-offset: 2px;
+}
+.auto-fetch-button {
+  min-width: 112px;
+  color: #ffffff !important;
+  background: linear-gradient(135deg, #10b981 0%, #047857 100%) !important;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.35);
+}
+@media (max-width: 640px) {
+  .auto-fetch-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .auto-fetch-row input {
+    width: 100%;
+    min-height: 48px;
+  }
+  .auto-fetch-row .auto-fetch-button {
+    width: 100%;
+    min-height: 52px;
+    font-size: 16px !important;
+  }
+}
+
+html, body {
+  padding: 0;
+  margin: 0;
+  font-family: 'IRANSans', 'Vazirmatn', 'Tahoma', system-ui, sans-serif;
+  direction: rtl;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+  background: var(--background, var(--bg-deep));
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-size: cover;
+  color: var(--text-primary);
+  min-height: 100vh;
+}
+
+/* ============================================
+   LOGIN SCREEN — dark green hero with emerald ambient lights
+   (stays dark in both themes — it's a hero/login screen)
+   ============================================ */
+.login-screen {
+  background:
+    radial-gradient(ellipse 90% 70% at 70% 25%, rgba(16, 185, 129, 0.45) 0%, transparent 55%),
+    radial-gradient(ellipse 70% 60% at 25% 85%, rgba(52, 211, 153, 0.3) 0%, transparent 55%),
+    radial-gradient(ellipse 60% 50% at 50% 50%, rgba(5, 150, 105, 0.18) 0%, transparent 65%),
+    linear-gradient(135deg, #0a1f14 0%, #0d2820 50%, #0a1f14 100%);
+  color: white;
+  min-height: 100vh;
+  position: relative;
+  overflow: hidden;
+}
+
+.login-screen::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 30%, rgba(0, 0, 0, 0.55) 100%);
+  z-index: 1;
+}
+
+/* ============================================
+   APP CONTENT — warm cream with subtle olive depth
+   ============================================ */
+.app-content {
+  background: transparent;
+  color: var(--text-primary);
+  min-height: 100vh;
+}
+
+/* Dark theme app-content — transparent so body emerald gradient shows through */
+.theme-dark .app-content {
+  background: transparent;
+  color: var(--text-primary);
+}
+
+/* ============================================
+   SCROLLBAR
+   ============================================ */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(13, 124, 74, 0.25);
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(13, 124, 74, 0.45);
+}
+
+.theme-dark ::-webkit-scrollbar-thumb {
+  background: rgba(16, 185, 129, 0.25);
+}
+.theme-dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(16, 185, 129, 0.45);
+}
+
+/* ============================================
+   LOGO MOTION — gradient light sweep ONLY on logo pixels
+   ============================================ */
+.logo-shimmer {
+  position: relative;
+  display: inline-block;
+  isolation: isolate;
+}
+
+.logo-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.95) 50%,
+    transparent 65%
+  );
+  background-size: 250% 100%;
+  background-position: 200% 0;
+  animation: logo-shimmer-sweep 3.5s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 2;
+  -webkit-mask-image: var(--logo-mask);
+  mask-image: var(--logo-mask);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  mix-blend-mode: screen;
+}
+
+@keyframes logo-shimmer-sweep {
+  0%, 100% { background-position: 200% 0; }
+  50% { background-position: -100% 0; }
+}
+
+/* Soft static glow so the logo always feels alive */
+.logo-shimmer img {
+  filter: drop-shadow(0 0 14px rgba(16, 185, 129, 0.45));
+}
+
+/* ============================================
+   ENTER BUTTON — premium dark-green gradient
+   ============================================ */
+.btn-enter-premium {
+  position: relative;
+  padding: 16px 52px;
+  border-radius: 16px;
+  font-size: 18px;
+  font-weight: 700;
+  color: white;
+  cursor: pointer;
+  overflow: hidden;
+  background: linear-gradient(135deg, #0d7c4a 0%, #0a6b40 60%, #065f3a 100%);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  /* Clean shadow — no colored glow */
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  letter-spacing: 0.5px;
+}
+
+.btn-enter-premium:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 8px 20px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  background: linear-gradient(135deg, #10b981 0%, #0d7c4a 60%, #0a6b40 100%);
+}
+
+.btn-enter-premium:active {
+  transform: translateY(0);
+}
+
+.theme-dark .btn-enter-premium {
+  background: linear-gradient(135deg, #10b981 0%, #059669 60%, #047857 100%);
+  border-color: rgba(52, 211, 153, 0.45);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+.theme-dark .btn-enter-premium:hover {
+  background: linear-gradient(135deg, #34d399 0%, #10b981 60%, #059669 100%);
+}
+
+/* ============================================
+   ENTER BUTTON (white) — liquid-glass emerald for login
+   ============================================ */
+.btn-enter-white {
+  position: relative;
+  padding: 16px 52px;
+  border-radius: 18px;
+  font-size: 18px;
+  font-weight: 800;
+  color: #0d7c4a;
+  cursor: pointer;
+  overflow: hidden;
+  /* Frosted glass: white base + emerald specular highlight */
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.85) 42%, rgba(245, 252, 247, 0.9) 100%),
+    radial-gradient(120% 80% at 50% 0%, rgba(16, 185, 129, 0.15) 0%, rgba(16, 185, 129, 0) 60%);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow:
+    0 14px 44px rgba(16, 185, 129, 0.4),
+    0 6px 18px rgba(52, 211, 153, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 -2px 6px rgba(13, 124, 74, 0.1),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+  transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  letter-spacing: 0.5px;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.4);
+  backdrop-filter: blur(2px) saturate(115%);
+  -webkit-backdrop-filter: blur(2px) saturate(115%);
+}
+.btn-enter-white:hover {
+  transform: translateY(-2px) scale(1.02);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0.95) 42%, rgba(245, 252, 247, 1) 100%),
+    radial-gradient(120% 80% at 50% 0%, rgba(16, 185, 129, 0.25) 0%, rgba(16, 185, 129, 0) 60%);
+  box-shadow:
+    0 20px 60px rgba(16, 185, 129, 0.5),
+    0 8px 24px rgba(52, 211, 153, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -2px 6px rgba(13, 124, 74, 0.15),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+}
+.btn-enter-white:active {
+  transform: translateY(0) scale(1);
+  box-shadow:
+    0 8px 24px rgba(16, 185, 129, 0.35),
+    0 3px 10px rgba(52, 211, 153, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 2px 8px rgba(13, 124, 74, 0.2);
+}
+
+/* Hide scrollbar utility */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* ============================================
+   PREMIUM STAT CARD — white glass with subtle accent
+   Used for: dashboard stat cards, genre hero card, programs-view hero.
+   Stat cards keep the colored accent bar (icon + top-bar) via --card-accent-color.
+   ============================================ */
+.premium-card {
+  position: relative;
+  border-radius: 16px;
+  padding: 22px;
+  padding-top: 26px;
+  cursor: pointer;
+  overflow: hidden;
+  transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  color: var(--text-primary);
+  /* Dark glass body — matches the green gradient background theme */
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.15);
+}
+
+/* 4px colored accent bar at the TOP — uses --card-accent-color (set per card inline) */
+.premium-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--card-accent-color, #0d7c4a);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--card-accent-color, #0d7c4a) 50%, transparent);
+  pointer-events: none;
+  z-index: 3;
+  border-radius: 16px 16px 0 0;
+}
+
+/* Subtle gradient overlay from the accent color (12%) — fading top→transparent */
+.premium-card::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 60%;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--card-accent-color, #0d7c4a) 8%, transparent) 0%, transparent 100%);
+  pointer-events: none;
+  z-index: 0;
+  border-radius: 16px 16px 0 0;
+}
+
+.premium-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.45);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+}
+
+.premium-card > * {
+  position: relative;
+  z-index: 2;
+}
+
+/* Dark theme variant for premium-card */
+.theme-dark .premium-card {
+  /* Liquid glass — lighter, more transparent */
+  background: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border-color: rgba(255, 255, 255, 0.25);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.theme-dark .premium-card:hover {
+  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+/* ============================================
+   PREMIUM GENRE CARD — STRONG, vibrant, premium
+   ============================================ */
+.premium-genre-card {
+  position: relative;
+  border-radius: 24px;
+  padding: 22px;
+  cursor: pointer;
+  overflow: hidden;
+  transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  color: #ffffff;
+  /* Vibrant gradient matching donut colors — bright top → saturated bottom */
+  background:
+    linear-gradient(145deg,
+      color-mix(in srgb, var(--genre-color, #006B50) 90%, white 10%) 0%,
+      var(--genre-color, #006B50) 45%,
+      color-mix(in srgb, var(--genre-color, #006B50) 80%, #073D35 20%) 100%);
+  border: 1.5px solid color-mix(in srgb, var(--genre-color, #006B50) 85%, rgba(255, 255, 255, 0.35));
+  box-shadow:
+    0 10px 32px color-mix(in srgb, var(--genre-color, #006B50) 40%, rgba(0, 0, 0, 0.4)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -3px 14px rgba(0, 0, 0, 0.22);
+}
+
+/* Subtle sheen — just a hint of light, not washed out */
+.premium-genre-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 50%;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.18) 0%, transparent 60%);
+  pointer-events: none;
+  z-index: 0;
+  border-radius: 24px 24px 0 0;
+}
+
+.premium-genre-card::after {
+  content: none;
+}
+
+/* No idle animation — static cards, hover highlight only */
+.premium-genre-card {
+  animation: none;
+}
+
+.premium-genre-card:hover {
+  transform: translateY(-5px) scale(1.04);
+  border-color: color-mix(in srgb, var(--genre-color, #006B50) 100%, rgba(255, 255, 255, 0.4));
+  box-shadow:
+    0 18px 44px color-mix(in srgb, var(--genre-color, #006B50) 55%, rgba(0, 0, 0, 0.5)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -4px 16px rgba(0, 0, 0, 0.3);
+}
+
+.premium-genre-card > * {
+  position: relative;
+  z-index: 2;
+}
+
+/* ============================================
+   PREMIUM SHOW CARD — white glass for program cards
+   ============================================ */
+.premium-show-card {
+  position: relative;
+  border-radius: 16px;
+  cursor: pointer;
+  overflow: hidden;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  /* Dark glass — matches the green gradient background */
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.15);
+}
+
+/* Glass shine — subtle top highlight */
+.premium-show-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.15) 0%, transparent 100%);
+  pointer-events: none;
+  z-index: 1;
+  border-radius: 16px 16px 0 0;
+}
+
+.premium-show-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.45);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+}
+
+.premium-show-card > * {
+  position: relative;
+  z-index: 2;
+}
+
+/* Dark theme variant */
+.theme-dark .premium-show-card {
+  background: rgba(20, 35, 25, 0.85);
+  border-color: rgba(16, 185, 129, 0.15);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+.theme-dark .premium-show-card::before {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, transparent 100%);
+}
+.theme-dark .premium-show-card:hover {
+  border-color: rgba(16, 185, 129, 0.4);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+/* ============================================
+   PREMIUM GLASS — for toolbars, reports, settings, etc.
+   ============================================ */
+.premium-glass {
+  /* Default theme is the green gradient — glass must be dark/translucent
+     so light-colored text (used throughout components) is readable. */
+  background: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow:
+    0 8px 28px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  border-radius: 16px;
+  position: relative;
+  overflow: hidden;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.premium-glass::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.15) 0%, transparent 100%);
+  pointer-events: none;
+  border-radius: 16px 16px 0 0;
+}
+
+.premium-glass:hover {
+  border-color: rgba(255, 255, 255, 0.5);
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+/* Inputs inside premium-glass — dark glass style so text is readable */
+.premium-glass input,
+.premium-glass select,
+.premium-glass textarea {
+  border: 1px solid rgba(255, 255, 255, 0.3) !important;
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: #f0fdf4 !important;
+}
+
+.theme-dark .premium-glass {
+  /* Liquid glass — lighter, more transparent, stronger borders */
+  background: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow:
+    0 8px 28px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.theme-dark .premium-glass::before {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.15) 0%, transparent 100%);
+}
+.theme-dark .premium-glass:hover {
+  border-color: rgba(255, 255, 255, 0.5);
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.theme-dark .premium-glass input,
+.theme-dark .premium-glass select,
+.theme-dark .premium-glass textarea {
+  border: 1px solid rgba(255, 255, 255, 0.3) !important;
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: #f0fdf4 !important;
+}
+.theme-dark .premium-glass input::placeholder,
+.theme-dark .premium-glass textarea::placeholder {
+  color: rgba(255, 255, 255, 0.5) !important;
+}
+
+/* Login inputs have solid white backgrounds → need dark placeholders
+   so "admin" and "•••••" are visible inside the white box. */
+#login-username::placeholder,
+#login-password::placeholder {
+  color: rgba(13, 34, 24, 0.45);
+  opacity: 1;
+}
+
+/* ============================================
+   LOGIN AMBIENT LIGHTS
+   ============================================ */
+.login-ambient-light {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(120px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.login-ambient-light.green-1 {
+  width: 700px;
+  height: 700px;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.65) 0%, transparent 70%);
+  top: 10%;
+  right: 5%;
+  animation: drift1 12s ease-in-out infinite alternate;
+}
+
+.login-ambient-light.green-2 {
+  width: 600px;
+  height: 600px;
+  background: radial-gradient(circle, rgba(52, 211, 153, 0.5) 0%, transparent 70%);
+  bottom: 5%;
+  left: 0%;
+  animation: drift2 15s ease-in-out infinite alternate;
+}
+
+.login-ambient-light.green-3 {
+  width: 500px;
+  height: 500px;
+  background: radial-gradient(circle, rgba(5, 150, 105, 0.3) 0%, transparent 70%);
+  top: 40%;
+  left: 35%;
+  animation: drift3 18s ease-in-out infinite alternate;
+}
+
+@keyframes drift1 {
+  0% { transform: translate(0, 0) scale(1); opacity: 0.7; }
+  100% { transform: translate(80px, 60px) scale(1.15); opacity: 1; }
+}
+@keyframes drift2 {
+  0% { transform: translate(0, 0) scale(1); opacity: 0.5; }
+  100% { transform: translate(-60px, -80px) scale(1.2); opacity: 0.9; }
+}
+@keyframes drift3 {
+  0% { transform: translate(0, 0) scale(0.9); opacity: 0.4; }
+  100% { transform: translate(40px, -50px) scale(1.1); opacity: 0.8; }
+}
+
+/* ============================================
+   ANIMATIONS
+   ============================================ */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in { animation: fade-in 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
+
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(30px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-slide-up {
+  opacity: 0;
+  animation: slide-up 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in-up {
+  animation: fade-in-up 0.4s ease-out forwards;
+}
+
+/* 1. Card entrance — used for genre cards (staggered via animationDelay) */
+@keyframes card-enter {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-card-enter {
+  opacity: 0;
+  animation: card-enter 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* 2. Modal entrance */
+@keyframes modal-enter {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+.animate-modal-enter {
+  animation: modal-enter 0.2s ease-out forwards;
+}
+
+/* 3. Page transition */
+@keyframes view-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.animate-view-enter {
+  animation: view-enter 0.25s ease-out forwards;
+}
+
+/* 4. Skeleton loading */
+.skeleton-card {
+  background: rgba(232, 228, 216, 0.5);
+  border-radius: 16px;
+  border: 1px solid rgba(13, 124, 74, 0.08);
+  animation: skeleton-pulse 1.5s ease-in-out infinite;
+}
+.theme-dark .skeleton-card {
+  background: rgba(15, 30, 22, 0.5);
+  border-color: rgba(16, 185, 129, 0.08);
+}
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.8; }
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid rgba(13, 124, 74, 0.2);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.line-clamp-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.rtl-flip { transform: scaleX(-1); }
+
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+.scrollbar-hide { scrollbar-width: none; }
+
+@keyframes slide-up-nav {
+  from { transform: translateY(100%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.animate-slide-up-nav {
+  animation: slide-up-nav 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* ============================================
+   DRAWER MENU — slide-in from right (RTL friendly)
+   ============================================ */
+@keyframes drawer-slide-in {
+  from { transform: translateX(100%); opacity: 0.5; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.animate-drawer-slide-in {
+  animation: drawer-slide-in 0.32s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* Modal — light glass with green border + blur */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: fade-in 0.2s ease-out;
+}
+
+.modal-content {
+  /* Dark glass — matches the green gradient background theme.
+     Was rgba(255,255,255,0.95) (white) which made light text invisible. */
+  background: rgba(8, 20, 14, 0.92);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 24px;
+  box-shadow:
+    0 24px 80px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  max-width: 900px;
+  width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  color: var(--text-primary);
+  animation: modal-enter 0.2s ease-out forwards;
+}
+
+.theme-dark .modal-content {
+  background: rgba(15, 28, 20, 0.95);
+  border-color: rgba(16, 185, 129, 0.15);
+  box-shadow:
+    0 24px 80px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+/* ============================================
+   ANALYTICS CARD — rich donut chart + ranked genre list
+   Replaces the 4 small stat cards with one comprehensive analytics widget.
+   ============================================ */
+.analytics-card {
+  position: relative;
+  border-radius: 30px;
+  padding: 24px;
+  overflow: hidden;
+  /* Real glass transparency (15-22% opacity) — background visible through card */
+  background: var(--analytics-bg);
+  backdrop-filter: blur(32px) saturate(135%);
+  -webkit-backdrop-filter: blur(32px) saturate(135%);
+  border: 1px solid var(--analytics-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.08),
+    0 8px 24px rgba(0, 0, 0, 0.08);
+  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  isolation: isolate;
+}
+.analytics-card:hover {
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 12px 32px rgba(0, 0, 0, 0.1);
+}
+.analytics-card-glow {
+  position: absolute !important;
+  top: -80px;
+  right: -60px;
+  width: 280px;
+  height: 280px;
+  border-radius: 50%;
+  background: radial-gradient(circle,
+    rgba(45, 212, 191, 0.18) 0%,
+    rgba(20, 184, 166, 0.08) 40%,
+    transparent 70%);
+  filter: blur(10px);
+  pointer-events: none;
+  z-index: 0;
+}
+.analytics-card > *:not(.analytics-card-glow) {
+  position: relative;
+  z-index: 1;
+}
+.analytics-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+.analytics-card-header-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+  flex: 1;
+}
+.analytics-card-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #CDEFEF;
+  margin-bottom: 6px;
+  letter-spacing: 0.01em;
+}
+.analytics-card-brand-pill {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(85, 174, 183, 0.30);
+  color: #F4FFFF;
+  border: 1px solid rgba(85, 174, 183, 0.55);
+}
+.analytics-card-icon-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #10b981 0%, #0d7c4a 100%);
+  color: #fff;
+  border: 1px solid rgba(16, 185, 129, 0.5);
+  box-shadow:
+    0 6px 18px rgba(16, 185, 129, 0.35),
+    0 0 0 4px rgba(16, 185, 129, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  flex-shrink: 0;
+}
+.analytics-card-title {
+  font-size: 22px;
+  font-weight: 900;
+  color: #F4FFFF;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  text-shadow: 0 1px 2px rgba(16, 58, 64, 0.3);
+}
+.analytics-card-subtitle {
+  font-size: 12px;
+  color: rgba(244, 255, 255, 0.7);
+  margin-top: 3px;
+  font-weight: 500;
+}
+.analytics-card-body {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  align-items: start;
+}
+@media (min-width: 768px) {
+  .analytics-card-body {
+    /* Donut LEFT, list RIGHT on desktop (Windows) — force LTR */
+    direction: ltr;
+    grid-template-columns: 240px 1fr;
+    gap: 28px;
+  }
+}
+.analytics-donut-col, .analytics-list-col {
+  direction: rtl;
+}
+.analytics-donut-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+}
+.analytics-donut-wrap {
+  position: relative;
+  width: 200px;
+  height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Decorative popcorn bucket BEHIND donut — bigger, higher, vivid, rotate 3deg */
+.analytics-donut-popcorn {
+  position: absolute;
+  top: -60px;
+  left: 50%;
+  width: 240px;
+  height: 260px;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.75;
+  filter: saturate(1.3) brightness(1.1);
+  transform: translateX(-50%) rotate(-3deg);
+  animation: popcorn-float 6s ease-in-out infinite;
+}
+@keyframes popcorn-float {
+  0%, 100% { transform: translateX(-50%) rotate(-3deg) translateY(0); }
+  50% { transform: translateX(-50%) rotate(-3deg) translateY(-4px); }
+}
+.analytics-donut-svg {
+  filter: drop-shadow(0 4px 16px rgba(13, 124, 74, 0.12));
+  position: relative;
+  z-index: 2;
+}
+.analytics-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+.analytics-donut-center-num {
+  font-size: 32px;
+  font-weight: 900;
+  color: #FFFFFF;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  /* No glow / no text-shadow — clean number */
+}
+.analytics-donut-center-label {
+  font-size: 12px;
+  color: rgba(244, 255, 255, 0.85);
+  margin-top: 4px;
+  font-weight: 600;
+}
+.analytics-donut-center-growth {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.15);
+  color: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  /* Matte white — no glow */
+}
+.analytics-mini-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  width: 100%;
+  padding: 10px 8px;
+  border-radius: 14px;
+  /* Light theme: solid white card so it stands out on cream background */
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(13, 124, 74, 0.18);
+  box-shadow: 0 2px 8px rgba(13, 124, 74, 0.06);
+}
+.analytics-mini-stat {
+  flex: 1;
+  text-align: center;
+}
+.analytics-mini-num {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--mini-color, #0d7c4a);
+  line-height: 1.1;
+  /* No glow — clean number */
+}
+.analytics-mini-label {
+  font-size: 10px;
+  /* Dark text for light theme (was white → invisible on cream) */
+  color: rgba(26, 46, 26, 0.7);
+  margin-top: 3px;
+  font-weight: 600;
+}
+.analytics-mini-divider {
+  width: 1px;
+  height: 28px;
+  background: linear-gradient(180deg, transparent, rgba(13, 124, 74, 0.25), transparent);
+  margin: 0 4px;
+}
+.analytics-list-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.analytics-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  color: #CDEFEF;
+  margin-bottom: 12px;
+  padding-right: 10px;
+  border-right: 3px solid #55AEB7;
+  letter-spacing: 0.02em;
+}
+.analytics-list-header-count {
+  font-size: 10px;
+  font-weight: 600;
+  color: rgba(244, 255, 255, 0.55);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(85, 174, 183, 0.18);
+}
+.analytics-list-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.analytics-list-row {
+  display: grid;
+  grid-template-columns: 22px 10px 1fr 60px 38px 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 14px;
+  background: transparent;
+  border: none;  /* No dark border / no highlight */
+  cursor: pointer;
+  transition: all 0.25s ease;
+  text-align: right;
+}
+.analytics-list-row:hover {
+  background: color-mix(in srgb, var(--row-color, #00E5EF) 10%, transparent);
+  transform: translateX(-3px);
+  /* No border, no box-shadow glow */
+}
+.analytics-list-row-muted {
+  cursor: default;
+  opacity: 0.7;
+}
+.analytics-list-row-muted:hover {
+  transform: none;
+  background: transparent;
+}
+.analytics-list-rank {
+  font-size: 11px;
+  font-weight: 800;
+  color: rgba(244, 255, 255, 0.5);
+  text-align: center;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0;
+  background: transparent;
+}
+.analytics-list-row:hover .analytics-list-rank {
+  background: transparent;
+  color: var(--row-color, #10b981);
+}
+.analytics-list-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--row-color, #00E5EF);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--row-color, #00E5EF) 55%, transparent);
+  flex-shrink: 0;
+}
+.analytics-list-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #F4FFFF;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.analytics-list-bar-wrap {
+  width: 60px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(15, 64, 71, 0.28);
+  overflow: hidden;
+}
+.analytics-list-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--row-color, #00E5EF);
+  /* No glow on bar */
+}
+.analytics-list-count {
+  font-size: 12px;
+  font-weight: 800;
+  color: #F4FFFF;
+  text-align: left;
+}
+.analytics-list-pct {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--row-color, #54D9C0);
+  text-align: left;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  /* Matte, bright, readable */
+  filter: brightness(1.15) saturate(1.2);
+}
+.theme-dark .analytics-card {
+  background: var(--analytics-bg);
+  border-color: var(--analytics-border);
+  backdrop-filter: blur(32px) saturate(135%);
+  -webkit-backdrop-filter: blur(32px) saturate(135%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 8px 24px rgba(0, 0, 0, 0.08);
+}
+.theme-dark .analytics-card-title { color: #f0fdf4; }
+.theme-dark .analytics-card-subtitle { color: rgba(167, 243, 208, 0.7); }
+.theme-dark .analytics-donut-center-num { color: rgba(255, 255, 255, 0.92); }
+.theme-dark .analytics-donut-center-label { color: rgba(255, 255, 255, 0.8); }
+.theme-dark .analytics-list-name { color: #ecfdf5; }
+.theme-dark .analytics-list-count { color: #ecfdf5; }
+.theme-dark .analytics-list-row {
+  background: transparent;
+  border: none;
+}
+.theme-dark .analytics-mini-row {
+  /* Solid glass card — visible against dark gradient backdrop.
+     Was transparent before, making the stats look washed-out. */
+  background: rgba(255, 255, 255, 0.38);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12),
+    0 6px 20px rgba(0, 0, 0, 0.18);
+}
+.theme-dark .analytics-mini-label { color: rgba(26, 46, 26, 0.75); font-weight: 700; }
+.theme-dark .analytics-list-rank { background: transparent; color: rgba(244, 255, 255, 0.7); }
+@keyframes donut-segment-grow {
+  from {
+    stroke-dasharray: 0 1000;
+    opacity: 0;
+  }
+}
+@keyframes bar-grow {
+  from { width: 0; }
+}
+
+/* ============================================
+   GENRE CHIP STRIP — horizontal scrollable chips in analytics card
+   ============================================ */
+.analytics-genre-strip {
+  scrollbar-color: rgba(16, 185, 129, 0.3) transparent;
+}
+.analytics-genre-strip::-webkit-scrollbar {
+  height: 6px;
+}
+.analytics-genre-strip::-webkit-scrollbar-track {
+  background: transparent;
+}
+.analytics-genre-strip::-webkit-scrollbar-thumb {
+  background: rgba(16, 185, 129, 0.25);
+  border-radius: 999px;
+}
+.analytics-genre-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.18);
+  border: none;  /* No border / no highlight */
+  cursor: pointer;
+  transition: all 0.25s ease;
+  text-align: right;
+  white-space: nowrap;
+  color: inherit;
+  font: inherit;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.analytics-genre-chip:hover {
+  background: color-mix(in srgb, var(--row-color, #00E5EF) 20%, rgba(255, 255, 255, 0.22));
+  transform: translateY(-2px);
+  /* No border, no glow — just lift */
+}
+/* Removed rank square badges — chips now show only name + meta */
+.analytics-genre-chip-rank {
+  display: none;
+}
+.analytics-genre-chip:hover .analytics-genre-chip-rank {
+  display: none;
+}
+.analytics-genre-chip-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--row-color, #00E5EF);
+  flex-shrink: 0;
+}
+.analytics-genre-chip-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.analytics-genre-chip-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #F4FFFF;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 140px;
+}
+.analytics-genre-chip-meta {
+  font-size: 10px;
+  font-weight: 600;
+  color: rgba(244, 255, 255, 0.7);
+}
+.theme-dark .analytics-genre-chip {
+  background: rgba(255, 255, 255, 0.12);
+  border: none;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.theme-dark .analytics-genre-chip-name { color: #ecfdf5; }
+
+/* ============================================
+   FEATURED CAROUSEL — Netflix-style horizontal scroll
+   ============================================ */
+.featured-carousel {
+  position: relative;
+  margin-bottom: 24px;
+}
+.featured-carousel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  gap: 12px;
+}
+.featured-carousel-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #f0fdf4;
+}
+.featured-carousel-wrapper {
+  position: relative;
+  overflow: hidden;
+}
+.featured-carousel-track {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  padding: 16px 8px;
+  scroll-behavior: smooth;
+}
+.featured-carousel-track::-webkit-scrollbar {
+  display: none;
+}
+/* Cards — Cover Flow style: one card visible, neighbors peek */
+.featured-card {
+  flex: 0 0 160px;
+  scroll-snap-align: center;
+  border-radius: 14px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 0.3s ease, opacity 0.3s ease, border-color 0.3s, box-shadow 0.3s;
+  position: relative;
+  background: rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(12px) saturate(135%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  transform: scale(0.75);
+  opacity: 0.4;
+}
+.featured-card.is-center {
+  transform: scale(1);
+  opacity: 1;
+  z-index: 10;
+  border-color: rgba(255, 255, 255, 0.5);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4);
+}
+.featured-card.is-center:hover {
+  transform: scale(1.05);
+}
+.featured-card-thumb {
+  width: 100%;
+  aspect-ratio: 16/10;
+  object-fit: cover;
+  display: block;
+}
+.featured-card-thumb-placeholder {
+  width: 100%;
+  aspect-ratio: 16/10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.9);
+}
+.featured-card-info {
+  padding: 6px 8px;
+}
+.featured-card-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f0fdf4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 1px;
+}
+.featured-card-cat {
+  font-size: 9px;
+  color: rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.featured-card-remove {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.2s;
+  z-index: 5;
+}
+.featured-card:hover .featured-card-remove {
+  opacity: 1;
+}
+.featured-carousel-nav {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.featured-nav-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  flex-shrink: 0;
+}
+.featured-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+/* Dot indicators — one per card, scrollable */
+.featured-dots {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+  margin-top: 8px;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.featured-dot {
+  width: 5px;
+  height: 5px;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border: none;
+  padding: 0;
+  flex-shrink: 0;
+}
+.featured-dot.active {
+  width: 16px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.85);
+}
+.featured-dot:hover {
+  background: rgba(255, 255, 255, 0.5);
+}
+.featured-empty {
+  padding: 20px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+}

@@ -1,0 +1,354 @@
+// API client for BankResaneh API
+
+const TOKEN_KEY = 'bankresaneh_token';
+
+function isHostedPreview(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hostname = window.location.hostname.toLowerCase();
+  const isPreviewHost = hostname.endsWith('.workers.dev') || hostname.endsWith('.onrender.com');
+  return isPreviewHost && /bankresaneh-(?:visual-)?preview/i.test(hostname);
+}
+
+function configuredHostedApiBase(): string {
+  return (process.env.NEXT_PUBLIC_BANKRESANEH_API_BASE || '').trim().replace(/\/+$/, '');
+}
+
+function defaultApiBase(): string {
+  // Hosted Cloudflare preview must call its same-origin Worker proxy. Never
+  // expose the Render origin to browsers or let stale build-time API settings
+  // bypass the authenticated proxy/CORS boundary.
+  if (isHostedPreview()) return typeof window !== 'undefined' ? window.location.origin : '';
+
+  const configured = configuredHostedApiBase();
+  if (configured) return configured;
+
+  if (typeof window !== 'undefined') {
+    const currentPort = window.location.port;
+    const currentHost = window.location.hostname;
+    if (currentPort === '81' || currentPort === '' || currentPort === '443' || currentHost.includes('space-z.ai')) return window.location.origin;
+  }
+  return 'http://127.0.0.1:3002';
+}
+
+function getStoredApiBase(): string | null {
+  if (typeof window === 'undefined') return null;
+  const custom = localStorage.getItem('server_url');
+  if (!custom) return null;
+
+  // A Worker URL is the frontend origin, never the standalone API. Discard
+  // stale preview values saved by older builds while preserving custom APIs.
+  if (isHostedPreview()) {
+    try {
+      const saved = new URL(custom);
+      if (saved.origin === window.location.origin ||
+          (saved.hostname.endsWith('.workers.dev') && /bankresaneh-(?:visual-)?preview/i.test(saved.hostname))) {
+        return null;
+      }
+    } catch {
+      // Keep malformed values on the existing connection-error path.
+    }
+  }
+  return custom;
+}
+
+export function getApiBase(): string {
+  return getStoredApiBase() || defaultApiBase();
+}
+
+export function getApiUrl(path: string, baseOverride?: string): string {
+  const cleanPath = path.replace(/^\/+/, '');
+  const stored = getStoredApiBase();
+  const selected = (isHostedPreview() ? '' : (baseOverride ?? stored ?? '')).trim();
+  const base = (selected || getApiBase()).replace(/\/+$/, '');
+  const isGatewayHost = typeof window !== 'undefined'
+    && (window.location.port === '81' || window.location.port === '' || window.location.port === '443' || window.location.hostname.includes('space-z.ai'));
+  const isCurrentGateway = typeof window !== 'undefined' && isGatewayHost && base === window.location.origin;
+  if (isCurrentGateway) {
+    const separator = cleanPath.includes('?') ? '&' : '?';
+    return base + '/' + cleanPath + separator + 'XTransformPort=3002';
+  }
+  return base + '/' + cleanPath;
+}
+
+export function setApiBase(url: string): void {
+  if (typeof window === 'undefined') return;
+  const cleaned = (url || '').trim().replace(/\/+$/, '');
+  const previous = (localStorage.getItem('server_url') || defaultApiBase()).replace(/\/+$/, '');
+  const next = cleaned || defaultApiBase();
+  if (previous !== next) localStorage.removeItem(TOKEN_KEY);
+  if (cleaned) localStorage.setItem('server_url', cleaned);
+  else localStorage.removeItem('server_url');
+}
+
+export function getApiBaseUrl(): string { return getApiBase(); }
+export function getShowImageUrl(showNum: number): string { return getApiUrl('api/image/' + showNum); }
+
+export interface User {
+  id: number;
+  username: string;
+  role: 'admin' | 'editor' | 'viewer';
+  name: string;
+  jobTitle?: string;
+  deputy?: string;
+  avatar?: string;
+  phone?: string;
+  createdAt?: number;
+  lastSeen?: number;
+  online?: boolean;
+  mustChangePassword?: boolean;
+  isActive?: boolean;
+  isSuperAdmin?: boolean;
+  permissions?: string[];
+}
+
+// Exported so SPA code that calls Next.js API routes directly (e.g.
+// /api/fetch-show-info, /api/translate) can attach the Bearer token too —
+// those routes are permission-guarded server-side and returned 403 when the
+// header was missing ("لینک عکس رو اضافه نمیکنه" bug).
+export function authHeaders(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  const token = localStorage.getItem(TOKEN_KEY);
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = 'Bearer ' + token;
+  // Next.js route handlers need the same selected API backend as direct API
+  // calls so authentication does not silently fall back to the desktop host.
+  try {
+    headers['X-BankResaneh-Api-Base'] = new URL(getApiBase()).origin;
+  } catch {
+    // Invalid server URLs are rejected by getApiUrl before the request.
+  }
+  return headers;
+}
+
+// Centralized session-expiry handling. When any authenticated request
+// receives a 401, we clear the stale token and emit a single debounced
+// "session-expired" event so the UI can log out and show ONE toast instead
+// of re-surfacing "احراز هویت لازم است" on every failed action.
+let lastSessionExpiredAt = 0;
+
+export function isAuthError(error: unknown): boolean {
+  return error instanceof Error && (error as any).isAuthExpired === true;
+}
+
+/**
+ * Centralized 401 handler for raw fetch() callers (the ones that bypass the
+ * `request()` wrapper, e.g. fetch-show-info / import-image). Call this right
+ * after a fetch resolves: it returns true when the response was a 401 (session
+ * expired), in which case the caller MUST skip its own per-action toast — the
+ * global handler already clears the token, fires a single debounced
+ * session-expired event, and the app logs out once. This is what stops the
+ * "احراز هویت لازم است" toast from popping up on every single action.
+ *
+ * Usage:
+ *   const res = await fetch(url, { headers: authHeaders() });
+ *   if (handleAuthFailure(res)) return;        // 401 handled globally
+ *   const data = await res.json().catch(() => ({}));
+ *   if (!res.ok) { showToast(data.error); return; }
+ */
+export function handleAuthFailure(res: Response): boolean {
+  if (res.status !== 401 || typeof window === 'undefined') return false;
+  localStorage.removeItem(TOKEN_KEY);
+  const now = Date.now();
+  if (now - lastSessionExpiredAt > 4000) {
+    lastSessionExpiredAt = now;
+    window.dispatchEvent(new CustomEvent('bankresaneh:session-expired'));
+  }
+  return true;
+}
+
+async function request<T = any>(url: string, options: RequestInit = {}): Promise<T> {
+  const res = await fetch(url, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers },
+  });
+  // 401 = session expired/invalid. Handle centrally: clear the stale token,
+  // fire a single debounced event, and throw a tagged error so callers can
+  // suppress their per-action toasts (the global handler already informed
+  // the user and returned them to the login screen).
+  if (handleAuthFailure(res)) {
+    const err = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
+    err.isAuthExpired = true;
+    throw err;
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'درخواست ناموفق بود (' + res.status + ')');
+  }
+  return data;
+}
+
+export const api = {
+  async login(username: string, password: string) {
+    const data = await request<{ token: string; user: User }>(getApiUrl('api/auth/login'), {
+      method: 'POST', body: JSON.stringify({ username, password }),
+    });
+    if (typeof window !== 'undefined') localStorage.setItem(TOKEN_KEY, data.token);
+    return data;
+  },
+  async logout() {
+    const token = typeof window !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null;
+    if (token) {
+      try {
+        await fetch(getApiUrl('api/auth/logout'), {
+          method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ token }),
+        });
+      } catch {}
+    }
+    if (typeof window !== 'undefined') localStorage.removeItem(TOKEN_KEY);
+  },
+  async getShows() { return request<{ shows: any[]; pagination?: { totalPages?: number } }>(getApiUrl('api/shows?page=1&limit=500')); },
+  async getAllShows() {
+    const all: any[] = [];
+    let page = 1;
+    let totalPages = 1;
+    do {
+      const result = await request<{ shows: any[]; pagination?: { totalPages?: number } }>(
+        getApiUrl('api/shows?page=' + page + '&limit=500')
+      );
+      all.push(...(Array.isArray(result.shows) ? result.shows : []));
+      totalPages = Math.max(1, Number(result.pagination?.totalPages) || 1);
+      page += 1;
+      if (page > 10000) throw new Error('تعداد صفحات آرشیو غیرعادی است');
+    } while (page <= totalPages);
+    return all;
+  },
+  async searchShows(params: { query?: string; category?: string; page?: number; limit?: number }) {
+    const query = new URLSearchParams();
+    if (params.query) query.set('q', params.query);
+    if (params.category) query.set('category', params.category);
+    query.set('page', String(Math.max(1, params.page || 1)));
+    query.set('limit', String(Math.min(100, Math.max(1, params.limit || 30))));
+    return request<{
+      shows: unknown[];
+      pagination: { page: number; limit: number; total: number; totalPages: number };
+      query: string;
+    }>(getApiUrl('api/shows/search?' + query.toString()));
+  },
+  async saveShow(show: any) { return request(getApiUrl('api/shows'), { method: 'POST', body: JSON.stringify(show) }); },
+  async updateShow(show: any) {
+    return request(getApiUrl('api/shows/' + encodeURIComponent(show.num)), { method: 'PUT', body: JSON.stringify(show) });
+  },
+  async deleteShow(num: number) { return request(getApiUrl('api/shows?num=' + encodeURIComponent(num)), { method: 'DELETE' }); },
+  async fetchImage(data: { num: number; imdb?: string; wikipedia?: string; name?: string }) {
+    return request(getApiUrl('api/fetch-image'), { method: 'POST', body: JSON.stringify(data) });
+  },
+  async getProfile() { return request<User>(getApiUrl('api/profile')); },
+  async updateProfile(data: Partial<User>) { return request<User>(getApiUrl('api/profile'), { method: 'PUT', body: JSON.stringify(data) }); },
+  async changePassword(oldPassword: string, newPassword: string) {
+    const data = await request<{ success: boolean; token?: string; user?: User }>(
+      getApiUrl('api/auth/change-password'),
+      { method: 'PUT', body: JSON.stringify({ oldPassword, newPassword }) }
+    );
+    // The API now rotates the session and returns a fresh token. Persist it
+    // immediately so subsequent requests use the new token instead of the
+    // now-invalidated old one (which was the root cause of the 401
+    // "Unauthorized" errors the user saw after changing password).
+    if (data?.token && typeof window !== 'undefined') {
+      localStorage.setItem(TOKEN_KEY, data.token);
+    }
+    return data;
+  },
+  async getCustomGenres() {
+    return request<{ genres: Array<{ id: string; nameFa: string; name?: string; color: string; description: string; aliases?: string[]; isActive?: boolean }> }>(getApiUrl('api/genres'));
+  },
+  async createCustomGenre(genre: { id: string; nameFa: string; name?: string; color: string; description: string; aliases?: string[] }) {
+    return request<{ genre: typeof genre }>(getApiUrl('api/genres'), { method: 'POST', body: JSON.stringify(genre) });
+  },
+  async updateCustomGenre(genre: { id: string; nameFa: string; name?: string; color: string; description: string; aliases?: string[] }) {
+    return request<{ genre: typeof genre; migratedCount?: number }>(getApiUrl('api/genres?id=' + encodeURIComponent(genre.id)), { method: 'PUT', body: JSON.stringify(genre) });
+  },
+  async deleteCustomGenre(id: string) {
+    return request<{ success: boolean; affectedShows?: number }>(getApiUrl('api/genres?id=' + encodeURIComponent(id)), { method: 'DELETE' });
+  },
+
+  async getGenreFileInfo(genreId: string) {
+    return request<{ name: string; type: string; size: number; updatedAt: number }>(
+      getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file')
+    );
+  },
+  async uploadGenreFile(genreId: string, file: File) {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await fetch(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'), {
+      method: 'POST',
+      headers: authHeaders(),
+      body: form,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'بارگذاری فایل ناموفق بود');
+    return data;
+  },
+  async downloadGenreFile(genreId: string) {
+    const response = await fetch(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file?download=1'), {
+      headers: authHeaders(),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || 'دریافت فایل ناموفق بود');
+    }
+    const disposition = response.headers.get('Content-Disposition') || '';
+    const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+    let filename = 'genre-attachment';
+    if (encodedName) {
+      try { filename = decodeURIComponent(encodedName); } catch { filename = encodedName; }
+    }
+    return { blob: await response.blob(), filename };
+  },
+  async deleteGenreFile(genreId: string) {
+    return request<{ success: boolean }>(
+      getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'),
+      { method: 'DELETE' }
+    );
+  },
+  async getUsers() { const data = await request<{ users: User[] }>(getApiUrl('api/users')); return data.users || []; },
+  async getCurrentUser(signal?: AbortSignal): Promise<User | null> {
+    if (typeof window === 'undefined' || !localStorage.getItem(TOKEN_KEY)) return null;
+    try {
+      const response = await fetch(getApiUrl('api/auth/me'), {
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        signal,
+      });
+      if (!response.ok) return null;
+      return await response.json() as User;
+    } catch {
+      return null;
+    }
+  },
+  async updateUser(id: number, data: any) { return request(getApiUrl('api/users?id=' + encodeURIComponent(id)), { method: 'PUT', body: JSON.stringify(data) }); },
+  async deleteUser(id: number) { return request(getApiUrl('api/users?id=' + encodeURIComponent(id)), { method: 'DELETE' }); },
+  async createUser(data: any) { return request(getApiUrl('api/users'), { method: 'POST', body: JSON.stringify(data) }); },
+  async submitSuggestion(data: { message: string; category?: string }) {
+    return request<{ success: boolean; id: number; message: string }>(getApiUrl('api/suggestions'), { method: 'POST', body: JSON.stringify(data) });
+  },
+  async getSuggestions(limit = 100) {
+    return request<{ suggestions: Array<{ id: number; userId: number; username: string; message: string; category: string; status: string; adminNote: string; createdAt: number; updatedAt: number }> }>(getApiUrl('api/suggestions?limit=' + limit));
+  },
+  async updateSuggestion(id: number, data: { status: string; adminNote?: string }) {
+    return request<{ success: boolean }>(getApiUrl('api/suggestions?id=' + encodeURIComponent(id)), { method: 'PUT', body: JSON.stringify(data) });
+  },
+  async getSuggestionsSettings() {
+    return request<{ enabled: boolean; adminViewAllowed?: boolean; updatedAt?: string }>(getApiUrl('api/settings/suggestions'));
+  },
+  async updateSuggestionsSettings(data: { enabled?: boolean; adminViewAllowed?: boolean }) {
+    return request<{ ok: boolean; settings: { enabled: boolean; adminViewAllowed: boolean; updatedAt: string } }>(
+      getApiUrl('api/settings/suggestions'),
+      { method: 'POST', body: JSON.stringify(data) },
+    );
+  },
+  async getActivity(limit?: number) {
+    const url = getApiUrl('api/activity') + (limit ? '?limit=' + limit : '');
+    const data = await request<{ logs: any[] }>(url);
+    return data.logs || [];
+  },
+  async trackAnalytics(action: string, targetType = 'show', targetId = '', details = '') {
+    try {
+      await request(getApiUrl('api/analytics/track'), {
+        method: 'POST', body: JSON.stringify({ action, targetType, targetId, details }),
+      });
+    } catch { /* non-critical — analytics should never block UX */ }
+  },
+  async getAnalyticsReport(days = 30) {
+    return request<any>(getApiUrl('api/analytics/report?days=' + days));
+  },
+};

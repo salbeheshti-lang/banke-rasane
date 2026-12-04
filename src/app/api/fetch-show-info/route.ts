@@ -1,0 +1,381 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { gatePermissionAny } from '@/lib/server-auth';
+export const runtime = 'nodejs';
+const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
+const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
+
+function decodeHtml(s: string): string {
+  return s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
+}
+function cleanQuery(s: string): string {
+  return (s||'').replace(/[?!]+$/,'').replace(/\(.*?\)/g,' ').replace(/[–—-]/g,' ').replace(/\s+/g,' ').trim();
+}
+function normalizeTitle(s: string): string {
+  return cleanQuery(s).toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+async function fetchImdbPoster(imdbId: string): Promise<string | null> {
+  // IMDb pages are behind AWS WAF bot protection — datacenter IPs (Workers,
+  // Render, CI) receive a 202 challenge instead of HTML, so og:image scraping
+  // usually fails. Try IMDb's suggestion API first (the imdb.com search-box
+  // backend, NOT WAF-protected) which returns the primary artwork for any
+  // title, then fall back to scraping the page meta tags.
+  const suggestResponse = await fetchRetry(
+    `https://v2.sg.media-imdb.com/suggestion/t/${encodeURIComponent(imdbId)}.json`,
+    { headers: { 'User-Agent': UA, Accept: 'application/json' } },
+    2,
+  );
+  if (suggestResponse) {
+    try {
+      const data: any = await suggestResponse.json();
+      const entry = Array.isArray(data?.d) ? data.d.find((item: any) => item?.id === imdbId) : null;
+      const imageUrl = typeof entry?.i?.imageUrl === 'string' ? entry.i.imageUrl : '';
+      if (imageUrl && /^https:\/\//i.test(imageUrl)) {
+        try {
+          const image = new URL(imageUrl);
+          if (image.protocol === 'https:' && (image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) {
+            return image.href;
+          }
+        } catch {
+          // Ignore malformed suggestion URLs and try scraping.
+        }
+      }
+    } catch {
+      // Malformed suggestion JSON — fall through to scraping.
+    }
+  }
+
+  // OMDb sometimes returns a valid title record without a poster. Fall back to
+  // IMDb's public page metadata so editing can still import the title artwork.
+  const pageUrl = `https://www.imdb.com/title/${encodeURIComponent(imdbId)}/`;
+  const response = await fetchRetry(pageUrl, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Accept': 'text/html,application/xhtml+xml',
+      'Accept-Language': 'en-US,en;q=0.9',
+    },
+  }, 1);
+  if (!response) return null;
+  const html = await response.text();
+  const candidates = [
+    /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
+    /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i,
+  ];
+  for (const pattern of candidates) {
+    const match = html.match(pattern);
+    if (!match?.[1]) continue;
+    const imageUrl = decodeHtml(match[1].replace(/\\u0026/g, '&'));
+    try {
+      const image = new URL(imageUrl);
+      if (image.protocol === 'https:' && (image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) {
+        return image.href;
+      }
+    } catch {
+      // Ignore malformed metadata URLs and try the next candidate.
+    }
+  }
+  return null;
+}
+
+async function fetchCommonsFileImage(fileTitle: string): Promise<string | null> {
+  const title = String(fileTitle || '').trim();
+  if (!/^File:/i.test(title)) return null;
+  const response = await fetchRetry(
+    'https://commons.wikimedia.org/w/api.php?action=query&prop=imageinfo&iiprop=url&iiurlwidth=1200&format=json&titles=' + encodeURIComponent(title),
+    { headers: { 'User-Agent': UA, 'Accept': 'application/json' } },
+    1,
+  );
+  if (!response) return null;
+  const data = await response.json();
+  const page = Object.values(data?.query?.pages || {})[0] as any;
+  const candidate = page?.imageinfo?.[0]?.thumburl || page?.imageinfo?.[0]?.url;
+  if (typeof candidate !== 'string') return null;
+  try {
+    const image = new URL(candidate);
+    if (image.protocol === 'https:' && (image.hostname === 'upload.wikimedia.org' || image.hostname === 'thumb.wikimedia.org')) return image.href;
+  } catch {
+    // Ignore malformed Commons image URLs.
+  }
+  return null;
+}
+
+async function fetchWikipediaShowImage(title: string): Promise<string | null> {
+  const query = cleanQuery(title);
+  if (!query) return null;
+
+  // Search the English and Persian encyclopedias before falling back to
+  // Wikimedia Commons. This matters for Iranian programmes whose articles
+  // or studio images are indexed only in Persian.
+  for (const lang of ['en', 'fa']) {
+    const search = await fetchRetry(
+      `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=0&gsrlimit=6&prop=pageimages&piprop=original|thumbnail&pithumbsize=1200&format=json`,
+      { headers: { 'User-Agent': UA, 'Accept': 'application/json' } },
+      1,
+    );
+    if (!search) continue;
+    const data = await search.json();
+    const pages = Object.values(data?.query?.pages || {}) as any[];
+    const normalizedQuery = normalizeTitle(query);
+    for (const page of pages) {
+      // Require a close title match; never attach the first vaguely related
+      // Wikipedia image to an unrelated programme with an ambiguous name.
+      if (normalizeTitle(String(page?.title || '')) !== normalizedQuery) continue;
+      const candidate = page?.original?.source || page?.thumbnail?.source;
+      if (typeof candidate !== 'string') continue;
+      try {
+        const image = new URL(candidate);
+        if (image.protocol === 'https:' && image.hostname === 'upload.wikimedia.org') return image.href;
+      } catch {
+        // Ignore malformed image URLs and continue to the next result.
+      }
+    }
+  }
+
+  const commons = await fetchRetry(
+    `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url&iiurlwidth=1200&format=json`,
+    { headers: { 'User-Agent': UA, 'Accept': 'application/json' } },
+    1,
+  );
+  if (!commons) return null;
+  const commonsData = await commons.json();
+  const files = Object.values(commonsData?.query?.pages || {}) as any[];
+  for (const file of files) {
+    const fileTitle = normalizeTitle(String(file?.title || '').replace(/^File:/i, '').replace(/\.[a-z0-9]+$/i, ''));
+    if (!fileTitle.includes(normalizeTitle(query))) continue;
+    const candidate = file?.imageinfo?.[0]?.thumburl || file?.imageinfo?.[0]?.url;
+    if (typeof candidate !== 'string') continue;
+    try {
+      const image = new URL(candidate);
+      if (image.protocol === 'https:' && image.hostname === 'upload.wikimedia.org') return image.href;
+    } catch {
+      // Ignore malformed Commons results.
+    }
+  }
+  return null;
+}
+
+async function fetchRetry(url: string, opts: any = {}, retries = 2) {
+  for (let i=0; i<=retries; i++) {
+    try { const r = await fetch(url, { ...opts, signal: opts.signal || AbortSignal.timeout(12000) }); if (r.ok) return r; if (r.status===429) { await new Promise(x=>setTimeout(x,3000*(i+1))); continue; } }
+    catch(e) { if (i===retries) throw e; await new Promise(x=>setTimeout(x,1500)); }
+  }
+  return null;
+}
+
+export async function POST(request: NextRequest) {
+  // --- Auth: requires add_shows or edit_shows permission (admin/editor by default).
+  // Previously this endpoint was unauthenticated and used the project's shared
+  // public OMDB API key — anyone could call it and exhaust the daily quota. ---
+  const gate = await gatePermissionAny(request, 'add_shows', 'edit_shows');
+  if (!gate.ok) {
+    const error = gate.reason === 'unauthenticated'
+      ? 'احراز هویت لازم است'
+      : gate.reason === 'password-change-required'
+        ? 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید'
+        : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
+    return NextResponse.json({ error }, { status: gate.status });
+  }
+  try {
+    const { url, category = '', showName = '', isDecor: explicitIsDecor } = await request.json();
+    const isDecor = typeof explicitIsDecor === 'boolean'
+      ? explicitIsDecor
+      : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
+    const info: Record<string,string> = {};
+
+    // ── Name-only search mode ──────────────────────────────────────────
+    // When the user provides just a program name (no URL), automatically
+    // search OMDb first, then Wikipedia (English + Persian), and return the
+    // best match with title + description + image + links. This lets admins
+    // add a program by typing its name instead of hunting for a URL.
+    if (typeof url !== 'string' || !url.trim()) {
+      const nameQuery = cleanQuery(String(showName || ''));
+      if (!nameQuery) return NextResponse.json({ error: 'نام برنامه یا لینک IMDb/ویکی‌پدیا لازم است' }, { status: 400 });
+
+      // 1) OMDb by-title search
+      try {
+        const r = await fetchRetry(`https://www.omdbapi.com/?s=${encodeURIComponent(nameQuery)}&apikey=${encodeURIComponent(OMDB_API_KEY)}`, {}, 1);
+        if (r) {
+          const d = await r.json();
+          const normalizedQuery = normalizeTitle(nameQuery);
+          const first = Array.isArray(d.Search)
+            ? d.Search.find((candidate: any) => normalizeTitle(String(candidate?.Title || '')) === normalizedQuery)
+            : null;
+          if (first?.imdbID) {
+            const dr = await fetchRetry(`https://www.omdbapi.com/?i=${encodeURIComponent(first.imdbID)}&apikey=${encodeURIComponent(OMDB_API_KEY)}&plot=full`, {}, 1);
+            if (dr) {
+              const record = await dr.json();
+              if (record?.Response === 'True') {
+                if (record.Title) info.title = record.Title;
+                if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
+                if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) info.image = record.Poster;
+                if (record.Country && record.Country !== 'N/A') info.country = record.Country;
+                if (record.Year && record.Year !== 'N/A') info.year = record.Year;
+                info.imdbUrl = `https://www.imdb.com/title/${first.imdbID}/`;
+              }
+            }
+          }
+        }
+      } catch { /* OMDb unreachable — fall through to Wikipedia */ }
+
+      // 2) Wikipedia search (English + Persian) — fill title/description/image if OMDb missed
+      if (!info.title || !info.image) {
+        for (const lang of ['en', 'fa']) {
+          if (info.title && info.image) break;
+          try {
+            const sr = await fetchRetry(`https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srnamespace=0&srlimit=3&format=json&srsearch=${encodeURIComponent(nameQuery)}`, { headers: { 'User-Agent': UA } }, 1);
+            if (!sr) continue;
+            const sd = await sr.json();
+            const exactPage = (sd?.query?.search || []).find((candidate: any) => normalizeTitle(String(candidate?.title || '')) === normalizeTitle(nameQuery));
+            const pageTitle = exactPage?.title;
+            if (!pageTitle) continue;
+            const r = await fetchRetry(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(pageTitle)}`, { headers: { 'User-Agent': UA } }, 1);
+            if (!r) continue;
+            const d = await r.json();
+            if (!info.title && d.title) info.title = d.title;
+            if (!info.description && d.extract) info.description = d.extract;
+            if (!info.image) {
+              if (d.originalimage?.source) info.image = d.originalimage.source;
+              else if (d.thumbnail?.source) info.image = d.thumbnail.source;
+            }
+            if (!info.wikiUrl) info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
+          } catch { /* ignore — try next lang */ }
+        }
+      }
+
+      // 3) Decor fallback: if still no image, try Wikimedia Commons
+      if (!info.image && isDecor) {
+        const decorImage = await fetchWikipediaShowImage(info.title || nameQuery);
+        if (decorImage) info.image = decorImage;
+      }
+
+      if (!info.title && !info.description && !info.image) {
+        return NextResponse.json({ error: 'برنامه‌ای با این نام پیدا نشد. نام را دقیق‌تر وارد کنید یا لینک IMDb/ویکی‌پدیا را مستقیم بدهید.' }, { status: 404 });
+      }
+      return NextResponse.json({ info });
+    }
+
+    // ── URL mode (existing behavior) ───────────────────────────────────
+    let parsed: URL;
+    try { parsed = new URL(url); } catch { return NextResponse.json({ error: 'لینک معتبر نیست' }, { status: 400 }); }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || (parsed.port && parsed.port !== '443')) return NextResponse.json({ error: 'فقط لینک HTTPS معتبر و بدون اطلاعات ورود پذیرفته می‌شود' }, { status: 400 });
+    const host = parsed.hostname.toLowerCase();
+    const isImdb = host === 'imdb.com' || host.endsWith('.imdb.com');
+    const isWikipedia = host === 'wikipedia.org' || host.endsWith('.wikipedia.org');
+    const isCommons = host === 'commons.wikimedia.org';
+    if (!isImdb && !isWikipedia && !isCommons) return NextResponse.json({ error: 'فعلاً فقط لینک IMDb، ویکی‌پدیا و صفحهٔ فایل ویکی‌مدیا پشتیبانی می‌شود' }, { status: 400 });
+
+    if (isCommons) {
+      let fileTitle = parsed.searchParams.get('title') || '';
+      if (!fileTitle && parsed.pathname.startsWith('/wiki/')) {
+        try { fileTitle = decodeURIComponent(parsed.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' '); }
+        catch { return NextResponse.json({ error: 'عنوان فایل ویکی‌مدیا معتبر نیست' }, { status: 400 }); }
+      }
+      if (!/^File:/i.test(fileTitle.trim())) {
+        return NextResponse.json({ error: 'لینک باید به صفحهٔ File در ویکی‌مدیا اشاره کند' }, { status: 400 });
+      }
+      const image = await fetchCommonsFileImage(fileTitle);
+      if (!image) return NextResponse.json({ error: 'تصویر این فایل در ویکی‌مدیا قابل دریافت نیست' }, { status: 404 });
+      info.image = image;
+      return NextResponse.json({ info });
+    }
+
+    if (isImdb) {
+      const imdbMatch = parsed.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || parsed.href.match(/\b(tt\d+)\b/i);
+      const searchQuery = parsed.searchParams.get('q') || parsed.searchParams.get('s');
+      let record: any = null;
+      if (imdbMatch) {
+        const r = await fetchRetry(`https://www.omdbapi.com/?i=${imdbMatch[1]}&apikey=${encodeURIComponent(OMDB_API_KEY)}&plot=full`, {}, 1);
+        if (r) record = await r.json();
+      } else if (searchQuery) {
+        const r = await fetchRetry(`https://www.omdbapi.com/?s=${encodeURIComponent(cleanQuery(searchQuery))}&apikey=${encodeURIComponent(OMDB_API_KEY)}`, {}, 1);
+        if (r) {
+          const d = await r.json();
+          const first = Array.isArray(d.Search) ? d.Search[0] : null;
+          if (first?.imdbID) {
+            const dr = await fetchRetry(`https://www.omdbapi.com/?i=${encodeURIComponent(first.imdbID)}&apikey=${encodeURIComponent(OMDB_API_KEY)}&plot=full`, {}, 1);
+            if (dr) record = await dr.json();
+          }
+        }
+      }
+      if (record?.Response === 'True') {
+        if (record.Title) info.title = record.Title;
+        if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
+        // The user pasted an EXPLICIT IMDb URL — they want this title's
+        // artwork regardless of genre. (The old `!isDecor` guard skipped
+        // posters for decor programs and left the user with "no image",
+        // which contradicted the product requirement that any IMDb link
+        // must resolve an image.)
+        if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) info.image = record.Poster;
+        if (record.imdbRating && record.imdbRating !== 'N/A') info.rating = record.imdbRating;
+        if (record.Genre && record.Genre !== 'N/A') info.genres = record.Genre;
+        if (record.Year && record.Year !== 'N/A') info.year = record.Year;
+        if (record.Runtime && record.Runtime !== 'N/A') info.duration = record.Runtime;
+        if (record.Director && record.Director !== 'N/A') info.director = record.Director;
+        if (record.Actors && record.Actors !== 'N/A') info.actors = record.Actors;
+        if (record.Country && record.Country !== 'N/A') info.country = record.Country;
+        info.imdbUrl = parsed.href;
+      }
+      // Prefer the poster belonging to the exact IMDb title ID. Do not
+      // replace it with a loosely matched Wikipedia search result (which can
+      // return an unrelated image for ambiguous titles such as "Top Gear").
+      if (!info.image && imdbMatch) {
+        const fallbackPoster = await fetchImdbPoster(imdbMatch[1]);
+        if (fallbackPoster) info.image = fallbackPoster;
+      }
+      // Only use Wikipedia/Wikimedia as a last resort when IMDb has no image.
+      if (!info.image && (isDecor || info.title || showName)) {
+        // In decor mode the user-supplied programme name is more reliable
+        // than an IMDb episode title; search for the programme/studio image.
+        const fallbackTitle = isDecor && showName
+          ? String(showName)
+          : (info.title || String(showName || ''));
+        const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
+        if (fallbackImage) info.image = fallbackImage;
+      }
+    }
+
+    if (isWikipedia) {
+      const lang = host.split('.')[0] && host.split('.')[0] !== 'www' ? host.split('.')[0] : 'en';
+      let pageTitle = '';
+      if (parsed.pathname.startsWith('/wiki/')) {
+        pageTitle = decodeURIComponent(parsed.pathname.slice('/wiki/'.length).split('/')[0].replace(/_/g, ' '));
+      } else {
+        const query = parsed.searchParams.get('search') || parsed.searchParams.get('title');
+        if (query) {
+          const sr = await fetchRetry(`https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srnamespace=0&srlimit=5&format=json&srsearch=${encodeURIComponent(cleanQuery(query))}`, { headers: { 'User-Agent': UA } }, 1);
+          if (sr) {
+            const sd = await sr.json();
+            pageTitle = sd?.query?.search?.[0]?.title || '';
+          }
+        }
+      }
+      if (pageTitle) {
+        const r = await fetchRetry(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(pageTitle)}`, { headers: { 'User-Agent': UA } }, 1);
+        if (r) {
+          const d = await r.json();
+          if (d.title) info.title = d.title;
+          if (d.extract) info.description = d.extract;
+          if (d.originalimage?.source) info.image = d.originalimage.source;
+          else if (d.thumbnail?.source) info.image = d.thumbnail.source;
+          info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
+        }
+      }
+      if (!info.image && (isDecor || info.title || showName)) {
+        const fallbackTitle = isDecor && showName
+          ? String(showName)
+          : (info.title || pageTitle || String(showName || ''));
+        const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
+        if (fallbackImage) info.image = fallbackImage;
+      }
+    }
+
+    if (!info.title && !info.description && !info.image) {
+      return NextResponse.json({ error: 'اطلاعات قابل استخراج نیست؛ لینک را بررسی کنید یا لینک صفحهٔ دقیق برنامه را بفرستید' }, { status: 404 });
+    }
+    return NextResponse.json({ info });
+  } catch (e) {
+    return NextResponse.json({ error: 'خطا در دریافت اطلاعات' }, { status: 500 });
+  }
+}
