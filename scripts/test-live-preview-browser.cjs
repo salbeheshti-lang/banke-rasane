@@ -512,6 +512,8 @@ let browser;
       // Reproduce a stale API origin left by an older build. Hosted preview
       // must ignore it and keep both the feature request and session probe on
       // the same-origin Worker proxy.
+      // Restore the known-good login token after the long image-card sweep; earlier fixture probes may have cleared browser state.
+      await page.evaluate(token => localStorage.setItem('bankresaneh_token', token), loginData.token);
       await page.evaluate(() => localStorage.setItem('server_url', 'https://bankresaneh-preview-api.onrender.com'));
       let authProbeApiOrigin = null;
       const captureAuthProbeOrigin = request => {
