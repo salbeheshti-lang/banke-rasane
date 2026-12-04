@@ -498,6 +498,17 @@ let browser;
       // the selected editor fixture before locating its card for the auth test.
       await imageSearch.fill(imageCandidate.name);
 
+      // Reproduce a feature endpoint returning 401 while /api/auth/me still
+      // confirms the signed-in session. The editor must remain open and must
+      // not clear the user's token or return to the login screen.
+      const editorCard = page.locator('.premium-show-card').filter({
+        has: page.getByRole('heading', { name: imageCandidate.name, exact: true }),
+      }).first();
+      await editorCard.click();
+      await page.getByRole('button', { name: /ویرایش/ }).last().click();
+      const autoFetchInput = page.getByPlaceholder('نام برنامه را بالا وارد کنید یا لینک IMDb / Wikipedia / Wikimedia Commons');
+      await autoFetchInput.waitFor({ state: 'visible', timeout: 15_000 });
+
       // A transient feature-level 401 must be retried once when the same
       // stored token still passes /api/auth/me. This prevents a false auth
       // toast from blocking an otherwise valid image/metadata action.
@@ -530,16 +541,6 @@ let browser;
       diagnostics.featureAuthRetry = { result: 'PASS', firstStatus: 401, retryStatus: 200, attempts: metadataRetryAttempts };
       await page.unroute('**/api/fetch-show-info');
 
-      // Reproduce a feature endpoint returning 401 while /api/auth/me still
-      // confirms the signed-in session. The editor must remain open and must
-      // not clear the user's token or return to the login screen.
-      const editorCard = page.locator('.premium-show-card').filter({
-        has: page.getByRole('heading', { name: imageCandidate.name, exact: true }),
-      }).first();
-      await editorCard.click();
-      await page.getByRole('button', { name: /ویرایش/ }).last().click();
-      const autoFetchInput = page.getByPlaceholder('نام برنامه را بالا وارد کنید یا لینک IMDb / Wikipedia / Wikimedia Commons');
-      await autoFetchInput.waitFor({ state: 'visible', timeout: 15_000 });
       await page.route('**/api/fetch-show-info', route => route.fulfill({
         status: 401,
         contentType: 'application/json',
