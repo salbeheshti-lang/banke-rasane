@@ -678,6 +678,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
 
   return { ...thumb, image: null };
 }
+
 function generateThumbnailColors(show: TalkShow): { gradient: string; pattern: string; accent: string } {
   // Extract colors from show's color field
   const colorStr = show.colors || '';
