@@ -15,6 +15,36 @@ function normalizeTitle(s: string): string {
 }
 
 async function fetchImdbPoster(imdbId: string): Promise<string | null> {
+  // IMDb pages are behind AWS WAF bot protection — datacenter IPs (Workers,
+  // Render, CI) receive a 202 challenge instead of HTML, so og:image scraping
+  // usually fails. Try IMDb's suggestion API first (the imdb.com search-box
+  // backend, NOT WAF-protected) which returns the primary artwork for any
+  // title, then fall back to scraping the page meta tags.
+  const suggestResponse = await fetchRetry(
+    `https://v2.sg.media-imdb.com/suggestion/t/${encodeURIComponent(imdbId)}.json`,
+    { headers: { 'User-Agent': UA, Accept: 'application/json' } },
+    2,
+  );
+  if (suggestResponse) {
+    try {
+      const data: any = await suggestResponse.json();
+      const entry = Array.isArray(data?.d) ? data.d.find((item: any) => item?.id === imdbId) : null;
+      const imageUrl = typeof entry?.i?.imageUrl === 'string' ? entry.i.imageUrl : '';
+      if (imageUrl && /^https:\/\//i.test(imageUrl)) {
+        try {
+          const image = new URL(imageUrl);
+          if (image.protocol === 'https:' && (image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) {
+            return image.href;
+          }
+        } catch {
+          // Ignore malformed suggestion URLs and try scraping.
+        }
+      }
+    } catch {
+      // Malformed suggestion JSON — fall through to scraping.
+    }
+  }
+
   // OMDb sometimes returns a valid title record without a poster. Fall back to
   // IMDb's public page metadata so editing can still import the title artwork.
   const pageUrl = `https://www.imdb.com/title/${encodeURIComponent(imdbId)}/`;
@@ -272,8 +302,12 @@ export async function POST(request: NextRequest) {
       if (record?.Response === 'True') {
         if (record.Title) info.title = record.Title;
         if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
-        // Preserve IMDb/OMDb posters for other genres; decor needs real program/set imagery.
-        if (!isDecor && record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) info.image = record.Poster;
+        // The user pasted an EXPLICIT IMDb URL — they want this title's
+        // artwork regardless of genre. (The old `!isDecor` guard skipped
+        // posters for decor programs and left the user with "no image",
+        // which contradicted the product requirement that any IMDb link
+        // must resolve an image.)
+        if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) info.image = record.Poster;
         if (record.imdbRating && record.imdbRating !== 'N/A') info.rating = record.imdbRating;
         if (record.Genre && record.Genre !== 'N/A') info.genres = record.Genre;
         if (record.Year && record.Year !== 'N/A') info.year = record.Year;
@@ -286,7 +320,7 @@ export async function POST(request: NextRequest) {
       // Prefer the poster belonging to the exact IMDb title ID. Do not
       // replace it with a loosely matched Wikipedia search result (which can
       // return an unrelated image for ambiguous titles such as "Top Gear").
-      if (!isDecor && !info.image && imdbMatch) {
+      if (!info.image && imdbMatch) {
         const fallbackPoster = await fetchImdbPoster(imdbMatch[1]);
         if (fallbackPoster) info.image = fallbackPoster;
       }
