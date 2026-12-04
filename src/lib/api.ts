@@ -173,7 +173,8 @@ export async function confirmSessionExpiry(res: Response): Promise<boolean> {
   const token = localStorage.getItem(TOKEN_KEY);
   if (!token) return handleAuthFailure(res);
   try {
-    const sessionResponse = await fetch(getApiUrl('api/auth/me'), {
+    const sessionUrl = isHostedPreview() ? '/api/auth/me' : getApiUrl('api/auth/me');
+    const sessionResponse = await fetch(sessionUrl, {
       headers: authHeaders(),
       cache: 'no-store',
       signal: AbortSignal.timeout(10_000),
@@ -196,11 +197,10 @@ export async function confirmSessionExpiry(res: Response): Promise<boolean> {
  * carries the same stored Bearer token plus the selected API origin.
  */
 export async function fetchWithSessionRecovery(
-  input: RequestInfo | URL,
+  input: string | URL,
   init: RequestInit = {}
 ): Promise<Response> {
-  const original = new Request(input, init);
-  const first = await fetch(original.clone());
+  const first = await fetch(input, init);
   if (first.status !== 401 || typeof window === 'undefined') return first;
 
   // A real session 401 logs out and clears the token. If /api/auth/me succeeds
@@ -209,14 +209,16 @@ export async function fetchWithSessionRecovery(
   const token = localStorage.getItem(TOKEN_KEY);
   if (!token) return first;
 
-  const headers = new Headers(original.headers);
+  // Reuse the caller's string/FormData body directly. These feature requests
+  // use replayable JSON strings or FormData, avoiding a consumed Request stream.
+  const headers = new Headers(init.headers);
   headers.set('Authorization', 'Bearer ' + token);
   try {
     headers.set('X-BankResaneh-Api-Base', new URL(getApiBase()).origin);
   } catch {
     // The request will retain its existing API routing headers.
   }
-  return fetch(new Request(original, { headers }));
+  return fetch(input, { ...init, headers });
 }
 
 async function request<T = any>(url: string, options: RequestInit = {}): Promise<T> {
