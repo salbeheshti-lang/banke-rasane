@@ -1,0 +1,1296 @@
+     1→import { NextRequest, NextResponse } from 'next/server';
+     2→import fs from 'node:fs';
+     3→import path from 'node:path';
+     4→import { CLIENT_BRANDING } from '@/lib/branding';
+     5→import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
+     6→
+     7→export const runtime = 'nodejs';
+     8→
+     9→function getClientLogoDataUrl(variant: 'white' | 'color'): string {
+    10→  const fileName = path.basename(variant === 'white' ? CLIENT_BRANDING.logoWhitePath : CLIENT_BRANDING.logoColorPath);
+    11→  const candidate = path.join(process.cwd(), 'public', fileName);
+    12→  try {
+    13→    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
+    14→  } catch { /* The report can still be generated without optional client branding. */ }
+    15→  console.warn(`[PDF] Client logo not found: ${fileName}`);
+    16→  return '';
+    17→}
+    18→
+    19→export async function POST(request: NextRequest) {
+    20→  // --- Auth: requires export_reports permission (admin/editor by default).
+    21→  // Previously this endpoint was unauthenticated, allowing anyone to generate
+    22→  // PDFs from caller-supplied show data — a minor abuse vector. ---
+    23→  const gate = await gatePermission(request, 'export_reports');
+    24→  if (!gate.ok) {
+    25→    return NextResponse.json({ error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' }, { status: gate.status });
+    26→  }
+    27→  const user = gate.user;
+    28→  try {
+    29→    const body = await request.json();
+    30→    const shows = body.shows;
+    31→    if (!shows || !Array.isArray(shows) || shows.length === 0) {
+    32→      return NextResponse.json({ error: 'No shows provided' }, { status: 400 });
+    33→    }
+    34→    const apiBase = getApiBaseForRequest(request);
+    35→    if (!apiBase) return NextResponse.json({ error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });
+    36→    const authorization = request.headers.get('Authorization') || '';
+    37→    const settingsResponse = await fetch(apiBase + '/api/settings/report', {
+    38→      headers: { Authorization: authorization }, cache: 'no-store', signal: AbortSignal.timeout(10_000),
+    39→    });
+    40→    if (!settingsResponse.ok) return NextResponse.json({ error: 'دریافت تنظیمات گزارش ناموفق بود' }, { status: settingsResponse.status });
+    41→    const saved = await settingsResponse.json();
+    42→    const title = body.title || saved.title;
+    43→    const subtitle = body.subtitle || saved.subtitle;
+    44→    const organization = body.organization || saved.organization;
+    45→    let logoDataUrl = '';
+    46→    const logoResponse = await fetch(apiBase + '/api/settings/logo', {
+    47→      headers: { Authorization: authorization }, cache: 'no-store', signal: AbortSignal.timeout(10_000),
+    48→    });
+    49→    if (logoResponse.ok) {
+    50→      const mime = logoResponse.headers.get('content-type') || 'image/png';
+    51→      logoDataUrl = `data:${mime};base64,${Buffer.from(await logoResponse.arrayBuffer()).toString('base64')}`;
+    52→    }
+    53→
+    54→    // Generate the legacy printable HTML format for integrations that still use it.
+    55→    const html = generatePDFHtml(shows, {
+    56→      title, subtitle, organization, logoDataUrl,
+    57→      clientLogoWhiteDataUrl: getClientLogoDataUrl('white'),
+    58→      clientLogoDataUrl: getClientLogoDataUrl('color'),
+    59→    });
+    60→
+    61→    return new NextResponse(html, {
+    62→      status: 200,
+    63→      headers: {
+    64→        'Content-Type': 'text/html; charset=utf-8',
+    65→        'Content-Disposition': `attachment; filename="banke-rasane-report-${Date.now()}.html"`,
+    66→      },
+    67→    });
+    68→  } catch (error) {
+    69→    console.error('PDF export error:', error);
+    70→    return NextResponse.json(
+    71→      { error: 'PDF export failed', details: error instanceof Error ? error.message : String(error) },
+    72→      { status: 500 }
+    73→    );
+    74→  }
+    75→}
+    76→
+    77→interface PDFOptions {
+    78→  title: string;
+    79→  subtitle: string;
+    80→  organization: string;
+    81→  logoDataUrl: string;
+    82→  clientLogoWhiteDataUrl: string;
+    83→  clientLogoDataUrl: string;
+    84→}
+    85→
+    86→function generatePDFHtml(shows: any[], opts: PDFOptions): string {
+    87→  const now = new Date();
+    88→  const faDate = now.toLocaleDateString('fa-IR', { year: 'numeric', month: 'long', day: 'numeric' });
+    89→  const faDateShort = now.toLocaleDateString('fa-IR');
+    90→  const docId = `BR-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}-${shows.length}`;
+    91→  const total = shows.length;
+    92→
+    93→  // ---------- Aggregations ----------
+    94→  // Group by category
+    95→  const byCategory: Record<string, any[]> = {};
+    96→  shows.forEach(s => {
+    97→    const cat = (s.category || 'سایر').replace(/^\d+\.\s*/, '').trim() || 'سایر';
+    98→    if (!byCategory[cat]) byCategory[cat] = [];
+    99→    byCategory[cat].push(s);
+   100→  });
+   101→  const sortedCategories = Object.entries(byCategory).sort((a, b) => b[1].length - a[1].length);
+   102→
+   103→  // Source distribution
+   104→  const bySource = {
+   105→    pdf: shows.filter(s => s.source === 'تصویر PDF').length,
+   106→    web: shows.filter(s => s.source === 'تصویر وب').length,
+   107→    text: shows.filter(s => s.source === 'متن' || (!s.source)).length,
+   108→  };
+   109→
+   110→  // Size distribution
+   111→  const sizeBuckets: Record<string, number> = {};
+   112→  shows.forEach(s => {
+   113→    const k = s.size || 'نامشخص';
+   114→    sizeBuckets[k] = (sizeBuckets[k] || 0) + 1;
+   115→  });
+   116→
+   117→  // Style distribution
+   118→  const styleBuckets: Record<string, number> = {};
+   119→  shows.forEach(s => {
+   120→    const k = s.style || 'نامشخص';
+   121→    styleBuckets[k] = (styleBuckets[k] || 0) + 1;
+   122→  });
+   123→
+   124→  // Viewers distribution
+   125→  const viewersBuckets: Record<string, number> = {};
+   126→  shows.forEach(s => {
+   127→    const k = s.viewers || 'نامشخص';
+   128→    viewersBuckets[k] = (viewersBuckets[k] || 0) + 1;
+   129→  });
+   130→
+   131→  // Decor elements (top 12)
+   132→  const elementCounts: Record<string, number> = {};
+   133→  shows.forEach(s => {
+   134→    if (!s.elements) return;
+   135→    s.elements.split(/[,,،]/).map((x: string) => x.trim().toLowerCase()).filter(Boolean).forEach((e: string) => {
+   136→      elementCounts[e] = (elementCounts[e] || 0) + 1;
+   137→    });
+   138→  });
+   139→  const topElements = Object.entries(elementCounts).sort((a, b) => b[1] - a[1]).slice(0, 12);
+   140→
+   141→  // Materials (top 12)
+   142→  const materialCounts: Record<string, number> = {};
+   143→  shows.forEach(s => {
+   144→    if (!s.materials) return;
+   145→    s.materials.split(/[,,،]/).map((x: string) => x.trim().toLowerCase()).filter(Boolean).forEach((m: string) => {
+   146→      materialCounts[m] = (materialCounts[m] || 0) + 1;
+   147→    });
+   148→  });
+   149→  const topMaterials = Object.entries(materialCounts).sort((a, b) => b[1] - a[1]).slice(0, 12);
+   150→
+   151→  // Colors (top 12)
+   152→  const colorCounts: Record<string, number> = {};
+   153→  shows.forEach(s => {
+   154→    if (!s.colors) return;
+   155→    s.colors.split(/[,,،]/).map((x: string) => x.trim().toLowerCase()).filter(Boolean).forEach((c: string) => {
+   156→      colorCounts[c] = (colorCounts[c] || 0) + 1;
+   157→    });
+   158→  });
+   159→  const topColors = Object.entries(colorCounts).sort((a, b) => b[1] - a[1]).slice(0, 12);
+   160→
+   161→  // Lighting
+   162→  const lightingCounts: Record<string, number> = {};
+   163→  shows.forEach(s => {
+   164→    const k = s.lighting || 'نامشخص';
+   165→    lightingCounts[k] = (lightingCounts[k] || 0) + 1;
+   166→  });
+   167→
+   168→  const totalForPct = (b: Record<string, number>) => Object.values(b).reduce((a, c) => a + c, 0) || 1;
+   169→
+   170→  // ---------- Sections ----------
+   171→
+   172→  // COVER PAGE
+   173→  const logoHtml = opts.logoDataUrl
+   174→    ? `<img src="${opts.logoDataUrl}" alt="بانک رسانه" style="width: 140px; height: auto; display: block; margin: 0 auto; filter: brightness(1.2) drop-shadow(0 4px 20px rgba(16, 185, 129, 0.4));" />`
+   175→    : '';
+   176→  const clientLogoHtml = opts.clientLogoWhiteDataUrl
+   177→    ? `<div class="cover-client-logo-wrap"><div class="cover-client-text"><span class="cover-client-org">${escapeHtml(CLIENT_BRANDING.organizationFa)}</span></div><img src="${opts.clientLogoWhiteDataUrl}" alt="${escapeHtml(CLIENT_BRANDING.organizationFa)}" class="cover-client-logo" /></div>`
+   178→    : '';
+   179→  const cover = `
+   180→    <section class="cover">
+   181→      <div class="cover-bg-deco"></div>
+   182→      <div class="cover-content">
+   183→        <div class="cover-brand">بانک رسانه</div>
+   184→        <div class="cover-logo-mark">
+   185→          ${logoHtml}
+   186→        </div>
+   187→        <h1 class="cover-title">${escapeHtml(opts.title)}</h1>
+   188→        <p class="cover-subtitle">${escapeHtml(opts.subtitle)}</p>
+   189→        ${clientLogoHtml}
+   190→
+   191→        <div class="cover-stats">
+   192→          <div class="cover-stat">
+   193→            <div class="cover-stat-num">${total.toLocaleString('fa-IR')}</div>
+   194→            <div class="cover-stat-label">برنامهٔ تلویزیونی</div>
+   195→          </div>
+   196→          <div class="cover-stat-divider"></div>
+   197→          <div class="cover-stat">
+   198→            <div class="cover-stat-num">${sortedCategories.length.toLocaleString('fa-IR')}</div>
+   199→            <div class="cover-stat-label">دستهٔ ژانری</div>
+   200→          </div>
+   201→          <div class="cover-stat-divider"></div>
+   202→          <div class="cover-stat">
+   203→            <div class="cover-stat-num">${faDateShort}</div>
+   204→            <div class="cover-stat-label">تاریخ گزارش</div>
+   205→          </div>
+   206→        </div>
+   207→
+   208→        <div class="cover-meta">
+   209→          <div><span>شناسه سند:</span> <strong>${docId}</strong></div>
+   210→          <div><span>تهیه‌کننده:</span> <strong>${escapeHtml(opts.organization)}</strong></div>
+   211→          <div><span>نسخه:</span> <strong>۲.۰.۰</strong></div>
+   212→        </div>
+   213→
+   214→        <div class="cover-footnote">
+   215→          این سند به‌صورت خودکار توسط نرم‌افزار آرشیو تخصصی بانک رسانه تولید شده است.<br>
+   216→          تمامی داده‌ها از منابع تأییدشده شامل فایل اکسل دسته‌بندی دکور و فایل PDF توضیحات فارسی استخراج شده‌اند.
+   217→        </div>
+   218→      </div>
+   219→    </section>
+   220→  `;
+   221→
+   222→  // TABLE OF CONTENTS
+   223→  const tocItems = [
+   224→    { num: 1, title: 'خلاصه اجرایی', page: '۳' },
+   225→    { num: 2, title: 'روش جمع‌آوری و طبقه‌بندی داده', page: '۴' },
+   226→    { num: 3, title: 'نمای آماری کلی', page: '۵' },
+   227→    { num: 4, title: 'تحلیل توزیع ژانرها', page: '۶' },
+   228→    { num: 5, title: 'تحلیل دکور و صحنه', page: '۸' },
+   229→    { num: 6, title: 'فهرست تفصیلی برنامه‌ها', page: '۱۰' },
+   230→    { num: 7, title: 'نتیجه‌گیری و پیشنهادها', page: '۲۴' },
+   231→    { num: 8, title: 'پیوست: نمایهٔ الفبایی', page: '۲۵' },
+   232→  ];
+   233→  const tocHtml = `
+   234→    <section class="toc-section">
+   235→      <h2 class="section-title">فهرست مطالب</h2>
+   236→      <div class="toc-list">
+   237→        ${tocItems.map(t => `
+   238→          <div class="toc-item">
+   239→            <span class="toc-num">${t.num.toLocaleString('fa-IR')}</span>
+   240→            <span class="toc-title">${t.title}</span>
+   241→            <span class="toc-dots"></span>
+   242→            <span class="toc-page">${t.page}</span>
+   243→          </div>
+   244→        `).join('')}
+   245→      </div>
+   246→    </section>
+   247→  `;
+   248→
+   249→  // 1. EXECUTIVE SUMMARY
+   250→  const execSummary = `
+   251→    <section class="content-section">
+   252→      <div class="section-header">
+   253→        <span class="section-num">۱</span>
+   254→        <h2 class="section-title">خلاصه اجرایی</h2>
+   255→      </div>
+   256→      <p>
+   257→        گزارش پیش رو، حاصل بررسی و طبقه‌بندی <strong>${total.toLocaleString('fa-IR')}</strong> برنامهٔ تلویزیونی در قالب
+   258→        <strong>${sortedCategories.length.toLocaleString('fa-IR')}</strong> دستهٔ ژانری است که در آرشیو تخصصی بانک رسانه نگهداری
+   259→        می‌شود. هدف این آرشیو، فراهم‌آوردن مرجعی جامع و قابل‌استناد از برنامه‌های گفتگومی، تخصصی، فرهنگی، سرگرمی و رئالیتی
+   260→        تلویزیونی است تا به مطالعهٔ تطبیقی، تحلیل دکور و صحنه، و تصمیم‌گیری در حوزهٔ تولید محتوا کمک کند.
+   261→      </p>
+   262→      <p>
+   263→        داده‌ها از دو منبع تأییدشده گردآوری شده‌اند: فایل اکسل دسته‌بندی دکور که مشخصات فنی صحنه را در بر دارد، و فایل PDF
+   264→        توضیحات فارسی که روایت متنی هر برنامه را شامل می‌شود. در مجموع <strong>${(bySource.pdf + bySource.web).toLocaleString('fa-IR')}</strong>
+   265→        برنامه دارای تصویر مرجع (از PDF یا منابع وب) و <strong>${bySource.text.toLocaleString('fa-IR')}</strong> برنامه با تحلیل متنی
+   266→        ثبت شده‌اند. این تنوع منابع، اعتبار داده‌ها را در سطح قابل‌قبولی نگه می‌دارد.
+   267→      </p>
+   268→      <p>
+   269→        بزرگ‌ترین دستهٔ ژانری، <strong>${escapeHtml(sortedCategories[0]?.[0] || '—')}</strong> با
+   270→        <strong>${(sortedCategories[0]?.[1]?.length || 0).toLocaleString('fa-IR')}</strong> برنامه است و پس از آن دسته‌های
+   271→        <strong>${escapeHtml(sortedCategories[1]?.[0] || '—')}</strong> و
+   272→        <strong>${escapeHtml(sortedCategories[2]?.[0] || '—')}</strong> قرار دارند. این تمرکز نشان می‌دهد که بخش عمده‌ای از
+   273→        آرشیو به برنامه‌های گفتگومی و مصاحبه‌محور اختصاص دارد که با ماهیت آرشیو همخوانی دارد. در ادامه، گزارش به تحلیل
+   274→        آماری، بررسی ژانرها، تحلیل دکور و معرفی تفصیلی برنامه‌ها می‌پردازد.
+   275→      </p>
+   276→
+   277→      <div class="highlight-box">
+   278→        <div class="highlight-title">نکات کلیدی</div>
+   279→        <ul class="highlight-list">
+   280→          <li>حجم آرشیو: <strong>${total.toLocaleString('fa-IR')}</strong> برنامه در <strong>${sortedCategories.length.toLocaleString('fa-IR')}</strong> دستهٔ ژانری</li>
+   281→          <li>پراکندگی منبع داده: <strong>${bySource.pdf.toLocaleString('fa-IR')}</strong> PDF، <strong>${bySource.web.toLocaleString('fa-IR')}</strong> وب، <strong>${bySource.text.toLocaleString('fa-IR')}</strong> متنی</li>
+   282→          <li>بزرگ‌ترین دسته: <strong>${escapeHtml(sortedCategories[0]?.[0] || '—')}</strong> (<strong>${((sortedCategories[0]?.[1]?.length || 0) / total * 100).toFixed(0)}%</strong> از کل)</li>
+   283→          <li>گزارش شامل توضیحات فارسی، مشخصات دکور و تحلیل آماری است</li>
+   284→        </ul>
+   285→      </div>
+   286→    </section>
+   287→  `;
+   288→
+   289→  // 2. METHODOLOGY
+   290→  const methodology = `
+   291→    <section class="content-section">
+   292→      <div class="section-header">
+   293→        <span class="section-num">۲</span>
+   294→        <h2 class="section-title">روش جمع‌آوری و طبقه‌بندی داده</h2>
+   295→      </div>
+   296→      <p>
+   297→        داده‌های این آرشیو از طریق یک فرایند دو مرحله‌ای گردآوری شده است. در مرحلهٔ نخست، مشخصات فنی هر برنامه شامل
+   298→        اندازهٔ استودیو، حضور تماشاگر، سبک دکور، نورپردازی، عناصر صحنه، مصالح به‌کاررفته و طیف رنگی، در قالب یک فایل
+   299→        اکسل ساختاریافته ثبت شد. این فایل به‌عنوان منبع اصلی طبقه‌بندی فنی به‌کار رفته و مبنای دسته‌بندی ژانری نیز قرار
+   300→        گرفته است. در مرحلهٔ دوم، توضیحات فارسی هر برنامه از یک فایل PDF مرجع استخراج و با مشخصات فنی ادغام شد.
+   301→      </p>
+   302→      <p>
+   303→        طبقه‌بندی ژانری بر اساس محتوای tematique هر برنامه و مشخصات دکور آن انجام شده است. به‌عنوان مثال، برنامه‌هایی
+   304→        که با محتوای مصاحبه‌محور و گفتگوی فردی شناخته می‌شوند، در دستهٔ «تاک‌شوی مصاحبه‌محور» قرار گرفته‌اند و
+   305→        برنامه‌هایی با محتوای طنز و کمدی، در دستهٔ «تاک‌شوی طنز و کمدی» نگاشته شده‌اند. در مواردی که برنامه‌ها چندژانری
+   306→        بودند، دسته‌بندی بر اساس ژانر غالب انجام شده است.
+   307→      </p>
+   308→      <p>
+   309→        در خصوص تصاویر برنامه‌ها، برای بخشی از آرشیو تصاویر مستقیم از فایل PDF استخراج شده و برای بخش دیگر، تصاویر
+   310→        از منابع عمومی وب گردآوری شده است. برنامه‌های فاقد تصویر، با تحلیل متنی و رنگ‌آمیزی دکور مشخص شده‌اند. این
+   311→        رویکرد ترکیبی، امکان مطالعهٔ تطبیقی برنامه‌ها را بدون نیاز به منابع تک‌بعدی فراهم می‌کند.
+   312→      </p>
+   313→
+   314→      <div class="method-grid">
+   315→        <div class="method-card">
+   316→          <div class="method-icon">📊</div>
+   317→          <h4>منبع ۱: اکسل دسته‌بندی</h4>
+   318→          <p>شامل ۵۶۰ سطر داده با ۱۲ ستون مشخصات فنی — سبک، اندازه، نورپردازی، عناصر، مصالح، رنگ‌آمیزی.</p>
+   319→        </div>
+   320→        <div class="method-card">
+   321→          <div class="method-icon">📄</div>
+   322→          <h4>منبع ۲: PDF توضیحات فارسی</h4>
+   323→          <p>استخراج متن فارسی برای ۵۵۹ برنامه با توصیف محتوا، تاریخچه و ویژگی‌های برجستهٔ هر برنامه.</p>
+   324→        </div>
+   325→        <div class="method-card">
+   326→          <div class="method-icon">🖼</div>
+   327→          <h4>منبع ۳: تصاویر مرجع</h4>
+   328→          <p>${bySource.pdf.toLocaleString('fa-IR')} برنامه با تصویر PDF و ${bySource.web.toLocaleString('fa-IR')} برنامه با تصویر وب — بقیه با تحلیل متنی.</p>
+   329→        </div>
+   330→        <div class="method-card">
+   331→          <div class="method-icon">🏷</div>
+   332→          <h4>طبقه‌بندی ژانری</h4>
+   333→          <p>${sortedCategories.length.toLocaleString('fa-IR')} دستهٔ ژانری بر اساس محتوای tematique و مشخصات دکور — چندژانری‌ها بر اساس ژانر غالب.</p>
+   334→        </div>
+   335→      </div>
+   336→    </section>
+   337→  `;
+   338→
+   339→  // 3. STATISTICAL OVERVIEW
+   340→  const statCards = [
+   341→    { label: 'کل برنامه‌ها', value: total, color: '#10b981' },
+   342→    { label: 'دسته‌های ژانری', value: sortedCategories.length, color: '#2563eb' },
+   343→    { label: 'برنامه‌های با تصویر', value: bySource.pdf + bySource.web, color: '#7c3aed' },
+   344→    { label: 'برنامه‌های با تحلیل متنی', value: bySource.text, color: '#db2777' },
+   345→  ];
+   346→
+   347→  // Helper to render a horizontal bar chart
+   348→  const renderBarChart = (items: [string, number][], color: string, total?: number) => {
+   349→    const t = total || items.reduce((a, [, c]) => a + c, 0) || 1;
+   350→    const max = Math.max(...items.map(([, c]) => c), 1);
+   351→    return items.map(([k, v]) => `
+   352→      <div class="bar-row">
+   353→        <div class="bar-label">${escapeHtml(k)}</div>
+   354→        <div class="bar-track">
+   355→          <div class="bar-fill" style="width: ${(v / max * 100).toFixed(1)}%; background: ${color};"></div>
+   356→        </div>
+   357→        <div class="bar-value">${v.toLocaleString('fa-IR')} <span class="bar-pct">(${(v / t * 100).toFixed(0)}%)</span></div>
+   358→      </div>
+   359→    `).join('');
+   360→  };
+   361→
+   362→  const statistics = `
+   363→    <section class="content-section">
+   364→      <div class="section-header">
+   365→        <span class="section-num">۳</span>
+   366→        <h2 class="section-title">نمای آماری کلی</h2>
+   367→      </div>
+   368→
+   369→      <div class="stat-grid">
+   370→        ${statCards.map(s => `
+   371→          <div class="stat-card" style="border-top: 4px solid ${s.color};">
+   372→            <div class="stat-num" style="color: ${s.color};">${s.value.toLocaleString('fa-IR')}</div>
+   373→            <div class="stat-label">${s.label}</div>
+   374→          </div>
+   375→        `).join('')}
+   376→      </div>
+   377→
+   378→      <h3 class="subsection-title">توزیع بر اساس منبع داده</h3>
+   379→      <div class="bar-chart">
+   380→        ${renderBarChart([
+   381→          ['تصویر PDF', bySource.pdf],
+   382→          ['تصویر وب', bySource.web],
+   383→          ['تحلیل متنی', bySource.text],
+   384→        ], '#10b981', total)}
+   385→      </div>
+   386→
+   387→      <h3 class="subsection-title">توزیع بر اساس اندازهٔ استودیو</h3>
+   388→      <div class="bar-chart">
+   389→        ${renderBarChart(Object.entries(sizeBuckets).sort((a, b) => b[1] - a[1]), '#2563eb', total)}
+   390→      </div>
+   391→
+   392→      <h3 class="subsection-title">توزیع بر اساس سبک دکور</h3>
+   393→      <div class="bar-chart">
+   394→        ${renderBarChart(Object.entries(styleBuckets).sort((a, b) => b[1] - a[1]), '#7c3aed', total)}
+   395→      </div>
+   396→
+   397→      <h3 class="subsection-title">توزیع بر اساس حضور تماشاگر</h3>
+   398→      <div class="bar-chart">
+   399→        ${renderBarChart(Object.entries(viewersBuckets).sort((a, b) => b[1] - a[1]), '#db2777', total)}
+   400→      </div>
+   401→
+   402→      <h3 class="subsection-title">توزیع بر اساس نورپردازی</h3>
+   403→      <div class="bar-chart">
+   404→        ${renderBarChart(Object.entries(lightingCounts).sort((a, b) => b[1] - a[1]), '#ea580c', total)}
+   405→      </div>
+   406→    </section>
+   407→  `;
+   408→
+   409→  // 4. GENRE ANALYSIS
+   410→  const genreAnalysis = `
+   411→    <section class="content-section">
+   412→      <div class="section-header">
+   413→        <span class="section-num">۴</span>
+   414→        <h2 class="section-title">تحلیل توزیع ژانرها</h2>
+   415→      </div>
+   416→      <p>
+   417→        در این بخش، توزیع برنامه‌ها در <strong>${sortedCategories.length.toLocaleString('fa-IR')}</strong> دستهٔ ژانری
+   418→        به‌تفصیل بررسی می‌شود. هر دسته با شمارش برنامه‌ها، سهم نسبتی از کل آرشیو، و معرفی کوتاه برنامه‌های شاخص ارائه
+   419→        می‌شود. نمودار میله‌ای زیر، توزیع کامل را به‌صورت بصری نمایش می‌دهد.
+   420→      </p>
+   421→
+   422→      <h3 class="subsection-title">نمودار توزیع کامل ژانرها</h3>
+   423→      <div class="bar-chart">
+   424→        ${renderBarChart(sortedCategories.map(([k, v]) => [k, v.length]), '#10b981', total)}
+   425→      </div>
+   426→
+   427→      <h3 class="subsection-title">معرفی تفصیلی دسته‌ها</h3>
+   428→      ${sortedCategories.map(([cat, items], idx) => {
+   429→        const pct = (items.length / total * 100).toFixed(1);
+   430→        const topShows = items.slice(0, 5).map(s => escapeHtml(s.name)).join('، ');
+   431→        return `
+   432→          <div class="genre-block">
+   433→            <div class="genre-block-header">
+   434→              <span class="genre-block-num">${(idx + 1).toLocaleString('fa-IR')}</span>
+   435→              <h4 class="genre-block-title">${escapeHtml(cat)}</h4>
+   436→              <span class="genre-block-count">${items.length.toLocaleString('fa-IR')} برنامه</span>
+   437→              <span class="genre-block-pct">${pct}٪</span>
+   438→            </div>
+   439→            <div class="genre-block-bar">
+   440→              <div class="genre-block-bar-fill" style="width: ${pct}%;"></div>
+   441→            </div>
+   442→            <p class="genre-block-desc">
+   443→              این دسته با <strong>${items.length.toLocaleString('fa-IR')}</strong> برنامه، معادل <strong>${pct}٪</strong> از
+   444→              کل آرشیو را در بر می‌گیرد. از برنامه‌های شاخص این دسته می‌توان به ${topShows || '—'} اشاره کرد.
+   445→            </p>
+   446→          </div>
+   447→        `;
+   448→      }).join('')}
+   449→    </section>
+   450→  `;
+   451→
+   452→  // 5. DECOR ANALYSIS
+   453→  const decorAnalysis = `
+   454→    <section class="content-section">
+   455→      <div class="section-header">
+   456→        <span class="section-num">۵</span>
+   457→        <h2 class="section-title">تحلیل دکور و صحنه</h2>
+   458→      </div>
+   459→      <p>
+   460→        در این بخش، تحلیل آماری مشخصات دکور و صحنهٔ برنامه‌ها ارائه می‌شود. این تحلیل شامل عناصر تکرارشوندهٔ صحنه
+   461→        (مانند صفحه نمایش، گیاه، کتاب)، مصالح به‌کاررفته (مانند چوب، شیشه، فلز)، طیف رنگی، و نوع نورپردازی است.
+   462→        نتایج این تحلیل می‌تواند به طراحی صحنهٔ برنامه‌های جدید و مطالعهٔ تطبیقی دکور کمک کند.
+   463→      </p>
+   464→
+   465→      <div class="decor-grid">
+   466→        <div class="decor-block">
+   467→          <h4 class="decor-block-title">عناصر صحنه (پرتکرارترین)</h4>
+   468→          <div class="bar-chart small">
+   469→            ${topElements.length ? renderBarChart(topElements, '#10b981', totalForPct(elementCounts)) : '<p class="empty-state">داده‌ای ثبت نشده است.</p>'}
+   470→          </div>
+   471→        </div>
+   472→        <div class="decor-block">
+   473→          <h4 class="decor-block-title">مصالح به‌کاررفته</h4>
+   474→          <div class="bar-chart small">
+   475→            ${topMaterials.length ? renderBarChart(topMaterials, '#2563eb', totalForPct(materialCounts)) : '<p class="empty-state">داده‌ای ثبت نشده است.</p>'}
+   476→          </div>
+   477→        </div>
+   478→        <div class="decor-block">
+   479→          <h4 class="decor-block-title">طیف رنگی</h4>
+   480→          <div class="bar-chart small">
+   481→            ${topColors.length ? renderBarChart(topColors, '#7c3aed', totalForPct(colorCounts)) : '<p class="empty-state">داده‌ای ثبت نشده است.</p>'}
+   482→          </div>
+   483→        </div>
+   484→        <div class="decor-block">
+   485→          <h4 class="decor-block-title">نوع نورپردازی</h4>
+   486→          <div class="bar-chart small">
+   487→            ${renderBarChart(Object.entries(lightingCounts).sort((a, b) => b[1] - a[1]), '#db2777', total)}
+   488→          </div>
+   489→        </div>
+   490→      </div>
+   491→
+   492→      <div class="highlight-box">
+   493→        <div class="highlight-title">یافته‌های تحلیل دکور</div>
+   494→        <ul class="highlight-list">
+   495→          ${topElements.slice(0, 3).map(([e, c]) => `<li>عنصر صحنهٔ پرتکرار: <strong>${escapeHtml(e)}</strong> با ${c.toLocaleString('fa-IR')} مورد</li>`).join('') || '<li>داده‌ای در دسترس نیست.</li>'}
+   496→          ${topMaterials.slice(0, 3).map(([m, c]) => `<li>مادهٔ پرکاربرد: <strong>${escapeHtml(m)}</strong> با ${c.toLocaleString('fa-IR')} مورد</li>`).join('') || ''}
+   497→          ${topColors.slice(0, 3).map(([c, n]) => `<li>رنگ غالب: <strong>${escapeHtml(c)}</strong> با ${n.toLocaleString('fa-IR')} مورد</li>`).join('') || ''}
+   498→        </ul>
+   499→      </div>
+   500→    </section>
+   501→  `;
+   502→
+   503→  // 6. DETAILED PROGRAM LISTINGS — limit to first 80 to keep PDF reasonable
+   504→  const DETAIL_LIMIT = Math.min(shows.length, 80);
+   505→  const detailShows = shows.slice(0, DETAIL_LIMIT);
+   506→  const detailedListings = `
+   507→    <section class="content-section">
+   508→      <div class="section-header">
+   509→        <span class="section-num">۶</span>
+   510→        <h2 class="section-title">فهرست تفصیلی برنامه‌ها</h2>
+   511→      </div>
+   512→      <p>
+   513→        در این بخش، مشخصات کامل <strong>${DETAIL_LIMIT.toLocaleString('fa-IR')}</strong> برنامه از مجموع
+   514→        <strong>${total.toLocaleString('fa-IR')}</strong> برنامهٔ آرشیو ارائه می‌شود. برای هر برنامه، توضیحات فارسی،
+   515→        دسته‌بندی، مشخصات دکور و صحنه و خلاصهٔ تحلیلی آورده شده است. در صورت وجود تصویر مرجع، تصویر نیز درج شده است.
+   516→        ${total > DETAIL_LIMIT ? `<br><br><strong>توجه:</strong> به‌دلیل محدودیت حجم گزارش، تنها ${DETAIL_LIMIT.toLocaleString('fa-IR')} برنامهٔ نخست به‌صورت کامل معرفی شده‌اند. برای مشاهدهٔ کامل همهٔ برنامه‌ها، خروجی Excel یا آرشیو آنلاین را ملاحظه فرمایید.` : ''}
+   517→      </p>
+   518→
+   519→      ${detailShows.map((s, i) => {
+   520→        const desc = s.descriptionFa || s.summary || 'توضیحاتی برای این برنامه ثبت نشده است.';
+   521→        const hasImage = s.images && s.images.length > 0;
+   522→        return `
+   523→          <article class="program-card-print">
+   524→            <div class="program-card-header">
+   525→              <span class="program-card-num">${(i + 1).toLocaleString('fa-IR')}</span>
+   526→              <h3 class="program-card-name">${escapeHtml(s.name)}</h3>
+   527→              <span class="program-card-id">شناسه: ${s.num ? s.num.toLocaleString('fa-IR') : (i + 1).toLocaleString('fa-IR')}</span>
+   528→            </div>
+   529→            <div class="program-card-body">
+   530→              ${hasImage ? `
+   531→                <div class="program-card-image">
+   532→                  <img src="${escapeHtml(s.images[0])}" alt="${escapeHtml(s.name)}" onerror="this.style.display='none';" />
+   533→                  <div class="program-card-image-fallback">تصویر بارگذاری نشد</div>
+   534→                </div>
+   535→              ` : ''}
+   536→              <div class="program-card-info">
+   537→                <div class="program-card-tags">
+   538→                  <span class="tag">${escapeHtml((s.category || 'سایر').replace(/^\d+\.\s*/, ''))}</span>
+   539→                  <span class="tag">${escapeHtml(s.style || '—')}</span>
+   540→                  <span class="tag">${escapeHtml(s.size || '—')}</span>
+   541→                  <span class="tag">${escapeHtml(s.viewers || '—')}</span>
+   542→                </div>
+   543→                <p class="program-card-desc">${escapeHtml(desc)}</p>
+   544→                <div class="program-card-specs">
+   545→                  ${s.elements ? `<div class="spec-row"><span class="spec-label">عناصر دکور:</span> <span class="spec-value">${escapeHtml(s.elements)}</span></div>` : ''}
+   546→                  ${s.materials ? `<div class="spec-row"><span class="spec-label">مصالح:</span> <span class="spec-value">${escapeHtml(s.materials)}</span></div>` : ''}
+   547→                  ${s.colors ? `<div class="spec-row"><span class="spec-label">رنگ‌آمیزی:</span> <span class="spec-value">${escapeHtml(s.colors)}</span></div>` : ''}
+   548→                  ${s.lighting ? `<div class="spec-row"><span class="spec-label">نورپردازی:</span> <span class="spec-value">${escapeHtml(s.lighting)}</span></div>` : ''}
+   549→                  ${s.layout ? `<div class="spec-row"><span class="spec-label">چیدمان:</span> <span class="spec-value">${escapeHtml(s.layout)}</span></div>` : ''}
+   550→                  ${s.effects ? `<div class="spec-row"><span class="spec-label">جلوه‌ها:</span> <span class="spec-value">${escapeHtml(s.effects)}</span></div>` : ''}
+   551→                </div>
+   552→                ${s.summary && s.summary !== '—' ? `<p class="program-card-summary"><strong>خلاصهٔ دکور:</strong> ${escapeHtml(s.summary)}</p>` : ''}
+   553→              </div>
+   554→            </div>
+   555→          </article>
+   556→        `;
+   557→      }).join('')}
+   558→    </section>
+   559→  `;
+   560→
+   561→  // 7. CONCLUSION
+   562→  const conclusion = `
+   563→    <section class="content-section">
+   564→      <div class="section-header">
+   565→        <span class="section-num">۷</span>
+   566→        <h2 class="section-title">نتیجه‌گیری و پیشنهادها</h2>
+   567→      </div>
+   568→      <p>
+   569→        آرشیو تخصصی بانک رسانه با <strong>${total.toLocaleString('fa-IR')}</strong> برنامه در
+   570→        <strong>${sortedCategories.length.toLocaleString('fa-IR')}</strong> دستهٔ ژانری، یکی از جامع‌ترین مراجع موجود در
+   571→        حوزهٔ برنامه‌های تلویزیونی است. تنوع ژانری از مصاحبه‌محور تا رئالیتی و از خبری تا فرهنگی، امکان مطالعهٔ تطبیقی
+   572→        گسترده‌ای را فراهم می‌کند. تحلیل دکور و صحنه نیز الگوهای پرتکرار طراحی صحنه را آشکار ساخته و می‌تواند مبنای
+   573→        طراحی برنامه‌های جدید قرار گیرد.
+   574→      </p>
+   575→      <p>
+   576→        در ادامهٔ مسیر، توصیه می‌شود تصاویر باکیفیت برای همهٔ برنامه‌ها گردآوری شود تا بخش تحلیل بصری نیز تکمیل گردد.
+   577→        همچنین، افزودن قابلیت جستجوی پیشرفته بر اساس مشخصات دکور (مانند جستجوی برنامه‌های با نورپردازی گرم و مصالح
+   578→        چوبی) می‌تواند ارزش پژوهشی آرشیو را افزایش دهد. در نهایت، به‌روزرسانی منظم آرشیو با برنامه‌های جدید و بازبینی
+   579→        دسته‌بندی ژانری، پویایی و اعتبار آن را در بلندمدت تضمین می‌کند.
+   580→      </p>
+   581→
+   582→      <div class="highlight-box">
+   583→        <div class="highlight-title">پیشنهادهای اجرایی</div>
+   584→        <ul class="highlight-list">
+   585→          <li>تکمیل تصاویر مرجع برای ${bySource.text.toLocaleString('fa-IR')} برنامهٔ فاقد تصویر</li>
+   586→          <li>افزودن قابلیت جستجوی چندبُعدی بر اساس مشخصات دکور</li>
+   587→          <li>به‌روزرسانی فصلی آرشیو با برنامه‌های جدید تولیدشده</li>
+   588→          <li>تدوین گزارش‌های تخصصی به تفکیک ژانر برای استفادهٔ پژوهشی</li>
+   589→          <li>ایجاد نسخهٔ آنلاین آرشیو با قابلیت اشتراک‌گذاری در شبکه‌های اجتماعی</li>
+   590→        </ul>
+   591→      </div>
+   592→
+   593→      <div class="signature-block">
+   594→        <div class="signature-line"></div>
+   595→        <div class="signature-meta">
+   596→          <div>تهیه و تنظیم: <strong>${escapeHtml(opts.organization)}</strong></div>
+   597→          <div>تاریخ: <strong>${faDate}</strong></div>
+   598→          <div>شناسه سند: <strong>${docId}</strong></div>
+   599→        </div>
+   600→      </div>
+   601→    </section>
+   602→  `;
+   603→
+   604→  // 8. APPENDIX — alphabetical index
+   605→  const sortedAlpha = [...shows].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+   606→  const appendix = `
+   607→    <section class="content-section">
+   608→      <div class="section-header">
+   609→        <span class="section-num">۸</span>
+   610→        <h2 class="section-title">پیوست: نمایهٔ الفبایی</h2>
+   611→      </div>
+   612→      <p>
+   613→        در این پیوست، فهرست کامل <strong>${total.toLocaleString('fa-IR')}</strong> برنامه به ترتیب الفبایی ارائه می‌شود.
+   614→        برای هر برنامه، شمارهٔ داخلی و دستهٔ ژانری درج شده است تا جستجو و ارجاع سریع فراهم باشد.
+   615→      </p>
+   616→      <div class="alpha-grid">
+   617→        ${sortedAlpha.map(s => `
+   618→          <div class="alpha-item">
+   619→            <span class="alpha-name">${escapeHtml(s.name)}</span>
+   620→            <span class="alpha-cat">${escapeHtml((s.category || '').replace(/^\d+\.\s*/, '').substring(0, 30))}</span>
+   621→            <span class="alpha-num">#${(s.num || 0).toLocaleString('fa-IR')}</span>
+   622→          </div>
+   623→        `).join('')}
+   624→      </div>
+   625→    </section>
+   626→  `;
+   627→
+   628→  // ---------- Final HTML assembly ----------
+   629→  return `<!DOCTYPE html>
+   630→<html lang="fa" dir="rtl">
+   631→<head>
+   632→<meta charset="utf-8">
+   633→<title>${escapeHtml(opts.title)} — ${total.toLocaleString('fa-IR')} برنامه</title>
+   634→<style>
+   635→@font-face {
+   636→  font-family: 'Vazirmatn';
+   637→  src: url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/webfonts/Vazirmatn-Regular.woff2') format('woff2');
+   638→  font-weight: 400;
+   639→}
+   640→@font-face {
+   641→  font-family: 'Vazirmatn';
+   642→  src: url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/webfonts/Vazirmatn-Medium.woff2') format('woff2');
+   643→  font-weight: 500;
+   644→}
+   645→@font-face {
+   646→  font-family: 'Vazirmatn';
+   647→  src: url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/webfonts/Vazirmatn-Bold.woff2') format('woff2');
+   648→  font-weight: 700;
+   649→}
+   650→@font-face {
+   651→  font-family: 'Vazirmatn';
+   652→  src: url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/webfonts/Vazirmatn-Black.woff2') format('woff2');
+   653→  font-weight: 900;
+   654→}
+   655→
+   656→* { margin: 0; padding: 0; box-sizing: border-box; }
+   657→html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+   658→body {
+   659→  font-family: 'Vazirmatn', 'Tahoma', sans-serif;
+   660→  color: #1a2e22;
+   661→  background: #f5f5f5;
+   662→  font-size: 13px;
+   663→  line-height: 1.75;
+   664→}
+   665→
+   666→/* ============ COVER ============ */
+   667→.cover {
+   668→  width: 210mm;
+   669→  height: 297mm;
+   670→  margin: 0 auto;
+   671→  background:
+   672→    radial-gradient(ellipse 80% 60% at 70% 20%, rgba(54, 179, 126, 0.35) 0%, transparent 60%),
+   673→    radial-gradient(ellipse 70% 50% at 25% 80%, rgba(2, 144, 72, 0.4) 0%, transparent 60%),
+   674→    linear-gradient(160deg, #010a05 0%, #02150c 50%, #010a05 100%);
+   675→  color: white;
+   676→  position: relative;
+   677→  page-break-after: always;
+   678→  overflow: hidden;
+   679→  display: flex;
+   680→  align-items: center;
+   681→  justify-content: center;
+   682→}
+   683→.cover-bg-deco {
+   684→  position: absolute;
+   685→  inset: 0;
+   686→  background-image:
+   687→    linear-gradient(135deg, transparent 30%, rgba(74, 222, 128, 0.04) 50%, transparent 70%);
+   688→  background-size: 30px 30px;
+   689→  pointer-events: none;
+   690→}
+   691→.cover-content {
+   692→  position: relative;
+   693→  z-index: 2;
+   694→  text-align: center;
+   695→  padding: 40px;
+   696→  max-width: 80%;
+   697→}
+   698→.cover-brand {
+   699→  font-size: 18px;
+   700→  letter-spacing: 8px;
+   701→  color: rgba(168, 230, 193, 0.6);
+   702→  font-weight: 500;
+   703→  margin-bottom: 36px;
+   704→}
+   705→.cover-logo-mark {
+   706→  color: #4ade80;
+   707→  margin-bottom: 24px;
+   708→  filter: drop-shadow(0 0 24px rgba(74, 222, 128, 0.5));
+   709→}
+   710→.cover-title {
+   711→  font-size: 42px;
+   712→  font-weight: 900;
+   713→  line-height: 1.4;
+   714→  margin-bottom: 16px;
+   715→  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+   716→}
+   717→.cover-subtitle {
+   718→  font-size: 18px;
+   719→  color: rgba(168, 230, 193, 0.8);
+   720→  margin-bottom: 60px;
+   721→  font-weight: 400;
+   722→}
+   723→.cover-stats {
+   724→  display: flex;
+   725→  align-items: center;
+   726→  justify-content: center;
+   727→  gap: 32px;
+   728→  margin-bottom: 56px;
+   729→  padding: 32px 24px;
+   730→  background: rgba(2, 144, 72, 0.1);
+   731→  border: 1px solid rgba(74, 222, 128, 0.25);
+   732→  border-radius: 16px;
+   733→  backdrop-filter: blur(10px);
+   734→}
+   735→.cover-stat-num {
+   736→  font-size: 36px;
+   737→  font-weight: 900;
+   738→  color: #4ade80;
+   739→  margin-bottom: 4px;
+   740→}
+   741→.cover-stat-label {
+   742→  font-size: 12px;
+   743→  color: rgba(168, 230, 193, 0.7);
+   744→}
+   745→.cover-stat-divider {
+   746→  width: 1px;
+   747→  height: 50px;
+   748→  background: rgba(74, 222, 128, 0.3);
+   749→}
+   750→.cover-meta {
+   751→  display: flex;
+   752→  flex-direction: column;
+   753→  gap: 8px;
+   754→  margin-bottom: 48px;
+   755→  font-size: 13px;
+   756→  color: rgba(168, 230, 193, 0.8);
+   757→}
+   758→.cover-meta div { display: flex; gap: 8px; justify-content: center; }
+   759→.cover-meta strong { color: white; font-weight: 700; }
+   760→.cover-footnote {
+   761→  font-size: 11px;
+   762→  color: rgba(168, 230, 193, 0.5);
+   763→  line-height: 1.8;
+   764→  border-top: 1px solid rgba(74, 222, 128, 0.2);
+   765→  padding-top: 24px;
+   766→}
+   767→
+   768→/* ============ PAGE / SECTION ============ */
+   769→.content-section, .toc-section {
+   770→  width: 210mm;
+   771→  min-height: 297mm;
+   772→  margin: 0 auto;
+   773→  background: white;
+   774→  padding: 24mm 20mm;
+   775→  page-break-after: always;
+   776→  position: relative;
+   777→}
+   778→.content-section:last-child { page-break-after: auto; }
+   779→
+   780→.section-header {
+   781→  display: flex;
+   782→  align-items: center;
+   783→  gap: 14px;
+   784→  margin-bottom: 24px;
+   785→  padding-bottom: 16px;
+   786→  border-bottom: 3px solid #10b981;
+   787→}
+   788→.section-num {
+   789→  width: 36px;
+   790→  height: 36px;
+   791→  border-radius: 50%;
+   792→  background: linear-gradient(135deg, #10b981 0%, #0d7c4a 100%);
+   793→  color: white;
+   794→  display: flex;
+   795→  align-items: center;
+   796→  justify-content: center;
+   797→  font-weight: 900;
+   798→  font-size: 16px;
+   799→  flex-shrink: 0;
+   800→  box-shadow: 0 4px 12px rgba(2, 144, 72, 0.3);
+   801→}
+   802→.section-title {
+   803→  font-size: 24px;
+   804→  font-weight: 700;
+   805→  color: #0d7c4a;
+   806→  flex: 1;
+   807→}
+   808→
+   809→.subsection-title {
+   810→  font-size: 16px;
+   811→  font-weight: 700;
+   812→  color: #0d7c4a;
+   813→  margin: 28px 0 14px 0;
+   814→  padding-right: 12px;
+   815→  border-right: 4px solid #10b981;
+   816→}
+   817→
+   818→.content-section p {
+   819→  margin-bottom: 14px;
+   820→  text-align: justify;
+   821→  color: #2a3a30;
+   822→  font-size: 13px;
+   823→  line-height: 1.9;
+   824→}
+   825→
+   826→/* ============ TOC ============ */
+   827→.toc-list { margin-top: 24px; }
+   828→.toc-item {
+   829→  display: flex;
+   830→  align-items: baseline;
+   831→  gap: 12px;
+   832→  padding: 14px 0;
+   833→  border-bottom: 1px dashed #d4d4d4;
+   834→}
+   835→.toc-num {
+   836→  width: 28px;
+   837→  height: 28px;
+   838→  border-radius: 6px;
+   839→  background: rgba(2, 144, 72, 0.1);
+   840→  color: #0d7c4a;
+   841→  display: flex;
+   842→  align-items: center;
+   843→  justify-content: center;
+   844→  font-weight: 700;
+   845→  font-size: 12px;
+   846→  flex-shrink: 0;
+   847→}
+   848→.toc-title { font-weight: 600; color: #1a2e22; }
+   849→.toc-dots { flex: 1; border-bottom: 1px dotted #999; margin: 0 8px; transform: translateY(-4px); }
+   850→.toc-page { color: #7a8a80; font-size: 12px; }
+   851→
+   852→/* ============ STAT GRID ============ */
+   853→.stat-grid {
+   854→  display: grid;
+   855→  grid-template-columns: repeat(4, 1fr);
+   856→  gap: 12px;
+   857→  margin: 24px 0;
+   858→}
+   859→.stat-card {
+   860→  background: #f8faf9;
+   861→  border: 1px solid #e0e8e4;
+   862→  border-radius: 12px;
+   863→  padding: 16px;
+   864→  text-align: center;
+   865→}
+   866→.stat-num {
+   867→  font-size: 28px;
+   868→  font-weight: 900;
+   869→  margin-bottom: 4px;
+   870→}
+   871→.stat-label {
+   872→  font-size: 11px;
+   873→  color: #4a5d52;
+   874→}
+   875→
+   876→/* ============ BAR CHART ============ */
+   877→.bar-chart { margin: 16px 0 24px 0; }
+   878→.bar-chart.small .bar-row { font-size: 11px; padding: 4px 0; }
+   879→.bar-row {
+   880→  display: flex;
+   881→  align-items: center;
+   882→  gap: 10px;
+   883→  padding: 6px 0;
+   884→  font-size: 12px;
+   885→}
+   886→.bar-label {
+   887→  width: 130px;
+   888→  flex-shrink: 0;
+   889→  color: #2a3a30;
+   890→  font-weight: 500;
+   891→}
+   892→.bar-chart.small .bar-label { width: 100px; }
+   893→.bar-track {
+   894→  flex: 1;
+   895→  height: 18px;
+   896→  background: #f0f4f1;
+   897→  border-radius: 9px;
+   898→  overflow: hidden;
+   899→}
+   900→.bar-fill {
+   901→  height: 100%;
+   902→  border-radius: 9px;
+   903→  transition: width 0.4s ease;
+   904→  background-image: linear-gradient(90deg, rgba(255,255,255,0.2), transparent);
+   905→}
+   906→.bar-value {
+   907→  width: 80px;
+   908→  flex-shrink: 0;
+   909→  text-align: left;
+   910→  font-weight: 700;
+   911→  color: #1a2e22;
+   912→}
+   913→.bar-pct { font-weight: 400; color: #7a8a80; font-size: 11px; }
+   914→
+   915→/* ============ METHOD GRID ============ */
+   916→.method-grid {
+   917→  display: grid;
+   918→  grid-template-columns: repeat(2, 1fr);
+   919→  gap: 12px;
+   920→  margin-top: 24px;
+   921→}
+   922→.method-card {
+   923→  background: #f8faf9;
+   924→  border: 1px solid #e0e8e4;
+   925→  border-radius: 12px;
+   926→  padding: 16px;
+   927→}
+   928→.method-icon { font-size: 24px; margin-bottom: 8px; }
+   929→.method-card h4 {
+   930→  font-size: 14px;
+   931→  color: #0d7c4a;
+   932→  margin-bottom: 6px;
+   933→  font-weight: 700;
+   934→}
+   935→.method-card p { font-size: 12px; margin: 0; color: #4a5d52; }
+   936→
+   937→/* ============ GENRE BLOCK ============ */
+   938→.genre-block {
+   939→  background: #f8faf9;
+   940→  border: 1px solid #e0e8e4;
+   941→  border-radius: 12px;
+   942→  padding: 14px;
+   943→  margin-bottom: 12px;
+   944→}
+   945→.genre-block-header {
+   946→  display: flex;
+   947→  align-items: center;
+   948→  gap: 10px;
+   949→  margin-bottom: 8px;
+   950→}
+   951→.genre-block-num {
+   952→  width: 26px;
+   953→  height: 26px;
+   954→  border-radius: 6px;
+   955→  background: #10b981;
+   956→  color: white;
+   957→  display: flex;
+   958→  align-items: center;
+   959→  justify-content: center;
+   960→  font-weight: 700;
+   961→  font-size: 11px;
+   962→}
+   963→.genre-block-title {
+   964→  font-size: 15px;
+   965→  font-weight: 700;
+   966→  color: #1a2e22;
+   967→  flex: 1;
+   968→}
+   969→.genre-block-count {
+   970→  background: rgba(2, 144, 72, 0.1);
+   971→  color: #0d7c4a;
+   972→  padding: 3px 10px;
+   973→  border-radius: 12px;
+   974→  font-size: 11px;
+   975→  font-weight: 700;
+   976→}
+   977→.genre-block-pct {
+   978→  color: #7a8a80;
+   979→  font-size: 11px;
+   980→  font-weight: 600;
+   981→}
+   982→.genre-block-bar {
+   983→  height: 6px;
+   984→  background: #e0e8e4;
+   985→  border-radius: 3px;
+   986→  overflow: hidden;
+   987→  margin-bottom: 8px;
+   988→}
+   989→.genre-block-bar-fill {
+   990→  height: 100%;
+   991→  background: linear-gradient(90deg, #10b981, #22B99A);
+   992→  border-radius: 3px;
+   993→}
+   994→.genre-block-desc {
+   995→  font-size: 12px;
+   996→  color: #4a5d52;
+   997→  line-height: 1.7;
+   998→}
+   999→
+  1000→/* ============ DECOR GRID ============ */
+  1001→.decor-grid {
+  1002→  display: grid;
+  1003→  grid-template-columns: repeat(2, 1fr);
+  1004→  gap: 16px;
+  1005→  margin-top: 16px;
+  1006→}
+  1007→.decor-block {
+  1008→  background: #f8faf9;
+  1009→  border: 1px solid #e0e8e4;
+  1010→  border-radius: 12px;
+  1011→  padding: 14px;
+  1012→}
+  1013→.decor-block-title {
+  1014→  font-size: 14px;
+  1015→  font-weight: 700;
+  1016→  color: #0d7c4a;
+  1017→  margin-bottom: 10px;
+  1018→  padding-bottom: 8px;
+  1019→  border-bottom: 1px solid #e0e8e4;
+  1020→}
+  1021→
+  1022→/* ============ HIGHLIGHT BOX ============ */
+  1023→.highlight-box {
+  1024→  background: linear-gradient(135deg, #f0f8f4 0%, #e8f4ee 100%);
+  1025→  border: 1px solid #c8e0d4;
+  1026→  border-right: 4px solid #10b981;
+  1027→  border-radius: 12px;
+  1028→  padding: 16px 20px;
+  1029→  margin: 24px 0;
+  1030→}
+  1031→.highlight-title {
+  1032→  font-weight: 700;
+  1033→  color: #0d7c4a;
+  1034→  margin-bottom: 10px;
+  1035→  font-size: 14px;
+  1036→}
+  1037→.highlight-list { list-style: none; padding: 0; }
+  1038→.highlight-list li {
+  1039→  position: relative;
+  1040→  padding-right: 20px;
+  1041→  margin-bottom: 6px;
+  1042→  font-size: 12px;
+  1043→  color: #2a3a30;
+  1044→  line-height: 1.8;
+  1045→}
+  1046→.highlight-list li::before {
+  1047→  content: '✓';
+  1048→  position: absolute;
+  1049→  right: 0;
+  1050→  color: #10b981;
+  1051→  font-weight: 700;
+  1052→}
+  1053→
+  1054→/* ============ PROGRAM CARD ============ */
+  1055→.program-card-print {
+  1056→  background: white;
+  1057→  border: 1px solid #e0e8e4;
+  1058→  border-radius: 12px;
+  1059→  padding: 0;
+  1060→  margin-bottom: 16px;
+  1061→  page-break-inside: avoid;
+  1062→  overflow: hidden;
+  1063→  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  1064→}
+  1065→.program-card-header {
+  1066→  background: linear-gradient(135deg, #f0f8f4 0%, #e8f4ee 100%);
+  1067→  border-bottom: 1px solid #c8e0d4;
+  1068→  padding: 12px 16px;
+  1069→  display: flex;
+  1070→  align-items: center;
+  1071→  gap: 12px;
+  1072→}
+  1073→.program-card-num {
+  1074→  width: 28px;
+  1075→  height: 28px;
+  1076→  border-radius: 6px;
+  1077→  background: #10b981;
+  1078→  color: white;
+  1079→  display: flex;
+  1080→  align-items: center;
+  1081→  justify-content: center;
+  1082→  font-weight: 700;
+  1083→  font-size: 11px;
+  1084→  flex-shrink: 0;
+  1085→}
+  1086→.program-card-name {
+  1087→  font-size: 15px;
+  1088→  font-weight: 700;
+  1089→  color: #1a2e22;
+  1090→  flex: 1;
+  1091→  direction: ltr;
+  1092→  text-align: right;
+  1093→}
+  1094→.program-card-id {
+  1095→  font-size: 10px;
+  1096→  color: #7a8a80;
+  1097→  font-weight: 500;
+  1098→}
+  1099→.program-card-body {
+  1100→  display: flex;
+  1101→  gap: 14px;
+  1102→  padding: 14px 16px;
+  1103→}
+  1104→.program-card-image {
+  1105→  width: 120px;
+  1106→  height: 90px;
+  1107→  border-radius: 8px;
+  1108→  overflow: hidden;
+  1109→  flex-shrink: 0;
+  1110→  background: #f0f4f1;
+  1111→  position: relative;
+  1112→}
+  1113→.program-card-image img {
+  1114→  width: 100%;
+  1115→  height: 100%;
+  1116→  object-fit: cover;
+  1117→}
+  1118→.program-card-image-fallback {
+  1119→  position: absolute;
+  1120→  inset: 0;
+  1121→  display: flex;
+  1122→  align-items: center;
+  1123→  justify-content: center;
+  1124→  font-size: 10px;
+  1125→  color: #999;
+  1126→  background: #f0f4f1;
+  1127→}
+  1128→.program-card-info { flex: 1; min-width: 0; }
+  1129→.program-card-tags {
+  1130→  display: flex;
+  1131→  flex-wrap: wrap;
+  1132→  gap: 4px;
+  1133→  margin-bottom: 8px;
+  1134→}
+  1135→.tag {
+  1136→  background: rgba(2, 144, 72, 0.08);
+  1137→  color: #0d7c4a;
+  1138→  padding: 2px 8px;
+  1139→  border-radius: 10px;
+  1140→  font-size: 10px;
+  1141→  font-weight: 600;
+  1142→  border: 1px solid rgba(2, 144, 72, 0.15);
+  1143→}
+  1144→.program-card-desc {
+  1145→  font-size: 12px;
+  1146→  color: #2a3a30;
+  1147→  line-height: 1.8;
+  1148→  margin-bottom: 8px;
+  1149→  text-align: justify;
+  1150→}
+  1151→.program-card-specs {
+  1152→  background: #f8faf9;
+  1153→  border-radius: 8px;
+  1154→  padding: 8px 12px;
+  1155→  font-size: 11px;
+  1156→}
+  1157→.spec-row {
+  1158→  display: flex;
+  1159→  gap: 8px;
+  1160→  margin-bottom: 3px;
+  1161→}
+  1162→.spec-label {
+  1163→  color: #7a8a80;
+  1164→  font-weight: 600;
+  1165→  min-width: 80px;
+  1166→}
+  1167→.spec-value { color: #2a3a30; flex: 1; }
+  1168→.program-card-summary {
+  1169→  font-size: 11px;
+  1170→  color: #4a5d52;
+  1171→  margin-top: 8px;
+  1172→  padding: 6px 10px;
+  1173→  background: rgba(2, 144, 72, 0.04);
+  1174→  border-radius: 6px;
+  1175→  line-height: 1.7;
+  1176→}
+  1177→
+  1178→/* ============ SIGNATURE ============ */
+  1179→.signature-block {
+  1180→  margin-top: 60px;
+  1181→  padding-top: 24px;
+  1182→}
+  1183→.signature-line {
+  1184→  width: 200px;
+  1185→  height: 1px;
+  1186→  background: #999;
+  1187→  margin: 0 0 16px auto;
+  1188→}
+  1189→.signature-meta {
+  1190→  text-align: left;
+  1191→  font-size: 12px;
+  1192→  color: #4a5d52;
+  1193→}
+  1194→.signature-meta div { margin-bottom: 4px; }
+  1195→.signature-meta strong { color: #1a2e22; }
+  1196→
+  1197→/* ============ ALPHA INDEX ============ */
+  1198→.alpha-grid {
+  1199→  display: grid;
+  1200→  grid-template-columns: repeat(2, 1fr);
+  1201→  gap: 6px;
+  1202→  margin-top: 16px;
+  1203→}
+  1204→.alpha-item {
+  1205→  background: #f8faf9;
+  1206→  border: 1px solid #e0e8e4;
+  1207→  border-radius: 6px;
+  1208→  padding: 8px 12px;
+  1209→  display: flex;
+  1210→  align-items: center;
+  1211→  gap: 8px;
+  1212→  font-size: 11px;
+  1213→}
+  1214→.alpha-name {
+  1215→  font-weight: 600;
+  1216→  color: #1a2e22;
+  1217→  flex: 1;
+  1218→  direction: ltr;
+  1219→  text-align: right;
+  1220→}
+  1221→.alpha-cat {
+  1222→  color: #7a8a80;
+  1223→  font-size: 10px;
+  1224→}
+  1225→.alpha-num {
+  1226→  background: rgba(2, 144, 72, 0.1);
+  1227→  color: #0d7c4a;
+  1228→  padding: 2px 6px;
+  1229→  border-radius: 4px;
+  1230→  font-weight: 700;
+  1231→  font-size: 10px;
+  1232→}
+  1233→
+  1234→.empty-state {
+  1235→  text-align: center;
+  1236→  padding: 20px;
+  1237→  color: #999;
+  1238→  font-size: 12px;
+  1239→}
+  1240→
+  1241→/* ============ PRINT ============ */
+  1242→.cover-client-logo-wrap { display:flex; align-items:center; justify-content:center; gap:12px; margin:18px auto 0; width:fit-content; }
+  1243→.cover-client-text { display:flex; flex-direction:column; align-items:flex-end; line-height:1.3; }
+  1244→.cover-client-label { font-size:11px; color:#a7f3d0; font-weight:600; white-space:nowrap; opacity:.8; }
+  1245→.cover-client-org { font-size:13px; color:#d1fae5; font-weight:700; white-space:nowrap; margin-top:2px; }
+  1246→.cover-client-logo { height:40px; width:auto; display:block; }
+  1247→.print-footer { display:none; }
+  1248→@media print {
+  1249→  body { background: white; }
+  1250→  .cover, .content-section, .toc-section {
+  1251→    margin: 0;
+  1252→    box-shadow: none;
+  1253→  }
+  1254→  @page { size: A4; margin: 0; }
+  1255→  .print-footer { display:flex; align-items:center; justify-content:space-between; position:fixed; bottom:0; left:0; right:0; padding:6px 16px; border-top:1px solid #e2e8f0; background:white; z-index:100; }
+  1256→  .print-footer-brand,.print-footer-client { display:flex; align-items:center; gap:6px; font-size:9px; color:#475569; }
+  1257→  .print-footer-brand img { height:24px; width:auto; }
+  1258→  .print-footer-client img { height:22px; width:auto; }
+  1259→  .print-footer-client-text { display:flex; flex-direction:column; align-items:flex-end; line-height:1.2; }
+  1260→  .print-footer-client-org { font-size:9px; color:#334155; font-weight:600; margin-top:1px; white-space:nowrap; }
+  1261→}
+  1262→@media screen {
+  1263→  body { padding: 20px 0; }
+  1264→}
+  1265→</style>
+  1266→</head>
+  1267→<body>
+  1268→${cover}
+  1269→${tocHtml}
+  1270→${execSummary}
+  1271→${methodology}
+  1272→${statistics}
+  1273→${genreAnalysis}
+  1274→${decorAnalysis}
+  1275→${detailedListings}
+  1276→${conclusion}
+  1277→${appendix}
+  1278→<div class="print-footer">
+  1279→  <div class="print-footer-brand">${opts.logoDataUrl ? `<img src="${opts.logoDataUrl}" alt="بانک رسانه" />` : ''}<span>بانک رسانه — آرشیو تخصصی</span></div>
+  1280→  <div class="print-footer-page">${escapeHtml(opts.organization)} • ${faDateShort}</div>
+  1281→  <div class="print-footer-client"><span class="print-footer-client-text"><span class="print-footer-client-org">${escapeHtml(CLIENT_BRANDING.organizationFa)}</span></span>${opts.clientLogoDataUrl ? `<img src="${opts.clientLogoDataUrl}" alt="${escapeHtml(CLIENT_BRANDING.organizationFa)}" />` : ''}</div>
+  1282→</div>
+  1283→</body>
+  1284→</html>`;
+  1285→}
+  1286→
+  1287→function escapeHtml(str: string): string {
+  1288→  if (str === null || str === undefined) return '';
+  1289→  return String(str)
+  1290→    .replace(/&/g, '&amp;')
+  1291→    .replace(/</g, '&lt;')
+  1292→    .replace(/>/g, '&gt;')
+  1293→    .replace(/"/g, '&quot;')
+  1294→    .replace(/'/g, '&#039;');
+  1295→}
+  1296→

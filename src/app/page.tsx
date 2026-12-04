@@ -1834,8 +1834,11 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
           <Image
             src="/banke-rasane-logo.png"
             alt={t('app.title')}
-            width={isMobile ? 110 : 160}
-            height={isMobile ? 30 : 42}
+            /* Mobile: 96px keeps the same visual ratio as before (110/30) while
+               leaving enough room so the logo NEVER overlaps the hamburger
+               button even on 320px-wide screens. */
+            width={isMobile ? 96 : 160}
+            height={isMobile ? 26 : 42}
             priority
             style={{
               /* Brighter, clearer logo — brighter shadow + slight brightness boost */
@@ -1861,17 +1864,45 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
               </div>
             </div>
           )}
-          {/* Mobile: compact organization name + logo next to the main logo */}
-          {isMobile && (
-            <div data-testid="header-organization-brand" dir="rtl" style={{ display: 'flex', flexDirection: 'row-reverse', alignItems: 'flex-start', justifyContent: 'flex-start', flexShrink: 0, gap: '5px', maxWidth: '112px' }}>
-              <img src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={25} height={25} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
-              <span style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '8px', fontWeight: 700, lineHeight: 1.2, whiteSpace: 'normal', textAlign: 'right' }}>{CLIENT_BRANDING.organizationFa}</span>
-            </div>
-          )}
+          {/* Mobile: the center holds ONLY the app logo — the organization
+              logo moved into the controls group next to the language and
+              day/night toggles (same 36px size) so nothing crowds or
+              overlaps the hamburger button. */}
         </div>
 
-        {/* Left: theme + language toggles, then back button (when there is history), else status badge */}
+        {/* Left: organization logo (mobile, same size as the toggles) +
+            language and day/night toggles, then back button (when there is
+            history), else status badge */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '44px', justifyContent: 'flex-end' }}>
+          {/* Mobile: organization logo as a 36px button beside the toggles.
+              Desktop keeps its richer inline identity block in the center. */}
+          {isMobile && (
+            <button
+              type="button"
+              data-testid="header-organization-brand"
+              title={CLIENT_BRANDING.organizationFa}
+              aria-label={CLIENT_BRANDING.organizationFa}
+              className="flex items-center justify-center transition-all"
+              style={{
+                background: 'rgba(45, 212, 191, 0.1)',
+                border: '1px solid rgba(45, 212, 191, 0.25)',
+                borderRadius: '10px',
+                minWidth: '36px',
+                minHeight: '36px',
+                padding: '3px',
+              }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(45, 212, 191, 0.2)'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(45, 212, 191, 0.1)'; }}
+            >
+              <img
+                src={CLIENT_BRANDING.logoWhitePath}
+                alt={CLIENT_BRANDING.organizationFa}
+                width={30}
+                height={30}
+                style={{ opacity: 1, objectFit: 'contain', display: 'block' }}
+              />
+            </button>
+          )}
           {/* Language toggle — FA/EN */}
           <button
             onClick={onToggleLang}

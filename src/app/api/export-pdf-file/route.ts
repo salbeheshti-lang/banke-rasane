@@ -251,8 +251,48 @@ export async function POST(request: NextRequest) {
       },
       content: [
         // ────────────────────────────────────────────────────────────────
-        // COVER PAGE — professional first page with both logos, title,
-        // organization, date and summary stats.
+        // DEDICATED COVER PAGE (جلد) — the report now opens with a real
+        // full-page cover that carries ONLY the two logos (main app logo +
+        // organization logo), the report title/subtitle and the preparation
+        // date. The running header/footer are skipped here (see
+        // header()/footer() above) so the cover reads like a printed jacket;
+        // the original opening structure follows on the next page untouched.
+        // ────────────────────────────────────────────────────────────────
+        {
+          stack: [
+            { text: 'گزارش رسمی آرشیو برنامه‌ها', fontSize: 9, color: '#64748B', alignment: 'center', margin: [0, 6, 0, 0], characterSpacing: 2 },
+            // Main application logo — prominent, centered. `fit` bounds keep
+            // the whole cover inside ONE page for any logo aspect ratio.
+            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [112, 56], alignment: 'center', margin: [0, 8, 0, 0] }] : []),
+            { text: 'بانک رسانه', fontSize: 22, bold: true, color: brandGreen, alignment: 'center', margin: [0, 4, 0, 12] },
+            // Thin decorative divider.
+            {
+              table: { widths: ['*'], body: [[{ text: '', fillColor: brandGreen, margin: [0, 1.2, 0, 1.2] }]] },
+              layout: 'noBorders',
+              margin: [130, 0, 130, 14],
+            },
+            // Organization logo (uploaded by admin) — prominent, centered.
+            ...(logoDataUrl ? [{ image: logoDataUrl, fit: [60, 60], alignment: 'center', margin: [0, 0, 0, 6] }] : []),
+            ...(logoDataUrl ? [] : (clientLogoDataUrl ? [{ image: clientLogoDataUrl, fit: [60, 60], alignment: 'center', margin: [0, 0, 0, 6] }] : [])),
+            // Organization name + preparation date on one line keeps the
+            // entire cover safely inside a single page for any logo shape.
+            {
+              text: [
+                { text: organization, bold: true, color: '#334155' },
+                { text: '   |   تاریخ تهیه: ', color: '#475569' },
+                { text: todayFa, color: '#475569' },
+              ],
+              fontSize: 11, alignment: 'center', margin: [0, 2, 0, 10],
+            },
+            { text: title, style: 'coverTitle' },
+            { text: subtitle, style: 'coverSubtitle' },
+          ],
+          pageBreak: 'after',
+        },
+        // ────────────────────────────────────────────────────────────────
+        // REPORT INFO PAGE — the original opening structure kept intact:
+        // brand band, organization logo, title, summary stats and identity
+        // line, followed by the detailed body.
         // ────────────────────────────────────────────────────────────────
         // Top brand band: app logo + app name on a green ribbon.
         {
@@ -311,13 +351,13 @@ export async function POST(request: NextRequest) {
           ],
           margin: [0, 0, 0, 8],
         },
-        // Force the detailed content onto a fresh page.
-        { text: '', pageBreak: 'after' },
 
         // ────────────────────────────────────────────────────────────────
-        // BODY — genre distribution + detailed program list.
+        // BODY — genre distribution + detailed program list. `before` break
+        // starts the body on a fresh page without leaving a blank page when
+        // the info page happens to end exactly at a page boundary.
         // ────────────────────────────────────────────────────────────────
-        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section' },
+        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', pageBreak: 'before' },
         {
           table: {
             headerRows: 1,
