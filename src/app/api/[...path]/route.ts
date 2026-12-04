@@ -79,6 +79,7 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<Respo
   try {
     const upstream = await fetch(upstreamUrl, init);
     const responseHeaders = new Headers();
+    responseHeaders.set('x-bankresaneh-api-proxy-path', path.join('/'));
     upstream.headers.forEach((value, name) => {
       if (!HOP_BY_HOP_RESPONSE_HEADERS.has(name.toLowerCase())) {
         responseHeaders.set(name, value);
