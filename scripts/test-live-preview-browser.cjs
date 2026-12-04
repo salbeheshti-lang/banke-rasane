@@ -584,11 +584,16 @@ let browser;
       await page.unroute('**/api/fetch-show-info');
       await page.unroute('**/api/import-image');
 
-      // These two 401s are deliberate fixtures: they prove that a feature-level
-      // authorization failure does not invalidate the authenticated session.
-      // Assert that exactly these responses occurred, then exclude only these
-      // expected failures from the global unexpected-error diagnostics.
-      const expectedFeature401Paths = ['/api/fetch-show-info', '/api/import-image'];
+      // The transient retry fixture contributes one 401, while the two
+      // persistent failure fixtures each contribute an initial and retry 401.
+      // Exclude exactly those five deliberate responses from global diagnostics.
+      const expectedFeature401Paths = [
+        '/api/fetch-show-info',
+        '/api/fetch-show-info',
+        '/api/fetch-show-info',
+        '/api/import-image',
+        '/api/import-image',
+      ];
       const expectedFeature401Responses = diagnostics.badResponses.filter((entry) => {
         if (entry.status !== 401) return false;
         try {
@@ -600,13 +605,13 @@ let browser;
       assert.deepEqual(
         expectedFeature401Responses.map((entry) => new URL(entry.url).pathname).sort(),
         [...expectedFeature401Paths].sort(),
-        'Both expected feature-level 401 responses must be observed',
+        'All expected initial/retry feature-level 401 responses must be observed',
       );
       diagnostics.expectedFeature401Responses = expectedFeature401Responses;
       diagnostics.badResponses = diagnostics.badResponses.filter((entry) => !expectedFeature401Responses.includes(entry));
 
       const expected401ConsoleErrors = diagnostics.consoleErrors.filter((message) => message.includes('status of 401 (Unauthorized)'));
-      assert.equal(expected401ConsoleErrors.length, 2, 'Only the two expected feature-level 401s may produce HTTP console errors');
+      assert.equal(expected401ConsoleErrors.length, 5, 'Only the five deliberate initial/retry feature-level 401s may produce HTTP console errors');
       diagnostics.expectedFeature401ConsoleErrors = expected401ConsoleErrors;
       diagnostics.consoleErrors = diagnostics.consoleErrors.filter((message) => !expected401ConsoleErrors.includes(message));
 
