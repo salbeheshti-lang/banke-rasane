@@ -67,6 +67,7 @@ async function localCheck() {
   assert(fetchInfoSource.includes('fetchImdbSuggestionPoster'), 'IMDb import must try the exact-ID public suggestion poster fallback');
   assert(fetchInfoSource.includes('P3383') && fetchInfoSource.includes('P18'), 'IMDb import must prefer exact Wikidata title posters before general images');
   assert(fetchInfoSource.includes('if (!info.programImage && imdbMatch)'), 'Exact IMDb poster fallback must run in decor mode without overwriting decor artwork');
+  assert(fetchInfoSource.includes("['en', 'fa', 'ja']") && fetchInfoSource.includes("pageTitle.replace(/\\s+/g, '')"), 'Programme image fallback must include Japanese Wikipedia titles with whitespace-insensitive matching');
   const edgeImageSource = fs.readFileSync(path.join(process.cwd(), 'src', 'lib', 'edge-image-fetch.ts'), 'utf8');
   assert(edgeImageSource.includes('P3383') && edgeImageSource.includes('pageimages'), 'Manual IMDb/Wikipedia image links must use exact poster and pageimages fallbacks');
   assert(fetchInfoSource.includes("item?.id || '').toLowerCase() === imdbId.toLowerCase()"), 'IMDb suggestion results must match the exact supplied title ID');
