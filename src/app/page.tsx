@@ -7698,7 +7698,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                     </div>
                   </div>
                   <div className="absolute right-0 bottom-0 flex items-center justify-center gap-3 px-3 py-2" style={{ width: '48%', minHeight: '18%', background: 'rgba(255,255,255,.48)', borderTop: '1px solid rgba(201,168,93,.9)', clipPath: 'polygon(12% 0,100% 0,100% 100%,0 100%)' }}>
-                    <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ width: '27%', height: '100%', maxHeight: 54, objectFit: 'contain' }} />
+                    <img data-testid="social-post-preview-program-logo" src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ width: '27%', height: '100%', maxHeight: 54, objectFit: 'contain' }} />
                     <img data-testid="social-post-preview-organization-logo" src={organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath}
                       alt={CLIENT_BRANDING.organizationFa} style={{ width: '27%', height: '100%', maxHeight: 54, objectFit: 'contain' }} />
                   </div>
