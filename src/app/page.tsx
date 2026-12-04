@@ -7696,9 +7696,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                   </div>
                 </div>
               )}
-              <div className="rounded-xl overflow-hidden" style={{ background: '#071b15', border: '1px solid rgba(211,180,112,.58)' }}>
+              <div className="rounded-xl overflow-hidden" style={{ background: '#071b15', border: '1px solid rgba(211,180,112,.58)', aspectRatio: '16 / 9', display: 'flex', flexDirection: 'column' }}>
                 {directVideoUrl && <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — کارت تصویری برنامه</div>}
-                <div className="relative overflow-hidden" style={{ width: '100%', aspectRatio: '16 / 9', background: '#102d23' }}>
+                <div className="relative overflow-hidden" style={{ width: '100%', flex: '1 1 auto', minHeight: 0, background: '#102d23' }}>
                   {directProgramImageUrl ? (
                     <img
                       data-testid="social-post-preview-cover"
@@ -7716,14 +7716,14 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center justify-center gap-6 px-4 py-3" style={{ minHeight: 76, background: '#061711', borderTop: '1px solid rgba(211,180,112,.72)' }}>
+                <div className="flex items-center justify-center gap-6 px-4 py-3" style={{ flex: '0 0 13%', minHeight: 34, background: '#061711', borderTop: '1px solid rgba(211,180,112,.72)' }}>
                   <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه"
-                    style={{ width: 100, height: 48, objectFit: 'contain' }} />
+                    style={{ width: '10%', height: '72%', objectFit: 'contain' }} />
                   <img
                     data-testid="social-post-preview-organization-logo"
                     src={organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath}
                     alt={CLIENT_BRANDING.organizationFa}
-                    style={{ maxWidth: '42%', width: 110, height: 48, objectFit: 'contain' }}
+                    style={{ maxWidth: '10%', width: '10%', height: '72%', objectFit: 'contain' }}
                   />
                 </div>
               </div>
