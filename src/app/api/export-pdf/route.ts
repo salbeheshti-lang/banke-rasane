@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
   // PDFs from caller-supplied show data — a minor abuse vector. ---
   const gate = await gatePermission(request, 'export_reports');
   if (!gate.ok) {
-    return NextResponse.json({ error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' }, { status: gate.status });
+    return NextResponse.json({ error: gate.status === 401 ? 'احراز هویت لازم است' : gate.status === 503 ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' }, { status: gate.status });
   }
   const user = gate.user;
   try {
@@ -512,13 +512,12 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
       <p>
         در این بخش، مشخصات کامل <strong>${DETAIL_LIMIT.toLocaleString('fa-IR')}</strong> برنامه از مجموع
         <strong>${total.toLocaleString('fa-IR')}</strong> برنامهٔ آرشیو ارائه می‌شود. برای هر برنامه، توضیحات فارسی،
-        دسته‌بندی، مشخصات دکور و صحنه و خلاصهٔ تحلیلی آورده شده است. در صورت وجود تصویر مرجع، تصویر نیز درج شده است.
+        دسته‌بندی، مشخصات دکور و صحنه و خلاصهٔ تحلیلی آورده شده است.
         ${total > DETAIL_LIMIT ? `<br><br><strong>توجه:</strong> به‌دلیل محدودیت حجم گزارش، تنها ${DETAIL_LIMIT.toLocaleString('fa-IR')} برنامهٔ نخست به‌صورت کامل معرفی شده‌اند. برای مشاهدهٔ کامل همهٔ برنامه‌ها، خروجی Excel یا آرشیو آنلاین را ملاحظه فرمایید.` : ''}
       </p>
 
       ${detailShows.map((s, i) => {
         const desc = s.descriptionFa || s.summary || 'توضیحاتی برای این برنامه ثبت نشده است.';
-        const hasImage = s.images && s.images.length > 0;
         return `
           <article class="program-card-print">
             <div class="program-card-header">
@@ -527,12 +526,6 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
               <span class="program-card-id">شناسه: ${s.num ? s.num.toLocaleString('fa-IR') : (i + 1).toLocaleString('fa-IR')}</span>
             </div>
             <div class="program-card-body">
-              ${hasImage ? `
-                <div class="program-card-image">
-                  <img src="${escapeHtml(s.images[0])}" alt="${escapeHtml(s.name)}" onerror="this.style.display='none';" />
-                  <div class="program-card-image-fallback">تصویر بارگذاری نشد</div>
-                </div>
-              ` : ''}
               <div class="program-card-info">
                 <div class="program-card-tags">
                   <span class="tag">${escapeHtml((s.category || 'سایر').replace(/^\d+\.\s*/, ''))}</span>

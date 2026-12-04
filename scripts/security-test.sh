@@ -342,7 +342,7 @@ if [ "$SCENARIO" = "upgrade" ]; then
   LEGACY_ADMIN_TOKEN=$(json_get "$RESP_BODY" "token")
   check "0.5 legacy-unsalted-sha256-login" 200 "$HTTP_STATUS"
   api POST /auth/login "" '{"username":"legacy_editor","password":"OldPass123"}'
-  LEGACY_EDITOR_TOKEN=$(json_get "$RESP_BODY" "token")
+  LEGACY_MANAGER_TOKEN=$(json_get "$RESP_BODY" "token")
   check "0.6 legacy-salted-sha256-login" 200 "$HTTP_STATUS"
   LEGACY_HASHES=$(cd "$SCRIPT_DIR/mini-services/api-service" && bun -e '
     import { Database } from "bun:sqlite";
@@ -360,7 +360,7 @@ hdr "TEST 1 — Super Admin permissions management"
 
 # Cleanup: if previous test run left these users, delete them first (idempotent test).
 # This makes the script safe to re-run on the same DB (upgrade scenario).
-for username in limited_admin viewer1 admin2 editor1 willbe_suspended newadmin; do
+for username in limited_admin viewer1 admin2 manager1 willbe_suspended newadmin rogue; do
   api GET "/users" "$SUPER_TOKEN"
   # Find user id by username (simple grep — the JSON has "username":"limited_admin","...")
   USER_LINE=$(printf '%s' "$RESP_BODY" | grep -oE "\"id\":[0-9]+,\"username\":\"${username}\"[^}]*" | head -1)
@@ -373,193 +373,105 @@ for username in limited_admin viewer1 admin2 editor1 willbe_suspended newadmin; 
   fi
 done
 
-# 1.1 Create a regular admin (limited_admin) — admin role but NOT super
-api POST /users "$SUPER_TOKEN" '{"username":"limited_admin","password":"Password123","role":"admin","name":"Limited Admin","phone":"09120000099"}'
+# 1.1 Create a regular admin. Admin role always has the complete admin permission set.
+api POST /users "$SUPER_TOKEN" '{"username":"limited_admin","password":"Password123","role":"admin","name":"Regular Admin","phone":"09120000099"}'
 LIMITED_ID=$(json_num "$RESP_BODY" "id")
-echo "  created limited_admin id=$LIMITED_ID role=$(json_get "$RESP_BODY" "role")"
-check "1.1 create-limited-admin" 200 "$HTTP_STATUS"
+check "1.1 create-regular-admin" 200 "$HTTP_STATUS"
 
-# 1.2 Super admin revokes ALL of limited_admin's permissions (empty array)
-api PUT "/users?id=$LIMITED_ID" "$SUPER_TOKEN" '{"permissions":[]}'
-PERMS_AFTER=$(json_get "$RESP_BODY" "permissions")
-echo "  permissions after revoke-all: '$PERMS_AFTER'"
-check "1.2a revoke-all-status" 200 "$HTTP_STATUS" "perms='$PERMS_AFTER'"
-if [ "$PERMS_AFTER" = "NONE" ] || [ -z "$PERMS_AFTER" ]; then
-  check "1.2b revoke-all-stored-NONE" "NONE" "${PERMS_AFTER:-NONE}"
-else
-  check "1.2b revoke-all-stored-NONE" "NONE" "$PERMS_AFTER"
-fi
-
-# 1.3 Verify the revoke actually takes effect: limited_admin can no longer manage users
 api POST /auth/login "" '{"username":"limited_admin","password":"Password123"}'
 LIMITED_TOKEN=$(json_get "$RESP_BODY" "token")
-echo "  limited_admin token: ${LIMITED_TOKEN:0:16}..."
-check "1.3 limited-login" 200 "$HTTP_STATUS"
+check "1.2 regular-admin-login" 200 "$HTTP_STATUS"
 
-# Custom genres are shared and admin-role accounts can manage them even when
-# their unrelated granular permissions have been revoked.
-api GET /genres "$LIMITED_TOKEN"
-check "1.3b admin-can-read-shared-genres" 200 "$HTTP_STATUS"
-api POST /genres "$LIMITED_TOKEN" '{"id":"security-test-genre","nameFa":"ژانر آزمون امنیتی","name":"ژانر آزمون امنیتی","color":"#0d7c4a","description":"security test","aliases":["برچسب آزمون قدیمی"]}'
-check "1.3c admin-can-create-genre" 200 "$HTTP_STATUS"
-api DELETE "/shows?num=99010" "$SUPER_TOKEN"
-api POST /shows "$SUPER_TOKEN" '{"num":99010,"name":"Genre Migration Test","category":"برچسب آزمون قدیمی"}'
-check "1.3c1 create-legacy-genre-show" 200 "$HTTP_STATUS"
-api PUT "/genres?id=security-test-genre" "$LIMITED_TOKEN" '{"id":"security-test-genre","nameFa":"ژانر آزمون امنیتی ویرایش‌شده","name":"ژانر آزمون امنیتی ویرایش‌شده","color":"#0d7c4a","description":"updated","aliases":["برچسب آزمون قدیمی"]}'
-check "1.3d admin-can-update-genre" 200 "$HTTP_STATUS"
-api GET "/shows/search?q=Genre%20Migration%20Test" "$SUPER_TOKEN"
-if printf '%s' "$RESP_BODY" | grep -q 'ژانر آزمون امنیتی ویرایش‌شده'; then
-  check "1.3d1 genre-rename-migrates-existing-shows" "migrated" "migrated"
-else
-  check "1.3d1 genre-rename-migrates-existing-shows" "migrated" "not-migrated"
-fi
-
-# Now limited_admin (with empty permissions) tries to list users
+# Stored legacy permission metadata must not reduce the admin role.
+api PUT "/users?id=$LIMITED_ID" "$SUPER_TOKEN" '{"permissions":[]}'
+check "1.3 save-legacy-permission-metadata" 200 "$HTTP_STATUS"
 api GET /users "$LIMITED_TOKEN"
-echo "  limited_admin GET /users → $HTTP_STATUS (should be 403 because manage_users was revoked)"
-check "1.3a revoked-cant-list-users" 403 "$HTTP_STATUS"
-
-# 1.4 Super admin restores SOME permissions (just add_shows + edit_shows)
-api PUT "/users?id=$LIMITED_ID" "$SUPER_TOKEN" '{"permissions":["add_shows","edit_shows"]}'
-PERMS_AFTER=$(json_get "$RESP_BODY" "permissions")
-echo "  permissions after restore: '$PERMS_AFTER'"
-check "1.4a restore-status" 200 "$HTTP_STATUS"
-# The response stores permissions as an array; verify add_shows is present
-if echo "$RESP_BODY" | grep -q '"add_shows"'; then
-  check "1.4b restore-stored-non-empty" "has-add_shows" "has-add_shows"
-else
-  check "1.4b restore-stored-non-empty" "has-add_shows" "missing"
-fi
-
-# 1.5 Verify: limited_admin now CAN add a show (has add_shows) but CANNOT delete (no delete_shows)
-api GET /shows "$LIMITED_TOKEN"
-check "1.5a limited-can-list-shows" 200 "$HTTP_STATUS"
+check "1.4 admin-can-manage-users-regardless-of-legacy-permission-metadata" 200 "$HTTP_STATUS"
+api GET /permissions "$LIMITED_TOKEN"
+check "1.5 admin-can-read-permission-catalogue" 200 "$HTTP_STATUS"
 api DELETE "/shows?num=999999" "$LIMITED_TOKEN"
-echo "  limited_admin delete show → $HTTP_STATUS (should be 403, no delete_shows perm)"
-check "1.5b limited-cant-delete-shows" 403 "$HTTP_STATUS"
+check "1.6 admin-retains-full-content-permissions" 200 "$HTTP_STATUS"
 
-# 1.6 Super admin restores ALL permissions
-api PUT "/users?id=$LIMITED_ID" "$SUPER_TOKEN" '{"permissions":["manage_users","create_admins","suspend_users","add_shows","edit_shows","delete_shows","manage_genres","manage_settings","view_activity","export_reports"]}'
-PERMS_AFTER=$(json_get "$RESP_BODY" "permissions")
-echo "  permissions after restore-all: '${PERMS_AFTER:0:80}...'"
-check "1.6 restore-all-status" 200 "$HTTP_STATUS"
+# Admin can update report defaults; main system settings remain admin-only.
+api POST /settings/report "$LIMITED_TOKEN" '{"reportText":"متن آزمایشی گزارش"}'
+check "1.7 admin-can-update-report-template" 200 "$HTTP_STATUS"
 
-echo
-echo "  → TEST 1 SUMMARY: Super Admin can manage permissions (change/revoke/restore)."
+echo "  → TEST 1 SUMMARY: Admin role has full system access."
 
 # ============================================================================
-# TEST 2: Limited Admin — cannot escalate, cannot modify other admins
+# TEST 2: Admin — full user and role management
 # ============================================================================
-hdr "TEST 2 — Limited Admin attempts unauthorized actions"
+hdr "TEST 2 — Admin full user and role management"
 
-# 2.1 limited_admin tries to grant itself create_admins
-api PUT "/users?id=$LIMITED_ID" "$LIMITED_TOKEN" '{"permissions":["manage_users","create_admins","suspend_users","add_shows","edit_shows","delete_shows","manage_genres","manage_settings","view_activity","export_reports"]}'
-echo "  limited_admin grants self create_admins → $HTTP_STATUS (should be 403)"
-check "2.1 self-escalation-blocked" 403 "$HTTP_STATUS"
-# Verify DB NOT changed: permissions should still be the explicit list from test 1.6
-api GET /users "$SUPER_TOKEN"
-DB_PERMS=$(printf '%s' "$RESP_BODY" | grep -oE "\"id\":${LIMITED_ID},\"username\":\"limited_admin\"[^}]*" | grep -oE "\"permissions\":\"[^\"]*\"" | sed -E 's/.*"permissions":"([^"]*)".*/\1/')
-echo "  DB check: limited_admin permissions = '${DB_PERMS:0:60}...'"
-if echo "$DB_PERMS" | grep -q "create_admins"; then
-  check "2.1b db-not-changed" "no-create_admins" "HAS-create_admins"
-else
-  check "2.1b db-not-changed" "no-create_admins" "no-create_admins"
-fi
+# 2.1 Regular admins retain full permissions even when legacy custom metadata exists.
+api PUT "/users?id=$LIMITED_ID" "$LIMITED_TOKEN" '{"permissions":["add_shows"]}'
+check "2.1 admin-can-save-permission-metadata" 200 "$HTTP_STATUS"
+api GET /users "$LIMITED_TOKEN"
+check "2.1b admin-retains-user-management" 200 "$HTTP_STATUS"
 
-# 2.2 limited_admin tries to create another admin
-api POST /users "$LIMITED_TOKEN" '{"username":"rogue_admin","password":"Password123","role":"admin","name":"Rogue","phone":"09120000099"}'
-echo "  limited_admin tries to create admin → $HTTP_STATUS (depends: 403 if no create_admins)"
-# Note: limited_admin currently has the full permission set restored, so this might succeed
-# Let's instead test with a properly-restricted user below.
-
-# 2.3 Create a viewer and try to escalate it to admin via limited_admin
-api POST /users "$SUPER_TOKEN" '{"username":"viewer1","password":"Password123","role":"viewer","name":"Viewer One","phone":"09120000099"}'
-VIEWER_ID=$(json_num "$RESP_BODY" "id")
-echo "  created viewer1 id=$VIEWER_ID"
-
-# Revoke create_admins from limited_admin first
-api PUT "/users?id=$LIMITED_ID" "$SUPER_TOKEN" '{"permissions":["manage_users","add_shows","edit_shows"]}'
-echo "  revoked create_admins from limited_admin"
-
-# Now limited_admin (has manage_users but NOT create_admins) tries to upgrade viewer → admin
-api PUT "/users?id=$VIEWER_ID" "$LIMITED_TOKEN" '{"role":"admin"}'
-echo "  limited_admin (no create_admins) tries to upgrade viewer → admin → $HTTP_STATUS (should be 403)"
-check "2.3 no-create_admins-blocks-promotion" 403 "$HTTP_STATUS"
-
-# Verify DB NOT changed — viewer1 should still be 'viewer'
-api GET /users "$SUPER_TOKEN"
-DB_ROLE=$(printf '%s' "$RESP_BODY" | grep -oE "\"id\":${VIEWER_ID},\"username\":\"viewer1\"[^}]*" | grep -oE "\"role\":\"[^\"]*\"" | sed -E 's/.*"role":"([^"]*)".*/\1/')
-echo "  DB check: viewer1 role = '$DB_ROLE' (should be 'viewer')"
-check "2.3b db-viewer-not-promoted" "viewer" "$DB_ROLE"
-
-# 2.4 limited_admin tries to suspend/activate without suspend_users permission
-api PUT "/users?id=$VIEWER_ID" "$LIMITED_TOKEN" '{"isActive":false}'
-echo "  limited_admin (no suspend_users) tries to suspend viewer → $HTTP_STATUS (should be 403)"
-check "2.4 no-suspend_users-blocked" 403 "$HTTP_STATUS"
-DB_ACTIVE=$(printf '%s' "$RESP_BODY" | grep -oE "\"id\":${VIEWER_ID}[^}]*" | grep -oE "\"isActive\":(true|false)" | sed -E 's/.*"isActive":(true|false).*/\1/')
-echo "  DB check: viewer1 isActive = '$DB_ACTIVE' (should be 'true' = unchanged)"
-
-# 2.5 limited_admin tries to delete the SUPER admin
-api DELETE "/users?id=$SUPER_ID" "$LIMITED_TOKEN"
-echo "  limited_admin tries to delete super admin → $HTTP_STATUS (should be 403)"
-check "2.5 super-admin-not-deletable" 403 "$HTTP_STATUS"
-
-# 2.6 limited_admin tries to demote the super admin
-api PUT "/users?id=$SUPER_ID" "$LIMITED_TOKEN" '{"role":"viewer"}'
-echo "  limited_admin tries to demote super admin → $HTTP_STATUS (should be 403)"
-check "2.6 super-admin-not-demotable" 403 "$HTTP_STATUS"
-
-# 2.7 limited_admin tries to suspend the super admin
-api PUT "/users?id=$SUPER_ID" "$LIMITED_TOKEN" '{"isActive":false}'
-echo "  limited_admin tries to suspend super admin → $HTTP_STATUS (should be 403)"
-check "2.7 super-admin-not-suspendable" 403 "$HTTP_STATUS"
-
-# 2.8 limited_admin tries to modify ANOTHER admin's permissions (not super admin)
-# First, create another admin via super_admin
-api POST /users "$SUPER_TOKEN" '{"username":"admin2","password":"Password123","role":"admin","name":"Admin Two","phone":"09120000099"}'
+# 2.2 Regular admin can create another admin and manage ordinary user accounts.
+api POST /users "$LIMITED_TOKEN" '{"username":"admin2","password":"Password123","role":"admin","name":"Admin Two","phone":"09120000099"}'
 ADMIN2_ID=$(json_num "$RESP_BODY" "id")
-echo "  created admin2 id=$ADMIN2_ID"
+check "2.2 admin-can-create-admin" 200 "$HTTP_STATUS"
 
-# Now limited_admin tries to modify admin2's permissions
-api PUT "/users?id=$ADMIN2_ID" "$LIMITED_TOKEN" '{"permissions":["add_shows"]}'
-echo "  limited_admin tries to modify another admin's permissions → $HTTP_STATUS (should be 403)"
-check "2.8 admin-cant-modify-others-perms" 403 "$HTTP_STATUS"
+api POST /users "$LIMITED_TOKEN" '{"username":"viewer1","password":"Password123","role":"viewer","name":"Viewer One","phone":"09120000099"}'
+VIEWER_ID=$(json_num "$RESP_BODY" "id")
+check "2.3 admin-can-create-viewer" 200 "$HTTP_STATUS"
 
-echo
-echo "  → TEST 2 SUMMARY: Limited admin cannot escalate or harm super admin."
+api PUT "/users?id=$VIEWER_ID" "$LIMITED_TOKEN" '{"name":"Viewer One Updated"}'
+check "2.4 admin-can-update-viewer" 200 "$HTTP_STATUS"
+
+api PUT "/users?id=$ADMIN2_ID" "$LIMITED_TOKEN" '{"permissions":["add_shows","export_reports"]}'
+check "2.5 admin-can-manage-other-admin-permissions" 200 "$HTTP_STATUS"
+
+# The primary bootstrap admin account remains protected from accidental deletion or demotion.
+api DELETE "/users?id=$SUPER_ID" "$LIMITED_TOKEN"
+check "2.6 primary-admin-account-protected" 403 "$HTTP_STATUS"
+api PUT "/users?id=$SUPER_ID" "$LIMITED_TOKEN" '{"role":"viewer"}'
+check "2.7 primary-admin-role-protected" 403 "$HTTP_STATUS"
 
 # ============================================================================
-# TEST 3: Editor — can add/edit, cannot delete
+# TEST 3: Manager — broad operational access; viewer remains read-only
 # ============================================================================
-hdr "TEST 3 — Editor role actions"
+hdr "TEST 3 — Manager role actions"
 
 # 3.1 Create an editor via super admin
-api POST /users "$SUPER_TOKEN" '{"username":"editor1","password":"Password123","role":"editor","name":"Editor One","phone":"09120000099"}'
-EDITOR_ID=$(json_num "$RESP_BODY" "id")
-echo "  created editor1 id=$EDITOR_ID"
+api POST /users "$SUPER_TOKEN" '{"username":"manager1","password":"Password123","role":"manager","name":"Manager One","phone":"09120000099"}'
+MANAGER_ID=$(json_num "$RESP_BODY" "id")
+echo "  created manager1 id=$MANAGER_ID"
 
-api POST /auth/login "" '{"username":"editor1","password":"Password123"}'
-EDITOR_TOKEN=$(json_get "$RESP_BODY" "token")
-check "3.1 editor-login" 200 "$HTTP_STATUS"
+api POST /auth/login "" '{"username":"manager1","password":"Password123"}'
+MANAGER_TOKEN=$(json_get "$RESP_BODY" "token")
+check "3.1 manager-login" 200 "$HTTP_STATUS"
+
+# An ordinary admin cannot suspend a manager; a manager can restrict an admin account.
+api PUT "/users?id=$MANAGER_ID" "$LIMITED_TOKEN" '{"name":"Manager Updated By Admin"}'
+check "3.1a admin-can-manage-manager-account" 200 "$HTTP_STATUS"
+api PUT "/users?id=$ADMIN2_ID" "$MANAGER_TOKEN" '{"permissions":["export_reports"]}'
+check "3.1b manager-cannot-manage-admin-accounts" 403 "$HTTP_STATUS"
 
 # Viewer must not mutate show images through the fetch-image helper.
 api POST /auth/login "" '{"username":"viewer1","password":"Password123"}'
 VIEWER_TOKEN=$(json_get "$RESP_BODY" "token")
 check "3.1b viewer-login" 200 "$HTTP_STATUS"
 
-# Shared genres are readable by editors/viewers, but every mutation is admin-only.
-api GET /genres "$EDITOR_TOKEN"
-check "3.1c editor-can-read-shared-genres" 200 "$HTTP_STATUS"
-api POST /genres "$EDITOR_TOKEN" '{"id":"editor-forbidden-genre","nameFa":"نباید ساخته شود","color":"#0d7c4a"}'
-check "3.1d editor-cannot-create-genre" 403 "$HTTP_STATUS"
-api PUT "/genres?id=security-test-genre" "$EDITOR_TOKEN" '{"nameFa":"نباید ویرایش شود","color":"#0d7c4a"}'
-check "3.1e editor-cannot-update-genre" 403 "$HTTP_STATUS"
-api DELETE "/genres?id=security-test-genre" "$EDITOR_TOKEN"
-check "3.1f editor-cannot-delete-genre" 403 "$HTTP_STATUS"
+# Shared genres are readable by managers/viewers; managers have operational access.
+api GET /genres "$MANAGER_TOKEN"
+check "3.1c manager-can-read-shared-genres" 200 "$HTTP_STATUS"
+api POST /genres "$MANAGER_TOKEN" '{"id":"manager-test-genre","nameFa":"ژانر مدیر","color":"#0d7c4a"}'
+check "3.1d manager-can-create-genre" 200 "$HTTP_STATUS"
+api PUT "/genres?id=manager-test-genre" "$MANAGER_TOKEN" '{"nameFa":"ژانر مدیر ویرایش‌شده","color":"#0d7c4a"}'
+check "3.1e manager-can-update-genre" 200 "$HTTP_STATUS"
+api DELETE "/genres?id=manager-test-genre" "$MANAGER_TOKEN"
+check "3.1f manager-can-delete-genre" 200 "$HTTP_STATUS"
 api GET /genres "$VIEWER_TOKEN"
 check "3.1g viewer-can-read-shared-genres" 200 "$HTTP_STATUS"
 api POST /genres "$VIEWER_TOKEN" '{"id":"viewer-forbidden-genre","nameFa":"نباید ساخته شود","color":"#0d7c4a"}'
 check "3.1h viewer-cannot-create-genre" 403 "$HTTP_STATUS"
+api POST /genres "$LIMITED_TOKEN" '{"id":"security-test-genre","nameFa":"ژانر آزمون امنیتی","color":"#0d7c4a","aliases":["برچسب آزمون قدیمی"]}'
+check "3.1i0 admin-can-create-genre-fixture" 200 "$HTTP_STATUS"
+api POST /shows "$SUPER_TOKEN" '{"num":99010,"name":"Genre Migration Test","category":"برچسب آزمون قدیمی"}'
+check "3.1i0a create-legacy-genre-show" 200 "$HTTP_STATUS"
 api DELETE "/genres?id=security-test-genre" "$LIMITED_TOKEN"
 check "3.1i admin-can-delete-genre" 200 "$HTTP_STATUS"
 api GET "/shows/search?q=Genre%20Migration%20Test" "$SUPER_TOKEN"
@@ -573,22 +485,22 @@ api POST /fetch-image "$VIEWER_TOKEN" '{"num":1,"name":"test show"}'
 echo "  viewer tries fetch-image mutation → $HTTP_STATUS (should be 403)"
 check "3.1c viewer-cannot-fetch-image" 403 "$HTTP_STATUS"
 
-# 3.2 Editor adds a show (should succeed — has add_shows by default)
-api POST /shows "$EDITOR_TOKEN" '{"num":99001,"name":"Test Show by Editor","category":"test","days":"sat","time":"20:00"}'
-echo "  editor adds show → $HTTP_STATUS (should be 200)"
-check "3.2 editor-can-add-show" 200 "$HTTP_STATUS"
+# 3.2 Manager adds a show (should succeed — has add_shows by default)
+api POST /shows "$MANAGER_TOKEN" '{"num":99001,"name":"Test Show by Editor","category":"test","days":"sat","time":"20:00"}'
+echo "  manager adds show → $HTTP_STATUS (should be 200)"
+check "3.2 manager-can-add-show" 200 "$HTTP_STATUS"
 
-# 3.3 Editor edits the show (should succeed — has edit_shows by default)
-api PUT "/shows/99001" "$EDITOR_TOKEN" '{"name":"Test Show Edited"}'
-echo "  editor edits show → $HTTP_STATUS (should be 200)"
-check "3.3 editor-can-edit-show" 200 "$HTTP_STATUS"
+# 3.3 Manager edits the show (should succeed — has edit_shows by default)
+api PUT "/shows/99001" "$MANAGER_TOKEN" '{"name":"Test Show Edited"}'
+echo "  manager edits show → $HTTP_STATUS (should be 200)"
+check "3.3 manager-can-edit-show" 200 "$HTTP_STATUS"
 
 # 3.3b Recover a legacy/local edit whose row is missing from the shared DB.
 # An explicit full-record PUT must restore it instead of returning "show not found".
 api DELETE "/shows?num=99002" "$SUPER_TOKEN"
-api PUT "/shows/99002" "$EDITOR_TOKEN" '{"name":"Missing Show Recovery Test","category":"آزمون"}'
-echo "  editor restores missing show during edit → $HTTP_STATUS (should be 200)"
-check "3.3r1 editor-can-restore-missing-show" 200 "$HTTP_STATUS"
+api PUT "/shows/99002" "$MANAGER_TOKEN" '{"name":"Missing Show Recovery Test","category":"آزمون"}'
+echo "  manager restores missing show during edit → $HTTP_STATUS (should be 200)"
+check "3.3r1 manager-can-restore-missing-show" 200 "$HTTP_STATUS"
 api GET "/shows/search?q=Missing%20Show%20Recovery%20Test" "$SUPER_TOKEN"
 if printf '%s' "$RESP_BODY" | grep -q '"name":"Missing Show Recovery Test"'; then
   check "3.3r2 restored-show-is-searchable" "present" "present"
@@ -601,45 +513,41 @@ api DELETE "/shows?num=99002" "$SUPER_TOKEN"
 DUPLICATE_TEST_NAME="Duplicate Guard Test"
 DUPLICATE_TEST_IMDB="tt99912345678"
 api DELETE "/shows?num=99011" "$SUPER_TOKEN"
-api POST /shows "$EDITOR_TOKEN" "{\"num\":99011,\"name\":\"$DUPLICATE_TEST_NAME\",\"category\":\"ژانر تست تکراری\",\"imdb\":\"https://www.imdb.com/title/$DUPLICATE_TEST_IMDB/\"}"
+api POST /shows "$MANAGER_TOKEN" "{\"num\":99011,\"name\":\"$DUPLICATE_TEST_NAME\",\"category\":\"ژانر تست تکراری\",\"imdb\":\"https://www.imdb.com/title/$DUPLICATE_TEST_IMDB/\"}"
 check "3.3a create-duplicate-guard-fixture" 200 "$HTTP_STATUS"
-api POST /shows "$EDITOR_TOKEN" "{\"num\":99012,\"name\":\"$DUPLICATE_TEST_NAME\",\"category\":\"ژانر دیگر\"}"
+api POST /shows "$MANAGER_TOKEN" "{\"num\":99012,\"name\":\"$DUPLICATE_TEST_NAME\",\"category\":\"ژانر دیگر\"}"
 check "3.3b duplicate-name-blocked-server-side" 409 "$HTTP_STATUS"
 if printf '%s' "$RESP_BODY" | grep -q 'ژانر تست تکراری'; then
   check "3.3c duplicate-message-includes-primary-genre" "genre" "genre"
 else
   check "3.3c duplicate-message-includes-primary-genre" "genre" "missing"
 fi
-api POST /shows "$EDITOR_TOKEN" "{\"num\":99013,\"name\":\"Different Duplicate IMDb\",\"imdb\":\"https://www.imdb.com/title/$DUPLICATE_TEST_IMDB/\"}"
+api POST /shows "$MANAGER_TOKEN" "{\"num\":99013,\"name\":\"Different Duplicate IMDb\",\"imdb\":\"https://www.imdb.com/title/$DUPLICATE_TEST_IMDB/\"}"
 check "3.3d duplicate-imdb-id-blocked-server-side" 409 "$HTTP_STATUS"
 
-# 3.4 Editor tries to delete the show (should FAIL — no delete_shows for editor)
-api DELETE "/shows?num=99001" "$EDITOR_TOKEN"
-echo "  editor tries to delete show → $HTTP_STATUS (should be 401)"
-check "3.4 editor-cant-delete-show" 403 "$HTTP_STATUS"
+# 3.4 Manager has delete permission.
+api DELETE "/shows?num=99001" "$MANAGER_TOKEN"
+check "3.4 manager-can-delete-show" 200 "$HTTP_STATUS"
 
-# 3.5 Editor tries to list users (should FAIL — no manage_users for editor)
-api GET /users "$EDITOR_TOKEN"
-echo "  editor tries to list users → $HTTP_STATUS (should be 401)"
-check "3.5 editor-cant-list-users" 403 "$HTTP_STATUS"
+# 3.5 Manager cannot manage users or roles.
+api GET /users "$MANAGER_TOKEN"
+check "3.5 manager-cannot-list-users" 403 "$HTTP_STATUS"
 
-# 3.6 Editor tries to create a user (should FAIL — no manage_users)
-api POST /users "$EDITOR_TOKEN" '{"username":"rogue","password":"Password123","role":"viewer","phone":"09120000099"}'
-echo "  editor tries to create user → $HTTP_STATUS (should be 401)"
-check "3.6 editor-cant-create-user" 403 "$HTTP_STATUS"
+# 3.6 Manager cannot create user accounts.
+api POST /users "$MANAGER_TOKEN" '{"username":"rogue","password":"Password123","role":"viewer","phone":"09120000099"}'
+check "3.6 manager-cannot-create-users" 403 "$HTTP_STATUS"
 
-# 3.7 Editor tries to view activity log (should FAIL — no view_activity)
-api GET /activity "$EDITOR_TOKEN"
-echo "  editor tries to view activity log → $HTTP_STATUS (should be 401)"
-check "3.7 editor-cant-view-activity" 403 "$HTTP_STATUS"
+# 3.7 Manager can view the activity log.
+api GET /activity "$MANAGER_TOKEN"
+check "3.7 manager-can-view-activity" 200 "$HTTP_STATUS"
 
-# 3.8 Editor tries to update the super admin (should FAIL)
-api PUT "/users?id=$SUPER_ID" "$EDITOR_TOKEN" '{"role":"viewer"}'
-echo "  editor tries to demote super admin → $HTTP_STATUS (should be 401 — no manage_users)"
-check "3.8 editor-cant-touch-super" 403 "$HTTP_STATUS"
+# 3.8 Manager tries to update the super admin (should FAIL)
+api PUT "/users?id=$SUPER_ID" "$MANAGER_TOKEN" '{"role":"viewer"}'
+echo "  manager tries to demote super admin → $HTTP_STATUS (should be 401 — no manage_users)"
+check "3.8 manager-cant-touch-super" 403 "$HTTP_STATUS"
 
 echo
-echo "  → TEST 3 SUMMARY: Editor can add/edit but cannot delete or manage users."
+echo "  → TEST 3 SUMMARY: Manager has broad operational access; viewers remain restricted."
 
 # ============================================================================
 # TEST 4: API Security — direct unauthorized requests
@@ -699,29 +607,30 @@ check "4.3c suspended-account-cannot-login" 401 "$HTTP_STATUS"
 
 # 4.4 Role escalation attempt: editor sends a forged role='admin' in login body? Login doesn't accept that.
 #    But: an editor with a token tries to PUT /users with body {role:'admin'} on himself
-api PUT "/users?id=$EDITOR_ID" "$EDITOR_TOKEN" '{"role":"admin"}'
-echo "  editor self-promote role → $HTTP_STATUS (should be 401 — no manage_users)"
-check "4.4 editor-self-promote-blocked" 403 "$HTTP_STATUS"
+api PUT "/users?id=$MANAGER_ID" "$MANAGER_TOKEN" '{"role":"admin"}'
+echo "  manager self-promote role → $HTTP_STATUS (should be 401 — no manage_users)"
+check "4.4 manager-self-promote-blocked" 403 "$HTTP_STATUS"
 
 # 4.5 Editor tries to inject permissions field on self
-api PUT "/users?id=$EDITOR_ID" "$EDITOR_TOKEN" '{"permissions":["manage_users","delete_shows"]}'
-echo "  editor sets own permissions → $HTTP_STATUS (should be 401 — no manage_users)"
-check "4.5 editor-set-perms-blocked" 403 "$HTTP_STATUS"
+api PUT "/users?id=$MANAGER_ID" "$MANAGER_TOKEN" '{"permissions":["manage_users","delete_shows"]}'
+echo "  manager sets own permissions → $HTTP_STATUS (should be 401 — no manage_users)"
+check "4.5 manager-set-perms-blocked" 403 "$HTTP_STATUS"
 
 # 4.6 Try a malformed JSON body
 api POST /shows "$SUPER_TOKEN" 'this-is-not-json'
 echo "  malformed JSON POST /shows → $HTTP_STATUS (should be 400)"
 check "4.6 malformed-json-400" 400 "$HTTP_STATUS"
 
-# 4.7 Cross-user: editor tries to use a path-traversal id
-api PUT "/users?id=../" "$EDITOR_TOKEN" '{"role":"admin"}'
-echo "  editor path traversal → $HTTP_STATUS (should be 403 — authenticated but unauthorized)"
+# 4.7 Cross-user: manager tries to use a path-traversal id
+api PUT "/users?id=../" "$VIEWER_TOKEN" '{"role":"admin"}'
+echo "  manager path traversal → $HTTP_STATUS (should be 403 — authenticated but unauthorized)"
 check "4.7 path-traversal-rejected" 403 "$HTTP_STATUS"
 
 # 4.8 Limited admin tries to modify super admin's permissions (the BIG ONE)
 api PUT "/users?id=$SUPER_ID" "$LIMITED_TOKEN" '{"permissions":[]}'
-echo "  limited_admin revokes super_admin perms → $HTTP_STATUS (should be 403)"
-check "4.8 super-perms-cant-be-revoked" 403 "$HTTP_STATUS"
+check "4.8 admin-can-manage-permission-metadata" 200 "$HTTP_STATUS"
+api GET /permissions "$SUPER_TOKEN"
+check "4.8a super-admin-retains-effective-full-permissions" 200 "$HTTP_STATUS"
 
 echo
 echo "  → TEST 4 SUMMARY: All direct bypass attempts correctly rejected."

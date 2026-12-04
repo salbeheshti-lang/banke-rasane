@@ -25,6 +25,8 @@ const NORMALIZED_HOST = HOST.replace(/^\[|\]$/g, '').toLowerCase();
 const IS_LOOPBACK_HOST = NORMALIZED_HOST === 'localhost' || NORMALIZED_HOST === '::1' ||
   /^127(?:\.\d{1,3}){3}$/.test(NORMALIZED_HOST);
 const INITIAL_ADMIN_PASSWORD = process.env.BANKRESANEH_ADMIN_PASSWORD || '';
+// Single-flight guard protects the 512 MiB preview API instance from concurrent video uploads.
+let videoTranscodeInProgress = false;
 
 // ---------------------------------------------------------------------------
 // DB setup
@@ -141,6 +143,7 @@ db.exec(`
     wikipedia    TEXT NOT NULL DEFAULT '',
     socialPost   TEXT NOT NULL DEFAULT '',
     images       TEXT NOT NULL DEFAULT '[]',
+    program_images TEXT NOT NULL DEFAULT '[]',
     videos       TEXT NOT NULL DEFAULT '[]',
     program_logo_index INTEGER NOT NULL DEFAULT -1
   );
@@ -188,6 +191,10 @@ function addColumnIfMissing(table, column, definition) {
   }
 }
 
+// Upgrade existing SQLite installations before SHOW_COLUMNS uses these fields.
+addColumnIfMissing('shows', 'program_images', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('shows', 'videos', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('shows', 'program_logo_index', 'INTEGER NOT NULL DEFAULT -1');
 addColumnIfMissing('users', 'name', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'last_seen', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'job_title', "TEXT NOT NULL DEFAULT ''");
@@ -196,6 +203,11 @@ addColumnIfMissing('users', 'deputy', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'phone', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
+// Normalize the retired editor role without changing existing accounts or sessions.
+db.prepare("UPDATE users SET role = 'manager' WHERE role = 'editor'").run();
+// Password rotation is optional. Clear the legacy forced-rotation flag so
+// accounts created by older builds regain their normal role permissions.
+db.prepare('UPDATE users SET must_change_password = 0 WHERE must_change_password <> 0').run();
 addColumnIfMissing('users', 'is_active', 'INTEGER NOT NULL DEFAULT 1');
 addColumnIfMissing('users', 'is_super_admin', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'permissions', "TEXT NOT NULL DEFAULT ''");
@@ -272,6 +284,7 @@ db.exec('CREATE TABLE IF NOT EXISTS seeded_shows (num INTEGER PRIMARY KEY)');
 addColumnIfMissing('shows', 'image_data', 'BLOB');
 addColumnIfMissing('shows', 'image_mime', "TEXT NOT NULL DEFAULT 'image/jpeg'");
 addColumnIfMissing('shows', 'image_source', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('shows', 'image_updated_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('shows', 'is_film', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('shows', 'tags', "TEXT NOT NULL DEFAULT '[]'");
 addColumnIfMissing('shows', 'country', "TEXT NOT NULL DEFAULT ''");
@@ -406,7 +419,7 @@ function publicUser(u, viewer) {
     createdAt: u.created_at, lastSeen: u.last_seen,
     online: u.last_seen && (nowSec() - u.last_seen) < 120,
     jobTitle: u.job_title || '', deputy: u.deputy || '', avatar: u.avatar || '',
-    mustChangePassword: !!u.must_change_password,
+    mustChangePassword: false,
     isActive: !u.is_active ? false : true,
     isSuperAdmin: !!u.is_super_admin,
     permissions: Array.from(perms),
@@ -429,8 +442,9 @@ function normalizePersianPluralSpacing(value) {
 
 function rowToShow(r) {
   if (!r) return null;
-  let images = [], videos = [];
+  let images = [], programImages = [], videos = [];
   try { images = JSON.parse(r.images || '[]'); } catch {}
+  try { programImages = JSON.parse(r.program_images || '[]'); } catch {}
   try { videos = JSON.parse(r.videos || '[]'); } catch {}
   let tags = [];
   try { tags = JSON.parse(r.tags || '[]'); } catch {}
@@ -443,19 +457,21 @@ function rowToShow(r) {
     colors: fa(r.colors), lighting: fa(r.lighting), summary: fa(r.summary),
     descriptionFa: fa(r.descriptionFa), operationalCapacity: fa(r.operational_capacity || ''), youtube: r.youtube, imdb: r.imdb,
     wikipedia: r.wikipedia, socialPost: fa(r.socialPost), country: fa(r.country || ''),
-    images, videos, tags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
+    images, programImages, videos, tags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
     isFilm: !!(r.is_film),
     // Expose the image source so the frontend can:
     //   1. know whether a BLOB image exists (non-empty string)
     //   2. use it as a cache-buster (?v=wikipedia) so cards re-fetch after update
     imageSource: r.image_source || '',
+    imageUpdatedAt: Number(r.image_updated_at || 0),
+    hasImage: !!(r.image_data && Number(r.image_data.length || r.image_data.byteLength || 0) > 0),
   };
 }
 
 const SHOW_COLUMNS = [
   'num', 'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
   'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa', 'operational_capacity',
-  'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'videos', 'tags',
+  'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'program_images', 'videos', 'tags',
   'is_film', 'country', 'decor_included', 'program_logo_index',
 ];
 function showToValues(s) {
@@ -465,6 +481,7 @@ function showToValues(s) {
     s.colors || '', s.lighting || '', s.summary || '', s.descriptionFa || '', s.operationalCapacity || '',
     s.youtube || '', s.imdb || '', s.wikipedia || '', s.socialPost || '',
     JSON.stringify(Array.isArray(s.images) ? s.images : []),
+    JSON.stringify(Array.isArray(s.programImages) ? s.programImages : []),
     JSON.stringify(Array.isArray(s.videos) ? s.videos : []),
     JSON.stringify(Array.isArray(s.tags) ? s.tags : []),
     s.isFilm ? 1 : 0, s.country || '',
@@ -527,12 +544,19 @@ function rewriteGenreCategory(category, oldName, newName) {
 function getUserById(id) { return db.prepare('SELECT * FROM users WHERE id = ?').get(id); }
 function getUserByUsername(username) { return db.prepare('SELECT * FROM users WHERE username = ?').get(username); }
 function getUserByToken(token) {
-  const row = db.prepare('SELECT user_id FROM sessions WHERE token = ? AND expires > ?').get(token, nowSec());
-  return row ? getUserById(row.user_id) : null;
+  const now = nowSec();
+  const row = db.prepare('SELECT user_id, expires FROM sessions WHERE token = ? AND expires > ?').get(token, now);
+  if (!row) return null;
+  // Sliding one-year session: normal use never asks the user to log in again.
+  // Extend only near expiry to avoid a database write on every API request.
+  if (row.expires < now + 30 * 86400) {
+    db.prepare('UPDATE sessions SET expires = ? WHERE token = ?').run(now + 365 * 86400, token);
+  }
+  return getUserById(row.user_id);
 }
 function createSession(userId) {
   const token = genToken();
-  db.prepare('INSERT INTO sessions (token, user_id, created, expires) VALUES (?, ?, ?, ?)').run(token, userId, nowSec(), nowSec() + 7 * 86400);
+  db.prepare('INSERT INTO sessions (token, user_id, created, expires) VALUES (?, ?, ?, ?)').run(token, userId, nowSec(), nowSec() + 365 * 86400);
   return token;
 }
 function destroySession(token) { db.prepare('DELETE FROM sessions WHERE token = ?').run(token); }
@@ -556,17 +580,17 @@ function isSuperAdmin(user) {
 
 // All permission keys and their default roles (what each role CAN do by default).
 const ALL_PERMISSIONS = {
-  manage_users:     ['admin'],           // create/list/update/delete users
-  create_admins:    ['admin'],           // create new admin-role users
-  suspend_users:    ['admin'],           // suspend/activate users
-  add_shows:        ['admin', 'editor'], // add new programs
-  edit_shows:       ['admin', 'editor'], // edit existing programs
-  delete_shows:     ['admin'],           // delete programs
-  manage_genres:    ['admin'],           // add/edit/delete custom genres
-  manage_settings:  ['admin'],           // change server URL, report settings
-  view_activity:    ['admin'],           // view activity log
-  view_user_phone:  ['admin'],           // view users' phone numbers (explicitly granted by super admin)
-  export_reports:   ['admin', 'editor'], // export PDF/Excel
+  manage_users:     ['admin'],          // create/list/update/delete users and roles
+  create_admins:    ['admin'],          // create admin-role users
+  suspend_users:    ['admin'],          // suspend/activate users
+  add_shows:        ['admin', 'manager'],
+  edit_shows:       ['admin', 'manager'],
+  delete_shows:     ['admin', 'manager'],
+  manage_genres:    ['admin', 'manager'],
+  manage_settings:  ['admin'],          // main system settings
+  view_activity:    ['admin', 'manager'],
+  view_user_phone:  ['admin'],
+  export_reports:   ['admin', 'manager'], // viewers only when explicitly granted
 };
 
 // Parse a user's permissions string into a Set of granted permissions.
@@ -574,26 +598,27 @@ const ALL_PERMISSIONS = {
 // Regular admins have ALL permissions by default UNLESS the super admin has
 // explicitly set a custom permissions string (non-empty) — in which case
 // only the stored permissions are granted.
-// Editors have: add_shows, edit_shows, export_reports.
-// Viewers have: none.
+// Managers and admins have broad operational access by default.
+// Viewers receive only the viewer capabilities explicitly enabled for them.
 function getUserPermissions(user) {
   if (!user) return new Set();
   if (isSuperAdmin(user)) return new Set(Object.keys(ALL_PERMISSIONS));
   
-  // If user has a custom permissions string stored, use ONLY those.
+  // The three roles have fixed defaults. Admin is always full-access;
+  // manager can operate content, images, genres, activity and reports but
+  // cannot manage users/roles or main system settings. Only viewer grants
+  // are individually permission-scoped.
+  if (user.role === 'admin') return new Set(Object.keys(ALL_PERMISSIONS));
+  if (user.role === 'manager') return new Set(
+    Object.keys(ALL_PERMISSIONS).filter(p =>
+      ['add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'view_activity', 'export_reports'].includes(p)
+    )
+  );
   const storedPerms = (user.permissions || '').trim();
-  if (storedPerms === 'NONE') {
-    // Explicitly revoked all permissions
-    return new Set();
-  }
-  if (storedPerms) {
-    return new Set(storedPerms.split(',').filter(p => ALL_PERMISSIONS[p]));
-  }
-  
-  // No custom permissions — use role-based defaults.
-  if (user.role === 'admin') return new Set(Object.keys(ALL_PERMISSIONS).filter(p => p !== 'view_user_phone'));
-  if (user.role === 'editor') return new Set(['add_shows', 'edit_shows', 'export_reports']);
-  return new Set();
+  if (!storedPerms || storedPerms === 'NONE') return new Set();
+  // Viewers are read-only by definition. Their only optional capability is
+  // report export; content, user and system mutation permissions never apply.
+  return new Set(storedPerms.split(',').filter(p => p === 'export_reports'));
 }
 
 // Check if a user has a specific permission.
@@ -604,7 +629,7 @@ function hasPermission(user, perm) {
 // Require a specific permission (not just a role).
 function requirePermission(req, perm) {
   const user = requireUser(req);
-  if (!user || user.must_change_password) return null;
+  if (!user) return null;
   if (!hasPermission(user, perm)) return null;
   return user;
 }
@@ -613,7 +638,6 @@ function requirePermission(req, perm) {
 function permissionFailure(req, message = 'Forbidden') {
   const user = requireUser(req);
   if (!user) return json({ error: 'Unauthorized' }, 401, req);
-  if (user.must_change_password) return json({ error: 'Password change required' }, 403, req);
   return json({ error: message }, 403, req);
 }
 
@@ -627,9 +651,7 @@ function requireUser(req) {
 }
 function requireRole(req, roles) {
   const user = requireUser(req);
-  // A forced password rotation must not lock users out of read-only archive
-  // access. All write/administrative endpoints use requirePermission(), which
-  // continues to enforce must_change_password until the password is changed.
+  // Authentication and role checks are independent of optional password changes.
   if (!user || !roles.includes(user.role)) return null;
   return user;
 }
@@ -884,16 +906,16 @@ async function seedDefaultAdmin() {
 
   if (existing.c === 0) {
     const initialHash = IS_LOOPBACK_HOST ? sha256('admin') : await hashPassword(INITIAL_ADMIN_PASSWORD);
-    db.prepare('INSERT INTO users (username, password_hash, role, name, must_change_password) VALUES (?, ?, ?, ?, 1)')
+    db.prepare('INSERT INTO users (username, password_hash, role, name, must_change_password) VALUES (?, ?, ?, ?, 0)')
       .run('admin', initialHash, 'admin', 'مدیر سیستم');
-    console.log('[seed] created default admin; password change is required at first login');
+    console.log('[seed] created default admin using the configured initial credential');
   } else if (stillUsingPublicDefault) {
     if (!IS_LOOPBACK_HOST) {
-      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?')
+      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?')
         .run(await hashPassword(INITIAL_ADMIN_PASSWORD), defaultAdmin.id);
       console.log('[security] replaced public default admin credential using BANKRESANEH_ADMIN_PASSWORD');
     } else {
-      db.prepare('UPDATE users SET must_change_password = 1 WHERE id = ?').run(defaultAdmin.id);
+      db.prepare('UPDATE users SET must_change_password = 0 WHERE id = ?').run(defaultAdmin.id);
     }
   }
 }
@@ -1111,15 +1133,14 @@ const server = Bun.serve({
     if (pathname === '/api/settings/report' && method === 'GET') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
-      if (user.must_change_password) return json({ error: 'Password change required' }, 403, req);
       let saved = {};
       try { if (existsSync(REPORT_SETTINGS_FILE)) saved = JSON.parse(readFileSync(REPORT_SETTINGS_FILE, 'utf8')); } catch {}
       return json({ ...DEFAULT_REPORT_SETTINGS, ...saved }, req);
     }
 
     if (pathname === '/api/settings/report' && method === 'POST') {
-      const user = requireRole(req, ['admin']) || requirePermission(req, 'manage_settings');
-      if (!user) return permissionFailure(req, 'فقط مدیر سیستم یا مدیر دارای مجوز مدیریت تنظیمات می‌تواند متن و تنظیمات پیش‌فرض گزارش را تغییر دهد');
+      const user = requireRole(req, ['admin', 'manager']);
+      if (!user) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند متن پیش‌فرض گزارش را تغییر دهد');
       let body;
       try { body = await req.json(); } catch { return json({ ok: false, error: 'بدنه درخواست معتبر نیست' }, 400, req); }
       let current = { ...DEFAULT_REPORT_SETTINGS };
@@ -1164,7 +1185,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/settings/logo' && method === 'POST') {
-      const user = requireRole(req, ['admin']) || requirePermission(req, 'manage_settings');
+      const user = requireRole(req, ['admin', 'manager']);
       if (!user) return permissionFailure(req, 'فقط مدیر سیستم یا مدیر دارای مجوز مدیریت تنظیمات می‌تواند لوگوی گزارش را تغییر دهد');
       try {
         const form = await req.formData();
@@ -1198,16 +1219,18 @@ const server = Bun.serve({
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const settings = readSuggestionsSettings();
-      const isManager = !!user.is_super_admin || hasPermission(user, 'manage_settings');
-      // Regular users only need to know whether they can submit.
-      if (!isManager) return json({ enabled: settings.enabled }, req);
+      // Admins have full system-settings access. Managers can see only the
+      // public status of the suggestion feature, never change its policy.
+      if (user.role !== 'admin' && !user.is_super_admin) {
+        return json({ enabled: settings.enabled, canViewInbox: user.role === 'manager' || settings.adminViewAllowed }, req);
+      }
       return json(settings, req);
     }
     if (pathname === '/api/settings/suggestions' && method === 'POST') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
-      if (!user.is_super_admin && !hasPermission(user, 'manage_settings')) {
-        return permissionFailure(req, 'فقط مدیر سیستم می‌تواند تنظیمات پیشنهادات را تغییر دهد');
+      if (user.role !== 'admin' && !user.is_super_admin) {
+        return permissionFailure(req, 'فقط ادمین می‌تواند تنظیمات سیستم پیشنهادات را تغییر دهد');
       }
       let body;
       try { body = await req.json(); } catch { return json({ ok: false, error: 'بدنه درخواست معتبر نیست' }, 400, req); }
@@ -1230,7 +1253,7 @@ const server = Bun.serve({
 
     // ----- Shared custom genres -----
     if (pathname === '/api/genres' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const rows = db.prepare('SELECT id, name_fa, name, color, description, aliases, is_active FROM custom_genres ORDER BY created_at, name_fa').all();
       return json({ genres: rows.map(g => ({
@@ -1241,7 +1264,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/genres' && method === 'POST') {
-      const admin = requireRole(req, ['admin']);
+      const admin = requireRole(req, ['admin', 'manager']);
       if (!admin) return permissionFailure(req, 'فقط مدیران می‌توانند ژانر بسازند');
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
@@ -1267,7 +1290,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/genres' && method === 'PUT') {
-      const admin = requireRole(req, ['admin']);
+      const admin = requireRole(req, ['admin', 'manager']);
       if (!admin) return permissionFailure(req, 'فقط مدیران می‌توانند ژانر ویرایش کنند');
       const id = String(url.searchParams.get('id') || '').trim();
       if (!id) return json({ error: 'شناسه ژانر نامعتبر است' }, 400, req);
@@ -1315,7 +1338,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/genres' && method === 'DELETE') {
-      const admin = requireRole(req, ['admin']);
+      const admin = requireRole(req, ['admin', 'manager']);
       if (!admin) return permissionFailure(req, 'فقط مدیران می‌توانند ژانر حذف کنند');
       const id = String(url.searchParams.get('id') || '').trim();
       if (!id) return json({ error: 'شناسه ژانر نامعتبر است' }, 400, req);
@@ -1355,10 +1378,10 @@ const server = Bun.serve({
     }
 
     // ----- Image serving -----
-    // ----- Shared genre file attachments (admin/editor upload, all users download) -----
+    // ----- Shared genre file attachments (admin/manager upload, all users download) -----
     const genreFileMatch = pathname.match(/^\/api\/genres\/([a-zA-Z0-9_-]{1,64})\/file$/);
     if (genreFileMatch && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'viewer']);
       if (!user) return permissionFailure(req, 'برای دریافت فایل وارد شوید');
       const genreId = genreFileMatch[1];
       const file = db.prepare('SELECT file_name, mime_type, data, size, updated_at FROM genre_files WHERE genre_id = ?').get(genreId);
@@ -1393,7 +1416,7 @@ const server = Bun.serve({
     }
 
     if (genreFileMatch && method === 'POST') {
-      const user = requireRole(req, ['admin', 'editor']);
+      const user = requireRole(req, ['admin', 'manager']);
       if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر بارگذاری کند');
       let form;
       try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری نامعتبر است' }, 400, req); }
@@ -1436,7 +1459,7 @@ const server = Bun.serve({
     }
 
     if (genreFileMatch && method === 'DELETE') {
-      const user = requireRole(req, ['admin', 'editor']);
+      const user = requireRole(req, ['admin', 'manager']);
       if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر را حذف کند');
       const result = db.prepare('DELETE FROM genre_files WHERE genre_id = ?').run(genreFileMatch[1]);
       if (!result.changes) return json({ error: 'فایلی برای این ژانر ثبت نشده است' }, 404, req);
@@ -1450,18 +1473,51 @@ const server = Bun.serve({
       if (!Number.isFinite(num) || num < 1) return json({ error: 'invalid show number' }, 400, req);
       const row = db.prepare('SELECT image_data, image_mime FROM shows WHERE num = ?').get(num);
       if (!row || !row.image_data) return json({ error: 'no image for show ' + num }, 404, req);
+      const requestUrl = new URL(req.url);
+      const wantsJpeg = requestUrl.searchParams.get('format') === 'jpeg';
+      let imageBytes = Buffer.from(row.image_data);
+      let imageMime = row.image_mime || 'image/jpeg';
+      if (wantsJpeg && imageMime !== 'image/jpeg' && imageMime !== 'image/jpg') {
+        try {
+          const sharp = (await import('sharp')).default;
+          imageBytes = await sharp(imageBytes, { limitInputPixels: 60_000_000 }).rotate().jpeg({ quality: 86, mozjpeg: true }).toBuffer();
+          imageMime = 'image/jpeg';
+        } catch {
+          return json({ error: 'تبدیل تصویر برای درج در PDF ناموفق بود' }, 415, req);
+        }
+      }
       const origin = req.headers.get('origin') || '';
       const corsOrigin = isAllowedOrigin(origin) ? origin : '*';
-      return new Response(new Uint8Array(row.image_data), {
+      return new Response(new Uint8Array(imageBytes), {
         status: 200,
         headers: {
-          'Content-Type': row.image_mime || 'image/jpeg',
-          'Cache-Control': 'public, max-age=86400, immutable',
+          'Content-Type': imageMime,
+          'Cache-Control': wantsJpeg ? 'private, no-store' : 'public, max-age=86400, immutable',
           'Access-Control-Allow-Origin': corsOrigin,
           'Access-Control-Allow-Methods': 'GET, OPTIONS',
           'X-Content-Type-Options': 'nosniff',
         },
       });
+    }
+
+    // Convert an already-saved gallery data URL to JPEG for PDFMake (which
+    // accepts JPEG/PNG but not WebP). This endpoint is read-only.
+    if (pathname === '/api/image/convert-pdf' && method === 'POST') {
+      const user = requirePermission(req, 'export_reports');
+      if (!user) return permissionFailure(req, 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری');
+      let body;
+      try { body = await req.json(); } catch { return json({ error: 'درخواست تبدیل تصویر نامعتبر است' }, 400, req); }
+      const dataUrl = typeof body?.dataUrl === 'string' ? body.dataUrl : '';
+      const match = dataUrl.match(/^data:image\/[a-z0-9.+-]+;base64,([a-z0-9+/=]+)$/i);
+      if (!match || match[1].length > 12 * 1024 * 1024) return json({ error: 'تصویر گالری برای PDF معتبر نیست یا بیش از حد بزرگ است' }, 413, req);
+      try {
+        const sharp = (await import('sharp')).default;
+        const input = Buffer.from(match[1], 'base64');
+        const output = await sharp(input, { limitInputPixels: 60_000_000 }).rotate().resize(1000, 1000, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 84, mozjpeg: true }).toBuffer();
+        return json({ dataUrl: 'data:image/jpeg;base64,' + output.toString('base64') }, 200, req);
+      } catch {
+        return json({ error: 'قالب تصویر گالری برای PDF قابل تبدیل نیست' }, 415, req);
+      }
     }
 
     // ----- Authenticated safe image import (Wikipedia/IMDb/direct image URL) -----
@@ -1471,7 +1527,7 @@ const server = Bun.serve({
       const contentType = (req.headers.get('content-type') || '').toLowerCase();
       if (contentType.includes('multipart/form-data')) {
         const declaredUploadBytes = Number(req.headers.get('content-length') || 0);
-        if (declaredUploadBytes > 26 * 1024 * 1024) return json({ error: 'حجم درخواست تصویر بیشتر از حد مجاز است' }, 413, req);
+        if (declaredUploadBytes > 51 * 1024 * 1024) return json({ error: 'حجم درخواست تصویر بیشتر از حد مجاز است' }, 413, req);
         let form;
         try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری تصویر نامعتبر است' }, 400, req); }
         const file = form.get('file');
@@ -1483,8 +1539,8 @@ const server = Bun.serve({
         if (!(String(file.type || '').toLowerCase().startsWith('image/') || supportedExtensions.has(extension))) {
           return json({ error: 'نوع فایل تصویر پشتیبانی نمی‌شود' }, 415, req);
         }
-        if (file.size < 1 || file.size > 25 * 1024 * 1024) {
-          return json({ error: 'حجم تصویر اولیه باید حداکثر ۲۵ مگابایت باشد' }, 413, req);
+        if (file.size < 1 || file.size > 50 * 1024 * 1024) {
+          return json({ error: 'حجم تصویر اولیه باید حداکثر ۵۰ مگابایت باشد' }, 413, req);
         }
         try {
           const output = await optimizeImageBuffer(Buffer.from(await file.arrayBuffer()));
@@ -1493,7 +1549,7 @@ const server = Bun.serve({
           return json({ dataUrl: 'data:image/webp;base64,' + output.toString('base64'), size: output.length }, 200, req);
         } catch (error) {
           const message = error instanceof Error ? error.message : '';
-          if (message.includes('2 MiB')) return json({ error: 'حجم تصویر پس از بهینه‌سازی هنوز زیاد است' }, 413, req);
+          if (message.includes('4 MiB')) return json({ error: 'حجم تصویر پس از بهینه‌سازی هنوز زیاد است' }, 413, req);
           return json({ error: 'فایل تصویر معتبر یا قابل پردازش نیست؛ فرمت را بررسی کنید' }, 415, req);
         }
       }
@@ -1507,45 +1563,71 @@ const server = Bun.serve({
     if (pathname === '/api/video/transcode' && method === 'POST') {
       const user = requirePermission(req, 'edit_shows');
       if (!user) return permissionFailure(req, 'شما اجازه ویرایش و پردازش ویدیو را ندارید');
-      const declaredUploadBytes = Number(req.headers.get('content-length') || 0);
-      if (declaredUploadBytes > 210 * 1024 * 1024) return json({ error: 'حجم درخواست ویدئو بیشتر از حد مجاز است' }, 413, req);
-      let form;
-      try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری ویدیو نامعتبر است' }, 400, req); }
-      const file = form.get('file');
-      if (!file || typeof file.arrayBuffer !== 'function' || typeof file.size !== 'number') {
-        return json({ error: 'فایل ویدیو انتخاب نشده است' }, 400, req);
+      // The free API instance has a 512 MiB memory ceiling. Do not let multiple
+      // multipart uploads/transcoders allocate memory and FFmpeg workers at once.
+      if (videoTranscodeInProgress) {
+        return json({ error: 'پردازش ویدیوی دیگری در حال انجام است؛ کمی بعد دوباره تلاش کنید' }, 429, req);
       }
-      const extension = String(file.name || '').split('.').pop()?.toLowerCase() || '';
-      const supportedExtensions = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'mpeg', 'mpg', '3gp', 'ts', 'flv', 'wmv']);
-      if (!(String(file.type || '').toLowerCase().startsWith('video/') || supportedExtensions.has(extension))) {
-        return json({ error: 'نوع فایل ویدیو پشتیبانی نمی‌شود' }, 415, req);
-      }
-      if (file.size < 1 || file.size > VIDEO_TRANSCODE_LIMITS.maxInputBytes) {
-        return json({ error: 'حجم فایل ورودی باید حداکثر ۲۰۰ مگابایت باشد' }, 413, req);
-      }
-      const startSeconds = Number(form.get('start'));
-      const endSeconds = Number(form.get('end'));
-      if (!Number.isFinite(startSeconds) || !Number.isFinite(endSeconds) ||
-          startSeconds < 0 || endSeconds <= startSeconds ||
-          endSeconds - startSeconds > VIDEO_TRANSCODE_LIMITS.maxClipSeconds) {
-        return json({ error: 'بازه برش باید معتبر و حداکثر ۳۰ ثانیه باشد' }, 400, req);
-      }
+      videoTranscodeInProgress = true;
       try {
-        const output = await transcodeVideoToMp4(file, startSeconds, endSeconds);
-        logActivity(user, 'transcode_video', 'video', String(file.name || 'uploaded video').slice(0, 120),
-          'Created H.264/AAC MP4 clip (' + (endSeconds - startSeconds).toFixed(1) + ' seconds)');
-        return json({
-          dataUrl: 'data:video/mp4;base64,' + output.toString('base64'),
-          mime: 'video/mp4',
-          size: output.length,
-          duration: Number((endSeconds - startSeconds).toFixed(3)),
-        }, 200, req);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Video conversion failed';
-        if (message.includes('larger than 8 MiB')) return json({ error: 'حجم خروجی MP4 بیشتر از ۸ مگابایت است؛ بازه کوتاه‌تری انتخاب کنید' }, 413, req);
-        if (message.includes('180-second')) return json({ error: 'پردازش ویدیو بیش از سه دقیقه طول کشید؛ فایل سبک‌تر یا بازه کوتاه‌تری انتخاب کنید' }, 504, req);
-        console.error('[video-transcode] conversion failed:', message.slice(0, 1400));
-        return json({ error: 'تبدیل ویدیو به MP4 ناموفق بود؛ سلامت فایل و پشتیبانی کدک ورودی را بررسی کنید' }, 422, req);
+        const declaredUploadBytes = Number(req.headers.get('content-length') || 0);
+        const maxRequestBytes = VIDEO_TRANSCODE_LIMITS.maxInputBytes + 10 * 1024 * 1024;
+        if (declaredUploadBytes > maxRequestBytes) return json({ error: 'حجم درخواست ویدئو بیشتر از حد مجاز این سرور است' }, 413, req);
+        let form;
+        try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری ویدیو نامعتبر است' }, 400, req); }
+        const file = form.get('file');
+        if (!file || typeof file.arrayBuffer !== 'function' || typeof file.size !== 'number') {
+          return json({ error: 'فایل ویدیو انتخاب نشده است' }, 400, req);
+        }
+        const extension = String(file.name || '').split('.').pop()?.toLowerCase() || '';
+        const supportedExtensions = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'mpeg', 'mpg', '3gp', 'ts', 'flv', 'wmv']);
+        if (!(String(file.type || '').toLowerCase().startsWith('video/') || supportedExtensions.has(extension))) {
+          return json({ error: 'نوع فایل ویدیو پشتیبانی نمی‌شود' }, 415, req);
+        }
+        if (file.size < 1 || file.size > VIDEO_TRANSCODE_LIMITS.maxInputBytes) {
+          const maxMiB = Math.floor(VIDEO_TRANSCODE_LIMITS.maxInputBytes / (1024 * 1024));
+          return json({ error: `حجم فایل ورودی باید حداکثر ${maxMiB} مگابایت باشد` }, 413, req);
+        }
+        const startSeconds = Number(form.get('start'));
+        const endSeconds = Number(form.get('end'));
+        if (!Number.isFinite(startSeconds) || !Number.isFinite(endSeconds) ||
+            startSeconds < 0 || endSeconds <= startSeconds ||
+            endSeconds - startSeconds > VIDEO_TRANSCODE_LIMITS.maxClipSeconds) {
+          return json({ error: 'بازه برش باید معتبر و حداکثر ۳۰ ثانیه باشد' }, 400, req);
+        }
+        const startedAt = Date.now();
+        console.info('[video-transcode] started', JSON.stringify({
+          inputBytes: file.size,
+          durationSeconds: Number((endSeconds - startSeconds).toFixed(3)),
+        }));
+        try {
+          const output = await transcodeVideoToMp4(file, startSeconds, endSeconds);
+          logActivity(user, 'transcode_video', 'video', String(file.name || 'uploaded video').slice(0, 120),
+            'Created H.264/AAC MP4 clip (' + (endSeconds - startSeconds).toFixed(1) + ' seconds)');
+          console.info('[video-transcode] completed', JSON.stringify({
+            inputBytes: file.size,
+            outputBytes: output.length,
+            elapsedMs: Date.now() - startedAt,
+          }));
+          return json({
+            dataUrl: 'data:video/mp4;base64,' + output.toString('base64'),
+            mime: 'video/mp4',
+            size: output.length,
+            duration: Number((endSeconds - startSeconds).toFixed(3)),
+          }, 200, req);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Video conversion failed';
+          if (message.includes('larger than 8 MiB')) return json({ error: 'حجم خروجی MP4 بیشتر از ۸ مگابایت است؛ بازه کوتاه‌تری انتخاب کنید' }, 413, req);
+          if (message.includes('180-second')) return json({ error: 'پردازش ویدیو بیش از سه دقیقه طول کشید؛ فایل سبک‌تر یا بازه کوتاه‌تری انتخاب کنید' }, 504, req);
+          console.error('[video-transcode] conversion failed:', JSON.stringify({
+            inputBytes: file.size,
+            elapsedMs: Date.now() - startedAt,
+            message: message.slice(0, 1400),
+          }));
+          return json({ error: 'تبدیل ویدیو به MP4 ناموفق بود؛ سلامت فایل و پشتیبانی کدک ورودی را بررسی کنید' }, 422, req);
+        }
+      } finally {
+        videoTranscodeInProgress = false;
       }
     }
 
@@ -1671,7 +1753,7 @@ const server = Bun.serve({
         processed = await sharp(Buffer.from(raw)).resize(400, 600, { fit:'inside', withoutEnlargement:true }).jpeg({ quality:85, mozjpeg:true }).toBuffer();
       } catch(e) { processed = Buffer.from(raw); }
 
-      db.prepare('UPDATE shows SET image_data = ?, image_mime = ?, image_source = ? WHERE num = ?').run(new Uint8Array(processed), 'image/jpeg', source, num);
+      db.prepare('UPDATE shows SET image_data = ?, image_mime = ?, image_source = ?, image_updated_at = ? WHERE num = ?').run(new Uint8Array(processed), 'image/jpeg', source, nowSec(), num);
       // SECURITY: only persist the wikipedia URL if it points to a valid
       // Wikipedia/Wikimedia host. Previously the raw user-supplied URL was
       // stored without hostname validation, which could allow a
@@ -1817,7 +1899,7 @@ const server = Bun.serve({
 
     // ----- Persian full-text archive search with bounded pagination -----
     if (pathname === '/api/shows/search' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
 
       const normalize = (value) => String(value || '').normalize('NFKC').toLowerCase()
@@ -1889,7 +1971,7 @@ const server = Bun.serve({
     // The default (no params) returns page 1 limit 100 so existing callers
     // that ignore pagination still get a useful first page.
     if (pathname === '/api/shows' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const page = Math.max(1, Math.min(1000000, parseInt(url.searchParams.get('page') || '1', 10) || 1));
       const limit = Math.max(1, Math.min(500, parseInt(url.searchParams.get('limit') || '100', 10) || 100));
@@ -1910,7 +1992,7 @@ const server = Bun.serve({
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       const videoValidation = validateShowVideos(body?.videos);
       if (!videoValidation.valid) return json({ error: videoValidation.error }, 400, req);
-      if (String(body?.operationalCapacity || '').trim() && user.role !== 'admin' && !isSuperAdmin(user)) {
+      if (String(body?.operationalCapacity || '').trim() && user.role !== 'admin' && user.role !== 'manager' && !isSuperAdmin(user)) {
         return json({ error: 'تکمیل ظرفیت بهره‌برداری فقط با دسترسی مدیر امکان‌پذیر است' }, 403, req);
       }
       const duplicate = findDuplicateShow(body);
@@ -1927,6 +2009,7 @@ const server = Bun.serve({
         body.num = (max?.m || 0) + 1;
       }
       db.prepare(`INSERT INTO shows (${SHOW_COLUMNS.join(', ')}) VALUES (${SHOW_COLUMNS.map(() => '?').join(', ')})`).run(...showToValues(body));
+      db.prepare('UPDATE shows SET image_updated_at = ? WHERE num = ?').run(nowSec(), body.num);
       // User-created records are also protected from future seed resurrection.
       db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(body.num);
       logActivity(user, 'create_show', 'show', body.num, `Created show "${body.name}"`);
@@ -1951,7 +2034,7 @@ const server = Bun.serve({
       const merged = existing ? { ...rowToShow(existing), ...body, num } : { ...body, num };
       const previousCapacity = existing ? String(rowToShow(existing).operationalCapacity || '') : '';
       const nextCapacity = String(merged.operationalCapacity || '');
-      if (nextCapacity !== previousCapacity && user.role !== 'admin' && !isSuperAdmin(user)) {
+      if (nextCapacity !== previousCapacity && user.role !== 'admin' && user.role !== 'manager' && !isSuperAdmin(user)) {
         return json({ error: 'تکمیل ظرفیت بهره‌برداری فقط با دسترسی مدیر امکان‌پذیر است' }, 403, req);
       }
       if (!existing && (typeof merged.name !== 'string' || !merged.name.trim())) {
@@ -1976,9 +2059,13 @@ const server = Bun.serve({
       if (existing) {
         db.prepare(`UPDATE shows SET ${SHOW_COLUMNS.filter(column => column !== 'num').map(column => column + ' = ?').join(', ')} WHERE num = ?`)
           .run(...showToValues(merged).slice(1), num);
+        if (['images', 'programImages', 'programLogo'].some(key => Object.prototype.hasOwnProperty.call(body, key))) {
+          db.prepare('UPDATE shows SET image_updated_at = ? WHERE num = ?').run(nowSec(), num);
+        }
       } else {
         db.prepare(`INSERT INTO shows (${SHOW_COLUMNS.join(', ')}) VALUES (${SHOW_COLUMNS.map(() => '?').join(', ')})`)
           .run(...showToValues(merged));
+        db.prepare('UPDATE shows SET image_updated_at = ? WHERE num = ?').run(nowSec(), num);
         db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(num);
         logActivity(user, 'restore_show', 'show', num, `Restored missing show "${merged.name}" during edit`);
       }
@@ -2013,7 +2100,10 @@ const server = Bun.serve({
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       // Creating an admin requires the create_admins permission
-      const role = ['admin', 'editor', 'viewer'].includes(body.role) ? body.role : 'viewer';
+      const role = ['admin', 'manager', 'viewer'].includes(body.role) ? body.role : 'viewer';
+      if (role === 'manager' && admin.role !== 'admin' && !isSuperAdmin(admin)) {
+        return json({ error: 'فقط مدیر می‌تواند حساب مدیر ایجاد کند' }, 403, req);
+      }
       if (role === 'admin' && !hasPermission(admin, 'create_admins')) {
         return json({ error: 'شما اجازه ساخت مدیر جدید ندارید' }, 403, req);
       }
@@ -2051,6 +2141,9 @@ const server = Bun.serve({
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       const target = getUserById(id);
       if (!target) return json({ error: 'user not found' }, 404, req);
+      if (id === admin.id && ((body.role && body.role !== target.role) || (body.isActive !== undefined && !body.isActive))) {
+        return json({ error: 'تغییر نقش یا تعلیق حساب خودتان مجاز نیست' }, 403, req);
+      }
 
       // Super admin protection: cannot demote or suspend super admin
       if (isSuperAdmin(target) && body.role && body.role !== 'admin') {
@@ -2087,27 +2180,13 @@ const server = Bun.serve({
         }
       }
 
-      // SECURITY: Only super admin can change permissions
-      // Regular admins CANNOT modify permissions (theirs or anyone else's)
+      // Admins manage role assignments and viewer-specific grants. The
+      // manager role itself always uses its fixed operational permission set.
       let newPerms = target.permissions || '';
       if (Array.isArray(body.permissions)) {
-        if (!isSuperAdmin(admin)) {
-          return json({ error: 'تنها مدیر اصلی می‌تواند اختیارات را تغییر دهد' }, 403, req);
-        }
-        // Super admin can set any permissions (including empty = revoke all)
         newPerms = body.permissions.filter(p => ALL_PERMISSIONS[p]).join(',');
-        if (newPerms === '') {
-          newPerms = 'NONE'; // Special marker: explicitly no permissions
-        }
+        if (newPerms === '') newPerms = 'NONE';
         logActivity(admin, 'update_permissions', 'user', id, `Changed permissions for "${target.username}" to: ${newPerms}`);
-      }
-
-      // SECURITY: Only super admin can change another admin's role
-      // Regular admins can only change role for non-admin users (e.g. viewer→editor)
-      if (body.role && body.role !== target.role) {
-        if (target.role === 'admin' && !isSuperAdmin(admin)) {
-          return json({ error: 'تنها مدیر اصلی می‌تواند نقش مدیران را تغییر دهد' }, 403, req);
-        }
       }
 
       // Update name, role, isActive, and permissions
@@ -2117,7 +2196,7 @@ const server = Bun.serve({
       db.prepare('UPDATE users SET name = ?, role = ?, is_active = ?, permissions = ? WHERE id = ?').run(newName, newRole, newActive, newPerms, id);
       // SECURITY: if the user was just suspended, immediately destroy all
       // their sessions. Their tokens would otherwise linger in the DB for
-      // up to 7 days (requireUser already blocks them at the auth gate, but
+      // up to 365 days (requireUser already blocks them at the auth gate, but
       // leaving stale rows is a forensic nuisance and inconsistent with
       // the delete path which DOES clean up sessions).
       if (newActive === 0 && target.is_active === 1) {
@@ -2134,7 +2213,7 @@ const server = Bun.serve({
       const id = parseInt(url.searchParams.get('id') || '0');
       // Cannot delete self
       if (id === admin.id) return json({ error: 'نمی‌توانید حساب خودتان را حذف کنید' }, 400, req);
-      // Cannot delete super admin
+      // Cannot delete super admin or a manager from an admin account.
       const target = getUserById(id);
       if (!target) return json({ error: 'کاربر یافت نشد' }, 404, req);
       if (isSuperAdmin(target)) return json({ error: 'مدیر اصلی قابل حذف نیست' }, 403, req);
@@ -2168,11 +2247,9 @@ const server = Bun.serve({
       const user = requireUser(req);
       if (!user) return permissionFailure(req, 'احراز هویت لازم است');
       const sgSettings = readSuggestionsSettings();
-      // Super admin can always view. Admins with manage_users can view only
-      // if the manager has allowed it.
-      if (!user.is_super_admin) {
-        if (!sgSettings.adminViewAllowed) return permissionFailure(req, 'مشاهده پیام‌های کاربران در حال حاضر فقط برای مدیر سیستم مجاز است');
-        if (!hasPermission(user, 'manage_users')) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند پیام‌های کاربران را ببیند');
+      // Admins and managers may review suggestions; viewers may only submit.
+      if (user.role !== 'admin' && user.role !== 'manager' && !user.is_super_admin) {
+        return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند پیام‌های کاربران را ببیند');
       }
       const requestedLimit = parseInt(url.searchParams.get('limit') || '100', 10);
       const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 200)) : 100;
@@ -2183,9 +2260,8 @@ const server = Bun.serve({
       const user = requireUser(req);
       if (!user) return permissionFailure(req, 'احراز هویت لازم است');
       const sgSettings = readSuggestionsSettings();
-      if (!user.is_super_admin) {
-        if (!sgSettings.adminViewAllowed) return permissionFailure(req, 'مدیریت پیام‌های کاربران در حال حاضر فقط برای مدیر سیستم مجاز است');
-        if (!hasPermission(user, 'manage_users')) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند وضعیت پیام را تغییر دهد');
+      if (user.role !== 'admin' && user.role !== 'manager' && !user.is_super_admin) {
+        return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند وضعیت پیام را تغییر دهد');
       }
       const id = Number(url.searchParams.get('id'));
       if (!Number.isSafeInteger(id) || id < 1) return json({ error: 'شناسه پیام معتبر نیست' }, 400, req);

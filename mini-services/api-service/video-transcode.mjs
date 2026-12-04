@@ -8,7 +8,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
-const MAX_INPUT_BYTES = 200 * 1024 * 1024;
+const DEFAULT_MAX_INPUT_BYTES = 200 * 1024 * 1024;
+const configuredMaxInputBytes = Number(process.env.BANKRESANEH_VIDEO_MAX_INPUT_BYTES || DEFAULT_MAX_INPUT_BYTES);
+const MAX_INPUT_BYTES = Number.isSafeInteger(configuredMaxInputBytes) && configuredMaxInputBytes > 0
+  ? configuredMaxInputBytes
+  : DEFAULT_MAX_INPUT_BYTES;
 const MAX_CLIP_SECONDS = 30;
 const TRANSCODE_TIMEOUT_MS = 180_000;
 
@@ -34,23 +38,29 @@ export async function transcodeVideoToMp4(input, startSeconds, endSeconds) {
     }
     const args = [
       '-hide_banner', '-loglevel', 'error', '-y',
+      '-threads', '1',
       '-ss', startSeconds.toFixed(3),
       '-i', inputPath,
       '-t', (endSeconds - startSeconds).toFixed(3),
-      '-filter_complex',
-      '[0:v]split=2[bgsrc][fgsrc];[bgsrc]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,boxblur=12:2,eq=brightness=-0.15:saturation=0.85[bg];[fgsrc]scale=720:1280:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,fps=30[v]',
-      '-map', '[v]',
+      // Keep the 9:16 social output, but avoid the previous split/blur/overlay
+      // filter graph: it was CPU-heavy on the free Render instance and made
+      // even short clips take several minutes. A single scale+pad pass is
+      // materially faster while retaining the complete source frame.
+      '-filter_threads', '1',
+      '-vf', 'scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=0x071b14,fps=24',
+      '-map', '0:v:0',
       '-map', '0:a?',
       '-c:v', 'libx264',
-      '-preset', 'veryfast',
+      '-threads', '1',
+      '-preset', 'ultrafast',
       '-profile:v', 'baseline',
       '-level', '3.1',
       '-pix_fmt', 'yuv420p',
-      '-b:v', '900k',
-      '-maxrate', '1100k',
-      '-bufsize', '1800k',
+      '-b:v', '750k',
+      '-maxrate', '900k',
+      '-bufsize', '1500k',
       '-c:a', 'aac',
-      '-b:a', '96k',
+      '-b:a', '64k',
       '-ac', '2',
       '-movflags', '+faststart',
       '-f', 'mp4',

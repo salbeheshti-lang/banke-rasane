@@ -57,7 +57,12 @@ export async function POST(request: NextRequest) {
   // a Bale/Telegram bot token through this endpoint.
   const gate = await gatePermission(request, 'manage_settings');
   if (!gate.ok) {
-    return NextResponse.json({ ok: false, error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — مدیریت ربات انتشار فقط برای مدیران مجاز است' }, { status: gate.status });
+    const error = gate.status === 401
+      ? 'احراز هویت لازم است'
+      : gate.status === 503
+        ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید'
+        : 'دسترسی غیرمجاز — مدیریت ربات انتشار فقط برای مدیران مجاز است';
+    return NextResponse.json({ ok: false, error }, { status: gate.status });
   }
   // A configurable permission alone is not sufficient here: only an actual
   // administrator or the designated super-admin may handle bot credentials.
@@ -112,6 +117,9 @@ export async function POST(request: NextRequest) {
     // data URL. Browser-native WebM and streaming-page links are not publishable.
     if (hasVideo && !body.videoUrl!.startsWith('data:video/') && !isDirectVideoUrl(body.videoUrl!)) {
       return NextResponse.json({ ok: false, error: 'ویدئو باید فایل MP4 مستقیم یا خروجی MP4 ویرایشگر باشد؛ ابتدا فرمت‌های دیگر را با ویرایشگر به MP4 تبدیل کنید.' }, { status: 400 });
+    }
+    if (hasVideo && body.videoUrl!.startsWith('data:video/') && !parseVideoDataUrl(body.videoUrl!)) {
+      return NextResponse.json({ ok: false, error: 'خروجی ویدئوی داخلی معتبر نیست؛ دوباره با ویرایشگر خروجی MP4 بگیرید.' }, { status: 400 });
     }
     const hasImage = typeof imageUrl === 'string' && imageUrl.length > 0;
     let imageData: ReturnType<typeof parseImageDataUrl> = null;

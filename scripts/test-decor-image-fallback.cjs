@@ -12,7 +12,7 @@
  * Optional:
  *   BANKRESANE_TEST_SHOW_NAME='known program title'
  */
-const IMDbUrl = 'https://www.imdb.com/title/tt1121180/?ref_=ttep_ep_1';
+const IMDbUrl = process.env.BANKRESANE_TEST_IMDB_URL || 'https://www.imdb.com/title/tt1083863/';
 const legacyBase = (process.env.BANKRESANE_TEST_URL || '').replace(/\/$/, '');
 const nextBase = (process.env.BANKRESANE_TEST_NEXT_URL || legacyBase).replace(/\/$/, '');
 const apiBase = (process.env.BANKRESANE_TEST_API_URL || legacyBase).replace(/\/$/, '');
@@ -71,6 +71,25 @@ if (!nextBase || !apiBase || !token) {
     } catch (error) {
       failures.push(`IMDb fallback image URL validation failed: ${error.message}`);
     }
+  }
+
+  // Exercise the real image-by-link flow with the IMDb page itself.
+  // This is the path that must resolve the poster, download its bytes and
+  // return an optimized WebP data URL for the programme gallery.
+  const imdbPageImportResponse = await fetch(`${nextBase}/api/import-image`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      'X-BankResaneh-Api-Base': apiBase,
+    },
+    body: JSON.stringify({ url: IMDbUrl }),
+  });
+  const imdbPageImport = await imdbPageImportResponse.json().catch(() => ({}));
+  if (!imdbPageImportResponse.ok || typeof imdbPageImport.dataUrl !== 'string' || !imdbPageImport.dataUrl.startsWith('data:image/webp;base64,')) {
+    failures.push(`IMDb page image import failed (HTTP ${imdbPageImportResponse.status}): ${imdbPageImport.error || 'no optimized image returned'}`);
+  } else {
+    console.log('PASS: IMDb page URL was resolved, downloaded and optimized to WebP.');
   }
 
   const wikipediaPageUrl = process.env.BANKRESANE_TEST_WIKIPEDIA_URL || 'https://en.wikipedia.org/wiki/Top_Gear';

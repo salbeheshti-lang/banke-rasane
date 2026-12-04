@@ -2,28 +2,77 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-function getClientLogoDataUrl(): string {
-  const fileName = path.basename(CLIENT_BRANDING.logoColorPath);
-  const candidate = path.join(process.cwd(), 'public', fileName);
+// Logo loading strategy: try the local filesystem first (works on Node /
+// Electron / standalone builds where process.cwd()/public exists), then fall
+// back to fetching the asset over HTTP from the deployed origin. The HTTP
+// fallback is what makes the logos appear on Cloudflare Workers, where `fs`
+// is unavailable and `process.cwd()/public` does not resolve to the bundled
+// assets — the Worker serves /banke-rasane-logo.png etc. as static assets.
+async function fetchStaticAssetAsDataUrl(request: NextRequest, assetPath: string): Promise<string> {
+  const normalizedPath = assetPath.replace(/^\/+/, '');
+
+  // 1. Cloudflare Workers Static Assets binding. A same-origin HTTP fetch can
+  // re-enter the Worker; the binding reads the packaged asset directly.
   try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without optional client branding. */ }
-  console.warn('[PDF] Client logo not found in packaged public paths');
+    const context = getCloudflareContext();
+    const assets = (context.env as unknown as {
+      ASSETS?: { fetch: (request: Request) => Promise<Response> };
+    }).ASSETS;
+    if (assets?.fetch) {
+      const response = await assets.fetch(new Request(new URL('/' + normalizedPath, request.url)));
+      if (response.ok) {
+        const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (/^image\/(?:png|jpeg|webp|gif)$/i.test(mime)) {
+          const bytes = Buffer.from(await response.arrayBuffer());
+          if (bytes.length > 0) return `data:${mime};base64,${bytes.toString('base64')}`;
+        }
+      }
+    }
+  } catch (error) {
+    console.warn('[PDF] Cloudflare static asset binding unavailable; trying filesystem/origin:', String(error).slice(0, 180));
+  }
+
+  // 2. Local filesystem (Node / Electron / standalone).
+  try {
+    const candidate = path.join(process.cwd(), 'public', normalizedPath);
+    if (fs.existsSync(candidate)) {
+      const buf = fs.readFileSync(candidate);
+      const ext = path.extname(normalizedPath).slice(1).toLowerCase();
+      const mime = ext === 'svg' ? 'image/svg+xml' : ext === 'webp' ? 'image/webp' : 'image/png';
+      return `data:${mime};base64,${buf.toString('base64')}`;
+    }
+  } catch { /* not on a filesystem-backed runtime — fall through to HTTP */ }
+
+  // 3. HTTP fetch from the deployed origin (Cloudflare Worker / Render / any
+  //    deployment that serves /public as static assets).
+  try {
+    const origin = request.nextUrl.origin;
+    const url = new URL('/' + normalizedPath, origin).toString();
+    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+    if (response.ok) {
+      const mime = (response.headers.get('content-type') || 'image/png').split(';')[0].trim();
+      if (/^image\//i.test(mime) || mime === 'application/octet-stream') {
+        const buf = Buffer.from(await response.arrayBuffer());
+        if (buf.length) return `data:${mime};base64,${buf.toString('base64')}`;
+      }
+    }
+  } catch { /* origin fetch failed — logo will be omitted */ }
+  console.warn('[PDF] Logo asset not found via Cloudflare binding, fs, or origin fetch:', normalizedPath);
   return '';
 }
 
-function getAppLogoDataUrl(): string {
-  const candidate = path.join(process.cwd(), 'public', 'banke-rasane-logo.png');
-  try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without the optional app logo. */ }
-  console.warn('[PDF] BankResaneh app logo not found in packaged public paths');
-  return '';
+function getClientLogoDataUrl(request: NextRequest): Promise<string> {
+  return fetchStaticAssetAsDataUrl(request, path.basename(CLIENT_BRANDING.logoColorPath));
+}
+
+function getAppLogoDataUrl(request: NextRequest): Promise<string> {
+  return fetchStaticAssetAsDataUrl(request, 'banke-rasane-logo.png');
 }
 
 type ShowRow = {
@@ -50,8 +99,6 @@ type ShowRow = {
   socialPost?: string;
   tags?: string[];
   videos?: string[];
-  images?: string[];
-  imageSource?: string;
   isFilm?: boolean;
   decorIncluded?: boolean;
 };
@@ -63,8 +110,14 @@ export async function POST(request: NextRequest) {
   const gate = await gatePermission(request, 'export_reports');
   if (!gate.ok) {
     return NextResponse.json(
-      { error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' },
-      { status: gate.status },
+      {
+        error: gate.status === 401
+          ? 'لطفاً دوباره وارد برنامه شوید'
+          : gate.status === 403
+            ? 'مجوز دریافت گزارش برای این حساب فعال نیست'
+            : 'سرویس احراز هویت موقتاً در دسترس نیست؛ دوباره تلاش کنید',
+      },
+      { status: gate.status, headers: { 'Cache-Control': 'no-store' } },
     );
   }
 
@@ -75,6 +128,31 @@ export async function POST(request: NextRequest) {
     }
     if (body.shows.length > 5000) {
       return NextResponse.json({ error: 'حداکثر ۵۰۰۰ برنامه در هر گزارش قابل خروجی است' }, { status: 413 });
+    }
+
+    // Cloudflare Workers FREE plan aborts pdfmake generation with
+    // "Worker exceeded resource limits" (PDF build costs 1-2s of CPU vs the
+    // 10ms free-plan allowance). Tell the UI to generate the report in the
+    // BROWSER instead (src/lib/pdf-client.ts — same doc definition, unlimited
+    // client CPU). Node runtimes (Electron/standalone) keep serving the PDF
+    // from this route.
+    try {
+      getCloudflareContext();
+      return NextResponse.json(
+        {
+          error: 'تولید سمت سرور PDF روی پلن رایگان Cloudflare ممکن نیست؛ گزارش در مرورگر شما ساخته می‌شود.',
+          pdfMode: 'client',
+        },
+        {
+          status: 503,
+          headers: {
+            'Cache-Control': 'no-store',
+            'x-bankresaneh-pdf-mode': 'client',
+          },
+        },
+      );
+    } catch {
+      // Not in the Cloudflare Workers runtime — continue with Node generation.
     }
 
     const shows = body.shows as ShowRow[];
@@ -91,13 +169,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'دریافت تنظیمات گزارش از سرور انتخاب‌شده ناموفق بود' }, { status: settingsResponse.status });
     }
     const saved = await settingsResponse.json();
-    const title = text(body.title, saved.title);
-    const subtitle = text(body.subtitle, saved.subtitle);
-    const organization = text(body.organization, saved.organization);
-    // The default report text is editable by admin/manager via the Reports
-    // settings panel (or directly in the export modal). It appears as the
-    // closing note of the report.
-    const reportText = text(body.reportText, saved.reportText);
+    // Only administrators/managers may customize the report template.
+    // Enforce this on the server too; hiding edit controls in the UI is not
+    // an authorization boundary.
+    const canCustomizeReport = gate.user.role === 'admin' || gate.user.role === 'manager' || gate.user.isSuperAdmin === true;
+    const title = canCustomizeReport ? text(body.title, saved.title) : text(saved.title);
+    const subtitle = canCustomizeReport ? text(body.subtitle, saved.subtitle) : text(saved.subtitle);
+    const organization = canCustomizeReport ? text(body.organization, saved.organization) : text(saved.organization);
+    const reportText = canCustomizeReport ? text(body.reportText, saved.reportText) : text(saved.reportText);
 
     // Organization logo (uploaded by admin via Settings) — appears in the
     // header of every page and on the cover.
@@ -112,8 +191,8 @@ export async function POST(request: NextRequest) {
       const encoded = Buffer.from(await logoResponse.arrayBuffer()).toString('base64');
       logoDataUrl = `data:${mime};base64,${encoded}`;
     }
-    const clientLogoDataUrl = getClientLogoDataUrl();
-    const appLogoDataUrl = getAppLogoDataUrl();
+    const clientLogoDataUrl = await getClientLogoDataUrl(request);
+    const appLogoDataUrl = await getAppLogoDataUrl(request);
     const categories = new Map<string, number>();
     for (const show of shows) {
       const category = text(show.category, 'سایر').replace(/^\d+\.\s*/, '');
@@ -123,44 +202,10 @@ export async function POST(request: NextRequest) {
       .sort((a, b) => b[1] - a[1])
       .map(([category, count]) => [category, count.toLocaleString('fa-IR'), (count / shows.length * 100).toFixed(1) + '٪']);
 
-    // Add a small, real program image beside each row where the archive has one.
-    // The image column is bounded for very large reports to keep PDF generation
-    // predictable; all textual rows and metadata remain complete.
-    const showImageMap = new Map<number, string>();
-    const imageCandidates = shows.slice(0, 24);
-    if (imageCandidates.some(show => (show.images || []).some(image => image.startsWith('data:image/')) || !!show.imageSource)) {
-      for (let offset = 0; offset < imageCandidates.length; offset += 6) {
-        const batch = imageCandidates.slice(offset, offset + 6);
-        await Promise.all(batch.map(async (show) => {
-          if (!show.num) return;
-          try {
-            let imageDataUrl = '';
-            const inlineImage = (show.images || []).find(image => /^data:image\/(?:jpeg|png);base64,/i.test(image));
-            if (inlineImage) imageDataUrl = inlineImage;
-            if (!imageDataUrl && show.imageSource) {
-              const imageResponse = await fetch(apiBase + '/api/image/' + show.num + '?v=' + encodeURIComponent(show.imageSource), {
-                headers: { Authorization: authorization },
-                cache: 'no-store',
-                signal: AbortSignal.timeout(12_000),
-              });
-              if (imageResponse.ok) {
-                const mime = (imageResponse.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
-                if (/^image\/(?:jpeg|png)$/i.test(mime)) {
-                  const imageBytes = Buffer.from(await imageResponse.arrayBuffer());
-                  if (imageBytes.length) imageDataUrl = 'data:' + mime + ';base64,' + imageBytes.toString('base64');
-                }
-              }
-            }
-            if (imageDataUrl) showImageMap.set(show.num, imageDataUrl);
-          } catch {
-            // A missing or invalid optional image must not prevent a report.
-          }
-        }));
-      }
-    }
-    const imageLimitNote = shows.length > 200
-      ? 'برای حفظ حجم و سرعت فایل، تصویر برنامه فقط برای ۲۰۰ ردیف نخست درج شده است؛ تمام اطلاعات متنی همه ردیف‌ها کامل است.'
-      : '';
+    // Fixed report branding only: the BankResaneh app logo and organization
+    // logo. Program posters, gallery photos and per-program artwork are never
+    // included in the PDF.
+    const organizationLogoDataUrl = logoDataUrl || clientLogoDataUrl;
 
     const pdfModule: any = await import('@digicole/pdfmake-rtl');
     const pdfMake: any = pdfModule.default || pdfModule;
@@ -190,12 +235,9 @@ export async function POST(request: NextRequest) {
     const brandGreen = '#075B3B';
     const lightGreen = '#E8F5EE';
 
-    // ── Running header: both logos + report title on every page (except the
-    //    cover, which has its own prominent logo block). In RTL the first
-    //    column is rightmost: app logo (right) → title (center) → org logo
-    //    (left). ──
+    // ── Running header on EVERY page: fixed BankResaneh + organization logos.
     const headerColumns: any[] = [];
-    if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 22, alignment: 'right', margin: [0, 0, 0, 0] });
+    if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 26, alignment: 'right', margin: [0, 0, 0, 0] });
     headerColumns.push({
       width: '*',
       text: title,
@@ -205,12 +247,11 @@ export async function POST(request: NextRequest) {
       bold: true,
       margin: [0, 4, 0, 0],
     });
-    if (logoDataUrl) headerColumns.push({ image: logoDataUrl, width: 22, alignment: 'left', margin: [0, 0, 0, 0] });
-    else if (clientLogoDataUrl) headerColumns.push({ image: clientLogoDataUrl, width: 22, alignment: 'left', margin: [0, 0, 0, 0] });
+    if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, width: 26, alignment: 'left', margin: [0, 0, 0, 0] });
 
     const docDefinition: any = {
       pageSize: 'A4',
-      pageOrientation: 'landscape',
+      pageOrientation: 'portrait',
       pageMargins: [32, 52, 32, 48],
       rtl: true,
       info: {
@@ -229,8 +270,8 @@ export async function POST(request: NextRequest) {
         small: { fontSize: 8, color: '#64748B' },
       },
       header: (page: number) => {
-        // The cover page (page 1) has its own full logo block; skip the
-        // running header there to avoid duplication.
+        // The dedicated cover (page 1) carries its own prominent logo block;
+        // skip the running header there to keep the jacket clean.
         if (page === 1) return null;
         return {
           margin: [32, 14, 32, 4],
@@ -251,8 +292,51 @@ export async function POST(request: NextRequest) {
       },
       content: [
         // ────────────────────────────────────────────────────────────────
-        // COVER PAGE — professional first page with both logos, title,
-        // organization, date and summary stats.
+        // DEDICATED COVER PAGE (جلد) — portrait A4, EVERYTHING centered.
+        //
+        // pdfmake-rtl quirk (verified empirically): `alignment` coming from
+        // named styles is IGNORED (defaultStyle right wins), and top-level
+        // rich-text arrays lose node-level alignment too. What reliably
+        // centers: plain strings with INLINE alignment, images, and rich
+        // arrays whose EVERY run carries alignment:'center' (optionally
+        // wrapped in a stack). The cover below only uses safe constructs.
+        // ────────────────────────────────────────────────────────────────
+        {
+          stack: [
+            { text: 'گزارش رسمی آرشیو برنامه‌ها', fontSize: 9, color: '#64748B', alignment: 'center', margin: [0, 40, 0, 0], characterSpacing: 2 },
+            // Main application logo — prominent, centered.
+            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [150, 120], alignment: 'center', margin: [0, 26, 0, 0] }] : []),
+            { text: 'بانک رسانه', fontSize: 24, bold: true, color: brandGreen, alignment: 'center', margin: [0, 10, 0, 30] },
+            // Thin decorative divider.
+            {
+              table: { widths: ['*'], body: [[{ text: '', fillColor: brandGreen, margin: [0, 1.2, 0, 1.2] }]] },
+              layout: 'noBorders',
+              margin: [110, 0, 110, 34],
+            },
+            // Organization logo (uploaded by admin) — prominent, centered.
+            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [120, 120], alignment: 'center', margin: [0, 0, 0, 12] }] : []),
+            // Organization name + preparation date on one centered line.
+            {
+              stack: [{
+                text: [
+                  { text: organization, bold: true, color: '#334155', alignment: 'center' },
+                  { text: '   |   تاریخ تهیه: ', color: '#475569', alignment: 'center' },
+                  { text: todayFa, color: '#475569', alignment: 'center' },
+                ],
+                fontSize: 11, alignment: 'center', margin: [0, 2, 0, 0],
+              }],
+              alignment: 'center',
+            },
+            { text: title, fontSize: 24, bold: true, color: brandGreen, alignment: 'center', margin: [0, 46, 0, 6] },
+            { text: subtitle, fontSize: 12, color: '#475569', alignment: 'center', margin: [0, 0, 0, 0] },
+          ],
+          pageBreak: 'after',
+        },
+        // ────────────────────────────────────────────────────────────────
+        // REPORT INFO PAGE — the original opening structure kept intact
+        // (brand band, two-logo row, summary stats), with the title and
+        // subtitle switched to INLINE centering so they actually center
+        // under the pdfmake-rtl style-alignment quirk.
         // ────────────────────────────────────────────────────────────────
         // Top brand band: app logo + app name on a green ribbon.
         {
@@ -270,11 +354,20 @@ export async function POST(request: NextRequest) {
           layout: 'noBorders',
           margin: [0, 0, 0, 24],
         },
-        // Organization logo — prominent, centered.
-        ...(logoDataUrl ? [{ image: logoDataUrl, width: 90, alignment: 'center', margin: [0, 8, 0, 12] }] : []),
-        // Report title + subtitle.
-        { text: title, style: 'coverTitle' },
-        { text: subtitle, style: 'coverSubtitle' },
+        // The two fixed report marks only: BankResaneh app logo + organization logo.
+        ...((appLogoDataUrl || organizationLogoDataUrl) ? [{
+          columns: [
+            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [72, 72], alignment: 'right' }] : []),
+            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [72, 72], alignment: 'left' }] : []),
+          ],
+          columnGap: 18,
+          alignment: 'center',
+          margin: [0, 8, 0, 12],
+        }] : []),
+        // Report title + subtitle — inline centering (styles are ignored by
+        // pdfmake-rtl for alignment).
+        { text: title, fontSize: 20, bold: true, color: brandGreen, alignment: 'center', margin: [0, 6, 0, 4] },
+        { text: subtitle, fontSize: 11, color: '#475569', alignment: 'center', margin: [0, 0, 0, 12] },
         // Decorative divider (a thin colored line via a one-row table).
         {
           table: { widths: ['*'], body: [[{ text: '', fillColor: brandGreen, margin: [0, 1, 0, 1] }]] },
@@ -303,21 +396,16 @@ export async function POST(request: NextRequest) {
           layout: 'noBorders',
           margin: [0, 0, 0, 16],
         },
-        // Organization identity line.
-        {
-          columns: [
-            { text: CLIENT_BRANDING.organizationFa, alignment: 'right', fontSize: 9, color: '#334155' },
-            ...(clientLogoDataUrl ? [{ image: clientLogoDataUrl, width: 30, alignment: 'left' }] : []),
-          ],
-          margin: [0, 0, 0, 8],
-        },
-        // Force the detailed content onto a fresh page.
-        { text: '', pageBreak: 'after' },
+        // Organization identity text; the organization mark is already in
+        // the shared two-logo header on this and every subsequent page.
+        { text: CLIENT_BRANDING.organizationFa, alignment: 'center', fontSize: 9, color: '#334155', margin: [0, 0, 0, 8] },
 
         // ────────────────────────────────────────────────────────────────
-        // BODY — genre distribution + detailed program list.
+        // BODY — genre distribution + detailed program list. `before` break
+        // starts the body on a fresh page without leaving a blank page when
+        // the info page happens to end exactly at a page boundary.
         // ────────────────────────────────────────────────────────────────
-        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section' },
+        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', pageBreak: 'before' },
         {
           table: {
             headerRows: 1,
@@ -337,12 +425,11 @@ export async function POST(request: NextRequest) {
         {
           table: {
             headerRows: 1,
-            widths: [28, 48, 108, 78, 140, '*'],
+            widths: [34, 120, 88, 150, '*'],
             dontBreakRows: false,
             body: [
               [
                 { text: 'ردیف', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
-                { text: 'تصویر', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
                 { text: 'نام برنامه', bold: true, color: '#FFFFFF', fillColor: brandGreen },
                 { text: 'دسته‌بندی', bold: true, color: '#FFFFFF', fillColor: brandGreen },
                 { text: 'مشخصات', bold: true, color: '#FFFFFF', fillColor: brandGreen },
@@ -350,9 +437,6 @@ export async function POST(request: NextRequest) {
               ],
               ...shows.map((show, index) => [
                 (index + 1).toLocaleString('fa-IR'),
-                showImageMap.get(show.num || -1)
-                  ? { image: showImageMap.get(show.num || -1), fit: [40, 40], alignment: 'center' }
-                  : { text: '—', alignment: 'center', color: '#94A3B8' },
                 text(show.name),
                 text(show.category),
                 [
@@ -391,7 +475,6 @@ export async function POST(request: NextRequest) {
             paddingBottom: () => 4,
           },
         },
-        ...(imageLimitNote ? [{ text: imageLimitNote, fontSize: 7, color: '#64748B', margin: [0, 4, 0, 4] }] : []),
         // Closing note — the editable default report text.
         { text: 'یادداشت', style: 'section' },
         { text: reportText || 'این گزارش به‌صورت خودکار از داده‌های انتخاب‌شده در آرشیو بانک رسانه تهیه شده است. اطلاعات و دسته‌بندی‌ها مطابق داده‌های ثبت‌شده در زمان تهیه گزارش هستند.', fontSize: 8, color: '#475569' },

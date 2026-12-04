@@ -85,7 +85,7 @@ async function main() {
   await waitForApi();
 
   const first = await call('/api/auth/login', { method: 'POST', body: { username: 'admin', password: 'admin' } });
-  assert(first.status === 200 && first.data.user?.mustChangePassword, 'fresh admin can authenticate before forced password change');
+  assert(first.status === 200 && first.data.user?.mustChangePassword === false, 'fresh admin can authenticate without forced password rotation');
   const changed = await call('/api/auth/change-password', {
     method: 'PUT',
     token: first.data.token,
@@ -112,23 +112,23 @@ async function main() {
   const persisted = await call('/api/rate-limit/translate', { method: 'POST', token: adminToken });
   assert(persisted.status === 429, 'rate-limit bucket and session persist across API restart');
 
-  // A different editor account receives an independent quota.
+  // A different manager account receives an independent quota.
   const created = await call('/api/users', {
     method: 'POST',
     token: adminToken,
-    body: { username: 'rate_editor', password: 'RateEditor!2026', role: 'editor', name: 'Rate Editor', phone: '09120000004' },
+    body: { username: 'rate_manager', password: 'RateManager!2026', role: 'manager', name: 'Rate Manager', phone: '09120000004' },
   });
-  assert(created.status === 200, 'admin can create an editor for per-user quota test');
-  const editorLogin = await call('/api/auth/login', {
+  assert(created.status === 200, 'admin can create an manager for per-user quota test');
+  const managerLogin = await call('/api/auth/login', {
     method: 'POST',
-    body: { username: 'rate_editor', password: 'RateEditor!2026' },
+    body: { username: 'rate_manager', password: 'RateManager!2026' },
   });
-  assert(editorLogin.status === 200, 'editor can log in');
-  const editorResults = await Promise.all(Array.from({ length: 12 }, () =>
-    call('/api/rate-limit/translate', { method: 'POST', token: editorLogin.data.token })
+  assert(managerLogin.status === 200, 'manager can log in');
+  const managerResults = await Promise.all(Array.from({ length: 12 }, () =>
+    call('/api/rate-limit/translate', { method: 'POST', token: managerLogin.data.token })
   ));
-  assert(editorResults.filter(result => result.status === 200).length === 10 &&
-    editorResults.filter(result => result.status === 429).length === 2,
+  assert(managerResults.filter(result => result.status === 200).length === 10 &&
+    managerResults.filter(result => result.status === 429).length === 2,
     'each account receives an independent 10-request quota');
 
   // Reset the admin window directly in SQLite, then verify the next call is allowed.

@@ -1,34 +1,20 @@
 // Edge-side image resolution + fetch for the /api/import-image route.
 //
-// WHY THIS EXISTS: The API service (on Render) fetches program images from
-// Wikimedia / Amazon CDNs using datacenter egress IPs that those CDNs
-// rate-limit (403 "Too Many Reqs"). By resolving and downloading the image
-// bytes here — on the Cloudflare Worker edge (or the Electron host) — we use
-// residential/edge IPs that are not rate-limited, then forward only the raw
-// bytes to the API service for Sharp optimization. Sharp (native binding)
-// stays on the API host; the network fetch moves to the edge.
+// DESIGN GOAL: Accept ANY image source the user pastes — a direct image URL
+// on any HTTPS host, a Wikipedia / Wikimedia Commons / IMDb page URL, OR any
+// other public web page that exposes an og:image / twitter:image meta tag.
+// Resolve and download the bytes here (on the Cloudflare Worker edge or the
+// Electron host) using realistic browser headers so CDNs that bot-block
+// datacenter IPs (Wikimedia, Amazon, IMDb) still serve the image, then
+// forward only the raw bytes to the API service for Sharp optimization.
 //
-// This mirrors the allow-list and page-URL resolution in
-// mini-services/api-service/image-import.mjs so the two stay consistent.
+// SECURITY: Only HTTPS is accepted. Hostnames that are literal private /
+// loopback / link-local / reserved IP addresses (RFC 1918, RFC 4291) are
+// rejected to prevent SSRF. Non-standard ports are rejected. The response
+// must actually be an image (validated by MIME + magic bytes), capped at
+// 50 MiB, so a hostile URL cannot stream arbitrary data forever.
 
-const MAX_SOURCE_BYTES = 25 * 1024 * 1024; // 25 MiB
-
-const ALLOWED_IMAGE_HOSTS = new Set([
-  'm.media-amazon.com',
-  'images-na.ssl-images-amazon.com',
-  'upload.wikimedia.org',
-  'thumb.wikimedia.org',
-  'images.unsplash.com',
-  'i.imgur.com',
-  'cdn.pixabay.com',
-  'images.pexels.com',
-  'image.tmdb.org',
-  'media.themoviedb.org',
-  'static.wikia.nocookie.net',
-  'ichef.bbci.co.uk',
-  'media.cnn.com',
-  'cdn.cnn.com',
-]);
+const MAX_SOURCE_BYTES = 50 * 1024 * 1024; // 50 MiB — raised from 25 so large posters work
 
 const SUPPORTED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg', 'image/jpg', 'image/png', 'image/x-png', 'image/webp', 'image/gif', 'image/avif',
@@ -37,13 +23,69 @@ const SUPPORTED_IMAGE_MIME_TYPES = new Set([
   'application/octet-stream', 'binary/octet-stream',
 ]);
 
-const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
+// Realistic desktop browser headers. Many CDNs (Amazon, IMDb, Wikimedia) 403
+// requests that look like bots; a real Chrome User-Agent + Accept-Language
+// makes the fetch behave like a normal page-view.
+const BROWSER_HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  Accept:
+    'image/avif,image/webp,image/png,image/jpeg,image/gif,image/tiff,image/bmp,image/svg+xml,image/heic,image/heif,image/jp2,image/jpx,image/jxl,image/x-icon,*/*;q=0.8',
+  'Accept-Language': 'en-US,en;q=0.9,fa;q=0.8',
+  'Sec-Fetch-Dest': 'image',
+  'Sec-Fetch-Mode': 'no-cors',
+  'Sec-Fetch-Site': 'cross-site',
+};
 
-function isAllowedImageUrl(value: string): URL | null {
+// Hosts whose page URLs we know how to resolve to a direct image via a
+// documented API. Page URLs on ANY other host are handled by the generic
+// og:image scraper below.
+const WIKI_HOSTS = new Set(['wikipedia.org', 'commons.wikimedia.org']);
+const IMDB_HOSTS = new Set(['imdb.com', 'www.imdb.com', 'm.imdb.com']);
+
+function isWikiHost(host: string): boolean {
+  return host === 'wikipedia.org' || host.endsWith('.wikipedia.org') || host === 'commons.wikimedia.org';
+}
+function isImdbHost(host: string): boolean {
+  return host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com';
+}
+
+/** Reject hostnames that point at private / loopback / reserved addresses (SSRF guard). */
+function isPrivateOrReservedHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  if (h === 'metadata.google.internal' || h === 'metadata') return true;
+  if (h === '169.254.169.254') return true;
+  // Literal IPv4
+  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if (a === 0) return true; // 0.0.0.0/8
+    if (a === 10) return true; // 10.0.0.0/8
+    if (a === 127) return true; // 127.0.0.0/8
+    if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local
+    if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+    if (a === 192 && b === 168) return true; // 192.168.0.0/16
+    if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
+    if (a >= 224) return true; // multicast / reserved
+  }
+  // Literal IPv6 — block loopback, link-local, unique-local, unspecified
+  if (h === '::1' || h === '::' || h.startsWith('fe80') || h.startsWith('fc') || h.startsWith('fd')) return true;
+  if (h.startsWith('[') && h.endsWith(']')) {
+    const inner = h.slice(1, -1);
+    if (inner === '::1' || inner === '::' || inner.startsWith('fe80') || inner.startsWith('fc') || inner.startsWith('fd')) return true;
+  }
+  return false;
+}
+
+/** A URL is acceptable if it is HTTPS, on a standard port, not user/password-protected, and not private/reserved. */
+function isAcceptableImageUrl(value: string): URL | null {
   try {
     const url = new URL(value);
-    if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return null;
-    if (!ALLOWED_IMAGE_HOSTS.has(url.hostname.toLowerCase())) return null;
+    if (url.protocol !== 'https:') return null;
+    if (url.username || url.password) return null;
+    if (url.port && url.port !== '443') return null;
+    if (isPrivateOrReservedHost(url.hostname)) return null;
     return url;
   } catch {
     return null;
@@ -62,26 +104,88 @@ function decodeHtml(value: string): string {
 async function fetchRetry(url: string, opts: RequestInit = {}, retries = 1): Promise<Response | null> {
   for (let i = 0; i <= retries; i++) {
     try {
-      const r = await fetch(url, { ...opts, signal: opts.signal || AbortSignal.timeout(12_000) });
+      const r = await fetch(url, { ...opts, signal: opts.signal || AbortSignal.timeout(15_000) });
       if (r.ok) return r;
-      if (r.status === 429) { await new Promise(x => setTimeout(x, 2500 * (i + 1))); continue; }
+      if (r.status === 429 || r.status === 503) {
+        await new Promise((x) => setTimeout(x, 2500 * (i + 1)));
+        continue;
+      }
+      // 403/401 from a CDN usually means the bot UA was detected — don't retry forever.
+      return null;
     } catch {
       if (i === retries) return null;
-      await new Promise(x => setTimeout(x, 1200));
+      await new Promise((x) => setTimeout(x, 1200));
     }
   }
   return null;
 }
 
 /** Resolve a Wikipedia / Wikimedia Commons / IMDb page URL to a direct image URL. */
-async function resolvePageImageUrl(pageUrl: URL): Promise<URL | null> {
+async function resolveWikidataImageByImdbId(imdbId: string): Promise<URL | null> {
+  try {
+    if (!/^tt\d+$/i.test(imdbId)) return null;
+    const query = 'SELECT ?image WHERE { ?item wdt:P345 "' + imdbId + '". { ?item wdt:P3383 ?image. BIND(0 AS ?priority) } UNION { ?item wdt:P18 ?image. BIND(1 AS ?priority) } } ORDER BY ?priority LIMIT 1';
+    const endpoint = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query);
+    const response = await fetchRetry(endpoint, {
+      headers: { ...BROWSER_HEADERS, Accept: 'application/sparql-results+json' },
+    });
+    if (!response) return null;
+    const data = await response.json();
+    const imageValue = data?.results?.bindings?.[0]?.image?.value;
+    if (typeof imageValue !== 'string') return null;
+    const imageUrl = new URL(imageValue);
+    if (imageUrl.protocol === 'http:') imageUrl.protocol = 'https:';
+    if (imageUrl.protocol !== 'https:') return null;
+    if (imageUrl.hostname === 'upload.wikimedia.org' || imageUrl.hostname === 'thumb.wikimedia.org') {
+      return isAcceptableImageUrl(imageUrl.href);
+    }
+    if (imageUrl.hostname !== 'commons.wikimedia.org') return null;
+    const marker = '/wiki/Special:FilePath/';
+    const markerIndex = imageUrl.pathname.indexOf(marker);
+    if (markerIndex < 0) return null;
+    const fileName = decodeURIComponent(imageUrl.pathname.slice(markerIndex + marker.length)).replace(/_/g, ' ');
+    const filePage = new URL('https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(fileName));
+    return await resolveKnownPageImageUrl(filePage);
+  } catch {
+    return null;
+  }
+}
+
+/** Resolve IMDb's title-suggestion JSON by exact title ID when OMDb has no poster. */
+async function resolveImdbSuggestionImage(imdbId: string, title: string): Promise<URL | null> {
+  try {
+    if (!/^tt\d+$/i.test(imdbId) || !title.trim()) return null;
+    const slug = title.trim().replace(/\s+/g, '_');
+    const endpoint = 'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(slug) + '.json';
+    const response = await fetchRetry(endpoint, {
+      headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+    });
+    if (!response) return null;
+    const data = await response.json();
+    const match = Array.isArray(data?.d)
+      ? data.d.find((item: any) => String(item?.id || '').toLowerCase() === imdbId.toLowerCase())
+      : null;
+    const candidate = match?.i?.imageUrl || match?.image?.url;
+    if (typeof candidate !== 'string') return null;
+    const image = isAcceptableImageUrl(candidate);
+    if (!image || !(image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) return null;
+    return image;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
   const host = pageUrl.hostname.toLowerCase();
 
   if (host === 'commons.wikimedia.org') {
     let fileTitle = '';
     if (pageUrl.pathname.startsWith('/wiki/')) {
-      try { fileTitle = decodeURIComponent(pageUrl.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' '); }
-      catch { return null; }
+      try {
+        fileTitle = decodeURIComponent(pageUrl.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' ');
+      } catch {
+        return null;
+      }
     } else {
       fileTitle = pageUrl.searchParams.get('title') || '';
     }
@@ -92,13 +196,13 @@ async function resolvePageImageUrl(pageUrl: URL): Promise<URL | null> {
       iiurlwidth: '1600', titles: fileTitle.trim(),
     }).toString();
     const response = await fetchRetry(apiUrl.href, {
-      headers: { 'User-Agent': UA, Accept: 'application/json' },
+      headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
     });
     if (!response) return null;
     const data = await response.json();
     const page = Object.values((data as any)?.query?.pages || {})[0] as any;
     const candidate = page?.imageinfo?.[0]?.thumburl || page?.imageinfo?.[0]?.url;
-    return typeof candidate === 'string' ? isAllowedImageUrl(candidate) : null;
+    return typeof candidate === 'string' ? isAcceptableImageUrl(candidate) : null;
   }
 
   if (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) {
@@ -107,49 +211,132 @@ async function resolvePageImageUrl(pageUrl: URL): Promise<URL | null> {
     if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(lang)) return null;
     let title = '';
     if (pageUrl.pathname.startsWith('/wiki/')) {
-      try { title = decodeURIComponent(pageUrl.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' '); }
-      catch { return null; }
+      try {
+        title = decodeURIComponent(pageUrl.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' ');
+      } catch {
+        return null;
+      }
     } else {
       title = pageUrl.searchParams.get('title') || pageUrl.searchParams.get('search') || '';
     }
     if (!title.trim()) return null;
     const summaryUrl = 'https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.trim());
     const response = await fetchRetry(summaryUrl, {
-      headers: { 'User-Agent': UA, Accept: 'application/json' },
+      headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
     });
-    if (!response) return null;
-    const data = await response.json();
-    const candidate = (data as any)?.originalimage?.source || (data as any)?.thumbnail?.source;
-    return typeof candidate === 'string' ? isAllowedImageUrl(candidate) : null;
+    if (response) {
+      const data = await response.json();
+      const candidate = (data as any)?.originalimage?.source || (data as any)?.thumbnail?.source;
+      const image = typeof candidate === 'string' ? isAcceptableImageUrl(candidate) : null;
+      if (image) return image;
+    }
+
+    // Some articles have a page image but the REST summary omits it.
+    // Ask MediaWiki's pageimages API before reporting that no image exists.
+    const apiUrl = new URL('https://' + lang + '.wikipedia.org/w/api.php');
+    apiUrl.search = new URLSearchParams({
+      action: 'query',
+      format: 'json',
+      prop: 'pageimages',
+      piprop: 'original|thumbnail',
+      pithumbsize: '1600',
+      redirects: '1',
+      titles: title.trim(),
+    }).toString();
+    const pageImagesResponse = await fetchRetry(apiUrl.href, {
+      headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+    });
+    if (!pageImagesResponse) return null;
+    const pageImagesData = await pageImagesResponse.json();
+    const page = Object.values((pageImagesData as any)?.query?.pages || {})[0] as any;
+    const pageImage = page?.original?.source || page?.thumbnail?.source;
+    return typeof pageImage === 'string' ? isAcceptableImageUrl(pageImage) : null;
   }
 
-  if (host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com') {
-    const match = pageUrl.pathname.match(/^\/title\/(tt\d+)/i);
+  if (isImdbHost(host)) {
+    const match = pageUrl.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || pageUrl.href.match(/\b(tt\d+)\b/i);
     if (!match) return null;
-    // IMDb pages are behind Cloudflare bot protection — the Worker gets a 202
-    // challenge page instead of real HTML, so meta-tag scraping fails. Use the
-    // OMDb API (which works from the edge) to resolve the poster URL instead.
-    // The demo key 'thewdb' is the same one fetch-show-info already uses.
-    const omdbKey = (typeof process !== 'undefined' && process.env?.OMDB_API_KEY) || 'thewdb';
-    const omdbResponse = await fetchRetry(
-      'https://www.omdbapi.com/?i=' + encodeURIComponent(match[1]) + '&apikey=' + encodeURIComponent(omdbKey),
-      { headers: { 'User-Agent': UA, Accept: 'application/json' } },
-      2,
-    );
-    if (!omdbResponse) return null;
-    try {
-      const data: any = await omdbResponse.json();
-      const poster = typeof data?.Poster === 'string' ? data.Poster : '';
-      if (poster && /^https:\/\//i.test(poster) && poster !== 'N/A') {
-        const image = isAllowedImageUrl(poster);
-        if (image) return image;
-      }
-    } catch {
-      // Malformed OMDb JSON — fall through.
+    // IMDb can return a bot challenge without image metadata. Use OMDb as a
+    // fallback, then try the page's og:image if the lookup has no poster.
+    const omdbUrl = new URL('https://www.omdbapi.com/');
+    omdbUrl.search = new URLSearchParams({ i: match[1], apikey: process.env.OMDB_API_KEY || 'demo' }).toString();
+    const omdbResponse = await fetchRetry(omdbUrl.href, {
+      headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+    });
+    let omdbTitle = '';
+    if (omdbResponse) {
+      const data = await omdbResponse.json();
+      omdbTitle = typeof data?.Title === 'string' ? data.Title : '';
+      const poster = typeof data?.Poster === 'string' && data.Poster !== 'N/A' ? data.Poster : '';
+      const image = poster ? isAcceptableImageUrl(poster) : null;
+      if (image) return image;
     }
+    // IMDb's suggestion feed often contains the exact title poster even when
+    // OMDb reports Poster=N/A and IMDb HTML is served as a bot challenge.
+    const suggestionImage = await resolveImdbSuggestionImage(match[1], omdbTitle);
+    if (suggestionImage) return suggestionImage;
+    const pageImage = await scrapePageOgImage(pageUrl);
+    if (pageImage) return pageImage;
+    return await resolveWikidataImageByImdbId(match[1]);
   }
 
   return null;
+}
+
+/**
+ * Generic scraper: fetch a page's HTML and extract the first og:image /
+ * twitter:image meta tag URL. Used for IMDb and for ANY other public page URL
+ * the user pastes (news sites, network sites, etc.).
+ */
+async function scrapePageOgImage(pageUrl: URL): Promise<URL | null> {
+  const response = await fetchRetry(pageUrl.href, {
+    headers: { ...BROWSER_HEADERS, Accept: 'text/html,application/xhtml+xml' },
+  });
+  if (!response) return null;
+  const html = await response.text();
+  const candidates = [
+    /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
+    /<meta[^>]+name=["']og:image["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i,
+    /<meta[^>]+property=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
+    /<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']/i,
+  ];
+  for (const pattern of candidates) {
+    const match = html.match(pattern);
+    if (!match?.[1]) continue;
+    const raw = decodeHtml(match[1].replace(/\\u0026/g, '&'));
+    const resolved = new URL(raw, pageUrl);
+    const image = isAcceptableImageUrl(resolved.href);
+    if (image) return image;
+  }
+  return null;
+}
+
+/** Quick magic-byte sniff so a non-image response can't reach Sharp. */
+function looksLikeImage(bytes: Uint8Array): boolean {
+  if (bytes.length < 4) return false;
+  // JPEG
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return true;
+  // PNG
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return true;
+  // GIF
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return true;
+  // WebP — RIFF....WEBP
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[8] === 0x57) return true;
+  // BMP
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) return true;
+  // TIFF (little-endian / big-endian)
+  if ((bytes[0] === 0x49 && bytes[1] === 0x49) || (bytes[0] === 0x4d && bytes[1] === 0x4d)) return true;
+  // SVG (text)
+  if (bytes.length > 5 && (bytes[0] === 0x3c && bytes[1] === 0x3f) /* <?xml */ ) return true;
+  if (bytes.length > 4 && bytes[0] === 0x3c && bytes[1] === 0x73 /* <svg */) return true;
+  // HEIC / HEIF — ftyp box
+  if (bytes.length >= 12 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) return true;
+  // ICO
+  if (bytes[0] === 0x00 && bytes[1] === 0x00 && bytes[2] === 0x01 && bytes[3] === 0x00) return true;
+  return false;
 }
 
 export interface EdgeImageResult {
@@ -159,64 +346,84 @@ export interface EdgeImageResult {
 }
 
 /**
- * Resolve and download an image on the edge. Accepts either a direct image
- * URL (on an allow-listed CDN host) or a Wikipedia / Wikimedia Commons / IMDb
- * page URL. Returns the raw image bytes + MIME type. Throws a tagged Error on
- * failure (caller maps to the appropriate HTTP status).
+ * Resolve and download an image on the edge. Accepts:
+ *   - a direct image URL on ANY HTTPS host (not private/reserved);
+ *   - a Wikipedia / Wikimedia Commons / IMDb page URL (resolved via API);
+ *   - any other public page URL whose HTML exposes an og:image / twitter:image
+ *     meta tag.
+ * Returns the raw image bytes + MIME type. Throws a tagged Error on failure
+ * (caller maps to the appropriate HTTP status).
  */
 export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult> {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
     throw Object.assign(new Error('لینک تصویر الزامی است'), { statusCode: 400 });
   }
 
-  let target = isAllowedImageUrl(rawUrl.trim());
+  let pageUrl: URL;
+  try {
+    pageUrl = new URL(rawUrl.trim());
+  } catch {
+    throw Object.assign(new Error('لینک تصویر یا صفحهٔ وب معتبر نیست'), { statusCode: 400 });
+  }
+  // Accept pasted HTTP links by upgrading to HTTPS before any network request.
+  // We intentionally never fetch plaintext HTTP, preserving the transport guard.
+  if (pageUrl.protocol === 'http:') pageUrl.protocol = 'https:';
+  if (pageUrl.protocol !== 'https:') {
+    throw Object.assign(new Error('فقط لینک‌های HTTP/HTTPS عمومی پذیرفته می‌شوند'), { statusCode: 400 });
+  }
+  const directImagePath = /\.(?:jpe?g|png|webp|gif|avif|tiff?|bmp|svg|heic|heif|jp2|jxl|ico)$/i.test(pageUrl.pathname);
+  const knownPage = isWikiHost(pageUrl.hostname) || isImdbHost(pageUrl.hostname);
+  let target = directImagePath && !knownPage ? isAcceptableImageUrl(pageUrl.href) : null;
   if (!target) {
-    let pageUrl: URL;
-    try { pageUrl = new URL(rawUrl.trim()); }
-    catch { throw Object.assign(new Error('لینک تصویر یا صفحهٔ ویکی‌پدیا/IMDb معتبر نیست'), { statusCode: 400 }); }
-
-    if (pageUrl.protocol !== 'https:' || pageUrl.username || pageUrl.password || (pageUrl.port && pageUrl.port !== '443')) {
-      throw Object.assign(new Error('فقط لینک HTTPS معتبر پذیرفته می‌شود'), { statusCode: 400 });
+    if (pageUrl.protocol !== 'https:') {
+      throw Object.assign(new Error('فقط لینک HTTPS پذیرفته می‌شود'), { statusCode: 400 });
     }
-    const host = pageUrl.hostname.toLowerCase();
-    const isWikipediaPage = host === 'wikipedia.org' || host.endsWith('.wikipedia.org');
-    const isCommonsPage = host === 'commons.wikimedia.org';
-    const isImdbPage = host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com';
-    if (!isWikipediaPage && !isCommonsPage && !isImdbPage) {
-      throw Object.assign(new Error('دامنهٔ این لینک برای دریافت امن تصویر پشتیبانی نمی‌شود؛ صفحهٔ ویکی‌پدیا، ویکی‌مدیا یا IMDb را وارد کنید'), { statusCode: 400 });
+    if (pageUrl.username || pageUrl.password || (pageUrl.port && pageUrl.port !== '443')) {
+      throw Object.assign(new Error('لینک نباید شامل اطلاعات ورود یا پورت غیراستاندارد باشد'), { statusCode: 400 });
     }
+    if (isPrivateOrReservedHost(pageUrl.hostname)) {
+      throw Object.assign(new Error('لینک به یک نشانی شبکهٔ داخلی اشاره می‌کند و قابل پذیرش نیست'), { statusCode: 400 });
+    }
+    // Resolve a known page (Wikipedia / Commons / IMDb) via its API, else
+    // fall back to the generic og:image scraper for any other page URL.
     try {
-      target = await resolvePageImageUrl(pageUrl);
+      if (isWikiHost(pageUrl.hostname) || isImdbHost(pageUrl.hostname)) {
+        target = await resolveKnownPageImageUrl(pageUrl);
+      } else {
+        target = await scrapePageOgImage(pageUrl);
+      }
     } catch {
-      throw Object.assign(new Error('استخراج تصویر از صفحهٔ ویکی‌پدیا، ویکی‌مدیا یا IMDb ناموفق بود؛ صفحه را بررسی کنید و دوباره تلاش کنید'), { statusCode: 502 });
+      throw Object.assign(new Error('استخراج تصویر از صفحهٔ وب ناموفق بود؛ لینک مستقیم تصویر را امتحان کنید'), { statusCode: 502 });
     }
+    // Some CDNs expose direct image bytes at extensionless HTTPS URLs.
+    // Try that URL only after webpage metadata resolution has been attempted.
+    if (!target && !knownPage) target = isAcceptableImageUrl(pageUrl.href);
     if (!target) {
-      throw Object.assign(new Error('از این صفحه تصویر قابل دریافت پیدا نشد؛ لینک صفحهٔ دقیق فایل یا لینک مستقیم تصویر را وارد کنید.'), { statusCode: 404 });
+      throw Object.assign(
+        new Error('از این صفحه تصویری پیدا نشد. لینک مستقیم تصویر (پایان‌یافته با jpg/png/webp/...) یا صفحهٔ ویکی‌پدیا/IMDb را بدهید.'),
+        { statusCode: 404 },
+      );
     }
   }
 
-  // Download the image bytes on the edge, following redirects (Wikimedia
-  // thumbnail URLs sometimes redirect). Each redirect must land on an
-  // allow-listed host.
+  // Download the image bytes on the edge, following redirects. Each redirect
+  // must land on an acceptable (HTTPS, non-private) host.
   let response: Response | null = null;
   let current = target;
-  for (let redirectCount = 0; redirectCount <= 3; redirectCount++) {
+  for (let redirectCount = 0; redirectCount <= 5; redirectCount++) {
     response = await fetch(current.href, {
-      headers: {
-        'User-Agent': UA,
-        Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif,image/tiff,image/bmp,image/svg+xml,image/heic,image/heif,image/jp2,image/jpx,image/jxl,image/x-icon,application/octet-stream',
-      },
+      headers: { ...BROWSER_HEADERS, Referer: current.origin + '/' },
       redirect: 'manual',
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(20_000),
     });
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
-      if (!location || redirectCount === 3) {
+      if (!location || redirectCount === 5) {
         throw Object.assign(new Error('مسیر انتقال لینک تصویر معتبر نیست'), { statusCode: 502 });
       }
-      const redirected = isAllowedImageUrl(new URL(location, current).href);
+      const redirected = isAcceptableImageUrl(new URL(location, current).href);
       if (!redirected) {
-        throw Object.assign(new Error('مسیر انتقال تصویر به دامنهٔ تأییدنشده انجام می‌شود'), { statusCode: 400 });
+        throw Object.assign(new Error('مسیر انتقال تصویر به نشانی غیرمجاز انجام می‌شود'), { statusCode: 400 });
       }
       await response.body?.cancel();
       current = redirected;
@@ -226,25 +433,26 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
   }
 
   if (!response || !response.ok) {
-    throw Object.assign(new Error('دریافت تصویر از منبع ناموفق بود'), { statusCode: 502 });
+    throw Object.assign(new Error('دریافت تصویر از منبع ناموفق بود (ممکن است مسدود یا حذف‌شده باشد)'), { statusCode: 502 });
   }
   const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-  if (!SUPPORTED_IMAGE_MIME_TYPES.has(mime)) {
-    throw Object.assign(new Error('لینک واردشده به فایل تصویر پشتیبانی‌شده اشاره نمی‌کند'), { statusCode: 415 });
-  }
   const declaredLength = Number(response.headers.get('content-length') || 0);
   if (declaredLength > MAX_SOURCE_BYTES) {
     await response.body?.cancel();
-    throw Object.assign(new Error('حجم تصویر اولیه بیشتر از ۲۵ مگابایت است'), { statusCode: 413 });
+    throw Object.assign(new Error('حجم تصویر اولیه بیشتر از ۵۰ مگابایت است'), { statusCode: 413 });
   }
+
   // Read the body with a hard cap so a hostile server can't stream forever.
   const reader = response.body?.getReader();
   if (!reader) {
-    const bytes = await response.arrayBuffer();
+    const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes.byteLength > MAX_SOURCE_BYTES) {
-      throw Object.assign(new Error('حجم تصویر نامعتبر یا بیشتر از ۲۵ مگابایت است'), { statusCode: 413 });
+      throw Object.assign(new Error('حجم تصویر بیشتر از ۵۰ مگابایت است'), { statusCode: 413 });
     }
-    return { buffer: bytes, mime, sourceHost: current.hostname };
+    if (!SUPPORTED_IMAGE_MIME_TYPES.has(mime) && !looksLikeImage(bytes)) {
+      throw Object.assign(new Error('لینک به فایل تصویر پشتیبانی‌شده اشاره نمی‌کند'), { statusCode: 415 });
+    }
+    return { buffer: bytes.buffer, mime: mime || 'image/jpeg', sourceHost: current.hostname };
   }
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -255,7 +463,7 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
       total += value.byteLength;
       if (total > MAX_SOURCE_BYTES) {
         await reader.cancel().catch(() => {});
-        throw Object.assign(new Error('حجم تصویر نامعتبر یا بیشتر از ۲۵ مگابایت است'), { statusCode: 413 });
+        throw Object.assign(new Error('حجم تصویر بیشتر از ۵۰ مگابایت است'), { statusCode: 413 });
       }
       chunks.push(value);
     }
@@ -264,6 +472,14 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
   }
   const merged = new Uint8Array(total);
   let offset = 0;
-  for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
-  return { buffer: merged.buffer, mime, sourceHost: current.hostname };
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  // Validate by magic bytes when the server didn't send a known image MIME
+  // (many CDNs serve images as application/octet-stream).
+  if (!SUPPORTED_IMAGE_MIME_TYPES.has(mime) && !looksLikeImage(merged)) {
+    throw Object.assign(new Error('لینک به فایل تصویر پشتیبانی‌شده اشاره نمی‌کند'), { statusCode: 415 });
+  }
+  return { buffer: merged.buffer, mime: mime || 'image/jpeg', sourceHost: current.hostname };
 }

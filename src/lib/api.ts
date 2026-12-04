@@ -1,6 +1,7 @@
 // API client for BankResaneh API
 
 const TOKEN_KEY = 'bankresaneh_token';
+const USER_CACHE_KEY = 'bankresaneh_user';
 
 function isHostedPreview(): boolean {
   if (typeof window === 'undefined') return false;
@@ -52,6 +53,11 @@ function getStoredApiBase(): string | null {
 }
 
 export function getApiBase(): string {
+  // Hosted previews must always use the same-origin Worker/Next proxy. An old
+  // server_url saved by a previous build must never send auth probes or feature
+  // requests directly to Render, where they could validate against a different
+  // backend/session than the request routed through the preview Worker.
+  if (isHostedPreview()) return defaultApiBase();
   return getStoredApiBase() || defaultApiBase();
 }
 
@@ -75,18 +81,38 @@ export function setApiBase(url: string): void {
   const cleaned = (url || '').trim().replace(/\/+$/, '');
   const previous = (localStorage.getItem('server_url') || defaultApiBase()).replace(/\/+$/, '');
   const next = cleaned || defaultApiBase();
-  if (previous !== next) localStorage.removeItem(TOKEN_KEY);
+  if (previous !== next) {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_CACHE_KEY);
+  }
   if (cleaned) localStorage.setItem('server_url', cleaned);
   else localStorage.removeItem('server_url');
 }
 
+/** Last authenticated identity, used only to restore the UI during temporary
+ * API outages. Protected API routes still validate the Bearer token and role. */
+export function getCachedCurrentUser(): User | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const value = JSON.parse(localStorage.getItem(USER_CACHE_KEY) || 'null');
+    if (!value || typeof value.id !== 'number' || !['admin', 'manager', 'viewer'].includes(value.role)) return null;
+    return value as User;
+  } catch {
+    return null;
+  }
+}
+
 export function getApiBaseUrl(): string { return getApiBase(); }
-export function getShowImageUrl(showNum: number): string { return getApiUrl('api/image/' + showNum); }
+export function getShowImageUrl(showNum: number, imageRevision?: string | number): string {
+  const base = getApiUrl('api/image/' + showNum);
+  if (imageRevision === undefined || imageRevision === null || imageRevision === '') return base;
+  return base + (base.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(String(imageRevision));
+}
 
 export interface User {
   id: number;
   username: string;
-  role: 'admin' | 'editor' | 'viewer';
+  role: 'admin' | 'manager' | 'viewer';
   name: string;
   jobTitle?: string;
   deputy?: string;
@@ -148,6 +174,7 @@ export function isAuthError(error: unknown): boolean {
 export function handleAuthFailure(res: Response): boolean {
   if (res.status !== 401 || typeof window === 'undefined') return false;
   localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_CACHE_KEY);
   const now = Date.now();
   if (now - lastSessionExpiredAt > 4000) {
     lastSessionExpiredAt = now;
@@ -156,16 +183,75 @@ export function handleAuthFailure(res: Response): boolean {
   return true;
 }
 
+/**
+ * A single feature endpoint can occasionally return 401 because it was
+ * routed to a different API origin or rejected an upstream request. Do not
+ * clear a healthy app session (and close an edit form) on that response.
+ * Confirm the actual session against /api/auth/me first; only a confirmed
+ * 401 from the session endpoint logs the user out.
+ */
+export async function confirmSessionExpiry(res: Response): Promise<boolean> {
+  if (res.status !== 401 || typeof window === 'undefined') return false;
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) return handleAuthFailure(res);
+  try {
+    const sessionUrl = isHostedPreview() ? '/api/auth/me' : getApiUrl('api/auth/me');
+    const sessionResponse = await fetch(sessionUrl, {
+      headers: authHeaders(),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (sessionResponse.status === 401) return handleAuthFailure(sessionResponse);
+    // A valid session, permission denial, or temporary auth-service failure
+    // must not erase the user's work or close the current modal.
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+
+/**
+ * Retry one feature request when its route returns an isolated 401 but the
+ * canonical session endpoint still confirms the current login. This handles
+ * transient proxy/backend selection mismatches without bypassing auth:
+ * expired sessions are still cleared by confirmSessionExpiry, and the retry
+ * carries the same stored Bearer token plus the selected API origin.
+ */
+export async function fetchWithSessionRecovery(
+  input: string | URL,
+  init: RequestInit = {}
+): Promise<Response> {
+  const first = await fetch(input, init);
+  if (first.status !== 401 || typeof window === 'undefined') return first;
+
+  // A real session 401 logs out and clears the token. If /api/auth/me succeeds
+  // (or is temporarily unavailable), preserve the session and retry once.
+  if (await confirmSessionExpiry(first)) return first;
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) return first;
+
+  // Reuse the caller's string/FormData body directly. These feature requests
+  // use replayable JSON strings or FormData, avoiding a consumed Request stream.
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', 'Bearer ' + token);
+  try {
+    headers.set('X-BankResaneh-Api-Base', new URL(getApiBase()).origin);
+  } catch {
+    // The request will retain its existing API routing headers.
+  }
+  return fetch(input, { ...init, headers });
+}
+
 async function request<T = any>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers },
   });
-  // 401 = session expired/invalid. Handle centrally: clear the stale token,
-  // fire a single debounced event, and throw a tagged error so callers can
-  // suppress their per-action toasts (the global handler already informed
-  // the user and returned them to the login screen).
-  if (handleAuthFailure(res)) {
+  // A feature endpoint can return an isolated 401 even while the user's
+  // canonical session is still valid (for example, proxy/backend routing).
+  // Only log out after /api/auth/me independently confirms the session expired.
+  if (res.status === 401 && await confirmSessionExpiry(res)) {
     const err = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
     err.isAuthExpired = true;
     throw err;
@@ -182,7 +268,10 @@ export const api = {
     const data = await request<{ token: string; user: User }>(getApiUrl('api/auth/login'), {
       method: 'POST', body: JSON.stringify({ username, password }),
     });
-    if (typeof window !== 'undefined') localStorage.setItem(TOKEN_KEY, data.token);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(TOKEN_KEY, data.token);
+      localStorage.setItem(USER_CACHE_KEY, JSON.stringify(data.user));
+    }
     return data;
   },
   async logout() {
@@ -195,7 +284,10 @@ export const api = {
         });
       } catch {}
     }
-    if (typeof window !== 'undefined') localStorage.removeItem(TOKEN_KEY);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_CACHE_KEY);
+    }
   },
   async getShows() { return request<{ shows: any[]; pagination?: { totalPages?: number } }>(getApiUrl('api/shows?page=1&limit=500')); },
   async getAllShows() {
@@ -309,9 +401,17 @@ export const api = {
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         signal,
       });
-      if (!response.ok) return null;
-      return await response.json() as User;
+      if (!response.ok) {
+        // Only a canonical /auth/me 401 invalidates the session. A 5xx,
+        // timeout, sleeping API, or network error must not log the user out.
+        if (response.status === 401) handleAuthFailure(response);
+        return null;
+      }
+      const user = await response.json() as User;
+      localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+      return user;
     } catch {
+      // Preserve the token and cached identity through temporary outages.
       return null;
     }
   },
@@ -328,7 +428,7 @@ export const api = {
     return request<{ success: boolean }>(getApiUrl('api/suggestions?id=' + encodeURIComponent(id)), { method: 'PUT', body: JSON.stringify(data) });
   },
   async getSuggestionsSettings() {
-    return request<{ enabled: boolean; adminViewAllowed?: boolean; updatedAt?: string }>(getApiUrl('api/settings/suggestions'));
+    return request<{ enabled: boolean; adminViewAllowed?: boolean; canViewInbox?: boolean; updatedAt?: string }>(getApiUrl('api/settings/suggestions'));
   },
   async updateSuggestionsSettings(data: { enabled?: boolean; adminViewAllowed?: boolean }) {
     return request<{ ok: boolean; settings: { enabled: boolean; adminViewAllowed: boolean; updatedAt: string } }>(

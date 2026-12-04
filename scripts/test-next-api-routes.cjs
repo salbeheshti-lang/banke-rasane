@@ -4,6 +4,7 @@ const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
+const http = require('node:http');
 const crypto = require('node:crypto');
 
 const root = path.resolve(__dirname, '..');
@@ -20,9 +21,10 @@ writeFileSync(seedPath, '[]', 'utf8');
 
 const children = [];
 let output = '';
+let slowAuthServer;
 
 async function freePorts() {
-  const servers = [net.createServer(), net.createServer(), net.createServer()];
+  const servers = [net.createServer(), net.createServer(), net.createServer(), net.createServer(), net.createServer()];
   try {
     const ports = await Promise.all(servers.map(server => new Promise((resolve, reject) => {
       server.once('error', reject);
@@ -96,10 +98,12 @@ function assert(condition, message) {
 }
 
 async function main() {
-  const [apiPort, nextPort, customApiPort] = await freePorts();
+  const [apiPort, nextPort, customApiPort, unavailableApiPort, slowAuthPort] = await freePorts();
   const apiBase = 'http://127.0.0.1:' + apiPort;
   const nextBase = 'http://127.0.0.1:' + nextPort;
   const customApiBase = 'http://127.0.0.1:' + customApiPort;
+  const unavailableApiBase = 'http://127.0.0.1:' + unavailableApiPort;
+  const slowAuthBase = 'http://127.0.0.1:' + slowAuthPort;
   const bun = process.env.BUN_BINARY || 'bun';
 
   launch(bun, [apiEntry], {
@@ -132,6 +136,31 @@ async function main() {
   });
   await waitFor(customApiBase + '/api/health', 'Custom Bun API');
 
+  // This fake auth backend intentionally takes 6.5 seconds to answer.
+  // The old five-second gate misclassified this valid session as 401.
+  slowAuthServer = http.createServer((req, res) => {
+    if (req.url !== '/api/auth/me' || !String(req.headers.authorization || '').startsWith('Bearer ')) {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+    setTimeout(() => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 7001,
+        username: 'slow-auth-test',
+        role: 'admin',
+        name: 'Slow Auth Test',
+        isSuperAdmin: true,
+        permissions: ['add_shows', 'edit_shows', 'export_reports'],
+      }));
+    }, 6500);
+  });
+  await new Promise((resolve, reject) => {
+    slowAuthServer.once('error', reject);
+    slowAuthServer.listen(slowAuthPort, '127.0.0.1', resolve);
+  });
+
   if (!require('node:fs').existsSync(nextEntry)) {
     throw new Error('Next.js standalone server is missing. Run the production build before this test.');
   }
@@ -144,7 +173,7 @@ async function main() {
       PORT: String(nextPort),
       HOSTNAME: '127.0.0.1',
       BANKRESANEH_API_BASE: apiBase,
-      BANKRESANEH_ALLOWED_API_ORIGINS: customApiBase,
+      BANKRESANEH_ALLOWED_API_ORIGINS: [customApiBase, unavailableApiBase, slowAuthBase].join(','),
       BANKRESANEH_STARTUP_TOKEN: startupToken,
       BANKRESANEH_DATA_DIR: dataDir,
       DATABASE_URL: 'file:' + path.join(tempDir, 'translation.sqlite').replace(/\\/g, '/'),
@@ -205,17 +234,19 @@ async function main() {
   const anonymousLogo = await request(nextBase, '/api/settings/logo');
   assert(anonymousLogo.status === 401, 'logo endpoint rejects anonymous requests');
 
-  // First-login admin must change the seeded password before using gated routes.
+  // Seeded admin login must be immediately usable for all assigned features.
+  // No first-login password rotation is required or permitted by the API.
   const firstLogin = await request(apiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'admin', password: 'admin' },
   });
-  assert(firstLogin.status === 200 && firstLogin.data.user?.mustChangePassword, 'fresh admin login requires a password change');
+  assert(firstLogin.status === 200 && !!firstLogin.data.token && firstLogin.data.user?.mustChangePassword === false, 'fresh admin login is immediately usable without forced password rotation');
   const firstToken = firstLogin.data.token;
-  const blockedFirstLogin = await request(nextBase, '/api/fetch-show-info', {
+  const firstLoginReportSettings = await request(nextBase, '/api/settings/report', { token: firstToken });
+  assert(firstLoginReportSettings.status === 200, 'first-login admin can read report settings without changing password');
+  const firstLoginMetadata = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: firstToken, body: { url: 'not-a-url', isDecor: true },
   });
-  assert(blockedFirstLogin.status === 403, 'Next.js permission routes block first-login sessions until password change');
-  assert(blockedFirstLogin.data.error === 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید', 'metadata import explains the first-login password gate instead of misreporting missing permissions');
+  assert(firstLoginMetadata.status === 400, 'first-login admin reaches metadata validation without a forced-password 403');
 
   const changed = await request(apiBase, '/api/auth/change-password', {
     method: 'PUT', token: firstToken,
@@ -224,10 +255,52 @@ async function main() {
   assert(changed.status === 200 && !!changed.data.token, 'admin password change rotates the session token');
   const adminToken = changed.data.token;
 
-  const invalidImageImport = await request(apiBase, '/api/import-image', {
-    method: 'POST', token: adminToken, body: { url: 'https://example.com/not-allowed.png' },
+  const anonymousPdfFile = await request(nextBase, '/api/export-pdf-file', {
+    method: 'POST',
+    body: { shows: [{ num: 1, name: 'Auth gate test' }] },
   });
-  assert(invalidImageImport.status === 400, 'Bun image import rejects unapproved hosts before fetching');
+  assert(anonymousPdfFile.status === 401, 'PDF file export returns 401 only when no session token is supplied');
+
+  const unavailableAuthBackend = await request(nextBase, '/api/export-pdf-file', {
+    method: 'POST',
+    token: adminToken,
+    apiBase: unavailableApiBase,
+    body: { shows: [{ num: 1, name: 'Auth backend outage test' }] },
+  });
+  assert(unavailableAuthBackend.status === 503,
+    'PDF export reports an unavailable auth backend as 503 instead of falsely logging the user out with 401');
+
+  const unavailableMetadataAuth = await request(nextBase, '/api/fetch-show-info', {
+    method: 'POST',
+    token: adminToken,
+    apiBase: unavailableApiBase,
+    body: { url: 'https://www.imdb.com/title/tt1234567/' },
+  });
+  assert(unavailableMetadataAuth.status === 503,
+    'metadata import reports an unavailable auth backend as 503 instead of a false authentication error');
+
+  const unavailableImageAuth = await request(nextBase, '/api/import-image', {
+    method: 'POST',
+    token: adminToken,
+    apiBase: unavailableApiBase,
+    body: { url: 'https://upload.wikimedia.org/wikipedia/commons/test-image.png' },
+  });
+  assert(unavailableImageAuth.status === 503,
+    'image import reports an unavailable auth backend as 503 instead of a false authentication error');
+
+  const slowAuthResponse = await request(nextBase, '/api/fetch-show-info', {
+    method: 'POST',
+    token: 'slow-auth-test-token',
+    apiBase: slowAuthBase,
+    body: { url: 'not-a-valid-url' },
+  });
+  assert(slowAuthResponse.status === 400,
+    'a valid session whose auth backend responds after 6.5 seconds is accepted instead of being misclassified as 401');
+
+  const invalidImageImport = await request(apiBase, '/api/import-image', {
+    method: 'POST', token: adminToken, body: { url: 'https://127.0.0.1/not-allowed.png' },
+  });
+  assert(invalidImageImport.status === 400, 'Bun image import rejects private network hosts before fetching');
   const imageUploadForm = new FormData();
   imageUploadForm.set('file', new Blob([
     '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#167a50"/></svg>',
@@ -245,7 +318,7 @@ async function main() {
   const customFirstLogin = await request(customApiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'admin', password: 'admin' },
   });
-  assert(customFirstLogin.status === 200 && customFirstLogin.data.user?.mustChangePassword, 'custom API starts with its own isolated admin account');
+  assert(customFirstLogin.status === 200 && !!customFirstLogin.data.token && customFirstLogin.data.user?.mustChangePassword === false, 'custom API starts with an immediately usable admin account');
   const customPasswordChanged = await request(customApiBase, '/api/auth/change-password', {
     method: 'PUT', token: customFirstLogin.data.token,
     body: { oldPassword: 'admin', newPassword: 'CustomBackend!2026' },
@@ -269,7 +342,7 @@ async function main() {
   assert(viewerLogin.status === 200, 'viewer can authenticate');
   const viewerToken = viewerLogin.data.token;
 
-  for (const route of ['/api/fetch-show-info', '/api/translate', '/api/publish-social', '/api/export-pdf', '/api/settings/logo']) {
+  for (const route of ['/api/fetch-show-info', '/api/import-image', '/api/translate', '/api/publish-social', '/api/export-pdf', '/api/export-pdf-file', '/api/settings/logo']) {
     const response = await request(nextBase, route, {
       method: route === '/api/settings/logo' ? 'GET' : 'POST',
       token: viewerToken,
@@ -279,6 +352,24 @@ async function main() {
   }
   const viewerReportSettings = await request(nextBase, '/api/settings/report', { token: viewerToken });
   assert(viewerReportSettings.status === 200, 'authenticated viewer can read non-sensitive report defaults');
+
+  // A viewer may receive only the explicit PDF export grant; attempted
+  // content or user-management grants are ignored by the role policy.
+  const viewerPdfGrant = await request(apiBase, '/api/users?id=' + viewerCreated.data.id, {
+    method: 'PUT', token: adminToken,
+    body: { permissions: ['export_reports', 'add_shows', 'edit_shows', 'delete_shows', 'manage_users'] },
+  });
+  assert(viewerPdfGrant.status === 200, 'admin can grant viewer PDF export permission');
+  const viewerPdf = await request(nextBase, '/api/export-pdf-file', {
+    method: 'POST', token: viewerToken,
+    body: { shows: [{ num: 7001, name: 'Viewer PDF Permission Test', category: 'آزمون' }] },
+  });
+  assert(viewerPdf.status === 200 && viewerPdf.contentType.includes('application/pdf'),
+    'viewer with explicit export_reports grant can generate PDF without re-authentication');
+  const viewerStillReadOnly = await request(nextBase, '/api/fetch-show-info', {
+    method: 'POST', token: viewerToken, body: { url: 'not-a-url', showName: 'Viewer Test' },
+  });
+  assert(viewerStillReadOnly.status === 403, 'PDF export grant never gives a viewer content-edit or metadata-import permissions');
 
   const fakeBotToken = '1234567890:abcdefghijklmnopqrstuvwxyz123456';
   const invalidVideoUrl = await request(nextBase, '/api/publish-social', {
@@ -292,6 +383,11 @@ async function main() {
     body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'video', videoUrl: 'data:video/webm;base64,d2VibQ==' },
   });
   assert(invalidVideoDataUrl.status === 400, 'direct publishing rejects edited WebM data URLs instead of mislabeling them as MP4');
+  const invalidVideoAlbum = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: adminToken,
+    body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'album', imageUrl: 'data:image/jpeg;base64,AAAA', videoUrl: 'data:video/webm;base64,d2VibQ==' },
+  });
+  assert(invalidVideoAlbum.status === 400, 'direct publishing rejects malformed video data before attempting a Bale video-and-image album upload');
   const oversizedMediaCaption = await request(nextBase, '/api/publish-social', {
     method: 'POST', token: adminToken,
     body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'x'.repeat(1025), videoUrl: 'https://cdn.example.com/video.mp4' },
@@ -322,39 +418,39 @@ async function main() {
   const rejectedBackendAuth = await request(nextBase, '/api/settings/report', { token: adminToken, apiBase: 'https://untrusted.invalid' });
   assert(rejectedBackendAuth.status === 403, 'untrusted API origins are rejected before server-side fetch');
 
-  // The editor role is the app's manager role for day-to-day report work.
+  // The manager role is the app's manager role for day-to-day report work.
   // It has export_reports by default and must be able to save shared PDF defaults.
-  const editorCreated = await request(apiBase, '/api/users', {
+  const managerCreated = await request(apiBase, '/api/users', {
     method: 'POST', token: adminToken,
-    body: { username: 'route_manager', password: 'ManagerRoute!2026', role: 'editor', name: 'Route Manager', phone: '09120000006' },
+    body: { username: 'route_manager', password: 'ManagerRoute!2026', role: 'manager', name: 'Route Manager', phone: '09120000006' },
   });
-  assert(editorCreated.status === 200, 'admin can create a manager/editor for report permission tests');
-  const editorPermissions = await request(apiBase, '/api/users?id=' + editorCreated.data.id, {
+  assert(managerCreated.status === 200, 'admin can create a manager/manager for report permission tests');
+  const managerPermissions = await request(apiBase, '/api/users?id=' + managerCreated.data.id, {
     method: 'PUT', token: adminToken,
     body: { permissions: ['export_reports', 'manage_settings'] },
   });
-  assert(editorPermissions.status === 200, 'super admin can grant report settings permission to a manager/editor');
-  const editorLogin = await request(apiBase, '/api/auth/login', {
+  assert(managerPermissions.status === 200, 'super admin can grant report settings permission to a manager/manager');
+  const managerLogin = await request(apiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'route_manager', password: 'ManagerRoute!2026' },
   });
-  assert(editorLogin.status === 200, 'manager/editor can authenticate');
-  const editorToken = editorLogin.data.token;
+  assert(managerLogin.status === 200, 'manager/manager can authenticate');
+  const managerToken = managerLogin.data.token;
   const profileUpdated = await request(nextBase, '/api/profile', {
-    method: 'PUT', token: editorToken,
+    method: 'PUT', token: managerToken,
     body: { username: 'route_manager_renamed', name: 'Updated Route Manager' },
   });
   assert(profileUpdated.status === 200 && profileUpdated.data.username === 'route_manager_renamed',
     'authenticated manager can update their own username through the selected API backend');
-  const profileRead = await request(nextBase, '/api/profile', { token: editorToken });
+  const profileRead = await request(nextBase, '/api/profile', { token: managerToken });
   assert(profileRead.status === 200 && profileRead.data.username === 'route_manager_renamed',
     'updated profile username persists and is returned by the authenticated profile route');
-  const editorReportSaved = await request(nextBase, '/api/settings/report', {
-    method: 'POST', token: editorToken,
+  const managerReportSaved = await request(nextBase, '/api/settings/report', {
+    method: 'POST', token: managerToken,
     body: { title: 'Manager report', subtitle: 'Manager route test', organization: 'BankResaneh Manager' },
   });
-  assert(editorReportSaved.status === 200 && editorReportSaved.data.ok, 'manager/editor can save shared PDF report defaults');
-  const editorReportRead = await request(nextBase, '/api/settings/report', { token: adminToken });
-  assert(editorReportRead.status === 200 && editorReportRead.data.title === 'Manager report', 'manager report defaults are shared with admins');
+  assert(managerReportSaved.status === 200 && managerReportSaved.data.ok, 'manager/manager can save shared PDF report defaults');
+  const managerReportRead = await request(nextBase, '/api/settings/report', { token: adminToken });
+  assert(managerReportRead.status === 200 && managerReportRead.data.title === 'Manager report', 'manager report defaults are shared with admins');
 
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p2sAAAAASUVORK5CYII=',
@@ -362,8 +458,8 @@ async function main() {
   );
   const managerLogoForm = new FormData();
   managerLogoForm.append('file', new Blob([png], { type: 'image/png' }), 'manager-logo.png');
-  const managerLogoSaved = await request(nextBase, '/api/settings/logo', { method: 'POST', token: editorToken, body: managerLogoForm });
-  assert(managerLogoSaved.status === 200 && managerLogoSaved.data.ok, 'manager/editor can upload a validated shared report logo');
+  const managerLogoSaved = await request(nextBase, '/api/settings/logo', { method: 'POST', token: managerToken, body: managerLogoForm });
+  assert(managerLogoSaved.status === 200 && managerLogoSaved.data.ok, 'manager/manager can upload a validated shared report logo');
 
   const form = new FormData();
   form.append('file', new Blob([png], { type: 'image/png' }), 'test-logo.png');
@@ -481,6 +577,7 @@ main().catch(error => {
   console.error('Process output:\n' + output);
   process.exitCode = 1;
 }).finally(() => {
+  try { slowAuthServer?.close(); } catch {}
   for (const child of children) {
     try { child.kill(); } catch {}
   }

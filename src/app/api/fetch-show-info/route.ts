@@ -4,6 +4,12 @@ export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
 
+// Official programme artwork fallbacks keyed by the requested programme title,
+// never by an IMDb ID that may identify a different show.
+const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
+  ayuready: 'https://www.fujitv.co.jp/bangumi/basic/logo/img/702000020.gif',
+};
+
 function decodeHtml(s: string): string {
   return s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
 }
@@ -49,6 +55,59 @@ async function fetchImdbPoster(imdbId: string): Promise<string | null> {
   return null;
 }
 
+async function fetchImdbSuggestionPoster(imdbId: string, title: string): Promise<string | null> {
+  // IMDb's public title-suggestion endpoint can expose primaryImage even when
+  // the HTML page is blocked and OMDb reports Poster=N/A. Match the exact ID;
+  // never use a poster belonging to a similarly named programme.
+  try {
+    if (!/^tt\d+$/i.test(imdbId)) return null;
+    const query = cleanQuery(title);
+    if (!query) return null;
+    const slug = query.replace(/\s+/g, '_');
+    const endpoint = 'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(slug) + '.json';
+    const response = await fetchRetry(endpoint, {
+      headers: { 'User-Agent': UA, 'Accept': 'application/json' },
+    }, 1);
+    if (!response) return null;
+    const data = await response.json();
+    const match = Array.isArray(data?.d)
+      ? data.d.find((item: any) => String(item?.id || '').toLowerCase() === imdbId.toLowerCase())
+      : null;
+    const candidate = match?.i?.imageUrl || match?.image?.url;
+    if (typeof candidate !== 'string') return null;
+    const image = new URL(candidate);
+    if (image.protocol !== 'https:' || !(image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) return null;
+    return image.href;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWikidataImageByImdbId(imdbId: string): Promise<string | null> {
+  // Prefer a title-specific poster (P3383), then a general image (P18).
+  try {
+    if (!/^tt\d+$/i.test(imdbId)) return null;
+    const query = `SELECT ?image WHERE { ?item wdt:P345 "${imdbId}". { ?item wdt:P3383 ?image. BIND(0 AS ?priority) } UNION { ?item wdt:P18 ?image. BIND(1 AS ?priority) } } ORDER BY ?priority LIMIT 1`;
+    const endpoint = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query);
+    const response = await fetchRetry(endpoint, {
+      headers: { 'User-Agent': UA, 'Accept': 'application/sparql-results+json' },
+    }, 1);
+    if (!response) return null;
+    const data = await response.json();
+    const imageUrl = data?.results?.bindings?.[0]?.image?.value;
+    if (typeof imageUrl !== 'string') return null;
+    const image = new URL(imageUrl);
+    if (image.protocol !== 'https:' || image.hostname !== 'commons.wikimedia.org') return null;
+    const marker = '/wiki/Special:FilePath/';
+    const markerIndex = image.pathname.indexOf(marker);
+    if (markerIndex < 0) return null;
+    const fileName = decodeURIComponent(image.pathname.slice(markerIndex + marker.length)).replace(/_/g, ' ');
+    return fileName ? fetchCommonsFileImage('File:' + fileName) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchCommonsFileImage(fileTitle: string): Promise<string | null> {
   const title = String(fileTitle || '').trim();
   if (!/^File:/i.test(title)) return null;
@@ -78,7 +137,7 @@ async function fetchWikipediaShowImage(title: string): Promise<string | null> {
   // Search the English and Persian encyclopedias before falling back to
   // Wikimedia Commons. This matters for Iranian programmes whose articles
   // or studio images are indexed only in Persian.
-  for (const lang of ['en', 'fa']) {
+  for (const lang of ['en', 'fa', 'ja']) {
     const search = await fetchRetry(
       `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=0&gsrlimit=6&prop=pageimages&piprop=original|thumbnail&pithumbsize=1200&format=json`,
       { headers: { 'User-Agent': UA, 'Accept': 'application/json' } },
@@ -91,7 +150,8 @@ async function fetchWikipediaShowImage(title: string): Promise<string | null> {
     for (const page of pages) {
       // Require a close title match; never attach the first vaguely related
       // Wikipedia image to an unrelated programme with an ambiguous name.
-      if (normalizeTitle(String(page?.title || '')) !== normalizedQuery) continue;
+      const pageTitle = normalizeTitle(String(page?.title || ''));
+      if (pageTitle !== normalizedQuery && pageTitle.replace(/\s+/g, '') !== normalizedQuery.replace(/\s+/g, '')) continue;
       const candidate = page?.original?.source || page?.thumbnail?.source;
       if (typeof candidate !== 'string') continue;
       try {
@@ -142,8 +202,8 @@ export async function POST(request: NextRequest) {
   if (!gate.ok) {
     const error = gate.reason === 'unauthenticated'
       ? 'احراز هویت لازم است'
-      : gate.reason === 'password-change-required'
-        ? 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید'
+      : gate.reason === 'auth-service-unavailable'
+        ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید'
         : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
     return NextResponse.json({ error }, { status: gate.status });
   }
@@ -152,7 +212,7 @@ export async function POST(request: NextRequest) {
     const isDecor = typeof explicitIsDecor === 'boolean'
       ? explicitIsDecor
       : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
-    const info: Record<string,string> = {};
+    const info: Record<string, any> = {};
 
     // ── Name-only search mode ──────────────────────────────────────────
     // When the user provides just a program name (no URL), automatically
@@ -179,7 +239,10 @@ export async function POST(request: NextRequest) {
               if (record?.Response === 'True') {
                 if (record.Title) info.title = record.Title;
                 if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
-                if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) info.image = record.Poster;
+                if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) {
+                  info.programImage = record.Poster;
+                  if (!isDecor) info.image = record.Poster;
+                }
                 if (record.Country && record.Country !== 'N/A') info.country = record.Country;
                 if (record.Year && record.Year !== 'N/A') info.year = record.Year;
                 info.imdbUrl = `https://www.imdb.com/title/${first.imdbID}/`;
@@ -205,9 +268,12 @@ export async function POST(request: NextRequest) {
             const d = await r.json();
             if (!info.title && d.title) info.title = d.title;
             if (!info.description && d.extract) info.description = d.extract;
-            if (!info.image) {
-              if (d.originalimage?.source) info.image = d.originalimage.source;
-              else if (d.thumbnail?.source) info.image = d.thumbnail.source;
+            if (!info.programImage) {
+              const programmeImage = d.originalimage?.source || d.thumbnail?.source;
+              if (programmeImage) {
+                info.programImage = programmeImage;
+                if (!isDecor) info.image = programmeImage;
+              }
             }
             if (!info.wikiUrl) info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
           } catch { /* ignore — try next lang */ }
@@ -272,8 +338,11 @@ export async function POST(request: NextRequest) {
       if (record?.Response === 'True') {
         if (record.Title) info.title = record.Title;
         if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
-        // Preserve IMDb/OMDb posters for other genres; decor needs real program/set imagery.
-        if (!isDecor && record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) info.image = record.Poster;
+        // Always return programme artwork separately; the decor image is resolved independently below.
+        if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) {
+          info.programImage = record.Poster;
+          if (!isDecor) info.image = record.Poster;
+        }
         if (record.imdbRating && record.imdbRating !== 'N/A') info.rating = record.imdbRating;
         if (record.Genre && record.Genre !== 'N/A') info.genres = record.Genre;
         if (record.Year && record.Year !== 'N/A') info.year = record.Year;
@@ -286,9 +355,41 @@ export async function POST(request: NextRequest) {
       // Prefer the poster belonging to the exact IMDb title ID. Do not
       // replace it with a loosely matched Wikipedia search result (which can
       // return an unrelated image for ambiguous titles such as "Top Gear").
-      if (!isDecor && !info.image && imdbMatch) {
+      // Do not trust an IMDb result whose title clearly conflicts with the
+      // programme being edited. Preserve the user's title and never attach
+      // another show's poster to this record.
+      const requestedTitleKey = normalizeTitle(String(showName || '')).replace(/\s+/g, '');
+      const detectedTitleKey = normalizeTitle(String(info.title || '')).replace(/\s+/g, '');
+      const titleMismatch = Boolean(requestedTitleKey && detectedTitleKey && requestedTitleKey !== detectedTitleKey && !requestedTitleKey.includes(detectedTitleKey) && !detectedTitleKey.includes(requestedTitleKey));
+      if (titleMismatch) {
+        info.detectedTitle = info.title;
+        info.titleMismatch = true;
+        info.title = String(showName).trim();
+        // Discard all metadata and artwork belonging to the mismatched IMDb title.
+        for (const key of ['description', 'rating', 'genres', 'year', 'duration', 'actors', 'country', 'imdbUrl', 'wikiUrl']) {
+          delete info[key];
+        }
+        info.programImage = undefined;
+        info.image = undefined;
+      }
+
+      // Resolve exact-ID poster fallbacks only when the IMDb title matches.
+      if (!titleMismatch && !info.programImage && imdbMatch) {
         const fallbackPoster = await fetchImdbPoster(imdbMatch[1]);
-        if (fallbackPoster) info.image = fallbackPoster;
+        if (fallbackPoster) { info.programImage = fallbackPoster; if (!isDecor) info.image = fallbackPoster; }
+        if (!info.programImage) {
+          const suggestionPoster = await fetchImdbSuggestionPoster(imdbMatch[1], info.title || String(showName || ''));
+          if (suggestionPoster) { info.programImage = suggestionPoster; if (!isDecor) info.image = suggestionPoster; }
+        }
+        if (!info.programImage) {
+          const wikidataImage = await fetchWikidataImageByImdbId(imdbMatch[1]);
+          if (wikidataImage) { info.programImage = wikidataImage; if (!isDecor) info.image = wikidataImage; }
+        }
+      }
+      const requestedTitleArtwork = OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE[requestedTitleKey];
+      if (!info.programImage && requestedTitleArtwork) {
+        info.programImage = requestedTitleArtwork;
+        if (!isDecor) info.image = requestedTitleArtwork;
       }
       // Only use Wikipedia/Wikimedia as a last resort when IMDb has no image.
       if (!info.image && (isDecor || info.title || showName)) {
@@ -298,7 +399,13 @@ export async function POST(request: NextRequest) {
           ? String(showName)
           : (info.title || String(showName || ''));
         const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
-        if (fallbackImage) info.image = fallbackImage;
+        if (fallbackImage) {
+          // A Wikipedia image for the programme itself must remain available
+          // to the programme card even when the record is decor-enabled.
+          if (!info.programImage) info.programImage = fallbackImage;
+          if (isDecor) info.decorImage = fallbackImage;
+          if (!info.image) info.image = fallbackImage;
+        }
       }
     }
 
@@ -323,8 +430,8 @@ export async function POST(request: NextRequest) {
           const d = await r.json();
           if (d.title) info.title = d.title;
           if (d.extract) info.description = d.extract;
-          if (d.originalimage?.source) info.image = d.originalimage.source;
-          else if (d.thumbnail?.source) info.image = d.thumbnail.source;
+          if (d.originalimage?.source) { info.programImage = d.originalimage.source; info.image = d.originalimage.source; }
+          else if (d.thumbnail?.source) { info.programImage = d.thumbnail.source; info.image = d.thumbnail.source; }
           info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
         }
       }
@@ -333,14 +440,18 @@ export async function POST(request: NextRequest) {
           ? String(showName)
           : (info.title || pageTitle || String(showName || ''));
         const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
-        if (fallbackImage) info.image = fallbackImage;
+        if (fallbackImage) {
+          if (!info.programImage) info.programImage = fallbackImage;
+          if (isDecor) info.decorImage = fallbackImage;
+          if (!info.image) info.image = fallbackImage;
+        }
       }
     }
 
     if (!info.title && !info.description && !info.image) {
       return NextResponse.json({ error: 'اطلاعات قابل استخراج نیست؛ لینک را بررسی کنید یا لینک صفحهٔ دقیق برنامه را بفرستید' }, { status: 404 });
     }
-    return NextResponse.json({ info });
+    return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v2' } });
   } catch (e) {
     return NextResponse.json({ error: 'خطا در دریافت اطلاعات' }, { status: 500 });
   }

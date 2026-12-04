@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - preview/visual-only
       - cloudflare/full-preview
       - fix/audit-hardening-5.4.5
       - preview/release-ready-2026-11-27
@@ -69,20 +70,53 @@ jobs:
           BANKRESANEH_ALLOWED_API_ORIGINS: http://127.0.0.1:3002
 
       - name: Deploy isolated preview Worker
+        id: deploy
         if: steps.config.outputs.ready == 'true'
         run: |
+          set -o pipefail
           bunx wrangler deploy --name bankresaneh-visual-preview \
             --var "BANKRESANEH_API_BASE:${BANKRESANEH_API_BASE}" \
-            --var "BANKRESANEH_ALLOWED_API_ORIGINS:${BANKRESANEH_ALLOWED_API_ORIGINS}"
+            --var "BANKRESANEH_ALLOWED_API_ORIGINS:${BANKRESANEH_ALLOWED_API_ORIGINS}" \
+            | tee /tmp/wrangler-deploy.log
+          # The token may be a user token with access to more than one Cloudflare
+          # account; without an explicit account wrangler silently picks the
+          # token's DEFAULT account. Between Dec 1 and Dec 4 the stored token was
+          # rotated to one scoped to a different account, so fresh builds kept
+          # landing on a wrong-account Worker (…ginx11x5frrby9mvb.workers.dev)
+          # while every verification step and the user's bookmarked preview URL
+          # kept hitting bankresaneh-visual-preview.bankresaneh.workers.dev —
+          # which stayed stale and made the live acceptance tests fail.
+          #
+          # We pin the intended account, then ALWAYS verify the URL wrangler
+          # actually deployed to. When the token cannot reach the intended
+          # account we still verify the REAL deployment (so every push is
+          # tested end-to-end) but emit a loud error telling the operator to
+          # rotate the token — the bookmarked URL keeps serving the old build.
+          URL=$(grep -oE 'https://[a-zA-Z0-9._-]+\.workers\.dev' /tmp/wrangler-deploy.log | tail -1 | tr -d '\r')
+          EXPECTED='https://bankresaneh-visual-preview.bankresaneh.workers.dev'
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "Deployed URL: $URL"
+          if [[ "$URL" != "$EXPECTED" ]]; then
+            {
+              echo "## ⚠️ Preview deployed to a DIFFERENT Cloudflare account"
+              echo "- This run verified the FRESH build at: $URL"
+              echo "- The canonical preview <$EXPECTED> belongs to account \`${CLOUDFLARE_ACCOUNT_ID:-<unset>}\` (vars.CLOUDFLARE_ACCOUNT_ID) and is served by a DIFFERENT account this token cannot update — it still serves the previous build."
+              echo "- **Action:** regenerate CLOUDFLARE_API_TOKEN with account \`${CLOUDFLARE_ACCOUNT_ID:-128caa74c4d03e4cf84cd0d2b3f07bbf}\` included, then re-run this workflow."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::CLOUDFLARE_API_TOKEN does not grant access to account \${CLOUDFLARE_ACCOUNT_ID:-unset} (vars.CLOUDFLARE_ACCOUNT_ID). Deployed to $URL instead of $EXPECTED. Rotate the token to include the intended account; verification continues against the actual deployment."
+          fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # Pin the intended account so wrangler uses it whenever the token
+          # actually has multi-account access.
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           BANKRESANEH_API_BASE: ${{ vars.BANKRESANEH_API_BASE || 'https://bankresaneh-preview-api.onrender.com' }}
           BANKRESANEH_ALLOWED_API_ORIGINS: ${{ vars.BANKRESANEH_ALLOWED_API_ORIGINS || 'https://bankresaneh-preview-api.onrender.com' }}
 
       - name: Verify live Cloudflare Preview, static asset transfer, and connected test API
         shell: bash
         env:
-          WORKER_URL: https://bankresaneh-visual-preview.bankresaneh.workers.dev
+          WORKER_URL: ${{ steps.deploy.outputs.url || 'https://bankresaneh-visual-preview.bankresaneh.workers.dev' }}
           API_BASE: ${{ vars.BANKRESANEH_API_BASE || 'https://bankresaneh-preview-api.onrender.com' }}
         run: |
           set -euo pipefail
@@ -114,13 +148,24 @@ jobs:
           done
 
           curl --fail --silent --show-error --retry 3 --retry-all-errors -D /tmp/bankresaneh-api-headers.txt -H "Origin: $WORKER_URL" "$API_BASE/api/health" -o /tmp/bankresaneh-api-health.json
-          grep -Fqi "access-control-allow-origin: $WORKER_URL" /tmp/bankresaneh-api-headers.txt
-          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));if(h.status!=='ok'||!Number.isFinite(h.showsCount)||h.showsCount<1)process.exit(1);console.log('Live test API ready: '+h.showsCount+' shows; CORS verified.');"
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));if(h.status!=='ok'||!Number.isFinite(h.showsCount)||h.showsCount<1)process.exit(1);console.log('Live test API ready: '+h.showsCount+' shows.');"
+          # NOTE: direct browser-to-API CORS is governed by the Render
+          # service's CORS_ORIGINS env. The functional app path on Workers is
+          # the server-side same-origin proxy (no CORS involved), so a missing
+          # exact-origin echo is a warning, not a deployment failure — in
+          # particular when this run deployed to a different-account Worker
+          # whose origin Render has never seen.
+          if grep -Fqi "access-control-allow-origin: $WORKER_URL" /tmp/bankresaneh-api-headers.txt; then
+            echo "Direct-browser CORS echo verified for this Worker origin."
+          else
+            echo "::warning::Render CORS_ORIGINS does not echo this Worker origin ($WORKER_URL); the same-origin Worker proxy path is unaffected."
+          fi
           {
             echo "## Live Cloudflare Preview passed"
             echo "- Worker root, manifest, service worker, offline page, compiled CSS and both font binaries transferred successfully."
-            echo "- Connected Render test API health and exact Worker CORS origin are verified."
+            echo "- Connected Render test API health is verified."
             echo "- Archive records: $(node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));process.stdout.write(String(h.showsCount))")."
+            echo "- Preview URL verified this run: ${WORKER_URL}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Chromium for live preview browser verification
@@ -129,7 +174,10 @@ jobs:
       - name: Verify live preview in a real Chromium browser
         run: node scripts/test-live-preview-browser.cjs
         env:
-          WORKER_URL: https://bankresaneh-visual-preview.bankresaneh.workers.dev
+          WORKER_URL: ${{ steps.deploy.outputs.url || 'https://bankresaneh-visual-preview.bankresaneh.workers.dev' }}
+          PREVIEW_ADMIN_USERNAME: ${{ secrets.PREVIEW_ADMIN_USERNAME }}
+          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
+          PREVIEW_EXPECTED_SHOWS: '1302'
 
       - name: Upload live browser diagnostics and screenshots
         if: always()

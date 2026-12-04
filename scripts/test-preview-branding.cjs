@@ -21,6 +21,8 @@ const FEATURE_MARKERS = [
   'app-brand-footer',
   'auto-fetch-button',
   'client-logo-white.png',
+  'saved-program-video',
+  '/api/settings/logo',
 ];
 
 function walk(dir) {
@@ -47,6 +49,42 @@ function assertFeatures(chunks, label) {
 }
 
 async function localCheck() {
+  const pageSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'page.tsx'), 'utf8');
+  const resolverStart = pageSource.indexOf('function getShowThumbnail(');
+  const resolverEnd = pageSource.indexOf('function generateThumbnailColors', resolverStart);
+  assert(resolverStart >= 0 && resolverEnd > resolverStart, 'Programme thumbnail resolver must exist');
+  const resolver = pageSource.slice(resolverStart, resolverEnd);
+  assert(resolver.includes('[...cardImages].reverse().find(isRenderableImage)'), 'Programme cards must select the newest dedicated programme-gallery image');
+  assert(resolver.includes('const galleryImages = Array.isArray(show.images) ? show.images : []') && resolver.includes('[...galleryImages].reverse().find'), 'Decor gallery images must remain available as a fallback');
+  assert(resolver.indexOf('const latestProgramImage') < resolver.indexOf('const latestGalleryImage'), 'Dedicated programme artwork must take priority over decor gallery images');
+  assert(!resolver.includes('show.decorIncluded !== false'), 'Gallery image selection must not depend on decorIncluded');
+  assert(resolver.includes("/^\\/program-images\\/[a-zA-Z0-9._/-]+\\.(?:png|jpe?g|webp|gif)$/i.test(value)"), 'Gallery and programme artwork must accept uploaded /program-images paths');
+
+  // PDF reports use a fixed branded template, never programme photos.
+  const pdfSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
+  assert(pdfSource.includes("pageSize: 'A4'") && pdfSource.includes("pageOrientation: 'portrait'"), 'PDF export must use A4 portrait pages');
+  const fetchInfoSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'fetch-show-info', 'route.ts'), 'utf8');
+  assert(fetchInfoSource.includes('fetchImdbSuggestionPoster'), 'IMDb import must try the exact-ID public suggestion poster fallback');
+  assert(fetchInfoSource.includes('P3383') && fetchInfoSource.includes('P18'), 'IMDb import must prefer exact Wikidata title posters before general images');
+  assert(fetchInfoSource.includes('OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE') && fetchInfoSource.includes('ayuready'), 'Ayuready artwork fallback must be keyed by programme title, not the mismatched IMDb ID');
+  assert(fetchInfoSource.includes('titleMismatch') && fetchInfoSource.includes('detectedTitle'), 'Mismatched IMDb IDs must be detected and their metadata rejected');
+  assert(fetchInfoSource.includes('if (!titleMismatch && !info.programImage && imdbMatch)'), 'Exact IMDb poster fallback must run only when the IMDb title matches, including decor mode');
+  assert(fetchInfoSource.includes("['en', 'fa', 'ja']") && fetchInfoSource.includes("pageTitle.replace(/\\s+/g, '')"), 'Programme image fallback must include Japanese Wikipedia titles with whitespace-insensitive matching');
+  const edgeImageSource = fs.readFileSync(path.join(process.cwd(), 'src', 'lib', 'edge-image-fetch.ts'), 'utf8');
+  assert(edgeImageSource.includes('P3383') && edgeImageSource.includes('pageimages'), 'Manual IMDb/Wikipedia image links must use exact poster and pageimages fallbacks');
+  assert(fetchInfoSource.includes("item?.id || '').toLowerCase() === imdbId.toLowerCase()"), 'IMDb suggestion results must match the exact supplied title ID');
+  assert(pdfSource.includes('appLogoDataUrl') && pdfSource.includes('organizationLogoDataUrl') && !pdfSource.includes('show.programLogo'), 'PDF template must use only the fixed BankResaneh app logo and organization logo');
+  assert(pdfSource.includes('getCloudflareContext') && pdfSource.includes('ASSETS'), 'PDF logos must load from the Cloudflare Static Assets binding');
+  assert(!pdfSource.includes('show.images') && !pdfSource.includes('show.programImages') && !pdfSource.includes('show.imageSource'), 'PDF export must never embed programme gallery photos or card artwork');
+
+  assert(pageSource.includes('const directProgramImageUrl') && pageSource.includes('organizationLogoPreviewUrl'), 'Social post preview must compose the programme artwork and organization logo');
+  assert(pageSource.includes('info.titleMismatch') && pageSource.includes('لینک IMDb مربوط به'), 'The import form must warn when an IMDb link points to a different title');
+  for (const marker of ['social-post-preview-video', 'social-post-preview-cover', 'social-post-preview-organization-logo', 'social-post-preview-program-logo']) assert(pageSource.includes(marker), 'Social post preview source is missing marker: ' + marker);
+  const listStart = pageSource.indexOf('function ProgramListRow(');
+  const listEnd = pageSource.indexOf('function ShowDetailsModal(', listStart);
+  assert(listStart >= 0 && listEnd > listStart, 'Genre list-card component must exist');
+  const listCard = pageSource.slice(listStart, listEnd);
+  assert(listCard.includes('thumb.image && (') && listCard.includes('src={thumb.image}'), 'Genre list cards must render the resolved programme image');
   const assetRoot = path.join(process.cwd(), '.open-next', 'assets');
   for (const name of ASSETS) {
     const file = path.join(assetRoot, name);
