@@ -38,7 +38,7 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<Respo
   // deployments. Keep the metadata resolver on the Next server so its exact
   // IMDb-title validation and programme-specific artwork fallback are used,
   // rather than an older API-side resolver.
-  if (path.join('/') === 'fetch-show-info' && request.method === 'POST') {
+  if (path.some((segment) => String(segment).toLowerCase().includes('fetch-show-info')) && request.method === 'POST') {
     return fetchShowInfo(request);
   }
 
