@@ -5065,21 +5065,38 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const info = data.info || {};
       let importedImage = info.image;
       if (typeof importedImage === 'string' && /^https:\/\//i.test(importedImage)) {
-        const imageResponse = await fetchWithSessionRecovery('/api/import-image', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ url: importedImage }),
-        });
-        if (await confirmSessionExpiry(imageResponse)) return;
-        const imageResult = await imageResponse.json().catch(() => ({}));
-        if (!imageResponse.ok || typeof imageResult.dataUrl !== 'string') {
+        const importFromUrl = async (candidateUrl: string): Promise<{ stopped: true; dataUrl?: undefined; error?: undefined } | { stopped?: false; dataUrl?: string; error?: string }> => {
+          const imageResponse = await fetchWithSessionRecovery('/api/import-image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({ url: candidateUrl }),
+          });
+          if (await confirmSessionExpiry(imageResponse)) return { stopped: true };
+          const imageResult = await imageResponse.json().catch(() => ({}));
+          if (!imageResponse.ok || typeof imageResult.dataUrl !== 'string') {
+            return { error: typeof imageResult.error === 'string' ? imageResult.error : 'تصویر برنامه دریافت نشد' };
+          }
+          return { dataUrl: imageResult.dataUrl as string };
+        };
+        let imageOutcome = await importFromUrl(importedImage);
+        // Metadata resolvers regularly hand out artwork URLs that were later
+        // deleted from the CDN (an OMDb poster URL 404s on m.media-amazon.com
+        // while IMDb's suggestion feed still serves the artwork). Retry once
+        // with the ORIGINAL page link so the server-side candidate chain can
+        // pick artwork that actually exists.
+        const originalPageUrl = String(fetchUrl || '').trim();
+        if (!imageOutcome.stopped && !imageOutcome.dataUrl && /^https?:\/\//i.test(originalPageUrl) && originalPageUrl !== importedImage) {
+          imageOutcome = await importFromUrl(originalPageUrl);
+        }
+        if (imageOutcome.stopped) return;
+        if (typeof imageOutcome.dataUrl !== 'string') {
           // Don't abort the whole import — the text info (name, description,
           // links) is still valuable. Apply it and warn about the image so the
           // user can add one manually afterwards.
           importedImage = undefined;
-          showToast(imageResult.error || 'تصویر برنامه دریافت نشد؛ اما سایر اطلاعات اعمال شد. می‌توانید بعداً تصویر را دستی اضافه کنید.');
+          showToast(imageOutcome.error || 'تصویر برنامه دریافت نشد؛ اما سایر اطلاعات اعمال شد. می‌توانید بعداً تصویر را دستی اضافه کنید.');
         } else {
-          importedImage = imageResult.dataUrl;
+          importedImage = imageOutcome.dataUrl;
         }
       }
       if (editingShow) {
