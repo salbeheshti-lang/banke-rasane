@@ -9997,8 +9997,13 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
         {lang === 'fa' ? 'اختیارات دسترسی' : 'Permissions'}
         {isSuper && <span className="mr-2 text-[10px]" style={{ color: '#10b981' }}>({lang === 'fa' ? 'مدیر اصلی — همه اختیارات' : 'Super admin — all permissions'})</span>}
       </div>
+      {user.role !== 'viewer' && !isSuper && (
+        <div className="text-xs mb-2" style={{ color: 'rgba(244,255,255,0.65)' }}>
+          {lang === 'fa' ? 'دسترسی این نقش به‌صورت ثابت و بر اساس سطح نقش تعیین می‌شود.' : 'Permissions are fixed by this role.'}
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {Object.keys(PERMISSION_LABELS).filter(perm => user.role !== 'viewer' || perm === 'export_reports').map(perm => {
+        {Object.keys(PERMISSION_LABELS).filter(perm => user.role === 'viewer' && perm === 'export_reports').map(perm => {
           const label = lang === 'fa' ? PERMISSION_LABELS[perm].fa : PERMISSION_LABELS[perm].en;
           const checked = isSuper || (isRoleFixed ? (user.role === 'admin' || user.role === 'manager') : perms.has(perm));
           return (
