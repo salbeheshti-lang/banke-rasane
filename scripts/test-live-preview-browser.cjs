@@ -568,6 +568,38 @@ let browser;
       // the selected editor fixture before locating its card for the auth test.
       await imageSearch.fill(imageCandidate.name);
 
+      // A transient feature-level 401 must be retried once when the same
+      // stored token still passes /api/auth/me. This prevents a false auth
+      // toast from blocking an otherwise valid image/metadata action.
+      let metadataRetryAttempts = 0;
+      let resolveMetadataRetry;
+      const metadataRetryObserved = new Promise(resolve => { resolveMetadataRetry = resolve; });
+      await page.route('**/api/fetch-show-info', route => {
+        metadataRetryAttempts += 1;
+        if (metadataRetryAttempts === 1) {
+          return route.fulfill({
+            status: 401,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: 'temporary feature auth mismatch' }),
+          });
+        }
+        resolveMetadataRetry();
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ info: {} }),
+        });
+      });
+      await autoFetchInput.fill('https://www.imdb.com/title/tt0903747/');
+      await page.locator('.auto-fetch-button').click();
+      await Promise.race([
+        metadataRetryObserved,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Feature 401 retry was not attempted')), 15_000)),
+      ]);
+      assert.equal(metadataRetryAttempts, 2, 'A feature 401 with a valid session must be retried exactly once');
+      diagnostics.featureAuthRetry = { result: 'PASS', firstStatus: 401, retryStatus: 200, attempts: metadataRetryAttempts };
+      await page.unroute('**/api/fetch-show-info');
+
       // Reproduce a feature endpoint returning 401 while /api/auth/me still
       // confirms the signed-in session. The editor must remain open and must
       // not clear the user's token or return to the login screen.
