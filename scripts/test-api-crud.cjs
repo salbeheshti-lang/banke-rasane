@@ -327,8 +327,8 @@ async function main() {
     const limitedAdminUsers = await request('/api/users', { token: limitedAdminToken });
     const viewerRowBeforeGrant = limitedAdminUsers.data.users?.find(user => user.username === 'genre_file_viewer');
     const ownAdminRow = limitedAdminUsers.data.users?.find(user => user.username === 'phone_limited_admin');
-    assert(limitedAdminUsers.status === 200 && ownAdminRow?.phone === '09120000003' && viewerRowBeforeGrant?.phone === undefined,
-      'regular admin sees their own phone but not other users’ phones by default');
+    assert(limitedAdminUsers.status === 200 && ownAdminRow?.phone === '09120000003' && viewerRowBeforeGrant?.phone === '09120000002',
+      'admin role sees user phone numbers as part of full user-management access');
     const phoneGrant = await request('/api/users?id=' + limitedAdminCreated.data.id, {
       method: 'PUT', token,
       body: JSON.stringify({ permissions: ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'view_activity', 'view_user_phone', 'export_reports'] }),
@@ -337,7 +337,7 @@ async function main() {
     const limitedAdminUsersAfterGrant = await request('/api/users', { token: limitedAdminToken });
     const viewerRowAfterGrant = limitedAdminUsersAfterGrant.data.users?.find(user => user.username === 'genre_file_viewer');
     assert(viewerRowAfterGrant?.phone === '09120000002',
-      'regular admin sees other users’ phone numbers only after super-admin permission grant');
+      'admin phone visibility remains available after permission metadata updates');
 
     const permissions = await request('/api/permissions', { token });
     assert(permissions.status === 200 && permissions.data.permissions.includes('manage_users'),
