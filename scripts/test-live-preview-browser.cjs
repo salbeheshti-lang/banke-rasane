@@ -227,7 +227,7 @@ let browser;
 
       const importResolvedPageImage = async (label, pageUrl, showName, isDecor = false, requireProgramImage = false, expectTitleMismatch = false) => {
         const metadataStartedAt = Date.now();
-        const metadataResponse = await fetch(baseURL + '/api/fetch-show-info', {
+        const metadataResponse = await fetch(baseURL + '/metadata/fetch-show-info', {
           method: 'POST',
           headers: {
             ...archiveHeaders,
@@ -579,7 +579,7 @@ let browser;
         body: JSON.stringify({ user: { id: 1, username: 'preview-admin', role: 'admin', isActive: true } }),
       }));
       let metadata401Attempts = 0;
-      await page.route('**/api/fetch-show-info', route => {
+      await page.route('**/metadata/fetch-show-info', route => {
         metadata401Attempts += 1;
         return route.fulfill({
           status: 401,
@@ -602,7 +602,7 @@ let browser;
       };
       page.off('request', captureAuthProbeOrigin);
       await page.evaluate(() => localStorage.removeItem('server_url'));
-      await page.unroute('**/api/fetch-show-info');
+      await page.unroute('**/metadata/fetch-show-info');
       await page.unroute('**/api/auth/me');
 
       // A metadata response may succeed while the subsequent image fetch
@@ -610,7 +610,7 @@ let browser;
       // must not be cleared or cause a logout.
       const editNameField = page.getByText('نام برنامه *', { exact: true }).locator('xpath=..').locator('input[type="text"]');
       const existingEditName = await editNameField.inputValue();
-      await page.route('**/api/fetch-show-info', route => route.fulfill({
+      await page.route('**/metadata/fetch-show-info', route => route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ info: {
@@ -632,16 +632,16 @@ let browser;
       assert.equal(await page.locator('.auto-fetch-button').count(), 1, 'Image import failure must leave the edit form open');
       assert.equal(await editNameField.inputValue(), existingEditName, 'Image import failure must preserve the existing program name');
       diagnostics.editorImageFailureRecovery = { result: 'PASS', existingFormStatePreserved: true, existingArtworkPreserved: true, formRemainedOpen: true };
-      await page.unroute('**/api/fetch-show-info');
+      await page.unroute('**/metadata/fetch-show-info');
       await page.unroute('**/api/import-image');
 
       // The transient retry fixture contributes one 401, while the two
       // persistent failure fixtures each contribute an initial and retry 401.
       // Exclude exactly those five deliberate responses from global diagnostics.
       const expectedFeature401Paths = [
-        '/api/fetch-show-info',
-        '/api/fetch-show-info',
-        '/api/fetch-show-info',
+        '/metadata/fetch-show-info',
+        '/metadata/fetch-show-info',
+        '/metadata/fetch-show-info',
         '/api/import-image',
         '/api/import-image',
       ];
