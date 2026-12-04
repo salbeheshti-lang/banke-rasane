@@ -7563,6 +7563,48 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     ctx.restore();
     // Refractive inner layers, bevels and restrained emerald/gold cuts.
     ctx.save(); ctx.clip(plaque);
+    // Integrated cinematic film ribbon: a translucent, perforated strip follows
+    // the plaque's left diagonal edge without covering the programme title or marks.
+    const drawGlassFilmRibbon = (x1: number, y1: number, x2: number, y2: number, ribbonWidth: number) => {
+      const dx = x2 - x1, dy = y2 - y1;
+      const length = Math.hypot(dx, dy);
+      const angle = Math.atan2(dy, dx);
+      ctx.save();
+      ctx.translate(x1, y1);
+      ctx.rotate(angle);
+      ctx.shadowColor = 'rgba(0,0,0,.42)';
+      ctx.shadowBlur = 22;
+      ctx.shadowOffsetY = 8;
+      const ribbon = ctx.createLinearGradient(0, -ribbonWidth / 2, 0, ribbonWidth / 2);
+      ribbon.addColorStop(0, 'rgba(6,24,19,.88)');
+      ribbon.addColorStop(.48, 'rgba(17,91,67,.76)');
+      ribbon.addColorStop(1, 'rgba(3,19,15,.92)');
+      ctx.fillStyle = ribbon;
+      ctx.fillRect(0, -ribbonWidth / 2, length, ribbonWidth);
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.strokeStyle = 'rgba(226,190,108,.96)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(1, -ribbonWidth / 2 + 2, length - 2, ribbonWidth - 4);
+      ctx.strokeStyle = 'rgba(89,190,145,.88)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, -ribbonWidth / 2 + 8, length - 2, ribbonWidth - 16);
+      // Individual perforations make the film identity unmistakable.
+      for (let x = 16; x < length - 12; x += 34) {
+        ctx.fillStyle = 'rgba(226,238,226,.82)';
+        ctx.strokeStyle = 'rgba(222,181,91,.76)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.roundRect(x, -ribbonWidth / 2 + 11, 19, 10, 3); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.roundRect(x, ribbonWidth / 2 - 21, 19, 10, 3); ctx.fill(); ctx.stroke();
+        if (x + 25 < length) {
+          ctx.strokeStyle = 'rgba(255,255,255,.18)';
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(x + 25, -ribbonWidth / 2 + 13); ctx.lineTo(x + 25, ribbonWidth / 2 - 13); ctx.stroke();
+        }
+      }
+      ctx.restore();
+    };
+    drawGlassFilmRibbon(1450, 650, 1240, 1040, 76);
     const sheen = ctx.createLinearGradient(1320, 620, 1870, 1020);
     sheen.addColorStop(0, 'rgba(255,255,255,.50)'); sheen.addColorStop(.24, 'rgba(255,255,255,.06)'); sheen.addColorStop(.62, 'rgba(255,255,255,.16)'); sheen.addColorStop(1, 'rgba(255,255,255,.02)');
     ctx.fillStyle = sheen; ctx.fillRect(1180, 560, 800, 560);
