@@ -124,7 +124,7 @@ async function fetchRetry(url: string, opts: RequestInit = {}, retries = 1): Pro
 async function resolveWikidataImageByImdbId(imdbId: string): Promise<URL | null> {
   try {
     if (!/^tt\d+$/i.test(imdbId)) return null;
-    const query = 'SELECT ?image WHERE { ?item wdt:P345 "' + imdbId + '" ; wdt:P18 ?image. } LIMIT 1';
+    const query = 'SELECT ?image WHERE { ?item wdt:P345 "' + imdbId + '". { ?item wdt:P3383 ?image. BIND(0 AS ?priority) } UNION { ?item wdt:P18 ?image. BIND(1 AS ?priority) } } ORDER BY ?priority LIMIT 1';
     const endpoint = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query);
     const response = await fetchRetry(endpoint, {
       headers: { ...BROWSER_HEADERS, Accept: 'application/sparql-results+json' },
@@ -200,10 +200,33 @@ async function resolveKnownPageImageUrl(pageUrl: URL): Promise<URL | null> {
     const response = await fetchRetry(summaryUrl, {
       headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
     });
-    if (!response) return null;
-    const data = await response.json();
-    const candidate = (data as any)?.originalimage?.source || (data as any)?.thumbnail?.source;
-    return typeof candidate === 'string' ? isAcceptableImageUrl(candidate) : null;
+    if (response) {
+      const data = await response.json();
+      const candidate = (data as any)?.originalimage?.source || (data as any)?.thumbnail?.source;
+      const image = typeof candidate === 'string' ? isAcceptableImageUrl(candidate) : null;
+      if (image) return image;
+    }
+
+    // Some articles have a page image but the REST summary omits it.
+    // Ask MediaWiki's pageimages API before reporting that no image exists.
+    const apiUrl = new URL('https://' + lang + '.wikipedia.org/w/api.php');
+    apiUrl.search = new URLSearchParams({
+      action: 'query',
+      format: 'json',
+      prop: 'pageimages',
+      piprop: 'original|thumbnail',
+      pithumbsize: '1600',
+      redirects: '1',
+      titles: title.trim(),
+    }).toString();
+    const pageImagesResponse = await fetchRetry(apiUrl.href, {
+      headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+    });
+    if (!pageImagesResponse) return null;
+    const pageImagesData = await pageImagesResponse.json();
+    const page = Object.values((pageImagesData as any)?.query?.pages || {})[0] as any;
+    const pageImage = page?.original?.source || page?.thumbnail?.source;
+    return typeof pageImage === 'string' ? isAcceptableImageUrl(pageImage) : null;
   }
 
   if (isImdbHost(host)) {
