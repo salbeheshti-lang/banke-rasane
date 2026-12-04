@@ -220,84 +220,6 @@ let browser;
       assert.equal(diagnostics.sessionProbe.status, 200, 'A token stored by the UI must resolve through same-origin /api/auth/me');
 
 
-      // Reproduce the user's single-select and multi-select report exports
-      // against the live Worker after a real authenticated login.
-      const pdfProgramLogoA = 'data:image/png;base64,' + (await sharp({
-        create: { width: 32, height: 32, channels: 3, background: { r: 30, g: 120, b: 80 } },
-      }).png().toBuffer()).toString('base64');
-      const pdfProgramLogoB = 'data:image/png;base64,' + (await sharp({
-        create: { width: 32, height: 32, channels: 3, background: { r: 20, g: 90, b: 160 } },
-      }).png().toBuffer()).toString('base64');
-      const pdfAcceptance = await page.evaluate(async ({ token, logoA, logoB }) => {
-        const makeShow = (num, name, logo) => ({
-          num, name, category: 'گفتگو', country: 'بین‌المللی', year: '2024',
-          descriptionFa: 'رکورد آزمایشی برای بررسی قالب PDF در پریویو.',
-          summary: 'آزمون قالب گزارش',
-          elements: [], materials: [], images: [], programImages: [], programLogo: logo, videos: [], tags: [],
-        });
-      const runExport = async (label, shows) => {
-          const startedAt = performance.now();
-          const response = await fetch('/api/export-pdf-file', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: 'Bearer ' + token,
-              'X-BankResaneh-Api-Base': window.location.origin,
-              'X-BankResaneh-Debug-Auth': '1',
-            },
-            body: JSON.stringify({
-              shows,
-              title: 'آزمون احراز هویت PDF',
-              organization: 'مانیتورینگ مرکز طرح و برنامه سیما',
-              reportText: 'آزمون خودکار مسیر گزارش‌گیری',
-            }),
-          });
-          const buffer = await response.arrayBuffer();
-          const bytes = new Uint8Array(buffer);
-          return {
-            label,
-            status: response.status,
-            contentType: response.headers.get('content-type') || '',
-            durationMs: Math.round(performance.now() - startedAt),
-            byteLength: bytes.byteLength,
-            signature: new TextDecoder().decode(bytes.subarray(0, 4)),
-            imageObjectCount: (new TextDecoder().decode(bytes).match(/\/Subtype\s*\/Image/g) || []).length,
-            authDebug: response.headers.get('x-bankresaneh-auth-debug') || '',
-            errorBody: response.ok ? '' : new TextDecoder().decode(bytes.subarray(0, 1200)),
-          };
-        };
-        const singleShows = [makeShow(990001, 'PDF Single Acceptance', logoA)];
-        const multipleShows = [
-          makeShow(990001, 'PDF Multi Acceptance A', logoA),
-          makeShow(990002, 'PDF Multi Acceptance B', logoB),
-        ];
-        const single = await runExport('single', singleShows);
-        const multiple = await runExport('multiple', multipleShows);
-        // Programme/gallery photos must never be embedded in report pages.
-        // Inject unique photo data URLs while keeping the fixed programme logos
-        // unchanged; image-object counts must remain identical.
-        const photoA = 'data:image/png;base64,' + logoA.split(',')[1];
-        const photoB = 'data:image/png;base64,' + logoB.split(',')[1];
-        const photoShows = multipleShows.map((show, index) => ({
-          ...show,
-          images: [index === 0 ? photoA : photoB],
-          programImages: [index === 0 ? photoB : photoA],
-        }));
-        const withProgrammePhotos = await runExport('photos-injected', photoShows);
-        return { single, multiple, withProgrammePhotos };
-      }, { token: loginData.token, logoA: pdfProgramLogoA, logoB: pdfProgramLogoB });
-      diagnostics.pdfExport = pdfAcceptance;
-      for (const result of [pdfAcceptance.single, pdfAcceptance.multiple, pdfAcceptance.withProgrammePhotos]) {
-        assert.equal(result.status, 200, 'Authenticated ' + result.label + ' PDF export must return HTTP 200');
-        assert.ok(result.contentType.toLowerCase().includes('application/pdf'), result.label + ' PDF must return application/pdf');
-        assert.equal(result.signature, '%PDF', result.label + ' PDF must have a valid PDF signature');
-        assert.ok(result.byteLength > 1000, result.label + ' PDF must not be empty or truncated');
-      }
-      assert.equal(
-        pdfAcceptance.withProgrammePhotos.imageObjectCount,
-        pdfAcceptance.multiple.imageObjectCount,
-        'Adding programme/gallery photos must not add any image objects to the PDF; only fixed template logos are allowed',
-      );
       // Exercise each source type independently through the deployed Worker
       // and its selected API backend, without saving anything to the archive.
       diagnostics.pageMetadata = [];
@@ -679,6 +601,84 @@ let browser;
       diagnostics.expectedFeature401ConsoleErrors = expected401ConsoleErrors;
       diagnostics.consoleErrors = diagnostics.consoleErrors.filter((message) => !expected401ConsoleErrors.includes(message));
 
+      // Reproduce the user's single-select and multi-select report exports
+      // against the live Worker after a real authenticated login.
+      const pdfProgramLogoA = 'data:image/png;base64,' + (await sharp({
+        create: { width: 32, height: 32, channels: 3, background: { r: 30, g: 120, b: 80 } },
+      }).png().toBuffer()).toString('base64');
+      const pdfProgramLogoB = 'data:image/png;base64,' + (await sharp({
+        create: { width: 32, height: 32, channels: 3, background: { r: 20, g: 90, b: 160 } },
+      }).png().toBuffer()).toString('base64');
+      const pdfAcceptance = await page.evaluate(async ({ token, logoA, logoB }) => {
+        const makeShow = (num, name, logo) => ({
+          num, name, category: 'گفتگو', country: 'بین‌المللی', year: '2024',
+          descriptionFa: 'رکورد آزمایشی برای بررسی قالب PDF در پریویو.',
+          summary: 'آزمون قالب گزارش',
+          elements: [], materials: [], images: [], programImages: [], programLogo: logo, videos: [], tags: [],
+        });
+      const runExport = async (label, shows) => {
+          const startedAt = performance.now();
+          const response = await fetch('/api/export-pdf-file', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: 'Bearer ' + token,
+              'X-BankResaneh-Api-Base': window.location.origin,
+              'X-BankResaneh-Debug-Auth': '1',
+            },
+            body: JSON.stringify({
+              shows,
+              title: 'آزمون احراز هویت PDF',
+              organization: 'مانیتورینگ مرکز طرح و برنامه سیما',
+              reportText: 'آزمون خودکار مسیر گزارش‌گیری',
+            }),
+          });
+          const buffer = await response.arrayBuffer();
+          const bytes = new Uint8Array(buffer);
+          return {
+            label,
+            status: response.status,
+            contentType: response.headers.get('content-type') || '',
+            durationMs: Math.round(performance.now() - startedAt),
+            byteLength: bytes.byteLength,
+            signature: new TextDecoder().decode(bytes.subarray(0, 4)),
+            imageObjectCount: (new TextDecoder().decode(bytes).match(/\/Subtype\s*\/Image/g) || []).length,
+            authDebug: response.headers.get('x-bankresaneh-auth-debug') || '',
+            errorBody: response.ok ? '' : new TextDecoder().decode(bytes.subarray(0, 1200)),
+          };
+        };
+        const singleShows = [makeShow(990001, 'PDF Single Acceptance', logoA)];
+        const multipleShows = [
+          makeShow(990001, 'PDF Multi Acceptance A', logoA),
+          makeShow(990002, 'PDF Multi Acceptance B', logoB),
+        ];
+        const single = await runExport('single', singleShows);
+        const multiple = await runExport('multiple', multipleShows);
+        // Programme/gallery photos must never be embedded in report pages.
+        // Inject unique photo data URLs while keeping the fixed programme logos
+        // unchanged; image-object counts must remain identical.
+        const photoA = 'data:image/png;base64,' + logoA.split(',')[1];
+        const photoB = 'data:image/png;base64,' + logoB.split(',')[1];
+        const photoShows = multipleShows.map((show, index) => ({
+          ...show,
+          images: [index === 0 ? photoA : photoB],
+          programImages: [index === 0 ? photoB : photoA],
+        }));
+        const withProgrammePhotos = await runExport('photos-injected', photoShows);
+        return { single, multiple, withProgrammePhotos };
+      }, { token: loginData.token, logoA: pdfProgramLogoA, logoB: pdfProgramLogoB });
+      diagnostics.pdfExport = pdfAcceptance;
+      for (const result of [pdfAcceptance.single, pdfAcceptance.multiple, pdfAcceptance.withProgrammePhotos]) {
+        assert.equal(result.status, 200, 'Authenticated ' + result.label + ' PDF export must return HTTP 200');
+        assert.ok(result.contentType.toLowerCase().includes('application/pdf'), result.label + ' PDF must return application/pdf');
+        assert.equal(result.signature, '%PDF', result.label + ' PDF must have a valid PDF signature');
+        assert.ok(result.byteLength > 1000, result.label + ' PDF must not be empty or truncated');
+      }
+      assert.equal(
+        pdfAcceptance.withProgrammePhotos.imageObjectCount,
+        pdfAcceptance.multiple.imageObjectCount,
+        'Adding programme/gallery photos must not add any image objects to the PDF; only fixed template logos are allowed',
+      );
       diagnostics.authenticatedArchive = {
         result: 'PASS',
         totalShows,
