@@ -221,7 +221,7 @@ let browser;
 
 
       // Exercise each source type independently through the deployed Worker
-      // and its selected API backend, without saving anything to the archive.
+      // and its selected API backend. The Ayuready fixture is repaired below only if its programme poster is missing.
       diagnostics.pageMetadata = [];
       diagnostics.imageImportSources = [];
 
@@ -397,6 +397,7 @@ let browser;
           assert.equal(repairResponse.status, 200, 'Ayuready programme artwork must persist to the preview archive');
           assert.ok(Array.isArray(repairedShow.programImages) && repairedShow.programImages.some(value => typeof value === 'string' && value.startsWith('data:image/webp;base64,')), 'Ayuready preview record must retain the optimized programme poster');
           diagnostics.ayureadyImageRepair = { result: 'PASS', num: ayureadyCandidate.num, action: 'added official programme artwork', programImageCount: repairedShow.programImages.length };
+          ayureadyCandidate.programArtwork = true;
         } else {
           diagnostics.ayureadyImageRepair = { result: 'SKIP', num: ayureadyCandidate.num, action: 'existing dedicated programme artwork preserved' };
         }
