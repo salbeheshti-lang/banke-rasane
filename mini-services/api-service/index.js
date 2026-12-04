@@ -2142,9 +2142,6 @@ const server = Bun.serve({
       if (id === admin.id && ((body.role && body.role !== target.role) || (body.isActive !== undefined && !body.isActive))) {
         return json({ error: 'تغییر نقش یا تعلیق حساب خودتان مجاز نیست' }, 403, req);
       }
-      if (target.role === 'manager' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
-        return json({ error: 'ادمین اجازه تغییر یا تعلیق حساب مدیر را ندارد' }, 403, req);
-      }
 
       // Super admin protection: cannot demote or suspend super admin
       if (isSuperAdmin(target) && body.role && body.role !== 'admin') {
@@ -2181,27 +2178,13 @@ const server = Bun.serve({
         }
       }
 
-      // SECURITY: Only super admin can change permissions
-      // Regular admins CANNOT modify permissions (theirs or anyone else's)
+      // Admins manage role assignments and viewer-specific grants. The
+      // manager role itself always uses its fixed operational permission set.
       let newPerms = target.permissions || '';
       if (Array.isArray(body.permissions)) {
-        if (!isSuperAdmin(admin) && !(admin.role === 'manager' && target.role === 'admin')) {
-          return json({ error: 'فقط مدیر می‌تواند اختیارات ادمین را تغییر دهد' }, 403, req);
-        }
-        // Super admin can set any permissions (including empty = revoke all)
         newPerms = body.permissions.filter(p => ALL_PERMISSIONS[p]).join(',');
-        if (newPerms === '') {
-          newPerms = 'NONE'; // Special marker: explicitly no permissions
-        }
+        if (newPerms === '') newPerms = 'NONE';
         logActivity(admin, 'update_permissions', 'user', id, `Changed permissions for "${target.username}" to: ${newPerms}`);
-      }
-
-      // SECURITY: Only super admin can change another admin's role
-      // Regular admins can only change role for non-admin users (e.g. viewer→editor)
-      if (body.role && body.role !== target.role) {
-        if (target.role === 'admin' && !isSuperAdmin(admin)) {
-          return json({ error: 'تنها مدیر اصلی می‌تواند نقش مدیران را تغییر دهد' }, 403, req);
-        }
       }
 
       // Update name, role, isActive, and permissions
@@ -2231,9 +2214,6 @@ const server = Bun.serve({
       // Cannot delete super admin or a manager from an admin account.
       const target = getUserById(id);
       if (!target) return json({ error: 'کاربر یافت نشد' }, 404, req);
-      if (target.role === 'manager' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
-        return json({ error: 'ادمین اجازه حذف حساب مدیر را ندارد' }, 403, req);
-      }
       if (isSuperAdmin(target)) return json({ error: 'مدیر اصلی قابل حذف نیست' }, 403, req);
       // Destroy all sessions of the deleted user
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
