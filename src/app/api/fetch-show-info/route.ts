@@ -348,16 +348,28 @@ export async function POST(request: NextRequest) {
       // Prefer the poster belonging to the exact IMDb title ID. Do not
       // replace it with a loosely matched Wikipedia search result (which can
       // return an unrelated image for ambiguous titles such as "Top Gear").
-      if (!isDecor && !info.image && imdbMatch) {
+      // Always resolve programme artwork by exact IMDb ID, even in decor mode.
+      // Keep it separate from the decor/studio image so the programme card can
+      // display its poster without replacing the decor gallery.
+      if (!info.programImage && imdbMatch) {
         const fallbackPoster = await fetchImdbPoster(imdbMatch[1]);
-        if (fallbackPoster) { info.programImage = fallbackPoster; info.image = fallbackPoster; }
-        if (!info.image) {
-          const suggestionPoster = await fetchImdbSuggestionPoster(imdbMatch[1], info.title || String(showName || ''));
-          if (suggestionPoster) { info.programImage = suggestionPoster; info.image = suggestionPoster; }
+        if (fallbackPoster) {
+          info.programImage = fallbackPoster;
+          if (!isDecor) info.image = fallbackPoster;
         }
-        if (!info.image) {
+        if (!info.programImage) {
+          const suggestionPoster = await fetchImdbSuggestionPoster(imdbMatch[1], info.title || String(showName || ''));
+          if (suggestionPoster) {
+            info.programImage = suggestionPoster;
+            if (!isDecor) info.image = suggestionPoster;
+          }
+        }
+        if (!info.programImage) {
           const wikidataImage = await fetchWikidataImageByImdbId(imdbMatch[1]);
-          if (wikidataImage) { info.programImage = wikidataImage; info.image = wikidataImage; }
+          if (wikidataImage) {
+            info.programImage = wikidataImage;
+            if (!isDecor) info.image = wikidataImage;
+          }
         }
       }
       // Only use Wikipedia/Wikimedia as a last resort when IMDb has no image.
