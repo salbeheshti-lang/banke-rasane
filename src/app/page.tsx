@@ -8168,6 +8168,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const [pdfPreviewBlob, setPdfPreviewBlob] = useState<Blob | null>(null);
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
   const [pdfPreviewError, setPdfPreviewError] = useState('');
+  const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
   const [pdfPreviewKey, setPdfPreviewKey] = useState('');
   const pdfObjectUrlRef = useRef<string | null>(null);
   const [savedReportSettings, setSavedReportSettings] = useState<{ title?: string; subtitle?: string; organization?: string; reportText?: string } | null>(null);
@@ -8249,6 +8250,32 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     }
     return prepared;
   };
+
+  // Load the organization logo for the document-style preview. This is
+  // presentation-only; a failed optional logo request never affects the PDF
+  // download or the authenticated session.
+  useEffect(() => {
+    if (format !== 'pdf') return;
+    const controller = new AbortController();
+    let objectUrl = '';
+    void fetch('/api/settings/logo', {
+      headers: authHeaders(),
+      cache: 'no-store',
+      signal: controller.signal,
+    }).then(async (response) => {
+      if (!response.ok) return;
+      const blob = await response.blob();
+      if (!blob.type.startsWith('image/') || blob.size < 100 || controller.signal.aborted) return;
+      objectUrl = URL.createObjectURL(blob);
+      setOrganizationLogoPreviewUrl(objectUrl);
+    }).catch(() => {
+      // The report remains readable when an optional organization logo is absent.
+    });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [format]);
 
   // Load saved report settings once on mount and initialize the editable
   // fields so the first preview matches what the user sees in the inputs.
@@ -8714,6 +8741,10 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                     }}
                   >
                     <header style={{ textAlign: 'center', borderBottom: '3px solid #075B3B', paddingBottom: 22, marginBottom: 24 }}>
+                      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 18, marginBottom: 14 }}>
+                        <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ width: 76, height: 76, objectFit: 'contain' }} />
+                        {organizationLogoPreviewUrl && <img src={organizationLogoPreviewUrl} alt="لوگوی سازمان" style={{ width: 76, height: 76, objectFit: 'contain' }} />}
+                      </div>
                       <div style={{ color: '#64748b', fontSize: 12, marginBottom: 8 }}>گزارش رسمی آرشیو برنامه‌ها</div>
                       <div style={{ color: '#075B3B', fontWeight: 900, fontSize: 27 }}>بانک رسانه</div>
                       <div style={{ color: '#334155', fontWeight: 700, fontSize: 13, marginTop: 10 }}>{reportOrganization}</div>
