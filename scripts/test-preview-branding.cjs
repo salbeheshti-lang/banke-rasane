@@ -63,6 +63,10 @@ assert(resolver.includes('if (latestGalleryImage)') && resolver.indexOf('if (lat
   // PDF reports use a fixed branded template, never programme photos.
   const pdfSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
   assert(pdfSource.includes("pageSize: 'A4'") && pdfSource.includes("pageOrientation: 'portrait'"), 'PDF export must use A4 portrait pages');
+  const fetchInfoSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'fetch-show-info', 'route.ts'), 'utf8');
+  assert(fetchInfoSource.includes('fetchImdbSuggestionPoster'), 'IMDb import must try the exact-ID public suggestion poster fallback');
+  assert(fetchInfoSource.includes('P3383') && fetchInfoSource.includes('P18'), 'IMDb import must prefer exact Wikidata title posters before general images');
+  assert(fetchInfoSource.includes("item?.id || '').toLowerCase() === imdbId.toLowerCase()"), 'IMDb suggestion results must match the exact supplied title ID');
   assert(pdfSource.includes('show.programLogo'), 'PDF template may include the dedicated programme logo');
   assert(pdfSource.includes('getCloudflareContext') && pdfSource.includes('ASSETS'), 'PDF logos must load from the Cloudflare Static Assets binding');
   assert(!pdfSource.includes('show.images') && !pdfSource.includes('show.programImages') && !pdfSource.includes('show.imageSource'), 'PDF export must never embed programme gallery photos or card artwork');
