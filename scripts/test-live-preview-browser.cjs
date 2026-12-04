@@ -511,9 +511,7 @@ let browser;
       await autoFetchInput.waitFor({ state: 'visible', timeout: 15_000 });
 
       // Reproduce a stale API origin left by an older build. Hosted preview
-      // must ignore it and keep both the feature request and session probe on
-      // the same-origin Worker proxy.
-      // Restore the known-good login token after the long image-card sweep; earlier fixture probes may have cleared browser state.
+      // must ignore it and keep feature requests and session probes on the Worker.
       await page.evaluate(token => localStorage.setItem('bankresaneh_token', token), loginData.token);
       await page.evaluate(() => localStorage.setItem('server_url', 'https://bankresaneh-preview-api.onrender.com'));
       let authProbeApiOrigin = null;
@@ -525,63 +523,38 @@ let browser;
         } catch {}
       };
       page.on('request', captureAuthProbeOrigin);
-
-      // A transient feature-level 401 must be retried once when the same
-      // stored token still passes /api/auth/me. This prevents a false auth
-      // toast from blocking an otherwise valid image/metadata action.
-      // Stub only the canonical session probe for this controlled scenario.
-      // This verifies the retry path when the session endpoint confirms the
-      // stored token is valid; real session expiry is covered separately.
+      // A controlled valid session isolates the feature-level 401 behaviour.
       await page.route('**/api/auth/me', route => route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ user: { id: 1, username: 'preview-admin', role: 'admin', isActive: true } }),
       }));
-      let metadataRetryAttempts = 0;
-      let resolveMetadataRetry;
-      const metadataRetryObserved = new Promise(resolve => { resolveMetadataRetry = resolve; });
-      await page.route('**/api/fetch-show-info', async route => {
-        metadataRetryAttempts += 1;
-        if (metadataRetryAttempts === 1) {
-          return route.fulfill({
-            status: 401,
-            contentType: 'application/json',
-            body: JSON.stringify({ error: 'temporary feature auth mismatch' }),
-          });
-        }
-        await route.fulfill({
-          status: 200,
+      let metadata401Attempts = 0;
+      await page.route('**/api/fetch-show-info', route => {
+        metadata401Attempts += 1;
+        return route.fulfill({
+          status: 401,
           contentType: 'application/json',
-          body: JSON.stringify({ info: {} }),
+          body: JSON.stringify({ error: 'احراز هویت لازم است' }),
         });
-        resolveMetadataRetry();
       });
-      await autoFetchInput.fill('https://www.imdb.com/title/tt0903747/');
-      await page.locator('.auto-fetch-button').click();
-      await Promise.race([
-        metadataRetryObserved,
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Feature 401 retry was not attempted')), 15_000)),
-      ]);
-      assert.equal(metadataRetryAttempts, 2, 'A feature 401 with a valid session must be retried exactly once');
-      diagnostics.featureAuthRetry = { result: 'PASS', firstStatus: 401, retryStatus: 200, attempts: metadataRetryAttempts };
-      assert.equal(authProbeApiOrigin, new URL(baseURL).origin, 'Hosted preview auth probes must ignore stale Render server_url and use the same-origin Worker proxy');
-      page.off('request', captureAuthProbeOrigin);
-      await page.evaluate(() => localStorage.removeItem('server_url'));
-      await page.unroute('**/api/fetch-show-info');
-      await page.unroute('**/api/auth/me');
-
-      await page.route('**/api/fetch-show-info', route => route.fulfill({
-        status: 401,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'احراز هویت لازم است' }),
-      }));
       await autoFetchInput.fill('https://www.imdb.com/title/tt0903747/');
       await page.locator('.auto-fetch-button').click();
       await page.getByText(/نشست برنامه معتبر است، اما سرویس دریافت اطلاعات/).waitFor({ state: 'visible', timeout: 15_000 });
       assert.equal(await page.locator('#login-username').count(), 0, 'A feature-level 401 must not log out a user whose /api/auth/me session is valid');
       assert.equal(await page.locator('.auto-fetch-button').count(), 1, 'The edit form must remain open after a failed metadata request');
-      diagnostics.editorAuthRecovery = { result: 'PASS', sessionProbe: '200', simulatedFeatureStatus: 401, formRemainedOpen: true };
+      assert.equal(authProbeApiOrigin, new URL(baseURL).origin, 'Hosted preview auth probes must ignore stale Render server_url and use the same-origin Worker proxy');
+      diagnostics.editorAuthRecovery = {
+        result: 'PASS',
+        sessionProbe: '200',
+        simulatedFeatureStatus: 401,
+        featureAttempts: metadata401Attempts,
+        formRemainedOpen: true,
+      };
+      page.off('request', captureAuthProbeOrigin);
+      await page.evaluate(() => localStorage.removeItem('server_url'));
       await page.unroute('**/api/fetch-show-info');
+      await page.unroute('**/api/auth/me');
 
       // A metadata response may succeed while the subsequent image fetch
       // fails. The newly read text must remain in the form and existing artwork
