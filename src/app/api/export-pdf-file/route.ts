@@ -244,11 +244,16 @@ export async function POST(request: NextRequest) {
         section: { fontSize: 14, bold: true, color: brandGreen, margin: [0, 16, 0, 8] },
         small: { fontSize: 8, color: '#64748B' },
       },
-      header: (_page: number) => ({
-        margin: [32, 14, 32, 4],
-        columns: headerColumns,
-        columnGap: 8,
-      }),
+      header: (page: number) => {
+        // The dedicated cover (page 1) carries its own prominent logo block;
+        // skip the running header there to keep the jacket clean.
+        if (page === 1) return null;
+        return {
+          margin: [32, 14, 32, 4],
+          columns: headerColumns,
+          columnGap: 8,
+        };
+      },
       footer: (page: number, pages: number) => {
         if (page === 1) return null;
         return {
@@ -262,8 +267,51 @@ export async function POST(request: NextRequest) {
       },
       content: [
         // ────────────────────────────────────────────────────────────────
-        // COVER PAGE — professional first page with the fixed app and organization logos,
-        // organization, date and summary stats.
+        // DEDICATED COVER PAGE (جلد) — portrait A4, EVERYTHING centered.
+        //
+        // pdfmake-rtl quirk (verified empirically): `alignment` coming from
+        // named styles is IGNORED (defaultStyle right wins), and top-level
+        // rich-text arrays lose node-level alignment too. What reliably
+        // centers: plain strings with INLINE alignment, images, and rich
+        // arrays whose EVERY run carries alignment:'center' (optionally
+        // wrapped in a stack). The cover below only uses safe constructs.
+        // ────────────────────────────────────────────────────────────────
+        {
+          stack: [
+            { text: 'گزارش رسمی آرشیو برنامه‌ها', fontSize: 9, color: '#64748B', alignment: 'center', margin: [0, 40, 0, 0], characterSpacing: 2 },
+            // Main application logo — prominent, centered.
+            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [150, 120], alignment: 'center', margin: [0, 26, 0, 0] }] : []),
+            { text: 'بانک رسانه', fontSize: 24, bold: true, color: brandGreen, alignment: 'center', margin: [0, 10, 0, 30] },
+            // Thin decorative divider.
+            {
+              table: { widths: ['*'], body: [[{ text: '', fillColor: brandGreen, margin: [0, 1.2, 0, 1.2] }]] },
+              layout: 'noBorders',
+              margin: [110, 0, 110, 34],
+            },
+            // Organization logo (uploaded by admin) — prominent, centered.
+            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [120, 120], alignment: 'center', margin: [0, 0, 0, 12] }] : []),
+            // Organization name + preparation date on one centered line.
+            {
+              stack: [{
+                text: [
+                  { text: organization, bold: true, color: '#334155', alignment: 'center' },
+                  { text: '   |   تاریخ تهیه: ', color: '#475569', alignment: 'center' },
+                  { text: todayFa, color: '#475569', alignment: 'center' },
+                ],
+                fontSize: 11, alignment: 'center', margin: [0, 2, 0, 0],
+              }],
+              alignment: 'center',
+            },
+            { text: title, fontSize: 24, bold: true, color: brandGreen, alignment: 'center', margin: [0, 46, 0, 6] },
+            { text: subtitle, fontSize: 12, color: '#475569', alignment: 'center', margin: [0, 0, 0, 0] },
+          ],
+          pageBreak: 'after',
+        },
+        // ────────────────────────────────────────────────────────────────
+        // REPORT INFO PAGE — the original opening structure kept intact
+        // (brand band, two-logo row, summary stats), with the title and
+        // subtitle switched to INLINE centering so they actually center
+        // under the pdfmake-rtl style-alignment quirk.
         // ────────────────────────────────────────────────────────────────
         // Top brand band: app logo + app name on a green ribbon.
         {
@@ -291,9 +339,10 @@ export async function POST(request: NextRequest) {
           alignment: 'center',
           margin: [0, 8, 0, 12],
         }] : []),
-        // Report title + subtitle.
-        { text: title, style: 'coverTitle' },
-        { text: subtitle, style: 'coverSubtitle' },
+        // Report title + subtitle — inline centering (styles are ignored by
+        // pdfmake-rtl for alignment).
+        { text: title, fontSize: 20, bold: true, color: brandGreen, alignment: 'center', margin: [0, 6, 0, 4] },
+        { text: subtitle, fontSize: 11, color: '#475569', alignment: 'center', margin: [0, 0, 0, 12] },
         // Decorative divider (a thin colored line via a one-row table).
         {
           table: { widths: ['*'], body: [[{ text: '', fillColor: brandGreen, margin: [0, 1, 0, 1] }]] },
@@ -325,13 +374,13 @@ export async function POST(request: NextRequest) {
         // Organization identity text; the organization mark is already in
         // the shared two-logo header on this and every subsequent page.
         { text: CLIENT_BRANDING.organizationFa, alignment: 'center', fontSize: 9, color: '#334155', margin: [0, 0, 0, 8] },
-        // Force the detailed content onto a fresh page.
-        { text: '', pageBreak: 'after' },
 
         // ────────────────────────────────────────────────────────────────
-        // BODY — genre distribution + detailed program list.
+        // BODY — genre distribution + detailed program list. `before` break
+        // starts the body on a fresh page without leaving a blank page when
+        // the info page happens to end exactly at a page boundary.
         // ────────────────────────────────────────────────────────────────
-        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section' },
+        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', pageBreak: 'before' },
         {
           table: {
             headerRows: 1,
