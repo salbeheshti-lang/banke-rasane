@@ -221,7 +221,7 @@ async function main() {
 
   // Next.js route auth: anonymous callers must be rejected before side effects.
   const guardedRoutes = [
-    ['/metadata/fetch-show-info', 'POST', { url: 'not-a-url' }],
+    ['/api/fetch-show-info', 'POST', { url: 'not-a-url' }],
     ['/api/translate', 'POST', { fields: {} }],
     ['/api/publish-social', 'POST', { platform: 'invalid', token: 'bad' }],
     ['/api/export-pdf', 'POST', { shows: [{ num: 1, name: 'Auth probe' }] }],
@@ -243,7 +243,7 @@ async function main() {
   const firstToken = firstLogin.data.token;
   const firstLoginReportSettings = await request(nextBase, '/api/settings/report', { token: firstToken });
   assert(firstLoginReportSettings.status === 200, 'first-login admin can read report settings without changing password');
-  const firstLoginMetadata = await request(nextBase, '/metadata/fetch-show-info', {
+  const firstLoginMetadata = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: firstToken, body: { url: 'not-a-url', isDecor: true },
   });
   assert(firstLoginMetadata.status === 400, 'first-login admin reaches metadata validation without a forced-password 403');
@@ -270,7 +270,7 @@ async function main() {
   assert(unavailableAuthBackend.status === 503,
     'PDF export reports an unavailable auth backend as 503 instead of falsely logging the user out with 401');
 
-  const unavailableMetadataAuth = await request(nextBase, '/metadata/fetch-show-info', {
+  const unavailableMetadataAuth = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST',
     token: adminToken,
     apiBase: unavailableApiBase,
@@ -288,7 +288,7 @@ async function main() {
   assert(unavailableImageAuth.status === 503,
     'image import reports an unavailable auth backend as 503 instead of a false authentication error');
 
-  const slowAuthResponse = await request(nextBase, '/metadata/fetch-show-info', {
+  const slowAuthResponse = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST',
     token: 'slow-auth-test-token',
     apiBase: slowAuthBase,
@@ -342,7 +342,7 @@ async function main() {
   assert(viewerLogin.status === 200, 'viewer can authenticate');
   const viewerToken = viewerLogin.data.token;
 
-  for (const route of ['/metadata/fetch-show-info', '/api/import-image', '/api/translate', '/api/publish-social', '/api/export-pdf', '/api/export-pdf-file', '/api/settings/logo']) {
+  for (const route of ['/api/fetch-show-info', '/api/import-image', '/api/translate', '/api/publish-social', '/api/export-pdf', '/api/export-pdf-file', '/api/settings/logo']) {
     const response = await request(nextBase, route, {
       method: route === '/api/settings/logo' ? 'GET' : 'POST',
       token: viewerToken,
@@ -366,7 +366,7 @@ async function main() {
   });
   assert(viewerPdf.status === 200 && viewerPdf.contentType.includes('application/pdf'),
     'viewer with explicit export_reports grant can generate PDF without re-authentication');
-  const viewerStillReadOnly = await request(nextBase, '/metadata/fetch-show-info', {
+  const viewerStillReadOnly = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: viewerToken, body: { url: 'not-a-url', showName: 'Viewer Test' },
   });
   assert(viewerStillReadOnly.status === 403, 'PDF export grant never gives a viewer content-edit or metadata-import permissions');
@@ -491,7 +491,7 @@ async function main() {
   assert(binaryPdf.data.includes(Buffer.from('/Subtype /Image')),
     'PDF export embeds a real program-image thumbnail in the generated PDF');
 
-  const importValidation = await request(nextBase, '/metadata/fetch-show-info', {
+  const importValidation = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: adminToken,
     body: { url: 'not-a-url', category: 'تاک‌شوی مصاحبه‌محور', showName: 'Integration Show', isDecor: true },
   });
