@@ -525,6 +525,42 @@ function rewriteGenreCategory(category, oldName, newName) {
 }
 
 function getUserById(id) { return db.prepare('SELECT * FROM users WHERE id = ?').get(id); }
+
+// Sync the DB-backed card image BLOB (image_data/image_mime/image_source)
+// from the first inline data: URL in the show's images[] gallery.
+//
+// WHY: card thumbnails and the PDF exporter fall back to /api/image/<num>,
+// which serves image_data. Before this sync, that BLOB was ONLY ever
+// written by /api/fetch-image — so images uploaded from disk or imported
+// by link (stored as data: URLs in images[]) never appeared on program
+// cards: the card skipped data: URLs and /api/image returned 404.
+function syncShowImageBlob(num, images) {
+  try {
+    const dataUrl = Array.isArray(images)
+      ? images.find(u => typeof u === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/i.test(u))
+      : null;
+    if (dataUrl) {
+      const match = dataUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
+      if (match) {
+        const bytes = Buffer.from(match[2], 'base64');
+        if (bytes.length > 0 && bytes.length <= 3 * 1024 * 1024) {
+          // A fresh timestamp keeps the client cache-buster (?v=…) changing
+          // on every save so browsers re-fetch the new card image.
+          db.prepare('UPDATE shows SET image_data = ?, image_mime = ?, image_source = ? WHERE num = ?')
+            .run(new Uint8Array(bytes), match[1].toLowerCase(), 'upload-' + nowSec(), num);
+          return;
+        }
+      }
+    }
+    // No inline image left in the gallery → clear a stale BLOB so cards
+    // don't keep showing a removed image. External URLs don't need the BLOB.
+    if (Array.isArray(images) && images.length === 0) {
+      db.prepare("UPDATE shows SET image_data = NULL, image_source = '' WHERE num = ?").run(num);
+    }
+  } catch (e) {
+    console.warn('[image-sync] failed for show ' + num + ':', e.message);
+  }
+}
 function getUserByUsername(username) { return db.prepare('SELECT * FROM users WHERE username = ?').get(username); }
 function getUserByToken(token) {
   const row = db.prepare('SELECT user_id FROM sessions WHERE token = ? AND expires > ?').get(token, nowSec());
@@ -1927,6 +1963,9 @@ const server = Bun.serve({
         body.num = (max?.m || 0) + 1;
       }
       db.prepare(`INSERT INTO shows (${SHOW_COLUMNS.join(', ')}) VALUES (${SHOW_COLUMNS.map(() => '?').join(', ')})`).run(...showToValues(body));
+      // Persist the first inline image as the DB BLOB so /api/image/<num>
+      // (cards, PDF export) can serve it.
+      syncShowImageBlob(body.num, body.images);
       // User-created records are also protected from future seed resurrection.
       db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(body.num);
       logActivity(user, 'create_show', 'show', body.num, `Created show "${body.name}"`);
@@ -1982,6 +2021,8 @@ const server = Bun.serve({
         db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(num);
         logActivity(user, 'restore_show', 'show', num, `Restored missing show "${merged.name}" during edit`);
       }
+      // Keep the DB card-image BLOB in sync with the gallery's inline images.
+      syncShowImageBlob(num, merged.images);
       logActivity(user, 'update_show', 'show', num, `Updated show "${merged.name}"`);
       return json(rowToShow(db.prepare('SELECT * FROM shows WHERE num = ?').get(num)), req);
     }

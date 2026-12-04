@@ -124,28 +124,53 @@ async function resolvePageImageUrl(pageUrl: URL): Promise<URL | null> {
   }
 
   if (host === 'imdb.com' || host === 'www.imdb.com' || host === 'm.imdb.com') {
-    const match = pageUrl.pathname.match(/^\/title\/(tt\d+)/i);
+    const match = pageUrl.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || pageUrl.pathname.match(/(tt\d+)/i);
     if (!match) return null;
-    // IMDb pages are behind Cloudflare bot protection — the Worker gets a 202
-    // challenge page instead of real HTML, so meta-tag scraping fails. Use the
-    // OMDb API (which works from the edge) to resolve the poster URL instead.
-    // The demo key 'thewdb' is the same one fetch-show-info already uses.
+    // IMDb pages are behind Cloudflare/AWS WAF bot protection — datacenter
+    // IPs get a 202 challenge page instead of real HTML, so meta-tag
+    // scraping fails. Try the OMDb API first, then IMDb's own suggestion
+    // API (used by the imdb.com search box, NOT WAF-protected) which
+    // returns the primary artwork for any title — including titles for
+    // which OMDb has no poster (e.g. tt1083863 "Baisden After Dark").
     const omdbKey = (typeof process !== 'undefined' && process.env?.OMDB_API_KEY) || 'thewdb';
     const omdbResponse = await fetchRetry(
       'https://www.omdbapi.com/?i=' + encodeURIComponent(match[1]) + '&apikey=' + encodeURIComponent(omdbKey),
       { headers: { 'User-Agent': UA, Accept: 'application/json' } },
       2,
     );
-    if (!omdbResponse) return null;
-    try {
-      const data: any = await omdbResponse.json();
-      const poster = typeof data?.Poster === 'string' ? data.Poster : '';
-      if (poster && /^https:\/\//i.test(poster) && poster !== 'N/A') {
-        const image = isAllowedImageUrl(poster);
-        if (image) return image;
+    if (omdbResponse) {
+      try {
+        const data: any = await omdbResponse.json();
+        const poster = typeof data?.Poster === 'string' ? data.Poster : '';
+        if (poster && /^https:\/\//i.test(poster) && poster !== 'N/A') {
+          const image = isAllowedImageUrl(poster);
+          if (image) return image;
+        }
+      } catch {
+        // Malformed OMDb JSON — fall through.
       }
-    } catch {
-      // Malformed OMDb JSON — fall through.
+    }
+    // Fallback: IMDb suggestion API. Path shape:
+    //   https://v2.sg.media-imdb.com/suggestion/<t>/<ttID>.json
+    const suggestResponse = await fetchRetry(
+      'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(match[1]) + '.json',
+      { headers: { 'User-Agent': UA, Accept: 'application/json' } },
+      2,
+    );
+    if (suggestResponse) {
+      try {
+        const data: any = await suggestResponse.json();
+        const entry = Array.isArray(data?.d)
+          ? data.d.find((item: any) => item?.id === match[1])
+          : null;
+        const imageUrl = typeof entry?.i?.imageUrl === 'string' ? entry.i.imageUrl : '';
+        if (imageUrl && /^https:\/\//i.test(imageUrl)) {
+          const image = isAllowedImageUrl(imageUrl);
+          if (image) return image;
+        }
+      } catch {
+        // Malformed suggestion JSON — fall through.
+      }
     }
   }
 
