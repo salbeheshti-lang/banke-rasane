@@ -50,6 +50,30 @@ function resolveAllowedOrigins(): string {
 }
 
 /**
+ * Compute the PUBLIC origin this request was addressed to.
+ *
+ * When the app is served behind a reverse proxy / preview gateway (Caddy,
+ * Cloudflare, etc.), `req.nextUrl.origin` is the INTERNAL origin
+ * (http://localhost:3000) while the browser talks to the public one
+ * (https://…workers.dev, https://…space-z.ai, custom domains). The gateway
+ * preserves the `Host` header and sends `X-Forwarded-Proto`, so the public
+ * origin can be reconstructed reliably from those headers.
+ */
+function getPublicRequestOrigin(req: NextRequest): string | null {
+  try {
+    const forwardedHost = (req.headers.get('x-forwarded-host') || '').split(',')[0].trim();
+    const host = forwardedHost || (req.headers.get('host') || '').trim();
+    if (!host || /[\s,]/.test(host)) return null;
+    const proto = (req.headers.get('x-forwarded-proto') || req.nextUrl.protocol.replace(':', '') || 'http')
+      .split(',')[0].trim().toLowerCase();
+    if (!/^https?$/.test(proto)) return null;
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Resolve the API origin selected by the client without turning this route
  * into an unrestricted server-side request proxy. The configured backend is
  * always allowed; additional production backends must be explicitly listed
@@ -75,6 +99,16 @@ export function getApiBaseForRequest(req: NextRequest): string | null {
   // A same-origin value means the client is using the site's reverse proxy.
   // Use the server's configured API target to avoid recursively calling Next.
   if (candidate.origin === req.nextUrl.origin) return configured.origin;
+  // The request may reach this host through a reverse proxy or preview
+  // gateway (Host header preserved, X-Forwarded-Proto set). If the client's
+  // selected origin equals the PUBLIC origin of this very request, the
+  // client is simply using the same-origin proxy — resolve to the
+  // configured backend. Without this, every proxy/gateway deployment
+  // (preview hosts, custom domains) failed auth with 401 and kicked the
+  // user back to the login screen on fetch-show-info / import-image /
+  // export-pdf-file / translate / settings routes.
+  const publicOrigin = getPublicRequestOrigin(req);
+  if (publicOrigin && candidate.origin === publicOrigin) return configured.origin;
   if (candidate.origin === configured.origin) return configured.origin;
 
   // On Cloudflare, BANKRESANEH_ALLOWED_API_ORIGINS is also a runtime binding.
