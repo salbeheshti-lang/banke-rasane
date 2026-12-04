@@ -54,10 +54,10 @@ async function fetchImdbSuggestionPoster(imdbId: string, title: string): Promise
   // the HTML page is blocked and OMDb reports Poster=N/A. Match the exact ID;
   // never use a poster belonging to a similarly named programme.
   try {
-    if (!/^tt\\d+$/i.test(imdbId)) return null;
+    if (!/^tt\d+$/i.test(imdbId)) return null;
     const query = cleanQuery(title);
     if (!query) return null;
-    const slug = query.replace(/\\s+/g, '_');
+    const slug = query.replace(/\s+/g, '_');
     const endpoint = 'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(slug) + '.json';
     const response = await fetchRetry(endpoint, {
       headers: { 'User-Agent': UA, 'Accept': 'application/json' },
@@ -80,7 +80,7 @@ async function fetchImdbSuggestionPoster(imdbId: string, title: string): Promise
 async function fetchWikidataImageByImdbId(imdbId: string): Promise<string | null> {
   // Prefer a title-specific poster (P3383), then a general image (P18).
   try {
-    if (!/^tt\\d+$/i.test(imdbId)) return null;
+    if (!/^tt\d+$/i.test(imdbId)) return null;
     const query = `SELECT ?image WHERE { ?item wdt:P345 "${imdbId}". { ?item wdt:P3383 ?image. BIND(0 AS ?priority) } UNION { ?item wdt:P18 ?image. BIND(1 AS ?priority) } } ORDER BY ?priority LIMIT 1`;
     const endpoint = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query);
     const response = await fetchRetry(endpoint, {
