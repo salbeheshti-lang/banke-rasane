@@ -49,6 +49,59 @@ async function fetchImdbPoster(imdbId: string): Promise<string | null> {
   return null;
 }
 
+async function fetchImdbSuggestionPoster(imdbId: string, title: string): Promise<string | null> {
+  // IMDb's public title-suggestion endpoint can expose primaryImage even when
+  // the HTML page is blocked and OMDb reports Poster=N/A. Match the exact ID;
+  // never use a poster belonging to a similarly named programme.
+  try {
+    if (!/^tt\\d+$/i.test(imdbId)) return null;
+    const query = cleanQuery(title);
+    if (!query) return null;
+    const slug = query.replace(/\\s+/g, '_');
+    const endpoint = 'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(slug) + '.json';
+    const response = await fetchRetry(endpoint, {
+      headers: { 'User-Agent': UA, 'Accept': 'application/json' },
+    }, 1);
+    if (!response) return null;
+    const data = await response.json();
+    const match = Array.isArray(data?.d)
+      ? data.d.find((item: any) => String(item?.id || '').toLowerCase() === imdbId.toLowerCase())
+      : null;
+    const candidate = match?.i?.imageUrl || match?.image?.url;
+    if (typeof candidate !== 'string') return null;
+    const image = new URL(candidate);
+    if (image.protocol !== 'https:' || !(image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) return null;
+    return image.href;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWikidataImageByImdbId(imdbId: string): Promise<string | null> {
+  // Prefer a title-specific poster (P3383), then a general image (P18).
+  try {
+    if (!/^tt\\d+$/i.test(imdbId)) return null;
+    const query = `SELECT ?image WHERE { ?item wdt:P345 "${imdbId}". { ?item wdt:P3383 ?image. BIND(0 AS ?priority) } UNION { ?item wdt:P18 ?image. BIND(1 AS ?priority) } } ORDER BY ?priority LIMIT 1`;
+    const endpoint = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query);
+    const response = await fetchRetry(endpoint, {
+      headers: { 'User-Agent': UA, 'Accept': 'application/sparql-results+json' },
+    }, 1);
+    if (!response) return null;
+    const data = await response.json();
+    const imageUrl = data?.results?.bindings?.[0]?.image?.value;
+    if (typeof imageUrl !== 'string') return null;
+    const image = new URL(imageUrl);
+    if (image.protocol !== 'https:' || image.hostname !== 'commons.wikimedia.org') return null;
+    const marker = '/wiki/Special:FilePath/';
+    const markerIndex = image.pathname.indexOf(marker);
+    if (markerIndex < 0) return null;
+    const fileName = decodeURIComponent(image.pathname.slice(markerIndex + marker.length)).replace(/_/g, ' ');
+    return fileName ? fetchCommonsFileImage('File:' + fileName) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchCommonsFileImage(fileTitle: string): Promise<string | null> {
   const title = String(fileTitle || '').trim();
   if (!/^File:/i.test(title)) return null;
@@ -298,6 +351,14 @@ export async function POST(request: NextRequest) {
       if (!isDecor && !info.image && imdbMatch) {
         const fallbackPoster = await fetchImdbPoster(imdbMatch[1]);
         if (fallbackPoster) { info.programImage = fallbackPoster; info.image = fallbackPoster; }
+        if (!info.image) {
+          const suggestionPoster = await fetchImdbSuggestionPoster(imdbMatch[1], info.title || String(showName || ''));
+          if (suggestionPoster) { info.programImage = suggestionPoster; info.image = suggestionPoster; }
+        }
+        if (!info.image) {
+          const wikidataImage = await fetchWikidataImageByImdbId(imdbMatch[1]);
+          if (wikidataImage) { info.programImage = wikidataImage; info.image = wikidataImage; }
+        }
       }
       // Only use Wikipedia/Wikimedia as a last resort when IMDb has no image.
       if (!info.image && (isDecor || info.title || showName)) {
