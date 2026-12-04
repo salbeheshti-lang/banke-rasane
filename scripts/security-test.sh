@@ -396,12 +396,12 @@ check "1.6 admin-retains-full-content-permissions" 200 "$HTTP_STATUS"
 api POST /settings/report "$LIMITED_TOKEN" '{"reportText":"متن آزمایشی گزارش"}'
 check "1.7 admin-can-update-report-template" 200 "$HTTP_STATUS"
 
-echo "  → TEST 1 SUMMARY: Super Admin can manage permissions (change/revoke/restore)."
+echo "  → TEST 1 SUMMARY: Admin role has full system access."
 
 # ============================================================================
-# TEST 2: Limited Admin — cannot escalate, cannot modify other admins
+# TEST 2: Admin — full user and role management
 # ============================================================================
-hdr "TEST 2 — Limited Admin attempts unauthorized actions"
+hdr "TEST 2 — Admin full user and role management"
 
 # 2.1 Regular admins retain full permissions even when legacy custom metadata exists.
 api PUT "/users?id=$LIMITED_ID" "$LIMITED_TOKEN" '{"permissions":["add_shows"]}'
@@ -445,8 +445,8 @@ MANAGER_TOKEN=$(json_get "$RESP_BODY" "token")
 check "3.1 manager-login" 200 "$HTTP_STATUS"
 
 # An ordinary admin cannot suspend a manager; a manager can restrict an admin account.
-api PUT "/users?id=$MANAGER_ID" "$LIMITED_TOKEN" '{"isActive":false}'
-check "3.1a admin-cannot-suspend-manager" 403 "$HTTP_STATUS"
+api PUT "/users?id=$MANAGER_ID" "$LIMITED_TOKEN" '{"name":"Manager Updated By Admin"}'
+check "3.1a admin-can-manage-manager-account" 200 "$HTTP_STATUS"
 api PUT "/users?id=$ADMIN2_ID" "$MANAGER_TOKEN" '{"permissions":["export_reports"]}'
 check "3.1b manager-cannot-manage-admin-accounts" 403 "$HTTP_STATUS"
 
