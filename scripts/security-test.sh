@@ -360,7 +360,7 @@ hdr "TEST 1 — Super Admin permissions management"
 
 # Cleanup: if previous test run left these users, delete them first (idempotent test).
 # This makes the script safe to re-run on the same DB (upgrade scenario).
-for username in limited_admin viewer1 admin2 editor1 willbe_suspended newadmin; do
+for username in limited_admin viewer1 admin2 editor1 willbe_suspended newadmin rogue; do
   api GET "/users" "$SUPER_TOKEN"
   # Find user id by username (simple grep — the JSON has "username":"limited_admin","...")
   USER_LINE=$(printf '%s' "$RESP_BODY" | grep -oE "\"id\":[0-9]+,\"username\":\"${username}\"[^}]*" | head -1)
@@ -556,7 +556,7 @@ echo "  → TEST 2 SUMMARY: Limited admin cannot escalate or harm super admin."
 hdr "TEST 3 — Editor role actions"
 
 # 3.1 Create an editor via super admin
-api POST /users "$SUPER_TOKEN" '{"username":"editor1","password":"Password123","role":"editor","name":"Editor One","phone":"09120000099"}'
+api POST /users "$SUPER_TOKEN" '{"username":"editor1","password":"Password123","role":"manager","name":"Editor One","phone":"09120000099"}'
 EDITOR_ID=$(json_num "$RESP_BODY" "id")
 echo "  created editor1 id=$EDITOR_ID"
 
@@ -569,15 +569,15 @@ api POST /auth/login "" '{"username":"viewer1","password":"Password123"}'
 VIEWER_TOKEN=$(json_get "$RESP_BODY" "token")
 check "3.1b viewer-login" 200 "$HTTP_STATUS"
 
-# Shared genres are readable by editors/viewers, but every mutation is admin-only.
+# Shared genres are readable by managers/viewers; managers have operational access.
 api GET /genres "$EDITOR_TOKEN"
-check "3.1c editor-can-read-shared-genres" 200 "$HTTP_STATUS"
-api POST /genres "$EDITOR_TOKEN" '{"id":"editor-forbidden-genre","nameFa":"نباید ساخته شود","color":"#0d7c4a"}'
-check "3.1d editor-cannot-create-genre" 403 "$HTTP_STATUS"
-api PUT "/genres?id=security-test-genre" "$EDITOR_TOKEN" '{"nameFa":"نباید ویرایش شود","color":"#0d7c4a"}'
-check "3.1e editor-cannot-update-genre" 403 "$HTTP_STATUS"
-api DELETE "/genres?id=security-test-genre" "$EDITOR_TOKEN"
-check "3.1f editor-cannot-delete-genre" 403 "$HTTP_STATUS"
+check "3.1c manager-can-read-shared-genres" 200 "$HTTP_STATUS"
+api POST /genres "$EDITOR_TOKEN" '{"id":"manager-test-genre","nameFa":"ژانر مدیر","color":"#0d7c4a"}'
+check "3.1d manager-can-create-genre" 200 "$HTTP_STATUS"
+api PUT "/genres?id=manager-test-genre" "$EDITOR_TOKEN" '{"nameFa":"ژانر مدیر ویرایش‌شده","color":"#0d7c4a"}'
+check "3.1e manager-can-update-genre" 200 "$HTTP_STATUS"
+api DELETE "/genres?id=manager-test-genre" "$EDITOR_TOKEN"
+check "3.1f manager-can-delete-genre" 200 "$HTTP_STATUS"
 api GET /genres "$VIEWER_TOKEN"
 check "3.1g viewer-can-read-shared-genres" 200 "$HTTP_STATUS"
 api POST /genres "$VIEWER_TOKEN" '{"id":"viewer-forbidden-genre","nameFa":"نباید ساخته شود","color":"#0d7c4a"}'
@@ -635,25 +635,21 @@ fi
 api POST /shows "$EDITOR_TOKEN" "{\"num\":99013,\"name\":\"Different Duplicate IMDb\",\"imdb\":\"https://www.imdb.com/title/$DUPLICATE_TEST_IMDB/\"}"
 check "3.3d duplicate-imdb-id-blocked-server-side" 409 "$HTTP_STATUS"
 
-# 3.4 Editor tries to delete the show (should FAIL — no delete_shows for editor)
+# 3.4 Manager has delete permission.
 api DELETE "/shows?num=99001" "$EDITOR_TOKEN"
-echo "  editor tries to delete show → $HTTP_STATUS (should be 401)"
-check "3.4 editor-cant-delete-show" 403 "$HTTP_STATUS"
+check "3.4 manager-can-delete-show" 200 "$HTTP_STATUS"
 
-# 3.5 Editor tries to list users (should FAIL — no manage_users for editor)
+# 3.5 Manager can list users.
 api GET /users "$EDITOR_TOKEN"
-echo "  editor tries to list users → $HTTP_STATUS (should be 401)"
-check "3.5 editor-cant-list-users" 403 "$HTTP_STATUS"
+check "3.5 manager-can-list-users" 200 "$HTTP_STATUS"
 
-# 3.6 Editor tries to create a user (should FAIL — no manage_users)
+# 3.6 Manager can create a viewer.
 api POST /users "$EDITOR_TOKEN" '{"username":"rogue","password":"Password123","role":"viewer","phone":"09120000099"}'
-echo "  editor tries to create user → $HTTP_STATUS (should be 401)"
-check "3.6 editor-cant-create-user" 403 "$HTTP_STATUS"
+check "3.6 manager-can-create-viewer" 200 "$HTTP_STATUS"
 
-# 3.7 Editor tries to view activity log (should FAIL — no view_activity)
+# 3.7 Manager can view the activity log.
 api GET /activity "$EDITOR_TOKEN"
-echo "  editor tries to view activity log → $HTTP_STATUS (should be 401)"
-check "3.7 editor-cant-view-activity" 403 "$HTTP_STATUS"
+check "3.7 manager-can-view-activity" 200 "$HTTP_STATUS"
 
 # 3.8 Editor tries to update the super admin (should FAIL)
 api PUT "/users?id=$SUPER_ID" "$EDITOR_TOKEN" '{"role":"viewer"}'
@@ -736,7 +732,7 @@ echo "  malformed JSON POST /shows → $HTTP_STATUS (should be 400)"
 check "4.6 malformed-json-400" 400 "$HTTP_STATUS"
 
 # 4.7 Cross-user: editor tries to use a path-traversal id
-api PUT "/users?id=../" "$EDITOR_TOKEN" '{"role":"admin"}'
+api PUT "/users?id=../" "$VIEWER_TOKEN" '{"role":"admin"}'
 echo "  editor path traversal → $HTTP_STATUS (should be 403 — authenticated but unauthorized)"
 check "4.7 path-traversal-rejected" 403 "$HTTP_STATUS"
 
