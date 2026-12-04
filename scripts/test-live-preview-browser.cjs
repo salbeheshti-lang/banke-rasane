@@ -247,6 +247,7 @@ let browser;
         diagnostics.pageMetadata.push({
           source: label,
           status: metadataResponse.status,
+          resolverHeader: metadataResponse.headers.get('x-bankresaneh-info-resolver'),
           durationMs: Date.now() - metadataStartedAt,
           responseBytes: Buffer.byteLength(JSON.stringify(metadata)),
           title: metadata.info?.title || null,
@@ -260,6 +261,7 @@ let browser;
           error: metadata.error || null,
         });
         if (expectTitleMismatch) {
+          assert.equal(metadataResponse.headers.get('x-bankresaneh-info-resolver'), 'next-route-v2', label + ' must be handled by the dedicated Next metadata route');
           assert.equal(metadata.info?.title, showName, label + ' must preserve the requested programme title');
           assert.equal(metadata.info?.titleMismatch, true, label + ' must flag a mismatched IMDb title');
           assert.equal(metadata.info?.detectedTitle, 'Baisden After Dark', label + ' must identify the actual IMDb title');
