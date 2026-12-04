@@ -7571,11 +7571,23 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     ctx.fillStyle = 'rgba(240,253,244,.75)'; ctx.font = '26px Vazirmatn, sans-serif';
     ctx.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 1740, 137);
     try {
-      const logo = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath);
-      drawContained(logo, 105, 52, 170, 98);
-    } catch { /* optional organization logo fallback */ }
+      const appMark = await loadImage('/banke-rasane-logo.png');
+      drawContained(appMark, 300, 52, 150, 94);
+    } catch { /* official app mark is optional only if the asset cannot load */ }
+    try {
+      const organizationMark = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath);
+      drawContained(organizationMark, 105, 52, 160, 94);
+    } catch { /* organization mark falls back to the official bundled asset */ }
 
     const firstShow = shows[0] as any;
+    if (typeof firstShow?.programLogo === 'string' && firstShow.programLogo) {
+      try {
+        const programmeMark = await loadImage(firstShow.programLogo);
+        ctx.fillStyle = 'rgba(255,255,255,.96)';
+        ctx.beginPath(); ctx.roundRect(artX + 24, artY + 24, 210, 112, 18); ctx.fill();
+        drawContained(programmeMark, artX + 42, artY + 41, 174, 78);
+      } catch { /* an unavailable optional programme logo must not block the card */ }
+    }
     const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
     const legacyImages = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
     const coverSource = imageList.find((v: unknown) => typeof v === 'string' && v.length > 0)
@@ -7708,18 +7720,26 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
               {directVideoUrl && (
                 <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
                   <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
-                  <video data-testid="social-post-preview-video" src={directVideoUrl} controls playsInline muted preload="metadata"
-                    style={{ width: '100%', maxWidth: '900px', aspectRatio: '16 / 9', objectFit: 'contain', background: '#000', display: 'block', margin: '0 auto' }} />
+                  <div className="relative mx-auto" style={{ width: '100%', maxWidth: '900px', aspectRatio: '16 / 9', background: '#000' }}>
+                    <video data-testid="social-post-preview-video" src={directVideoUrl} controls playsInline muted preload="metadata"
+                      style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+                    <div className="absolute left-3 bottom-3 flex items-center gap-2 rounded-lg px-2 py-1.5" style={{ background: 'rgba(255,255,255,.94)' }}>
+                      <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ width: 74, height: 30, objectFit: 'contain' }} />
+                      <img src={organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath} alt={CLIENT_BRANDING.organizationFa} style={{ width: 64, height: 34, objectFit: 'contain' }} />
+                    </div>
+                  </div>
                 </div>
               )}
               <div className="rounded-xl overflow-hidden" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)' }}>
                 {directVideoUrl && <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر و معرفی برنامه</div>}
-                <div className="flex justify-center items-center px-4 pt-4 pb-2">
+                <div className="flex justify-between items-center gap-4 px-5 pt-4 pb-3">
+                  <img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه"
+                    style={{ width: 120, height: 54, objectFit: 'contain' }} />
                   <img
                     data-testid="social-post-preview-organization-logo"
                     src={organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath}
-                    alt="مانیتورینگ مرکز طرح و برنامه سیما"
-                    style={{ maxWidth: '78%', maxHeight: 76, objectFit: 'contain' }}
+                    alt={CLIENT_BRANDING.organizationFa}
+                    style={{ maxWidth: '58%', height: 58, objectFit: 'contain' }}
                   />
                 </div>
                 {directProgramImageUrl && (
