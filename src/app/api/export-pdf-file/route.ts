@@ -99,6 +99,7 @@ type ShowRow = {
   socialPost?: string;
   tags?: string[];
   videos?: string[];
+  programLogo?: string;
   isFilm?: boolean;
   decorIncluded?: boolean;
 };
