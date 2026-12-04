@@ -81,13 +81,9 @@ async function main() {
       body: JSON.stringify({ username: 'admin', password: 'admin' }),
     });
     assert(login.status === 200 && !!login.data.token, 'default test admin can authenticate');
-    const change = await request('/api/auth/change-password', {
-      method: 'PUT',
-      token: login.data.token,
-      body: JSON.stringify({ oldPassword: 'admin', newPassword: 'SmokeTest!2026' }),
-    });
-    assert(change.status === 200 && !!change.data.token, 'first-login password change unlocks admin permissions');
-    const token = change.data.token;
+    const token = login.data.token;
+    const adminMe = await request('/api/auth/me', { token });
+    assert(adminMe.status === 200 && adminMe.data.role === 'admin', 'admin session is ready immediately after the initial login without a forced password-change step');
 
     const suggestion = await request('/api/suggestions', {
       method: 'POST', token,
@@ -142,13 +138,13 @@ async function main() {
     assert(capacitySave.status === 200 && capacitySave.data.operationalCapacity === 'ظرفیت نمونه برای آزمون' && capacitySave.data.videos?.[0] === editedClip, 'unrelated show edits preserve the previously saved video clip');
     const capacityReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
     assert(capacityReload.status === 200 && capacityReload.data.shows?.[0]?.operationalCapacity === 'ظرفیت نمونه برای آزمون' && capacityReload.data.shows?.[0]?.videos?.[0] === editedClip, 'operational capacity and the saved video clip both persist after a fresh archive search');
-    const viewerCreated = await request('/api/users', { method: 'POST', token, body: JSON.stringify({ username: 'capacity_viewer', password: 'ViewerCap!2026', role: 'viewer', name: 'Capacity Viewer', phone: '09120000001' }) });
+    const genreViewerCreated = await request('/api/users', { method: 'POST', token, body: JSON.stringify({ username: 'capacity_viewer', password: 'ViewerCap!2026', role: 'viewer', name: 'Capacity Viewer', phone: '09120000001' }) });
     assert(viewerCreated.status === 200, 'admin can create an viewer for capacity permission tests');
-    const viewerLogin = await request('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: 'capacity_viewer', password: 'ViewerCap!2026' }) });
+    const genreViewerLogin = await request('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: 'capacity_viewer', password: 'ViewerCap!2026' }) });
     assert(viewerLogin.status === 200 && !!viewerLogin.data.token, 'viewer can authenticate for capacity permission tests');
-    const viewerPassword = await request('/api/auth/change-password', { method: 'PUT', token: viewerLogin.data.token, body: JSON.stringify({ oldPassword: 'ViewerCap!2026', newPassword: 'ViewerCapChanged!2026' }) });
-    assert(viewerPassword.status === 200 && !!viewerPassword.data.token, 'viewer completes the required first-login password change');
-    const viewerCapacityEdit = await request(`/api/shows/${num}`, { method: 'PUT', token: viewerPassword.data.token, body: JSON.stringify({ operationalCapacity: 'تغییر غیرمجاز توسط ویراستار' }) });
+    const viewerMe = await request('/api/auth/me', { token: viewerLogin.data.token });
+    assert(viewerMe.status === 200 && viewerMe.data.role === 'viewer', 'viewer session is ready immediately after login without a forced password-change step');
+    const viewerCapacityEdit = await request(`/api/shows/${num}`, { method: 'PUT', token: viewerLogin.data.token, body: JSON.stringify({ operationalCapacity: 'تغییر غیرمجاز توسط مشاهده‌گر' }) });
     assert(viewerCapacityEdit.status === 403, 'viewer cannot change the admin-only operational capacity field');
 
     const sameRecordUpdate = await request('/api/shows/' + num, {
@@ -239,17 +235,17 @@ async function main() {
     assert(missingPhoneUser.status === 400,
       'API rejects user creation when the required phone number is missing');
 
-    const viewerCreated = await request('/api/users', {
+    const genreViewerCreated = await request('/api/users', {
       method: 'POST', token,
       body: JSON.stringify({ username: 'genre_file_viewer', password: 'ViewerFile!2026', role: 'viewer', name: 'Genre File Viewer', phone: '09120000002' }),
     });
-    assert(viewerCreated.status === 200, 'admin can create a viewer for shared attachment access tests');
-    const viewerLogin = await request('/api/auth/login', {
+    assert(genreViewerCreated.status === 200, 'admin can create a viewer for shared attachment access tests');
+    const genreViewerLogin = await request('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username: 'genre_file_viewer', password: 'ViewerFile!2026' }),
     });
-    assert(viewerLogin.status === 200 && !!viewerLogin.data.token, 'viewer can authenticate to read shared genre attachments');
-    const viewerToken = viewerLogin.data.token;
+    assert(genreViewerLogin.status === 200 && !!genreViewerLogin.data.token, 'viewer can authenticate to read shared genre attachments');
+    const viewerToken = genreViewerLogin.data.token;
     const viewerSuggestion = await request('/api/suggestions', {
       method: 'POST', token: viewerToken,
       body: JSON.stringify({ category: 'پیشنهاد', message: 'پیشنهاد ثبت‌شده از حساب بیننده برای مدیر' }),
