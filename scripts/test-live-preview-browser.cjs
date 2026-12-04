@@ -592,6 +592,11 @@ let cleanupFixtureBase = '';
       await page.getByRole('button', { name: /ویرایش/ }).last().click();
       const autoFetchInput = page.getByPlaceholder('نام برنامه را بالا وارد کنید یا لینک IMDb / Wikipedia / Wikimedia Commons');
       await autoFetchInput.waitFor({ state: 'visible', timeout: 15_000 });
+      await page.route('**/api/auth/me', route => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ user: { id: 1, username: 'preview-admin', role: 'admin', isActive: true } }),
+      }));
       await page.route('**/api/fetch-show-info', route => route.fulfill({
         status: 401,
         contentType: 'application/json',
@@ -604,11 +609,17 @@ let cleanupFixtureBase = '';
       assert.equal(await page.locator('.auto-fetch-button').count(), 1, 'The edit form must remain open after a failed metadata request');
       diagnostics.editorAuthRecovery = { result: 'PASS', sessionProbe: '200', simulatedFeatureStatus: 401, formRemainedOpen: true };
       await page.unroute('**/api/fetch-show-info');
+      await page.unroute('**/api/auth/me');
 
       // A metadata response may succeed while the subsequent image fetch
       // fails. The newly read text must remain in the form and existing artwork
       // must not be cleared or cause a logout.
       const existingEditName = await page.locator('.modal-content input[type="text"]').nth(1).inputValue();
+      await page.route('**/api/auth/me', route => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ user: { id: 1, username: 'preview-admin', role: 'admin', isActive: true } }),
+      }));
       await page.route('**/api/fetch-show-info', route => route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -632,6 +643,7 @@ let cleanupFixtureBase = '';
       diagnostics.editorImageFailureRecovery = { result: 'PASS', existingFormStatePreserved: true, existingArtworkPreserved: true, formRemainedOpen: true };
       await page.unroute('**/api/fetch-show-info');
       await page.unroute('**/api/import-image');
+      await page.unroute('**/api/auth/me');
 
       diagnostics.authenticatedArchive = {
         result: 'PASS',
