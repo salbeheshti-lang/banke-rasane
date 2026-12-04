@@ -7390,6 +7390,22 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       const context = canvas.getContext('2d');
       if (!context) throw new Error('امکان آماده‌سازی تصویر افقی برای انتشار وجود ندارد');
       context.direction = 'rtl';
+      const drawContained = (image: HTMLImageElement, x: number, y: number, width: number, height: number) => {
+        const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+        const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+        context.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
+      };
+      let appLogoImage: HTMLImageElement | null = null;
+      try {
+        appLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const image = document.createElement('img');
+          image.onload = () => resolve(image);
+          image.onerror = () => reject(new Error('BankResaneh logo decode failed'));
+          image.src = '/banke-rasane-logo.png';
+        });
+      } catch {
+        appLogoImage = null;
+      }
       const drawCover = (image: CanvasImageSource, sourceWidth: number, sourceHeight: number, x: number, y: number, width: number, height: number) => {
         const scale = Math.max(width / sourceWidth, height / sourceHeight);
         const sw = width / scale, sh = height / scale;
