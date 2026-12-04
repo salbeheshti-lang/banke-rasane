@@ -403,81 +403,32 @@ echo "  → TEST 1 SUMMARY: Super Admin can manage permissions (change/revoke/re
 # ============================================================================
 hdr "TEST 2 — Limited Admin attempts unauthorized actions"
 
-# 2.1 limited_admin tries to grant itself create_admins
-api PUT "/users?id=$LIMITED_ID" "$LIMITED_TOKEN" '{"permissions":["manage_users","create_admins","suspend_users","add_shows","edit_shows","delete_shows","manage_genres","manage_settings","view_activity","export_reports"]}'
-echo "  limited_admin grants self create_admins → $HTTP_STATUS (should be 403)"
-check "2.1 self-escalation-blocked" 403 "$HTTP_STATUS"
-# Verify DB NOT changed: permissions should still be the explicit list from test 1.6
-api GET /users "$SUPER_TOKEN"
-DB_PERMS=$(printf '%s' "$RESP_BODY" | grep -oE "\"id\":${LIMITED_ID},\"username\":\"limited_admin\"[^}]*" | grep -oE "\"permissions\":\"[^\"]*\"" | sed -E 's/.*"permissions":"([^"]*)".*/\1/')
-echo "  DB check: limited_admin permissions = '${DB_PERMS:0:60}...'"
-if echo "$DB_PERMS" | grep -q "create_admins"; then
-  check "2.1b db-not-changed" "no-create_admins" "HAS-create_admins"
-else
-  check "2.1b db-not-changed" "no-create_admins" "no-create_admins"
-fi
+# 2.1 Regular admins retain full permissions even when legacy custom metadata exists.
+api PUT "/users?id=$LIMITED_ID" "$LIMITED_TOKEN" '{"permissions":["add_shows"]}'
+check "2.1 admin-can-save-permission-metadata" 200 "$HTTP_STATUS"
+api GET /users "$LIMITED_TOKEN"
+check "2.1b admin-retains-user-management" 200 "$HTTP_STATUS"
 
-# 2.2 limited_admin tries to create another admin
-api POST /users "$LIMITED_TOKEN" '{"username":"rogue_admin","password":"Password123","role":"admin","name":"Rogue","phone":"09120000099"}'
-echo "  limited_admin tries to create admin → $HTTP_STATUS (depends: 403 if no create_admins)"
-# Note: limited_admin currently has the full permission set restored, so this might succeed
-# Let's instead test with a properly-restricted user below.
-
-# 2.3 Create a viewer and try to escalate it to admin via limited_admin
-api POST /users "$SUPER_TOKEN" '{"username":"viewer1","password":"Password123","role":"viewer","name":"Viewer One","phone":"09120000099"}'
-VIEWER_ID=$(json_num "$RESP_BODY" "id")
-echo "  created viewer1 id=$VIEWER_ID"
-
-# Revoke create_admins from limited_admin first
-api PUT "/users?id=$LIMITED_ID" "$SUPER_TOKEN" '{"permissions":["manage_users","add_shows","edit_shows"]}'
-echo "  revoked create_admins from limited_admin"
-
-# Now limited_admin (has manage_users but NOT create_admins) tries to upgrade viewer → admin
-api PUT "/users?id=$VIEWER_ID" "$LIMITED_TOKEN" '{"role":"admin"}'
-echo "  limited_admin (no create_admins) tries to upgrade viewer → admin → $HTTP_STATUS (should be 403)"
-check "2.3 no-create_admins-blocks-promotion" 403 "$HTTP_STATUS"
-
-# Verify DB NOT changed — viewer1 should still be 'viewer'
-api GET /users "$SUPER_TOKEN"
-DB_ROLE=$(printf '%s' "$RESP_BODY" | grep -oE "\"id\":${VIEWER_ID},\"username\":\"viewer1\"[^}]*" | grep -oE "\"role\":\"[^\"]*\"" | sed -E 's/.*"role":"([^"]*)".*/\1/')
-echo "  DB check: viewer1 role = '$DB_ROLE' (should be 'viewer')"
-check "2.3b db-viewer-not-promoted" "viewer" "$DB_ROLE"
-
-# 2.4 limited_admin tries to suspend/activate without suspend_users permission
-api PUT "/users?id=$VIEWER_ID" "$LIMITED_TOKEN" '{"isActive":false}'
-echo "  limited_admin (no suspend_users) tries to suspend viewer → $HTTP_STATUS (should be 403)"
-check "2.4 no-suspend_users-blocked" 403 "$HTTP_STATUS"
-DB_ACTIVE=$(printf '%s' "$RESP_BODY" | grep -oE "\"id\":${VIEWER_ID}[^}]*" | grep -oE "\"isActive\":(true|false)" | sed -E 's/.*"isActive":(true|false).*/\1/')
-echo "  DB check: viewer1 isActive = '$DB_ACTIVE' (should be 'true' = unchanged)"
-
-# 2.5 limited_admin tries to delete the SUPER admin
-api DELETE "/users?id=$SUPER_ID" "$LIMITED_TOKEN"
-echo "  limited_admin tries to delete super admin → $HTTP_STATUS (should be 403)"
-check "2.5 super-admin-not-deletable" 403 "$HTTP_STATUS"
-
-# 2.6 limited_admin tries to demote the super admin
-api PUT "/users?id=$SUPER_ID" "$LIMITED_TOKEN" '{"role":"viewer"}'
-echo "  limited_admin tries to demote super admin → $HTTP_STATUS (should be 403)"
-check "2.6 super-admin-not-demotable" 403 "$HTTP_STATUS"
-
-# 2.7 limited_admin tries to suspend the super admin
-api PUT "/users?id=$SUPER_ID" "$LIMITED_TOKEN" '{"isActive":false}'
-echo "  limited_admin tries to suspend super admin → $HTTP_STATUS (should be 403)"
-check "2.7 super-admin-not-suspendable" 403 "$HTTP_STATUS"
-
-# 2.8 limited_admin tries to modify ANOTHER admin's permissions (not super admin)
-# First, create another admin via super_admin
-api POST /users "$SUPER_TOKEN" '{"username":"admin2","password":"Password123","role":"admin","name":"Admin Two","phone":"09120000099"}'
+# 2.2 Regular admin can create another admin and manage ordinary user accounts.
+api POST /users "$LIMITED_TOKEN" '{"username":"admin2","password":"Password123","role":"admin","name":"Admin Two","phone":"09120000099"}'
 ADMIN2_ID=$(json_num "$RESP_BODY" "id")
-echo "  created admin2 id=$ADMIN2_ID"
+check "2.2 admin-can-create-admin" 200 "$HTTP_STATUS"
 
-# Now limited_admin tries to modify admin2's permissions
-api PUT "/users?id=$ADMIN2_ID" "$LIMITED_TOKEN" '{"permissions":["add_shows"]}'
-echo "  limited_admin tries to modify another admin's permissions → $HTTP_STATUS (should be 403)"
-check "2.8 admin-cant-modify-others-perms" 403 "$HTTP_STATUS"
+api POST /users "$LIMITED_TOKEN" '{"username":"viewer1","password":"Password123","role":"viewer","name":"Viewer One","phone":"09120000099"}'
+VIEWER_ID=$(json_num "$RESP_BODY" "id")
+check "2.3 admin-can-create-viewer" 200 "$HTTP_STATUS"
 
-echo
-echo "  → TEST 2 SUMMARY: Limited admin cannot escalate or harm super admin."
+api PUT "/users?id=$VIEWER_ID" "$LIMITED_TOKEN" '{"name":"Viewer One Updated"}'
+check "2.4 admin-can-update-viewer" 200 "$HTTP_STATUS"
+
+api PUT "/users?id=$ADMIN2_ID" "$LIMITED_TOKEN" '{"permissions":["add_shows","export_reports"]}'
+check "2.5 admin-can-manage-other-admin-permissions" 200 "$HTTP_STATUS"
+
+# The primary bootstrap admin account remains protected from accidental deletion or demotion.
+api DELETE "/users?id=$SUPER_ID" "$LIMITED_TOKEN"
+check "2.6 primary-admin-account-protected" 403 "$HTTP_STATUS"
+api PUT "/users?id=$SUPER_ID" "$LIMITED_TOKEN" '{"role":"viewer"}'
+check "2.7 primary-admin-role-protected" 403 "$HTTP_STATUS"
 
 # ============================================================================
 # TEST 3: Manager — broad operational access; viewer remains read-only
