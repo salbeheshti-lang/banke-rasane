@@ -111,8 +111,14 @@ export async function POST(request: NextRequest) {
   const gate = await gatePermission(request, 'export_reports');
   if (!gate.ok) {
     return NextResponse.json(
-      { error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' },
-      { status: gate.status },
+      {
+        error: gate.status === 401
+          ? 'لطفاً دوباره وارد برنامه شوید'
+          : gate.status === 403
+            ? 'مجوز دریافت گزارش برای این حساب فعال نیست'
+            : 'سرویس احراز هویت موقتاً در دسترس نیست؛ دوباره تلاش کنید',
+      },
+      { status: gate.status, headers: { 'Cache-Control': 'no-store' } },
     );
   }
 
@@ -142,9 +148,7 @@ export async function POST(request: NextRequest) {
     // Only administrators/managers may customize the report template.
     // Enforce this on the server too; hiding edit controls in the UI is not
     // an authorization boundary.
-    const canCustomizeReport = gate.user.role === 'admin' ||
-      gate.user.isSuperAdmin === true ||
-      (Array.isArray(gate.user.permissions) && gate.user.permissions.includes('manage_settings'));
+    const canCustomizeReport = gate.user.role === 'admin' || gate.user.role === 'manager' || gate.user.isSuperAdmin === true;
     const title = canCustomizeReport ? text(body.title, saved.title) : text(saved.title);
     const subtitle = canCustomizeReport ? text(body.subtitle, saved.subtitle) : text(saved.subtitle);
     const organization = canCustomizeReport ? text(body.organization, saved.organization) : text(saved.organization);
