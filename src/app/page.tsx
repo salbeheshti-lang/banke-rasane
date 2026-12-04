@@ -9,6 +9,17 @@ import { LangProvider, useLang } from '@/lib/i18n-context';
 import { BrandFooter } from '@/components/brand/BrandFooter';
 import { CLIENT_BRANDING } from '@/lib/branding';
 
+// Lazy client-side PDF generator hook (registered from app start so the
+// live acceptance tests and power users can always produce the exact report
+// the export modal produces — the heavy pdfmake bundle loads on first call).
+if (typeof window !== 'undefined') {
+  (window as unknown as { __bankresanehGeneratePdfReport?: unknown }).__bankresanehGeneratePdfReport =
+    async (payload: import('@/lib/pdf-client').ReportPdfPayload) => {
+      const { generateReportPdfBlob } = await import('@/lib/pdf-client');
+      return generateReportPdfBlob(payload);
+    };
+}
+
 // ============================================
 // TYPES
 // ============================================
@@ -8310,28 +8321,89 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           }),
           signal: controller.signal,
         });
+        const applyPreviewBlob = (blob: Blob) => {
+          const objectUrl = URL.createObjectURL(blob);
+          if (!controller.signal.aborted) {
+            if (pdfObjectUrlRef.current) URL.revokeObjectURL(pdfObjectUrlRef.current);
+            pdfObjectUrlRef.current = objectUrl;
+            setPdfPreviewBlob(blob);
+            setPdfPreviewUrl(objectUrl);
+            setPdfPreviewKey(previewKey);
+          } else {
+            URL.revokeObjectURL(objectUrl);
+          }
+        };
+        const fetchStaticAssetDataUrl = async (path: string): Promise<string> => {
+          try {
+            const assetResponse = await fetch(path, { signal: controller.signal, cache: 'force-cache' });
+            if (!assetResponse.ok) return '';
+            const assetBlob = await assetResponse.blob();
+            if (assetBlob.size < 100) return '';
+            return await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+              reader.onerror = () => resolve('');
+              reader.readAsDataURL(assetBlob);
+            });
+          } catch {
+            return '';
+          }
+        };
+        const fetchSettingsLogoDataUrl = async (): Promise<string> => {
+          try {
+            const logoResponse = await fetchWithSessionRecovery('/api/settings/logo', {
+              headers: authHeaders(),
+              cache: 'no-store',
+              signal: controller.signal,
+            });
+            if (!logoResponse.ok) return '';
+            const logoBlob = await logoResponse.blob();
+            if (logoBlob.size < 100) return '';
+            return await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+              reader.onerror = () => resolve('');
+              reader.readAsDataURL(logoBlob);
+            });
+          } catch {
+            return '';
+          }
+        };
         if (!response.ok) {
-          const error = await response.json().catch(() => ({}));
           if (await confirmSessionExpiry(response)) return;
+          const errorInfo = await response.json().catch(() => ({}));
           if (response.status === 401) {
             throw new Error('نشست شما همچنان معتبر است، اما سرویس گزارش درخواست را نپذیرفت؛ اطلاعات ورود پاک نمی‌شود.');
           }
-          throw new Error(error.error || 'ساخت پیش‌نمایش PDF ناموفق بود');
+          // Cloudflare Workers FREE plan cannot run pdfmake server-side (the
+          // Worker aborts with "exceeded resource limits"). The server answers
+          // with pdfMode:'client' — generate the SAME report in the browser
+          // (unlimited client CPU). Node runtimes never return this marker.
+          if (errorInfo?.pdfMode === 'client' || response.headers.get('x-bankresaneh-pdf-mode') === 'client') {
+            const { generateReportPdfBlob } = await import('@/lib/pdf-client');
+            const [appLogoDataUrl, organizationLogoDataUrl] = await Promise.all([
+              fetchStaticAssetDataUrl('/banke-rasane-logo.png'),
+              fetchSettingsLogoDataUrl(),
+            ]);
+            const clientBlob = await generateReportPdfBlob({
+              shows: preparedShows,
+              title: effectiveTitle,
+              subtitle: effectiveSubtitle,
+              organization: effectiveOrganization,
+              reportText: effectiveReportText,
+              appLogoDataUrl,
+              organizationLogoDataUrl,
+            });
+            applyPreviewBlob(clientBlob);
+            return;
+          }
+          throw new Error(errorInfo.error || 'ساخت پیش‌نمایش PDF ناموفق بود');
         }
         const blob = await response.blob();
         if (blob.type !== 'application/pdf' || blob.size < 8) {
           throw new Error('فایل PDF معتبر برای پیش‌نمایش دریافت نشد');
         }
-        const objectUrl = URL.createObjectURL(blob);
-        if (!controller.signal.aborted) {
-          if (pdfObjectUrlRef.current) URL.revokeObjectURL(pdfObjectUrlRef.current);
-          pdfObjectUrlRef.current = objectUrl;
-          setPdfPreviewBlob(blob);
-          setPdfPreviewUrl(objectUrl);
-          setPdfPreviewKey(previewKey);
-        } else {
-          URL.revokeObjectURL(objectUrl);
-        }
+        applyPreviewBlob(blob);
       } catch (error) {
         if (!controller.signal.aborted || timedOut) {
           setPdfPreviewError(timedOut

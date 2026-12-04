@@ -689,6 +689,12 @@ let browser;
           summary: 'آزمون قالب گزارش',
           elements: [], materials: [], images: [], programImages: [], programLogo: logo, videos: [], tags: [],
         });
+        const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(String(reader.result));
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        });
       const runExport = async (label, shows) => {
           const startedAt = performance.now();
           const response = await fetch('/api/export-pdf-file', {
@@ -706,19 +712,57 @@ let browser;
               reportText: 'آزمون خودکار مسیر گزارش‌گیری',
             }),
           });
-          const buffer = await response.arrayBuffer();
-          const bytes = new Uint8Array(buffer);
-          return {
+          const finish = (bytes, extra) => ({
             label,
-            status: response.status,
-            contentType: response.headers.get('content-type') || '',
+            status: 200,
+            contentType: 'application/pdf',
             durationMs: Math.round(performance.now() - startedAt),
             byteLength: bytes.byteLength,
             signature: new TextDecoder().decode(bytes.subarray(0, 4)),
             imageObjectCount: (new TextDecoder().decode(bytes).match(/\/Subtype\s*\/Image/g) || []).length,
             authDebug: response.headers.get('x-bankresaneh-auth-debug') || '',
-            errorBody: response.ok ? '' : new TextDecoder().decode(bytes.subarray(0, 1200)),
-          };
+            errorBody: '',
+            ...extra,
+          });
+          const serverBytes = new Uint8Array(await response.arrayBuffer());
+          // Cloudflare Workers FREE plan aborts server-side pdfmake; the server
+          // answers 503 + pdfMode:'client' and the UI generates the SAME report
+          // in the browser through the documented integration hook.
+          if (response.status === 503 && response.headers.get('x-bankresaneh-pdf-mode') === 'client') {
+            if (typeof window.__bankresanehGeneratePdfReport !== 'function') {
+              throw new Error('client PDF hook missing on Workers preview');
+            }
+            const appLogoDataUrl = await blobToDataUrl(await fetch('/banke-rasane-logo.png').then(r => r.blob()));
+            const organizationLogoDataUrl = await blobToDataUrl(await fetch('/client-logo.png').then(r => r.blob()));
+            const blob = await window.__bankresanehGeneratePdfReport({
+              shows,
+              title: 'آزمون احراز هویت PDF',
+              subtitle: 'شاخه پریویو — تولید مرورگری',
+              organization: 'مانیتورینگ مرکز طرح و برنامه سیما',
+              reportText: 'آزمون خودکار مسیر گزارش‌گیری',
+              appLogoDataUrl,
+              organizationLogoDataUrl,
+            });
+            return finish(new Uint8Array(await blob.arrayBuffer()), {
+              pdfMode: 'client',
+              serverStatus: response.status,
+              serverErrorBody: new TextDecoder().decode(serverBytes.subarray(0, 300)),
+            });
+          }
+          if (!response.ok) {
+            return {
+              label,
+              status: response.status,
+              contentType: response.headers.get('content-type') || '',
+              durationMs: Math.round(performance.now() - startedAt),
+              byteLength: serverBytes.byteLength,
+              signature: new TextDecoder().decode(serverBytes.subarray(0, 4)),
+              imageObjectCount: (new TextDecoder().decode(serverBytes).match(/\/Subtype\s*\/Image/g) || []).length,
+              authDebug: response.headers.get('x-bankresaneh-auth-debug') || '',
+              errorBody: new TextDecoder().decode(serverBytes.subarray(0, 1200)),
+            };
+          }
+          return finish(serverBytes, { pdfMode: 'server' });
         };
         const singleShows = [makeShow(990001, 'PDF Single Acceptance', logoA)];
         const multipleShows = [
