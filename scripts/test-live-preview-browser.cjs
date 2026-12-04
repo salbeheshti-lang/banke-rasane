@@ -25,8 +25,8 @@ assert.equal(thumbnailLogic.includes('decorIncluded'), false,
   'Decor classification flags must never suppress archive-card images');
 assert.ok(/show\.hasImage === true \|\| \(show\.hasImage === undefined && !!show\.imageSource\)/.test(thumbnailLogic),
   'The database image endpoint must only be used when the API confirms a BLOB or omits the legacy existence flag');
-assert.ok(appSource.includes("fetch('/api/import-image'"),
-  'Image import must use the same-origin Worker route');
+assert.ok(appSource.includes("fetchWithSessionRecovery('/api/import-image'"),
+  'Image import must use the same-origin Worker route with one safe retry for a transient feature 401');
 assert.equal(appSource.includes("fetch(getApiUrl('api/import-image')"), false,
   'Image import must not bypass the Worker through the direct API host');
 const binaryPdfSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
