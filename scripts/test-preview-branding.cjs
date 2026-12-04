@@ -66,6 +66,8 @@ async function localCheck() {
   const fetchInfoSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'fetch-show-info', 'route.ts'), 'utf8');
   assert(fetchInfoSource.includes('fetchImdbSuggestionPoster'), 'IMDb import must try the exact-ID public suggestion poster fallback');
   assert(fetchInfoSource.includes('P3383') && fetchInfoSource.includes('P18'), 'IMDb import must prefer exact Wikidata title posters before general images');
+  assert(fetchInfoSource.includes('OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE') && fetchInfoSource.includes('ayuready'), 'Ayuready artwork fallback must be keyed by programme title, not the mismatched IMDb ID');
+  assert(fetchInfoSource.includes('titleMismatch') && fetchInfoSource.includes('detectedTitle'), 'Mismatched IMDb IDs must be detected and their metadata rejected');
   assert(fetchInfoSource.includes('if (!info.programImage && imdbMatch)'), 'Exact IMDb poster fallback must run in decor mode without overwriting decor artwork');
   assert(fetchInfoSource.includes("['en', 'fa', 'ja']") && fetchInfoSource.includes("pageTitle.replace(/\\s+/g, '')"), 'Programme image fallback must include Japanese Wikipedia titles with whitespace-insensitive matching');
   const edgeImageSource = fs.readFileSync(path.join(process.cwd(), 'src', 'lib', 'edge-image-fetch.ts'), 'utf8');
@@ -76,6 +78,7 @@ async function localCheck() {
   assert(!pdfSource.includes('show.images') && !pdfSource.includes('show.programImages') && !pdfSource.includes('show.imageSource'), 'PDF export must never embed programme gallery photos or card artwork');
 
   assert(pageSource.includes('const directProgramImageUrl') && pageSource.includes('organizationLogoPreviewUrl'), 'Social post preview must compose the programme artwork and organization logo');
+  assert(pageSource.includes('info.titleMismatch') && pageSource.includes('لینک IMDb مربوط به'), 'The import form must warn when an IMDb link points to a different title');
   for (const marker of ['social-post-preview-video', 'social-post-preview-cover', 'social-post-preview-organization-logo', 'social-post-preview-program-logo']) assert(pageSource.includes(marker), 'Social post preview source is missing marker: ' + marker);
   const listStart = pageSource.indexOf('function ProgramListRow(');
   const listEnd = pageSource.indexOf('function ShowDetailsModal(', listStart);
