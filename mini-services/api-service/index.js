@@ -1183,7 +1183,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/settings/logo' && method === 'POST') {
-      const user = requireRole(req, ['admin']);
+      const user = requireRole(req, ['admin', 'manager']);
       if (!user) return permissionFailure(req, 'فقط مدیر سیستم یا مدیر دارای مجوز مدیریت تنظیمات می‌تواند لوگوی گزارش را تغییر دهد');
       try {
         const form = await req.formData();
