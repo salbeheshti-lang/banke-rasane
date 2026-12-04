@@ -24,6 +24,11 @@ export function BrandFooter({ variant = 'dark', withBottomNav = false }: { varia
   const isLight = variant === 'light';
   const isCompact = variant === 'compact';
   const isLogin = variant === 'login';
+  // Mobile bottom-nav pages render a much tighter footer: the bottom dock
+  // already consumes ~84px, so a full-size stacked footer pushed the page
+  // content up and felt oversized on phones.
+  const isMobileCompact = withBottomNav;
+  const compact = isCompact || isMobileCompact;
 
   const bg = isLight
     ? 'rgba(248, 250, 252, 0.92)'
@@ -43,9 +48,15 @@ export function BrandFooter({ variant = 'dark', withBottomNav = false }: { varia
         borderTop: isLogin ? 'none' : `1px solid ${borderColor}`,
         backdropFilter: isLogin ? 'none' : 'blur(8px)',
         WebkitBackdropFilter: isLogin ? 'none' : 'blur(8px)',
-        padding: isLogin ? '1rem 1rem calc(1rem + env(safe-area-inset-bottom))' : isCompact ? '0.6rem 1rem' : '0.9rem 1.25rem',
+        padding: isLogin
+          ? '1rem 1rem calc(1rem + env(safe-area-inset-bottom))'
+          : isMobileCompact ? '0.45rem 1rem' : isCompact ? '0.6rem 1rem' : '0.9rem 1.25rem',
         zIndex: 30,
-        paddingBottom: isLogin ? 'calc(1rem + env(safe-area-inset-bottom))' : withBottomNav ? 'calc(84px + env(safe-area-inset-bottom))' : 'max(0.6rem, env(safe-area-inset-bottom))',
+        paddingBottom: isLogin
+          ? 'calc(1rem + env(safe-area-inset-bottom))'
+          : withBottomNav
+            ? 'calc(78px + env(safe-area-inset-bottom))'
+            : 'max(0.6rem, env(safe-area-inset-bottom))',
       }}
     >
       {isLogin ? (
@@ -97,12 +108,12 @@ export function BrandFooter({ variant = 'dark', withBottomNav = false }: { varia
         </div>
       ) : (
       <div
-        className="flex flex-col sm:flex-row items-center justify-between"
+        className={isMobileCompact ? 'flex items-center justify-between' : 'flex flex-col sm:flex-row items-center justify-between'}
         data-testid="app-brand-footer"
         style={{
           maxWidth: '1400px',
           margin: '0 auto',
-          gap: '0.75rem',
+          gap: isMobileCompact ? '0.5rem' : '0.75rem',
           flexWrap: 'wrap',
         }}
       >
@@ -111,11 +122,11 @@ export function BrandFooter({ variant = 'dark', withBottomNav = false }: { varia
           <Image
             src="/banke-rasane-logo.png"
             alt={t('app.title')}
-            width={isCompact ? 90 : 110}
-            height={isCompact ? 24 : 30}
+            width={isMobileCompact ? 76 : isCompact ? 90 : 110}
+            height={isMobileCompact ? 21 : isCompact ? 24 : 30}
             style={{ filter: isLight ? 'none' : 'brightness(1.1) saturate(1.1)' }}
           />
-          {!isCompact && (
+          {!compact && (
             <span style={{ color: subTextColor, fontSize: '0.7rem', fontWeight: 500 }}>
               {t('footer.copyright').replace('{year}', currentYear)}
             </span>
@@ -124,7 +135,7 @@ export function BrandFooter({ variant = 'dark', withBottomNav = false }: { varia
 
         {/* Center divider */}
         <div
-          className="w-10 h-px sm:w-px sm:h-7"
+          className={isMobileCompact ? 'w-px h-5' : 'w-10 h-px sm:w-px sm:h-7'}
           aria-hidden="true"
           style={{
             background: dividerColor,
@@ -136,18 +147,18 @@ export function BrandFooter({ variant = 'dark', withBottomNav = false }: { varia
         <div
           style={{
             display: 'flex',
-            flexDirection: 'column',
+            flexDirection: isMobileCompact ? 'row' : 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: '0.28rem',
-            minWidth: isCompact ? '112px' : '180px',
+            gap: isMobileCompact ? '0.4rem' : '0.28rem',
+            minWidth: isMobileCompact ? 'auto' : isCompact ? '112px' : '180px',
           }}
         >
           <Image
             src={isLight ? CLIENT_BRANDING.logoColorPath : CLIENT_BRANDING.logoWhitePath}
             alt={CLIENT_BRANDING.organizationFa}
-            width={isCompact ? 34 : 48}
-            height={isCompact ? 34 : 48}
+            width={isMobileCompact ? 26 : isCompact ? 34 : 48}
+            height={isMobileCompact ? 26 : isCompact ? 34 : 48}
             style={{
               display: 'block',
               opacity: isLight ? 1 : 1,
@@ -159,13 +170,13 @@ export function BrandFooter({ variant = 'dark', withBottomNav = false }: { varia
             style={{
               display: 'block',
               color: textColor,
-              fontSize: isCompact ? '0.62rem' : '0.76rem',
+              fontSize: isMobileCompact ? '0.58rem' : isCompact ? '0.62rem' : '0.76rem',
               fontWeight: 700,
-              lineHeight: 1.65,
+              lineHeight: isMobileCompact ? 1.25 : 1.65,
               textAlign: 'center',
               whiteSpace: 'normal',
               textWrap: 'balance',
-              maxWidth: isCompact ? '132px' : '220px',
+              maxWidth: isMobileCompact ? '168px' : isCompact ? '132px' : '220px',
             }}
           >
             {CLIENT_BRANDING.organizationFa}
