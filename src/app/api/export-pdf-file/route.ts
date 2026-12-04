@@ -240,12 +240,11 @@ export async function POST(request: NextRequest) {
         section: { fontSize: 14, bold: true, color: brandGreen, margin: [0, 16, 0, 8] },
         small: { fontSize: 8, color: '#64748B' },
       },
-      header: (_page: number) => {
-          margin: [32, 14, 32, 4],
-          columns: headerColumns,
-          columnGap: 8,
-        };
-      },
+      header: (_page: number) => ({
+        margin: [32, 14, 32, 4],
+        columns: headerColumns,
+        columnGap: 8,
+      }),
       footer: (page: number, pages: number) => {
         if (page === 1) return null;
         return {
