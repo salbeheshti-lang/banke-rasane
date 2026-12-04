@@ -7449,55 +7449,28 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         const sourceHeight = 'videoHeight' in coverMedia ? coverMedia.videoHeight : coverMedia.naturalHeight;
         if (sourceWidth > 0 && sourceHeight > 0) drawCover(coverMedia, sourceWidth, sourceHeight, 0, 0, 1920, 1080);
       }
-      context.save();
-      context.shadowColor = 'rgba(5,25,20,.48)';
-      context.shadowBlur = 54;
-      context.shadowOffsetX = -12;
-      context.shadowOffsetY = -18;
-      const plaque = new Path2D();
-      plaque.moveTo(1430, 650); plaque.lineTo(1920, 565); plaque.lineTo(1920, 1080); plaque.lineTo(1195, 1080); plaque.closePath();
-      const glass = context.createLinearGradient(1280, 620, 1900, 1080);
-      glass.addColorStop(0, 'rgba(232,246,239,.70)');
-      glass.addColorStop(.42, 'rgba(207,231,218,.56)');
-      glass.addColorStop(1, 'rgba(16,91,67,.66)');
-      context.fillStyle = glass;
-      context.fill(plaque);
-      context.restore();
-      context.save();
-      context.clip(plaque);
-      drawRibbon(1450, 650, 1240, 1040, 76);
-      const sheen = context.createLinearGradient(1320, 620, 1870, 1020);
-      sheen.addColorStop(0, 'rgba(255,255,255,.50)');
-      sheen.addColorStop(.24, 'rgba(255,255,255,.06)');
-      sheen.addColorStop(.62, 'rgba(255,255,255,.16)');
-      sheen.addColorStop(1, 'rgba(255,255,255,.02)');
-      context.fillStyle = sheen;
-      context.fillRect(1180, 560, 800, 560);
-      context.strokeStyle = 'rgba(255,255,255,.76)';
-      context.lineWidth = 3;
-      context.beginPath(); context.moveTo(1430,650); context.lineTo(1920,565); context.stroke();
-      context.strokeStyle = 'rgba(202,166,83,.98)';
-      context.lineWidth = 7;
-      context.beginPath(); context.moveTo(1405,665); context.lineTo(1895,580); context.stroke();
-      context.strokeStyle = 'rgba(21,105,76,.88)';
-      context.lineWidth = 13;
-      context.beginPath(); context.moveTo(1210,1060); context.lineTo(1910,1060); context.stroke();
+      const architecture = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('cinematic glass overlay failed to load'));
+        image.src = '/cinematic-layers-overlay.svg';
+      });
+      context.drawImage(architecture, 0, 0, 1920, 1080);
       const heading = shows.length === 1 ? String(shows[0]?.name || '') : 'برنامه‌های منتخب';
       context.direction = 'rtl';
       context.textAlign = 'center';
-      context.shadowColor = 'rgba(0,35,25,.32)';
-      context.shadowBlur = 18;
-      context.shadowOffsetY = 5;
-      context.fillStyle = '#123e31';
-      context.font = 'bold 78px Vazirmatn, sans-serif';
-      context.fillText(heading, 1570, 825, 610);
+      context.shadowColor = 'rgba(0,0,0,.62)';
+      context.shadowBlur = 22;
+      context.shadowOffsetY = 4;
+      context.fillStyle = '#fffaf0';
+      context.font = 'bold 76px Vazirmatn, sans-serif';
+      context.fillText(heading, 1510, 790, 650);
       context.shadowBlur = 0;
       context.shadowOffsetY = 0;
-      context.fillStyle = 'rgba(255,255,255,.34)';
-      context.fillRect(1325,875,540,2);
-      if (appLogoImage) drawContained(appLogoImage,1430,905,170,112);
-      if (organizationLogoImage) drawContained(organizationLogoImage,1640,905,170,112);
-      context.restore();
+      context.fillStyle = 'rgba(236,207,145,.9)';
+      context.fillRect(1230, 835, 560, 2);
+      if (appLogoImage) drawContained(appLogoImage, 1320, 865, 190, 130);
+      if (organizationLogoImage) drawContained(organizationLogoImage, 1550, 865, 190, 130);
       context.strokeStyle = 'rgba(255,255,255,.22)';
       context.lineWidth = 2;
       context.strokeRect(8,8,1904,1072);
@@ -7588,86 +7561,25 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     if (coverSource) {
       try { const artwork = await loadImage(coverSource); drawCover(artwork, 0, 0, 1920, 1080); } catch {}
     }
-    // Floating, diagonal glass piece occupies only the lower-right corner.
-    ctx.save();
-    ctx.shadowColor = 'rgba(5,25,20,.48)'; ctx.shadowBlur = 54; ctx.shadowOffsetX = -12; ctx.shadowOffsetY = -18;
-    const plaque = new Path2D();
-    plaque.moveTo(1430, 650); plaque.lineTo(1920, 565); plaque.lineTo(1920, 1080); plaque.lineTo(1195, 1080);
-    plaque.closePath();
-    const glass = ctx.createLinearGradient(1280, 620, 1900, 1080);
-    glass.addColorStop(0, 'rgba(232,246,239,.70)');
-    glass.addColorStop(.42, 'rgba(207,231,218,.56)');
-    glass.addColorStop(1, 'rgba(16,91,67,.66)');
-    ctx.fillStyle = glass; ctx.fill(plaque);
-    ctx.restore();
-    // Refractive inner layers, bevels and restrained emerald/gold cuts.
-    ctx.save(); ctx.clip(plaque);
-    // Integrated cinematic film ribbon: a translucent, perforated strip follows
-    // the plaque's left diagonal edge without covering the programme title or marks.
-    const drawGlassFilmRibbon = (x1: number, y1: number, x2: number, y2: number, ribbonWidth: number) => {
-      const dx = x2 - x1, dy = y2 - y1;
-      const length = Math.hypot(dx, dy);
-      const angle = Math.atan2(dy, dx);
-      ctx.save();
-      ctx.translate(x1, y1);
-      ctx.rotate(angle);
-      ctx.shadowColor = 'rgba(0,0,0,.42)';
-      ctx.shadowBlur = 22;
-      ctx.shadowOffsetY = 8;
-      const ribbon = ctx.createLinearGradient(0, -ribbonWidth / 2, 0, ribbonWidth / 2);
-      ribbon.addColorStop(0, 'rgba(6,24,19,.88)');
-      ribbon.addColorStop(.48, 'rgba(17,91,67,.76)');
-      ribbon.addColorStop(1, 'rgba(3,19,15,.92)');
-      ctx.fillStyle = ribbon;
-      ctx.fillRect(0, -ribbonWidth / 2, length, ribbonWidth);
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetY = 0;
-      ctx.strokeStyle = 'rgba(226,190,108,.96)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(1, -ribbonWidth / 2 + 2, length - 2, ribbonWidth - 4);
-      ctx.strokeStyle = 'rgba(89,190,145,.88)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(1, -ribbonWidth / 2 + 8, length - 2, ribbonWidth - 16);
-      // Individual perforations make the film identity unmistakable.
-      for (let x = 16; x < length - 12; x += 34) {
-        ctx.fillStyle = 'rgba(226,238,226,.82)';
-        ctx.strokeStyle = 'rgba(222,181,91,.76)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.roundRect(x, -ribbonWidth / 2 + 11, 19, 10, 3); ctx.fill(); ctx.stroke();
-        ctx.beginPath(); ctx.roundRect(x, ribbonWidth / 2 - 21, 19, 10, 3); ctx.fill(); ctx.stroke();
-        if (x + 25 < length) {
-          ctx.strokeStyle = 'rgba(255,255,255,.18)';
-          ctx.lineWidth = 1;
-          ctx.beginPath(); ctx.moveTo(x + 25, -ribbonWidth / 2 + 13); ctx.lineTo(x + 25, ribbonWidth / 2 - 13); ctx.stroke();
-        }
-      }
-      ctx.restore();
-    };
-    drawGlassFilmRibbon(1450, 650, 1240, 1040, 76);
-    const sheen = ctx.createLinearGradient(1320, 620, 1870, 1020);
-    sheen.addColorStop(0, 'rgba(255,255,255,.50)'); sheen.addColorStop(.24, 'rgba(255,255,255,.06)'); sheen.addColorStop(.62, 'rgba(255,255,255,.16)'); sheen.addColorStop(1, 'rgba(255,255,255,.02)');
-    ctx.fillStyle = sheen; ctx.fillRect(1180, 560, 800, 560);
-    ctx.globalCompositeOperation = 'screen';
-    const lightWave = ctx.createLinearGradient(1300, 680, 1900, 930);
-    lightWave.addColorStop(0, 'rgba(255,255,255,0)'); lightWave.addColorStop(.46, 'rgba(255,255,255,.02)'); lightWave.addColorStop(.54, 'rgba(255,255,255,.42)'); lightWave.addColorStop(.62, 'rgba(255,255,255,.03)'); lightWave.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = lightWave; ctx.beginPath(); ctx.moveTo(1240,880); ctx.quadraticCurveTo(1540,700,1970,790); ctx.lineTo(1970,835); ctx.quadraticCurveTo(1540,745,1240,925); ctx.closePath(); ctx.fill();
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.strokeStyle = 'rgba(255,255,255,.76)'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(1430,650); ctx.lineTo(1920,565); ctx.stroke();
-    ctx.strokeStyle = 'rgba(202,166,83,.98)'; ctx.lineWidth = 7;
-    ctx.beginPath(); ctx.moveTo(1405,665); ctx.lineTo(1895,580); ctx.stroke();
-    ctx.strokeStyle = 'rgba(21,105,76,.88)'; ctx.lineWidth = 13;
-    ctx.beginPath(); ctx.moveTo(1210,1060); ctx.lineTo(1910,1060); ctx.stroke();
-    // Compact title and equal-sized official marks, aligned on one baseline.
+    // The Blender-designed layered-glass architecture is a transparent overlay;
+    // the same asset is used by preview, manual export and direct send.
+    const architecture = await loadImage('/cinematic-layers-overlay.svg');
+    ctx.drawImage(architecture, 0, 0, 1920, 1080);
     const heading = shows.length === 1 ? String(firstShow?.name || '') : 'برنامه‌های منتخب';
-    ctx.direction='rtl'; ctx.textAlign='center';
-    ctx.shadowColor='rgba(0,35,25,.32)'; ctx.shadowBlur=18; ctx.shadowOffsetY=5;
-    ctx.fillStyle='#123e31'; ctx.font='bold 78px Vazirmatn, sans-serif';
-    ctx.fillText(heading, 1570, 825, 610); ctx.shadowBlur=0; ctx.shadowOffsetY=0;
-    ctx.fillStyle='rgba(255,255,255,.34)'; ctx.fillRect(1325,875,540,2);
-    try { const appMark=await loadImage('/banke-rasane-logo.png'); drawContained(appMark,1430,905,170,112); } catch {}
-    try { const orgMark=await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath); drawContained(orgMark,1640,905,170,112); } catch {}
-    ctx.restore();
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'center';
+    ctx.shadowColor = 'rgba(0,0,0,.62)';
+    ctx.shadowBlur = 22;
+    ctx.shadowOffsetY = 4;
+    ctx.fillStyle = '#fffaf0';
+    ctx.font = 'bold 76px Vazirmatn, sans-serif';
+    ctx.fillText(heading, 1510, 790, 650);
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.fillStyle = 'rgba(236,207,145,.9)';
+    ctx.fillRect(1230, 835, 560, 2);
+    try { const appMark=await loadImage('/banke-rasane-logo.png'); drawContained(appMark,1320,865,190,130); } catch {}
+    try { const orgMark=await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath); drawContained(orgMark,1550,865,190,130); } catch {}
     // No heavy frame around the photograph; only a fine inset glint.
     ctx.strokeStyle='rgba(255,255,255,.22)'; ctx.lineWidth=2; ctx.strokeRect(8,8,1904,1064);
     canvas.toBlob(async (blob) => {
@@ -7765,25 +7677,24 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                 {directProgramImageUrl ? <img src={directProgramImageUrl} alt={shows[0].name}
                   style={{ position:'absolute',inset:0,width:'100%',height:'100%',objectFit:'cover' }}
                   onError={(e)=>{(e.target as HTMLImageElement).style.display='none';}} /> : null}
-                <div className="absolute pointer-events-none" style={{right:0,bottom:0,width:'43%',height:'47%',clipPath:'polygon(28% 16%,100% 0,100% 100%,0 100%)',background:'linear-gradient(138deg,rgba(244,255,249,.68),rgba(209,235,220,.48) 48%,rgba(16,91,67,.62))',backdropFilter:'blur(18px) saturate(145%)',WebkitBackdropFilter:'blur(18px) saturate(145%)',boxShadow:'-18px -18px 38px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.82),inset 0 -2px 0 rgba(12,75,53,.34)'}} />
-                <div className="absolute pointer-events-none" style={{right:0,bottom:0,width:'43%',height:'47%',clipPath:'polygon(28% 16%,100% 0,100% 100%,0 100%)',background:'linear-gradient(115deg,transparent 35%,rgba(255,255,255,.24) 48%,transparent 58%)'}} />
-                <div className="absolute pointer-events-none" style={{right:0,bottom:'45%',width:'34%',height:'2px',transform:'rotate(-9deg)',transformOrigin:'right center',background:'linear-gradient(90deg,transparent,rgba(255,255,255,.95),rgba(207,171,91,.98))',filter:'drop-shadow(0 2px 5px rgba(0,0,0,.35))'}} />
-                <div className="absolute pointer-events-none" style={{right:0,bottom:0,width:'40%',height:'5px',background:'linear-gradient(90deg,rgba(18,103,73,.1),rgba(18,103,73,.95))',boxShadow:'0 -2px 12px rgba(255,255,255,.22)'}} />
-                {/* Cinematic perforated film ribbon follows the plaque's diagonal edge. */}
-                <div aria-hidden="true" className="absolute pointer-events-none" style={{left:'3%',bottom:'2%',width:'59%',height:'15%',transform:'rotate(-62deg)',transformOrigin:'left bottom',border:'2px solid rgba(222,185,104,.98)',borderRadius:5,background:'linear-gradient(180deg,rgba(5,25,20,.94),rgba(17,91,67,.82) 48%,rgba(3,19,15,.96)),repeating-linear-gradient(90deg,transparent 0 12px,rgba(239,247,239,.88) 12px 22px,transparent 22px 34px),repeating-linear-gradient(90deg,transparent 0 12px,rgba(239,247,239,.88) 12px 22px,transparent 22px 34px)',backgroundSize:'100% 100%,100% 8px,100% 8px',backgroundPosition:'center,center top,center bottom',backgroundRepeat:'no-repeat',boxShadow:'0 12px 22px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.35),inset 0 -2px 0 rgba(5,36,26,.8)'}}>
-                  <div style={{position:'absolute',inset:5,border:'1px solid rgba(91,190,145,.9)',borderRadius:2,pointerEvents:'none'}} />
-                </div>
-                <div className="absolute flex flex-col items-center justify-end" style={{right:'2.5%',bottom:'3%',width:'36%',height:'38%',padding:'0 2% 2%',textAlign:'center'}}>
-                  <div className="font-bold text-lg sm:text-xl md:text-2xl lg:text-3xl" style={{color:'#123e31',textShadow:'0 3px 12px rgba(255,255,255,.58),0 5px 16px rgba(0,0,0,.22)',lineHeight:1.35,overflowWrap:'anywhere'}}>
+                <img
+                  src="/cinematic-layers-overlay.svg"
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  style={{position:'absolute',inset:0,width:'100%',height:'100%',objectFit:'fill',pointerEvents:'none'}}
+                />
+                <div className="absolute flex flex-col items-center justify-end" style={{right:'4%',bottom:'7%',width:'39%',height:'35%',padding:'0 2% 2%',textAlign:'center'}}>
+                  <div className="font-bold text-lg sm:text-xl md:text-2xl lg:text-3xl" style={{color:'#fffaf0',textShadow:'0 3px 8px rgba(0,0,0,.9),0 0 22px rgba(0,0,0,.75)',lineHeight:1.35,overflowWrap:'anywhere'}}>
                     {shows.length===1?shows[0].name:'برنامه‌های منتخب'}
                   </div>
-                  <div className="mt-2 mb-2" style={{width:'84%',height:'1px',background:'linear-gradient(90deg,transparent,rgba(193,153,69,.95),rgba(255,255,255,.9),transparent)'}} />
-                  <div className="flex items-center justify-center gap-3 w-full" style={{height:'32%',maxHeight:48}}>
-                    <img data-testid="social-post-preview-program-logo" src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{width:'38%',height:'100%',objectFit:'contain',filter:'drop-shadow(0 2px 5px rgba(0,0,0,.18))'}} />
-                    <img data-testid="social-post-preview-organization-logo" src={organizationLogoPreviewUrl||CLIENT_BRANDING.logoColorPath} alt={CLIENT_BRANDING.organizationFa} style={{width:'38%',height:'100%',objectFit:'contain',filter:'drop-shadow(0 2px 5px rgba(0,0,0,.18))'}} />
+                  <div className="mt-2 mb-2" style={{width:'84%',height:'2px',background:'linear-gradient(90deg,transparent,rgba(236,207,145,.95),transparent)',boxShadow:'0 1px 8px rgba(0,0,0,.55)'}} />
+                  <div className="flex items-center justify-center gap-3 w-full" style={{height:'34%',maxHeight:52}}>
+                    <img data-testid="social-post-preview-program-logo" src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{width:'38%',height:'100%',objectFit:'contain',filter:'drop-shadow(0 3px 8px rgba(0,0,0,.8))'}} />
+                    <img data-testid="social-post-preview-organization-logo" src={organizationLogoPreviewUrl||CLIENT_BRANDING.logoColorPath} alt={CLIENT_BRANDING.organizationFa} style={{width:'38%',height:'100%',objectFit:'contain',filter:'drop-shadow(0 3px 8px rgba(0,0,0,.8))'}} />
                   </div>
                 </div>
-                <div className="absolute inset-0 pointer-events-none rounded-xl" style={{border:'1px solid rgba(255,255,255,.24)',boxShadow:'inset 0 0 0 1px rgba(201,168,93,.22)'}} />
+                <div className="absolute inset-0 pointer-events-none rounded-xl" style={{border:'1px solid rgba(255,255,255,.18)',boxShadow:'inset 0 0 0 1px rgba(255,255,255,.06)'}} />
               </div>
               <div className="px-2">
                 <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
