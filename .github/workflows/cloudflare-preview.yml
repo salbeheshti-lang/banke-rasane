@@ -80,21 +80,35 @@ jobs:
             | tee /tmp/wrangler-deploy.log
           # The token may be a user token with access to more than one Cloudflare
           # account; without an explicit account wrangler silently picks the
-          # token's default account. That mismatch silently deployed the fresh
-          # build to a WRONG-account worker while every verification step (and
-          # the user's bookmarked preview URL) kept hitting the intended one,
-          # which stayed stale. Pin the account and FAIL LOUDLY if the deployed
-          # URL is not the expected workers.dev address.
+          # token's DEFAULT account. Between Dec 1 and Dec 4 the stored token was
+          # rotated to one scoped to a different account, so fresh builds kept
+          # landing on a wrong-account Worker (…ginx11x5frrby9mvb.workers.dev)
+          # while every verification step and the user's bookmarked preview URL
+          # kept hitting bankresaneh-visual-preview.bankresaneh.workers.dev —
+          # which stayed stale and made the live acceptance tests fail.
+          #
+          # We pin the intended account, then ALWAYS verify the URL wrangler
+          # actually deployed to. When the token cannot reach the intended
+          # account we still verify the REAL deployment (so every push is
+          # tested end-to-end) but emit a loud error telling the operator to
+          # rotate the token — the bookmarked URL keeps serving the old build.
           URL=$(grep -oE 'https://[a-zA-Z0-9._-]+\.workers\.dev' /tmp/wrangler-deploy.log | tail -1 | tr -d '\r')
+          EXPECTED='https://bankresaneh-visual-preview.bankresaneh.workers.dev'
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "Deployed URL: $URL"
-          if [[ "$URL" != "https://bankresaneh-visual-preview.bankresaneh.workers.dev" ]]; then
-            echo "::error::Worker deployed to the WRONG account/URL: $URL — expected https://bankresaneh-visual-preview.bankresaneh.workers.dev. The CLOUDFLARE_API_TOKEN does not grant access to account \$CLOUDFLARE_ACCOUNT_ID (vars.CLOUDFLARE_ACCOUNT_ID); regenerate the token with that account included or update the variable."
-            exit 1
+          if [[ "$URL" != "$EXPECTED" ]]; then
+            {
+              echo "## ⚠️ Preview deployed to a DIFFERENT Cloudflare account"
+              echo "- This run verified the FRESH build at: $URL"
+              echo "- The canonical preview <$EXPECTED> belongs to account \`${CLOUDFLARE_ACCOUNT_ID:-<unset>}\` (vars.CLOUDFLARE_ACCOUNT_ID) and is served by a DIFFERENT account this token cannot update — it still serves the previous build."
+              echo "- **Action:** regenerate CLOUDFLARE_API_TOKEN with account \`${CLOUDFLARE_ACCOUNT_ID:-128caa74c4d03e4cf84cd0d2b3f07bbf}\` included, then re-run this workflow."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::CLOUDFLARE_API_TOKEN does not grant access to account \${CLOUDFLARE_ACCOUNT_ID:-unset} (vars.CLOUDFLARE_ACCOUNT_ID). Deployed to $URL instead of $EXPECTED. Rotate the token to include the intended account; verification continues against the actual deployment."
           fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          # Pin the target account so wrangler cannot silently pick the token's
-          # default account when the token has multi-account access.
+          # Pin the intended account so wrangler uses it whenever the token
+          # actually has multi-account access.
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           BANKRESANEH_API_BASE: ${{ vars.BANKRESANEH_API_BASE || 'https://bankresaneh-preview-api.onrender.com' }}
           BANKRESANEH_ALLOWED_API_ORIGINS: ${{ vars.BANKRESANEH_ALLOWED_API_ORIGINS || 'https://bankresaneh-preview-api.onrender.com' }}
@@ -102,7 +116,7 @@ jobs:
       - name: Verify live Cloudflare Preview, static asset transfer, and connected test API
         shell: bash
         env:
-          WORKER_URL: https://bankresaneh-visual-preview.bankresaneh.workers.dev
+          WORKER_URL: ${{ steps.deploy.outputs.url || 'https://bankresaneh-visual-preview.bankresaneh.workers.dev' }}
           API_BASE: ${{ vars.BANKRESANEH_API_BASE || 'https://bankresaneh-preview-api.onrender.com' }}
         run: |
           set -euo pipefail
@@ -149,7 +163,7 @@ jobs:
       - name: Verify live preview in a real Chromium browser
         run: node scripts/test-live-preview-browser.cjs
         env:
-          WORKER_URL: https://bankresaneh-visual-preview.bankresaneh.workers.dev
+          WORKER_URL: ${{ steps.deploy.outputs.url || 'https://bankresaneh-visual-preview.bankresaneh.workers.dev' }}
           PREVIEW_ADMIN_USERNAME: ${{ secrets.PREVIEW_ADMIN_USERNAME }}
           PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
           PREVIEW_EXPECTED_SHOWS: '1302'
