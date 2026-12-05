@@ -9,6 +9,11 @@ import { LangProvider, useLang } from '@/lib/i18n-context';
 import { BrandFooter } from '@/components/brand/BrandFooter';
 import { CLIENT_BRANDING } from '@/lib/branding';
 import { composeSocialCover16x9, composeSocialCoverDataUrl } from '@/lib/social-cover';
+import {
+  buildProgramPostText,
+  buildSelectionPostText,
+  splitTelegramText,
+} from '@/lib/social-post-text';
 
 // Lazy client-side PDF generator hook (registered from app start so the
 // live acceptance tests and power users can always produce the exact report
@@ -7129,26 +7134,15 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
   const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
   const [postText, setPostText] = useState(() => {
+    // The full dossier: everything from the programme's detail page travels
+    // with the post — about text, every decor specification, the decor
+    // summary, operational capacity, sources and tags. Long captions are
+    // split transparently by the publish route (media caption + follow-up
+    // messages), so nothing is ever silently truncated.
     if (shows.length === 1) {
-      const s = shows[0] as any;
-      const cat = String(s.category || '').replace(/^[\s]*[0-9۰-۹٠-٩]+[.٫-]\s*/, '').split('|')[0].trim();
-      const parts: string[] = [`🎬 ${s.name || ''}`];
-      if (cat) parts.push(`🏷 دسته‌بندی: ${cat}`);
-      if (s.country) parts.push(`🌍 کشور: ${s.country}`);
-      if (s.operationalCapacity && String(s.operationalCapacity).trim()) parts.push(`📦 ظرفیت بهره‌برداری: ${String(s.operationalCapacity).trim()}`);
-      const desc = s.descriptionFa || s.summary || '';
-      if (desc) parts.push(`📝 ${desc}`);
-      const links: string[] = [];
-      if (s.imdb) links.push(`IMDb: ${s.imdb}`);
-      if (s.wikipedia) links.push(`ویکی‌پدیا: ${s.wikipedia}`);
-      if (s.youtube) links.push(`YouTube: ${s.youtube}`);
-      if (links.length) parts.push(`🔗 ${links.join('  |  ')}`);
-      const tags = Array.isArray(s.tags) && s.tags.length ? s.tags.join('، ') : '';
-      if (tags) parts.push(`🔖 ${tags}`);
-      parts.push('\n#بانک_رسانه #تاک_شو #برنامه_تلویزیونی');
-      return parts.join('\n\n');
+      return buildProgramPostText(shows[0]);
     }
-    return `🎬 ${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب بانک رسانه\n\n${shows.map(s => `• ${s.name}`).join('\n')}\n\n📦 برای مشاهدهٔ جزئیات کامل هر برنامه، روی نام آن در آرشیو کلیک کنید.\n\n#بانک_رسانه #تاک_شو #برنامه_تلویزیونی`;
+    return buildSelectionPostText(shows, `${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب بانک رسانه`);
   });
   // Direct-send state (Telegram / Bale only)
   const [botConfig, setBotConfig] = useState<SocialBotConfig | null>(() => loadBotConfig());
@@ -7285,8 +7279,11 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [directProgramImageUrl, directProgramLogoUrl, organizationLogoPreviewUrl]);
-  const mediaCaptionLimit = directImageUrl || directVideoUrl ? 1024 : 4096;
-  const directCaptionTooLong = postText.length > mediaCaptionLimit;
+  // The publish route splits long text transparently (media caption +
+  // follow-up messages), so the full description never has to be trimmed.
+  // We only surface how the post will be delivered.
+  const postTextFollowUpCount = splitTelegramText(postText).remainderChunks.length;
+  const postTextWillSplit = postTextFollowUpCount > 0;
   const hasVideoLinksWithoutDirectMp4 = shows.length === 1 &&
     ((shows[0].videos || []).length > 0 || !!shows[0].youtube) && !directVideoUrl;
 
@@ -7298,10 +7295,6 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     }
     if (!botConfig || !botConfig.token || !botConfig.chatId) {
       setSendResult({ ok: false, msg: 'ابتدا تنظیمات ربات را وارد کنید' });
-      return;
-    }
-    if (directCaptionTooLong) {
-      setSendResult({ ok: false, msg: `کپشن رسانه باید حداکثر ${mediaCaptionLimit.toLocaleString('fa-IR')} نویسه باشد؛ متن را کوتاه کنید تا چیزی حذف نشود` });
       return;
     }
     setSending(true);
@@ -7474,7 +7467,10 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       const data = await res.json();
       if (data.ok) {
         const mediaLabel = data.method === 'sendMediaGroup' ? 'ویدئو و تصویر' : data.method === 'sendVideo' ? 'ویدئو' : data.method === 'sendPhoto' ? 'تصویر' : 'پیام';
-        setSendResult({ ok: true, msg: `✅ ${mediaLabel} به ${selectedPlatform} ارسال شد` });
+        const followUp = typeof data.followUpMessages === 'number' && data.followUpMessages > 0
+          ? ` به‌همراه ${data.followUpMessages.toLocaleString('fa-IR')} پیام متنی برای ادامهٔ توضیحات`
+          : '';
+        setSendResult({ ok: true, msg: `✅ ${mediaLabel}${followUp} به ${selectedPlatform} ارسال شد` });
       } else {
         setSendResult({ ok: false, msg: `❌ ${data.error || 'ارسال ناموفق'}` });
       }
@@ -7691,9 +7687,11 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                 }}
               />
               </div>
-              <div className="mt-1 text-xs text-right" style={{ color: directCaptionTooLong ? '#fca5a5' : 'rgba(244,255,255,0.65)' }}>
-                {postText.length.toLocaleString('fa-IR')} / {mediaCaptionLimit.toLocaleString('fa-IR')} نویسه
-                {directCaptionTooLong ? ' — کپشن از حد مجاز بیشتر است' : ''}
+              <div className="mt-1 text-xs text-right" style={{ color: 'rgba(244,255,255,0.65)' }}>
+                {postText.length.toLocaleString('fa-IR')} نویسه
+                {postTextWillSplit
+                  ? ` — متن کامل ارسال می‌شود؛ ادامهٔ متن در ${postTextFollowUpCount.toLocaleString('fa-IR')} پیام جداگانه پس از رسانه منتشر می‌شود`
+                  : ''}
               </div>
               {hasVideoLinksWithoutDirectMp4 && (
                 <div className="mt-2 text-xs" style={{ color: '#fbbf24' }}>
@@ -7730,9 +7728,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                 </div>
                 <button
                   onClick={handleDirectSend}
-                  disabled={!botConfig || sending || directCaptionTooLong}
+                  disabled={!botConfig || sending}
                   className="btn-enter-premium w-full mt-3"
-                  style={{ opacity: botConfig && !sending && !directCaptionTooLong ? 1 : 0.5, cursor: botConfig && !sending && !directCaptionTooLong ? 'pointer' : 'not-allowed' }}
+                  style={{ opacity: botConfig && !sending ? 1 : 0.5, cursor: botConfig && !sending ? 'pointer' : 'not-allowed' }}
                 >
                   {sending ? '⏳ در حال ارسال...' : `📡 ارسال مستقیم به ${selectedPlatform}`}
                 </button>
