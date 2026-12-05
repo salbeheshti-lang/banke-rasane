@@ -7487,8 +7487,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       }
 
       // Compose the cinematic 16:9 cover (1920×1080): the program artwork fills
-      // the whole frame and the gold-frame glass banner carries the film reel,
-      // the program name and both logos.
+      // the whole frame, the gold-frame glass banner carries the film reel and
+      // the program name, and both brand logos sit side by side in a small
+      // equal-height footer lockup on the artwork below the banner.
       publishImageUrl = await composeSocialCoverDataUrl({
         cover: coverMedia,
         programName: String(shows[0]?.name || 'برنامه منتخب'),

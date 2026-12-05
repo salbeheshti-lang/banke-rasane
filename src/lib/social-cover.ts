@@ -9,12 +9,12 @@
  *   • the client's banner template PNG is drawn over the lower part of the
  *     frame (transparent asset, ~86% of the width, anchored near the bottom),
  *   • the program name is typeset on the main glass panel,
- *   • both logos (program + organization) are drawn TRANSPARENT — no glass
- *     plates behind them — tightly trimmed and optimised (soft drop shadow,
- *     light bloom for dark marks) directly on the panel's left glass zone,
- *   • the بانک رسانه app's own main logo is drawn top-right on the cover,
- *     broadcast-watermark style (gentle corner scrim + soft shadow), so every
- *     published post carries the app's primary brand mark.
+ *   • BELOW the banner, directly on the artwork, both brand logos — the
+ *     organization's mark and the بانک رسانه app's own main logo (plus an
+ *     optional program mark) — sit side by side in a small, precisely centred
+ *     footer lockup: equal height, tightly trimmed transparent marks, a
+ *     bevelled gold diamond separator, and a soft elliptical scrim that keeps
+ *     the row readable over any photo — broadcast end-board style.
  *
  * A hand-drawn fallback banner is used only if the template asset cannot be
  * loaded (offline/PWA edge cases), so publishing never breaks.
@@ -39,9 +39,6 @@ const TEMPLATE_ASPECT = 2474 / 695;
 const TEMPLATE = {
   /** Clean dark-glass zone of the main hero panel — the title area. */
   title: { x0: 0.300, y0: 0.250, x1: 0.811, y1: 0.700 },
-  /** Left glass area of the hero panel (between its gold left edge and the
-   *  title zone) — where both transparent logos are stacked. */
-  logoZone: { x0: 0.196, y0: 0.243, x1: 0.285, y1: 0.756 },
 } as const;
 
 let templatePromise: Promise<HTMLImageElement | null> | null = null;
@@ -63,7 +60,7 @@ function loadBannerTemplate(): Promise<HTMLImageElement | null> {
   return templatePromise;
 }
 
-/** The app's own main logo (بانک رسانه) stamped on every published cover. */
+/** The app's own main logo (بانک رسانه) seated in the cover's footer lockup. */
 const APP_LOGO_URL = '/banke-rasane-logo.png';
 
 let appLogoPromise: Promise<HTMLImageElement | null> | null = null;
@@ -455,142 +452,138 @@ function prepareLogo(logo: HTMLImageElement): PreparedLogo | null {
   }
 }
 
-/** Draw the logos TRANSPARENT — no plates, no boxes — stacked inside the
- * given zone of the dark glass panel. Each mark is tight-trimmed, contained
- * with its aspect preserved, seated with a soft dark drop shadow and, when
- * the mark itself is dark, a faint light bloom so every logo colour reads. */
-function drawTransparentLogos(
+/** Seat one prepared mark directly on the artwork: dark marks first get the
+ * broadcast light-lift (a wide faint radial wash plus a soft white silhouette
+ * glow hugging the mark — calibrated so it reads as light separation, never a
+ * cheap halo ring), then a soft dark drop shadow separates every mark from
+ * the photo and the footer scrim. */
+function seatMark(
   ctx: CanvasRenderingContext2D,
-  logos: HTMLImageElement[],
-  zx: number,
-  zy: number,
-  zw: number,
-  zh: number
+  item: PreparedLogo,
+  dx: number,
+  dy: number,
+  drawW: number,
+  drawH: number
 ) {
-  const prepared = logos
-    .map((logo) => prepareLogo(logo))
-    .filter((item): item is PreparedLogo => item !== null && item.sw > 1 && item.sh > 1);
-  if (!prepared.length || zw <= 8 || zh <= 8) return;
-  const gap = zh * 0.075;
-  const count = prepared.length;
-  let slotH = (zh - gap * (count - 1)) / count;
-  if (count === 1) slotH = Math.min(slotH, zh * 0.6);
-  const totalH = slotH * count + gap * (count - 1);
-  let top = zy + (zh - totalH) / 2;
-  for (const item of prepared) {
-    const pad = Math.min(zw, slotH) * 0.04;
-    const boxW = zw - pad * 2;
-    const boxH = slotH - pad * 2;
-    if (boxW > 4 && boxH > 4) {
-      const ratio = Math.min(boxW / item.sw, boxH / item.sh);
-      const drawW = item.sw * ratio;
-      const drawH = item.sh * ratio;
-      const dx = zx + (zw - drawW) / 2;
-      const dy = top + (slotH - drawH) / 2;
-      ctx.save();
-      // Dark marks get a broadcast-style light lift so they stay readable on
-      // the dark emerald glass: a wide faint radial wash plus a soft white
-      // silhouette glow hugging the mark — calibrated (wash ≈0.3, glow ≈0.75,
-      // blur 7% of the mark height, three passes) so it reads as light
-      // separation, never a cheap halo ring.
-      if (item.luminance < 118) {
-        const veryDark = item.luminance < 70;
-        const cxL = dx + drawW / 2;
-        const cyL = dy + drawH / 2;
-        const radius = Math.max(drawW, drawH) * 0.82;
-        const wide = Math.max(1, Math.min(1.9, drawW / Math.max(1, drawH)));
-        ctx.save();
-        ctx.translate(cxL, cyL);
-        ctx.scale(wide, 1);
-        const wash = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-        const strength = veryDark ? 0.3 : 0.2;
-        wash.addColorStop(0, `rgba(241, 252, 246, ${strength})`);
-        wash.addColorStop(0.55, `rgba(241, 252, 246, ${strength * 0.45})`);
-        wash.addColorStop(1, 'rgba(241, 252, 246, 0)');
-        ctx.fillStyle = wash;
-        ctx.beginPath();
-        ctx.arc(0, 0, radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-        // Soft white silhouette glow behind the mark (drawn offscreen via a
-        // far-offset shadow; only the glow lands on the banner).
-        const glowAlpha = veryDark ? 0.75 : 0.55;
-        const glowBlur = Math.max(6, drawH * (veryDark ? 0.07 : 0.1));
-        const passes = veryDark ? 3 : 2;
-        for (let pass = 0; pass < passes; pass++) {
-          ctx.shadowColor = `rgba(244, 252, 247, ${glowAlpha})`;
-          ctx.shadowBlur = glowBlur;
-          ctx.shadowOffsetX = 8000;
-          ctx.shadowOffsetY = 0;
-          ctx.drawImage(item.source, item.sx, item.sy, item.sw, item.sh, dx - 8000, dy, drawW, drawH);
-        }
-        ctx.shadowColor = 'transparent';
-        ctx.shadowBlur = 0;
-        ctx.shadowOffsetX = 0;
-      }
-      // Soft dark drop shadow — separation from the glass streaks.
-      ctx.shadowColor = 'rgba(2, 12, 8, 0.5)';
-      ctx.shadowBlur = Math.max(5, drawH * 0.09);
-      ctx.shadowOffsetY = Math.max(2, drawH * 0.03);
-      ctx.drawImage(item.source, item.sx, item.sy, item.sw, item.sh, dx, dy, drawW, drawH);
-      ctx.restore();
+  ctx.save();
+  if (item.luminance < 118) {
+    const veryDark = item.luminance < 70;
+    const cxL = dx + drawW / 2;
+    const cyL = dy + drawH / 2;
+    const radius = Math.max(drawW, drawH) * 0.82;
+    const wide = Math.max(1, Math.min(1.9, drawW / Math.max(1, drawH)));
+    ctx.save();
+    ctx.translate(cxL, cyL);
+    ctx.scale(wide, 1);
+    const wash = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+    const strength = veryDark ? 0.3 : 0.2;
+    wash.addColorStop(0, `rgba(241, 252, 246, ${strength})`);
+    wash.addColorStop(0.55, `rgba(241, 252, 246, ${strength * 0.45})`);
+    wash.addColorStop(1, 'rgba(241, 252, 246, 0)');
+    ctx.fillStyle = wash;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // Soft white silhouette glow behind the mark (drawn offscreen via a
+    // far-offset shadow; only the glow lands on the cover).
+    const glowAlpha = veryDark ? 0.75 : 0.55;
+    const glowBlur = Math.max(6, drawH * (veryDark ? 0.07 : 0.1));
+    const passes = veryDark ? 3 : 2;
+    for (let pass = 0; pass < passes; pass++) {
+      ctx.shadowColor = `rgba(244, 252, 247, ${glowAlpha})`;
+      ctx.shadowBlur = glowBlur;
+      ctx.shadowOffsetX = 8000;
+      ctx.shadowOffsetY = 0;
+      ctx.drawImage(item.source, item.sx, item.sy, item.sw, item.sh, dx - 8000, dy, drawW, drawH);
     }
-    top += slotH + gap;
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
   }
+  ctx.shadowColor = 'rgba(2, 12, 8, 0.5)';
+  ctx.shadowBlur = Math.max(5, drawH * 0.09);
+  ctx.shadowOffsetY = Math.max(2, drawH * 0.03);
+  ctx.drawImage(item.source, item.sx, item.sy, item.sw, item.sh, dx, dy, drawW, drawH);
+  ctx.restore();
 }
 
-/** Draw the بانک رسانه app's own main logo — the primary brand mark — at the
- * top-right of the cover, broadcast-watermark style. The mark is tightly
- * trimmed and optimised like the banner logos, seated on a gentle corner
- * scrim and a soft drop shadow so it stays readable over any artwork (bright
- * skies, dark scenes, busy photos) without ever covering the banner. */
-function drawAppBrandMark(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, W: number, H: number) {
-  const prepared = prepareLogo(logo);
-  if (!prepared || prepared.sw <= 1 || prepared.sh <= 1) return;
-  // The mark is near-square (aspect ≈ 1.2): bound it by both width and height
-  // so the wordmark stays fully legible without dominating the artwork.
-  const maxW = W * 0.145;
-  const maxH = H * 0.215;
-  const ratio = Math.min(maxW / prepared.sw, maxH / prepared.sh);
-  const drawW = prepared.sw * ratio;
-  const drawH = prepared.sh * ratio;
-  const dx = W - W * 0.026 - drawW;
-  const dy = H * 0.028;
-  const cx = dx + drawW / 2;
-  const cy = dy + drawH / 2;
+/** A tiny bevelled gold diamond — the precious separator between the brand
+ * marks, cut from the banner's own gold frame language. */
+function drawGoldDiamond(ctx: CanvasRenderingContext2D, cx: number, cy: number, side: number) {
+  if (side < 2) return;
   ctx.save();
-  // Corner scrim — a soft elliptical wash, never a visible plate — that
-  // guarantees contrast under the mark (especially its thin tagline and the
-  // green emblem halves) on bright or colour-fighting artwork.
-  const radius = Math.max(drawW, drawH) * 1.5;
   ctx.translate(cx, cy);
-  ctx.scale(1.25, 1); // widen the wash to cover the near-square lockup evenly
-  const scrim = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-  scrim.addColorStop(0, 'rgba(2, 12, 8, 0.62)');
-  scrim.addColorStop(0.55, 'rgba(2, 12, 8, 0.34)');
-  scrim.addColorStop(1, 'rgba(2, 12, 8, 0)');
-  ctx.fillStyle = scrim;
-  ctx.beginPath();
-  ctx.arc(0, 0, radius, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  // Layered dark shadows — a tight keyline pass hugging every stroke (keeps
-  // the green emblem halves from melting into green artwork) plus a wide
-  // soft pass for ambient separation; the final pass draws the crisp mark.
-  ctx.save();
-  ctx.shadowColor = 'rgba(2, 12, 8, 0.5)';
-  ctx.shadowBlur = Math.max(4, drawH * 0.028);
-  ctx.shadowOffsetY = 0;
-  ctx.drawImage(prepared.source, prepared.sx, prepared.sy, prepared.sw, prepared.sh, dx, dy, drawW, drawH);
-  ctx.shadowColor = 'rgba(2, 12, 8, 0.65)';
-  ctx.shadowBlur = Math.max(10, drawH * 0.09);
-  ctx.shadowOffsetY = Math.max(3, drawH * 0.025);
-  ctx.drawImage(prepared.source, prepared.sx, prepared.sy, prepared.sw, prepared.sh, dx, dy, drawW, drawH);
+  ctx.rotate(Math.PI / 4);
+  const half = side / 2;
+  ctx.shadowColor = 'rgba(2, 12, 8, 0.6)';
+  ctx.shadowBlur = side * 0.38;
+  ctx.shadowOffsetY = side * 0.14;
+  ctx.fillStyle = goldLinearGradient(ctx, -half, -half, half, half);
+  ctx.fillRect(-half, -half, side, side);
   ctx.shadowColor = 'transparent';
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
-  ctx.drawImage(prepared.source, prepared.sx, prepared.sy, prepared.sw, prepared.sh, dx, dy, drawW, drawH);
+  ctx.strokeStyle = 'rgba(255, 248, 214, 0.85)';
+  ctx.lineWidth = Math.max(0.8, side * 0.08);
+  ctx.strokeRect(-half, -half, side, side);
   ctx.restore();
+}
+
+/** The footer brand lockup: every mark drawn at the SAME visual height
+ * (equal size, optically capped for ultra-wide wordmarks), side by side and
+ * precisely centred on the artwork — separated by bevelled gold diamonds and
+ * seated on a soft elliptical scrim (never a plate) so the whole row stays
+ * crisp over any photo. */
+function drawBottomBrandLockup(
+  ctx: CanvasRenderingContext2D,
+  marks: (PreparedLogo | null)[],
+  cx: number,
+  cy: number,
+  markH: number
+) {
+  const valid = marks.filter((m): m is PreparedLogo => m !== null && m.sw > 1 && m.sh > 1);
+  if (!valid.length || markH < 6) return;
+  const maxW = markH * 2.9;
+  const sizes = valid.map((m) => {
+    const aspect = m.sw / m.sh;
+    let h = markH;
+    let w = aspect * h;
+    if (w > maxW) {
+      w = maxW;
+      h = w / aspect;
+    }
+    return { m, w, h };
+  });
+  const diamond = markH * 0.17;
+  const gap = markH * 0.42;
+  const totalW =
+    sizes.reduce((sum, s) => sum + s.w, 0) + (sizes.length - 1) * (gap * 2 + diamond);
+  // Soft elliptical scrim under the whole row — guaranteed contrast without
+  // ever drawing a visible plate.
+  const rx = totalW / 2 + markH * 0.55;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1, 0.72);
+  const scrim = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+  scrim.addColorStop(0, 'rgba(2, 12, 8, 0.46)');
+  scrim.addColorStop(0.6, 'rgba(2, 12, 8, 0.24)');
+  scrim.addColorStop(1, 'rgba(2, 12, 8, 0)');
+  ctx.fillStyle = scrim;
+  ctx.beginPath();
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // Marks and separators, laid out left → right.
+  let x = cx - totalW / 2;
+  sizes.forEach((s, i) => {
+    seatMark(ctx, s.m, x, cy - s.h / 2, s.w, s.h);
+    x += s.w;
+    if (i < sizes.length - 1) {
+      drawGoldDiamond(ctx, x + gap + diamond / 2, cy, diamond);
+      x += gap * 2 + diamond;
+    }
+  });
 }
 
 /** Hand-drawn safety net used only when the template asset fails to load. */
@@ -600,8 +593,7 @@ function drawFallbackBanner(
   by: number,
   bw: number,
   bh: number,
-  programName: string,
-  logos: HTMLImageElement[]
+  programName: string
 ) {
   const padX = bw * 0.06;
   const panelH = bh * 0.56;
@@ -656,21 +648,18 @@ function drawFallbackBanner(
   ctx.closePath();
   ctx.stroke();
   ctx.restore();
-  // Content on the fallback panel.
-  const nameCx = (x0 + x1) / 2 + bw * 0.06;
+  // Content on the fallback panel — the program name, centred on the glass.
+  const nameCx = (x0 + x1) / 2 + bw * 0.02;
   const nameCy = y + h * 0.5;
-  drawProgramName(ctx, programName, nameCx, nameCy, (x1 - x0) * 0.52, bh * 0.185, bh * 0.095);
-  if (logos.length) {
-    // Transparent logos stacked on the left glass of the fallback panel.
-    drawTransparentLogos(ctx, logos, x0 + bw * 0.028, y + h * 0.12, bw * 0.2, h * 0.76);
-  }
+  drawProgramName(ctx, programName, nameCx, nameCy, (x1 - x0) * 0.68, bh * 0.185, bh * 0.095);
 }
 
 /**
  * Compose the full 16:9 social cover (default 1920×1080): the program artwork
- * fills the frame edge-to-edge and the client's broadcast banner template is
- * overlaid carrying the program name and both transparent logos. Returns the
- * canvas.
+ * fills the frame edge-to-edge, the client's broadcast banner template is
+ * overlaid carrying the program name, and both brand logos sit side by side
+ * in a small equal-height footer lockup on the artwork below the banner.
+ * Returns the canvas.
  */
 export async function composeSocialCover16x9(input: SocialCoverInput): Promise<HTMLCanvasElement> {
   const W = input.width ?? 1920;
@@ -702,30 +691,22 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   }
   if (!coverDrawn) drawBrandBackground(ctx, W, H);
 
-  // ── 2. Banner geometry: the client's template, wide and anchored low. ──
+  // ── 2. Banner geometry: the client's template, wide and anchored low,
+  // leaving a slim footer band under it for the brand logo lockup. ──
   const bw = W * 0.86;
   const bh = bw / TEMPLATE_ASPECT;
   const bx = (W - bw) / 2;
-  const by = H * 0.935 - bh; // bottom margin ≈ 6.5% of the frame height
+  const bannerBottom = H * 0.92; // footer band ≈ 8% of the frame height
+  const by = bannerBottom - bh;
 
   // Gentle darkening only around the banner zone keeps busy artwork from
   // fighting the overlay while the photo itself stays fully visible.
   const fade = ctx.createLinearGradient(0, by - bh * 0.35, 0, H);
   fade.addColorStop(0, 'rgba(3, 20, 15, 0)');
-  fade.addColorStop(0.45, 'rgba(3, 20, 15, 0.26)');
-  fade.addColorStop(1, 'rgba(3, 20, 15, 0.55)');
+  fade.addColorStop(0.45, 'rgba(3, 20, 15, 0.28)');
+  fade.addColorStop(1, 'rgba(3, 20, 15, 0.58)');
   ctx.fillStyle = fade;
   ctx.fillRect(0, by - bh * 0.35, W, H - (by - bh * 0.35));
-
-  // ── 2.5 The app's own main logo (بانک رسانه) — top-right brand mark. ──
-  // Drawn before the banner so the film reel and glass panel stay pristine;
-  // the mark itself lives in the top-right corner, far above the banner.
-  try {
-    const appLogo = await loadAppLogo();
-    if (appLogo) drawAppBrandMark(ctx, appLogo, W, H);
-  } catch {
-    /* the brand mark is decorative — publishing must never break for it */
-  }
 
   const logos: HTMLImageElement[] = [];
   if (input.programLogo) logos.push(input.programLogo);
@@ -736,23 +717,33 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   if (template) {
     drawTemplateShadow(ctx, template, bx, by, bw, bh);
     ctx.drawImage(template, bx, by, bw, bh);
+    // ── 4. Program name on the main hero panel (clean dark-glass zone). ──
+    const titleCx = bx + ((TEMPLATE.title.x0 + TEMPLATE.title.x1) / 2) * bw;
+    const titleCy = by + 0.53 * bh;
+    const titleMaxW = (TEMPLATE.title.x1 - TEMPLATE.title.x0) * bw * 0.88;
+    drawProgramName(ctx, input.programName, titleCx, titleCy, titleMaxW, bh * 0.23, bh * 0.105);
   } else {
-    drawFallbackBanner(ctx, bx, by, bw, bh, input.programName, logos);
-    return canvas;
+    drawFallbackBanner(ctx, bx, by, bw, bh, input.programName);
   }
 
-  // ── 4. Program name on the main hero panel (clean dark-glass zone). ──
-  const titleCx = bx + ((TEMPLATE.title.x0 + TEMPLATE.title.x1) / 2) * bw;
-  const titleCy = by + 0.53 * bh;
-  const titleMaxW = (TEMPLATE.title.x1 - TEMPLATE.title.x0) * bw * 0.88;
-  drawProgramName(ctx, input.programName, titleCx, titleCy, titleMaxW, bh * 0.23, bh * 0.105);
-
-  // ── 5. Both transparent logos stacked on the panel's left glass zone. ──
-  const zoneX = bx + TEMPLATE.logoZone.x0 * bw;
-  const zoneY = by + TEMPLATE.logoZone.y0 * bh;
-  const zoneW = (TEMPLATE.logoZone.x1 - TEMPLATE.logoZone.x0) * bw;
-  const zoneH = (TEMPLATE.logoZone.y1 - TEMPLATE.logoZone.y0) * bh;
-  drawTransparentLogos(ctx, logos, zoneX, zoneY, zoneW, zoneH);
+  // ── 5. Footer brand lockup — both logos side by side, small and equal in
+  // height, seated directly on the artwork in the slim band under the banner.
+  // Left → right: [بانک رسانه] ◆ [program] ◆ [organization] — i.e. the RTL
+  // reading order presents the organization first and the app's mark last. ──
+  let appMark: PreparedLogo | null = null;
+  try {
+    const appLogo = await loadAppLogo();
+    if (appLogo) appMark = prepareLogo(appLogo);
+  } catch {
+    /* the brand mark is decorative — publishing must never break for it */
+  }
+  const marks: (PreparedLogo | null)[] = [
+    appMark,
+    ...logos.map((logo) => prepareLogo(logo)),
+  ];
+  const bandTop = by + bh;
+  const bandH = Math.max(0, H - bandTop);
+  drawBottomBrandLockup(ctx, marks, W / 2, bandTop + bandH / 2, bandH * 0.68);
 
   return canvas;
 }
