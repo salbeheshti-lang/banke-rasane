@@ -534,13 +534,17 @@ function drawGoldDiamond(ctx: CanvasRenderingContext2D, cx: number, cy: number, 
  * (equal size, optically capped for ultra-wide wordmarks), side by side and
  * precisely centred on the artwork — separated by bevelled gold diamonds and
  * seated on a soft elliptical scrim (never a plate) so the whole row stays
- * crisp over any photo. */
+ * crisp over any photo. The row is anchored to `bottomY` (its lowest edge)
+ * and, should it ever grow past `maxTotalW` (e.g. a third program mark
+ * joining the two brand marks), the whole row scales down as one so it stays
+ * centred and clear of the banner's hanging film tail. */
 function drawBottomBrandLockup(
   ctx: CanvasRenderingContext2D,
   marks: (PreparedLogo | null)[],
   cx: number,
-  cy: number,
-  markH: number
+  bottomY: number,
+  markH: number,
+  maxTotalW: number
 ) {
   const valid = marks.filter((m): m is PreparedLogo => m !== null && m.sw > 1 && m.sh > 1);
   if (!valid.length || markH < 6) return;
@@ -555,16 +559,32 @@ function drawBottomBrandLockup(
     }
     return { m, w, h };
   });
-  const diamond = markH * 0.17;
-  const gap = markH * 0.42;
-  const totalW =
+  let diamond = markH * 0.17;
+  let gap = markH * 0.42;
+  let totalW =
     sizes.reduce((sum, s) => sum + s.w, 0) + (sizes.length - 1) * (gap * 2 + diamond);
+  // Keep the row inside its measured safe width: the template hangs a small
+  // green tab / film tail from x ≈ 0.634·bw downwards, and a wide row must
+  // never reach it. Scaling everything as one keeps the marks equal.
+  if (maxTotalW > 0 && totalW > maxTotalW) {
+    const scale = maxTotalW / totalW;
+    markH *= scale;
+    diamond *= scale;
+    gap *= scale;
+    for (const s of sizes) {
+      s.w *= scale;
+      s.h *= scale;
+    }
+    totalW *= scale;
+  }
+  const cy = bottomY - markH / 2;
   // Soft elliptical scrim under the whole row — guaranteed contrast without
-  // ever drawing a visible plate.
+  // ever drawing a visible plate. Flat enough that its faint upper fringe
+  // never muddies the banner's gold rim just above the row.
   const rx = totalW / 2 + markH * 0.55;
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.scale(1, 0.72);
+  ctx.scale(1, (markH * 0.77) / rx);
   const scrim = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
   scrim.addColorStop(0, 'rgba(2, 12, 8, 0.46)');
   scrim.addColorStop(0.6, 'rgba(2, 12, 8, 0.24)');
@@ -727,7 +747,12 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   }
 
   // ── 5. Footer brand lockup — both logos side by side, small and equal in
-  // height, seated directly on the artwork in the slim band under the banner.
+  // height, seated directly on the artwork below the banner. The marks are
+  // sized off the FRAME height (the slim band alone would keep them tiny) and
+  // anchored just above the frame's bottom edge — measured on the template
+  // asset, the row's top stays clear of the glass rim (bottoms out at
+  // y ≈ 0.87·bh across this span) and its right edge clear of the hanging
+  // film tail/tab (which starts at x ≈ 0.634·bw).
   // Left → right: [بانک رسانه] ◆ [program] ◆ [organization] — i.e. the RTL
   // reading order presents the organization first and the app's mark last. ──
   let appMark: PreparedLogo | null = null;
@@ -743,7 +768,11 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   ];
   const bandTop = by + bh;
   const bandH = Math.max(0, H - bandTop);
-  drawBottomBrandLockup(ctx, marks, W / 2, bandTop + bandH / 2, bandH * 0.68);
+  const markH = Math.min(H * 0.105, bandH * 1.9);
+  const bottomY = H - Math.max(10, H * 0.011);
+  const maxRight = bx + 0.634 * bw - W * 0.003;
+  const maxTotalW = Math.max(0, 2 * (maxRight - W / 2));
+  drawBottomBrandLockup(ctx, marks, W / 2, bottomY, markH, maxTotalW);
 
   return canvas;
 }
