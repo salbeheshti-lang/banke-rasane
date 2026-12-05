@@ -79,7 +79,8 @@ async function localCheck() {
 
   assert(pageSource.includes('const directProgramImageUrl') && pageSource.includes('organizationLogoPreviewUrl'), 'Social post preview must compose the programme artwork and organization logo');
   assert(pageSource.includes('info.titleMismatch') && pageSource.includes('لینک IMDb مربوط به'), 'The import form must warn when an IMDb link points to a different title');
-  for (const marker of ['social-post-preview-video', 'social-post-preview-cover', 'social-post-preview-organization-logo', 'social-post-preview-program-logo']) assert(pageSource.includes(marker), 'Social post preview source is missing marker: ' + marker);
+  for (const marker of ['social-post-preview-video', 'social-post-preview-cover', 'social-post-preview-cover-pending']) assert(pageSource.includes(marker), 'Social post preview source is missing marker: ' + marker);
+  assert(pageSource.includes('composeSocialCover16x9') && /composeSocialCover16x9\(\{[\s\S]*?programLogo/.test(pageSource) && /composeSocialCover16x9\(\{[\s\S]*?organizationLogo/.test(pageSource), 'The composed 16:9 social cover must carry both the programme logo and the organization logo on the cinematic banner');
   const listStart = pageSource.indexOf('function ProgramListRow(');
   const listEnd = pageSource.indexOf('function ShowDetailsModal(', listStart);
   assert(listStart >= 0 && listEnd > listStart, 'Genre list-card component must exist');
