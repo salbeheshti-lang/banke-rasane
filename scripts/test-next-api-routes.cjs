@@ -388,25 +388,25 @@ async function main() {
     body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'album', imageUrl: 'data:image/jpeg;base64,AAAA', videoUrl: 'data:video/webm;base64,d2VibQ==' },
   });
   assert(invalidVideoAlbum.status === 400, 'direct publishing rejects malformed video data before attempting a Bale video-and-image album upload');
-  // Over-limit captions are no longer rejected: the full programme dossier
-  // must travel with the post. The route splits the text (media caption +
-  // ordered follow-up messages), so a valid request proceeds to the bot API
+  // Over-limit captions are no longer rejected: ONE clean post per publish.
+  // The route fits the text to a single media caption (1024 chars) at a
+  // complete-sentence boundary, so a valid request proceeds to the bot API
   // itself — with a fake token the bot rejects the send (502), proving the
   // caption passed our validation instead of being bounced with 400.
   const oversizedMediaCaption = await request(nextBase, '/api/publish-social', {
     method: 'POST', token: adminToken,
     body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'x'.repeat(1025), videoUrl: 'https://cdn.example.com/video.mp4' },
   });
-  assert(oversizedMediaCaption.status !== 400, 'direct publishing splits over-limit media captions into caption + follow-up messages instead of rejecting the full programme details');
-  assert(oversizedMediaCaption.status === 502 || oversizedMediaCaption.status === 500, 'over-limit caption delivery is attempted against the bot API (never silently truncated or bounced by validation)');
-  // A sane cap still protects the channel from unbounded message floods:
-  // a dossier that would need more than eight follow-up messages is refused
-  // up front, before any bot API call.
+  assert(oversizedMediaCaption.status !== 400, 'direct publishing fits over-limit media captions into one caption instead of rejecting the full programme details');
+  assert(oversizedMediaCaption.status === 502 || oversizedMediaCaption.status === 500, 'over-limit caption delivery is attempted against the bot API as a single post (never split, never bounced by validation)');
+  // A single post can never flood the channel: no matter how long the
+  // operator-edited text is, it is fitted to ONE caption before any bot
+  // API call — no follow-up messages, no multi-message bursts.
   const unboundedCaption = await request(nextBase, '/api/publish-social', {
     method: 'POST', token: adminToken,
     body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'x'.repeat(4096 * 10 + 1), videoUrl: 'https://cdn.example.com/video.mp4' },
   });
-  assert(unboundedCaption.status === 400, 'direct publishing refuses texts that would explode into more than eight follow-up messages');
+  assert(unboundedCaption.status !== 400, 'direct publishing fits even huge texts into a single caption (one post, no message bursts) instead of rejecting them');
 
   // Admin success paths for local Next.js features; external services are not contacted.
   const unsafeImageSource = await request(nextBase, '/api/import-image', {

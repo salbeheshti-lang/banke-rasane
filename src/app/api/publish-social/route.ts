@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { gatePermission } from '@/lib/server-auth';
-import { splitTelegramText, TELEGRAM_MESSAGE_LIMIT } from '@/lib/social-post-text';
+import { fitTextToMessageLimit, TELEGRAM_CAPTION_LIMIT, TELEGRAM_MESSAGE_LIMIT } from '@/lib/social-post-text';
 
 export const runtime = 'nodejs';
 
@@ -110,37 +110,20 @@ export async function POST(request: NextRequest) {
 
     const base = API_BASE[platform];
     const rawText = typeof text === 'string' ? text : '';
-    // Telegram/Bale hard limits: 1024 characters on a media caption, 4096 on
-    // a standalone message. Instead of forcing the operator to trim the full
-    // programme dossier, long text is split transparently: the media carries
-    // the first caption-sized slice and the remainder is delivered as
-    // follow-up text messages immediately after it — every character sent,
-    // nothing silently truncated.
-    const { caption, remainderChunks } = splitTelegramText(rawText);
-    const MAX_FOLLOW_UP_MESSAGES = 8;
-    if (remainderChunks.length > MAX_FOLLOW_UP_MESSAGES) {
-      return NextResponse.json({ ok: false, error: 'متن پست بیش از حد طولانی است؛ لطفاً متن را کوتاه‌تر کنید' }, { status: 400 });
-    }
-    // Deliver the text that did not fit on the media as ordered follow-up
-    // messages. Sequential sends keep the channel reading order intact.
-    const sendFollowUps = async (): Promise<{ ok: boolean; messageIds: number[]; error?: string }> => {
-      const ids: number[] = [];
-      for (const chunk of remainderChunks) {
-        const res = await fetch(`${base}/bot${token}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chat_id: chatId, text: chunk }),
-          signal: AbortSignal.timeout(20000),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!data.ok) {
-          return { ok: false, messageIds: ids, error: data.description || 'ارسال ادامهٔ متن ناموفق بود' };
-        }
-        if (typeof data.result?.message_id === 'number') ids.push(data.result.message_id);
-      }
-      return { ok: true, messageIds: ids };
-    };
+    // ONE post per publish — this is an organisational channel, never a
+    // message burst. Telegram/Bale hard limits: 1024 characters on a media
+    // caption, 4096 on a standalone message. The client composes the caption
+    // to fit 1024 up front; this server-side fit is a safety net for
+    // operator-edited text and only ever shortens at a complete-sentence
+    // boundary (marked with "…") — no follow-up messages are ever sent.
     const hasVideo = typeof body.videoUrl === 'string' && body.videoUrl.length > 0;
+    const hasImage = typeof imageUrl === 'string' && imageUrl.length > 0;
+    const captionLimit = hasVideo || hasImage ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
+    const fitted = fitTextToMessageLimit(rawText, captionLimit);
+    const caption = fitted.text;
+    if (fitted.trimmed) {
+      console.warn(`[publish-social] caption fitted ${rawText.length} -> ${caption.length} chars (sentence boundary)`);
+    }
     // Early guard: accept only a direct HTTPS MP4 or the server-transcoded MP4
     // data URL. Browser-native WebM and streaming-page links are not publishable.
     if (hasVideo && !body.videoUrl!.startsWith('data:video/') && !isDirectVideoUrl(body.videoUrl!)) {
@@ -149,7 +132,6 @@ export async function POST(request: NextRequest) {
     if (hasVideo && body.videoUrl!.startsWith('data:video/') && !parseVideoDataUrl(body.videoUrl!)) {
       return NextResponse.json({ ok: false, error: 'خروجی ویدئوی داخلی معتبر نیست؛ دوباره با ویرایشگر خروجی MP4 بگیرید.' }, { status: 400 });
     }
-    const hasImage = typeof imageUrl === 'string' && imageUrl.length > 0;
     let imageData: ReturnType<typeof parseImageDataUrl> = null;
     if (hasImage) {
       if (imageUrl!.startsWith('data:')) {
@@ -209,19 +191,12 @@ export async function POST(request: NextRequest) {
       if (!tgData.ok) {
         return NextResponse.json({ ok: false, error: tgData.description || 'ارسال آلبوم ویدئو و تصویر ناموفق بود؛ هیچ پیام جداگانه‌ای ارسال نشد' }, { status: 502 });
       }
-      // The album is live — deliver the rest of the dossier after it. A
-      // follow-up failure is reported as a warning, never as a total failure:
-      // the media (and any earlier follow-ups) are already in the channel.
-      const followUp = await sendFollowUps();
       return NextResponse.json({
         ok: true,
         method: 'sendMediaGroup',
-        messageIds: [
-          ...(Array.isArray(tgData.result) ? tgData.result.map((item: any) => item.message_id) : []),
-          ...followUp.messageIds,
-        ],
-        followUpMessages: remainderChunks.length,
-        ...(followUp.ok ? {} : { warning: followUp.error }),
+        messageIds: Array.isArray(tgData.result) ? tgData.result.map((item: any) => item.message_id) : [],
+        captionLength: caption.length,
+        ...(fitted.trimmed ? { captionTrimmed: true } : {}),
       });
     }
 
@@ -255,14 +230,13 @@ export async function POST(request: NextRequest) {
       if (!tgData.ok) {
         return NextResponse.json({ ok: false, error: tgData.description || 'ارسال ویدئو ناموفق بود' }, { status: 502 });
       }
-      const followUp = await sendFollowUps();
       return NextResponse.json({
         ok: true,
         method: 'sendVideo',
         messageId: tgData.result?.message_id,
-        messageIds: [tgData.result?.message_id, ...followUp.messageIds].filter((id): id is number => typeof id === 'number'),
-        followUpMessages: remainderChunks.length,
-        ...(followUp.ok ? {} : { warning: followUp.error }),
+        messageIds: [tgData.result?.message_id].filter((id): id is number => typeof id === 'number'),
+        captionLength: caption.length,
+        ...(fitted.trimmed ? { captionTrimmed: true } : {}),
       });
     }
 
@@ -290,40 +264,40 @@ export async function POST(request: NextRequest) {
       if (!tgData.ok) {
         return NextResponse.json({ ok: false, error: tgData.description || 'ارسال تصویر ناموفق بود' }, { status: 502 });
       }
-      const followUp = await sendFollowUps();
       return NextResponse.json({
         ok: true,
         method: 'sendPhoto',
         messageId: tgData.result?.message_id,
-        messageIds: [tgData.result?.message_id, ...followUp.messageIds].filter((id): id is number => typeof id === 'number'),
-        followUpMessages: remainderChunks.length,
-        ...(followUp.ok ? {} : { warning: followUp.error }),
+        messageIds: [tgData.result?.message_id].filter((id): id is number => typeof id === 'number'),
+        captionLength: caption.length,
+        ...(fitted.trimmed ? { captionTrimmed: true } : {}),
       });
     }
 
-    // Text-only post: send the full dossier as ordered messages of up to
-    // 4096 characters each — re-split at message size since no media caption
-    // is involved, so caption + chunks together carry the complete text.
-    const textSplit = splitTelegramText(rawText, TELEGRAM_MESSAGE_LIMIT, TELEGRAM_MESSAGE_LIMIT);
-    const textPieces = [textSplit.caption, ...textSplit.remainderChunks].filter((piece) => piece.length > 0);
-    const sentIds: number[] = [];
-    for (const piece of textPieces) {
-      const tgRes = await fetch(`${base}/bot${token}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: chatId, text: piece }),
-        signal: AbortSignal.timeout(20000),
-      });
-      const tgData = await tgRes.json().catch(() => ({}));
-      if (!tgData.ok) {
-        if (!sentIds.length) {
-          return NextResponse.json({ ok: false, error: tgData.description || 'ارسال پیام ناموفق بود' }, { status: 502 });
-        }
-        return NextResponse.json({ ok: true, method: 'sendMessage', messageIds: sentIds, followUpMessages: sentIds.length - 1, warning: tgData.description || 'ارسال ادامهٔ متن ناموفق بود' });
-      }
-      if (typeof tgData.result?.message_id === 'number') sentIds.push(tgData.result.message_id);
+    // Text-only post: ONE message of up to 4096 characters. The caption was
+    // already fitted to that limit above — a single sendMessage, never a
+    // multi-message burst.
+    if (!caption) {
+      return NextResponse.json({ ok: false, error: 'متن، تصویر یا ویدئوی پست الزامی است' }, { status: 400 });
     }
-    return NextResponse.json({ ok: true, method: 'sendMessage', messageIds: sentIds, followUpMessages: Math.max(0, sentIds.length - 1) });
+    const tgRes = await fetch(`${base}/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text: caption }),
+      signal: AbortSignal.timeout(20000),
+    });
+    const tgData = await tgRes.json().catch(() => ({}));
+    if (!tgData.ok) {
+      return NextResponse.json({ ok: false, error: tgData.description || 'ارسال پیام ناموفق بود' }, { status: 502 });
+    }
+    return NextResponse.json({
+      ok: true,
+      method: 'sendMessage',
+      messageId: tgData.result?.message_id,
+      messageIds: [tgData.result?.message_id].filter((id): id is number => typeof id === 'number'),
+      captionLength: caption.length,
+      ...(fitted.trimmed ? { captionTrimmed: true } : {}),
+    });
   } catch (e) {
     return NextResponse.json(
       { ok: false, error: 'خطای سرور هنگام ارسال' },
