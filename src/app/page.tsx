@@ -7214,7 +7214,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         }
         setOrganizationLogoPreviewUrl(objectUrl);
       } catch {
-        if (!cancelled) setOrganizationLogoPreviewUrl(CLIENT_BRANDING.logoColorPath);
+        // The banner's glass is dark — the white organisation mark is the
+        // right static fallback there (the uploaded logo is used when set).
+        if (!cancelled) setOrganizationLogoPreviewUrl(CLIENT_BRANDING.logoWhitePath);
       }
     })();
     return () => {
@@ -7301,7 +7303,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
           resolveImageSource(directProgramLogoUrl),
           (organizationLogoPreviewUrl
             ? loadImage(organizationLogoPreviewUrl).catch(() => null)
-            : loadImage(CLIENT_BRANDING.logoColorPath).catch(() => null)),
+            : loadImage(CLIENT_BRANDING.logoWhitePath).catch(() => null)),
         ]);
         const canvas = await composeSocialCover16x9({
           cover,
@@ -7477,7 +7479,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
             const image = document.createElement('img');
             image.onload = () => resolve(image);
             image.onerror = () => reject(new Error('fallback organization logo decode failed'));
-            image.src = CLIENT_BRANDING.logoColorPath;
+            image.src = CLIENT_BRANDING.logoWhitePath;
           });
         } catch {
           organizationLogoImage = null;
@@ -7585,7 +7587,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     }
     let organizationLogoImage: HTMLImageElement | null = null;
     try {
-      organizationLogoImage = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath);
+      organizationLogoImage = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoWhitePath);
     } catch {
       organizationLogoImage = null;
     }
