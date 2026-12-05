@@ -8,6 +8,7 @@ import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
 import { BrandFooter } from '@/components/brand/BrandFooter';
 import { CLIENT_BRANDING } from '@/lib/branding';
+import { composeSocialCover16x9, composeSocialCoverDataUrl } from '@/lib/social-cover';
 
 // ============================================
 // TYPES
@@ -6986,6 +6987,107 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const hasVideoLinksWithoutDirectMp4 = shows.length === 1 &&
     ((shows[0].videos || []).length > 0 || !!shows[0].youtube) && !directVideoUrl;
 
+  // Artwork + program logo for the composed 16:9 cover and its live preview.
+  const directProgramImageUrl = directImageUrl;
+  const directProgramLogoUrl = shows.length === 1 && typeof shows[0].programLogo === 'string'
+    && (/^data:image\//i.test(shows[0].programLogo) || /^https:\/\//i.test(shows[0].programLogo))
+    ? shows[0].programLogo
+    : undefined;
+
+  // The administrator-uploaded organization logo, with the static mark as
+  // fallback for installations that have not uploaded their official logo.
+  const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl = '';
+    (async () => {
+      try {
+        const response = await fetch('/api/settings/logo', {
+          headers: authHeaders(),
+          cache: 'no-store',
+        });
+        if (!response.ok) throw new Error('Organization logo is unavailable');
+        const blob = await response.blob();
+        objectUrl = URL.createObjectURL(blob);
+        if (cancelled) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        setOrganizationLogoPreviewUrl(objectUrl);
+      } catch {
+        if (!cancelled) setOrganizationLogoPreviewUrl(CLIENT_BRANDING.logoColorPath);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, []);
+
+  // Live-composed 16:9 cover preview — pixel-exact preview of the slide that
+  // will be published: full-bleed artwork + cinematic gold-frame glass banner
+  // + film reel + program name + both logos.
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl = '';
+    (async () => {
+      try {
+        const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+          const image = document.createElement('img');
+          image.crossOrigin = 'anonymous';
+          image.onload = () => resolve(image);
+          image.onerror = () => reject(new Error('image load failed'));
+          image.src = src;
+        });
+        // Remote images are normalized through the backend so the canvas
+        // stays untainted and the preview matches the published slide.
+        const resolveImageSource = async (src?: string): Promise<HTMLImageElement | null> => {
+          if (!src) return null;
+          if (/^https:\/\//i.test(src)) {
+            try {
+              const normalizedResponse = await fetchWithSessionRecovery('/api/import-image', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                body: JSON.stringify({ url: src }),
+              });
+              const normalized = await normalizedResponse.json().catch(() => ({}));
+              if (normalizedResponse.ok && typeof normalized.dataUrl === 'string') {
+                return loadImage(normalized.dataUrl).catch(() => null);
+              }
+            } catch {
+              /* fall through to a direct attempt */
+            }
+          }
+          return loadImage(src).catch(() => null);
+        };
+        const [cover, programLogo, organizationLogo] = await Promise.all([
+          resolveImageSource(directProgramImageUrl),
+          resolveImageSource(directProgramLogoUrl),
+          (organizationLogoPreviewUrl
+            ? loadImage(organizationLogoPreviewUrl).catch(() => null)
+            : loadImage(CLIENT_BRANDING.logoColorPath).catch(() => null)),
+        ]);
+        const canvas = await composeSocialCover16x9({
+          cover,
+          programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
+          programLogo,
+          organizationLogo,
+        });
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+        if (!blob) throw new Error('cover compose failed');
+        objectUrl = URL.createObjectURL(blob);
+        if (!cancelled) setCoverPreviewUrl(objectUrl);
+      } catch {
+        if (!cancelled) setCoverPreviewUrl('');
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [directProgramImageUrl, directProgramLogoUrl, organizationLogoPreviewUrl]);
+
   // Send the post directly to the selected channel via the /api/publish-social route.
   const handleDirectSend = async () => {
     if (!canManageBotConfig) {
@@ -7115,122 +7217,15 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         organizationLogoImage = null;
       }
 
-      const canvas = document.createElement('canvas');
-      canvas.width = 1080;
-      canvas.height = 1920;
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('امکان آماده‌سازی تصویر عمودی برای انتشار وجود ندارد');
-      context.direction = 'rtl';
-      context.textAlign = 'center';
-
-      const background = context.createLinearGradient(0, 0, 1080, 1920);
-      background.addColorStop(0, '#08291e');
-      background.addColorStop(0.5, '#0d7c4a');
-      background.addColorStop(1, '#061a17');
-      context.fillStyle = background;
-      context.fillRect(0, 0, 1080, 1920);
-
-      // Cover image / first video frame.
-      context.save();
-      context.beginPath();
-      context.roundRect(64, 260, 952, 1010, 56);
-      context.clip();
-      if (coverMedia) {
-        const sw = 'videoWidth' in coverMedia ? coverMedia.videoWidth : coverMedia.naturalWidth;
-        const sh = 'videoHeight' in coverMedia ? coverMedia.videoHeight : coverMedia.naturalHeight;
-        if (sw > 0 && sh > 0) {
-          const scale = Math.max(952 / sw, 1010 / sh);
-          const cropWidth = 952 / scale;
-          const cropHeight = 1010 / scale;
-          context.drawImage(coverMedia, (sw - cropWidth) / 2, (sh - cropHeight) / 2, cropWidth, cropHeight, 64, 260, 952, 1010);
-        }
-      } else {
-        const coverGradient = context.createLinearGradient(64, 260, 1016, 1270);
-        coverGradient.addColorStop(0, 'rgba(26, 165, 115, 0.88)');
-        coverGradient.addColorStop(1, 'rgba(3, 27, 31, 0.98)');
-        context.fillStyle = coverGradient;
-        context.fillRect(64, 260, 952, 1010);
-      }
-      const overlay = context.createLinearGradient(0, 760, 0, 1270);
-      overlay.addColorStop(0, 'rgba(0,0,0,0)');
-      overlay.addColorStop(1, 'rgba(0,0,0,0.58)');
-      context.fillStyle = overlay;
-      context.fillRect(64, 260, 952, 1010);
-      context.restore();
-
-      // Brand, title, description, and category.
-      context.fillStyle = '#f0fdf4';
-      context.font = 'bold 42px Vazirmatn, sans-serif';
-      context.fillText('بانک رسانه', 540, 145);
-      context.fillStyle = 'rgba(240,253,244,0.78)';
-      context.font = '25px Vazirmatn, sans-serif';
-      context.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 540, 205);
-
-      context.fillStyle = 'rgba(3, 23, 19, 0.84)';
-      context.beginPath();
-      context.roundRect(64, 1310, 952, 490, 46);
-      context.fill();
-      context.strokeStyle = 'rgba(167,243,208,0.35)';
-      context.lineWidth = 2;
-      context.stroke();
-
-      const wrap = (value: string, font: string, maxWidth: number, maxLines: number) => {
-        context.font = font;
-        const words = String(value || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-        const lines: string[] = [];
-        let line = '';
-        for (const word of words) {
-          const next = line ? line + ' ' + word : word;
-          if (line && context.measureText(next).width > maxWidth) {
-            lines.push(line);
-            line = word;
-            if (lines.length >= maxLines) break;
-          } else line = next;
-        }
-        if (line && lines.length < maxLines) lines.push(line);
-        return lines;
-      };
-      const title = String(shows[0]?.name || 'برنامه منتخب');
-      const titleLines = wrap(title, 'bold 58px Vazirmatn, sans-serif', 830, 2);
-      context.fillStyle = '#ffffff';
-      titleLines.forEach((line, index) => context.fillText(line, 540, 1415 + index * 70));
-
-      const description = String(shows[0]?.descriptionFa || shows[0]?.summary || postText || '');
-      const descriptionLines = wrap(description, '29px Vazirmatn, sans-serif', 830, 3);
-      const descriptionY = 1415 + titleLines.length * 70 + 35;
-      context.fillStyle = 'rgba(240,253,244,0.88)';
-      descriptionLines.forEach((line, index) => context.fillText(line, 540, descriptionY + index * 43));
-
-      const category = String(shows[0]?.category || 'تاک‌شو').replace(/^\d+\.\s*/, '').split('|')[0];
-      context.fillStyle = 'rgba(16,185,129,0.22)';
-      context.beginPath();
-      context.roundRect(330, 1710, 420, 56, 28);
-      context.fill();
-      context.fillStyle = '#d1fae5';
-      context.font = 'bold 25px Vazirmatn, sans-serif';
-      context.fillText(category, 540, 1747);
-
-      // Program and organization marks sit on a white footer rail.
-      const logos = [
-        { image: programLogoImage, side: 'left' as const },
-        { image: organizationLogoImage, side: 'right' as const },
-      ].filter((item): item is { image: HTMLImageElement; side: 'left' | 'right' } => Boolean(item.image));
-      if (logos.length) {
-        context.fillStyle = 'rgba(255,255,255,0.96)';
-        context.beginPath();
-        context.roundRect(64, 1815, 952, 78, 28);
-        context.fill();
-        const badgeWidth = 260;
-        const badgeHeight = 58;
-        for (const item of logos) {
-          const x = item.side === 'left' ? 110 : 710;
-          const scale = Math.min(badgeWidth / item.image.naturalWidth, badgeHeight / item.image.naturalHeight);
-          const width = Math.max(1, item.image.naturalWidth * scale);
-          const height = Math.max(1, item.image.naturalHeight * scale);
-          context.drawImage(item.image, x + (badgeWidth - width) / 2, 1825 + (badgeHeight - height) / 2, width, height);
-        }
-      }
-      publishImageUrl = canvas.toDataURL('image/jpeg', 0.88);
+      // Compose the cinematic 16:9 cover (1920×1080): the program artwork fills
+      // the whole frame and the gold-frame glass banner carries the film reel,
+      // the program name and both logos.
+      publishImageUrl = await composeSocialCoverDataUrl({
+        cover: coverMedia,
+        programName: String(shows[0]?.name || 'برنامه منتخب'),
+        programLogo: programLogoImage,
+        organizationLogo: organizationLogoImage,
+      });
       if (coverVideo) {
         coverVideo.removeAttribute('src');
         coverVideo.load();
@@ -7264,16 +7259,6 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const handlePublish = async () => {
     if (!selectedPlatform) return;
 
-    // Build a real 9:16 social cover (1080x1920). The MP4 editor exports the
-    // companion video in 720x1280, so the image and video share the same ratio.
-    const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = 1920;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.direction = 'rtl';
-    ctx.textAlign = 'center';
-
     const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const image = document.createElement('img');
       image.crossOrigin = 'anonymous';
@@ -7281,75 +7266,26 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       image.onerror = () => reject(new Error('image load failed'));
       image.src = src;
     });
-    const drawCover = (image: CanvasImageSource, x: number, y: number, width: number, height: number) => {
-      const source = image as HTMLImageElement | HTMLVideoElement;
-      const sw = 'videoWidth' in source ? source.videoWidth : source.naturalWidth;
-      const sh = 'videoHeight' in source ? source.videoHeight : source.naturalHeight;
-      if (!sw || !sh) return;
-      const scale = Math.max(width / sw, height / sh);
-      const cropWidth = width / scale;
-      const cropHeight = height / scale;
-      const sx = (sw - cropWidth) / 2;
-      const sy = (sh - cropHeight) / 2;
-      ctx.drawImage(image, sx, sy, cropWidth, cropHeight, x, y, width, height);
-    };
-    const wrapText = (raw: string, font: string, maxWidth: number, maxLines: number) => {
-      ctx.font = font;
-      const words = String(raw || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-      const lines: string[] = [];
-      let line = '';
-      for (const word of words) {
-        const candidate = line ? line + ' ' + word : word;
-        if (line && ctx.measureText(candidate).width > maxWidth) {
-          lines.push(line);
-          line = word;
-          if (lines.length >= maxLines) break;
-        } else {
-          line = candidate;
-        }
-      }
-      if (line && lines.length < maxLines) lines.push(line);
-      return lines;
-    };
 
-    // Deep green liquid-glass background.
-    const background = ctx.createLinearGradient(0, 0, 1080, 1920);
-    background.addColorStop(0, '#08291e');
-    background.addColorStop(0.48, '#0d7c4a');
-    background.addColorStop(1, '#061a17');
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, 1080, 1920);
-    ctx.fillStyle = 'rgba(72, 220, 166, 0.10)';
-    ctx.beginPath(); ctx.arc(980, 300, 360, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(15, 90, 105, 0.18)';
-    ctx.beginPath(); ctx.arc(80, 1460, 420, 0, Math.PI * 2); ctx.fill();
-
-    // Real program artwork is preferred; if it cannot be decoded, try the
-    // first frame of the exported MP4 and retain the designed background.
-    let coverDrawn = false;
+    // ── Gather the cover artwork: program image, else first video frame. ──
+    let cover: CanvasImageSource | null = null;
     const firstShow = shows[0] as any;
     const imageList = Array.isArray(firstShow?.images) ? firstShow.images : [];
-    const coverSource = (typeof firstShow?.programLogo === 'string' && firstShow.programLogo)
-      || imageList.find((value: unknown) => typeof value === 'string' && value.length > 0);
+    const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
+      || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
     if (typeof coverSource === 'string') {
       try {
-        const image = await loadImage(coverSource);
-        ctx.save();
-        ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-        drawCover(image, 64, 300, 952, 870);
-        ctx.fillStyle = 'rgba(2, 18, 14, 0.30)';
-        ctx.fillRect(0, 0, 952, 870);
-        ctx.restore();
-        coverDrawn = true;
+        cover = await loadImage(coverSource);
       } catch {
-        // Try the actual video frame below.
+        cover = null;
       }
     }
-    if (!coverDrawn && typeof directVideoUrl === 'string' && directVideoUrl) {
+    if (!cover && typeof directVideoUrl === 'string' && directVideoUrl) {
       const video = document.createElement('video');
       video.muted = true;
       video.playsInline = true;
       video.preload = 'auto';
+      video.crossOrigin = 'anonymous';
       try {
         await new Promise<void>((resolve, reject) => {
           const timer = window.setTimeout(() => reject(new Error('video preview timeout')), 9000);
@@ -7358,90 +7294,47 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
           video.src = directVideoUrl;
           video.load();
         });
-        if (video.videoWidth > 0 && video.videoHeight > 0) {
-          ctx.save();
-          ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-          drawCover(video, 64, 300, 952, 870);
-          ctx.fillStyle = 'rgba(2, 18, 14, 0.26)';
-          ctx.fillRect(0, 0, 952, 870);
-          ctx.restore();
-          coverDrawn = true;
-        }
+        if (video.videoWidth > 0 && video.videoHeight > 0) cover = video;
       } catch {
-        // The branded background remains a valid cover if video decoding fails.
+        cover = null;
       } finally {
-        video.removeAttribute('src');
-        video.load();
+        if (cover !== video) {
+          video.removeAttribute('src');
+          video.load();
+        }
       }
     }
-    if (!coverDrawn) {
-      ctx.save();
-      ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-      const fallback = ctx.createLinearGradient(64, 300, 1016, 1170);
-      fallback.addColorStop(0, 'rgba(24, 150, 105, 0.75)');
-      fallback.addColorStop(1, 'rgba(4, 29, 31, 0.96)');
-      ctx.fillStyle = fallback;
-      ctx.fillRect(64, 300, 952, 870);
-      ctx.restore();
-    }
 
-    // Brand header and logo.
+    // ── Gather the two logos. ──
+    let programLogoImage: HTMLImageElement | null = null;
+    if (directProgramLogoUrl) {
+      try {
+        programLogoImage = await loadImage(directProgramLogoUrl);
+      } catch {
+        programLogoImage = null;
+      }
+    }
+    let organizationLogoImage: HTMLImageElement | null = null;
     try {
-      const logo = await loadImage('/banke-rasane-logo.png');
-      const scale = Math.min(220 / logo.naturalWidth, 112 / logo.naturalHeight);
-      const width = logo.naturalWidth * scale;
-      const height = logo.naturalHeight * scale;
-      ctx.drawImage(logo, (1080 - width) / 2, 70, width, height);
+      organizationLogoImage = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath);
     } catch {
-      ctx.fillStyle = '#f0fdf4';
-      ctx.font = 'bold 44px Vazirmatn, sans-serif';
-      ctx.fillText('بانک رسانه', 540, 140);
+      organizationLogoImage = null;
     }
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.78)';
-    ctx.font = '26px Vazirmatn, sans-serif';
-    ctx.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 540, 230);
 
-    // Dark glass text panel.
-    ctx.fillStyle = 'rgba(3, 23, 19, 0.78)';
-    ctx.beginPath(); ctx.roundRect(64, 1210, 952, 560, 48); ctx.fill();
-    ctx.strokeStyle = 'rgba(167, 243, 208, 0.28)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 64px Vazirmatn, sans-serif';
-    const heading = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
-    const titleLines = wrapText(heading, 'bold 64px Vazirmatn, sans-serif', 850, 2);
-    titleLines.forEach((line, index) => ctx.fillText(line, 540, 1310 + index * 78));
-
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.88)';
-    const description = shows.length === 1
-      ? String(shows[0]?.descriptionFa || shows[0]?.summary || '')
-      : shows.slice(0, 4).map((show: any) => show.name).join(' • ');
-    const descriptionLines = wrapText(description || postText, '30px Vazirmatn, sans-serif', 840, 4);
-    const descriptionY = 1310 + titleLines.length * 78 + 45;
-    descriptionLines.forEach((line, index) => ctx.fillText(line, 540, descriptionY + index * 44));
-
-    // Genre chip.
-    const category = String(shows[0]?.category || 'تاک‌شو').replace(/^\d+\.\s*/, '').split('|')[0];
-    ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
-    ctx.beginPath(); ctx.roundRect(280, 1680, 520, 62, 31); ctx.fill();
-    ctx.strokeStyle = 'rgba(167, 243, 208, 0.45)';
-    ctx.stroke();
-    ctx.fillStyle = '#d1fae5';
-    ctx.font = 'bold 28px Vazirmatn, sans-serif';
-    ctx.fillText(category, 540, 1721);
-
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.65)';
-    ctx.font = '24px Vazirmatn, sans-serif';
-    ctx.fillText('بانک رسانه  •  BankResaneh', 540, 1840);
+    // ── Compose the cinematic 16:9 cover (1920×1080). ──
+    const canvas = await composeSocialCover16x9({
+      cover,
+      programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
+      programLogo: programLogoImage,
+      organizationLogo: organizationLogoImage,
+    });
 
     canvas.toBlob(async (blob) => {
       if (!blob) {
-        setSendResult({ ok: false, msg: 'ساخت تصویر عمودی ناموفق بود؛ دوباره تلاش کنید.' });
+        setSendResult({ ok: false, msg: 'ساخت تصویر ۱۶:۹ ناموفق بود؛ دوباره تلاش کنید.' });
         return;
       }
-      const file = new File([blob], 'banke-rasane-vertical-post.png', { type: 'image/png' });
+      const file = new File([blob], 'banke-rasane-post-16x9.png', { type: 'image/png' });
 
       if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
@@ -7456,7 +7349,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'banke-rasane-vertical-post.png';
+      a.download = 'banke-rasane-post-16x9.png';
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 
@@ -7471,7 +7364,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       };
       const shareUrl = platformUrls[selectedPlatform];
       if (shareUrl) window.open(shareUrl, '_blank');
-      onConfirm(selectedPlatform + ' — تصویر عمودی دانلود شد، متن کپی شد، پلتفرم باز شد');
+      onConfirm(selectedPlatform + ' — تصویر ۱۶:۹ دانلود شد، متن کپی شد، پلتفرم باز شد');
     }, 'image/png');
   };
 
@@ -7515,58 +7408,42 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
             </div>
           </div>
 
-          {/* Post preview — with image + description */}
+          {/* Complete post preview: the 16:9 cover slide first, the program video
+              second (always), and then the caption text below — exactly what
+              will be published. */}
           <div>
-            <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>پیش‌نمایش پست</h4>
-            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid rgba(0,0,0,0.1)' }}>
-              {/* Card image preview — real program image or 1080x1080 social card */}
-              <div
-                className="relative overflow-hidden"
-                style={{
-                  aspectRatio: '1/1',
-                  background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)',
-                  maxHeight: '400px',
-                }}
-              >
-                {/* Real program image as background if available */}
-                {shows.length === 1 && shows[0].images && shows[0].images.length > 0 && (
+            <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>پیش‌نمایش کامل پست</h4>
+            <div className="rounded-xl overflow-hidden p-3 space-y-3" style={{ border: '1px solid rgba(0,0,0,0.1)', background: 'rgba(255,255,255,0.04)' }}>
+              {/* Slide 1 — the cinematic 16:9 cover */}
+              <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
+                <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — تصویر ۱۶:۹ برنامه</div>
+                {coverPreviewUrl ? (
                   <img
-                    src={shows[0].images[0]}
-                    alt={shows[0].name}
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'cover',
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      opacity: 0.7,
-                    }}
-                    onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                    data-testid="social-post-preview-cover"
+                    src={coverPreviewUrl}
+                    alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه') : 'پوستر برنامه‌های منتخب'}
+                    style={{ width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover', background: '#000' }}
                   />
+                ) : (
+                  <div
+                    data-testid="social-post-preview-cover-pending"
+                    className="flex items-center justify-center"
+                    style={{ width: '100%', aspectRatio: '16/9', color: 'rgba(244,255,255,0.65)', fontSize: 13, background: 'linear-gradient(135deg, #0b3d2e 0%, #14532d 55%, #061a17 100%)' }}
+                  >
+                    ⏳ در حال آماده‌سازی تصویر ۱۶:۹…
+                  </div>
                 )}
-                {/* Dark overlay for text readability */}
-                <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(1,10,5,0.3) 0%, rgba(1,10,5,0.8) 100%)' }}></div>
-
-                <div className="relative z-10 h-full flex flex-col items-center justify-center p-8 text-center text-white">
-                  <div className="text-xs mb-3 opacity-60">بانک رسانه</div>
-                  <div className="text-2xl font-bold mb-4">
-                    {shows.length === 1 ? shows[0].name : `${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب`}
-                  </div>
-                  {/* Description */}
-                  <div className="text-sm opacity-80 max-w-xs line-clamp-3" style={{ lineHeight: 1.6 }}>
-                    {shows.length === 1
-                      ? shows[0].descriptionFa
-                      : shows.slice(0, 3).map(s => `• ${s.name}`).join('  ')
-                    }
-                  </div>
-                  {/* Category badge */}
-                  <div className="mt-4 px-4 py-1.5 rounded-full text-xs" style={{ background: 'rgba(255,255,255,0.2)', backdropFilter: 'blur(8px)' }}>
-                    {shows[0]?.category?.replace(/^\d+\.\s*/, '') || 'تاک‌شو'}
-                  </div>
-                </div>
               </div>
-              {/* Post text — editable */}
+              {/* Slide 2 — the program video (always the second slide) */}
+              {directVideoUrl && (
+                <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
+                  <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — ویدئوی برنامه</div>
+                  <video data-testid="social-post-preview-video" src={directVideoUrl} controls playsInline muted preload="metadata"
+                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'contain', background: '#000' }} />
+                </div>
+              )}
+              <div className="px-2">
+                <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
               <textarea
                 value={postText}
                 onChange={(e) => setPostText(e.target.value)}
@@ -7582,6 +7459,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                   resize: 'vertical',
                 }}
               />
+              </div>
               <div className="mt-1 text-xs text-right" style={{ color: directCaptionTooLong ? '#fca5a5' : 'rgba(244,255,255,0.65)' }}>
                 {postText.length.toLocaleString('fa-IR')} / {mediaCaptionLimit.toLocaleString('fa-IR')} نویسه
                 {directCaptionTooLong ? ' — کپشن از حد مجاز بیشتر است' : ''}
