@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { gatePermission } from '@/lib/server-auth';
+import { fitTextToMessageLimit, TELEGRAM_CAPTION_LIMIT, TELEGRAM_MESSAGE_LIMIT } from '@/lib/social-post-text';
 
 export const runtime = 'nodejs';
 
@@ -104,16 +105,25 @@ export async function POST(request: NextRequest) {
 
     const base = API_BASE[platform];
     const rawText = typeof text === 'string' ? text : '';
-    if (rawText.length > 4096) {
-      return NextResponse.json({ ok: false, error: 'متن پست بیشتر از سقف ۴۰۹۶ نویسه است؛ متن را کوتاه کنید تا هیچ بخشی حذف نشود' }, { status: 400 });
-    }
+    // ONE post per publish — this is an organisational channel, never a
+    // message burst. Telegram/Bale hard limits: 1024 characters on a media
+    // caption, 4096 on a standalone message. The client composes the caption
+    // to fit 1024 up front; this server-side fit is a safety net for
+    // operator-edited text and only ever shortens at a complete-sentence
+    // boundary (marked with "…") — no follow-up messages are ever sent.
     const hasVideo = typeof body.videoUrl === 'string' && body.videoUrl.length > 0;
+    const hasImage = typeof imageUrl === 'string' && imageUrl.length > 0;
+    const captionLimit = hasVideo || hasImage ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
+    const fitted = fitTextToMessageLimit(rawText, captionLimit);
+    const caption = fitted.text;
+    if (fitted.trimmed) {
+      console.warn(`[publish-social] caption fitted ${rawText.length} -> ${caption.length} chars (sentence boundary)`);
+    }
     // Early guard: accept only a direct HTTPS MP4 or the server-transcoded MP4
     // data URL. Browser-native WebM and streaming-page links are not publishable.
     if (hasVideo && !body.videoUrl!.startsWith('data:video/') && !isDirectVideoUrl(body.videoUrl!)) {
       return NextResponse.json({ ok: false, error: 'ویدئو باید فایل MP4 مستقیم یا خروجی MP4 ویرایشگر باشد؛ ابتدا فرمت‌های دیگر را با ویرایشگر به MP4 تبدیل کنید.' }, { status: 400 });
     }
-    const hasImage = typeof imageUrl === 'string' && imageUrl.length > 0;
     let imageData: ReturnType<typeof parseImageDataUrl> = null;
     if (hasImage) {
       if (imageUrl!.startsWith('data:')) {
@@ -130,15 +140,11 @@ export async function POST(request: NextRequest) {
         }
       }
     }
-
-    const hasMedia = hasVideo || hasImage;
-    if (hasMedia && rawText.length > 1024) {
-      return NextResponse.json({ ok: false, error: 'سقف کپشن رسانه ۱۰۲۴ نویسه است؛ متن را در پیش‌نمایش کوتاه کنید تا هیچ بخشی بی‌صدا حذف نشود' }, { status: 400 });
-    }
-    const caption = rawText;
-
-    // When both real program video and image exist, publish one ordered album.
-    // The full caption is attached to the composed program-cover slide.
+    // When both the program video and the composed cover exist, publish one
+    // ordered album. The album order mirrors the client preview exactly:
+    // the program video is the first slide and the cinematic 16:9 cover
+    // (the client's banner design over the program artwork) is ALWAYS the
+    // second slide. The caption rides on the first (video) slide.
     if (hasVideo && hasImage) {
       // Parse the video early so we know whether it is an uploadable data URL
       // (clip from the editor) or a remote HTTPS URL.
@@ -147,8 +153,8 @@ export async function POST(request: NextRequest) {
       const videoMediaRef = videoData ? 'attach://program_clip' : videoRemote;
       const photoMediaRef = imageData ? 'attach://program_cover' : imageUrl;
       const media = [
-        { type: 'video', media: videoMediaRef },
-        { type: 'photo', media: photoMediaRef, ...(caption ? { caption } : {}) }
+        { type: 'video', media: videoMediaRef, ...(caption ? { caption } : {}) },
+        { type: 'photo', media: photoMediaRef },
       ];
       let tgRes: Response;
       if (imageData || videoData) {
@@ -176,12 +182,14 @@ export async function POST(request: NextRequest) {
       }
       const tgData = await tgRes.json().catch(() => ({}));
       if (!tgData.ok) {
-        return NextResponse.json({ ok: false, error: tgData.description || 'ارسال آلبوم ویدئو و تصویر ناموفق بود؛ هیچ پیام جداگانه‌ای ارسال نشد' }, { status: 502 });
+        return NextResponse.json({ ok: false, error: tgData.description || 'ارسال آلبوم ویدئو و تصویر ناموفق بود' }, { status: 502 });
       }
       return NextResponse.json({
         ok: true,
         method: 'sendMediaGroup',
         messageIds: Array.isArray(tgData.result) ? tgData.result.map((item: any) => item.message_id) : [],
+        captionLength: caption.length,
+        ...(fitted.trimmed ? { captionTrimmed: true } : {}),
       });
     }
 
@@ -215,7 +223,14 @@ export async function POST(request: NextRequest) {
       if (!tgData.ok) {
         return NextResponse.json({ ok: false, error: tgData.description || 'ارسال ویدئو ناموفق بود' }, { status: 502 });
       }
-      return NextResponse.json({ ok: true, method: 'sendVideo', messageId: tgData.result?.message_id });
+      return NextResponse.json({
+        ok: true,
+        method: 'sendVideo',
+        messageId: tgData.result?.message_id,
+        messageIds: [tgData.result?.message_id].filter((id): id is number => typeof id === 'number'),
+        captionLength: caption.length,
+        ...(fitted.trimmed ? { captionTrimmed: true } : {}),
+      });
     }
 
     if (hasImage) {
@@ -242,20 +257,40 @@ export async function POST(request: NextRequest) {
       if (!tgData.ok) {
         return NextResponse.json({ ok: false, error: tgData.description || 'ارسال تصویر ناموفق بود' }, { status: 502 });
       }
-      return NextResponse.json({ ok: true, method: 'sendPhoto', messageId: tgData.result?.message_id });
+      return NextResponse.json({
+        ok: true,
+        method: 'sendPhoto',
+        messageId: tgData.result?.message_id,
+        messageIds: [tgData.result?.message_id].filter((id): id is number => typeof id === 'number'),
+        captionLength: caption.length,
+        ...(fitted.trimmed ? { captionTrimmed: true } : {}),
+      });
     }
 
+    // Text-only post: ONE message of up to 4096 characters. The caption was
+    // already fitted to that limit above — a single sendMessage, never a
+    // multi-message burst.
+    if (!caption) {
+      return NextResponse.json({ ok: false, error: 'متن، تصویر یا ویدئوی پست الزامی است' }, { status: 400 });
+    }
     const tgRes = await fetch(`${base}/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text: rawText }),
+      body: JSON.stringify({ chat_id: chatId, text: caption }),
       signal: AbortSignal.timeout(20000),
     });
     const tgData = await tgRes.json().catch(() => ({}));
     if (!tgData.ok) {
       return NextResponse.json({ ok: false, error: tgData.description || 'ارسال پیام ناموفق بود' }, { status: 502 });
     }
-    return NextResponse.json({ ok: true, method: 'sendMessage', messageId: tgData.result?.message_id });
+    return NextResponse.json({
+      ok: true,
+      method: 'sendMessage',
+      messageId: tgData.result?.message_id,
+      messageIds: [tgData.result?.message_id].filter((id): id is number => typeof id === 'number'),
+      captionLength: caption.length,
+      ...(fitted.trimmed ? { captionTrimmed: true } : {}),
+    });
   } catch (e) {
     return NextResponse.json(
       { ok: false, error: 'خطای سرور هنگام ارسال' },

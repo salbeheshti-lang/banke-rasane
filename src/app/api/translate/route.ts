@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { gatePermissionAny, getApiBaseForRequest } from '@/lib/server-auth';
+import { gatePermissionAny, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 export const runtime = 'nodejs';
 
 // Translation endpoint for the BankResaneh show editor.
@@ -61,7 +61,9 @@ export async function POST(request: NextRequest) {
   if (!gate.ok) {
     return NextResponse.json({ error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — نیاز به مجوز ویرایش برنامه' }, { status: gate.status });
   }
-  const apiBase = getApiBaseForRequest(request);
+  // Rate limiting lives on the backend that owns the session. Fall back to
+  // the configured backend on an allow-list mismatch instead of a phantom 403.
+  const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
   if (!apiBase) return NextResponse.json({ error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });
 
   // The selected API service owns the durable SQLite bucket. This avoids
