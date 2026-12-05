@@ -12,7 +12,7 @@ import { composeSocialCover16x9, composeSocialCoverDataUrl } from '@/lib/social-
 import {
   buildProgramPostText,
   buildSelectionPostText,
-  splitTelegramText,
+  TELEGRAM_CAPTION_LIMIT,
 } from '@/lib/social-post-text';
 
 // Lazy client-side PDF generator hook (registered from app start so the
@@ -7173,17 +7173,21 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const { t, lang } = useLang();
   useEscapeKey(onClose);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
-  const [postText, setPostText] = useState(() => {
-    // The full dossier: everything from the programme's detail page travels
-    // with the post — about text, every decor specification, the decor
-    // summary, operational capacity, sources and tags. Long captions are
-    // split transparently by the publish route (media caption + follow-up
-    // messages), so nothing is ever silently truncated.
-    if (shows.length === 1) {
-      return buildProgramPostText(shows[0]);
-    }
+  // The caption is composed ONCE to fit a single media post (1024 chars for
+  // Telegram/Bale) with clean Persian typography and complete sentences.
+  // The textarea below shows exactly what will be published — no hidden
+  // splitting, no follow-up messages, nothing sent that is not previewed.
+  const initialPost = useMemo(() => {
+    if (shows.length === 1) return buildProgramPostText(shows[0]);
     return buildSelectionPostText(shows, `${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب بانک رسانه`);
-  });
+  }, [shows]);
+  const [postText, setPostText] = useState(initialPost.text);
+  // Sections the composer had to leave out so the full description fits one
+  // post (empty for most programmes); surfaced to the operator below.
+  const postNotes = useMemo(() => ({
+    droppedSections: 'droppedSections' in initialPost ? initialPost.droppedSections : [],
+    aboutTruncated: 'aboutTruncated' in initialPost ? initialPost.aboutTruncated : false,
+  }), [initialPost]);
   // Direct-send state (Telegram / Bale only)
   const [botConfig, setBotConfig] = useState<SocialBotConfig | null>(() => loadBotConfig());
   const [sending, setSending] = useState(false);
@@ -7320,11 +7324,11 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     };
   }, [directProgramImageUrl, directProgramLogoUrl, organizationLogoPreviewUrl]);
 
-  // The publish route splits long text transparently (media caption +
-  // follow-up messages), so the full description never has to be trimmed.
-  // We only surface how the post will be delivered.
-  const postTextFollowUpCount = splitTelegramText(postText).remainderChunks.length;
-  const postTextWillSplit = postTextFollowUpCount > 0;
+  // One post = one caption. The counter warns the operator when an edited
+  // caption exceeds the platform limit: at send time the route shortens it
+  // at the last complete sentence (never mid-word) so the channel always
+  // receives exactly ONE clean post.
+  const postTextOverLimit = postText.trim().length > TELEGRAM_CAPTION_LIMIT;
   const hasVideoLinksWithoutDirectMp4 = shows.length === 1 &&
     ((shows[0].videos || []).length > 0 || !!shows[0].youtube) && !directVideoUrl;
 
@@ -7509,10 +7513,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       const data = await res.json();
       if (data.ok) {
         const mediaLabel = data.method === 'sendMediaGroup' ? 'ویدئو و تصویر' : data.method === 'sendVideo' ? 'ویدئو' : data.method === 'sendPhoto' ? 'تصویر' : 'پیام';
-        const followUp = typeof data.followUpMessages === 'number' && data.followUpMessages > 0
-          ? ` به‌همراه ${data.followUpMessages.toLocaleString('fa-IR')} پیام متنی برای ادامهٔ توضیحات`
-          : '';
-        setSendResult({ ok: true, msg: `✅ ${mediaLabel}${followUp} به ${selectedPlatform} ارسال شد` });
+        setSendResult({ ok: true, msg: `✅ ${mediaLabel} همراه متن کامل در یک پست به ${selectedPlatform} ارسال شد` });
       } else {
         setSendResult({ ok: false, msg: `❌ ${data.error || 'ارسال ناموفق'}` });
       }
@@ -7716,7 +7717,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
               <textarea
                 value={postText}
                 onChange={(e) => setPostText(e.target.value)}
-                rows={6}
+                rows={12}
                 style={{
                   width: '100%',
                   padding: '12px 16px',
@@ -7729,12 +7730,20 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                 }}
               />
               </div>
-              <div className="mt-1 text-xs text-right" style={{ color: 'rgba(244,255,255,0.65)' }}>
-                {postText.length.toLocaleString('fa-IR')} نویسه
-                {postTextWillSplit
-                  ? ` — متن کامل ارسال می‌شود؛ ادامهٔ متن در ${postTextFollowUpCount.toLocaleString('fa-IR')} پیام جداگانه پس از رسانه منتشر می‌شود`
-                  : ''}
+              <div className="mt-1 text-xs text-right" style={{ color: postTextOverLimit ? '#fbbf24' : 'rgba(244,255,255,0.65)' }}>
+                {postText.trim().length.toLocaleString('fa-IR')} از {TELEGRAM_CAPTION_LIMIT.toLocaleString('fa-IR')} نویسه — همهٔ توضیحات در همین یک پست منتشر می‌شود
+                {postTextOverLimit ? ' — متن بلندتر از سقف کپشن است و هنگام ارسال تا آخرین جملهٔ کامل کوتاه می‌شود' : ''}
               </div>
+              {(postNotes.droppedSections.length > 0 || postNotes.aboutTruncated) && (
+                <div className="mt-2 text-xs px-3 py-2 rounded-lg" style={{ color: 'rgba(244,255,255,0.75)', background: 'rgba(255,255,255,0.05)' }}>
+                  {postNotes.droppedSections.length > 0 && (
+                    <div>برای جا شدن متن کامل در یک پست، این بخش‌ها حذف شدند: {postNotes.droppedSections.join('، ')}.</div>
+                  )}
+                  {postNotes.aboutTruncated && (
+                    <div>متن توضیحات در دادهٔ منبع ناقص ذخیره شده است؛ جملهٔ ناتمامِ انتهایی حذف یا با «…» علامت‌گذاری شد تا پست با جملهٔ کامل بسته شود — متن کامل در آرشیو بانک رسانه موجود است.</div>
+                  )}
+                </div>
+              )}
               {hasVideoLinksWithoutDirectMp4 && (
                 <div className="mt-2 text-xs" style={{ color: '#fbbf24' }}>
                   لینک ویدئوی ثبت‌شده صفحهٔ پخش است، نه فایل MP4 مستقیم؛ برای ارسال ویدئو به کانال، یک لینک مستقیم HTTPS به فایل MP4 لازم است.
