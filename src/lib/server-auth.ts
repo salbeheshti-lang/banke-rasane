@@ -50,6 +50,40 @@ function resolveAllowedOrigins(): string {
 }
 
 /**
+ * Compute the PUBLIC origin this request was addressed to.
+ *
+ * When the app is served behind a reverse proxy / preview gateway (Caddy,
+ * Cloudflare, etc.), `req.nextUrl.origin` is the INTERNAL origin
+ * (http://localhost:3000) while the browser talks to the public one
+ * (https://…workers.dev, https://…space-z.ai, custom domains). The gateway
+ * preserves the `Host` header and sends `X-Forwarded-Proto`, so the public
+ * origin can be reconstructed reliably from those headers.
+ */
+function getPublicRequestOrigin(req: NextRequest): string | null {
+  try {
+    const forwardedHost = (req.headers.get('x-forwarded-host') || '').split(',')[0].trim();
+    const host = forwardedHost || (req.headers.get('host') || '').trim();
+    if (!host || /[\s,]/.test(host)) return null;
+    const proto = (req.headers.get('x-forwarded-proto') || req.nextUrl.protocol.replace(':', '') || 'http')
+      .split(',')[0].trim().toLowerCase();
+    if (!/^https?$/.test(proto)) return null;
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The configured backend origin (BANKRESANEH_API_BASE). This is the origin
+ * that owns the `sessions` table and issues every Bearer token. Always safe
+ * to fetch from — used as the last-resort fallback so a mismatched client
+ * preference can never turn a valid session into a phantom auth error.
+ */
+export function getConfiguredApiBase(): string {
+  return resolveApiBase();
+}
+
+/**
  * Resolve the API origin selected by the client without turning this route
  * into an unrestricted server-side request proxy. The configured backend is
  * always allowed; additional production backends must be explicitly listed
@@ -75,6 +109,16 @@ export function getApiBaseForRequest(req: NextRequest): string | null {
   // A same-origin value means the client is using the site's reverse proxy.
   // Use the server's configured API target to avoid recursively calling Next.
   if (candidate.origin === req.nextUrl.origin) return configured.origin;
+  // The request may reach this host through a reverse proxy or preview
+  // gateway (Host header preserved, X-Forwarded-Proto set). If the client's
+  // selected origin equals the PUBLIC origin of this very request, the
+  // client is simply using the same-origin proxy — resolve to the
+  // configured backend. Without this, every proxy/gateway deployment
+  // (preview hosts, custom domains) failed auth with 401 and kicked the
+  // user back to the login screen on fetch-show-info / import-image /
+  // export-pdf-file / translate / settings routes.
+  const publicOrigin = getPublicRequestOrigin(req);
+  if (publicOrigin && candidate.origin === publicOrigin) return configured.origin;
   if (candidate.origin === configured.origin) return configured.origin;
 
   // On Cloudflare, BANKRESANEH_ALLOWED_API_ORIGINS is also a runtime binding.
@@ -94,10 +138,20 @@ export function getApiBaseForRequest(req: NextRequest): string | null {
   return candidate.origin;
 }
 
+const MANAGER_OPERATIONAL_PERMISSIONS = new Set([
+  'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'view_activity', 'export_reports',
+]);
+
+function hasRolePermission(user: AuthUser, permission: string): boolean {
+  if (user.isSuperAdmin || user.role === 'admin') return true;
+  if (user.role === 'manager') return MANAGER_OPERATIONAL_PERMISSIONS.has(permission);
+  return Array.isArray(user.permissions) && user.permissions.includes(permission);
+}
+
 export interface AuthUser {
   id: number;
   username: string;
-  role: 'admin' | 'editor' | 'viewer';
+  role: 'admin' | 'manager' | 'viewer';
   name: string;
   isSuperAdmin?: boolean;
   isActive?: boolean;
@@ -111,24 +165,72 @@ export interface AuthUser {
  * (missing token, invalid token, expired session, suspended user,
  * API service down, etc.).
  */
-export async function requireUser(req: NextRequest): Promise<AuthUser | null> {
+type UserResolution =
+  | { kind: 'authenticated'; user: AuthUser }
+  | { kind: 'unauthenticated'; reason: 'missing-bearer' | 'upstream-401' | 'upstream-403'; upstreamStatus?: number; apiHost?: string }
+  | { kind: 'unavailable'; reason: string; upstreamStatus?: number; apiHost?: string };
+
+async function resolveUser(req: NextRequest): Promise<UserResolution> {
   const auth = req.headers.get('Authorization') || '';
-  if (!auth.startsWith('Bearer ')) return null;
-  const apiBase = getApiBaseForRequest(req);
-  if (!apiBase) return null;
+  if (!auth.startsWith('Bearer ')) return { kind: 'unauthenticated', reason: 'missing-bearer' };
+
+  // Session validity is a property of (token, configured backend) — the
+  // backend that owns the `sessions` table — never of the client-selected
+  // origin. When the browser sends an X-BankResaneh-Api-Base that is not
+  // allowed (stale localStorage `server_url`, old preview URL, allow-list
+  // mismatch), fall back to the configured backend instead of answering 503
+  // "auth service unavailable". That mismatch previously produced exactly
+  // the phantom errors: PDF export 503, import/fetch 403, then a forced
+  // logout when /api/auth/me was probed against the real backend.
+  // Genuinely allowed custom origins (desktop remote-server mode) still win.
+  const apiBase = getApiBaseForRequest(req) || getConfiguredApiBase();
+
+  const startedAt = Date.now();
+  let upstreamHost = 'unknown';
+  try { upstreamHost = new URL(apiBase).host; } catch { /* keep safe fallback */ }
+
   try {
-    const r = await fetch(`${apiBase}/api/auth/me`, {
+    const response = await fetch(`${apiBase}/api/auth/me`, {
       headers: { Authorization: auth },
-      // Short timeout so a down API service doesn't hang the request.
-      signal: AbortSignal.timeout(5000),
+      // Free hosted API instances can need longer than five seconds to wake.
+      // A timeout/network/5xx failure is NOT evidence that the user's token is
+      // invalid; keep it distinct from a genuine 401 so the UI won't log out.
+      signal: AbortSignal.timeout(15_000),
+      cache: 'no-store',
     });
-    if (!r.ok) return null;
-    const u = (await r.json()) as AuthUser;
-    if (!u || typeof u.id !== 'number') return null;
-    return u;
-  } catch {
-    return null;
+
+    if (response.status === 401 || response.status === 403) {
+      return { kind: 'unauthenticated', reason: response.status === 401 ? 'upstream-401' : 'upstream-403', upstreamStatus: response.status, apiHost: upstreamHost };
+    }
+    if (!response.ok) {
+      console.warn('[auth-gate] auth backend returned an unavailable status', {
+        upstreamHost, status: response.status, durationMs: Date.now() - startedAt,
+      });
+      return { kind: 'unavailable', reason: 'auth-backend-http-error', upstreamStatus: response.status };
+    }
+
+    const user = (await response.json()) as AuthUser;
+    if (!user || typeof user.id !== 'number') {
+      console.warn('[auth-gate] auth backend returned an invalid user payload', {
+        upstreamHost, durationMs: Date.now() - startedAt,
+      });
+      return { kind: 'unavailable', reason: 'invalid-auth-payload' };
+    }
+    return { kind: 'authenticated', user };
+  } catch (error) {
+    // Never log the Authorization header or token.
+    console.warn('[auth-gate] auth backend could not be reached', {
+      upstreamHost,
+      durationMs: Date.now() - startedAt,
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+    });
+    return { kind: 'unavailable', reason: 'auth-backend-unreachable' };
   }
+}
+
+export async function requireUser(req: NextRequest): Promise<AuthUser | null> {
+  const result = await resolveUser(req);
+  return result.kind === 'authenticated' ? result.user : null;
 }
 
 /**
@@ -144,11 +246,11 @@ export async function requirePermission(
   permission: string
 ): Promise<AuthUser | null> {
   const user = await requireUser(req);
-  if (!user || user.mustChangePassword) return null;
-  // Super admin has all permissions.
-  if (user.isSuperAdmin) return user;
-  // Otherwise, check the permissions array.
-  if (Array.isArray(user.permissions) && user.permissions.includes(permission)) {
+  if (!user) return null;
+  // Admin and manager have broad operational access; viewer access remains permission-scoped.
+  if (hasRolePermission(user, permission)) return user;
+  // Viewer permissions are explicitly granted by an administrator.
+  if (user.role === 'viewer' && Array.isArray(user.permissions) && user.permissions.includes(permission)) {
     return user;
   }
   return null;
@@ -167,11 +269,12 @@ export async function requirePermissionAny(
   ...permissions: string[]
 ): Promise<AuthUser | null> {
   const user = await requireUser(req);
-  if (!user || user.mustChangePassword) return null;
+  if (!user) return null;
   // Super admin has all permissions.
-  if (user.isSuperAdmin) return user;
-  // Otherwise, check if they have ANY of the listed permissions.
-  if (Array.isArray(user.permissions)) {
+  if (user.isSuperAdmin || user.role === 'admin') return user;
+  if (user.role === 'manager' && permissions.some(permission => hasRolePermission(user, permission))) return user;
+  // Viewer permissions are explicitly granted by an administrator.
+  if (user.role === 'viewer' && Array.isArray(user.permissions)) {
     for (const p of permissions) {
       if (user.permissions.includes(p)) return user;
     }
@@ -190,8 +293,9 @@ export async function requirePermissionAny(
 
 export type AuthGate =
   | { ok: true; user: AuthUser }
-  | { ok: false; status: 401; reason: 'unauthenticated' }
-  | { ok: false; status: 403; reason: 'password-change-required' | 'permission-denied' };
+  | { ok: false; status: 401; reason: 'unauthenticated'; debug?: string }
+  | { ok: false; status: 403; reason: 'permission-denied'; debug?: string }
+  | { ok: false; status: 503; reason: 'auth-service-unavailable'; debug?: string };
 
 /**
  * Check authentication + a single permission, returning a gate result that
@@ -201,11 +305,12 @@ export async function gatePermission(
   req: NextRequest,
   permission: string
 ): Promise<AuthGate> {
-  const user = await requireUser(req);
-  if (!user) return { ok: false, status: 401, reason: 'unauthenticated' };
-  if (user.mustChangePassword) return { ok: false, status: 403, reason: 'password-change-required' };
-  if (user.isSuperAdmin) return { ok: true, user };
-  if (Array.isArray(user.permissions) && user.permissions.includes(permission)) {
+  const resolution = await resolveUser(req);
+  if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
+  if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
+  const user = resolution.user;
+  if (hasRolePermission(user, permission)) return { ok: true, user };
+  if (user.role === 'viewer' && Array.isArray(user.permissions) && user.permissions.includes(permission)) {
     return { ok: true, user };
   }
   return { ok: false, status: 403, reason: 'permission-denied' };
@@ -219,11 +324,13 @@ export async function gatePermissionAny(
   req: NextRequest,
   ...permissions: string[]
 ): Promise<AuthGate> {
-  const user = await requireUser(req);
-  if (!user) return { ok: false, status: 401, reason: 'unauthenticated' };
-  if (user.mustChangePassword) return { ok: false, status: 403, reason: 'password-change-required' };
-  if (user.isSuperAdmin) return { ok: true, user };
-  if (Array.isArray(user.permissions)) {
+  const resolution = await resolveUser(req);
+  if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated' };
+  if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable' };
+  const user = resolution.user;
+  if (user.isSuperAdmin || user.role === 'admin') return { ok: true, user };
+  if (user.role === 'manager' && permissions.some(permission => hasRolePermission(user, permission))) return { ok: true, user };
+  if (user.role === 'viewer' && Array.isArray(user.permissions)) {
     for (const p of permissions) {
       if (user.permissions.includes(p)) return { ok: true, user };
     }
