@@ -8,6 +8,7 @@ import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
 import { BrandFooter } from '@/components/brand/BrandFooter';
 import { CLIENT_BRANDING } from '@/lib/branding';
+import { composeSocialCover16x9, composeSocialCoverDataUrl } from '@/lib/social-cover';
 
 // Lazy client-side PDF generator hook (registered from app start so the
 // live acceptance tests and power users can always produce the exact report
@@ -7222,6 +7223,68 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     && (/^data:image\//i.test(shows[0].programLogo) || /^https:\/\//i.test(shows[0].programLogo))
     ? shows[0].programLogo
     : undefined;
+
+  // Live-composed 16:9 cover preview — pixel-exact preview of the slide that
+  // will be published: full-bleed artwork + cinematic gold-frame glass banner
+  // + film reel + program name + both logos.
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl = '';
+    (async () => {
+      try {
+        const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+          const image = document.createElement('img');
+          image.crossOrigin = 'anonymous';
+          image.onload = () => resolve(image);
+          image.onerror = () => reject(new Error('image load failed'));
+          image.src = src;
+        });
+        // Remote images are normalized through the backend so the canvas
+        // stays untainted and the preview matches the published slide.
+        const resolveImageSource = async (src?: string): Promise<HTMLImageElement | null> => {
+          if (!src) return null;
+          if (/^https:\/\//i.test(src)) {
+            try {
+              const normalizedResponse = await fetchWithSessionRecovery('/api/import-image', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                body: JSON.stringify({ url: src }),
+              });
+              const normalized = await normalizedResponse.json().catch(() => ({}));
+              if (normalizedResponse.ok && typeof normalized.dataUrl === 'string') {
+                return loadImage(normalized.dataUrl).catch(() => null);
+              }
+            } catch {
+              /* fall through to a direct attempt */
+            }
+          }
+          return loadImage(src).catch(() => null);
+        };
+        const [cover, programLogo, organizationLogo] = await Promise.all([
+          resolveImageSource(directProgramImageUrl),
+          resolveImageSource(directProgramLogoUrl),
+          loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath).catch(() => null),
+        ]);
+        const canvas = await composeSocialCover16x9({
+          cover,
+          programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
+          programLogo,
+          organizationLogo,
+        });
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+        if (!blob) throw new Error('cover compose failed');
+        objectUrl = URL.createObjectURL(blob);
+        if (!cancelled) setCoverPreviewUrl(objectUrl);
+      } catch {
+        if (!cancelled) setCoverPreviewUrl('');
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [directProgramImageUrl, directProgramLogoUrl, organizationLogoPreviewUrl]);
   const mediaCaptionLimit = directImageUrl || directVideoUrl ? 1024 : 4096;
   const directCaptionTooLong = postText.length > mediaCaptionLimit;
   const hasVideoLinksWithoutDirectMp4 = shows.length === 1 &&
@@ -7383,98 +7446,15 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         }
       }
 
-      // Shared concept-4 renderer: direct-send artwork matches the on-screen preview.
-      const canvas = document.createElement('canvas');
-      canvas.width = 1920;
-      canvas.height = 1080;
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('امکان آماده‌سازی تصویر افقی برای انتشار وجود ندارد');
-      context.direction = 'rtl';
-      const drawContained = (image: HTMLImageElement, x: number, y: number, width: number, height: number) => {
-        const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
-        const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
-        context.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
-      };
-      let appLogoImage: HTMLImageElement | null = null;
-      try {
-        appLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const image = document.createElement('img');
-          image.onload = () => resolve(image);
-          image.onerror = () => reject(new Error('BankResaneh logo decode failed'));
-          image.src = '/banke-rasane-logo.png';
-        });
-      } catch {
-        appLogoImage = null;
-      }
-      const drawCover = (image: CanvasImageSource, sourceWidth: number, sourceHeight: number, x: number, y: number, width: number, height: number) => {
-        const scale = Math.max(width / sourceWidth, height / sourceHeight);
-        const sw = width / scale, sh = height / scale;
-        context.drawImage(image, (sourceWidth - sw) / 2, (sourceHeight - sh) / 2, sw, sh, x, y, width, height);
-      };
-      const drawRibbon = (x1: number, y1: number, x2: number, y2: number, ribbonWidth: number) => {
-        const dx = x2 - x1, dy = y2 - y1, length = Math.hypot(dx, dy);
-        context.save();
-        context.translate(x1, y1);
-        context.rotate(Math.atan2(dy, dx));
-        context.shadowColor = 'rgba(0,0,0,.42)';
-        context.shadowBlur = 22;
-        context.shadowOffsetY = 8;
-        const ribbon = context.createLinearGradient(0, -ribbonWidth / 2, 0, ribbonWidth / 2);
-        ribbon.addColorStop(0, 'rgba(6,24,19,.94)');
-        ribbon.addColorStop(.48, 'rgba(17,91,67,.82)');
-        ribbon.addColorStop(1, 'rgba(3,19,15,.96)');
-        context.fillStyle = ribbon;
-        context.fillRect(0, -ribbonWidth / 2, length, ribbonWidth);
-        context.shadowBlur = 0;
-        context.shadowOffsetY = 0;
-        context.strokeStyle = 'rgba(226,190,108,.98)';
-        context.lineWidth = 3;
-        context.strokeRect(1, -ribbonWidth / 2 + 2, length - 2, ribbonWidth - 4);
-        context.strokeStyle = 'rgba(89,190,145,.9)';
-        context.lineWidth = 2;
-        context.strokeRect(1, -ribbonWidth / 2 + 8, length - 2, ribbonWidth - 16);
-        for (let x = 16; x < length - 12; x += 34) {
-          context.fillStyle = 'rgba(226,238,226,.88)';
-          context.strokeStyle = 'rgba(222,181,91,.8)';
-          context.lineWidth = 1.2;
-          context.beginPath(); context.roundRect(x, -ribbonWidth / 2 + 11, 19, 10, 3); context.fill(); context.stroke();
-          context.beginPath(); context.roundRect(x, ribbonWidth / 2 - 21, 19, 10, 3); context.fill(); context.stroke();
-        }
-        context.restore();
-      };
-      context.fillStyle = '#123b30';
-      context.fillRect(0, 0, 1920, 1080);
-      if (coverMedia) {
-        const sourceWidth = 'videoWidth' in coverMedia ? coverMedia.videoWidth : coverMedia.naturalWidth;
-        const sourceHeight = 'videoHeight' in coverMedia ? coverMedia.videoHeight : coverMedia.naturalHeight;
-        if (sourceWidth > 0 && sourceHeight > 0) drawCover(coverMedia, sourceWidth, sourceHeight, 0, 0, 1920, 1080);
-      }
-      const architecture = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const image = document.createElement('img');
-        image.onload = () => resolve(image);
-        image.onerror = () => reject(new Error('cinematic glass overlay failed to load'));
-        image.src = '/cinematic-layers-overlay.svg';
+      // Compose the cinematic 16:9 cover (1920×1080) per the client's broadcast
+      // design reference: full-bleed artwork + gold-frame glass banner + film
+      // reel + program name + both logos.
+      publishImageUrl = await composeSocialCoverDataUrl({
+        cover: coverMedia,
+        programName: String(shows[0]?.name || 'برنامه منتخب'),
+        programLogo: programLogoImage,
+        organizationLogo: organizationLogoImage,
       });
-      context.drawImage(architecture, 0, 0, 1920, 1080);
-      const heading = shows.length === 1 ? String(shows[0]?.name || '') : 'برنامه‌های منتخب';
-      context.direction = 'rtl';
-      context.textAlign = 'center';
-      context.shadowColor = 'rgba(0,0,0,.62)';
-      context.shadowBlur = 22;
-      context.shadowOffsetY = 4;
-      context.fillStyle = '#fffaf0';
-      context.font = 'bold 76px Vazirmatn, sans-serif';
-      context.fillText(heading, 1510, 790, 650);
-      context.shadowBlur = 0;
-      context.shadowOffsetY = 0;
-      context.fillStyle = 'rgba(236,207,145,.9)';
-      context.fillRect(1230, 835, 560, 2);
-      if (appLogoImage) drawContained(appLogoImage, 1320, 865, 190, 130);
-      if (organizationLogoImage) drawContained(organizationLogoImage, 1550, 865, 190, 130);
-      context.strokeStyle = 'rgba(255,255,255,.22)';
-      context.lineWidth = 2;
-      context.strokeRect(8,8,1904,1072);
-      publishImageUrl = canvas.toDataURL('image/jpeg', 0.88);
       if (coverVideo) {
         coverVideo.removeAttribute('src');
         coverVideo.load();
@@ -7508,14 +7488,6 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const handlePublish = async () => {
     if (!selectedPlatform) return;
 
-    // Build a polished 16:9 landscape programme card.
-    const canvas = document.createElement('canvas');
-    canvas.width = 1920;
-    canvas.height = 1080;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.direction = 'rtl';
-    ctx.textAlign = 'center';
     const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const image = document.createElement('img');
       image.crossOrigin = 'anonymous';
@@ -7523,71 +7495,77 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       image.onerror = () => reject(new Error('image load failed'));
       image.src = src;
     });
-    const drawContained = (image: HTMLImageElement, x: number, y: number, width: number, height: number) => {
-      const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
-      const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
-      ctx.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
-    };
-    const drawCover = (image: HTMLImageElement, x: number, y: number, width: number, height: number) => {
-      const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
-      const sw = width / scale, sh = height / scale;
-      ctx.drawImage(image, (image.naturalWidth - sw) / 2, (image.naturalHeight - sh) / 2, sw, sh, x, y, width, height);
-    };
-    const wrapText = (raw: string, font: string, maxWidth: number, maxLines: number) => {
-      ctx.font = font;
-      const words = String(raw || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-      const lines: string[] = [];
-      let line = '';
-      for (const word of words) {
-        const candidate = line ? line + ' ' + word : word;
-        if (line && ctx.measureText(candidate).width > maxWidth) {
-          lines.push(line); line = word;
-          if (lines.length >= maxLines) break;
-        } else line = candidate;
-      }
-      if (line && lines.length < maxLines) lines.push(line);
-      return lines;
-    };
-    // Shared concept-4 layered glass renderer for the final 16:9 publish artwork.
+
+    // ── Gather the cover artwork: program image, else first video frame. ──
+    let cover: CanvasImageSource | null = null;
     const firstShow = shows[0] as any;
     const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
     const legacyImages = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
     const coverSource = imageList.find((v: unknown) => typeof v === 'string' && v.length > 0)
       || legacyImages.find((v: unknown) => typeof v === 'string' && (/^data:image\//i.test(v as string) || /^https:\/\//i.test(v as string)))
-      || '';
-    // Full-bleed photograph with a compact sculpted glass corner plaque.
-    ctx.clearRect(0, 0, 1920, 1080);
-    ctx.fillStyle = '#123b30'; ctx.fillRect(0, 0, 1920, 1080);
-    if (coverSource) {
-      try { const artwork = await loadImage(coverSource); drawCover(artwork, 0, 0, 1920, 1080); } catch {}
+      || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
+    if (typeof coverSource === 'string') {
+      try {
+        cover = await loadImage(coverSource);
+      } catch {
+        cover = null;
+      }
     }
-    // The Blender-designed layered-glass architecture is a transparent overlay;
-    // the same asset is used by preview, manual export and direct send.
-    const architecture = await loadImage('/cinematic-layers-overlay.svg');
-    ctx.drawImage(architecture, 0, 0, 1920, 1080);
-    const heading = shows.length === 1 ? String(firstShow?.name || '') : 'برنامه‌های منتخب';
-    ctx.direction = 'rtl';
-    ctx.textAlign = 'center';
-    ctx.shadowColor = 'rgba(0,0,0,.62)';
-    ctx.shadowBlur = 22;
-    ctx.shadowOffsetY = 4;
-    ctx.fillStyle = '#fffaf0';
-    ctx.font = 'bold 76px Vazirmatn, sans-serif';
-    ctx.fillText(heading, 1510, 790, 650);
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetY = 0;
-    ctx.fillStyle = 'rgba(236,207,145,.9)';
-    ctx.fillRect(1230, 835, 560, 2);
-    try { const appMark=await loadImage('/banke-rasane-logo.png'); drawContained(appMark,1320,865,190,130); } catch {}
-    try { const orgMark=await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath); drawContained(orgMark,1550,865,190,130); } catch {}
-    // No heavy frame around the photograph; only a fine inset glint.
-    ctx.strokeStyle='rgba(255,255,255,.22)'; ctx.lineWidth=2; ctx.strokeRect(8,8,1904,1064);
+    if (!cover && typeof directVideoUrl === 'string' && directVideoUrl) {
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.crossOrigin = 'anonymous';
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const timer = window.setTimeout(() => reject(new Error('video preview timeout')), 9000);
+          video.onloadeddata = () => { window.clearTimeout(timer); resolve(); };
+          video.onerror = () => { window.clearTimeout(timer); reject(new Error('video preview decode failed')); };
+          video.src = directVideoUrl;
+          video.load();
+        });
+        if (video.videoWidth > 0 && video.videoHeight > 0) cover = video;
+      } catch {
+        cover = null;
+      } finally {
+        if (cover !== video) {
+          video.removeAttribute('src');
+          video.load();
+        }
+      }
+    }
+
+    // ── Gather the two logos. ──
+    let programLogoImage: HTMLImageElement | null = null;
+    if (directProgramLogoUrl) {
+      try {
+        programLogoImage = await loadImage(directProgramLogoUrl);
+      } catch {
+        programLogoImage = null;
+      }
+    }
+    let organizationLogoImage: HTMLImageElement | null = null;
+    try {
+      organizationLogoImage = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoColorPath);
+    } catch {
+      organizationLogoImage = null;
+    }
+
+    // ── Compose the cinematic 16:9 cover (1920×1080). ──
+    const canvas = await composeSocialCover16x9({
+      cover,
+      programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
+      programLogo: programLogoImage,
+      organizationLogo: organizationLogoImage,
+    });
+
     canvas.toBlob(async (blob) => {
       if (!blob) {
-        setSendResult({ ok: false, msg: 'ساخت تصویر افقی ناموفق بود؛ دوباره تلاش کنید.' });
+        setSendResult({ ok: false, msg: 'ساخت تصویر ۱۶:۹ ناموفق بود؛ دوباره تلاش کنید.' });
         return;
       }
-      const file = new File([blob], 'banke-rasane-16x9-post.png', { type: 'image/png' });
+      const file = new File([blob], 'banke-rasane-post-16x9.png', { type: 'image/png' });
 
       if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
@@ -7602,7 +7580,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'banke-rasane-16x9-post.png';
+      a.download = 'banke-rasane-post-16x9.png';
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 
@@ -7617,7 +7595,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       };
       const shareUrl = platformUrls[selectedPlatform];
       if (shareUrl) window.open(shareUrl, '_blank');
-      onConfirm(selectedPlatform + ' — تصویر افقی ۱۶:۹ دانلود شد، متن کپی شد، پلتفرم باز شد');
+      onConfirm(selectedPlatform + ' — تصویر ۱۶:۹ دانلود شد، متن کپی شد، پلتفرم باز شد');
     }, 'image/png');
   };
 
@@ -7661,41 +7639,40 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
             </div>
           </div>
 
-          {/* Preview uses the same layered concept-4 composition as the exported artwork. */}
+          {/* Complete post preview: the 16:9 cover slide first, the program video
+              second (always), and then the caption text below — exactly what
+              will be published. */}
           <div>
             <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>پیش‌نمایش کامل پست</h4>
-            <div className="rounded-xl overflow-hidden p-3 space-y-3" style={{ border: '1px solid rgba(255,255,255,.12)', background: 'rgba(255,255,255,.04)' }}>
+            <div className="rounded-xl overflow-hidden p-3 space-y-3" style={{ border: '1px solid rgba(255,255,255,.12)', background: 'rgba(255,255,255,0.04)' }}>
+              {/* Slide 1 — the cinematic 16:9 cover */}
+              <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
+                <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — تصویر ۱۶:۹ برنامه</div>
+                {coverPreviewUrl ? (
+                  <img
+                    data-testid="social-post-preview-cover"
+                    src={coverPreviewUrl}
+                    alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه') : 'پوستر برنامه‌های منتخب'}
+                    style={{ width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover', background: '#000' }}
+                  />
+                ) : (
+                  <div
+                    data-testid="social-post-preview-cover-pending"
+                    className="flex items-center justify-center"
+                    style={{ width: '100%', aspectRatio: '16/9', color: 'rgba(244,255,255,0.65)', fontSize: 13, background: 'linear-gradient(135deg, #0b3d2e 0%, #14532d 55%, #061a17 100%)' }}
+                  >
+                    ⏳ در حال آماده‌سازی تصویر ۱۶:۹…
+                  </div>
+                )}
+              </div>
+              {/* Slide 2 — the program video (always the second slide) */}
               {directVideoUrl && (
                 <div className="rounded-xl overflow-hidden">
-                  <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
+                  <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — ویدئوی برنامه</div>
                   <video data-testid="social-post-preview-video" src={directVideoUrl} controls playsInline muted preload="metadata"
                     style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', display: 'block' }} />
                 </div>
               )}
-              <div className="relative rounded-xl overflow-hidden" data-testid="social-post-preview-cover"
-                style={{ width: '100%', aspectRatio: '16 / 9', background: '#123b30', border: '1px solid rgba(201,168,93,.9)', isolation: 'isolate' }}>
-                {directProgramImageUrl ? <img src={directProgramImageUrl} alt={shows[0].name}
-                  style={{ position:'absolute',inset:0,width:'100%',height:'100%',objectFit:'cover' }}
-                  onError={(e)=>{(e.target as HTMLImageElement).style.display='none';}} /> : null}
-                <img
-                  src="/cinematic-layers-overlay.svg"
-                  alt=""
-                  aria-hidden="true"
-                  draggable={false}
-                  style={{position:'absolute',inset:0,width:'100%',height:'100%',objectFit:'fill',pointerEvents:'none'}}
-                />
-                <div className="absolute flex flex-col items-center justify-end" style={{right:'4%',bottom:'7%',width:'39%',height:'35%',padding:'0 2% 2%',textAlign:'center'}}>
-                  <div className="font-bold text-lg sm:text-xl md:text-2xl lg:text-3xl" style={{color:'#fffaf0',textShadow:'0 3px 8px rgba(0,0,0,.9),0 0 22px rgba(0,0,0,.75)',lineHeight:1.35,overflowWrap:'anywhere'}}>
-                    {shows.length===1?shows[0].name:'برنامه‌های منتخب'}
-                  </div>
-                  <div className="mt-2 mb-2" style={{width:'84%',height:'2px',background:'linear-gradient(90deg,transparent,rgba(236,207,145,.95),transparent)',boxShadow:'0 1px 8px rgba(0,0,0,.55)'}} />
-                  <div className="flex items-center justify-center gap-3 w-full" style={{height:'34%',maxHeight:52}}>
-                    <img data-testid="social-post-preview-program-logo" src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{width:'38%',height:'100%',objectFit:'contain',filter:'drop-shadow(0 3px 8px rgba(0,0,0,.8))'}} />
-                    <img data-testid="social-post-preview-organization-logo" src={organizationLogoPreviewUrl||CLIENT_BRANDING.logoColorPath} alt={CLIENT_BRANDING.organizationFa} style={{width:'38%',height:'100%',objectFit:'contain',filter:'drop-shadow(0 3px 8px rgba(0,0,0,.8))'}} />
-                  </div>
-                </div>
-                <div className="absolute inset-0 pointer-events-none rounded-xl" style={{border:'1px solid rgba(255,255,255,.18)',boxShadow:'inset 0 0 0 1px rgba(255,255,255,.06)'}} />
-              </div>
               <div className="px-2">
                 <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
               <textarea
