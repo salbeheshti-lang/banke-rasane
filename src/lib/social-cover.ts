@@ -11,7 +11,10 @@
  *   • the program name is typeset on the main glass panel,
  *   • both logos (program + organization) are drawn TRANSPARENT — no glass
  *     plates behind them — tightly trimmed and optimised (soft drop shadow,
- *     light bloom for dark marks) directly on the panel's left glass zone.
+ *     light bloom for dark marks) directly on the panel's left glass zone,
+ *   • the بانک رسانه app's own main logo is drawn top-right on the cover,
+ *     broadcast-watermark style (gentle corner scrim + soft shadow), so every
+ *     published post carries the app's primary brand mark.
  *
  * A hand-drawn fallback banner is used only if the template asset cannot be
  * loaded (offline/PWA edge cases), so publishing never breaks.
@@ -58,6 +61,28 @@ function loadBannerTemplate(): Promise<HTMLImageElement | null> {
     });
   }
   return templatePromise;
+}
+
+/** The app's own main logo (بانک رسانه) stamped on every published cover. */
+const APP_LOGO_URL = '/banke-rasane-logo.png';
+
+let appLogoPromise: Promise<HTMLImageElement | null> | null = null;
+
+/** Load (and cache) the بانک رسانه logo; resolves null on failure. */
+function loadAppLogo(): Promise<HTMLImageElement | null> {
+  if (!appLogoPromise) {
+    appLogoPromise = new Promise((resolve) => {
+      if (typeof window === 'undefined') {
+        resolve(null);
+        return;
+      }
+      const image = new window.Image();
+      image.onload = () => resolve(image.naturalWidth > 0 ? image : null);
+      image.onerror = () => resolve(null);
+      image.src = APP_LOGO_URL;
+    });
+  }
+  return appLogoPromise;
 }
 
 /** Draw `media` cover-filling the whole w×h box (center-crop). */
@@ -514,6 +539,60 @@ function drawTransparentLogos(
   }
 }
 
+/** Draw the بانک رسانه app's own main logo — the primary brand mark — at the
+ * top-right of the cover, broadcast-watermark style. The mark is tightly
+ * trimmed and optimised like the banner logos, seated on a gentle corner
+ * scrim and a soft drop shadow so it stays readable over any artwork (bright
+ * skies, dark scenes, busy photos) without ever covering the banner. */
+function drawAppBrandMark(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, W: number, H: number) {
+  const prepared = prepareLogo(logo);
+  if (!prepared || prepared.sw <= 1 || prepared.sh <= 1) return;
+  // The mark is near-square (aspect ≈ 1.2): bound it by both width and height
+  // so the wordmark stays fully legible without dominating the artwork.
+  const maxW = W * 0.145;
+  const maxH = H * 0.215;
+  const ratio = Math.min(maxW / prepared.sw, maxH / prepared.sh);
+  const drawW = prepared.sw * ratio;
+  const drawH = prepared.sh * ratio;
+  const dx = W - W * 0.026 - drawW;
+  const dy = H * 0.028;
+  const cx = dx + drawW / 2;
+  const cy = dy + drawH / 2;
+  ctx.save();
+  // Corner scrim — a soft elliptical wash, never a visible plate — that
+  // guarantees contrast under the mark (especially its thin tagline and the
+  // green emblem halves) on bright or colour-fighting artwork.
+  const radius = Math.max(drawW, drawH) * 1.5;
+  ctx.translate(cx, cy);
+  ctx.scale(1.25, 1); // widen the wash to cover the near-square lockup evenly
+  const scrim = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+  scrim.addColorStop(0, 'rgba(2, 12, 8, 0.62)');
+  scrim.addColorStop(0.55, 'rgba(2, 12, 8, 0.34)');
+  scrim.addColorStop(1, 'rgba(2, 12, 8, 0)');
+  ctx.fillStyle = scrim;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // Layered dark shadows — a tight keyline pass hugging every stroke (keeps
+  // the green emblem halves from melting into green artwork) plus a wide
+  // soft pass for ambient separation; the final pass draws the crisp mark.
+  ctx.save();
+  ctx.shadowColor = 'rgba(2, 12, 8, 0.5)';
+  ctx.shadowBlur = Math.max(4, drawH * 0.028);
+  ctx.shadowOffsetY = 0;
+  ctx.drawImage(prepared.source, prepared.sx, prepared.sy, prepared.sw, prepared.sh, dx, dy, drawW, drawH);
+  ctx.shadowColor = 'rgba(2, 12, 8, 0.65)';
+  ctx.shadowBlur = Math.max(10, drawH * 0.09);
+  ctx.shadowOffsetY = Math.max(3, drawH * 0.025);
+  ctx.drawImage(prepared.source, prepared.sx, prepared.sy, prepared.sw, prepared.sh, dx, dy, drawW, drawH);
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.drawImage(prepared.source, prepared.sx, prepared.sy, prepared.sw, prepared.sh, dx, dy, drawW, drawH);
+  ctx.restore();
+}
+
 /** Hand-drawn safety net used only when the template asset fails to load. */
 function drawFallbackBanner(
   ctx: CanvasRenderingContext2D,
@@ -637,6 +716,16 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   fade.addColorStop(1, 'rgba(3, 20, 15, 0.55)');
   ctx.fillStyle = fade;
   ctx.fillRect(0, by - bh * 0.35, W, H - (by - bh * 0.35));
+
+  // ── 2.5 The app's own main logo (بانک رسانه) — top-right brand mark. ──
+  // Drawn before the banner so the film reel and glass panel stay pristine;
+  // the mark itself lives in the top-right corner, far above the banner.
+  try {
+    const appLogo = await loadAppLogo();
+    if (appLogo) drawAppBrandMark(ctx, appLogo, W, H);
+  } catch {
+    /* the brand mark is decorative — publishing must never break for it */
+  }
 
   const logos: HTMLImageElement[] = [];
   if (input.programLogo) logos.push(input.programLogo);

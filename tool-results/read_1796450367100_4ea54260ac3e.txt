@@ -1,0 +1,676 @@
+     1→     1→'use client';
+     2→     2→
+     3→     3→/**
+     4→     4→ * 16:9 social cover composer — بانک رسانه.
+     5→     5→ *
+     6→     6→ * The client's own broadcast banner template (emerald glass panel, gold
+     7→     7→ * bevelled frame, looping film strip) is overlaid on the program artwork:
+     8→     8→ *   • the artwork fills the whole 16:9 canvas edge-to-edge,
+     9→     9→ *   • the client's banner template PNG is drawn over the lower part of the
+    10→    10→ *     frame (transparent asset, ~86% of the width, anchored near the bottom),
+    11→    11→ *   • the program name is typeset on the main glass panel,
+    12→    12→ *   • both logos (program + organization) are drawn TRANSPARENT — no glass
+    13→    13→ *     plates behind them — tightly trimmed and optimised (soft drop shadow,
+    14→    14→ *     light bloom for dark marks) directly on the panel's left glass zone.
+    15→    15→ *
+    16→    16→ * A hand-drawn fallback banner is used only if the template asset cannot be
+    17→    17→ * loaded (offline/PWA edge cases), so publishing never breaks.
+    18→    18→ */
+    19→    19→
+    20→    20→export interface SocialCoverInput {
+    21→    21→  /** Program artwork (image element, or a video element for first-frame covers). */
+    22→    22→  cover?: CanvasImageSource | null;
+    23→    23→  programName: string;
+    24→    24→  programLogo?: HTMLImageElement | null;
+    25→    25→  organizationLogo?: HTMLImageElement | null;
+    26→    26→  width?: number;
+    27→    27→  height?: number;
+    28→    28→}
+    29→    29→
+    30→    30→/** The client's banner template asset (transparent PNG, 2474×695 = 3× native). */
+    31→    31→const TEMPLATE_URL = '/social-banner-template.png';
+    32→    32→/** Native aspect ratio of the template (width / height). */
+    33→    33→const TEMPLATE_ASPECT = 2474 / 695;
+    34→    34→
+    35→    35→// Geometry measured on the template (fractions of its bounding box):
+    36→    36→const TEMPLATE = {
+    37→    37→  /** Clean dark-glass zone of the main hero panel — the title area. */
+    38→    38→  title: { x0: 0.300, y0: 0.250, x1: 0.811, y1: 0.700 },
+    39→    39→  /** Left glass area of the hero panel (between its gold left edge and the
+    40→    40→   *  title zone) — where both transparent logos are stacked. */
+    41→    41→  logoZone: { x0: 0.196, y0: 0.243, x1: 0.285, y1: 0.756 },
+    42→    42→} as const;
+    43→    43→
+    44→    44→let templatePromise: Promise<HTMLImageElement | null> | null = null;
+    45→    45→
+    46→    46→/** Load (and cache) the client's banner template; resolves null on failure. */
+    47→    47→function loadBannerTemplate(): Promise<HTMLImageElement | null> {
+    48→    48→  if (!templatePromise) {
+    49→    49→    templatePromise = new Promise((resolve) => {
+    50→    50→      if (typeof window === 'undefined') {
+    51→    51→        resolve(null);
+    52→    52→        return;
+    53→    53→      }
+    54→    54→      const image = new window.Image();
+    55→    55→      image.onload = () => resolve(image.naturalWidth > 0 ? image : null);
+    56→    56→      image.onerror = () => resolve(null);
+    57→    57→      image.src = TEMPLATE_URL;
+    58→    58→    });
+    59→    59→  }
+    60→    60→  return templatePromise;
+    61→    61→}
+    62→    62→
+    63→    63→/** Draw `media` cover-filling the whole w×h box (center-crop). */
+    64→    64→function drawCoverFill(ctx: CanvasRenderingContext2D, media: CanvasImageSource, w: number, h: number): boolean {
+    65→    65→  const src = media as HTMLImageElement | HTMLVideoElement;
+    66→    66→  const sw = 'videoWidth' in src ? src.videoWidth : src.naturalWidth;
+    67→    67→  const sh = 'videoHeight' in src ? src.videoHeight : src.naturalHeight;
+    68→    68→  if (!sw || !sh) return false;
+    69→    69→  const scale = Math.max(w / sw, h / sh);
+    70→    70→  const cropW = w / scale;
+    71→    71→  const cropH = h / scale;
+    72→    72→  ctx.drawImage(media, (sw - cropW) / 2, (sh - cropH) / 2, cropW, cropH, 0, 0, w, h);
+    73→    73→  return true;
+    74→    74→}
+    75→    75→
+    76→    76→/** Deep brand background used when no program artwork is available. */
+    77→    77→function drawBrandBackground(ctx: CanvasRenderingContext2D, w: number, h: number) {
+    78→    78→  const background = ctx.createLinearGradient(0, 0, w, h);
+    79→    79→  background.addColorStop(0, '#08291e');
+    80→    80→  background.addColorStop(0.5, '#0d7c4a');
+    81→    81→  background.addColorStop(1, '#061a17');
+    82→    82→  ctx.fillStyle = background;
+    83→    83→  ctx.fillRect(0, 0, w, h);
+    84→    84→  ctx.fillStyle = 'rgba(72, 220, 166, 0.10)';
+    85→    85→  ctx.beginPath();
+    86→    86→  ctx.arc(w * 0.86, h * 0.22, h * 0.38, 0, Math.PI * 2);
+    87→    87→  ctx.fill();
+    88→    88→  ctx.fillStyle = 'rgba(15, 90, 105, 0.18)';
+    89→    89→  ctx.beginPath();
+    90→    90→  ctx.arc(w * 0.08, h * 0.86, h * 0.44, 0, Math.PI * 2);
+    91→    91→  ctx.fill();
+    92→    92→}
+    93→    93→
+    94→    94→/** Multi-stop metallic gold gradient (near-white gold → amber → deep bronze). */
+    95→    95→function goldLinearGradient(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) {
+    96→    96→  const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+    97→    97→  grad.addColorStop(0, '#FFF3C4');
+    98→    98→  grad.addColorStop(0.16, '#F5C542');
+    99→    99→  grad.addColorStop(0.34, '#FFE08A');
+   100→   100→  grad.addColorStop(0.52, '#E9B843');
+   101→   101→  grad.addColorStop(0.72, '#C88F1D');
+   102→   102→  grad.addColorStop(1, '#8A5A0A');
+   103→   103→  return grad;
+   104→   104→}
+   105→   105→
+   106→   106→/** Soft dark silhouette of the template, blurred and offset — seats the
+   107→   107→ * banner on the artwork with cinematic depth. */
+   108→   108→function drawTemplateShadow(ctx: CanvasRenderingContext2D, tpl: HTMLImageElement, x: number, y: number, w: number, h: number) {
+   109→   109→  const off = document.createElement('canvas');
+   110→   110→  off.width = Math.max(2, Math.round(tpl.naturalWidth / 3));
+   111→   111→  off.height = Math.max(2, Math.round(tpl.naturalHeight / 3));
+   112→   112→  const octx = off.getContext('2d');
+   113→   113→  if (!octx) return;
+   114→   114→  octx.drawImage(tpl, 0, 0, off.width, off.height);
+   115→   115→  octx.globalCompositeOperation = 'source-in';
+   116→   116→  octx.fillStyle = 'rgba(2, 12, 8, 0.58)';
+   117→   117→  octx.fillRect(0, 0, off.width, off.height);
+   118→   118→  ctx.save();
+   119→   119→  try {
+   120→   120→    ctx.filter = `blur(${Math.max(6, h * 0.045)}px)`;
+   121→   121→  } catch {
+   122→   122→    /* crisp shadow fallback */
+   123→   123→  }
+   124→   124→  ctx.drawImage(off, x + w * 0.006, y + h * 0.055, w, h);
+   125→   125→  ctx.restore();
+   126→   126→}
+   127→   127→
+   128→   128→/** Typeset the program name (RTL, auto-fit) in warm white with a soft gold
+   129→   129→ * ambience — matching the template's cream/gold highlight palette. */
+   130→   130→function drawProgramName(
+   131→   131→  ctx: CanvasRenderingContext2D,
+   132→   132→  rawName: string,
+   133→   133→  cx: number,
+   134→   134→  cy: number,
+   135→   135→  maxW: number,
+   136→   136→  maxFontSize: number,
+   137→   137→  minFontSize: number
+   138→   138→) {
+   139→   139→  const family = 'Vazirmatn, Tahoma, sans-serif';
+   140→   140→  const name = String(rawName || 'برنامه منتخب')
+   141→   141→    .replace(/\s+/g, ' ')
+   142→   142→    .replace(/\s+-\s+/g, ' – ')
+   143→   143→    .trim() || 'برنامه منتخب';
+   144→   144→  // Persian/Arabic names need an RTL paragraph direction; Latin names must
+   145→   145→  // stay LTR or bidi reordering detaches dashes and punctuation.
+   146→   146→  const isRtl = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(name);
+   147→   147→  const measure = (text: string, size: number) => {
+   148→   148→    ctx.font = `900 ${size}px ${family}`;
+   149→   149→    return ctx.measureText(text).width;
+   150→   150→  };
+   151→   151→  const fitSize = (text: string, start: number, min: number) => {
+   152→   152→    let size = start;
+   153→   153→    while (size > min && measure(text, size) > maxW) size -= 2;
+   154→   154→    return size;
+   155→   155→  };
+   156→   156→
+   157→   157→  let lines: string[] = [name];
+   158→   158→  let size = fitSize(name, maxFontSize, minFontSize);
+   159→   159→  // Long names read better as two balanced lines at a larger size than one
+   160→   160→  // cramped line — switch when the split gains meaningful size.
+   161→   161→  if (name.includes(' ')) {
+   162→   162→    // Glue dashes to the preceding word so a line never starts or ends with
+   163→   163→    // a dangling "–" token.
+   164→   164→    const words = name
+   165→   165→      .split(' ')
+   166→   166→      .reduce<string[]>((acc, word) => {
+   167→   167→        if (word === '–' && acc.length) acc[acc.length - 1] += ' –';
+   168→   168→        else acc.push(word);
+   169→   169→        return acc;
+   170→   170→      }, []);
+   171→   171→    let bestSplit: [string, string] | null = null;
+   172→   172→    let bestDiff = Infinity;
+   173→   173→    for (let i = 1; i < words.length; i++) {
+   174→   174→      const a = words.slice(0, i).join(' ');
+   175→   175→      const b = words.slice(i).join(' ');
+   176→   176→      const diff = Math.abs(measure(a, 60) - measure(b, 60));
+   177→   177→      if (diff < bestDiff) {
+   178→   178→        bestDiff = diff;
+   179→   179→        bestSplit = [a, b];
+   180→   180→      }
+   181→   181→    }
+   182→   182→    if (bestSplit) {
+   183→   183→      const twoLineMax = Math.round(maxFontSize * 0.78);
+   184→   184→      const twoSize = Math.min(
+   185→   185→        fitSize(bestSplit[0], twoLineMax, minFontSize),
+   186→   186→        fitSize(bestSplit[1], twoLineMax, minFontSize)
+   187→   187→      );
+   188→   188→      if (twoSize > size * 1.16 && twoSize >= minFontSize) {
+   189→   189→        lines = [bestSplit[0], bestSplit[1]];
+   190→   190→        size = twoSize;
+   191→   191→      }
+   192→   192→    }
+   193→   193→  }
+   194→   194→
+   195→   195→  ctx.save();
+   196→   196→  ctx.direction = isRtl ? 'rtl' : 'ltr';
+   197→   197→  ctx.textAlign = 'center';
+   198→   198→  ctx.textBaseline = 'middle';
+   199→   199→  const lineH = size * 1.14;
+   200→   200→  const startY = cy - (lines.length - 1) * (lineH / 2);
+   201→   201→  ctx.font = `900 ${size}px ${family}`;
+   202→   202→  lines.forEach((line, index) => {
+   203→   203→    // Warm gold ambient halo behind the lettering.
+   204→   204→    ctx.shadowColor = 'rgba(245, 197, 66, 0.30)';
+   205→   205→    ctx.shadowBlur = size * 0.34;
+   206→   206→    ctx.shadowOffsetY = 0;
+   207→   207→    ctx.fillStyle = '#F5C542';
+   208→   208→    ctx.fillText(line, cx, startY + index * lineH);
+   209→   209→    // Main pass: warm-white letters with a dark drop shadow for contrast.
+   210→   210→    ctx.shadowColor = 'rgba(1, 10, 7, 0.66)';
+   211→   211→    ctx.shadowBlur = size * 0.16;
+   212→   212→    ctx.shadowOffsetY = size * 0.045;
+   213→   213→    const fill = ctx.createLinearGradient(0, startY + index * lineH - size * 0.6, 0, startY + index * lineH + size * 0.6);
+   214→   214→    fill.addColorStop(0, '#FFFFFF');
+   215→   215→    fill.addColorStop(0.62, '#FFFEF6');
+   216→   216→    fill.addColorStop(1, '#F4E3AC');
+   217→   217→    ctx.fillStyle = fill;
+   218→   218→    ctx.fillText(line, cx, startY + index * lineH);
+   219→   219→  });
+   220→   220→  ctx.restore();
+   221→   221→}
+   222→   222→
+   223→   223→/** A drawable logo source (an image, or a processed canvas). */
+   224→   224→type LogoSource = HTMLImageElement | HTMLCanvasElement;
+   225→   225→
+   226→   226→/** A logo prepared for optimal display: background keyed out when the file
+   227→   227→ * had a solid one, transparent margins trimmed so the mark sits as large and
+   228→   228→ * centred as possible, plus a luminance probe used to decide whether it needs
+   229→   229→ * the light-lift treatment to stay readable on the dark glass panel. */
+   230→   230→interface PreparedLogo {
+   231→   231→  source: LogoSource;
+   232→   232→  /** Source crop (tight bounding box of the visible mark). */
+   233→   233→  sx: number;
+   234→   234→  sy: number;
+   235→   235→  sw: number;
+   236→   236→  sh: number;
+   237→   237→  /** Average luminance of the visible mark (0–255). */
+   238→   238→  luminance: number;
+   239→   239→}
+   240→   240→
+   241→   241→/** When a logo file carries its own solid background (a JPEG export, a PNG
+   242→   242→ * flattened onto white…), key that background out: the border colour is
+   243→   243→ * sampled, and if the frame is uniform a flood fill from the edges removes
+   244→   244→ * only the reachable background — interior shapes of the same colour stay.
+   245→   245→ * Returns the original image untouched when no solid background is found. */
+   246→   246→function keyOutSolidBackground(logo: HTMLImageElement): LogoSource {
+   247→   247→  const w = logo.naturalWidth;
+   248→   248→  const h = logo.naturalHeight;
+   249→   249→  if (!w || !h) return logo;
+   250→   250→  try {
+   251→   251→    // Process at a capped size — enough resolution for the final render.
+   252→   252→    const maxSide = 640;
+   253→   253→    const scale = Math.min(1, maxSide / Math.max(w, h));
+   254→   254→    const cw = Math.max(2, Math.round(w * scale));
+   255→   255→    const ch = Math.max(2, Math.round(h * scale));
+   256→   256→    const canvas = document.createElement('canvas');
+   257→   257→    canvas.width = cw;
+   258→   258→    canvas.height = ch;
+   259→   259→    const cctx = canvas.getContext('2d', { willReadFrequently: true });
+   260→   260→    if (!cctx) return logo;
+   261→   261→    cctx.drawImage(logo, 0, 0, cw, ch);
+   262→   262→    const imageData = cctx.getImageData(0, 0, cw, ch);
+   263→   263→    const data = imageData.data;
+   264→   264→    // Already carries transparency? Then it is background-less already.
+   265→   265→    let opaque = 0;
+   266→   266→    for (let i = 3; i < data.length; i += 4) if (data[i] > 16) opaque++;
+   267→   267→    if (opaque < cw * ch * 0.97) return logo;
+   268→   268→    // Average border colour.
+   269→   269→    let br = 0;
+   270→   270→    let bg = 0;
+   271→   271→    let bb = 0;
+   272→   272→    let n = 0;
+   273→   273→    const sampleBorder = (x: number, y: number) => {
+   274→   274→      const i = (y * cw + x) * 4;
+   275→   275→      br += data[i];
+   276→   276→      bg += data[i + 1];
+   277→   277→      bb += data[i + 2];
+   278→   278→      n++;
+   279→   279→    };
+   280→   280→    for (let x = 0; x < cw; x++) {
+   281→   281→      sampleBorder(x, 0);
+   282→   282→      sampleBorder(x, ch - 1);
+   283→   283→    }
+   284→   284→    for (let y = 1; y < ch - 1; y++) {
+   285→   285→      sampleBorder(0, y);
+   286→   286→      sampleBorder(cw - 1, y);
+   287→   287→    }
+   288→   288→    br /= n;
+   289→   289→    bg /= n;
+   290→   290→    bb /= n;
+   291→   291→    // The border must be a fairly uniform colour, else there is no key.
+   292→   292→    let dev = 0;
+   293→   293→    n = 0;
+   294→   294→    const measureDev = (x: number, y: number) => {
+   295→   295→      const i = (y * cw + x) * 4;
+   296→   296→      dev += (Math.abs(data[i] - br) + Math.abs(data[i + 1] - bg) + Math.abs(data[i + 2] - bb)) / 3;
+   297→   297→      n++;
+   298→   298→    };
+   299→   299→    for (let x = 0; x < cw; x++) {
+   300→   300→      measureDev(x, 0);
+   301→   301→      measureDev(x, ch - 1);
+   302→   302→    }
+   303→   303→    for (let y = 1; y < ch - 1; y++) {
+   304→   304→      measureDev(0, y);
+   305→   305→      measureDev(cw - 1, y);
+   306→   306→    }
+   307→   307→    if (dev / n > 14) return logo;
+   308→   308→    // Flood fill from the border through similar colours only.
+   309→   309→    const tolerance = 36;
+   310→   310→    const similar = (p: number) => {
+   311→   311→      const i = p * 4;
+   312→   312→      return Math.max(Math.abs(data[i] - br), Math.abs(data[i + 1] - bg), Math.abs(data[i + 2] - bb)) <= tolerance;
+   313→   313→    };
+   314→   314→    const visited = new Uint8Array(cw * ch);
+   315→   315→    const stack: number[] = [];
+   316→   316→    const push = (x: number, y: number) => {
+   317→   317→      if (x < 0 || x >= cw || y < 0 || y >= ch) return;
+   318→   318→      const p = y * cw + x;
+   319→   319→      if (visited[p]) return;
+   320→   320→      visited[p] = 1;
+   321→   321→      if (similar(p)) stack.push(p);
+   322→   322→    };
+   323→   323→    for (let x = 0; x < cw; x++) {
+   324→   324→      push(x, 0);
+   325→   325→      push(x, ch - 1);
+   326→   326→    }
+   327→   327→    for (let y = 1; y < ch - 1; y++) {
+   328→   328→      push(0, y);
+   329→   329→      push(cw - 1, y);
+   330→   330→    }
+   331→   331→    const toClear: number[] = [];
+   332→   332→    while (stack.length) {
+   333→   333→      const p = stack.pop() as number;
+   334→   334→      toClear.push(p);
+   335→   335→      const x = p % cw;
+   336→   336→      const y = (p - x) / cw;
+   337→   337→      push(x - 1, y);
+   338→   338→      push(x + 1, y);
+   339→   339→      push(x, y - 1);
+   340→   340→      push(x, y + 1);
+   341→   341→    }
+   342→   342→    if (toClear.length < cw * ch * 0.04) return logo; // barely any background
+   343→   343→    const cleared = new Uint8Array(cw * ch);
+   344→   344→    for (const p of toClear) {
+   345→   345→      cleared[p] = 1;
+   346→   346→      data[p * 4 + 3] = 0;
+   347→   347→    }
+   348→   348→    // Soften the cut: opaque neighbours of cleared pixels that are still
+   349→   349→    // close to the background colour get partial alpha (anti-aliased edge).
+   350→   350→    for (const p of toClear) {
+   351→   351→      const x = p % cw;
+   352→   352→      const y = (p - x) / cw;
+   353→   353→      const neighbours = [
+   354→   354→        y > 0 ? p - cw : -1,
+   355→   355→        y < ch - 1 ? p + cw : -1,
+   356→   356→        x > 0 ? p - 1 : -1,
+   357→   357→        x < cw - 1 ? p + 1 : -1,
+   358→   358→      ];
+   359→   359→      for (const q of neighbours) {
+   360→   360→        if (q < 0 || cleared[q]) continue;
+   361→   361→        const i = q * 4;
+   362→   362→        if (data[i + 3] === 0) continue;
+   363→   363→        const d = Math.max(Math.abs(data[i] - br), Math.abs(data[i + 1] - bg), Math.abs(data[i + 2] - bb));
+   364→   364→        if (d <= 72) data[i + 3] = Math.min(data[i + 3], Math.round((255 * (d - tolerance)) / (72 - tolerance)));
+   365→   365→      }
+   366→   366→    }
+   367→   367→    cctx.putImageData(imageData, 0, 0);
+   368→   368→    return canvas;
+   369→   369→  } catch {
+   370→   370→    return logo;
+   371→   371→  }
+   372→   372→}
+   373→   373→
+   374→   374→/** Optimise a logo for display on the banner: key out any solid background,
+   375→   375→ * then measure the tight crop box and the average luminance of the visible
+   376→   376→ * mark. Falls back to the full image (uncropped, treated as light) if the
+   377→   377→ * pixels cannot be read. */
+   378→   378→function prepareLogo(logo: HTMLImageElement): PreparedLogo | null {
+   379→   379→  if (!logo.naturalWidth || !logo.naturalHeight) return null;
+   380→   380→  const source = keyOutSolidBackground(logo);
+   381→   381→  const w = 'naturalWidth' in source ? source.naturalWidth : source.width;
+   382→   382→  const h = 'naturalHeight' in source ? source.naturalHeight : source.height;
+   383→   383→  if (!w || !h) return null;
+   384→   384→  const fallback: PreparedLogo = { source, sx: 0, sy: 0, sw: w, sh: h, luminance: 255 };
+   385→   385→  try {
+   386→   386→    // Analyse a downscaled copy — fast even for huge uploads.
+   387→   387→    const maxSide = 180;
+   388→   388→    const scale = Math.min(1, maxSide / Math.max(w, h));
+   389→   389→    const aw = Math.max(1, Math.round(w * scale));
+   390→   390→    const ah = Math.max(1, Math.round(h * scale));
+   391→   391→    const off = document.createElement('canvas');
+   392→   392→    off.width = aw;
+   393→   393→    off.height = ah;
+   394→   394→    const octx = off.getContext('2d', { willReadFrequently: true });
+   395→   395→    if (!octx) return fallback;
+   396→   396→    octx.drawImage(source, 0, 0, aw, ah);
+   397→   397→    const data = octx.getImageData(0, 0, aw, ah).data;
+   398→   398→    let minX = aw;
+   399→   399→    let minY = ah;
+   400→   400→    let maxX = -1;
+   401→   401→    let maxY = -1;
+   402→   402→    let lumSum = 0;
+   403→   403→    let lumWeight = 0;
+   404→   404→    for (let y = 0; y < ah; y++) {
+   405→   405→      for (let x = 0; x < aw; x++) {
+   406→   406→        const i = (y * aw + x) * 4;
+   407→   407→        const alpha = data[i + 3];
+   408→   408→        if (alpha <= 12) continue;
+   409→   409→        if (x < minX) minX = x;
+   410→   410→        if (x > maxX) maxX = x;
+   411→   411→        if (y < minY) minY = y;
+   412→   412→        if (y > maxY) maxY = y;
+   413→   413→        const weight = alpha / 255;
+   414→   414→        lumSum += (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) * weight;
+   415→   415→        lumWeight += weight;
+   416→   416→      }
+   417→   417→    }
+   418→   418→    if (maxX < 0 || !lumWeight) return null; // fully transparent image
+   419→   419→    return {
+   420→   420→      source,
+   421→   421→      sx: minX / scale,
+   422→   422→      sy: minY / scale,
+   423→   423→      sw: (maxX - minX + 1) / scale,
+   424→   424→      sh: (maxY - minY + 1) / scale,
+   425→   425→      luminance: lumSum / lumWeight,
+   426→   426→    };
+   427→   427→  } catch {
+   428→   428→    // Cross-origin pixel protection: keep the logo as-is, assume light.
+   429→   429→    return fallback;
+   430→   430→  }
+   431→   431→}
+   432→   432→
+   433→   433→/** Draw the logos TRANSPARENT — no plates, no boxes — stacked inside the
+   434→   434→ * given zone of the dark glass panel. Each mark is tight-trimmed, contained
+   435→   435→ * with its aspect preserved, seated with a soft dark drop shadow and, when
+   436→   436→ * the mark itself is dark, a faint light bloom so every logo colour reads. */
+   437→   437→function drawTransparentLogos(
+   438→   438→  ctx: CanvasRenderingContext2D,
+   439→   439→  logos: HTMLImageElement[],
+   440→   440→  zx: number,
+   441→   441→  zy: number,
+   442→   442→  zw: number,
+   443→   443→  zh: number
+   444→   444→) {
+   445→   445→  const prepared = logos
+   446→   446→    .map((logo) => prepareLogo(logo))
+   447→   447→    .filter((item): item is PreparedLogo => item !== null && item.sw > 1 && item.sh > 1);
+   448→   448→  if (!prepared.length || zw <= 8 || zh <= 8) return;
+   449→   449→  const gap = zh * 0.075;
+   450→   450→  const count = prepared.length;
+   451→   451→  let slotH = (zh - gap * (count - 1)) / count;
+   452→   452→  if (count === 1) slotH = Math.min(slotH, zh * 0.6);
+   453→   453→  const totalH = slotH * count + gap * (count - 1);
+   454→   454→  let top = zy + (zh - totalH) / 2;
+   455→   455→  for (const item of prepared) {
+   456→   456→    const pad = Math.min(zw, slotH) * 0.04;
+   457→   457→    const boxW = zw - pad * 2;
+   458→   458→    const boxH = slotH - pad * 2;
+   459→   459→    if (boxW > 4 && boxH > 4) {
+   460→   460→      const ratio = Math.min(boxW / item.sw, boxH / item.sh);
+   461→   461→      const drawW = item.sw * ratio;
+   462→   462→      const drawH = item.sh * ratio;
+   463→   463→      const dx = zx + (zw - drawW) / 2;
+   464→   464→      const dy = top + (slotH - drawH) / 2;
+   465→   465→      ctx.save();
+   466→   466→      // Dark marks get a broadcast-style light lift so they stay readable on
+   467→   467→      // the dark emerald glass: a wide faint radial wash plus a soft white
+   468→   468→      // silhouette glow hugging the mark — calibrated (wash ≈0.3, glow ≈0.75,
+   469→   469→      // blur 7% of the mark height, three passes) so it reads as light
+   470→   470→      // separation, never a cheap halo ring.
+   471→   471→      if (item.luminance < 118) {
+   472→   472→        const veryDark = item.luminance < 70;
+   473→   473→        const cxL = dx + drawW / 2;
+   474→   474→        const cyL = dy + drawH / 2;
+   475→   475→        const radius = Math.max(drawW, drawH) * 0.82;
+   476→   476→        const wide = Math.max(1, Math.min(1.9, drawW / Math.max(1, drawH)));
+   477→   477→        ctx.save();
+   478→   478→        ctx.translate(cxL, cyL);
+   479→   479→        ctx.scale(wide, 1);
+   480→   480→        const wash = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+   481→   481→        const strength = veryDark ? 0.3 : 0.2;
+   482→   482→        wash.addColorStop(0, `rgba(241, 252, 246, ${strength})`);
+   483→   483→        wash.addColorStop(0.55, `rgba(241, 252, 246, ${strength * 0.45})`);
+   484→   484→        wash.addColorStop(1, 'rgba(241, 252, 246, 0)');
+   485→   485→        ctx.fillStyle = wash;
+   486→   486→        ctx.beginPath();
+   487→   487→        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+   488→   488→        ctx.fill();
+   489→   489→        ctx.restore();
+   490→   490→        // Soft white silhouette glow behind the mark (drawn offscreen via a
+   491→   491→        // far-offset shadow; only the glow lands on the banner).
+   492→   492→        const glowAlpha = veryDark ? 0.75 : 0.55;
+   493→   493→        const glowBlur = Math.max(6, drawH * (veryDark ? 0.07 : 0.1));
+   494→   494→        const passes = veryDark ? 3 : 2;
+   495→   495→        for (let pass = 0; pass < passes; pass++) {
+   496→   496→          ctx.shadowColor = `rgba(244, 252, 247, ${glowAlpha})`;
+   497→   497→          ctx.shadowBlur = glowBlur;
+   498→   498→          ctx.shadowOffsetX = 8000;
+   499→   499→          ctx.shadowOffsetY = 0;
+   500→   500→          ctx.drawImage(item.source, item.sx, item.sy, item.sw, item.sh, dx - 8000, dy, drawW, drawH);
+   501→   501→        }
+   502→   502→        ctx.shadowColor = 'transparent';
+   503→   503→        ctx.shadowBlur = 0;
+   504→   504→        ctx.shadowOffsetX = 0;
+   505→   505→      }
+   506→   506→      // Soft dark drop shadow — separation from the glass streaks.
+   507→   507→      ctx.shadowColor = 'rgba(2, 12, 8, 0.5)';
+   508→   508→      ctx.shadowBlur = Math.max(5, drawH * 0.09);
+   509→   509→      ctx.shadowOffsetY = Math.max(2, drawH * 0.03);
+   510→   510→      ctx.drawImage(item.source, item.sx, item.sy, item.sw, item.sh, dx, dy, drawW, drawH);
+   511→   511→      ctx.restore();
+   512→   512→    }
+   513→   513→    top += slotH + gap;
+   514→   514→  }
+   515→   515→}
+   516→   516→
+   517→   517→/** Hand-drawn safety net used only when the template asset fails to load. */
+   518→   518→function drawFallbackBanner(
+   519→   519→  ctx: CanvasRenderingContext2D,
+   520→   520→  bx: number,
+   521→   521→  by: number,
+   522→   522→  bw: number,
+   523→   523→  bh: number,
+   524→   524→  programName: string,
+   525→   525→  logos: HTMLImageElement[]
+   526→   526→) {
+   527→   527→  const padX = bw * 0.06;
+   528→   528→  const panelH = bh * 0.56;
+   529→   529→  const y = by + bh * 0.24;
+   530→   530→  const h = panelH;
+   531→   531→  const x0 = bx + padX;
+   532→   532→  const x1 = bx + bw - padX;
+   533→   533→  const skew = bh * 0.09;
+   534→   534→  ctx.save();
+   535→   535→  // Contact shadow.
+   536→   536→  ctx.save();
+   537→   537→  try { ctx.filter = `blur(${bh * 0.05}px)`; } catch { /* noop */ }
+   538→   538→  ctx.fillStyle = 'rgba(2, 12, 8, 0.5)';
+   539→   539→  ctx.beginPath();
+   540→   540→  ctx.moveTo(x0 + skew + bw * 0.008, y + bh * 0.07);
+   541→   541→  ctx.lineTo(x1 + skew + bw * 0.008, y + bh * 0.07);
+   542→   542→  ctx.lineTo(x1 - skew + bw * 0.008, y + h + bh * 0.07);
+   543→   543→  ctx.lineTo(x0 - skew + bw * 0.008, y + h + bh * 0.07);
+   544→   544→  ctx.closePath();
+   545→   545→  ctx.fill();
+   546→   546→  ctx.restore();
+   547→   547→  // Emerald glass body (parallelogram).
+   548→   548→  const body = ctx.createLinearGradient(x0, y, x1, y + h);
+   549→   549→  body.addColorStop(0, 'rgba(8, 46, 34, 0.97)');
+   550→   550→  body.addColorStop(0.5, 'rgba(16, 76, 52, 0.95)');
+   551→   551→  body.addColorStop(1, 'rgba(5, 30, 23, 0.98)');
+   552→   552→  ctx.fillStyle = body;
+   553→   553→  ctx.beginPath();
+   554→   554→  ctx.moveTo(x0 + skew, y);
+   555→   555→  ctx.lineTo(x1 + skew, y);
+   556→   556→  ctx.lineTo(x1 - skew, y + h);
+   557→   557→  ctx.lineTo(x0 - skew, y + h);
+   558→   558→  ctx.closePath();
+   559→   559→  ctx.fill();
+   560→   560→  // Gold bevelled frame (outer + inner seam).
+   561→   561→  ctx.strokeStyle = goldLinearGradient(ctx, x0, y, x1, y + h);
+   562→   562→  ctx.lineWidth = bh * 0.014;
+   563→   563→  ctx.beginPath();
+   564→   564→  ctx.moveTo(x0 + skew, y);
+   565→   565→  ctx.lineTo(x1 + skew, y);
+   566→   566→  ctx.lineTo(x1 - skew, y + h);
+   567→   567→  ctx.lineTo(x0 - skew, y + h);
+   568→   568→  ctx.closePath();
+   569→   569→  ctx.stroke();
+   570→   570→  ctx.strokeStyle = 'rgba(90, 58, 8, 0.6)';
+   571→   571→  ctx.lineWidth = bh * 0.004;
+   572→   572→  ctx.beginPath();
+   573→   573→  ctx.moveTo(x0 + skew - bh * 0.012, y - bh * 0.012);
+   574→   574→  ctx.lineTo(x1 + skew + bh * 0.012, y - bh * 0.012);
+   575→   575→  ctx.lineTo(x1 - skew + bh * 0.012, y + h + bh * 0.012);
+   576→   576→  ctx.lineTo(x0 - skew + bh * 0.012, y + h + bh * 0.012);
+   577→   577→  ctx.closePath();
+   578→   578→  ctx.stroke();
+   579→   579→  ctx.restore();
+   580→   580→  // Content on the fallback panel.
+   581→   581→  const nameCx = (x0 + x1) / 2 + bw * 0.06;
+   582→   582→  const nameCy = y + h * 0.5;
+   583→   583→  drawProgramName(ctx, programName, nameCx, nameCy, (x1 - x0) * 0.52, bh * 0.185, bh * 0.095);
+   584→   584→  if (logos.length) {
+   585→   585→    // Transparent logos stacked on the left glass of the fallback panel.
+   586→   586→    drawTransparentLogos(ctx, logos, x0 + bw * 0.028, y + h * 0.12, bw * 0.2, h * 0.76);
+   587→   587→  }
+   588→   588→}
+   589→   589→
+   590→   590→/**
+   591→   591→ * Compose the full 16:9 social cover (default 1920×1080): the program artwork
+   592→   592→ * fills the frame edge-to-edge and the client's broadcast banner template is
+   593→   593→ * overlaid carrying the program name and both transparent logos. Returns the
+   594→   594→ * canvas.
+   595→   595→ */
+   596→   596→export async function composeSocialCover16x9(input: SocialCoverInput): Promise<HTMLCanvasElement> {
+   597→   597→  const W = input.width ?? 1920;
+   598→   598→  const H = input.height ?? 1080;
+   599→   599→
+   600→   600→  // Make sure the Persian webfont is ready before rasterising any text.
+   601→   601→  try {
+   602→   602→    if (typeof document !== 'undefined' && document.fonts?.ready) {
+   603→   603→      await document.fonts.ready;
+   604→   604→    }
+   605→   605→  } catch {
+   606→   606→    /* fall back to whatever font is available */
+   607→   607→  }
+   608→   608→
+   609→   609→  const canvas = document.createElement('canvas');
+   610→   610→  canvas.width = W;
+   611→   611→  canvas.height = H;
+   612→   612→  const ctx = canvas.getContext('2d');
+   613→   613→  if (!ctx) throw new Error('امکان آماده‌سازی بوم گرافیکی برای انتشار وجود ندارد');
+   614→   614→
+   615→   615→  // ── 1. Background: the program artwork fills the whole 16:9 frame. ──
+   616→   616→  let coverDrawn = false;
+   617→   617→  if (input.cover) {
+   618→   618→    try {
+   619→   619→      coverDrawn = drawCoverFill(ctx, input.cover, W, H);
+   620→   620→    } catch {
+   621→   621→      coverDrawn = false;
+   622→   622→    }
+   623→   623→  }
+   624→   624→  if (!coverDrawn) drawBrandBackground(ctx, W, H);
+   625→   625→
+   626→   626→  // ── 2. Banner geometry: the client's template, wide and anchored low. ──
+   627→   627→  const bw = W * 0.86;
+   628→   628→  const bh = bw / TEMPLATE_ASPECT;
+   629→   629→  const bx = (W - bw) / 2;
+   630→   630→  const by = H * 0.935 - bh; // bottom margin ≈ 6.5% of the frame height
+   631→   631→
+   632→   632→  // Gentle darkening only around the banner zone keeps busy artwork from
+   633→   633→  // fighting the overlay while the photo itself stays fully visible.
+   634→   634→  const fade = ctx.createLinearGradient(0, by - bh * 0.35, 0, H);
+   635→   635→  fade.addColorStop(0, 'rgba(3, 20, 15, 0)');
+   636→   636→  fade.addColorStop(0.45, 'rgba(3, 20, 15, 0.26)');
+   637→   637→  fade.addColorStop(1, 'rgba(3, 20, 15, 0.55)');
+   638→   638→  ctx.fillStyle = fade;
+   639→   639→  ctx.fillRect(0, by - bh * 0.35, W, H - (by - bh * 0.35));
+   640→   640→
+   641→   641→  const logos: HTMLImageElement[] = [];
+   642→   642→  if (input.programLogo) logos.push(input.programLogo);
+   643→   643→  if (input.organizationLogo) logos.push(input.organizationLogo);
+   644→   644→
+   645→   645→  // ── 3. The client's banner template over the artwork. ──
+   646→   646→  const template = await loadBannerTemplate();
+   647→   647→  if (template) {
+   648→   648→    drawTemplateShadow(ctx, template, bx, by, bw, bh);
+   649→   649→    ctx.drawImage(template, bx, by, bw, bh);
+   650→   650→  } else {
+   651→   651→    drawFallbackBanner(ctx, bx, by, bw, bh, input.programName, logos);
+   652→   652→    return canvas;
+   653→   653→  }
+   654→   654→
+   655→   655→  // ── 4. Program name on the main hero panel (clean dark-glass zone). ──
+   656→   656→  const titleCx = bx + ((TEMPLATE.title.x0 + TEMPLATE.title.x1) / 2) * bw;
+   657→   657→  const titleCy = by + 0.53 * bh;
+   658→   658→  const titleMaxW = (TEMPLATE.title.x1 - TEMPLATE.title.x0) * bw * 0.88;
+   659→   659→  drawProgramName(ctx, input.programName, titleCx, titleCy, titleMaxW, bh * 0.23, bh * 0.105);
+   660→   660→
+   661→   661→  // ── 5. Both transparent logos stacked on the panel's left glass zone. ──
+   662→   662→  const zoneX = bx + TEMPLATE.logoZone.x0 * bw;
+   663→   663→  const zoneY = by + TEMPLATE.logoZone.y0 * bh;
+   664→   664→  const zoneW = (TEMPLATE.logoZone.x1 - TEMPLATE.logoZone.x0) * bw;
+   665→   665→  const zoneH = (TEMPLATE.logoZone.y1 - TEMPLATE.logoZone.y0) * bh;
+   666→   666→  drawTransparentLogos(ctx, logos, zoneX, zoneY, zoneW, zoneH);
+   667→   667→
+   668→   668→  return canvas;
+   669→   669→}
+   670→   670→
+   671→   671→/** Convenience: compose and return a JPEG data URL (used by the direct-send flow). */
+   672→   672→export async function composeSocialCoverDataUrl(input: SocialCoverInput, quality = 0.92): Promise<string> {
+   673→   673→  const canvas = await composeSocialCover16x9(input);
+   674→   674→  return canvas.toDataURL('image/jpeg', quality);
+   675→   675→}
+   676→   676→

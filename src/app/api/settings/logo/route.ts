@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getApiBaseForRequest } from '@/lib/server-auth';
+import { getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 
 async function selectedBackend(request: NextRequest) {
-  const apiBase = getApiBaseForRequest(request);
+  // A disallowed client-selected origin falls back to the configured backend
+  // (which owns the session) instead of answering a phantom 403 on preview
+  // gateways — the same resilience pattern as /api/settings/report. Without
+  // it, the social banner preview silently lost the uploaded organization
+  // logo whenever the browser's saved server URL did not match the
+  // allow-list, falling back to the built-in default mark.
+  const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
   const authorization = request.headers.get('Authorization');
   if (!authorization) {
     return { error: NextResponse.json({ ok: false, error: 'احراز هویت لازم است' }, { status: 401 }) };
