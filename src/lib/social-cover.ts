@@ -1,20 +1,23 @@
 'use client';
 
 /**
- * Cinematic 16:9 social cover composer — بانک رسانه.
+ * 16:9 social cover composer — بانک رسانه.
  *
- * Faithfully recreates the client's broadcast-style lower-third banner:
- *   • layered emerald glass panels cascading to the left,
- *   • a 3D beveled metallic gold frame along the bottom and right edges,
- *   • a looping gold film strip — real frame segments, evenly spaced
- *     sprocket perforations, per-segment metallic shading — emerging from
- *     behind the panel,
- *   • anamorphic starburst lens flares with radial bloom,
- *   • contact shadows that stack every layer with depth,
- *   • the program name in the hero glass panel,
- *   • both logos (program + organization) on readable backing plates in
- *     gold-framed glass chips,
- * all layered over the program artwork which fills the full 16:9 canvas.
+ * The client's own broadcast banner template (emerald glass panel, gold
+ * bevelled frame, looping film strip) is overlaid on the program artwork:
+ *   • the artwork fills the whole 16:9 canvas edge-to-edge,
+ *   • the client's banner template PNG is drawn over the lower part of the
+ *     frame (transparent asset, ~86% of the width, anchored near the bottom),
+ *   • the program name is typeset on the main glass panel,
+ *   • BELOW the banner, directly on the artwork, both brand logos — the
+ *     organization's mark and the بانک رسانه app's own main logo (plus an
+ *     optional program mark) — sit side by side in a small, precisely centred
+ *     footer lockup: equal height, tightly trimmed transparent marks, a
+ *     bevelled gold diamond separator, and a soft elliptical scrim that keeps
+ *     the row readable over any photo — broadcast end-board style.
+ *
+ * A hand-drawn fallback banner is used only if the template asset cannot be
+ * loaded (offline/PWA edge cases), so publishing never breaks.
  */
 
 export interface SocialCoverInput {
@@ -27,25 +30,59 @@ export interface SocialCoverInput {
   height?: number;
 }
 
-function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+/** The client's banner template asset (transparent PNG, 2474×695 = 3× native). */
+const TEMPLATE_URL = '/social-banner-template.png';
+/** Native aspect ratio of the template (width / height). */
+const TEMPLATE_ASPECT = 2474 / 695;
+
+// Geometry measured on the template (fractions of its bounding box):
+const TEMPLATE = {
+  /** Clean dark-glass zone of the main hero panel — the title area. */
+  title: { x0: 0.300, y0: 0.250, x1: 0.811, y1: 0.700 },
+} as const;
+
+let templatePromise: Promise<HTMLImageElement | null> | null = null;
+
+/** Load (and cache) the client's banner template; resolves null on failure. */
+function loadBannerTemplate(): Promise<HTMLImageElement | null> {
+  if (!templatePromise) {
+    templatePromise = new Promise((resolve) => {
+      if (typeof window === 'undefined') {
+        resolve(null);
+        return;
+      }
+      const image = new window.Image();
+      image.onload = () => resolve(image.naturalWidth > 0 ? image : null);
+      image.onerror = () => resolve(null);
+      image.src = TEMPLATE_URL;
+    });
+  }
+  return templatePromise;
 }
 
-/** Multi-stop metallic gold gradient (near-white gold → amber → deep bronze). */
-function goldLinearGradient(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) {
-  const grad = ctx.createLinearGradient(x0, y0, x1, y1);
-  grad.addColorStop(0, '#FFF3C4');
-  grad.addColorStop(0.16, '#F5C542');
-  grad.addColorStop(0.34, '#FFE08A');
-  grad.addColorStop(0.52, '#E9B843');
-  grad.addColorStop(0.72, '#B8860B');
-  grad.addColorStop(0.88, '#8C6511');
-  grad.addColorStop(1, '#5C400A');
-  return grad;
+/** The app's own main logo (بانک رسانه) seated in the cover's footer lockup. */
+const APP_LOGO_URL = '/banke-rasane-logo.png';
+
+let appLogoPromise: Promise<HTMLImageElement | null> | null = null;
+
+/** Load (and cache) the بانک رسانه logo; resolves null on failure. */
+function loadAppLogo(): Promise<HTMLImageElement | null> {
+  if (!appLogoPromise) {
+    appLogoPromise = new Promise((resolve) => {
+      if (typeof window === 'undefined') {
+        resolve(null);
+        return;
+      }
+      const image = new window.Image();
+      image.onload = () => resolve(image.naturalWidth > 0 ? image : null);
+      image.onerror = () => resolve(null);
+      image.src = APP_LOGO_URL;
+    });
+  }
+  return appLogoPromise;
 }
 
-/** Draw the media cover-fit into the full canvas. */
+/** Draw `media` cover-filling the whole w×h box (center-crop). */
 function drawCoverFill(ctx: CanvasRenderingContext2D, media: CanvasImageSource, w: number, h: number): boolean {
   const src = media as HTMLImageElement | HTMLVideoElement;
   const sw = 'videoWidth' in src ? src.videoWidth : src.naturalWidth;
@@ -76,599 +113,61 @@ function drawBrandBackground(ctx: CanvasRenderingContext2D, w: number, h: number
   ctx.fill();
 }
 
-/** Soft blurred contact shadow beneath a rounded rectangle. */
-function drawContactShadow(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-  blur: number,
-  alpha: number,
-  offsetX = 10,
-  offsetY = 16
-) {
+/** Multi-stop metallic gold gradient (near-white gold → amber → deep bronze). */
+function goldLinearGradient(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) {
+  const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+  grad.addColorStop(0, '#FFF3C4');
+  grad.addColorStop(0.16, '#F5C542');
+  grad.addColorStop(0.34, '#FFE08A');
+  grad.addColorStop(0.52, '#E9B843');
+  grad.addColorStop(0.72, '#C88F1D');
+  grad.addColorStop(1, '#8A5A0A');
+  return grad;
+}
+
+/** Soft dark silhouette of the template, blurred and offset — seats the
+ * banner on the artwork with cinematic depth. */
+function drawTemplateShadow(ctx: CanvasRenderingContext2D, tpl: HTMLImageElement, x: number, y: number, w: number, h: number) {
+  const off = document.createElement('canvas');
+  off.width = Math.max(2, Math.round(tpl.naturalWidth / 3));
+  off.height = Math.max(2, Math.round(tpl.naturalHeight / 3));
+  const octx = off.getContext('2d');
+  if (!octx) return;
+  octx.drawImage(tpl, 0, 0, off.width, off.height);
+  octx.globalCompositeOperation = 'source-in';
+  octx.fillStyle = 'rgba(2, 12, 8, 0.58)';
+  octx.fillRect(0, 0, off.width, off.height);
   ctx.save();
   try {
-    ctx.filter = `blur(${blur}px)`;
+    ctx.filter = `blur(${Math.max(6, h * 0.045)}px)`;
   } catch {
     /* crisp shadow fallback */
   }
-  ctx.fillStyle = `rgba(2, 12, 8, ${alpha})`;
-  roundRectPath(ctx, x + offsetX, y + offsetY, w, h, r);
-  ctx.fill();
+  ctx.drawImage(off, x + w * 0.006, y + h * 0.055, w, h);
   ctx.restore();
 }
 
-/** Emerald glass panel with a thin gold keyline edge option (the reference
- *  stacked panels carry their own gold edges). */
-function drawGlassPanel(
+/** Typeset the program name (RTL, auto-fit) in warm white with a soft gold
+ * ambience — matching the template's cream/gold highlight palette. */
+function drawProgramName(
   ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  radius: number,
-  options: { rotate?: number; alpha?: number; goldEdge?: boolean } = {}
+  rawName: string,
+  cx: number,
+  cy: number,
+  maxW: number,
+  maxFontSize: number,
+  minFontSize: number
 ) {
-  const alpha = options.alpha ?? 1;
-  ctx.save();
-  if (options.rotate) {
-    ctx.translate(x + w / 2, y + h / 2);
-    ctx.rotate(options.rotate);
-    ctx.translate(-(x + w / 2), -(y + h / 2));
-  }
-  const body = ctx.createLinearGradient(x, y, x + w * 0.5, y + h);
-  body.addColorStop(0, `rgba(10, 58, 42, ${0.9 * alpha})`);
-  body.addColorStop(0.5, `rgba(13, 68, 50, ${0.82 * alpha})`);
-  body.addColorStop(1, `rgba(5, 32, 24, ${0.92 * alpha})`);
-  ctx.fillStyle = body;
-  roundRectPath(ctx, x, y, w, h, radius);
-  ctx.fill();
-  ctx.strokeStyle = `rgba(122, 205, 165, ${0.4 * alpha})`;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  if (options.goldEdge) {
-    ctx.strokeStyle = goldLinearGradient(ctx, x, y, x + w, y + h);
-    ctx.lineWidth = 2.5;
-    roundRectPath(ctx, x, y, w, h, radius);
-    ctx.stroke();
-  }
-  // Specular highlight catching the top edge.
-  ctx.strokeStyle = `rgba(232, 255, 244, ${0.42 * alpha})`;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y + 1.5);
-  ctx.lineTo(x + w - radius, y + 1.5);
-  ctx.stroke();
-  // Reflected light along the bottom.
-  ctx.strokeStyle = `rgba(167, 243, 208, ${0.18 * alpha})`;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y + h - 1.5);
-  ctx.lineTo(x + w - radius, y + h - 1.5);
-  ctx.stroke();
-  ctx.restore();
-}
-
-/** Main hero glass panel: glossy emerald glass with multi-band sheen streaks. */
-function drawMainPanel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
-  ctx.save();
-  const body = ctx.createLinearGradient(x, y, x + w, y + h);
-  body.addColorStop(0, 'rgba(8, 46, 34, 0.97)');
-  body.addColorStop(0.36, 'rgba(13, 62, 46, 0.94)');
-  body.addColorStop(0.56, 'rgba(19, 80, 48, 0.95)');
-  body.addColorStop(0.8, 'rgba(12, 58, 44, 0.95)');
-  body.addColorStop(1, 'rgba(6, 34, 26, 0.98)');
-  ctx.fillStyle = body;
-  roundRectPath(ctx, x, y, w, h, 20);
-  ctx.fill();
-  ctx.save();
-  roundRectPath(ctx, x, y, w, h, 20);
-  ctx.clip();
-  // Layered diagonal sheen bands — soft, wide and narrow alternating.
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(-0.42);
-  const streaks: Array<[number, number, number]> = [
-    [-h * 0.62, 130, 0.075],   // wide soft band
-    [h * 0.18, 54, 0.085],     // brighter narrow band
-    [h * 0.52, 26, 0.12],      // crisp specular line
-    [h * 1.3, 170, 0.05],      // distant soft band
-  ];
-  for (const [offset, barWidth, alpha] of streaks) {
-    ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-    ctx.fillRect(offset, -w * 0.6, barWidth, w * 2.4);
-  }
-  // Emerald-tinted glass reflection.
-  ctx.fillStyle = 'rgba(78, 220, 166, 0.07)';
-  ctx.fillRect(h * 0.78, -w * 0.6, 210, w * 2.4);
-  ctx.restore();
-  // Inner bottom shadow for depth.
-  const innerShadow = ctx.createLinearGradient(0, y + h - 56, 0, y + h);
-  innerShadow.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  innerShadow.addColorStop(1, 'rgba(0, 0, 0, 0.28)');
-  ctx.fillStyle = innerShadow;
-  ctx.fillRect(x, y + h - 56, w, 56);
-  // Bright top inner edge.
-  ctx.strokeStyle = 'rgba(232, 255, 244, 0.55)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x + 22, y + 3);
-  ctx.lineTo(x + w - 22, y + 3);
-  ctx.stroke();
-  // Reflected light line at the bottom.
-  ctx.strokeStyle = 'rgba(167, 243, 208, 0.28)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(x + 30, y + h - 4);
-  ctx.lineTo(x + w - 30, y + h - 4);
-  ctx.stroke();
-  // Rim light down the left and right inner edges.
-  ctx.strokeStyle = 'rgba(167, 243, 208, 0.16)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(x + 4, y + 30);
-  ctx.lineTo(x + 4, y + h - 30);
-  ctx.moveTo(x + w - 4, y + 30);
-  ctx.lineTo(x + w - 4, y + h - 30);
-  ctx.stroke();
-  ctx.restore();
-  ctx.restore();
-}
-
-/**
- * 3D beveled gold frame: bronze extrusion behind the panel, bright gold bands
- * along the bottom and right edges with light/dark bevel edge lines, a thin
- * gold trim along the top, and a specular sweep on the band.
- */
-function drawGoldFrame(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
-  const bandH = 24;
-  const bandW = 24;
-
-  // 1) Extrusion behind the panel — visible along the bottom and right.
-  ctx.save();
-  const extrusion = ctx.createLinearGradient(x, y + h, x + w + 12, y + h + 15);
-  extrusion.addColorStop(0, '#7A5A0E');
-  extrusion.addColorStop(0.5, '#5E4409');
-  extrusion.addColorStop(1, '#3A2A06');
-  ctx.fillStyle = extrusion;
-  roundRectPath(ctx, x + 12, y + 15, w, h, 20);
-  ctx.fill();
-  ctx.restore();
-
-  // 2) Bright beveled band along the bottom edge.
-  ctx.save();
-  const bottomBand = ctx.createLinearGradient(0, y + h, 0, y + h + bandH);
-  bottomBand.addColorStop(0, '#FFF3C4');
-  bottomBand.addColorStop(0.3, '#F5C542');
-  bottomBand.addColorStop(0.62, '#C89016');
-  bottomBand.addColorStop(1, '#6B4A0A');
-  ctx.strokeStyle = bottomBand;
-  ctx.lineWidth = bandH;
-  ctx.lineCap = 'butt';
-  ctx.beginPath();
-  ctx.moveTo(x + 4, y + h + bandH / 2 - 1);
-  ctx.lineTo(x + w + 8, y + h + bandH / 2 - 1);
-  ctx.stroke();
-  // Bevel edge lines: bright inner edge, dark outer edge.
-  ctx.strokeStyle = 'rgba(255, 250, 224, 0.9)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(x + 4, y + h + 0.5);
-  ctx.lineTo(x + w + 8, y + h + 0.5);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(58, 42, 6, 0.85)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(x + 4, y + h + bandH - 0.5);
-  ctx.lineTo(x + w + 8, y + h + bandH - 0.5);
-  ctx.stroke();
-  // Long specular sweep along the band — polished metal feel.
-  const sweep = ctx.createLinearGradient(x + 30, 0, x + w, 0);
-  sweep.addColorStop(0, 'rgba(255, 255, 240, 0.4)');
-  sweep.addColorStop(0.45, 'rgba(255, 255, 240, 0)');
-  sweep.addColorStop(0.75, 'rgba(255, 255, 240, 0.28)');
-  sweep.addColorStop(1, 'rgba(255, 255, 240, 0)');
-  ctx.fillStyle = sweep;
-  ctx.fillRect(x + 20, y + h + 1.5, w - 10, bandH - 3);
-  ctx.restore();
-
-  // 3) Bright beveled band along the right edge.
-  ctx.save();
-  const rightBand = ctx.createLinearGradient(x + w, 0, x + w + bandW, 0);
-  rightBand.addColorStop(0, '#FFF3C4');
-  rightBand.addColorStop(0.3, '#F5C542');
-  rightBand.addColorStop(0.62, '#A97B0B');
-  rightBand.addColorStop(1, '#523A06');
-  ctx.strokeStyle = rightBand;
-  ctx.lineWidth = bandW;
-  ctx.beginPath();
-  ctx.moveTo(x + w + bandW / 2 - 1, y + 4);
-  ctx.lineTo(x + w + bandW / 2 - 1, y + h + 8);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255, 250, 224, 0.9)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(x + w + 0.5, y + 4);
-  ctx.lineTo(x + w + 0.5, y + h + 8);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(58, 42, 6, 0.85)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(x + w + bandW - 0.5, y + 4);
-  ctx.lineTo(x + w + bandW - 0.5, y + h + 8);
-  ctx.stroke();
-  ctx.restore();
-
-  // 4) Corner joint: a machined miter where the two beveled bands meet.
-  ctx.save();
-  const corner = ctx.createRadialGradient(x + w + 2, y + h + 2, 2, x + w + 2, y + h + 2, 26);
-  corner.addColorStop(0, '#FFF7D6');
-  corner.addColorStop(0.45, '#FFE08A');
-  corner.addColorStop(0.8, '#C89016');
-  corner.addColorStop(1, 'rgba(138, 100, 16, 0)');
-  ctx.fillStyle = corner;
-  ctx.beginPath();
-  ctx.arc(x + w + 2, y + h + 2, 26, 0, Math.PI * 2);
-  ctx.fill();
-  // Diagonal miter seam across the corner — light catches the joint.
-  const miter = ctx.createLinearGradient(x + w - 6, y + h - 6, x + w + bandW + 6, y + h + bandH + 6);
-  miter.addColorStop(0, 'rgba(255, 250, 224, 0)');
-  miter.addColorStop(0.5, 'rgba(255, 250, 224, 0.95)');
-  miter.addColorStop(1, 'rgba(255, 250, 224, 0)');
-  ctx.strokeStyle = miter;
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(x + w - 4, y + h - 4);
-  ctx.lineTo(x + w + bandW + 4, y + h + bandH + 4);
-  ctx.stroke();
-  ctx.restore();
-
-  // 5) Thin gold trim along the top edge with a small specular dot.
-  ctx.save();
-  const topTrim = ctx.createLinearGradient(x, 0, x + w, 0);
-  topTrim.addColorStop(0, 'rgba(232, 194, 82, 0.55)');
-  topTrim.addColorStop(0.22, '#E8C252');
-  topTrim.addColorStop(0.6, '#D4A017');
-  topTrim.addColorStop(1, 'rgba(139, 100, 12, 0.5)');
-  ctx.strokeStyle = topTrim;
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.moveTo(x + 24, y - 4);
-  ctx.lineTo(x + w - 24, y - 4);
-  ctx.stroke();
-  // Subtle trim on the left edge.
-  ctx.strokeStyle = 'rgba(232, 194, 82, 0.45)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x - 2, y + 24);
-  ctx.lineTo(x - 2, y + h - 24);
-  ctx.stroke();
-  ctx.restore();
-}
-
-interface ReelPoint {
-  x: number;
-  y: number;
-  nx: number;
-  ny: number;
-  theta: number;
-}
-
-/**
- * The looping gold film strip on the right side — one continuous metallic
- * ribbon along an elliptical arc, nearly as tall as the banner itself like
- * the reference: it emerges from behind the panel's right end, rises over
- * the top, sweeps down the right side and tucks back behind the bottom-right
- * corner. Perspective foreshortening (full face at the right arc, edge-on at
- * the top and bottom) plus fixed-interval dark frame windows, proportional
- * rounded sprocket perforations and a specular shimmer following the light
- * give the ribbon its dimensional curl.
- */
-function drawFilmReel(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number) {
-  const startTheta = (200 * Math.PI) / 180;         // upper-left entry, hidden behind the panel
-  const endTheta = ((360 + 160) * Math.PI) / 180;   // lower-left exit, hidden behind the panel
-  const steps = 520;
-
-  // Dense raw samples along the ellipse with unit normals.
-  const raw: ReelPoint[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const theta = startTheta + (endTheta - startTheta) * (i / steps);
-    const px = cx + rx * Math.cos(theta);
-    const py = cy + ry * Math.sin(theta);
-    let tx = -rx * Math.sin(theta);
-    let ty = ry * Math.cos(theta);
-    const len = Math.hypot(tx, ty) || 1;
-    tx /= len;
-    ty /= len;
-    raw.push({ x: px, y: py, nx: -ty, ny: tx, theta });
-  }
-
-  // Arc-length table for perfectly even spacing.
-  const cum: number[] = [0];
-  for (let i = 1; i < raw.length; i++) {
-    cum.push(cum[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y));
-  }
-  const total = cum[cum.length - 1];
-
-  const pointAt = (d: number): ReelPoint => {
-    let i = 1;
-    while (i < cum.length - 1 && cum[i] < d) i++;
-    const t0 = cum[i - 1];
-    const t1 = cum[i];
-    const f = t1 > t0 ? Math.min(1, Math.max(0, (d - t0) / (t1 - t0))) : 0;
-    const a = raw[i - 1];
-    const b = raw[i];
-    return {
-      x: a.x + (b.x - a.x) * f,
-      y: a.y + (b.y - a.y) * f,
-      nx: a.nx + (b.nx - a.nx) * f,
-      ny: a.ny + (b.ny - a.ny) * f,
-      theta: a.theta + (b.theta - a.theta) * f,
-    };
-  };
-
-  // Fixed light direction (from upper-left).
-  const lightX = -0.44;
-  const lightY = -0.9;
-
-  // Strip half-width: perspective foreshortening around the loop (full face
-  // where the strip crosses the horizontal axis, edge-on at the top/bottom)
-  // with a gentle taper toward the receding ends.
-  const halfAtP = (p: ReelPoint, t: number) => {
-    const face = Math.pow(Math.abs(Math.cos(p.theta)), 0.75);
-    const taper = 0.62 + 0.38 * Math.sqrt(Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.02) / 0.96))) || 0);
-    return (18 + 30 * face) * taper;
-  };
-
-  // Full-width quad of the ribbon between two arc positions.
-  const stripQuad = (d0: number, d1: number, spread0 = 1, spread1 = 1) => {
-    const a = pointAt(d0);
-    const b = pointAt(d1);
-    const ha = halfAtP(a, d0 / total) * spread0;
-    const hb = halfAtP(b, d1 / total) * spread1;
-    ctx.beginPath();
-    ctx.moveTo(a.x + a.nx * ha, a.y + a.ny * ha);
-    ctx.lineTo(b.x + b.nx * hb, b.y + b.ny * hb);
-    ctx.lineTo(b.x - b.nx * hb, b.y - b.ny * hb);
-    ctx.lineTo(a.x - a.nx * ha, a.y - a.ny * ha);
-    ctx.closePath();
-  };
-
-  // Narrow band hugging one edge of the ribbon (for the specular shimmer).
-  const edgeBand = (d0: number, d1: number, side: 1 | -1, inner: number, outer: number) => {
-    const a = pointAt(d0);
-    const b = pointAt(d1);
-    const ha = halfAtP(a, d0 / total);
-    const hb = halfAtP(b, d1 / total);
-    ctx.beginPath();
-    ctx.moveTo(a.x + side * a.nx * ha * outer, a.y + side * a.ny * ha * outer);
-    ctx.lineTo(b.x + side * b.nx * hb * outer, b.y + side * b.ny * hb * outer);
-    ctx.lineTo(b.x + side * b.nx * hb * inner, b.y + side * b.ny * hb * inner);
-    ctx.lineTo(a.x + side * a.nx * ha * inner, a.y + side * a.ny * ha * inner);
-    ctx.closePath();
-  };
-
-  // Continuous edge polyline for the crisp highlight strokes.
-  const traceEdge = (side: 1 | -1) => {
-    ctx.beginPath();
-    for (let i = 0; i < raw.length; i += 4) {
-      const s = raw[i];
-      const h = halfAtP(s, cum[i] / total);
-      const X = s.x + side * s.nx * h;
-      const Y = s.y + side * s.ny * h;
-      if (i === 0) ctx.moveTo(X, Y);
-      else ctx.lineTo(X, Y);
-    }
-  };
-
-  // 1. Soft contact shadow anchoring the ribbon to the artwork.
-  ctx.save();
-  try {
-    ctx.filter = 'blur(9px)';
-  } catch {
-    /* crisp fallback */
-  }
-  ctx.fillStyle = 'rgba(2, 12, 8, 0.45)';
-  ctx.save();
-  ctx.translate(8, 14);
-  stripQuad(0, total);
-  ctx.fill();
-  ctx.restore();
-  ctx.restore();
-
-  ctx.save();
-  // 2. One continuous metallic body — the ribbon never breaks.
-  ctx.fillStyle = goldLinearGradient(ctx, cx - rx, cy - ry, cx + rx * 0.85, cy + ry);
-  stripQuad(0, total);
-  ctx.fill();
-  // Full outline so the ribbon separates from busy artwork.
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = 'rgba(64, 44, 8, 0.55)';
-  stripQuad(0, total);
-  ctx.stroke();
-
-  // Continuous edge lines: bright light-facing rim, dark inner rim.
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = 'rgba(255, 240, 196, 0.85)';
-  traceEdge(1);
-  ctx.stroke();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = 'rgba(58, 40, 8, 0.65)';
-  traceEdge(-1);
-  ctx.stroke();
-
-  // 3. Dark film-frame windows at fixed arc-length intervals, with a gentle
-  //    alternating rhythm like real exposed film.
-  const windowEvery = 96;
-  const windowLen = 62;
-  let windowIndex = 0;
-  for (let d = 26; d + windowLen < total - 22; d += windowEvery) {
-    ctx.fillStyle = windowIndex % 2 === 0 ? 'rgba(16, 11, 5, 0.7)' : 'rgba(30, 20, 8, 0.62)';
-    windowIndex++;
-    stripQuad(d, d + windowLen, 0.44, 0.44);
-    ctx.fill();
-    // Faint emulsion glow inside each window.
-    const glow = pointAt(d + windowLen / 2);
-    const gh = halfAtP(glow, (d + windowLen / 2) / total) * 0.38;
-    const emulsion = ctx.createLinearGradient(glow.x - gh, glow.y - gh, glow.x + gh, glow.y + gh);
-    emulsion.addColorStop(0, 'rgba(232, 194, 82, 0.18)');
-    emulsion.addColorStop(1, 'rgba(232, 194, 82, 0)');
-    ctx.fillStyle = emulsion;
-    stripQuad(d + 6, d + windowLen - 6, 0.36, 0.36);
-    ctx.fill();
-  }
-
-  // 4. Evenly spaced rounded sprocket perforations along both edges — sized
-  //    proportionally to the local ribbon width so they foreshorten with it.
-  for (let d = 14; d < total - 10; d += 36) {
-    const p = pointAt(d);
-    const h = halfAtP(p, d / total);
-    const angle = Math.atan2(-p.nx, p.ny);
-    const holeW = 11 + h * 0.19;
-    const holeH = 7 + h * 0.12;
-    for (const sign of [1, -1] as const) {
-      const hx = p.x + sign * p.nx * h * 0.7;
-      const hy = p.y + sign * p.ny * h * 0.7;
-      ctx.save();
-      ctx.translate(hx, hy);
-      ctx.rotate(angle);
-      ctx.fillStyle = 'rgba(15, 10, 5, 0.95)';
-      roundRectPath(ctx, -holeW / 2, -holeH / 2, holeW, holeH, 2.6);
-      ctx.fill();
-      ctx.restore();
-    }
-  }
-
-  // 5. Specular shimmer following the light around the curve.
-  for (let d = 6; d < total - 26; d += 26) {
-    const p = pointAt(d + 13);
-    const nLen = Math.hypot(p.nx, p.ny) || 1;
-    const dot = (p.nx / nLen) * lightX + (p.ny / nLen) * lightY;
-    const side: 1 | -1 = dot > 0 ? 1 : -1;
-    const strength = Math.min(1, Math.abs(dot));
-    ctx.fillStyle = `rgba(255, 246, 210, ${0.1 + 0.38 * strength})`;
-    edgeBand(d, d + 26, side, 0.52, 0.88);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-/** Anamorphic starburst lens flare: bloom glow, 4-point star, hot core,
- *  and an optional wide horizontal streak like cinema anamorphics. */
-function drawFlare(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, intensity: number, anamorphic = false) {
-  ctx.save();
-  const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, size * 2.4);
-  glow.addColorStop(0, `rgba(255, 246, 214, ${0.85 * intensity})`);
-  glow.addColorStop(0.35, `rgba(255, 215, 120, ${0.32 * intensity})`);
-  glow.addColorStop(1, 'rgba(255, 215, 120, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(cx, cy, size * 2.4, 0, Math.PI * 2);
-  ctx.fill();
-  if (anamorphic) {
-    // Wide horizontal streak.
-    const streak = ctx.createLinearGradient(cx - size * 3.4, cy, cx + size * 3.4, cy);
-    streak.addColorStop(0, 'rgba(255, 240, 200, 0)');
-    streak.addColorStop(0.5, `rgba(255, 248, 225, ${0.5 * intensity})`);
-    streak.addColorStop(1, 'rgba(255, 240, 200, 0)');
-    ctx.fillStyle = streak;
-    ctx.fillRect(cx - size * 3.4, cy - size * 0.07, size * 6.8, size * 0.14);
-  }
-  ctx.translate(cx, cy);
-  for (const rot of [0, Math.PI / 2]) {
-    ctx.save();
-    ctx.rotate(rot);
-    const star = ctx.createLinearGradient(0, -size, 0, size);
-    star.addColorStop(0, 'rgba(255, 250, 230, 0)');
-    star.addColorStop(0.5, `rgba(255, 252, 240, ${0.95 * intensity})`);
-    star.addColorStop(1, 'rgba(255, 250, 230, 0)');
-    ctx.fillStyle = star;
-    ctx.beginPath();
-    ctx.moveTo(0, -size);
-    ctx.quadraticCurveTo(size * 0.13, 0, 0, size);
-    ctx.quadraticCurveTo(-size * 0.13, 0, 0, -size);
-    ctx.fill();
-    ctx.restore();
-  }
-  ctx.fillStyle = `rgba(255, 255, 250, ${0.95 * intensity})`;
-  ctx.beginPath();
-  ctx.arc(0, 0, size * 0.13, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-/** Gold-framed glass chips holding the two logos, stacked on the left.
- *  Each logo sits on a light backing plate so dark marks stay readable. */
-function drawLogoChips(
-  ctx: CanvasRenderingContext2D,
-  logos: HTMLImageElement[],
-  x: number,
-  centerY: number,
-  w: number,
-  chipH: number,
-  gap: number
-) {
-  if (!logos.length) return;
-  const totalH = logos.length * chipH + (logos.length - 1) * gap;
-  let cy = centerY - totalH / 2;
-  for (const logo of logos) {
-    ctx.save();
-    // Contact shadow stacking the chip onto the artwork.
-    drawContactShadow(ctx, x, cy, w, chipH, 16, 10, 0.32, 6, 9);
-    const body = ctx.createLinearGradient(x, cy, x, cy + chipH);
-    body.addColorStop(0, 'rgba(8, 44, 33, 0.94)');
-    body.addColorStop(1, 'rgba(5, 28, 22, 0.97)');
-    ctx.fillStyle = body;
-    roundRectPath(ctx, x, cy, w, chipH, 16);
-    ctx.fill();
-    // Beveled gold border with bright and dark edge lines.
-    ctx.strokeStyle = goldLinearGradient(ctx, x, cy, x + w, cy + chipH);
-    ctx.lineWidth = 3;
-    roundRectPath(ctx, x, cy, w, chipH, 16);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255, 250, 224, 0.55)';
-    ctx.lineWidth = 1;
-    roundRectPath(ctx, x + 3, cy + 3, w - 6, chipH - 6, 13);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(46, 32, 6, 0.6)';
-    ctx.lineWidth = 1;
-    roundRectPath(ctx, x - 1.5, cy - 1.5, w + 3, chipH + 3, 17);
-    ctx.stroke();
-    // Top specular.
-    ctx.strokeStyle = 'rgba(232, 255, 244, 0.35)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(x + 18, cy + 3);
-    ctx.lineTo(x + w - 18, cy + 3);
-    ctx.stroke();
-    // Light backing plate — guarantees logo readability.
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
-    roundRectPath(ctx, x + 8, cy + 8, w - 16, chipH - 16, 11);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(122, 205, 165, 0.25)';
-    ctx.lineWidth = 1;
-    roundRectPath(ctx, x + 8, cy + 8, w - 16, chipH - 16, 11);
-    ctx.stroke();
-    // Logo contain-fit inside the plate.
-    const pad = 17;
-    const scale = Math.min((w - pad * 2) / logo.naturalWidth, (chipH - pad * 2) / logo.naturalHeight);
-    const lw = Math.max(1, logo.naturalWidth * scale);
-    const lh = Math.max(1, logo.naturalHeight * scale);
-    ctx.drawImage(logo, x + (w - lw) / 2, cy + (chipH - lh) / 2, lw, lh);
-    ctx.restore();
-    cy += chipH + gap;
-  }
-}
-
-/** Program name, auto-fitted, with an optional balanced second line. */
-function drawProgramName(ctx: CanvasRenderingContext2D, rawName: string, cx: number, cy: number, maxW: number) {
   const family = 'Vazirmatn, Tahoma, sans-serif';
-  const name = String(rawName || 'برنامه منتخب').replace(/\s+/g, ' ').trim() || 'برنامه منتخب';
+  const name = String(rawName || 'برنامه منتخب')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+-\s+/g, ' – ')
+    .trim() || 'برنامه منتخب';
+  // Persian/Arabic names need an RTL paragraph direction; Latin names must
+  // stay LTR or bidi reordering detaches dashes and punctuation.
+  const isRtl = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(name);
   const measure = (text: string, size: number) => {
-    ctx.font = `bold ${size}px ${family}`;
+    ctx.font = `900 ${size}px ${family}`;
     return ctx.measureText(text).width;
   };
   const fitSize = (text: string, start: number, min: number) => {
@@ -678,10 +177,19 @@ function drawProgramName(ctx: CanvasRenderingContext2D, rawName: string, cx: num
   };
 
   let lines: string[] = [name];
-  let size = fitSize(name, 84, 46);
-  if (measure(name, size) > maxW && name.includes(' ')) {
-    // Balance the name across two lines, then fit both at a shared size.
-    const words = name.split(' ');
+  let size = fitSize(name, maxFontSize, minFontSize);
+  // Long names read better as two balanced lines at a larger size than one
+  // cramped line — switch when the split gains meaningful size.
+  if (name.includes(' ')) {
+    // Glue dashes to the preceding word so a line never starts or ends with
+    // a dangling "–" token.
+    const words = name
+      .split(' ')
+      .reduce<string[]>((acc, word) => {
+        if (word === '–' && acc.length) acc[acc.length - 1] += ' –';
+        else acc.push(word);
+        return acc;
+      }, []);
     let bestSplit: [string, string] | null = null;
     let bestDiff = Infinity;
     for (let i = 1; i < words.length; i++) {
@@ -694,30 +202,484 @@ function drawProgramName(ctx: CanvasRenderingContext2D, rawName: string, cx: num
       }
     }
     if (bestSplit) {
-      lines = [bestSplit[0], bestSplit[1]];
-      size = Math.min(fitSize(lines[0], 62, 40), fitSize(lines[1], 62, 40));
+      const twoLineMax = Math.round(maxFontSize * 0.78);
+      const twoSize = Math.min(
+        fitSize(bestSplit[0], twoLineMax, minFontSize),
+        fitSize(bestSplit[1], twoLineMax, minFontSize)
+      );
+      if (twoSize > size * 1.16 && twoSize >= minFontSize) {
+        lines = [bestSplit[0], bestSplit[1]];
+        size = twoSize;
+      }
     }
   }
 
   ctx.save();
-  ctx.direction = 'rtl';
+  ctx.direction = isRtl ? 'rtl' : 'ltr';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.62)';
-  ctx.shadowBlur = 18;
-  ctx.shadowOffsetY = 3;
-  ctx.fillStyle = '#FFFEF8';
-  const lineH = size * 1.16;
+  const lineH = size * 1.14;
   const startY = cy - (lines.length - 1) * (lineH / 2);
-  ctx.font = `bold ${size}px ${family}`;
-  lines.forEach((line, index) => ctx.fillText(line, cx, startY + index * lineH));
+  ctx.font = `900 ${size}px ${family}`;
+  lines.forEach((line, index) => {
+    // Warm gold ambient halo behind the lettering.
+    ctx.shadowColor = 'rgba(245, 197, 66, 0.30)';
+    ctx.shadowBlur = size * 0.34;
+    ctx.shadowOffsetY = 0;
+    ctx.fillStyle = '#F5C542';
+    ctx.fillText(line, cx, startY + index * lineH);
+    // Main pass: warm-white letters with a dark drop shadow for contrast.
+    ctx.shadowColor = 'rgba(1, 10, 7, 0.66)';
+    ctx.shadowBlur = size * 0.16;
+    ctx.shadowOffsetY = size * 0.045;
+    const fill = ctx.createLinearGradient(0, startY + index * lineH - size * 0.6, 0, startY + index * lineH + size * 0.6);
+    fill.addColorStop(0, '#FFFFFF');
+    fill.addColorStop(0.62, '#FFFEF6');
+    fill.addColorStop(1, '#F4E3AC');
+    ctx.fillStyle = fill;
+    ctx.fillText(line, cx, startY + index * lineH);
+  });
   ctx.restore();
 }
 
+/** A drawable logo source (an image, or a processed canvas). */
+type LogoSource = HTMLImageElement | HTMLCanvasElement;
+
+/** A logo prepared for optimal display: background keyed out when the file
+ * had a solid one, transparent margins trimmed so the mark sits as large and
+ * centred as possible, plus a luminance probe used to decide whether it needs
+ * the light-lift treatment to stay readable on the dark glass panel. */
+interface PreparedLogo {
+  source: LogoSource;
+  /** Source crop (tight bounding box of the visible mark). */
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  /** Average luminance of the visible mark (0–255). */
+  luminance: number;
+}
+
+/** When a logo file carries its own solid background (a JPEG export, a PNG
+ * flattened onto white…), key that background out: the border colour is
+ * sampled, and if the frame is uniform a flood fill from the edges removes
+ * only the reachable background — interior shapes of the same colour stay.
+ * Returns the original image untouched when no solid background is found. */
+function keyOutSolidBackground(logo: HTMLImageElement): LogoSource {
+  const w = logo.naturalWidth;
+  const h = logo.naturalHeight;
+  if (!w || !h) return logo;
+  try {
+    // Process at a capped size — enough resolution for the final render.
+    const maxSide = 640;
+    const scale = Math.min(1, maxSide / Math.max(w, h));
+    const cw = Math.max(2, Math.round(w * scale));
+    const ch = Math.max(2, Math.round(h * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const cctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!cctx) return logo;
+    cctx.drawImage(logo, 0, 0, cw, ch);
+    const imageData = cctx.getImageData(0, 0, cw, ch);
+    const data = imageData.data;
+    // Already carries transparency? Then it is background-less already.
+    let opaque = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 16) opaque++;
+    if (opaque < cw * ch * 0.97) return logo;
+    // Average border colour.
+    let br = 0;
+    let bg = 0;
+    let bb = 0;
+    let n = 0;
+    const sampleBorder = (x: number, y: number) => {
+      const i = (y * cw + x) * 4;
+      br += data[i];
+      bg += data[i + 1];
+      bb += data[i + 2];
+      n++;
+    };
+    for (let x = 0; x < cw; x++) {
+      sampleBorder(x, 0);
+      sampleBorder(x, ch - 1);
+    }
+    for (let y = 1; y < ch - 1; y++) {
+      sampleBorder(0, y);
+      sampleBorder(cw - 1, y);
+    }
+    br /= n;
+    bg /= n;
+    bb /= n;
+    // The border must be a fairly uniform colour, else there is no key.
+    let dev = 0;
+    n = 0;
+    const measureDev = (x: number, y: number) => {
+      const i = (y * cw + x) * 4;
+      dev += (Math.abs(data[i] - br) + Math.abs(data[i + 1] - bg) + Math.abs(data[i + 2] - bb)) / 3;
+      n++;
+    };
+    for (let x = 0; x < cw; x++) {
+      measureDev(x, 0);
+      measureDev(x, ch - 1);
+    }
+    for (let y = 1; y < ch - 1; y++) {
+      measureDev(0, y);
+      measureDev(cw - 1, y);
+    }
+    if (dev / n > 14) return logo;
+    // Flood fill from the border through similar colours only.
+    const tolerance = 36;
+    const similar = (p: number) => {
+      const i = p * 4;
+      return Math.max(Math.abs(data[i] - br), Math.abs(data[i + 1] - bg), Math.abs(data[i + 2] - bb)) <= tolerance;
+    };
+    const visited = new Uint8Array(cw * ch);
+    const stack: number[] = [];
+    const push = (x: number, y: number) => {
+      if (x < 0 || x >= cw || y < 0 || y >= ch) return;
+      const p = y * cw + x;
+      if (visited[p]) return;
+      visited[p] = 1;
+      if (similar(p)) stack.push(p);
+    };
+    for (let x = 0; x < cw; x++) {
+      push(x, 0);
+      push(x, ch - 1);
+    }
+    for (let y = 1; y < ch - 1; y++) {
+      push(0, y);
+      push(cw - 1, y);
+    }
+    const toClear: number[] = [];
+    while (stack.length) {
+      const p = stack.pop() as number;
+      toClear.push(p);
+      const x = p % cw;
+      const y = (p - x) / cw;
+      push(x - 1, y);
+      push(x + 1, y);
+      push(x, y - 1);
+      push(x, y + 1);
+    }
+    if (toClear.length < cw * ch * 0.04) return logo; // barely any background
+    const cleared = new Uint8Array(cw * ch);
+    for (const p of toClear) {
+      cleared[p] = 1;
+      data[p * 4 + 3] = 0;
+    }
+    // Soften the cut: opaque neighbours of cleared pixels that are still
+    // close to the background colour get partial alpha (anti-aliased edge).
+    for (const p of toClear) {
+      const x = p % cw;
+      const y = (p - x) / cw;
+      const neighbours = [
+        y > 0 ? p - cw : -1,
+        y < ch - 1 ? p + cw : -1,
+        x > 0 ? p - 1 : -1,
+        x < cw - 1 ? p + 1 : -1,
+      ];
+      for (const q of neighbours) {
+        if (q < 0 || cleared[q]) continue;
+        const i = q * 4;
+        if (data[i + 3] === 0) continue;
+        const d = Math.max(Math.abs(data[i] - br), Math.abs(data[i + 1] - bg), Math.abs(data[i + 2] - bb));
+        if (d <= 72) data[i + 3] = Math.min(data[i + 3], Math.round((255 * (d - tolerance)) / (72 - tolerance)));
+      }
+    }
+    cctx.putImageData(imageData, 0, 0);
+    return canvas;
+  } catch {
+    return logo;
+  }
+}
+
+/** Optimise a logo for display on the banner: key out any solid background,
+ * then measure the tight crop box and the average luminance of the visible
+ * mark. Falls back to the full image (uncropped, treated as light) if the
+ * pixels cannot be read. */
+function prepareLogo(logo: HTMLImageElement): PreparedLogo | null {
+  if (!logo.naturalWidth || !logo.naturalHeight) return null;
+  const source = keyOutSolidBackground(logo);
+  const w = 'naturalWidth' in source ? source.naturalWidth : source.width;
+  const h = 'naturalHeight' in source ? source.naturalHeight : source.height;
+  if (!w || !h) return null;
+  const fallback: PreparedLogo = { source, sx: 0, sy: 0, sw: w, sh: h, luminance: 255 };
+  try {
+    // Analyse a downscaled copy — fast even for huge uploads.
+    const maxSide = 180;
+    const scale = Math.min(1, maxSide / Math.max(w, h));
+    const aw = Math.max(1, Math.round(w * scale));
+    const ah = Math.max(1, Math.round(h * scale));
+    const off = document.createElement('canvas');
+    off.width = aw;
+    off.height = ah;
+    const octx = off.getContext('2d', { willReadFrequently: true });
+    if (!octx) return fallback;
+    octx.drawImage(source, 0, 0, aw, ah);
+    const data = octx.getImageData(0, 0, aw, ah).data;
+    let minX = aw;
+    let minY = ah;
+    let maxX = -1;
+    let maxY = -1;
+    let lumSum = 0;
+    let lumWeight = 0;
+    for (let y = 0; y < ah; y++) {
+      for (let x = 0; x < aw; x++) {
+        const i = (y * aw + x) * 4;
+        const alpha = data[i + 3];
+        if (alpha <= 12) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        const weight = alpha / 255;
+        lumSum += (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) * weight;
+        lumWeight += weight;
+      }
+    }
+    if (maxX < 0 || !lumWeight) return null; // fully transparent image
+    return {
+      source,
+      sx: minX / scale,
+      sy: minY / scale,
+      sw: (maxX - minX + 1) / scale,
+      sh: (maxY - minY + 1) / scale,
+      luminance: lumSum / lumWeight,
+    };
+  } catch {
+    // Cross-origin pixel protection: keep the logo as-is, assume light.
+    return fallback;
+  }
+}
+
+/** Seat one prepared mark directly on the artwork: dark marks first get the
+ * broadcast light-lift (a wide faint radial wash plus a soft white silhouette
+ * glow hugging the mark — calibrated so it reads as light separation, never a
+ * cheap halo ring), then a soft dark drop shadow separates every mark from
+ * the photo and the footer scrim. */
+function seatMark(
+  ctx: CanvasRenderingContext2D,
+  item: PreparedLogo,
+  dx: number,
+  dy: number,
+  drawW: number,
+  drawH: number
+) {
+  ctx.save();
+  if (item.luminance < 118) {
+    const veryDark = item.luminance < 70;
+    const cxL = dx + drawW / 2;
+    const cyL = dy + drawH / 2;
+    const radius = Math.max(drawW, drawH) * 0.82;
+    const wide = Math.max(1, Math.min(1.9, drawW / Math.max(1, drawH)));
+    ctx.save();
+    ctx.translate(cxL, cyL);
+    ctx.scale(wide, 1);
+    const wash = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+    const strength = veryDark ? 0.3 : 0.2;
+    wash.addColorStop(0, `rgba(241, 252, 246, ${strength})`);
+    wash.addColorStop(0.55, `rgba(241, 252, 246, ${strength * 0.45})`);
+    wash.addColorStop(1, 'rgba(241, 252, 246, 0)');
+    ctx.fillStyle = wash;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // Soft white silhouette glow behind the mark (drawn offscreen via a
+    // far-offset shadow; only the glow lands on the cover).
+    const glowAlpha = veryDark ? 0.75 : 0.55;
+    const glowBlur = Math.max(6, drawH * (veryDark ? 0.07 : 0.1));
+    const passes = veryDark ? 3 : 2;
+    for (let pass = 0; pass < passes; pass++) {
+      ctx.shadowColor = `rgba(244, 252, 247, ${glowAlpha})`;
+      ctx.shadowBlur = glowBlur;
+      ctx.shadowOffsetX = 8000;
+      ctx.shadowOffsetY = 0;
+      ctx.drawImage(item.source, item.sx, item.sy, item.sw, item.sh, dx - 8000, dy, drawW, drawH);
+    }
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
+  }
+  ctx.shadowColor = 'rgba(2, 12, 8, 0.5)';
+  ctx.shadowBlur = Math.max(5, drawH * 0.09);
+  ctx.shadowOffsetY = Math.max(2, drawH * 0.03);
+  ctx.drawImage(item.source, item.sx, item.sy, item.sw, item.sh, dx, dy, drawW, drawH);
+  ctx.restore();
+}
+
+/** A tiny bevelled gold diamond — the precious separator between the brand
+ * marks, cut from the banner's own gold frame language. */
+function drawGoldDiamond(ctx: CanvasRenderingContext2D, cx: number, cy: number, side: number) {
+  if (side < 2) return;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(Math.PI / 4);
+  const half = side / 2;
+  ctx.shadowColor = 'rgba(2, 12, 8, 0.6)';
+  ctx.shadowBlur = side * 0.38;
+  ctx.shadowOffsetY = side * 0.14;
+  ctx.fillStyle = goldLinearGradient(ctx, -half, -half, half, half);
+  ctx.fillRect(-half, -half, side, side);
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = 'rgba(255, 248, 214, 0.85)';
+  ctx.lineWidth = Math.max(0.8, side * 0.08);
+  ctx.strokeRect(-half, -half, side, side);
+  ctx.restore();
+}
+
+/** The footer brand lockup: every mark drawn at the SAME visual height
+ * (equal size, optically capped for ultra-wide wordmarks), side by side and
+ * precisely centred on the artwork — separated by bevelled gold diamonds and
+ * seated on a soft elliptical scrim (never a plate) so the whole row stays
+ * crisp over any photo. The row is anchored to `bottomY` (its lowest edge)
+ * and, should it ever grow past `maxTotalW` (e.g. a third program mark
+ * joining the two brand marks), the whole row scales down as one so it stays
+ * centred and clear of the banner's hanging film tail. */
+function drawBottomBrandLockup(
+  ctx: CanvasRenderingContext2D,
+  marks: (PreparedLogo | null)[],
+  cx: number,
+  bottomY: number,
+  markH: number,
+  maxTotalW: number
+) {
+  const valid = marks.filter((m): m is PreparedLogo => m !== null && m.sw > 1 && m.sh > 1);
+  if (!valid.length || markH < 6) return;
+  const maxW = markH * 2.9;
+  const sizes = valid.map((m) => {
+    const aspect = m.sw / m.sh;
+    let h = markH;
+    let w = aspect * h;
+    if (w > maxW) {
+      w = maxW;
+      h = w / aspect;
+    }
+    return { m, w, h };
+  });
+  let diamond = markH * 0.17;
+  let gap = markH * 0.42;
+  let totalW =
+    sizes.reduce((sum, s) => sum + s.w, 0) + (sizes.length - 1) * (gap * 2 + diamond);
+  // Keep the row inside its measured safe width: the template hangs a small
+  // green tab / film tail from x ≈ 0.634·bw downwards, and a wide row must
+  // never reach it. Scaling everything as one keeps the marks equal.
+  if (maxTotalW > 0 && totalW > maxTotalW) {
+    const scale = maxTotalW / totalW;
+    markH *= scale;
+    diamond *= scale;
+    gap *= scale;
+    for (const s of sizes) {
+      s.w *= scale;
+      s.h *= scale;
+    }
+    totalW *= scale;
+  }
+  const cy = bottomY - markH / 2;
+  // Soft elliptical scrim under the whole row — guaranteed contrast without
+  // ever drawing a visible plate. Flat enough that its faint upper fringe
+  // never muddies the banner's gold rim just above the row.
+  const rx = totalW / 2 + markH * 0.55;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1, (markH * 0.77) / rx);
+  const scrim = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+  scrim.addColorStop(0, 'rgba(2, 12, 8, 0.46)');
+  scrim.addColorStop(0.6, 'rgba(2, 12, 8, 0.24)');
+  scrim.addColorStop(1, 'rgba(2, 12, 8, 0)');
+  ctx.fillStyle = scrim;
+  ctx.beginPath();
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // Marks and separators, laid out left → right.
+  let x = cx - totalW / 2;
+  sizes.forEach((s, i) => {
+    seatMark(ctx, s.m, x, cy - s.h / 2, s.w, s.h);
+    x += s.w;
+    if (i < sizes.length - 1) {
+      drawGoldDiamond(ctx, x + gap + diamond / 2, cy, diamond);
+      x += gap * 2 + diamond;
+    }
+  });
+}
+
+/** Hand-drawn safety net used only when the template asset fails to load. */
+function drawFallbackBanner(
+  ctx: CanvasRenderingContext2D,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number,
+  programName: string
+) {
+  const padX = bw * 0.06;
+  const panelH = bh * 0.56;
+  const y = by + bh * 0.24;
+  const h = panelH;
+  const x0 = bx + padX;
+  const x1 = bx + bw - padX;
+  const skew = bh * 0.09;
+  ctx.save();
+  // Contact shadow.
+  ctx.save();
+  try { ctx.filter = `blur(${bh * 0.05}px)`; } catch { /* noop */ }
+  ctx.fillStyle = 'rgba(2, 12, 8, 0.5)';
+  ctx.beginPath();
+  ctx.moveTo(x0 + skew + bw * 0.008, y + bh * 0.07);
+  ctx.lineTo(x1 + skew + bw * 0.008, y + bh * 0.07);
+  ctx.lineTo(x1 - skew + bw * 0.008, y + h + bh * 0.07);
+  ctx.lineTo(x0 - skew + bw * 0.008, y + h + bh * 0.07);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  // Emerald glass body (parallelogram).
+  const body = ctx.createLinearGradient(x0, y, x1, y + h);
+  body.addColorStop(0, 'rgba(8, 46, 34, 0.97)');
+  body.addColorStop(0.5, 'rgba(16, 76, 52, 0.95)');
+  body.addColorStop(1, 'rgba(5, 30, 23, 0.98)');
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.moveTo(x0 + skew, y);
+  ctx.lineTo(x1 + skew, y);
+  ctx.lineTo(x1 - skew, y + h);
+  ctx.lineTo(x0 - skew, y + h);
+  ctx.closePath();
+  ctx.fill();
+  // Gold bevelled frame (outer + inner seam).
+  ctx.strokeStyle = goldLinearGradient(ctx, x0, y, x1, y + h);
+  ctx.lineWidth = bh * 0.014;
+  ctx.beginPath();
+  ctx.moveTo(x0 + skew, y);
+  ctx.lineTo(x1 + skew, y);
+  ctx.lineTo(x1 - skew, y + h);
+  ctx.lineTo(x0 - skew, y + h);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(90, 58, 8, 0.6)';
+  ctx.lineWidth = bh * 0.004;
+  ctx.beginPath();
+  ctx.moveTo(x0 + skew - bh * 0.012, y - bh * 0.012);
+  ctx.lineTo(x1 + skew + bh * 0.012, y - bh * 0.012);
+  ctx.lineTo(x1 - skew + bh * 0.012, y + h + bh * 0.012);
+  ctx.lineTo(x0 - skew + bh * 0.012, y + h + bh * 0.012);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+  // Content on the fallback panel — the program name, centred on the glass.
+  const nameCx = (x0 + x1) / 2 + bw * 0.02;
+  const nameCy = y + h * 0.5;
+  drawProgramName(ctx, programName, nameCx, nameCy, (x1 - x0) * 0.68, bh * 0.185, bh * 0.095);
+}
+
 /**
- * Compose the full 16:9 social cover (default 1920×1080): program artwork as a
- * full-bleed background, the cinematic lower-third banner with the program
- * name and both logos, and cinematic flares. Returns the canvas.
+ * Compose the full 16:9 social cover (default 1920×1080): the program artwork
+ * fills the frame edge-to-edge, the client's broadcast banner template is
+ * overlaid carrying the program name, and both brand logos sit side by side
+ * in a small equal-height footer lockup on the artwork below the banner.
+ * Returns the canvas.
  */
 export async function composeSocialCover16x9(input: SocialCoverInput): Promise<HTMLCanvasElement> {
   const W = input.width ?? 1920;
@@ -738,8 +700,6 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('امکان آماده‌سازی بوم گرافیکی برای انتشار وجود ندارد');
 
-  const scale = W / 1920;
-
   // ── 1. Background: the program artwork fills the whole 16:9 frame. ──
   let coverDrawn = false;
   if (input.cover) {
@@ -751,84 +711,69 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   }
   if (!coverDrawn) drawBrandBackground(ctx, W, H);
 
-  // Gradients guarantee the banner reads on any artwork, however busy.
-  const fade = ctx.createLinearGradient(0, H * 0.4, 0, H);
+  // ── 2. Banner geometry: the client's template, wide and anchored low,
+  // leaving a slim footer band under it for the brand logo lockup. ──
+  const bw = W * 0.86;
+  const bh = bw / TEMPLATE_ASPECT;
+  const bx = (W - bw) / 2;
+  const bannerBottom = H * 0.92; // footer band ≈ 8% of the frame height
+  const by = bannerBottom - bh;
+
+  // Gentle darkening only around the banner zone keeps busy artwork from
+  // fighting the overlay while the photo itself stays fully visible.
+  const fade = ctx.createLinearGradient(0, by - bh * 0.35, 0, H);
   fade.addColorStop(0, 'rgba(3, 20, 15, 0)');
-  fade.addColorStop(0.55, 'rgba(3, 20, 15, 0.4)');
-  fade.addColorStop(1, 'rgba(3, 20, 15, 0.66)');
+  fade.addColorStop(0.45, 'rgba(3, 20, 15, 0.28)');
+  fade.addColorStop(1, 'rgba(3, 20, 15, 0.58)');
   ctx.fillStyle = fade;
-  ctx.fillRect(0, H * 0.4, W, H * 0.6);
-  const top = ctx.createLinearGradient(0, 0, 0, H * 0.2);
-  top.addColorStop(0, 'rgba(3, 20, 15, 0.3)');
-  top.addColorStop(1, 'rgba(3, 20, 15, 0)');
-  ctx.fillStyle = top;
-  ctx.fillRect(0, 0, W, H * 0.2);
+  ctx.fillRect(0, by - bh * 0.35, W, H - (by - bh * 0.35));
 
-  // ── 2. The cinematic banner group, tilted slightly upward to the right. ──
-  ctx.save();
-  ctx.translate(W * 0.512, H * 0.712);
-  ctx.rotate((-4 * Math.PI) / 180);
-  ctx.scale(scale, scale);
-
-  // Local geometry (in 1920-wide design units).
-  const panelX = -455;
-  const panelY = -102;
-  const panelW = 880;
-  const panelH = 204;
-  const chipX = -800;
-  const chipW = 300;
-  const chipH = 94;
-  const chipGap = 16;
-
-  // 2a. Soft elliptical vignette behind the whole banner — separates it from
-  //     busy artwork and grounds the composition.
-  ctx.save();
-  ctx.translate(10, 18);
-  ctx.scale(1, 0.3);
-  const vignette = ctx.createRadialGradient(0, 0, 90, 0, 0, 1020);
-  vignette.addColorStop(0, 'rgba(2, 14, 10, 0.44)');
-  vignette.addColorStop(1, 'rgba(2, 14, 10, 0)');
-  ctx.fillStyle = vignette;
-  ctx.beginPath();
-  ctx.arc(0, 0, 1020, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  // 2b. The film strip loop — drawn first so the panel occludes and shades
-  //     its receding ends. Nearly as tall as the banner itself, like the
-  //     reference design, rising well above the hero panel.
-  drawFilmReel(ctx, 560, 0, 290, 225);
-
-  // 2c. Cascading glass panels behind the main panel — the stack peeks to the
-  //     lower-left like the reference, each shard carrying its own gold edge.
-  drawGlassPanel(ctx, -845, -66, 780, 186, 20, { rotate: (-4.6 * Math.PI) / 180, alpha: 0.5, goldEdge: true });
-  drawGlassPanel(ctx, -828, -82, 880, 192, 20, { rotate: (-2.8 * Math.PI) / 180, alpha: 0.64, goldEdge: true });
-  drawGlassPanel(ctx, -812, -94, 960, 198, 20, { rotate: (-1.1 * Math.PI) / 180, alpha: 0.78, goldEdge: true });
-
-  // 2d. Gold 3D extrusion + beveled frame, then the hero glass panel. The
-  //     contact shadow stacks the whole banner onto the artwork.
-  drawContactShadow(ctx, panelX, panelY, panelW, panelH, 20, 22, 0.4, 12, 18);
-  drawGoldFrame(ctx, panelX, panelY, panelW, panelH);
-  drawMainPanel(ctx, panelX, panelY, panelW, panelH);
-
-  // 2e. Program name centered in the hero panel.
-  drawProgramName(ctx, input.programName, panelX + panelW / 2 + 14, 0, panelW - 116);
-
-  // 2f. Both logos in gold-framed glass chips on the left.
   const logos: HTMLImageElement[] = [];
   if (input.programLogo) logos.push(input.programLogo);
   if (input.organizationLogo) logos.push(input.organizationLogo);
-  drawLogoChips(ctx, logos, chipX, 0, chipW, chipH, chipGap);
 
-  // 2g. Cinematic anamorphic starburst flares.
-  drawFlare(ctx, panelX + 10, panelY + panelH + 14, 46, 1, true);   // hero flare, bottom-left of the gold frame
-  drawFlare(ctx, panelX - 4, 0, 15, 0.55);                          // glint on the left edge
-  drawFlare(ctx, 560, -232, 22, 0.62);                              // sparkle on top of the film loop
-  drawFlare(ctx, 848, -12, 14, 0.5);                                // glint on the loop's right arc
-  drawFlare(ctx, panelX + panelW + 6, panelY + panelH + 6, 18, 0.7); // glint on the corner node
-  drawFlare(ctx, panelX + panelW + 4, panelY - 6, 12, 0.45);        // glint on the right band's top cap
+  // ── 3. The client's banner template over the artwork. ──
+  const template = await loadBannerTemplate();
+  if (template) {
+    drawTemplateShadow(ctx, template, bx, by, bw, bh);
+    ctx.drawImage(template, bx, by, bw, bh);
+    // ── 4. Program name on the main hero panel (clean dark-glass zone). ──
+    const titleCx = bx + ((TEMPLATE.title.x0 + TEMPLATE.title.x1) / 2) * bw;
+    const titleCy = by + 0.53 * bh;
+    const titleMaxW = (TEMPLATE.title.x1 - TEMPLATE.title.x0) * bw * 0.88;
+    drawProgramName(ctx, input.programName, titleCx, titleCy, titleMaxW, bh * 0.23, bh * 0.105);
+  } else {
+    drawFallbackBanner(ctx, bx, by, bw, bh, input.programName);
+  }
 
-  ctx.restore();
+  // ── 5. Footer brand lockup — both logos side by side, small and equal in
+  // height, seated directly on the artwork below the banner. The marks are
+  // sized off the FRAME height (the slim band alone would keep them tiny) and
+  // anchored just above the frame's bottom edge — measured on the template
+  // asset, the row's top stays clear of the glass rim (bottoms out at
+  // y ≈ 0.87·bh across this span) and its right edge clear of the hanging
+  // film tail/tab (which starts at x ≈ 0.634·bw).
+  // Left → right: [بانک رسانه] ◆ [program] ◆ [organization] — i.e. the RTL
+  // reading order presents the organization first and the app's mark last. ──
+  let appMark: PreparedLogo | null = null;
+  try {
+    const appLogo = await loadAppLogo();
+    if (appLogo) appMark = prepareLogo(appLogo);
+  } catch {
+    /* the brand mark is decorative — publishing must never break for it */
+  }
+  const marks: (PreparedLogo | null)[] = [
+    appMark,
+    ...logos.map((logo) => prepareLogo(logo)),
+  ];
+  const bandTop = by + bh;
+  const bandH = Math.max(0, H - bandTop);
+  const markH = Math.min(H * 0.105, bandH * 1.9);
+  const bottomY = H - Math.max(10, H * 0.011);
+  const maxRight = bx + 0.634 * bw - W * 0.003;
+  const maxTotalW = Math.max(0, 2 * (maxRight - W / 2));
+  drawBottomBrandLockup(ctx, marks, W / 2, bottomY, markH, maxTotalW);
+
   return canvas;
 }
 
