@@ -137,10 +137,11 @@ export async function POST(request: NextRequest) {
     }
     const caption = rawText;
 
-    // When both the composed cover and the program video exist, publish one
+    // When both the program video and the composed cover exist, publish one
     // ordered album. The album order mirrors the client preview exactly:
-    // the cinematic 16:9 cover is the first slide and the program video is
-    // always the second slide. The caption rides on the cover slide.
+    // the program video is the first slide and the cinematic 16:9 cover
+    // (the client's banner design over the program artwork) is ALWAYS the
+    // second slide. The caption rides on the first (video) slide.
     if (hasVideo && hasImage) {
       // Parse the video early so we know whether it is an uploadable data URL
       // (clip from the editor) or a remote HTTPS URL.
@@ -149,8 +150,8 @@ export async function POST(request: NextRequest) {
       const videoMediaRef = videoData ? 'attach://program_clip' : videoRemote;
       const photoMediaRef = imageData ? 'attach://program_cover' : imageUrl;
       const media = [
-        { type: 'photo', media: photoMediaRef, ...(caption ? { caption } : {}) },
-        { type: 'video', media: videoMediaRef },
+        { type: 'video', media: videoMediaRef, ...(caption ? { caption } : {}) },
+        { type: 'photo', media: photoMediaRef },
       ];
       let tgRes: Response;
       if (imageData || videoData) {

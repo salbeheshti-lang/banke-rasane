@@ -7677,15 +7677,23 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
             </div>
           </div>
 
-          {/* Complete post preview: the 16:9 cover slide first, the program video
-              second (always), and then the caption text below — exactly what
-              will be published. */}
+          {/* Complete post preview: the program video first, the designed 16:9
+              cover second (always), and then the caption text below — exactly
+              what will be published. */}
           <div>
             <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>پیش‌نمایش کامل پست</h4>
             <div className="rounded-xl overflow-hidden p-3 space-y-3" style={{ border: '1px solid rgba(0,0,0,0.1)', background: 'rgba(255,255,255,0.04)' }}>
-              {/* Slide 1 — the cinematic 16:9 cover */}
+              {/* Slide 1 — the program video */}
+              {directVideoUrl && (
+                <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
+                  <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
+                  <video data-testid="social-post-preview-video" src={directVideoUrl} controls playsInline muted preload="metadata"
+                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'contain', background: '#000' }} />
+                </div>
+              )}
+              {/* Slide 2 — the designed 16:9 cover (always the second slide) */}
               <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
-                <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — تصویر ۱۶:۹ برنامه</div>
+                <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر ۱۶:۹ با طرح اختصاصی</div>
                 {coverPreviewUrl ? (
                   <img
                     data-testid="social-post-preview-cover"
@@ -7703,14 +7711,6 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                   </div>
                 )}
               </div>
-              {/* Slide 2 — the program video (always the second slide) */}
-              {directVideoUrl && (
-                <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
-                  <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — ویدئوی برنامه</div>
-                  <video data-testid="social-post-preview-video" src={directVideoUrl} controls playsInline muted preload="metadata"
-                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'contain', background: '#000' }} />
-                </div>
-              )}
               <div className="px-2">
                 <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
               <textarea
