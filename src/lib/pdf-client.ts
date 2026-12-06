@@ -19,6 +19,7 @@
 import type { NextRequest } from 'next/server';
 import { resolveReportDate, formatJalaliFull } from './jalali-date';
 import { faDigits, faNum, normalizePersianDisplay } from './persian-text';
+import { applyRtlDigitFixToDoc } from './pdf-rtl-digits';
 
 export interface PdfShowRow {
   num?: number;
@@ -330,7 +331,10 @@ export async function generateReportPdfBlob(p: ReportPdfPayload): Promise<Blob> 
     },
   });
 
-  const docDefinition = buildReportDocDefinition(p);
+  // The Persian-digit mirror fix: fontkit reverses every Arabic-script run,
+  // which mirrors numbers (۱۴۰۴ → ۴۰۴۱). Pre-reversing digit runs here
+  // restores the correct visual order while keeping letters/نیم‌فاصله intact.
+  const docDefinition = applyRtlDigitFixToDoc(buildReportDocDefinition(p));
   const buffer: ArrayBuffer | Uint8Array = await pdfMake.createPdf(docDefinition).getBuffer();
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   return new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });

@@ -6,6 +6,7 @@ import { gatePermission, getApiBaseForRequest, getConfiguredApiBase } from '@/li
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { resolveReportDate, formatJalaliFull } from '@/lib/jalali-date';
 import { faDigits, faNum, normalizePersianDisplay } from '@/lib/persian-text';
+import { applyRtlDigitFixToDoc } from '@/lib/pdf-rtl-digits';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -475,7 +476,10 @@ export async function POST(request: NextRequest) {
       ],
     };
 
-    const buffer = await pdfMake.createPdf(docDefinition).getBuffer();
+    // Persian-digit mirror fix (see src/lib/pdf-rtl-digits.ts): fontkit
+    // reverses Arabic-script runs and mirrors numbers like ۱۴۰۴ → ۴۰۴۱;
+    // pre-reversing digit runs restores the correct visual order.
+    const buffer = await pdfMake.createPdf(applyRtlDigitFixToDoc(docDefinition)).getBuffer();
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
     return new NextResponse(bytes, {
       status: 200,
