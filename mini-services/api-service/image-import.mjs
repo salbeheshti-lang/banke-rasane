@@ -81,11 +81,17 @@ async function resolvePageImageCandidates(pageUrl, fetchImpl) {
       signal: AbortSignal.timeout(12_000),
     });
     if (!response.ok) return candidates;
-    const data = await response.json();
-    const page = Object.values(data?.query?.pages || {})[0];
-    const info = page?.imageinfo?.[0];
-    pushCandidate(candidates, typeof info?.thumburl === 'string' ? isAllowedImageUrl(info.thumburl) : null);
-    pushCandidate(candidates, typeof info?.url === 'string' ? isAllowedImageUrl(info.url) : null);
+    // A 200 with a non-JSON body (proxy error page, HTML challenge) must not
+    // abort the whole import — skip this API's candidates and fall through.
+    try {
+      const data = await response.json();
+      const page = Object.values(data?.query?.pages || {})[0];
+      const info = page?.imageinfo?.[0];
+      pushCandidate(candidates, typeof info?.thumburl === 'string' ? isAllowedImageUrl(info.thumburl) : null);
+      pushCandidate(candidates, typeof info?.url === 'string' ? isAllowedImageUrl(info.url) : null);
+    } catch {
+      // Malformed commons API JSON — fall through.
+    }
     return candidates;
   }
   if (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) {
@@ -109,9 +115,15 @@ async function resolvePageImageCandidates(pageUrl, fetchImpl) {
       signal: AbortSignal.timeout(12_000),
     });
     if (response.ok) {
-      const data = await response.json();
-      pushCandidate(candidates, typeof data?.originalimage?.source === 'string' ? isAllowedImageUrl(data.originalimage.source) : null);
-      pushCandidate(candidates, typeof data?.thumbnail?.source === 'string' ? isAllowedImageUrl(data.thumbnail.source) : null);
+      // Malformed summary JSON must not abort the import — the pageimages
+      // fallback below still gets a chance to resolve the article image.
+      try {
+        const data = await response.json();
+        pushCandidate(candidates, typeof data?.originalimage?.source === 'string' ? isAllowedImageUrl(data.originalimage.source) : null);
+        pushCandidate(candidates, typeof data?.thumbnail?.source === 'string' ? isAllowedImageUrl(data.thumbnail.source) : null);
+      } catch {
+        // Malformed REST summary JSON — fall through to pageimages.
+      }
     }
     // Some articles have a page image but the REST summary omits it — ask
     // MediaWiki's pageimages API before reporting that no image exists.
@@ -126,10 +138,16 @@ async function resolvePageImageCandidates(pageUrl, fetchImpl) {
       signal: AbortSignal.timeout(12_000),
     });
     if (pageImagesResponse.ok) {
-      const data = await pageImagesResponse.json();
-      const page = Object.values(data?.query?.pages || {})[0];
-      pushCandidate(candidates, typeof page?.original?.source === 'string' ? isAllowedImageUrl(page.original.source) : null);
-      pushCandidate(candidates, typeof page?.thumbnail?.source === 'string' ? isAllowedImageUrl(page.thumbnail.source) : null);
+      // Same guard: a non-JSON 200 from the pageimages API must not abort
+      // the import when the REST summary already produced a valid candidate.
+      try {
+        const data = await pageImagesResponse.json();
+        const page = Object.values(data?.query?.pages || {})[0];
+        pushCandidate(candidates, typeof page?.original?.source === 'string' ? isAllowedImageUrl(page.original.source) : null);
+        pushCandidate(candidates, typeof page?.thumbnail?.source === 'string' ? isAllowedImageUrl(page.thumbnail.source) : null);
+      } catch {
+        // Malformed pageimages JSON — fall through.
+      }
     }
     return candidates;
   }
