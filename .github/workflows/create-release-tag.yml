@@ -41,7 +41,7 @@ jobs:
               { name: 'Quality checks', id: 403337967, event: 'push' },
               { name: 'Security tests', id: 406811866, event: 'push' },
               { name: 'Windows desktop build', id: 404056691, event: 'push' },
-              { name: 'Cloudflare Preview', event: 'push' },
+              { name: 'Cloudflare Preview', id: 425757623, event: 'push' },
               { name: 'Build Windows installer', id: 394923824, event: 'workflow_run' },
             ];
             for (const workflow of required) {
