@@ -608,7 +608,7 @@ app.whenReady().then(async () => {
       dialog.showMessageBox(mainWindow, {
         type: 'error',
         title: 'خطا در بررسی به‌روزرسانی',
-        message: 'بررسی نسخه جدید با خطا مواجه شد.',
+        message: 'بررسی نسخهٔ جدید با خطا مواجه شد.',
         detail: err.message,
       });
     }

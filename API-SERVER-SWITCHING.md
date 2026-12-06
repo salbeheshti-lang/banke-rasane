@@ -2,6 +2,40 @@
 
 The client stores the selected API origin in `server_url`. Direct Bun API requests and authenticated Next.js route handlers now use the same selected origin.
 
+## Central server mode (desktop EXE) — multi-system shared archive
+
+The desktop build ships with a built-in "connect to central server" patch. Every desktop installation can be pointed at ONE shared Bun API server so all changes made by administrators are visible on every machine (the requirement for running the EXE on several systems in parallel).
+
+### How to connect a machine
+
+1. Open the native menu **ویندوز ← اتصال به سرور مرکزی…** — a small settings window opens (works even before signing in).
+2. Enter the central API origin — the HTTPS root of the deployed API, e.g. `https://api.example.com` (no `/api` path). Plain HTTP is accepted only for loopback addresses.
+3. **تست اتصال** performs a server-to-server health check from the Electron main process (`GET /api/health`) and reports the archive's show count.
+4. **ذخیره و فعال‌سازی** does three things:
+   - the Electron main process persists the origin to `<userData>/central-server.json`, and
+   - pushes it into the running app window's `server_url` (invalidating the previous backend's session token), so archive browsing uses the central server from the next page load.
+5. Close and reopen the app once. On the next start the main process adds the saved origin to `BANKRESANEH_ALLOWED_API_ORIGINS` for the local Next.js server, so the authenticated Next.js routes (translate, export-PDF, import-image, publish-social, report settings) authorize against the same central backend.
+
+To return a machine to its standalone local archive, press **بازگشت به حالت محلی**, save, and restart. The local database in `%APPDATA%/BankResaneh/db` is never deleted — switching back and forth is non-destructive.
+
+### Behavior details
+
+- **Self-healing on every launch:** the preload script (electron/preload.js) repairs `server_url` from the persisted central-server selection BEFORE any page script runs — fixing a cleared browser profile, and reverting a stale `server_url` after the machine is switched back to local mode. Changing the server invalidates the previous session's token by design.
+- **Native, always-available settings window:** the connection is configured from a native Electron window (available before login), so the machine can be pointed at the central archive even when the web app cannot authenticate yet.
+- **Offline resilience:** the local Bun API on `127.0.0.1:3002` keeps running in central mode as a fallback; if the central server is unreachable at launch, the app still starts and shows a non-blocking warning. The native settings window remains available so an admin can switch back.
+- **Update-safe:** the selection lives in `<userData>/central-server.json`, which NSIS updates never touch.
+
+### Central server prerequisites (one-time, on the VPS)
+
+Deploy the Bun API service per `mini-services/api-service/DEPLOYMENT.md`, specifically:
+
+- `BANKRESANEH_HOST=0.0.0.0` behind an HTTPS reverse proxy (Caddy/nginx) with a valid certificate — the desktop client rejects plain-HTTP non-loopback origins.
+- `CORS_ORIGINS` must include the desktop renderer origin `http://127.0.0.1:3000` (loopback is allowed by default by the API's CORS rules) plus the origins of any hosted web frontends.
+- `BANKRESANEH_ADMIN_PASSWORD` set at first boot; persistent `DB_PATH` on a backed-up volume.
+- `BANKRESANEH_TRUSTED_PROXIES` if the API sits behind a reverse proxy (see below).
+
+Each desktop machine then only needs the one-time connect flow above — no reinstall, no new build.
+
 ## Frontend/Next.js host configuration
 
 Set:
