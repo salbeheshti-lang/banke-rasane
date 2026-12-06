@@ -4,6 +4,9 @@ import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
 import { gatePermission, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { resolveReportDate, formatJalaliFull } from '@/lib/jalali-date';
+import { faDigits, faNum, fixZwnj, normalizePersianDisplay } from '@/lib/persian-text';
+import { applyRtlDigitFixToDoc } from '@/lib/pdf-rtl-digits';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -104,6 +107,13 @@ export async function POST(request: NextRequest) {
     }
 
     const shows = body.shows as ShowRow[];
+    // Report date — pure-JS Jalali conversion. Never trust the runtime's
+    // fa-IR calendar data (bundled Bun/Node builds with stripped ICU silently
+    // return a Gregorian date with Persian digits). The date picked in the
+    // export modal travels in body.reportDate and is validated; anything
+    // absent/invalid falls back to today in Tehran.
+    const todayFa = formatJalaliFull(resolveReportDate(body.reportDate));
+    const faPercent = (ratio: number) => faDigits((ratio * 100).toFixed(1)).replace('.', '٫') + '٪';
     // Report settings and logos are read from the backend that owns the
     // session; a disallowed client-selected origin falls back to the
     // configured backend instead of hard-failing the report.
@@ -150,7 +160,7 @@ export async function POST(request: NextRequest) {
     }
     const categoryRows = [...categories.entries()]
       .sort((a, b) => b[1] - a[1])
-      .map(([category, count]) => [category, count.toLocaleString('fa-IR'), (count / shows.length * 100).toFixed(1) + '٪']);
+      .map(([category, count]) => [category, faNum(count), faPercent(count / shows.length)]);
 
     // Add a small, real program image beside each row where the archive has one.
     // The image column is bounded for very large reports to keep PDF generation
@@ -215,7 +225,6 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    const todayFa = new Date().toLocaleDateString('fa-IR');
     const brandGreen = '#075B3B';
     const lightGreen = '#E8F5EE';
 
@@ -274,7 +283,7 @@ export async function POST(request: NextRequest) {
           columns: [
             { text: organization, fontSize: 8, color: '#64748B', alignment: 'right' },
             { text: CLIENT_BRANDING.organizationFa, fontSize: 8, color: '#64748B', alignment: 'center' },
-            { text: `صفحه ${page.toLocaleString('fa-IR')} از ${pages.toLocaleString('fa-IR')}`, fontSize: 8, color: '#64748B', alignment: 'left' },
+            { text: `صفحه ${faDigits(page)} از ${faDigits(pages)}`, fontSize: 8, color: '#64748B', alignment: 'left' },
           ],
         };
       },
@@ -364,8 +373,8 @@ export async function POST(request: NextRequest) {
           table: {
             widths: ['*', '*', '*'],
             body: [[
-              { text: `تعداد برنامه‌ها\n${shows.length.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
-              { text: `تعداد ژانرها\n${categories.size.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
+              { text: `تعداد برنامه‌ها\n${faNum(shows.length)}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
+              { text: `تعداد ژانرها\n${faNum(categories.size)}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
               { text: `تاریخ گزارش\n${todayFa}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
             ]],
           },
@@ -418,35 +427,35 @@ export async function POST(request: NextRequest) {
                 { text: 'توضیحات', bold: true, color: '#FFFFFF', fillColor: brandGreen },
               ],
               ...shows.map((show, index) => [
-                (index + 1).toLocaleString('fa-IR'),
+                faDigits(index + 1),
                 showImageMap.get(show.num || -1)
                   ? { image: showImageMap.get(show.num || -1), fit: [40, 40], alignment: 'center' }
                   : { text: '—', alignment: 'center', color: '#94A3B8' },
-                text(show.name),
-                text(show.category),
+                fixZwnj(text(show.name)),
+                fixZwnj(text(show.category)),
                 [
-                  `کشور: ${text(show.country)}`,
+                  `کشور: ${normalizePersianDisplay(text(show.country))}`,
                   `منبع: ${text(show.source)}`,
-                  `اندازه: ${text(show.size)}`,
-                  `سبک: ${text(show.style)}`,
-                  `تماشاگر: ${text(show.viewers)}`,
-                  `جلوه‌ها: ${text(show.effects)}`,
-                  `چیدمان: ${text(show.layout)}`,
-                  `نور: ${text(show.lighting)}`,
-                  `عناصر: ${text(show.elements)}`,
-                  `مصالح: ${text(show.materials)}`,
-                  `رنگ: ${text(show.colors)}`,
-                  `ظرفیت بهره‌برداری: ${text(show.operationalCapacity)}`,
+                  `اندازه: ${normalizePersianDisplay(text(show.size))}`,
+                  `سبک: ${normalizePersianDisplay(text(show.style))}`,
+                  `تماشاگر: ${normalizePersianDisplay(text(show.viewers))}`,
+                  `جلوه‌ها: ${normalizePersianDisplay(text(show.effects))}`,
+                  `چیدمان: ${normalizePersianDisplay(text(show.layout))}`,
+                  `نور: ${normalizePersianDisplay(text(show.lighting))}`,
+                  `عناصر: ${normalizePersianDisplay(text(show.elements))}`,
+                  `مصالح: ${normalizePersianDisplay(text(show.materials))}`,
+                  `رنگ: ${normalizePersianDisplay(text(show.colors))}`,
+                  `ظرفیت بهره‌برداری: ${normalizePersianDisplay(text(show.operationalCapacity))}`,
                   `برچسب‌ها: ${text((show.tags || []).join('، '))}`,
                   `ویدئوها: ${text((show.videos || []).join('، '))}`,
                   `یوتیوب: ${text(show.youtube)}`,
                   `IMDb: ${text(show.imdb)}`,
                   `ویکی‌پدیا: ${text(show.wikipedia)}`,
-                  `متن انتشار: ${text(show.socialPost)}`,
+                  `متن انتشار: ${normalizePersianDisplay(text(show.socialPost))}`,
                   `فیلم: ${show.isFilm ? 'بله' : 'خیر'}`,
                   `در ژانر دکور: ${show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'}`,
                 ].join('\n'),
-                [show.summary, show.descriptionFa].filter((value) => typeof value === 'string' && value.trim()).join('\n\n') || '—',
+                [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n\n') || '—',
               ]),
             ],
           },
@@ -467,7 +476,10 @@ export async function POST(request: NextRequest) {
       ],
     };
 
-    const buffer = await pdfMake.createPdf(docDefinition).getBuffer();
+    // Persian-digit mirror fix (see src/lib/pdf-rtl-digits.ts): fontkit
+    // reverses Arabic-script runs and mirrors numbers like ۱۴۰۴ → ۴۰۴۱;
+    // pre-reversing digit runs restores the correct visual order.
+    const buffer = await pdfMake.createPdf(applyRtlDigitFixToDoc(docDefinition)).getBuffer();
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
     return new NextResponse(bytes, {
       status: 200,

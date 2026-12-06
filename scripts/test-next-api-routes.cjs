@@ -320,7 +320,15 @@ async function main() {
   const selectedBackendAuth = await request(nextBase, '/api/settings/report', { token: adminToken, apiBase });
   assert(selectedBackendAuth.status === 200, 'Next.js auth checks use the selected API backend header');
   const rejectedBackendAuth = await request(nextBase, '/api/settings/report', { token: adminToken, apiBase: 'https://untrusted.invalid' });
-  assert(rejectedBackendAuth.status === 403, 'untrusted API origins are rejected before server-side fetch');
+  // Since the auth-origin-fallback fix, an untrusted X-BankResaneh-Api-Base is
+  // never fetched (getApiBaseForRequest returns null for it) and the route
+  // silently serves the request from the CONFIGURED backend instead of failing
+  // with a phantom 403 that used to force logouts behind preview gateways.
+  // A 200 carrying the configured backend's data proves both properties: the
+  // untrusted origin was never contacted (it does not resolve) and the caller
+  // still got their own backend's response.
+  assert(rejectedBackendAuth.status === 200 && rejectedBackendAuth.data?.title === 'Integration report',
+    'untrusted API origins are ignored — the request is served by the configured backend, never the untrusted origin');
 
   // The editor role is the app's manager role for day-to-day report work.
   // It has export_reports by default and must be able to save shared PDF defaults.

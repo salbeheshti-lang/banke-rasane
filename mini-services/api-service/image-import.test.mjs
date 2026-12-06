@@ -44,11 +44,38 @@ test('resolves a Wikipedia article through its fixed summary API', async () => {
         originalimage: { source: 'https://upload.wikimedia.org/wikipedia/commons/test-image.png' },
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
+    // The resolver also consults MediaWiki's pageimages API as a fallback —
+    // answer with a valid "no image" payload so the summary candidate wins.
+    if (String(url).includes('/w/api.php')) {
+      return new Response(JSON.stringify({ query: { pages: {} } }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    }
     return imageResponse();
   });
   assert.equal(result.status, 200);
-  assert.equal(calls.length, 2);
+  // Three calls: REST summary → pageimages fallback → the resolved image.
+  assert.equal(calls.length, 3);
   assert.ok(calls[0].includes('en.wikipedia.org/api/rest_v1/'));
+});
+
+test('still imports the Wikipedia summary image when the pageimages fallback returns garbage', async () => {
+  // A 200 with a non-JSON body (proxy error page, HTML challenge) from the
+  // pageimages API must not abort the import when the REST summary already
+  // produced a valid candidate.
+  const result = await importImageFromUrl('https://en.wikipedia.org/wiki/Top_Gear', async (url) => {
+    if (String(url).includes('/api/rest_v1/page/summary/')) {
+      return new Response(JSON.stringify({
+        originalimage: { source: 'https://upload.wikimedia.org/wikipedia/commons/test-image.png' },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (String(url).includes('/w/api.php')) {
+      return imageResponse(); // non-JSON 200 — must be skipped, not fatal
+    }
+    return imageResponse();
+  });
+  assert.equal(result.status, 200);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
 });
 
 test('resolves an IMDb title page through the OMDb API poster', async () => {
@@ -62,10 +89,18 @@ test('resolves an IMDb title page through the OMDb API poster', async () => {
         status: 200, headers: { 'content-type': 'application/json' },
       });
     }
+    // The resolver also collects IMDb's suggestion API as a fallback candidate
+    // — answer with a valid "no entry" payload.
+    if (String(url).includes('media-imdb.com/suggestion/')) {
+      return new Response(JSON.stringify({ d: [] }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    }
     return imageResponse();
   });
   assert.equal(result.status, 200);
-  assert.equal(calls.length, 2);
+  // Three calls: OMDb → suggestion fallback → the poster image.
+  assert.equal(calls.length, 3);
   assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
 });
 
