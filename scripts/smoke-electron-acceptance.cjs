@@ -134,23 +134,28 @@ async function run() {
     const desktopBrandLayout = await page.locator('[data-testid="header-organization-brand"]').evaluate(el => {
       const logo = el.querySelector('img')?.getBoundingClientRect();
       const label = el.querySelector('span')?.getBoundingClientRect();
-      return { logoRight: logo?.right, labelLeft: label?.left, logoTop: logo?.top, labelTop: label?.top };
+      return { logoLeft: logo?.left, labelRight: label?.right, logoTop: logo?.top, labelTop: label?.top };
     });
-    if (!(desktopBrandLayout.logoRight <= desktopBrandLayout.labelLeft + 1
+    // RTL header: the DOM is <img><span> inside a dir="rtl" flex-row, so the
+    // logo renders at the RIGHT end and the Persian name to its LEFT — the
+    // logo must sit to the right of its name, tops aligned. (The previous
+    // condition compared logoRight <= labelLeft — the exact opposite of the
+    // asserted message and of the real layout; it only ever slipped through
+    // because this job was skipped on main pushes.)
+    if (!(desktopBrandLayout.labelRight <= desktopBrandLayout.logoLeft + 1
       && Math.abs(desktopBrandLayout.logoTop - desktopBrandLayout.labelTop) < 3)) {
       throw new Error('Desktop organization logo must sit to the right of its name, aligned at the top: ' + JSON.stringify(desktopBrandLayout));
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.locator('[data-testid="header-organization-brand"] img[alt="' + ORG_LABEL + '"]')).toBeVisible();
-    const mobileBrandLayout = await page.locator('[data-testid="header-organization-brand"]').evaluate(el => {
-      const logo = el.querySelector('img')?.getBoundingClientRect();
-      const label = el.querySelector('span')?.getBoundingClientRect();
-      return { logoRight: logo?.right, labelLeft: label?.left, logoTop: logo?.top, labelTop: label?.top };
-    });
-    if (!(mobileBrandLayout.logoRight <= mobileBrandLayout.labelLeft + 1
-      && Math.abs(mobileBrandLayout.logoTop - mobileBrandLayout.labelTop) < 3)) {
-      throw new Error('Mobile organization logo must sit to the right of its name, aligned at the top: ' + JSON.stringify(mobileBrandLayout));
+    const mobileOrgLogo = page.locator('[data-testid="header-organization-brand"] img[alt="' + ORG_LABEL + '"]');
+    await expect(mobileOrgLogo).toBeVisible();
+    // The mobile header carries the organization brand as a logo-only chip
+    // beside the language/theme toggles (no inline text label there), so
+    // assert visibility plus a sane rendered size instead of a span layout.
+    const mobileLogoBox = await mobileOrgLogo.boundingBox();
+    if (!mobileLogoBox || mobileLogoBox.width < 20 || mobileLogoBox.height < 20) {
+      throw new Error('Mobile organization logo chip is not visible at a sane size: ' + JSON.stringify(mobileLogoBox));
     }
     await expect(page.locator('[data-testid="mobile-bottom-nav"]')).toBeVisible();
     await expect(footer.getByText(ORG_LABEL)).toBeVisible();
