@@ -197,15 +197,52 @@ async function run() {
     );
     await page.getByRole('button', { name: /گزارش PDF/ }).click();
     const pdfResponse = await pdfResponsePromise;
-    if (pdfResponse.status() !== 200) throw new Error('Installed app PDF export failed: HTTP ' + pdfResponse.status());
+    if (pdfResponse.status() !== 200) throw new Error('Installed app PDF export failed: HTTP ' + pdfResponse.status() + ' ' + (await pdfResponse.text().catch(() => '')));
     if (!String(pdfResponse.headers()['content-type'] || '').includes('application/pdf')) {
-      throw new Error('Installed app PDF route did not return application/pdf.');
+      throw new Error('Installed app PDF route did not return application/pdf. headers=' + JSON.stringify(pdfResponse.headers()));
     }
-    const pdfBytes = await pdfResponse.body();
-    if (pdfBytes.subarray(0, 4).toString() !== '%PDF' || pdfBytes.length < 1000) {
-      throw new Error('Installed app PDF response is not a valid non-empty PDF.');
+    // Cross-check the network response body when CDP retrieval cooperates.
+    // (Best-effort diagnostics FIRST, so the log always carries the response
+    // details even when the preview below never appears.)
+    let networkLen = -1;
+    try {
+      const networkBytes = await pdfResponse.body();
+      networkLen = networkBytes.length;
+    } catch { /* CDP body retrieval is best-effort diagnostics only */ }
+    console.log('[pdf-diagnostic] status=' + pdfResponse.status() +
+      ' content-length-header=' + (pdfResponse.headers()['content-length'] || '?') +
+      ' cdp-body-bytes=' + networkLen);
+    // The app must render the genuine PDF preview iframe (this is what the
+    // user actually sees). The iframe's blob: URL holds the exact bytes the
+    // browser received — fetch it INSIDE the page, which also avoids
+    // Playwright-over-Electron-CDP response.body() retrieval problems for
+    // multi-megabyte bodies (observed returning an empty buffer on the
+    // Windows runner while the preview itself rendered fine).
+    const pdfFrame = page.locator('iframe[title="پیش‌نمایش واقعی PDF گزارش"]');
+    await expect(pdfFrame).toBeVisible({ timeout: 30_000 });
+    const previewBytes = await page.evaluate(async () => {
+      const frame = document.querySelector('iframe[title="پیش‌نمایش واقعی PDF گزارش"]');
+      const src = frame && frame instanceof HTMLIFrameElement ? frame.src : '';
+      if (!src.startsWith('blob:')) return { src, len: 0, head: '' };
+      const blob = await (await fetch(src)).blob();
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      return {
+        src: src.slice(0, 60),
+        len: buf.length,
+        head: Array.from(buf.subarray(0, 4)).map((b) => String.fromCharCode(b)).join(''),
+      };
+    });
+    if (previewBytes.len < 1000 || previewBytes.head !== '%PDF') {
+      throw new Error(
+        'Installed app PDF preview is not a valid non-empty PDF. ' +
+        'previewLen=' + previewBytes.len + ' previewHead=' + JSON.stringify(previewBytes.head) +
+        ' networkBodyLen=' + networkLen +
+        ' responseHeaders=' + JSON.stringify(pdfResponse.headers()),
+      );
     }
-    await expect(page.locator('iframe[title="پیش‌نمایش واقعی PDF گزارش"]')).toBeVisible();
+    if (networkLen !== -1 && networkLen < 1000) {
+      console.warn('[pdf-diagnostic] network body tiny (' + networkLen + ' bytes) while the rendered preview blob holds ' + previewBytes.len + ' valid bytes — CDP body retrieval limitation.');
+    }
     await page.locator('.modal-backdrop').last().getByRole('button').first().click();
     await expect(page.locator('iframe[title="پیش‌نمایش واقعی PDF گزارش"]')).toHaveCount(0);
     await page.getByRole('button', { name: /ویرایش/ }).click();
