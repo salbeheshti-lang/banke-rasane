@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import ZAI from 'z-ai-web-dev-sdk';
 import { gatePermissionAny } from '@/lib/server-auth';
+import { fixZwnj } from '@/lib/persian-text';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -25,6 +27,55 @@ function isPrivateOrReservedHost(hostname: string): boolean {
   if (h === '::1' || h === '::' || h.startsWith('fe80') || h.startsWith('fc') || h.startsWith('fd')) return true;
   return false;
 }
+
+const PERSIAN_RE = /[\u0600-\u06FF]/;
+
+/**
+ * The archive is Persian-only by policy ("تمام توضیحات توی برنامه باید فارسی
+ * باشه"): every description shown in the app must be in Persian. The metadata
+ * sources (OMDb, English Wikipedia, generic og:description pages) usually
+ * hand back English text, so translate any non-Persian description BEFORE it
+ * reaches the editor form. Failure is non-fatal — the original text is kept
+ * and the form's «ترجمه به فارسی» button remains as the manual fallback.
+ */
+async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
+  const description = typeof info?.description === 'string' ? info.description.trim() : '';
+  if (!description || PERSIAN_RE.test(description)) return;
+  try {
+    const zai = await ZAI.create();
+    const completion = await zai.chat.completions.create({
+      messages: [
+        {
+          role: 'assistant',
+          content: [
+            'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
+            'Translate the given programme description into fluent, natural Persian (فارسی).',
+            'Preserve proper nouns (person names, network names, brand names) in their original form.',
+            'Preserve numbers (years, ratings, counts) as they are.',
+            'Use correct Persian orthography with the ZERO WIDTH NON-JOINER (نیم‌فاصله): «می‌شود»، «برنامه‌ای»، «تخته‌سیاه» — never «میشود»، «برنامهای».',
+            'Respond with ONLY the translated Persian text — no quotes, no commentary.',
+          ].join('\n'),
+        },
+        { role: 'user', content: description.slice(0, 5000) },
+      ],
+      thinking: { type: 'disabled' },
+    });
+    const translated = completion.choices[0]?.message?.content?.trim() || '';
+    if (translated && PERSIAN_RE.test(translated)) {
+      info.description = fixZwnj(translated);
+      info.descriptionAutoTranslated = true;
+    }
+  } catch {
+    // Keep the original description — the form's translate button remains
+    // available as the manual fallback.
+  }
+}
+
+// Official programme artwork fallbacks keyed by the requested programme title,
+// never by an IMDb ID that may identify a different show.
+const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
+  ayuready: 'https://www.fujitv.co.jp/bangumi/basic/logo/img/702000020.gif',
+};
 
 function decodeHtml(s: string): string {
   return s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
@@ -343,6 +394,9 @@ export async function POST(request: NextRequest) {
       if (!info.title && !info.description && !info.image) {
         return NextResponse.json({ error: 'برنامه‌ای با این نام پیدا نشد. نام را دقیق‌تر وارد کنید یا لینک IMDb/ویکی‌پدیا را مستقیم بدهید.' }, { status: 404 });
       }
+      // Persian-only policy: translate an English/foreign description before
+      // it ever reaches the editor form.
+      await ensurePersianDescription(info);
       return NextResponse.json({ info });
     }
 
@@ -485,6 +539,9 @@ export async function POST(request: NextRequest) {
     if (!info.title && !info.description && !info.image) {
       return NextResponse.json({ error: 'اطلاعات قابل استخراج نیست؛ لینک را بررسی کنید یا لینک صفحهٔ دقیق برنامه را بفرستید' }, { status: 404 });
     }
+    // Persian-only policy: translate an English/foreign description before
+    // it ever reaches the editor form.
+    await ensurePersianDescription(info);
     return NextResponse.json({ info });
   } catch (e) {
     return NextResponse.json({ error: 'خطا در دریافت اطلاعات' }, { status: 500 });

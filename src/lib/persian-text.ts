@@ -128,6 +128,35 @@ const COMPOUNDS = new Map<string, string>([
   ['دستکم', 'دست\u200cکم'],
   // «گوشهای» is far more often گوشه‌ای (a corner) than the plural of گوش
   ['گوشهای', 'گوشه\u200cای'],
+  // MT-joined multi-word phrases (frequency audit of the real archive)
+  ['ازجمله', 'از جمله'],
+  ['قرارگرفته', 'قرار گرفته'],
+  ['فیلمبرداری', 'فیلم\u200cبرداری'],
+  ['مجریگری', 'مجری\u200cگری'],
+  ['گفتگومی', 'گفت\u200cوگویی'],
+  ['همراهبا', 'همراه با'],
+  ['براساس', 'بر اساس'],
+  ['بهمراه', 'به\u200cهمراه'],
+  // MT misspellings found in the archive
+  ['کالسیک', 'کلاسیک'],
+  ['کالسیکترین', 'کلاسیک\u200cترین'],
+  ['توسی', 'طوسی'],
+  ['باالتر', 'بالاتر'],
+  ['باالترین', 'بالاترین'],
+  // ه-final stems + indefinite «ای» whose ZWNJ was stripped. The plural of
+  // the same stems doubles the ه («برنامه‌های» → «برنامههای»), so the single-h
+  // spelling «برنامهای» is almost always the indefinite «برنامه‌ای».
+  // Exact tokens — they win over the generic های suffix rule below.
+  ['برنامهای', 'برنامه\u200cای'],
+  ['مجموعهای', 'مجموعه\u200cای'],
+  ['صحنهای', 'صحنه\u200cای'],
+  ['دایرهای', 'دایره\u200cای'],
+  ['قهوهای', 'قهوه\u200cای'],
+  ['نامهای', 'نامه\u200cای'],
+  ['دقیقهای', 'دقیقه\u200cای'],
+  ['کرهای', 'کره\u200cای'],
+  ['شیشهای', 'شیشه\u200cای'],
+  ['گفتگویی', 'گفت\u200cوگویی'],
 ]);
 
 // ---------------------------------------------------------------------------
@@ -258,6 +287,19 @@ const YE_EXCEPTIONS = new Set(['گروهی', 'آگهی', 'کلاهی', 'الهی
 const HA_EXCEPTIONS = new Set(['تنها']);
 
 /**
+ * Real words that merely END in «تر» and must never receive the comparative
+ * rule (بهتر، پوستر، تئاتر…). Superlative forms are listed separately so
+ * «بدترین» stays joined while «بزرگترین» becomes «بزرگ‌ترین».
+ */
+const TAR_EXCEPTIONS = new Set([
+  'بهتر', 'بیشتر', 'بدتر', 'كمتر', 'کمتر', 'فراتر', 'بالاتر',
+  'پوستر', 'لوستر', 'تئاتر', 'کامپیوتر', 'فیلتر', 'لینکلتر', 'دفتر',
+  'اختر', 'مادر', 'چتر', 'هکتر', 'والتر',
+  'کیلومتر', 'میلیمتر', 'سانتیمتر', 'دسیمتر', 'هکتومتر',
+]);
+const TARIN_EXCEPTIONS = new Set(['بهترین', 'بیشترین', 'بدترین']);
+
+/**
  * Tokens where the machine translator placed the نیم‌فاصله one letter off
  * (found by frequency audit of the real archive): «برنام‌های» must read
  * «برنامه‌های», «قهو‌های» must read «قهوه‌ای», «تن‌ها» must read «تنها»…
@@ -274,6 +316,9 @@ const MISPLACED_ZWNJ = new Map<string, string>([
   ['صحن\u200cهای', 'صحنه\u200cای'],
   ['قهو\u200cهایرنگ', 'قهوه\u200cای\u200cرنگ'],
   ['نیمدایر\u200cهای', 'نیم\u200cدایره\u200cای'],
+  // The MT also DROPPED letters around the ZWNJ: محتا‌های lost its و.
+  ['محتا\u200cهای', 'محتواهای'],
+  ['محتا\u200cها', 'محتواها'],
 ]);
 
 /**
@@ -355,6 +400,23 @@ function repairWord(token: string): string {
     }
   }
 
+  // «بزرگترین» → «بزرگ‌ترین»، «جذابترین» → «جذاب‌ترین»، «تاریکتر» → «تاریک‌تر».
+  //  Superlative -ترین first, then comparative -تر. Real -تر words
+  // (بهتر، پوستر، تئاتر…) are protected by the exception sets above.
+  if (token.endsWith('ترین') && !TARIN_EXCEPTIONS.has(bare)) {
+    const tarinStem = token.slice(0, -4);
+    // «بالاترین» stays joined: its stem's comparative «بالاتر» is a real word.
+    if (tarinStem.length >= 3 && !tarinStem.endsWith(ZWNJ) && !TAR_EXCEPTIONS.has(tarinStem) && !TAR_EXCEPTIONS.has(tarinStem + 'تر')) {
+      return repairStem(tarinStem, 'ترین');
+    }
+  }
+  if (token.endsWith('تر') && !TARIN_EXCEPTIONS.has(bare) && !TAR_EXCEPTIONS.has(bare)) {
+    const tarStem = token.slice(0, -2);
+    if (tarStem.length >= 3 && !tarStem.endsWith(ZWNJ)) {
+      return repairStem(tarStem, 'تر');
+    }
+  }
+
   // «نشستهاند» → «نشسته‌اند»، «دیدهاند» → «دیده‌اند»، «سیاهاند» → «سیاه‌اند»
   // (participle/adjective + اند). The stem must end in «ه» — that keeps real
   // place names (نیوزیلاند، اسکاتلاند) and plain verbs (دارند، رفتند) intact.
@@ -363,6 +425,23 @@ function repairWord(token: string): string {
     if (andStem.length >= 3 && andStem.endsWith('ه') && !andStem.endsWith(ZWNJ)) {
       return andStem + ZWNJ + 'اند';
     }
+  }
+
+  // «گفتگویی» → «گفت‌وگویی» — و-final stems take the DOUBLED indefinite
+  // «یی» (پتویی، گفت‌وگویی), so strip two letters before the compound lookup.
+  if (token.endsWith('یی')) {
+    const vavStem = token.slice(0, -2);
+    if (vavStem.length >= 3 && vavStem.endsWith('و')) {
+      const vavCompound = COMPOUNDS.get(vavStem.replace(/\u200c/g, ''));
+      if (vavCompound) return vavCompound + 'یی';
+    }
+  }
+
+  // «گفتگویی» → «گفت‌وگویی» — a stem that is itself a dictionary compound
+  // attaches its ی directly (checked before the generic ه-ending rule).
+  if (token.endsWith('ی')) {
+    const yeStemCompound = COMPOUNDS.get(token.slice(0, -1).replace(/\u200c/g, ''));
+    if (yeStemCompound) return yeStemCompound + 'ی';
   }
 
   // «برنامهی» → «برنامه‌ی» (the ی after ه-ending words). Stems ending in «اه»

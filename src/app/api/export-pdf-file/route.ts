@@ -5,7 +5,7 @@ import { CLIENT_BRANDING } from '@/lib/branding';
 import { gatePermission, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { resolveReportDate, formatJalaliFull } from '@/lib/jalali-date';
-import { faDigits, faNum, normalizePersianDisplay } from '@/lib/persian-text';
+import { faDigits, faNum, fixZwnj, normalizePersianDisplay } from '@/lib/persian-text';
 import { applyRtlDigitFixToDoc } from '@/lib/pdf-rtl-digits';
 
 export const runtime = 'nodejs';
@@ -431,20 +431,20 @@ export async function POST(request: NextRequest) {
                 showImageMap.get(show.num || -1)
                   ? { image: showImageMap.get(show.num || -1), fit: [40, 40], alignment: 'center' }
                   : { text: '—', alignment: 'center', color: '#94A3B8' },
-                text(show.name),
-                text(show.category),
+                fixZwnj(text(show.name)),
+                fixZwnj(text(show.category)),
                 [
-                  `کشور: ${text(show.country)}`,
+                  `کشور: ${normalizePersianDisplay(text(show.country))}`,
                   `منبع: ${text(show.source)}`,
-                  `اندازه: ${text(show.size)}`,
-                  `سبک: ${text(show.style)}`,
-                  `تماشاگر: ${text(show.viewers)}`,
-                  `جلوه‌ها: ${text(show.effects)}`,
-                  `چیدمان: ${text(show.layout)}`,
-                  `نور: ${text(show.lighting)}`,
-                  `عناصر: ${text(show.elements)}`,
-                  `مصالح: ${text(show.materials)}`,
-                  `رنگ: ${text(show.colors)}`,
+                  `اندازه: ${normalizePersianDisplay(text(show.size))}`,
+                  `سبک: ${normalizePersianDisplay(text(show.style))}`,
+                  `تماشاگر: ${normalizePersianDisplay(text(show.viewers))}`,
+                  `جلوه‌ها: ${normalizePersianDisplay(text(show.effects))}`,
+                  `چیدمان: ${normalizePersianDisplay(text(show.layout))}`,
+                  `نور: ${normalizePersianDisplay(text(show.lighting))}`,
+                  `عناصر: ${normalizePersianDisplay(text(show.elements))}`,
+                  `مصالح: ${normalizePersianDisplay(text(show.materials))}`,
+                  `رنگ: ${normalizePersianDisplay(text(show.colors))}`,
                   `ظرفیت بهره‌برداری: ${normalizePersianDisplay(text(show.operationalCapacity))}`,
                   `برچسب‌ها: ${text((show.tags || []).join('، '))}`,
                   `ویدئوها: ${text((show.videos || []).join('، '))}`,

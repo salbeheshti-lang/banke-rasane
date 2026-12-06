@@ -5029,10 +5029,24 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           if (v !== (form as Record<string, unknown>)[k]) changed[k] = v;
         }
         if (Object.keys(changed).length === 0) {
-          showToast('متن از قبل فارسی است — چیزی برای ترجمه نیست.');
+          // Distinguish a genuine "already Persian" result from a failed
+          // translation service: when the backend flags serviceError (or the
+          // per-field warnings say the service did not answer), say so —
+          // never claim the text was already Persian.
+          if (data.serviceError || (Array.isArray(data.warnings) && data.warnings.length > 0)) {
+            showToast('ترجمه انجام نشد — سرویس ترجمه موقتاً در دسترس نیست؛ متن اصلی حفظ شد. لطفاً بعداً دوباره تلاش کنید.');
+          } else {
+            showToast('متن از قبل فارسی است — چیزی برای ترجمه نیست.');
+          }
         } else {
           setTranslatePreview(changed);
-          showToast(`${Object.keys(changed).length} فیلد ترجمه شد — پیش‌نمایش را بررسی کنید.`);
+          // Some fields may have failed (the backend pushes a warning per
+          // failed field) — tell the user so they can retry instead of
+          // silently leaving a foreign-language field in the form.
+          const failedCount = Array.isArray(data.warnings) ? data.warnings.length : 0;
+          showToast(failedCount > 0
+            ? `${Object.keys(changed).length} فیلد ترجمه شد؛ ${failedCount} فیلد ترجمه نشد و متن اصلی حفظ شد — می‌توانید دوباره تلاش کنید.`
+            : `${Object.keys(changed).length} فیلد ترجمه شد — پیش‌نمایش را بررسی کنید.`);
         }
       }
     } catch (e: unknown) {
