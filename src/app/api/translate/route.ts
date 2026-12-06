@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import ZAI from 'z-ai-web-dev-sdk';
 import { gatePermissionAny, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
+import { fixZwnj } from '@/lib/persian-text';
 export const runtime = 'nodejs';
 
 // Translation endpoint for the BankResaneh show editor.
@@ -8,22 +10,29 @@ export const runtime = 'nodejs';
 //   1. Authentication + permission required — caller must have either
 //      `add_shows` OR `edit_shows` permission (admin/editor by default).
 //      Viewers cannot use the translation service (they can't edit shows
-//      anyway, so translating makes no sense and would waste the LLM quota).
+//      anyway, so translating makes no sense and would waste the quota).
 //   2. Rate limited — per-user PERSISTENT token bucket: max 10 requests /
-//      minute. Stored on disk so it survives server restarts (previous
-//      in-memory Map was lost on every restart, allowing bypass).
+//      minute. Stored on disk so it survives server restarts.
 //   3. Input size capped — max 25 fields per request, max 5 000 chars per
-//      field, max 100 KB total payload (measured in UTF-8 BYTES, not
-//      characters — Persian text is 2 bytes/char so the previous
-//      `raw.length` check was effectively 2x too lenient).
-//   4. Output sanity-checked — the model's response must be valid JSON
-//      with string values containing at least one Persian/Arabic character.
+//      field, max 100 KB total payload (measured in UTF-8 BYTES).
+//   4. Output sanity-checked — every returned value must contain at least
+//      one Persian/Arabic character; non-Persian results are rejected.
 //   5. Server-side only — the SDK key never reaches the client.
 //   6. Auto-detect source language — the model handles detection.
 //   7. Preserve proper nouns: original title, URLs, IDs, and image fields
 //      are never translated.
 //   8. Never clobber — the endpoint only RETURNS translations; it never
 //      writes to the DB. The frontend shows a preview before applying.
+//   9. Persian typography — every accepted translation is passed through
+//      fixZwnj so the نیم‌فاصله is correct BEFORE it reaches the form.
+//  10. Two engines, one request — the primary engine is the server-side LLM
+//      (single call for all fields); the free MyMemory web service is only
+//      a per-field fallback for environments where the LLM is unavailable.
+//      MyMemory's anonymous quota is per-IP and runs out fast, which is why
+//      it must never be the primary engine: when it 429s, the old code
+//      silently echoed every field back and the UI wrongly said
+//      «متن از قبل فارسی است». Failures are now reported honestly via
+//      `warnings` + `serviceError`.
 
 interface TranslateRequest {
   fields: Record<string, string>;
@@ -52,11 +61,103 @@ const MAX_TOTAL_BYTES = 100 * 1024; // 100 KB (in UTF-8 bytes, not chars)
 //   Arabic Presentation Forms-B: U+FE70–U+FEFF
 const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
 
+/**
+ * Single LLM call: send all fields as one JSON object, ask for JSON back.
+ * Returns the parsed map, or null when the LLM is unavailable / returned
+ * something unparseable. Never throws.
+ */
+async function translateWithLlm(toTranslate: Record<string, string>): Promise<Record<string, string> | null> {
+  try {
+    const zai = await ZAI.create();
+    const fieldsJson = JSON.stringify(toTranslate, null, 2);
+    const completion = await zai.chat.completions.create({
+      messages: [
+        {
+          role: 'assistant',
+          content: [
+            'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
+            'You will receive a JSON object whose values are text in various languages (English, Japanese, Arabic, Turkish, French, German…).',
+            'Translate each value into fluent, natural Persian (فارسی).',
+            '',
+            'Rules:',
+            '1. Preserve all proper nouns (person names, network names, brand names) in their original form.',
+            '2. Preserve all URLs (http://, https://) exactly as-is.',
+            '3. Preserve numbers (years, episode counts, ratings) as-is.',
+            '4. If a value is already in Persian, return it unchanged.',
+            '5. If a value is empty or whitespace-only, return an empty string.',
+            '6. Use correct Persian orthography with the ZERO WIDTH NON-JOINER (نیم‌فاصله): «می‌شود»، «برنامه‌ای»، «تخته‌سیاه»، «گفت‌وگویی» — never «میشود»، «برنامهای»، «تختهسیاه».',
+            '7. Use Persian digits sparingly — keep source digits as they are.',
+            '',
+            'CRITICAL: Respond with ONLY a valid JSON object — no markdown, no code fences, no commentary.',
+            'The JSON object must have the EXACT same keys as the input, with translated values.',
+            'Example input: {"summary": "Hello world"}',
+            'Example output: {"summary": "سلام دنیا"}',
+          ].join('\n'),
+        },
+        {
+          role: 'user',
+          content: fieldsJson,
+        },
+      ],
+      thinking: { type: 'disabled' },
+    });
+
+    const raw = completion.choices[0]?.message?.content?.trim() || '';
+    if (!raw) return null;
+
+    // Strip markdown code fences wherever they appear (the model sometimes
+    // emits only a trailing ``` or wraps the JSON with ```json … ```).
+    const cleaned = raw
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/```\s*$/,'')
+      .trim();
+    // Some models prepend prose. Fall back to the outermost {...} span.
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    const candidate = start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned;
+
+    const parsed = JSON.parse(candidate) as Record<string, unknown>;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+    const out: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string') out[key] = value;
+    }
+    return out;
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn('[translate] LLM engine unavailable, falling back to MyMemory:', msg);
+    return null;
+  }
+}
+
+/**
+ * Free per-field fallback (MyMemory). Its anonymous quota is per-IP and
+ * limited — treat every failure as a real failure (the caller reports it).
+ */
+async function translateWithMyMemory(key: string, value: string): Promise<string | null> {
+  try {
+    const params = new URLSearchParams({ q: value, langpair: 'autodetect|fa' });
+    const response = await fetch(
+      `https://api.mymemory.translated.net/get?${params.toString()}`,
+      { signal: AbortSignal.timeout(12000), headers: { Accept: 'application/json' } }
+    );
+    if (!response.ok) return null;
+    const payload = await response.json() as {
+      responseStatus?: number;
+      responseData?: { translatedText?: string };
+    };
+    const translated = payload.responseData?.translatedText?.trim() || '';
+    if (payload.responseStatus !== 200 || !translated || !PERSIAN_RE.test(translated)) return null;
+    // MyMemory output frequently mangles نیم‌فاصله — repair before returning.
+    return fixZwnj(translated);
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(request: NextRequest) {
   // --- 1. Authentication + permission ---
   // Only users who can edit/add shows should be able to translate them.
-  // Previously this endpoint required only `requireUser`, which let viewers
-  // consume the LLM quota — a cost-amplification vector.
   const gate = await gatePermissionAny(request, 'add_shows', 'edit_shows');
   if (!gate.ok) {
     return NextResponse.json({ error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — نیاز به مجوز ویرایش برنامه' }, { status: gate.status });
@@ -66,9 +167,6 @@ export async function POST(request: NextRequest) {
   const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
   if (!apiBase) return NextResponse.json({ error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });
 
-  // The selected API service owns the durable SQLite bucket. This avoids
-  // a second, frontend-host-local database and keeps rate limits consistent
-  // when users switch between their own API servers.
   const authorization = request.headers.get('Authorization') || '';
   let rateResponse: Response;
   try {
@@ -92,10 +190,7 @@ export async function POST(request: NextRequest) {
   try {
     // --- 3. Parse + validate input ---
     const raw = await request.text();
-    // CRITICAL FIX: measure in UTF-8 BYTES, not characters.
-    // Persian text is 2 bytes/char in UTF-8, so `raw.length` (which counts
-    // chars) was effectively allowing 2x the stated limit. Use
-    // Buffer.byteLength for an accurate byte count.
+    // Measure in UTF-8 BYTES, not characters — Persian is 2 bytes/char.
     const rawBytes = Buffer.byteLength(raw, 'utf8');
     if (rawBytes > MAX_TOTAL_BYTES) {
       return NextResponse.json(
@@ -156,47 +251,31 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // --- 5. Free external translation fallback (no private API key) ---
-    // MyMemory's public endpoint accepts autodetect|fa. Text is sent to this
-    // third-party service; callers are authenticated and rate-limited above.
-    // Keep original values whenever the service is unavailable or rejects a result.
-    const parsed: Record<string, string> = {};
-    const entries = Object.entries(toTranslate);
-    for (const [key, value] of entries) {
-      try {
-        const params = new URLSearchParams({
-          q: value,
-          langpair: 'autodetect|fa',
-        });
-        const response = await fetch(
-          `https://api.mymemory.translated.net/get?${params.toString()}`,
-          { signal: AbortSignal.timeout(12000), headers: { Accept: 'application/json' } }
-        );
-        if (!response.ok) {
+    // --- 5. Primary engine: server-side LLM, one call for every field ---
+    let parsed: Record<string, string> | null = await translateWithLlm(toTranslate);
+
+    // --- 6. Fallback engine: free MyMemory, per field ---
+    let usedFallback = false;
+    if (!parsed) {
+      usedFallback = true;
+      parsed = {};
+      for (const [key, value] of Object.entries(toTranslate)) {
+        const translated = await translateWithMyMemory(key, value);
+        if (translated === null) {
           warnings.push(`field "${key}": سرویس ترجمه پاسخ نداد؛ متن اصلی حفظ شد`);
           continue;
         }
-        const payload = await response.json() as {
-          responseStatus?: number;
-          responseData?: { translatedText?: string };
-        };
-        const translated = payload.responseData?.translatedText?.trim() || '';
-        if (payload.responseStatus !== 200 || !translated || !PERSIAN_RE.test(translated)) {
-          warnings.push(`field "${key}": ترجمه معتبر دریافت نشد؛ متن اصلی حفظ شد`);
-          continue;
-        }
         parsed[key] = translated;
-      } catch {
-        warnings.push(`field "${key}": سرویس ترجمه در دسترس نیست؛ متن اصلی حفظ شد`);
       }
     }
 
-    // --- 6. Merge + output sanity check ---
+    // --- 7. Merge + output sanity check + نیم‌فاصله repair ---
+    let translatedAny = false;
     for (const [key, value] of Object.entries(toTranslate)) {
       const translated = parsed[key];
       if (typeof translated !== 'string' || !translated.trim()) {
         translations[key] = value;
-        warnings.push(`field "${key}": model did not translate; kept original`);
+        if (!usedFallback) warnings.push(`field "${key}": ترجمه دریافت نشد؛ متن اصلی حفظ شد`);
         continue;
       }
       // Reject translations that contain NO Persian/Arabic characters —
@@ -204,15 +283,23 @@ export async function POST(request: NextRequest) {
       // system prompt, or returned garbage. Keep the original instead.
       if (!PERSIAN_RE.test(translated)) {
         translations[key] = value;
-        warnings.push(`field "${key}": translation contained no Persian text; kept original`);
+        warnings.push(`field "${key}": خروجی ترجمه فارسی نبود؛ متن اصلی حفظ شد`);
         continue;
       }
-      translations[key] = translated.trim();
+      translations[key] = fixZwnj(translated.trim());
+      translatedAny = true;
     }
+
+    // Honest failure flag: nothing translated at all AND at least one field
+    // was sent. The UI shows the warnings instead of the misleading
+    // «متن از قبل فارسی است» toast.
+    const serviceError = !translatedAny && Object.keys(toTranslate).length > 0;
 
     return NextResponse.json({
       translations,
       warnings,
+      serviceError,
+      engine: usedFallback ? 'mymemory' : 'llm',
       translatedCount: Object.keys(translations).length,
       preservedFields: Array.from(PRESERVED_FIELDS),
       originalTitlePreserved: PRESERVE_ORIGINAL_TITLE,
@@ -226,6 +313,3 @@ export async function POST(request: NextRequest) {
     );
   }
 }
-
-
-
