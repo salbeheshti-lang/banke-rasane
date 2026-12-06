@@ -9,6 +9,12 @@ const path = require('path');
 const http = require('http');
 const fs = require('fs');
 const { classifyNavigation } = require('./navigation-policy.cjs');
+const {
+  readCentralServerConfig,
+  writeCentralServerConfig,
+  testCentralServer,
+  validateCentralServerUrl,
+} = require('./central-server.cjs');
 const { randomBytes } = require('crypto');
 
 function toPrismaSqliteUrl(filePath) {
@@ -283,6 +289,29 @@ function startNextServer() {
       // which is correct in dev but explicit is better).
       BANKRESANEH_API_BASE: 'http://127.0.0.1:' + API_PORT,
     };
+
+    // ── Central-server mode (multi-system shared archive) ────────────────
+    // When an administrator has pointed this installation at a shared
+    // central API, add that origin to BANKRESANEH_ALLOWED_API_ORIGINS so the
+    // authenticated Next.js routes (translate / export-pdf / import-image /
+    // publish-social / report settings) authorize against the SAME backend
+    // the renderer talks to via localStorage `server_url`. The local API on
+    // 127.0.0.1:3002 remains BANKRESANEH_API_BASE — the offline fallback and
+    // the instant "switch back to local" path.
+    const centralConfig = readCentralServerConfig(userDataDir);
+    if (centralConfig.url) {
+      const validated = validateCentralServerUrl(centralConfig.url);
+      if (validated.ok) {
+        const existing = (env.BANKRESANEH_ALLOWED_API_ORIGINS || '')
+          .split(',').map((v) => v.trim()).filter(Boolean);
+        if (!existing.includes(validated.origin)) existing.push(validated.origin);
+        env.BANKRESANEH_ALLOWED_API_ORIGINS = existing.join(',');
+        log('CENTRAL SERVER MODE: ' + validated.origin + ' added to BANKRESANEH_ALLOWED_API_ORIGINS');
+        log('Central archive is authoritative; the local API on 127.0.0.1:' + API_PORT + ' keeps running as offline fallback.');
+      } else {
+        log('WARNING: central-server.json holds an invalid origin ("' + centralConfig.url + '") — ignored. ' + validated.error);
+      }
+    }
     nextServer = spawn(process.execPath, [serverPath], {
       cwd: staticDir,
       env,
@@ -351,6 +380,11 @@ function installApplicationMenu() {
     {
       label: 'ویندوز',
       submenu: [
+        {
+          label: 'اتصال به سرور مرکزی…',
+          click: () => { openCentralServerWindow(); },
+        },
+        { type: 'separator' },
         { label: 'بررسی به‌روزرسانی', click: () => { void checkForUpdatesManually(); } },
         { type: 'separator' },
         { role: 'minimize', label: 'کوچک‌کردن پنجره' },
@@ -378,7 +412,14 @@ function createWindow() {
     width: 1440, height: 900, minWidth: 1024, minHeight: 700,
     title: 'بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی',
     backgroundColor: '#010a05', show: false,
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      // Narrow contextBridge surface for the central-server settings
+      // (see electron/preload.js). No Node access is exposed to the page.
+      preload: path.join(__dirname, 'preload.js'),
+    },
     icon: path.join(__dirname, 'icon.ico'),
   });
   mainWindow.once('ready-to-show', () => {
@@ -441,6 +482,52 @@ function createWindow() {
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
+// ── Central server settings window (multi-system shared archive) ─────────
+// A small native window (electron/central-server.html) so connecting a
+// machine to the shared central API never depends on the web bundle — the
+// administrator can configure the connection even before signing in.
+let centralServerWindow = null;
+function openCentralServerWindow() {
+  if (centralServerWindow) { centralServerWindow.focus(); return; }
+  centralServerWindow = new BrowserWindow({
+    width: 600, height: 760, minWidth: 500, minHeight: 640,
+    title: 'اتصال به سرور مرکزی — بانک رسانه',
+    backgroundColor: '#010a05',
+    ...(mainWindow ? { parent: mainWindow, modal: true } : {}),
+    autoHideMenuBar: true,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      // Same narrow bridge as the main window (central-server IPC only).
+      // Its boot-time server_url repair is protocol-guarded and stays inert
+      // on the file:// settings page.
+      preload: path.join(__dirname, 'preload.js'),
+    },
+  });
+  centralServerWindow.setMenuBarVisibility(false);
+  centralServerWindow.loadFile(path.join(__dirname, 'central-server.html'))
+    .catch((error) => log('Could not load central-server.html: ' + error.message));
+  centralServerWindow.on('closed', () => { centralServerWindow = null; });
+}
+
+/**
+ * Push a freshly saved central-server selection into the running app window
+ * (main world) so the very next page load uses it: server_url is set/cleared
+ * and the previous backend's session token is invalidated — identical to the
+ * SPA's own setApiBase semantics. The running SPA keeps its in-memory state
+ * until the app restarts; the settings window explains the restart step.
+ */
+function applyServerSelectionToRenderer(origin) {
+  if (!mainWindow) return;
+  const setScript = origin
+    ? 'try{localStorage.setItem("server_url",' + JSON.stringify(origin) + ');}catch(e){}'
+    : 'try{localStorage.removeItem("server_url");}catch(e){}';
+  const clearToken = 'try{localStorage.removeItem("bankresaneh_token");}catch(e){}';
+  mainWindow.webContents.executeJavaScript(setScript + clearToken + 'undefined', true)
+    .catch((error) => log('Could not apply server selection to the app window: ' + error.message));
+}
+
 app.whenReady().then(async () => {
   // Rotate the previous run's log before recording this startup.
   try {
@@ -455,6 +542,14 @@ app.whenReady().then(async () => {
   log('UserData: ' + app.getPath('userData'));
   log('Exec: ' + process.execPath);
   log('Resources: ' + process.resourcesPath);
+
+  // Central-server mode (multi-system shared archive) — surface it up front.
+  const bootCentralConfig = readCentralServerConfig(app.getPath('userData'));
+  if (bootCentralConfig.url) {
+    log('Central server configured: ' + bootCentralConfig.url + ' (shared archive mode, set ' + (bootCentralConfig.updatedAt || 'unknown date') + ')');
+  } else {
+    log('Central server: not configured (standalone local archive mode).');
+  }
 
   // === Auto-updater ===
   autoUpdater.autoDownload = false;
@@ -513,7 +608,7 @@ app.whenReady().then(async () => {
       dialog.showMessageBox(mainWindow, {
         type: 'error',
         title: 'خطا در بررسی به‌روزرسانی',
-        message: 'بررسی نسخهٔ جدید با خطا مواجه شد.',
+        message: 'بررسی نسخه جدید با خطا مواجه شد.',
         detail: err.message,
       });
     }
@@ -525,6 +620,34 @@ app.whenReady().then(async () => {
     await startNextServer();
     createWindow();
     installApplicationMenu();
+
+    // Non-blocking connectivity notice in central-server mode: the app is
+    // fully usable either way, but the operator should know immediately when
+    // the shared archive is unreachable (VPS down, network change, …).
+    if (bootCentralConfig.url) {
+      const validatedBoot = validateCentralServerUrl(bootCentralConfig.url);
+      if (validatedBoot.ok) {
+        testCentralServer(validatedBoot.origin)
+          .then((result) => {
+            if (result.ok) {
+              log('Central server reachable: ' + validatedBoot.origin + ' (' + (result.showsCount == null ? '?' : result.showsCount) + ' shows)');
+            } else {
+              log('Central server NOT reachable: ' + result.error);
+              if (mainWindow) {
+                dialog.showMessageBox(mainWindow, {
+                  type: 'warning',
+                  title: 'سرور مرکزی در دسترس نیست',
+                  message: 'اتصال به سرور مرکزی (' + validatedBoot.origin + ') برقرار نشد.',
+                  detail: result.error + '\n\nبرنامه به‌صورت محلی بالا آمده است؛ تا زمان برقراری اتصال، عملیات‌های آرشیو مرکزی ناموفق خواهند بود. از منوی «ویندوز ← اتصال به سرور مرکزی…» می‌توانید سرور را تغییر دهید یا به حالت محلی برگردانید.',
+                  buttons: ['متوجه شدم'],
+                }).catch(() => {});
+              }
+            }
+          })
+          .catch((error) => log('Central server check failed: ' + error.message));
+      }
+    }
+
     // Run one automatic check after the window and native menu are ready.
     try { autoUpdater.checkForUpdates().catch(err => log('Update check failed: ' + err.message)); }
     catch(e) { log('Update check skipped: ' + e.message); }
@@ -540,6 +663,62 @@ ipcMain.handle('check-for-updates', async () => {
     const result = await autoUpdater.checkForUpdates();
     return { hasUpdate: !!result, version: result?.updateInfo?.version || null };
   } catch(e) { return { hasUpdate: false, error: e.message }; }
+});
+
+// ── Central server (multi-system shared archive) IPC ─────────────────────
+// The renderer reaches these only through the contextBridge preload; the
+// navigation policy already keeps every other origin out of the window.
+
+// Synchronous read used during renderer bootstrap, before any auth probe.
+ipcMain.on('central-server:get-sync', (event) => {
+  try {
+    const config = readCentralServerConfig(app.getPath('userData'));
+    event.returnValue = { active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, updatedAt: config.updatedAt };
+  } catch (error) {
+    log('central-server:get-sync failed: ' + error.message);
+    event.returnValue = null;
+  }
+});
+
+ipcMain.handle('central-server:get', async () => {
+  const config = readCentralServerConfig(app.getPath('userData'));
+  return {
+    ok: true,
+    active: !!config.url,
+    url: config.url,
+    lastCentralUrl: config.lastCentralUrl,
+    updatedAt: config.updatedAt,
+  };
+});
+
+ipcMain.handle('central-server:set', async (_event, rawUrl) => {
+  try {
+    const result = writeCentralServerConfig(app.getPath('userData'), rawUrl);
+    if (!result.ok) return { ok: false, error: result.error };
+    const config = result.config;
+    log('Central server selection saved: ' + (config.url || '(local mode)') +
+      (result.requiresRestart ? ' — takes full effect after the next app restart.' : ' — no origin change, no restart needed.'));
+    if (result.requiresRestart) {
+      applyServerSelectionToRenderer(config.url);
+    }
+    return {
+      ok: true,
+      active: !!config.url,
+      url: config.url,
+      lastCentralUrl: config.lastCentralUrl,
+      requiresRestart: !!result.requiresRestart,
+    };
+  } catch (error) {
+    log('central-server:set failed: ' + error.message);
+    return { ok: false, error: 'ذخیره تنظیمات سرور مرکزی ناموفق بود: ' + error.message };
+  }
+});
+
+ipcMain.handle('central-server:test', async (_event, rawUrl) => {
+  const config = readCentralServerConfig(app.getPath('userData'));
+  const target = String(rawUrl || '').trim() || config.url || '';
+  if (!target) return { ok: false, error: 'آدرسی برای تست وجود ندارد' };
+  return testCentralServer(target);
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
