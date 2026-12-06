@@ -4967,7 +4967,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   // once; an explicit false/true value is always preserved.
   useEffect(() => {
     if (!editingShow) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronize the form when the selected edit record changes.
     setForm({
       ...editingShow,
       decorIncluded: typeof editingShow.decorIncluded === 'boolean'
@@ -5647,7 +5646,6 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Keep a ref to the latest images array so async FileReader callbacks always see current state
   const imagesRef = useRef<string[]>(images);
-  // eslint-disable-next-line react-hooks/refs -- Async FileReader callbacks need the latest render's image list.
   imagesRef.current = images;
   const MAX_IMAGES = 8;
 
@@ -9518,7 +9516,6 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
 
   useEffect(() => {
     let cancelled = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setReportLoading(true);
     api.getAnalyticsReport(days)
       .then(data => { if (!cancelled) setReport(data); })
