@@ -4,6 +4,8 @@ import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { gatePermission, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
+import { resolveReportDate, formatJalaliFull } from '@/lib/jalali-date';
+import { faDigits, faNum, normalizePersianDisplay } from '@/lib/persian-text';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -156,6 +158,13 @@ export async function POST(request: NextRequest) {
     }
 
     const shows = body.shows as ShowRow[];
+    // Report date — pure-JS Jalali conversion. Never trust the runtime's
+    // fa-IR calendar data (bundled Bun/Node builds with stripped ICU silently
+    // return a Gregorian date with Persian digits). The date picked in the
+    // export modal travels in body.reportDate and is validated; anything
+    // absent/invalid falls back to today in Tehran.
+    const todayFa = formatJalaliFull(resolveReportDate(body.reportDate));
+    const faPercent = (ratio: number) => faDigits((ratio * 100).toFixed(1)).replace('.', '٫') + '٪';
     // Report settings and logos are read from the backend that owns the
     // session. A disallowed client-selected origin must not hard-fail the
     // report (it produced the phantom 403 "سرور انتخاب‌شده…" on preview
@@ -204,7 +213,7 @@ export async function POST(request: NextRequest) {
     }
     const categoryRows = [...categories.entries()]
       .sort((a, b) => b[1] - a[1])
-      .map(([category, count]) => [category, count.toLocaleString('fa-IR'), (count / shows.length * 100).toFixed(1) + '٪']);
+      .map(([category, count]) => [category, faNum(count), faPercent(count / shows.length)]);
 
     // Fixed report branding only: the BankResaneh app logo and organization
     // logo. Program posters, gallery photos and per-program artwork are never
@@ -235,7 +244,6 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    const todayFa = new Date().toLocaleDateString('fa-IR');
     const brandGreen = '#075B3B';
     const lightGreen = '#E8F5EE';
 
@@ -290,7 +298,7 @@ export async function POST(request: NextRequest) {
           columns: [
             { text: organization, fontSize: 8, color: '#64748B', alignment: 'right' },
             { text: CLIENT_BRANDING.organizationFa, fontSize: 8, color: '#64748B', alignment: 'center' },
-            { text: `صفحه ${page.toLocaleString('fa-IR')} از ${pages.toLocaleString('fa-IR')}`, fontSize: 8, color: '#64748B', alignment: 'left' },
+            { text: `صفحه ${faDigits(page)} از ${faDigits(pages)}`, fontSize: 8, color: '#64748B', alignment: 'left' },
           ],
         };
       },
@@ -392,8 +400,8 @@ export async function POST(request: NextRequest) {
           table: {
             widths: ['*', '*', '*'],
             body: [[
-              { text: `تعداد برنامه‌ها\n${shows.length.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
-              { text: `تعداد ژانرها\n${categories.size.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
+              { text: `تعداد برنامه‌ها\n${faNum(shows.length)}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
+              { text: `تعداد ژانرها\n${faNum(categories.size)}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
               { text: `تاریخ گزارش\n${todayFa}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
             ]],
           },
@@ -440,7 +448,7 @@ export async function POST(request: NextRequest) {
                 { text: 'توضیحات', bold: true, color: '#FFFFFF', fillColor: brandGreen },
               ],
               ...shows.map((show, index) => [
-                (index + 1).toLocaleString('fa-IR'),
+                faDigits(index + 1),
                 text(show.name),
                 text(show.category),
                 [
@@ -455,17 +463,17 @@ export async function POST(request: NextRequest) {
                   `عناصر: ${text(show.elements)}`,
                   `مصالح: ${text(show.materials)}`,
                   `رنگ: ${text(show.colors)}`,
-                  `ظرفیت بهره‌برداری: ${text(show.operationalCapacity)}`,
+                  `ظرفیت بهره‌برداری: ${normalizePersianDisplay(text(show.operationalCapacity))}`,
                   `برچسب‌ها: ${text((show.tags || []).join('، '))}`,
                   `ویدئوها: ${text((show.videos || []).join('، '))}`,
                   `یوتیوب: ${text(show.youtube)}`,
                   `IMDb: ${text(show.imdb)}`,
                   `ویکی‌پدیا: ${text(show.wikipedia)}`,
-                  `متن انتشار: ${text(show.socialPost)}`,
+                  `متن انتشار: ${normalizePersianDisplay(text(show.socialPost))}`,
                   `فیلم: ${show.isFilm ? 'بله' : 'خیر'}`,
                   `در ژانر دکور: ${show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'}`,
                 ].join('\n'),
-                [show.summary, show.descriptionFa].filter((value) => typeof value === 'string' && value.trim()).join('\n\n') || '—',
+                [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n\n') || '—',
               ]),
             ],
           },

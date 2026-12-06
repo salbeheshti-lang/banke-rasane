@@ -20,6 +20,8 @@
  * loaded (offline/PWA edge cases), so publishing never breaks.
  */
 
+import { fixZwnj } from './persian-text';
+
 export interface SocialCoverInput {
   /** Program artwork (image element, or a video element for first-frame covers). */
   cover?: CanvasImageSource | null;
@@ -159,10 +161,12 @@ function drawProgramName(
   minFontSize: number
 ) {
   const family = 'Vazirmatn, Tahoma, sans-serif';
-  const name = String(rawName || 'برنامه منتخب')
+  // Repair the نیم‌فاصله the machine translator stripped ("گفتوگومحور" →
+  // "گفت‌وگو‌محور") so the typeset name reads correctly on the cover.
+  const name = fixZwnj(String(rawName || 'برنامه منتخب')
     .replace(/\s+/g, ' ')
     .replace(/\s+-\s+/g, ' – ')
-    .trim() || 'برنامه منتخب';
+    .trim()) || 'برنامه منتخب';
   // Persian/Arabic names need an RTL paragraph direction; Latin names must
   // stay LTR or bidi reordering detaches dashes and punctuation.
   const isRtl = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(name);

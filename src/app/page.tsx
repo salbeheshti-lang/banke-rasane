@@ -14,6 +14,9 @@ import {
   buildSelectionPostText,
   TELEGRAM_CAPTION_LIMIT,
 } from '@/lib/social-post-text';
+import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from '@/lib/jalali-date';
+import type { JalaliDate } from '@/lib/jalali-date';
+import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
 
 // Lazy client-side PDF generator hook (registered from app start so the
 // live acceptance tests and power users can always produce the exact report
@@ -4353,7 +4356,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
         </h3>
 
         <p className="text-xs line-clamp-2 mb-3" style={{ color: '#99f6e4' }}>
-          {show.summary && show.summary !== '—' ? show.summary : show.category}
+          {show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : show.category}
         </p>
 
         {/* Section-specific genre tags (emerald badges) */}
@@ -4488,7 +4491,7 @@ function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, o
           )}
         </div>
         <h3 className="font-bold text-sm mb-1 truncate" style={{ direction: 'rtl', textAlign: 'right', color: '#f0fdf4' }}>{show.name}</h3>
-        <p className="text-xs truncate" style={{ color: '#99f6e4' }}>{show.summary && show.summary !== '—' ? show.summary : show.category}</p>
+        <p className="text-xs truncate" style={{ color: '#99f6e4' }}>{show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : show.category}</p>
         {(genreTags.length > 0 || userTags.length > 0) && (
           <div className="flex items-center gap-1 flex-wrap mt-1.5">
             {genreTags.map(t => (
@@ -4626,13 +4629,13 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           {/* Persian description */}
           <div className="mb-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
             <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه</h4>
-            <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.8 }}>{show.descriptionFa}</p>
+            <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.8 }}>{normalizePersianDisplay(show.descriptionFa || '')}</p>
           </div>
 
           <section className="mb-6 p-4 rounded-xl" style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.24)' }}>
             <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>ظرفیت بهره‌برداری</h4>
             {show.operationalCapacity?.trim() ? (
-              <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap' }}>{show.operationalCapacity}</p>
+              <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap' }}>{normalizePersianDisplay(show.operationalCapacity || '')}</p>
             ) : (
               <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.62)' }}>این بخش هنوز توسط مدیر تکمیل نشده است.</p>
             )}
@@ -4875,7 +4878,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           {show.summary && show.summary !== '—' && (
             <div className="mt-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
               <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصهٔ دکور</h4>
-              <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.7 }}>{show.summary}</p>
+              <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.7 }}>{normalizePersianDisplay(show.summary || '')}</p>
             </div>
           )}
 
@@ -4967,7 +4970,7 @@ function DetailField({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <div className="text-xs font-bold mb-1" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>{label}</div>
-      <div className="text-sm" style={{ color: '#f0fdf4' }}>{value || '—'}</div>
+      <div className="text-sm" style={{ color: '#f0fdf4' }}>{value ? normalizePersianDisplay(value) : '—'}</div>
     </div>
   );
 }
@@ -5155,8 +5158,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const updated = { ...form };
       if (info.title && !updated.name) updated.name = info.title;
       if (info.description && !updated.descriptionFa) {
-        updated.descriptionFa = info.description;
-        if (!updated.summary) updated.summary = info.description.substring(0, 200);
+        // Machine-translated descriptions arrive with the نیم‌فاصله stripped
+        // ("تختهسیاه… میشود") — normalise once, at the entry point, so the
+        // stored text and every export start clean.
+        const cleanDescription = normalizePersianDisplay(info.description);
+        updated.descriptionFa = cleanDescription;
+        if (!updated.summary) updated.summary = cleanDescription.substring(0, 200);
       }
       if (info.country && !updated.country) updated.country = info.country;
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
@@ -5174,7 +5181,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         updated.youtube = `https://www.youtube.com/results?search_query=${encodeURIComponent(updated.name)}`;
       }
       if (updated.name && !updated.socialPost) {
-        updated.socialPost = `🎬 ${updated.name}\\n\\n📝 ${updated.descriptionFa || ''}\\n\\n#بانک_رسانه #تاک_شو`;
+        updated.socialPost = `🎬 ${updated.name}\\n\\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\\n\\n#بانک_رسانه #تاک_شو`;
       }
       setForm(updated);
 
@@ -5349,7 +5356,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     if (!finalForm.socialPost) {
       finalForm.socialPost = `🎬 ${finalForm.name}
 
-📝 ${finalForm.descriptionFa}
+📝 ${fixZwnj(finalForm.descriptionFa)}
 
 #بانک_رسانه #تاک‌شو`;
     }
@@ -5635,8 +5642,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           onMetadata={(info) => setForm((prev) => ({
             ...prev,
             name: prev.name || info.title || '',
-            descriptionFa: prev.descriptionFa || info.description || '',
-            summary: prev.summary || (info.description || '').slice(0, 200),
+            descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
+            summary: prev.summary || normalizePersianDisplay((info.description || '').slice(0, 200)),
             country: prev.country || info.country || '',
             imdb: prev.imdb || info.imdbUrl || '',
             wikipedia: prev.wikipedia || info.wikiUrl || '',
@@ -5656,8 +5663,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           onMetadata={(info) => setForm((prev) => ({
             ...prev,
             name: prev.name || info.title || '',
-            descriptionFa: prev.descriptionFa || info.description || '',
-            summary: prev.summary || (info.description || '').slice(0, 200),
+            descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
+            summary: prev.summary || normalizePersianDisplay((info.description || '').slice(0, 200)),
             country: prev.country || info.country || '',
             imdb: prev.imdb || info.imdbUrl || '',
             wikipedia: prev.wikipedia || info.wikiUrl || '',
@@ -8072,6 +8079,25 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const [generateNonce, setGenerateNonce] = useState(0);
   const [savingDefaults, setSavingDefaults] = useState(false);
   const [defaultsStatus, setDefaultsStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+  // Report date (Jalali) — defaults to today in Tehran; the operator can pick
+  // any other date for the report. Pure-JS conversion (jalali-date.ts) so the
+  // value is correct on every runtime, including bundled Electron/Bun builds
+  // whose fa-IR calendar data cannot be trusted.
+  const [reportDate, setReportDate] = useState<JalaliDate>(() => todayJalali());
+  const reportYears = useMemo(() => {
+    const now = todayJalali();
+    const years: number[] = [];
+    for (let y = now.jy - 15; y <= now.jy + 3; y += 1) years.push(y);
+    return years;
+  }, []);
+  const setReportDatePart = (patch: Partial<JalaliDate>) => {
+    setReportDate((prev) => {
+      const jy = patch.jy ?? prev.jy;
+      const jm = patch.jm ?? prev.jm;
+      const jd = patch.jd ?? prev.jd;
+      return { jy, jm, jd: Math.min(jd, jalaliMonthLength(jy, jm)) };
+    });
+  };
 
   const fallbackTitle = t('reports.report1Title');
   const fallbackSubtitle = t('app.tagline');
@@ -8079,8 +8105,8 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const reportSubtitle = editSubtitle || subtitle || savedReportSettings?.subtitle || fallbackSubtitle;
   const reportOrganization = editOrg || organization || savedReportSettings?.organization || 'مانیتورینگ مرکز طرح و برنامه سیما';
   const previewKey = useMemo(
-    () => JSON.stringify({ shows, generateNonce, fieldsReady }),
-    [shows, generateNonce, fieldsReady],
+    () => JSON.stringify({ shows, generateNonce, fieldsReady, reportDate }),
+    [shows, generateNonce, fieldsReady, reportDate],
   );
   const pdfReady = format === 'pdf' && !!pdfPreviewBlob && !!pdfPreviewUrl && pdfPreviewKey === previewKey;
   const pdfPreviewLoading = format === 'pdf' && !pdfReady && !pdfPreviewError;
@@ -8207,6 +8233,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             subtitle: effectiveSubtitle,
             organization: effectiveOrganization,
             reportText: effectiveReportText,
+            reportDate,
           }),
           signal: controller.signal,
         });
@@ -8282,6 +8309,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
               reportText: effectiveReportText,
               appLogoDataUrl,
               organizationLogoDataUrl,
+              reportDate,
             });
             applyPreviewBlob(clientBlob);
             return;
@@ -8361,14 +8389,14 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     s.materials || '',
     s.colors || '',
     s.lighting || '',
-    s.operationalCapacity || '',
-    s.summary || '',
-    s.descriptionFa || '',
+    normalizePersianDisplay(s.operationalCapacity || ''),
+    normalizePersianDisplay(s.summary || ''),
+    normalizePersianDisplay(s.descriptionFa || ''),
     (s.tags || []).join('، '),
     s.youtube || '',
     s.imdb || '',
     s.wikipedia || '',
-    s.socialPost || '',
+    normalizePersianDisplay(s.socialPost || ''),
     (s.images || []).map((image) => image.startsWith('data:') ? 'تصویر ذخیره‌شده' : image).join(' | ') || (s.imageSource ? 'تصویر ذخیره‌شده (' + s.imageSource + ')' : ''),
     (s.videos || []).join(' | '),
     s.isFilm ? 'بله' : 'خیر',
@@ -8478,6 +8506,65 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                 <div className="text-2xl font-bold" style={{ color: format === 'pdf' ? '#dc2626' : '#0d7c4a' }}>{format.toUpperCase()}</div>
               </div>
             </div>
+            {format === 'pdf' && (
+              <div className="mt-3 pt-3" style={{ borderTop: '1px solid rgba(13, 124, 74, 0.18)' }}>
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                  <span className="text-xs font-bold" style={{ color: '#99f6e4' }}>📅 تاریخ گزارش (شمسی)</span>
+                  <button
+                    type="button"
+                    onClick={() => setReportDate(todayJalali())}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold"
+                    style={{ background: 'rgba(13,124,74,0.15)', color: '#a7f3d0', border: '1px solid rgba(13,124,74,0.4)' }}
+                  >
+                    امروز
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="block">
+                    <span className="text-[10px] block mb-1" style={{ color: 'rgba(244,255,255,0.55)' }}>روز</span>
+                    <select
+                      value={reportDate.jd}
+                      onChange={(e) => setReportDatePart({ jd: Number(e.target.value) })}
+                      className="w-full px-2 py-2 rounded-lg text-sm"
+                      style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none', direction: 'rtl' }}
+                    >
+                      {Array.from({ length: jalaliMonthLength(reportDate.jy, reportDate.jm) }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d} style={{ color: '#172B22' }}>{faDigits(d)}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] block mb-1" style={{ color: 'rgba(244,255,255,0.55)' }}>ماه</span>
+                    <select
+                      value={reportDate.jm}
+                      onChange={(e) => setReportDatePart({ jm: Number(e.target.value) })}
+                      className="w-full px-2 py-2 rounded-lg text-sm"
+                      style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none', direction: 'rtl' }}
+                    >
+                      {JALALI_MONTHS.map((month, index) => (
+                        <option key={month} value={index + 1} style={{ color: '#172B22' }}>{month}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] block mb-1" style={{ color: 'rgba(244,255,255,0.55)' }}>سال</span>
+                    <select
+                      value={reportDate.jy}
+                      onChange={(e) => setReportDatePart({ jy: Number(e.target.value) })}
+                      className="w-full px-2 py-2 rounded-lg text-sm"
+                      style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none', direction: 'rtl' }}
+                    >
+                      {reportYears.map((y) => (
+                        <option key={y} value={y} style={{ color: '#172B22' }}>{faDigits(y)}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <p className="text-[11px] mt-2" style={{ color: 'rgba(244,255,255,0.55)' }}>
+                  تاریخ درج‌شده در گزارش: {formatJalaliFull(reportDate)}
+                </p>
+              </div>
+            )}
             {format === 'pdf' && canEditReport && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                 <label className="block">

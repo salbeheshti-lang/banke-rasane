@@ -17,6 +17,8 @@
 // can produce the exact same file the UI produces.
 
 import type { NextRequest } from 'next/server';
+import { resolveReportDate, formatJalaliFull } from './jalali-date';
+import { faDigits, faNum, normalizePersianDisplay } from './persian-text';
 
 export interface PdfShowRow {
   num?: number;
@@ -56,6 +58,8 @@ export interface ReportPdfPayload {
   reportText: string;
   appLogoDataUrl: string;
   organizationLogoDataUrl: string;
+  /** Report date chosen in the export modal (Jalali). Falls back to today in Tehran. */
+  reportDate?: { jy: number; jm: number; jd: number };
 }
 
 const CLIENT_ORGANIZATION_FA = 'مانیتورینگ مرکز طرح و برنامه سیما';
@@ -83,7 +87,12 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
   const organizationLogoDataUrl = p.organizationLogoDataUrl;
   const clientLogoDataUrl = organizationLogoDataUrl;
 
-  const todayFa = new Date().toLocaleDateString('fa-IR');
+  // Report date — pure-JS Jalali conversion (never trust the runtime's
+  // fa-IR calendar data: bundled Bun/Node builds with stripped ICU silently
+  // return a Gregorian date). resolveReportDate also honours the date picked
+  // in the export modal.
+  const todayFa = formatJalaliFull(resolveReportDate(p.reportDate));
+  const faPercent = (ratio: number) => faDigits((ratio * 100).toFixed(1)).replace('.', '٫') + '٪';
   const brandGreen = '#075B3B';
   const lightGreen = '#E8F5EE';
 
@@ -94,7 +103,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
   }
   const categoryRows = [...categories.entries()]
     .sort((a, b) => b[1] - a[1])
-    .map(([category, count]) => [category, count.toLocaleString('fa-IR'), (count / shows.length * 100).toFixed(1) + '٪']);
+    .map(([category, count]) => [category, faNum(count), faPercent(count / shows.length)]);
 
   // ── Running header on EVERY page except the dedicated cover.
   const headerColumns: any[] = [];
@@ -132,7 +141,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
         columns: [
           { text: organization, fontSize: 8, color: '#64748B', alignment: 'right' },
           { text: CLIENT_ORGANIZATION_FA, fontSize: 8, color: '#64748B', alignment: 'center' },
-          { text: `صفحه ${page.toLocaleString('fa-IR')} از ${pages.toLocaleString('fa-IR')}`, fontSize: 8, color: '#64748B', alignment: 'left' },
+          { text: `صفحه ${faDigits(page)} از ${faDigits(pages)}`, fontSize: 8, color: '#64748B', alignment: 'left' },
         ],
       };
     },
@@ -209,8 +218,8 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
         table: {
           widths: ['*', '*', '*'],
           body: [[
-            { text: `تعداد برنامه‌ها\n${shows.length.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
-            { text: `تعداد ژانرها\n${categories.size.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
+            { text: `تعداد برنامه‌ها\n${faNum(shows.length)}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
+            { text: `تعداد ژانرها\n${faNum(categories.size)}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
             { text: `تاریخ گزارش\n${todayFa}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
           ]],
         },
@@ -250,7 +259,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
               { text: 'توضیحات', bold: true, color: '#FFFFFF', fillColor: brandGreen },
             ],
             ...shows.map((show, index) => [
-              (index + 1).toLocaleString('fa-IR'),
+              faDigits(index + 1),
               text(show.name),
               text(show.category),
               [
@@ -265,17 +274,17 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
                 `عناصر: ${text(show.elements)}`,
                 `مصالح: ${text(show.materials)}`,
                 `رنگ: ${text(show.colors)}`,
-                `ظرفیت بهره‌برداری: ${text(show.operationalCapacity)}`,
+                `ظرفیت بهره‌برداری: ${normalizePersianDisplay(text(show.operationalCapacity))}`,
                 `برچسب‌ها: ${text((show.tags || []).join('، '))}`,
                 `ویدئوها: ${text((show.videos || []).join('، '))}`,
                 `یوتیوب: ${text(show.youtube)}`,
                 `IMDb: ${text(show.imdb)}`,
                 `ویکی‌پدیا: ${text(show.wikipedia)}`,
-                `متن انتشار: ${text(show.socialPost)}`,
+                `متن انتشار: ${normalizePersianDisplay(text(show.socialPost))}`,
                 `فیلم: ${show.isFilm ? 'بله' : 'خیر'}`,
                 `در ژانر دکور: ${show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'}`,
               ].join('\n'),
-              [show.summary, show.descriptionFa].filter((value) => typeof value === 'string' && value.trim()).join('\n\n') || '—',
+              [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n\n') || '—',
             ]),
           ],
         },

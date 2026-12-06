@@ -9,11 +9,15 @@
  * - Machine-translation spacing artefacts in the stored Persian prose are
  *   repaired before publishing (" ,"→"، ", "2004پخش"→"2004 پخش", stray
  *   blank lines, double spaces…).
+ * - The نیم‌فاصله stripped by the translator is restored (fixZwnj): «میشود»
+ *   → «می‌شود»، «تختهسیاه» → «تخته‌سیاه»، «گلدانهایی» → «گلدان‌هایی»…
  * - The caption is composed to fit ONE Telegram/Bale media caption (1024
  *   characters). Sections are dropped whole in a fixed priority order before
  *   any text is cut, and the description itself is only ever shortened at a
  *   complete-sentence boundary — never mid-word, never mid-sentence.
  */
+
+import { fixZwnj } from './persian-text';
 
 /** The subset of a programme record the caption is built from. */
 export interface ProgramPostShow {
@@ -98,7 +102,9 @@ export function normalizePersianProse(raw: string): string {
   text = text.replace(new RegExp(`([0-9A-Za-z])(?=[${PERSIAN_LETTER_CLASS}])`, 'g'), '$1 ');
   text = text.replace(new RegExp(`([${PERSIAN_LETTER_CLASS}])(?=[0-9A-Za-z])`, 'g'), '$1 ');
   // 5. Collapse any double spaces the rules above may have produced.
-  return text.replace(/ {2,}/g, ' ').trim();
+  text = text.replace(/ {2,}/g, ' ').trim();
+  // 6. Restore the نیم‌فاصله the machine translator stripped.
+  return fixZwnj(text);
 }
 
 /** Collapse whitespace inside a short label/value without touching punctuation. */
