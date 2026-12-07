@@ -612,6 +612,7 @@ const ALL_PERMISSIONS = {
 function getUserPermissions(user) {
   if (!user) return new Set();
   if (isSuperAdmin(user) || user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS));
+  if (user.role === 'editor') return new Set(['add_shows', 'edit_shows', 'export_reports']);
   if (user.role === 'admin') {
     const stored = String(user.permissions || '').trim();
     if (stored === 'NONE') return new Set();
@@ -2041,7 +2042,7 @@ const server = Bun.serve({
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       // Creating an admin requires the create_admins permission
-      const role = ['admin', 'manager', 'viewer'].includes(body.role) ? body.role : 'viewer';
+      const role = ['admin', 'manager', 'editor', 'viewer'].includes(body.role) ? body.role : 'viewer';
       if (role === 'admin' && !hasPermission(admin, 'create_admins')) {
         return json({ error: 'شما اجازه ساخت مدیر جدید ندارید' }, 403, req);
       }
@@ -2128,19 +2129,23 @@ const server = Bun.serve({
         }
       }
 
-      // Only a manager (or the protected super-admin account) can restrict admin permissions.
+      // Managers may restrict admin accounts; admins and managers may grant viewers PDF export.
       let newPerms = target.permissions || '';
       if (Array.isArray(body.permissions)) {
-        if (!(admin.role === 'manager' || isSuperAdmin(admin)) || target.role !== 'admin') return json({ error: 'فقط مدیر می‌تواند اختیارات ادمین را محدود کند' }, 403, req);
-        // Super admin can set any permissions (including empty = revoke all)
-        newPerms = body.permissions.filter(p => ALL_PERMISSIONS[p]).join(',');
-        if (newPerms === '') {
-          newPerms = 'NONE'; // Special marker: explicitly no permissions
-        }
-        logActivity(admin, 'update_permissions', 'user', id, `Changed permissions for "${target.username}" to: ${newPerms}`);
+        const canEditTargetPermissions =
+          target.role === 'admin'
+            ? (admin.role === 'manager' || isSuperAdmin(admin))
+            : target.role === 'viewer'
+              ? (admin.role === 'admin' || admin.role === 'manager' || isSuperAdmin(admin))
+              : false;
+        if (!canEditTargetPermissions) return json({ error: 'اجازه تغییر اختیارات این نقش را ندارید' }, 403, req);
+        const allowedPermissions = target.role === 'viewer' ? ['export_reports'] : Object.keys(ALL_PERMISSIONS);
+        newPerms = body.permissions.filter(permission => allowedPermissions.includes(permission)).join(',');
+        if (target.role === 'admin' && newPerms === '') newPerms = 'NONE';
+        logActivity(admin, 'update_permissions', 'user', id, `Changed permissions for "${target.username}" to: ${newPerms || 'NONE'}`);
       }
 
-      if (body.role && !['admin', 'manager', 'viewer'].includes(body.role)) return json({ error: 'نقش انتخاب‌شده معتبر نیست' }, 400, req);
+      if (body.role && !['admin', 'manager', 'editor', 'viewer'].includes(body.role)) return json({ error: 'نقش انتخاب‌شده معتبر نیست' }, 400, req);
       if (body.role && body.role !== target.role && target.role === 'admin' && admin.role !== 'manager' && !isSuperAdmin(admin)) return json({ error: 'فقط مدیر می‌تواند نقش ادمین را تغییر دهد' }, 403, req);
 
       // Update name, role, isActive, and permissions
