@@ -14,13 +14,21 @@ export async function POST(request: NextRequest) {
   }
 
   let body: any;
-  try { body = await request.json(); } catch {
+  try {
+    const raw = await request.text();
+    if (raw.length > 8192) return NextResponse.json({ ok: false, error: 'درخواست بیش از حد بزرگ است' }, { status: 413 });
+    body = JSON.parse(raw);
+  } catch {
     return NextResponse.json({ ok: false, error: 'درخواست نامعتبر است' }, { status: 400 });
   }
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some((key) => !['platform', 'destination', 'showNums'].includes(key))) {
+    return NextResponse.json({ ok: false, error: 'فقط پلتفرم، نوع مقصد و شناسه برنامه‌های آرشیو پذیرفته می‌شود' }, { status: 400 });
+  }
 
-  const platform = body?.platform;
-  const destination = body?.destination;
-  const showNums = body?.showNums;
+  const platform = body.platform;
+  const destination = body.destination;
+  const showNums = body.showNums;
   if (!['telegram', 'bale'].includes(platform) ||
       !['official', 'personal'].includes(destination) ||
       !Array.isArray(showNums) || showNums.length < 1 || showNums.length > 10 ||
