@@ -49,8 +49,8 @@ async function localCheck() {
   const thumbnailEnd = pageSource.indexOf('function generateThumbnailColors', thumbnailStart);
   assert(thumbnailStart >= 0 && thumbnailEnd > thumbnailStart, 'Archive card thumbnail resolver must exist');
   const thumbnailSource = pageSource.slice(thumbnailStart, thumbnailEnd);
-  assert(thumbnailSource.includes('const inlineImage = [...images].reverse().find') && thumbnailSource.includes('base64,'), 'Archive cards must render the newest optimized imported image data URL');
-  assert(thumbnailSource.indexOf('inlineImage') < thumbnailSource.indexOf('externalUrl'), 'Stored optimized images must be preferred over remote hotlinks');
+  assert(thumbnailSource.includes('const cardImages = Array.isArray(show.programImages)') && thumbnailSource.includes('const latestProgramImage = [...cardImages].reverse().find(isRenderableImage)'), 'Archive cards must render the newest programme poster before decor/studio images');
+  assert(thumbnailSource.includes('show.imageSource') && thumbnailSource.includes('getApiUrl(\'api/image/\' + show.num + '?v='), 'Database-backed programme images must be cache-busted without a login gate');
 
   const pdfSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
   assert(pdfSource.includes('getCloudflareContext'), 'PDF logo loader must access Cloudflare runtime bindings');
