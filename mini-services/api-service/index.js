@@ -518,6 +518,67 @@ function showToValues(s) {
 }
 
 
+const SOCIAL_PERSIAN_LETTERS = '\\u0621-\\u063A\\u0641-\\u064A\\u067E\\u0686\\u0698\\u06A9\\u06AF\\u06CC\\u06C0-\\u06C3\\u0750-\\u077F';
+
+function normalizeSocialProse(value) {
+  let text = String(value || '').normalize('NFKC').replace(/\\r\\n?/g, '\\n');
+  text = text.replace(/[ \\t]+/g, ' ').replace(/[ \\t]*\\n[ \\t]*/g, '\\n').trim();
+  text = text.replace(/\\s+([،؛.؟!…:])/g, '$1');
+  text = text.replace(new RegExp('([،؛.؟!…:])(?=[' + SOCIAL_PERSIAN_LETTERS + '])', 'g'), '$1 ');
+  text = text.replace(new RegExp('([0-9A-Za-z])(?=[' + SOCIAL_PERSIAN_LETTERS + '])', 'g'), '$1 ');
+  text = text.replace(new RegExp('([' + SOCIAL_PERSIAN_LETTERS + '])(?=[0-9A-Za-z])', 'g'), '$1 ');
+  text = text.replace(/ {2,}/g, ' ');
+  text = text.replace(new RegExp('(^|[^' + SOCIAL_PERSIAN_LETTERS + '])(می|نمی)(?=[' + SOCIAL_PERSIAN_LETTERS + '])', 'g'), '$1$2‌');
+  text = text.replace(new RegExp('([' + SOCIAL_PERSIAN_LETTERS + '])(ها|های|هایی|تر|ترین)(?=$|[\\s،؛.؟!…:])', 'g'), '$1‌$2');
+  return text.replace(/\\n{3,}/g, '\\n\\n').trim();
+}
+
+function mergeDistinctSocialText(values) {
+  const unique = [];
+  for (const raw of values) {
+    const value = normalizeSocialProse(raw);
+    if (!value || value === '—') continue;
+    const match = unique.findIndex(existing => existing === value || existing.includes(value) || value.includes(existing));
+    if (match >= 0) {
+      if (value.length > unique[match].length) unique[match] = value;
+    } else unique.push(value);
+  }
+  return unique.join('\\n\\n');
+}
+
+function buildArchiveSocialCaption(show) {
+  const title = normalizeSocialProse(show.name);
+  const category = normalizeSocialProse(String(show.category || '').split('|').map(value => value.trim()).filter(Boolean)[0] || '');
+  const country = normalizeSocialProse(show.country);
+  const about = mergeDistinctSocialText([show.descriptionFa, show.summary]);
+  const customPost = normalizeSocialProse(show.socialPost);
+  const capacity = normalizeSocialProse(show.operational_capacity);
+  const specs = [
+    ['سبک دکور', show.style], ['اندازهٔ استودیو', show.size], ['تماشاگر', show.viewers],
+    ['جلوه‌ها', show.effects], ['چیدمان', show.layout], ['نورپردازی', show.lighting],
+    ['عناصر دکور', show.elements], ['مواد', show.materials], ['رنگ‌آمیزی', show.colors],
+  ].filter(([, value]) => typeof value === 'string' && value.trim() && value.trim() !== '—')
+    .map(([label, value]) => '• ' + label + ': ' + normalizeSocialProse(value));
+  let tags = [];
+  try { tags = JSON.parse(show.tags || '[]'); } catch {}
+  const tagLine = Array.isArray(tags) ? tags.filter(value => typeof value === 'string' && value.trim()).map(value => '#' + value.trim().replace(/^#/, '')).join(' ') : '';
+  const links = [['IMDb', show.imdb], ['ویکی‌پدیا', show.wikipedia], ['YouTube', show.youtube]]
+    .filter(([, value]) => typeof value === 'string' && value.trim() && value.trim() !== '—')
+    .map(([label, value]) => '• ' + label + ': ' + String(value).trim());
+  const blocks = [];
+  if (title) blocks.push('🎬 ' + title);
+  const meta = [category ? '🗂 دسته‌بندی: ' + category : '', country ? '🌍 کشور: ' + country : ''].filter(Boolean);
+  if (meta.length) blocks.push(meta.join(' | '));
+  if (about) blocks.push('📝 معرفی و توضیحات برنامه\\n' + about);
+  if (customPost && customPost !== about && !about.includes(customPost) && !customPost.includes(about)) blocks.push('✍️ توضیح تکمیلی انتشار\\n' + customPost);
+  if (capacity) blocks.push('⚙️ ظرفیت بهره‌برداری\\n' + capacity);
+  if (specs.length) blocks.push('🎨 ویژگی‌های دکور و صحنه\\n' + specs.join('\\n'));
+  if (tagLine) blocks.push('🔖 ' + tagLine);
+  if (links.length) blocks.push('🔗 منابع\\n' + links.join('\\n'));
+  blocks.push('#بانک_رسانه #برنامه_تلویزیونی');
+  return blocks.join('\\n\\n').trim();
+}
+
 function normalizeCatalogValue(value) {
   return String(value || '').normalize('NFKC').toLowerCase()
     .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[ۀة]/g, 'ه')
@@ -1563,24 +1624,15 @@ const server = Bun.serve({
       }
 
       const rows = db.prepare(
-        'SELECT num, name, category, summary, descriptionFa, socialPost, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (' +
+        'SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (' +
         showNums.map(() => '?').join(',') + ') ORDER BY num'
       ).all(...showNums);
       if (rows.length !== showNums.length) return json({ error: 'یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد' }, 404, req);
 
       // Caption is composed only from persisted archive fields. The browser
       // cannot replace titles, descriptions, media, or the publication text.
-      const caption = rows.map(show => {
-        const title = String(show.name || '').trim();
-        const category = String(show.category || '').split('|').map(v => v.trim()).filter(Boolean)[0] || '';
-        const prepared = String(show.socialPost || show.summary || show.descriptionFa || '').trim();
-        return [title ? '🎬 ' + title : '', category ? 'دسته‌بندی: ' + category : '', prepared].filter(Boolean).join('\n');
-      }).filter(Boolean).join('\n\n').trim();
+      const caption = rows.map(buildArchiveSocialCaption).filter(Boolean).join('\\n\\n').trim();
       if (!caption) return json({ error: 'برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد' }, 400, req);
-
-      const hasMedia = rows.length === 1 && (!!rows[0].image_data || String(rows[0].program_images || '[]') !== '[]' || String(rows[0].videos || '[]') !== '[]');
-      const maxCaption = hasMedia ? 1024 : 4096;
-      if (caption.length > maxCaption) return json({ error: 'متن آماده ' + caption.length + ' نویسه است و از سقف ' + maxCaption + ' بیشتر است' }, 400, req);
 
       let auditId = null;
       try {
@@ -1686,11 +1738,7 @@ const server = Bun.serve({
 
           if (imageBytes) {
             try {
-              imageBytes = await composeBrandedSocialCover({
-                artwork: imageBytes,
-                title: show.name,
-                programLogo: programLogoBytes,
-              });
+              imageBytes = await composeBrandedSocialCover({ artwork: imageBytes });
               imageMime = 'image/jpeg';
               imageUrl = '';
             } catch (error) {
@@ -1728,6 +1776,13 @@ const server = Bun.serve({
         let methodName;
         const hasVideo = !!(videoBytes || videoUrl);
         const hasImage = !!(imageBytes || imageUrl);
+        // Keep every section in a single post. Bale supports long captions;
+        // Telegram media captions retain their shorter platform limit.
+        const maxCaption = platform === 'bale' ? 4096 : (hasVideo || hasImage ? 1024 : 4096);
+        if (caption.length > maxCaption) {
+          markAuditFailure('complete caption exceeds the single-post platform limit');
+          return json({ error: 'متن کامل برنامه ' + caption.length + ' نویسه است و از سقف یک پست (' + maxCaption + ') بیشتر است؛ هیچ بخشی حذف یا به پیام جداگانه تبدیل نشد' }, 400, req);
+        }
         if (hasVideo && hasImage) {
           const media = [
             { type: 'video', media: videoBytes ? 'attach://program_video' : videoUrl, caption },
