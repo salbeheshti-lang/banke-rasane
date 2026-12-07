@@ -2,9 +2,9 @@ name: Quality checks
 
 on:
   push:
-    branches: [main, 'fix/**', 'feat/**']
+    branches: [main, 'fix/**', 'feat/**', 'release/exe-ready-current-main-2026-11-27']
   pull_request:
-    branches: [main, 'fix/**', 'feat/**']
+    branches: [main, 'fix/**', 'feat/**', 'release/exe-ready-current-main-2026-11-27']
 
 permissions:
   contents: read
