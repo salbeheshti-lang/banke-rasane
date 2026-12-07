@@ -11,7 +11,8 @@ const MIME_EXTENSIONS = new Map([
   ['application/msword', 'doc'], ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx'],
   ['application/vnd.ms-excel', 'xls'], ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx'],
   ['application/vnd.ms-powerpoint', 'ppt'], ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'pptx'],
-  ['text/plain', 'txt'], ['text/csv', 'csv'], ['application/zip', 'zip'], ['application/octet-stream', 'bin'],
+  ['text/plain', 'txt'], ['text/csv', 'csv'], ['application/zip', 'zip'],
+  ['application/x-sqlite3', 'sqlite'], ['application/vnd.sqlite3', 'sqlite'], ['application/octet-stream', 'bin'],
 ]);
 
 const CATEGORY_MAX_BYTES = Object.freeze({
