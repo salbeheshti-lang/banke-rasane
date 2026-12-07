@@ -188,7 +188,6 @@ export async function POST(request: NextRequest) {
         method: 'sendMediaGroup',
         messageIds: Array.isArray(tgData.result) ? tgData.result.map((item: any) => item.message_id) : [],
         captionLength: caption.length,
-        ...(fitted.trimmed ? { captionTrimmed: true } : {}),
       });
     }
 
