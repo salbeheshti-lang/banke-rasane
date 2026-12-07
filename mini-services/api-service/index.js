@@ -44,22 +44,11 @@ const APP_DATA_DIR = process.env.BANKRESANEH_DATA_DIR
 const REPORT_SETTINGS_FILE = join(APP_DATA_DIR, 'report-settings.json');
 const REPORT_LOGO_FILE = join(APP_DATA_DIR, 'report-logo.bin');
 const REPORT_LOGO_META_FILE = join(APP_DATA_DIR, 'report-logo-meta.json');
-const SUGGESTIONS_SETTINGS_FILE = join(APP_DATA_DIR, 'suggestions-settings.json');
 try { if (!existsSync(APP_DATA_DIR)) mkdirSync(APP_DATA_DIR, { recursive: true }); } catch {}
-const DEFAULT_SUGGESTIONS_SETTINGS = {
-  enabled: true,
-  adminViewAllowed: true,
-  updatedAt: null,
-};
-function readSuggestionsSettings() {
-  let saved = {};
-  try { if (existsSync(SUGGESTIONS_SETTINGS_FILE)) saved = JSON.parse(readFileSync(SUGGESTIONS_SETTINGS_FILE, 'utf8')); } catch {}
-  return { ...DEFAULT_SUGGESTIONS_SETTINGS, ...saved };
-}
 const DEFAULT_REPORT_SETTINGS = {
   title: 'گزارش جامع آرشیو برنامه‌های تلویزیونی',
   subtitle: 'بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی',
-  organization: 'مانیتورینگ مرکز طرح و برنامه سیما',
+  organization: 'بانک رسانه',
   reportText: 'این گزارش به‌صورت خودکار از داده‌های انتخاب‌شده در آرشیو بانک رسانه تهیه شده است. اطلاعات و دسته‌بندی‌ها مطابق داده‌های ثبت‌شده در زمان تهیه گزارش هستند.',
 };
 
@@ -141,7 +130,6 @@ db.exec(`
     wikipedia    TEXT NOT NULL DEFAULT '',
     socialPost   TEXT NOT NULL DEFAULT '',
     images       TEXT NOT NULL DEFAULT '[]',
-    program_images TEXT NOT NULL DEFAULT '[]',
     videos       TEXT NOT NULL DEFAULT '[]',
     program_logo_index INTEGER NOT NULL DEFAULT -1
   );
@@ -189,10 +177,6 @@ function addColumnIfMissing(table, column, definition) {
   }
 }
 
-// Upgrade existing SQLite installations before SHOW_COLUMNS uses these fields.
-addColumnIfMissing('shows', 'program_images', "TEXT NOT NULL DEFAULT '[]'");
-addColumnIfMissing('shows', 'videos', "TEXT NOT NULL DEFAULT '[]'");
-addColumnIfMissing('shows', 'program_logo_index', 'INTEGER NOT NULL DEFAULT -1');
 addColumnIfMissing('users', 'name', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'last_seen', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'job_title', "TEXT NOT NULL DEFAULT ''");
@@ -201,9 +185,6 @@ addColumnIfMissing('users', 'deputy', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'phone', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
-// Password rotation is optional. Clear the legacy forced-rotation flag so
-// accounts created by older builds regain their normal role permissions.
-db.prepare('UPDATE users SET must_change_password = 0 WHERE must_change_password <> 0').run();
 addColumnIfMissing('users', 'is_active', 'INTEGER NOT NULL DEFAULT 1');
 addColumnIfMissing('users', 'is_super_admin', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'permissions', "TEXT NOT NULL DEFAULT ''");
@@ -286,6 +267,7 @@ addColumnIfMissing('shows', 'country', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shows', 'decor_included', 'INTEGER');
 addColumnIfMissing('shows', 'operational_capacity', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shows', 'program_logo_index', 'INTEGER NOT NULL DEFAULT -1');
+addColumnIfMissing('shows', 'program_images', "TEXT NOT NULL DEFAULT '[]'");
 
 // Full-text search index for the archive. Triggers keep it in sync with show edits.
 let showsFtsAvailable = false;
@@ -414,7 +396,7 @@ function publicUser(u, viewer) {
     createdAt: u.created_at, lastSeen: u.last_seen,
     online: u.last_seen && (nowSec() - u.last_seen) < 120,
     jobTitle: u.job_title || '', deputy: u.deputy || '', avatar: u.avatar || '',
-    mustChangePassword: false,
+    mustChangePassword: !!u.must_change_password,
     isActive: !u.is_active ? false : true,
     isSuperAdmin: !!u.is_super_admin,
     permissions: Array.from(perms),
@@ -437,7 +419,7 @@ function normalizePersianPluralSpacing(value) {
 
 function rowToShow(r) {
   if (!r) return null;
-  let images = [], programImages = [], videos = [];
+  let images = [], videos = [], programImages = [];
   try { images = JSON.parse(r.images || '[]'); } catch {}
   try { programImages = JSON.parse(r.program_images || '[]'); } catch {}
   try { videos = JSON.parse(r.videos || '[]'); } catch {}
@@ -458,7 +440,6 @@ function rowToShow(r) {
     //   1. know whether a BLOB image exists (non-empty string)
     //   2. use it as a cache-buster (?v=wikipedia) so cards re-fetch after update
     imageSource: r.image_source || '',
-    hasImage: !!(r.image_data && Number(r.image_data.length || r.image_data.byteLength || 0) > 0),
   };
 }
 
@@ -536,6 +517,36 @@ function rewriteGenreCategory(category, oldName, newName) {
 }
 
 function getUserById(id) { return db.prepare('SELECT * FROM users WHERE id = ?').get(id); }
+function syncShowImageBlob(num, images, programImages) {
+  try {
+    const inlinePattern = /^data:image\/[a-z0-9.+-]+;base64,/i;
+    const dataUrl = (Array.isArray(programImages) ? programImages.find(u => typeof u === 'string' && inlinePattern.test(u)) : null)
+      || (Array.isArray(images) ? images.find(u => typeof u === 'string' && inlinePattern.test(u)) : null);
+    if (dataUrl) {
+      const match = dataUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
+      if (match) {
+        const bytes = Buffer.from(match[2], 'base64');
+        if (bytes.length > 0 && bytes.length <= 3 * 1024 * 1024) {
+          // A fresh timestamp keeps the client cache-buster (?v=…) changing
+          // on every save so browsers re-fetch the new card image.
+          db.prepare('UPDATE shows SET image_data = ?, image_mime = ?, image_source = ? WHERE num = ?')
+            .run(new Uint8Array(bytes), match[1].toLowerCase(), 'upload-' + nowSec(), num);
+          return;
+        }
+      }
+    }
+    // No inline image left in either gallery → clear a stale BLOB so cards
+    // don't keep showing a removed image. External URLs don't need the BLOB.
+    const bothEmpty = (!Array.isArray(images) || images.length === 0)
+      && (!Array.isArray(programImages) || programImages.length === 0);
+    if (bothEmpty) {
+      db.prepare("UPDATE shows SET image_data = NULL, image_source = '' WHERE num = ?").run(num);
+    }
+  } catch (e) {
+    console.warn('[image-sync] failed for show ' + num + ':', e.message);
+  }
+}
+
 function getUserByUsername(username) { return db.prepare('SELECT * FROM users WHERE username = ?').get(username); }
 function getUserByToken(token) {
   const row = db.prepare('SELECT user_id FROM sessions WHERE token = ? AND expires > ?').get(token, nowSec());
@@ -615,7 +626,7 @@ function hasPermission(user, perm) {
 // Require a specific permission (not just a role).
 function requirePermission(req, perm) {
   const user = requireUser(req);
-  if (!user) return null;
+  if (!user || user.must_change_password) return null;
   if (!hasPermission(user, perm)) return null;
   return user;
 }
@@ -624,6 +635,7 @@ function requirePermission(req, perm) {
 function permissionFailure(req, message = 'Forbidden') {
   const user = requireUser(req);
   if (!user) return json({ error: 'Unauthorized' }, 401, req);
+  if (user.must_change_password) return json({ error: 'Password change required' }, 403, req);
   return json({ error: message }, 403, req);
 }
 
@@ -637,8 +649,7 @@ function requireUser(req) {
 }
 function requireRole(req, roles) {
   const user = requireUser(req);
-  // Authentication and role checks are independent of optional password changes.
-  if (!user || !roles.includes(user.role)) return null;
+  if (!user || user.must_change_password || !roles.includes(user.role)) return null;
   return user;
 }
 
@@ -892,16 +903,16 @@ async function seedDefaultAdmin() {
 
   if (existing.c === 0) {
     const initialHash = IS_LOOPBACK_HOST ? sha256('admin') : await hashPassword(INITIAL_ADMIN_PASSWORD);
-    db.prepare('INSERT INTO users (username, password_hash, role, name, must_change_password) VALUES (?, ?, ?, ?, 0)')
+    db.prepare('INSERT INTO users (username, password_hash, role, name, must_change_password) VALUES (?, ?, ?, ?, 1)')
       .run('admin', initialHash, 'admin', 'مدیر سیستم');
-    console.log('[seed] created default admin using the configured initial credential');
+    console.log('[seed] created default admin; password change is required at first login');
   } else if (stillUsingPublicDefault) {
     if (!IS_LOOPBACK_HOST) {
-      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?')
+      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?')
         .run(await hashPassword(INITIAL_ADMIN_PASSWORD), defaultAdmin.id);
       console.log('[security] replaced public default admin credential using BANKRESANEH_ADMIN_PASSWORD');
     } else {
-      db.prepare('UPDATE users SET must_change_password = 0 WHERE id = ?').run(defaultAdmin.id);
+      db.prepare('UPDATE users SET must_change_password = 1 WHERE id = ?').run(defaultAdmin.id);
     }
   }
 }
@@ -1119,6 +1130,7 @@ const server = Bun.serve({
     if (pathname === '/api/settings/report' && method === 'GET') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (user.must_change_password) return json({ error: 'Password change required' }, 403, req);
       let saved = {};
       try { if (existsSync(REPORT_SETTINGS_FILE)) saved = JSON.parse(readFileSync(REPORT_SETTINGS_FILE, 'utf8')); } catch {}
       return json({ ...DEFAULT_REPORT_SETTINGS, ...saved }, req);
@@ -1195,43 +1207,6 @@ const server = Bun.serve({
         return json({ ok: true, url: '/api/settings/logo', size: bytes.length }, req);
       } catch (error) {
         return json({ ok: false, error: 'ذخیره لوگوی گزارش ناموفق بود' }, 500, req);
-      }
-    }
-
-    // ----- Suggestions feature settings -----
-    // Manager (super_admin or manage_settings) can enable/disable the user
-    // suggestion box and control whether admins can view the inbox.
-    if (pathname === '/api/settings/suggestions' && method === 'GET') {
-      const user = requireUser(req);
-      if (!user) return json({ error: 'Unauthorized' }, 401, req);
-      const settings = readSuggestionsSettings();
-      const isManager = !!user.is_super_admin || hasPermission(user, 'manage_settings');
-      // Regular users only need to know whether they can submit.
-      if (!isManager) return json({ enabled: settings.enabled }, req);
-      return json(settings, req);
-    }
-    if (pathname === '/api/settings/suggestions' && method === 'POST') {
-      const user = requireUser(req);
-      if (!user) return json({ error: 'Unauthorized' }, 401, req);
-      if (!user.is_super_admin && !hasPermission(user, 'manage_settings')) {
-        return permissionFailure(req, 'فقط مدیر سیستم می‌تواند تنظیمات پیشنهادات را تغییر دهد');
-      }
-      let body;
-      try { body = await req.json(); } catch { return json({ ok: false, error: 'بدنه درخواست معتبر نیست' }, 400, req); }
-      const current = readSuggestionsSettings();
-      const next = {
-        enabled: typeof body.enabled === 'boolean' ? body.enabled : current.enabled,
-        adminViewAllowed: typeof body.adminViewAllowed === 'boolean' ? body.adminViewAllowed : current.adminViewAllowed,
-        updatedAt: new Date().toISOString(),
-      };
-      try {
-        const temporary = SUGGESTIONS_SETTINGS_FILE + '.tmp';
-        writeFileSync(temporary, JSON.stringify(next, null, 2), 'utf8');
-        renameSync(temporary, SUGGESTIONS_SETTINGS_FILE);
-        logActivity(user, 'update_settings', 'settings', 'suggestions', 'enabled=' + next.enabled + ' adminView=' + next.adminViewAllowed);
-        return json({ ok: true, settings: next }, req);
-      } catch (error) {
-        return json({ ok: false, error: 'ذخیره تنظیمات پیشنهادات ناموفق بود' }, 500, req);
       }
     }
 
@@ -1457,49 +1432,18 @@ const server = Bun.serve({
       if (!Number.isFinite(num) || num < 1) return json({ error: 'invalid show number' }, 400, req);
       const row = db.prepare('SELECT image_data, image_mime FROM shows WHERE num = ?').get(num);
       if (!row || !row.image_data) return json({ error: 'no image for show ' + num }, 404, req);
-      const wantsJpeg = new URL(req.url).searchParams.get('format') === 'jpeg';
-      let imageBytes = Buffer.from(row.image_data);
-      let imageMime = row.image_mime || 'image/jpeg';
-      if (wantsJpeg && imageMime !== 'image/jpeg' && imageMime !== 'image/jpg') {
-        try {
-          const sharp = (await import('sharp')).default;
-          imageBytes = await sharp(imageBytes, { limitInputPixels: 60_000_000 }).rotate().jpeg({ quality: 86, mozjpeg: true }).toBuffer();
-          imageMime = 'image/jpeg';
-        } catch {
-          return json({ error: 'تبدیل تصویر برای درج در PDF ناموفق بود' }, 415, req);
-        }
-      }
       const origin = req.headers.get('origin') || '';
       const corsOrigin = isAllowedOrigin(origin) ? origin : '*';
-      return new Response(new Uint8Array(imageBytes), {
+      return new Response(new Uint8Array(row.image_data), {
         status: 200,
         headers: {
-          'Content-Type': imageMime,
-          'Cache-Control': wantsJpeg ? 'private, no-store' : 'public, max-age=86400, immutable',
+          'Content-Type': row.image_mime || 'image/jpeg',
+          'Cache-Control': 'public, max-age=86400, immutable',
           'Access-Control-Allow-Origin': corsOrigin,
           'Access-Control-Allow-Methods': 'GET, OPTIONS',
           'X-Content-Type-Options': 'nosniff',
         },
       });
-    }
-
-    // Read-only conversion for gallery images embedded in PDF reports.
-    if (pathname === '/api/image/convert-pdf' && method === 'POST') {
-      const user = requirePermission(req, 'export_reports');
-      if (!user) return permissionFailure(req, 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری');
-      let body;
-      try { body = await req.json(); } catch { return json({ error: 'درخواست تبدیل تصویر نامعتبر است' }, 400, req); }
-      const dataUrl = typeof body?.dataUrl === 'string' ? body.dataUrl : '';
-      const match = dataUrl.match(/^data:image\/[a-z0-9.+-]+;base64,([a-z0-9+/=]+)$/i);
-      if (!match || match[1].length > 12 * 1024 * 1024) return json({ error: 'تصویر گالری برای PDF معتبر نیست یا بیش از حد بزرگ است' }, 413, req);
-      try {
-        const sharp = (await import('sharp')).default;
-        const input = Buffer.from(match[1], 'base64');
-        const output = await sharp(input, { limitInputPixels: 60_000_000 }).rotate().resize(1000, 1000, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 84, mozjpeg: true }).toBuffer();
-        return json({ dataUrl: 'data:image/jpeg;base64,' + output.toString('base64') }, 200, req);
-      } catch {
-        return json({ error: 'قالب تصویر گالری برای PDF قابل تبدیل نیست' }, 415, req);
-      }
     }
 
     // ----- Authenticated safe image import (Wikipedia/IMDb/direct image URL) -----
@@ -1509,7 +1453,7 @@ const server = Bun.serve({
       const contentType = (req.headers.get('content-type') || '').toLowerCase();
       if (contentType.includes('multipart/form-data')) {
         const declaredUploadBytes = Number(req.headers.get('content-length') || 0);
-        if (declaredUploadBytes > 51 * 1024 * 1024) return json({ error: 'حجم درخواست تصویر بیشتر از حد مجاز است' }, 413, req);
+        if (declaredUploadBytes > 26 * 1024 * 1024) return json({ error: 'حجم درخواست تصویر بیشتر از حد مجاز است' }, 413, req);
         let form;
         try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری تصویر نامعتبر است' }, 400, req); }
         const file = form.get('file');
@@ -1521,8 +1465,8 @@ const server = Bun.serve({
         if (!(String(file.type || '').toLowerCase().startsWith('image/') || supportedExtensions.has(extension))) {
           return json({ error: 'نوع فایل تصویر پشتیبانی نمی‌شود' }, 415, req);
         }
-        if (file.size < 1 || file.size > 50 * 1024 * 1024) {
-          return json({ error: 'حجم تصویر اولیه باید حداکثر ۵۰ مگابایت باشد' }, 413, req);
+        if (file.size < 1 || file.size > 25 * 1024 * 1024) {
+          return json({ error: 'حجم تصویر اولیه باید حداکثر ۲۵ مگابایت باشد' }, 413, req);
         }
         try {
           const output = await optimizeImageBuffer(Buffer.from(await file.arrayBuffer()));
@@ -1531,7 +1475,7 @@ const server = Bun.serve({
           return json({ dataUrl: 'data:image/webp;base64,' + output.toString('base64'), size: output.length }, 200, req);
         } catch (error) {
           const message = error instanceof Error ? error.message : '';
-          if (message.includes('4 MiB')) return json({ error: 'حجم تصویر پس از بهینه‌سازی هنوز زیاد است' }, 413, req);
+          if (message.includes('2 MiB')) return json({ error: 'حجم تصویر پس از بهینه‌سازی هنوز زیاد است' }, 413, req);
           return json({ error: 'فایل تصویر معتبر یا قابل پردازش نیست؛ فرمت را بررسی کنید' }, 415, req);
         }
       }
@@ -1965,6 +1909,7 @@ const server = Bun.serve({
         body.num = (max?.m || 0) + 1;
       }
       db.prepare(`INSERT INTO shows (${SHOW_COLUMNS.join(', ')}) VALUES (${SHOW_COLUMNS.map(() => '?').join(', ')})`).run(...showToValues(body));
+      syncShowImageBlob(body.num, body.images, body.programImages);
       // User-created records are also protected from future seed resurrection.
       db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(body.num);
       logActivity(user, 'create_show', 'show', body.num, `Created show "${body.name}"`);
@@ -2020,6 +1965,7 @@ const server = Bun.serve({
         db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(num);
         logActivity(user, 'restore_show', 'show', num, `Restored missing show "${merged.name}" during edit`);
       }
+      syncShowImageBlob(num, merged.images, merged.programImages);
       logActivity(user, 'update_show', 'show', num, `Updated show "${merged.name}"`);
       return json(rowToShow(db.prepare('SELECT * FROM shows WHERE num = ?').get(num)), req);
     }
@@ -2187,9 +2133,6 @@ const server = Bun.serve({
     if (pathname === '/api/suggestions' && method === 'POST') {
       const user = requireUser(req);
       if (!user) return json({ error: 'برای ثبت پیشنهاد ابتدا وارد حساب شوید' }, 401, req);
-      // Check if the suggestion box is enabled.
-      const sgSettings = readSuggestionsSettings();
-      if (!sgSettings.enabled) return json({ error: 'ثبت پیشنهاد فعلاً توسط مدیر غیرفعال شده است' }, 403, req);
       let body;
       try { body = await req.json(); } catch { return json({ error: 'متن پیام معتبر نیست' }, 400, req); }
       const message = String(body?.message || '').trim();
@@ -2203,28 +2146,16 @@ const server = Bun.serve({
       return json({ success: true, id: Number(result.lastInsertRowid), message: 'پیام شما برای مدیر ثبت شد' }, req);
     }
     if (pathname === '/api/suggestions' && method === 'GET') {
-      const user = requireUser(req);
-      if (!user) return permissionFailure(req, 'احراز هویت لازم است');
-      const sgSettings = readSuggestionsSettings();
-      // Super admin can always view. Admins with manage_users can view only
-      // if the manager has allowed it.
-      if (!user.is_super_admin) {
-        if (!sgSettings.adminViewAllowed) return permissionFailure(req, 'مشاهده پیام‌های کاربران در حال حاضر فقط برای مدیر سیستم مجاز است');
-        if (!hasPermission(user, 'manage_users')) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند پیام‌های کاربران را ببیند');
-      }
+      const admin = requirePermission(req, 'manage_users');
+      if (!admin) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند پیام‌های کاربران را ببیند');
       const requestedLimit = parseInt(url.searchParams.get('limit') || '100', 10);
       const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 200)) : 100;
       const rows = db.prepare('SELECT id, user_id AS userId, username, message, category, status, admin_note AS adminNote, created_at AS createdAt, updated_at AS updatedAt FROM user_suggestions ORDER BY created_at DESC LIMIT ?').all(limit);
       return json({ suggestions: rows }, req);
     }
     if (pathname === '/api/suggestions' && method === 'PUT') {
-      const user = requireUser(req);
-      if (!user) return permissionFailure(req, 'احراز هویت لازم است');
-      const sgSettings = readSuggestionsSettings();
-      if (!user.is_super_admin) {
-        if (!sgSettings.adminViewAllowed) return permissionFailure(req, 'مدیریت پیام‌های کاربران در حال حاضر فقط برای مدیر سیستم مجاز است');
-        if (!hasPermission(user, 'manage_users')) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند وضعیت پیام را تغییر دهد');
-      }
+      const admin = requirePermission(req, 'manage_users');
+      if (!admin) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند وضعیت پیام را تغییر دهد');
       const id = Number(url.searchParams.get('id'));
       if (!Number.isSafeInteger(id) || id < 1) return json({ error: 'شناسه پیام معتبر نیست' }, 400, req);
       let body;
@@ -2235,7 +2166,7 @@ const server = Bun.serve({
       const adminNote = String(body?.adminNote || '').trim().slice(0, 2000);
       const result = db.prepare('UPDATE user_suggestions SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?').run(status, adminNote, nowSec(), id);
       if (!result.changes) return json({ error: 'پیام پیدا نشد' }, 404, req);
-      logActivity(user, 'review_suggestion', 'suggestion', id, status);
+      logActivity(admin, 'review_suggestion', 'suggestion', id, status);
       return json({ success: true }, req);
     }
 
