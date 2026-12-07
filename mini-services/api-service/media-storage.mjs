@@ -1,5 +1,5 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 
 export const MEDIA_STORAGE_LIMIT_BYTES = 100 * 1024 * 1024 * 1024;
@@ -206,6 +206,32 @@ export function createMediaStorage(options = {}) {
     return { id: found.id, category: found.category, mime: found.mime, size: bytes.length, bytes };
   }
 
+  async function manifest() {
+    if (!canonicalRoot) await init();
+    const entries = [];
+    for (const category of MEDIA_STORAGE_CATEGORIES) {
+      const directory = path.join(canonicalRoot, category);
+      for (const name of await fs.readdir(directory)) {
+        const full = path.resolve(directory, name);
+        if (!isInside(canonicalRoot, full)) throw new Error('Invalid media manifest path');
+        const stat = await fs.lstat(full);
+        if (stat.isSymbolicLink() || !stat.isFile()) throw new Error('Non-regular file in media storage');
+        const hash = createHash('sha256');
+        for await (const chunk of createReadStream(full)) hash.update(chunk);
+        const extension = path.extname(name).slice(1).toLowerCase();
+        entries.push({
+          id: path.basename(name, path.extname(name)),
+          category,
+          mime: MIME_EXTENSIONS.get('application/octet-stream') && [...MIME_EXTENSIONS].find(([, ext]) => ext === extension)?.[0] || 'application/octet-stream',
+          size: stat.size,
+          sha256: hash.digest('hex'),
+          modifiedAt: Math.floor(stat.mtimeMs),
+        });
+      }
+    }
+    return entries.sort((a, b) => a.category.localeCompare(b.category) || a.id.localeCompare(b.id));
+  }
+
   async function remove(id) {
     return withQuotaLock(async () => {
       const found = await findFile(id);
@@ -215,7 +241,7 @@ export function createMediaStorage(options = {}) {
     });
   }
 
-  return { root, limitBytes, init, stats: scanUsage, store, get, remove };
+  return { root, limitBytes, init, stats: scanUsage, store, get, manifest, remove };
 }
 
 export const mediaStorage = createMediaStorage();
