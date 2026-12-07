@@ -37,7 +37,7 @@ assert(api.includes("destination === 'official'"));
 assert(api.includes('isDesignatedAdmin'));
 assert(api.includes('caption.length > maxCaption'), 'API must reject archive captions that exceed platform limits');
 assert(api.includes("logActivity(user, 'publish_social_post'"), 'publisher, destination and program IDs must be audited');
-assert(page.includes('showNums: shows.map((show) => show.num)'));
+assert(page.includes('showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num)'));
 assert(page.includes('readOnly'));
 assert(!/localStorage\.setItem\(BOT_CONFIG_KEY/.test(page), 'bot tokens must not be stored in browser localStorage');
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
