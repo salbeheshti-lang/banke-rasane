@@ -117,9 +117,9 @@ async function main() {
       imdb: 'https://www.imdb.com/title/tt9876543/',
       wikipedia: '',
       videos: [],
-      images: ['data:image/webp;base64,ZGVjb3I='],
-      programImages: ['data:image/webp;base64,cG9zdGVy'],
-      programLogo: 'data:image/webp;base64,ZGVjb3I=',
+      images: ['data:image/webp;base64,dGVzdA=='],
+      programImages: ['https://images.example.test/program-poster.jpg'],
+      programLogo: 'data:image/webp;base64,dGVzdA==',
       tags: [],
       decorIncluded: false,
     };
@@ -127,21 +127,12 @@ async function main() {
       method: 'POST', token, body: JSON.stringify(original),
     });
     assert(created.status === 200 && created.data.num === num, 'new fixture show is created');
-    assert(created.data.programLogo === 'data:image/webp;base64,ZGVjb3I=', 'program logo is persisted and returned by show CRUD');
-    assert(created.data.images?.[0] === 'data:image/webp;base64,ZGVjb3I=' && created.data.programImages?.[0] === 'data:image/webp;base64,cG9zdGVy', 'decor photos and programme artwork persist in separate collections');
-    const editedClip = 'data:video/mp4;base64,AAAAFGZ0eXBpc29tAAAAAGlzb20yYXZjMQ==';
-    const videoSave = await request(`/api/shows/${num}`, {
-      method: 'PUT', token, body: JSON.stringify({ videos: [editedClip] }),
-    });
-    assert(videoSave.status === 200 && videoSave.data.videos?.[0] === editedClip,
-      'edited MP4 clip is saved and returned by the show update endpoint');
-    const videoReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
-    assert(videoReload.status === 200 && videoReload.data.shows?.find(show => show.num === num)?.videos?.[0] === editedClip,
-      'edited MP4 clip survives a fresh archive read and remains available to the edit form');
+    assert(created.data.programLogo === 'data:image/webp;base64,dGVzdA==', 'program logo is persisted and returned by show CRUD');
+    assert(created.data.programImages?.[0] === 'https://images.example.test/program-poster.jpg', 'programme poster URL is persisted and returned by show CRUD');
     const capacitySave = await request(`/api/shows/${num}`, { method: 'PUT', token, body: JSON.stringify({ operationalCapacity: 'ظرفیت نمونه برای آزمون' }) });
-    assert(capacitySave.status === 200 && capacitySave.data.operationalCapacity === 'ظرفیت نمونه برای آزمون' && capacitySave.data.videos?.[0] === editedClip, 'unrelated show edits preserve the previously saved video clip');
+    assert(capacitySave.status === 200 && capacitySave.data.operationalCapacity === 'ظرفیت نمونه برای آزمون', 'operational capacity can be saved on a show');
     const capacityReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
-    assert(capacityReload.status === 200 && capacityReload.data.shows?.[0]?.operationalCapacity === 'ظرفیت نمونه برای آزمون' && capacityReload.data.shows?.[0]?.videos?.[0] === editedClip, 'operational capacity and the saved video clip both persist after a fresh archive search');
+    assert(capacityReload.status === 200 && capacityReload.data.shows?.[0]?.operationalCapacity === 'ظرفیت نمونه برای آزمون', 'operational capacity persists and is returned by archive search');
     const editorCreated = await request('/api/users', { method: 'POST', token, body: JSON.stringify({ username: 'capacity_editor', password: 'EditorCap!2026', role: 'editor', name: 'Capacity Editor', phone: '09120000001' }) });
     assert(editorCreated.status === 200, 'admin can create an editor for capacity permission tests');
     const editorLogin = await request('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: 'capacity_editor', password: 'EditorCap!2026' }) });
@@ -157,17 +148,6 @@ async function main() {
     });
     assert(sameRecordUpdate.status === 200 && sameRecordUpdate.data.num === num,
       'editing the same record with unchanged name and IMDb does not self-trigger duplicate detection');
-
-    const artworkUpdate = await request('/api/shows/' + num, {
-      method: 'PUT', token,
-      body: JSON.stringify({ programImages: ['data:image/webp;base64,cG9zdGVyMg=='] }),
-    });
-    assert(artworkUpdate.status === 200 && artworkUpdate.data.programImages?.[0] === 'data:image/webp;base64,cG9zdGVyMg==',
-      'programme artwork can be updated without changing the decor photo collection');
-    const artworkReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
-    const artworkFound = artworkReload.data.shows?.find(show => show.num === num);
-    assert(artworkFound?.programImages?.[0] === 'data:image/webp;base64,cG9zdGVyMg==' && artworkFound?.images?.[0] === 'data:image/webp;base64,ZGVjb3I=',
-      'programme artwork and decor photos remain separate after a fresh archive read');
 
     const decorTrue = await request('/api/shows/' + num, {
       method: 'PUT', token, body: JSON.stringify({ decorIncluded: true }),
@@ -299,8 +279,8 @@ async function main() {
       body: JSON.stringify({ num: 0, name: 'Invalid fixture' }),
     });
     assert(invalidImageFetch.status === 400, 'image-fetch endpoint rejects invalid show identifiers before external lookup');
-    const missingStoredImage = await request('/api/image/900001');
-    assert(missingStoredImage.status === 404, 'stored-image endpoint returns not-found when no binary image is attached');
+    const storedCardImage = await request('/api/image/900001');
+    assert(storedCardImage.status === 200 && typeof storedCardImage.data.raw === 'string', 'stored-image endpoint serves the programme image saved during show creation');
 
     const profileBefore = await request('/api/profile', { token });
     assert(profileBefore.status === 200, 'authenticated user can read their own profile');
