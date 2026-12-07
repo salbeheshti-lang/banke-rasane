@@ -7122,205 +7122,39 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
 
   const handlePublish = async () => {
     if (!selectedPlatform) return;
-
-    // Build a real 9:16 social cover (1080x1920). The MP4 editor exports the
-    // companion video in 720x1280, so the image and video share the same ratio.
-    const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = 1920;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.direction = 'rtl';
-    ctx.textAlign = 'center';
-
-    const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = document.createElement('img');
-      image.crossOrigin = 'anonymous';
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('image load failed'));
-      image.src = src;
-    });
-    const drawCover = (image: CanvasImageSource, x: number, y: number, width: number, height: number) => {
-      const source = image as HTMLImageElement | HTMLVideoElement;
-      const sw = 'videoWidth' in source ? source.videoWidth : source.naturalWidth;
-      const sh = 'videoHeight' in source ? source.videoHeight : source.naturalHeight;
-      if (!sw || !sh) return;
-      const scale = Math.max(width / sw, height / sh);
-      const cropWidth = width / scale;
-      const cropHeight = height / scale;
-      const sx = (sw - cropWidth) / 2;
-      const sy = (sh - cropHeight) / 2;
-      ctx.drawImage(image, sx, sy, cropWidth, cropHeight, x, y, width, height);
-    };
-    const wrapText = (raw: string, font: string, maxWidth: number, maxLines: number) => {
-      ctx.font = font;
-      const words = String(raw || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-      const lines: string[] = [];
-      let line = '';
-      for (const word of words) {
-        const candidate = line ? line + ' ' + word : word;
-        if (line && ctx.measureText(candidate).width > maxWidth) {
-          lines.push(line);
-          line = word;
-          if (lines.length >= maxLines) break;
-        } else {
-          line = candidate;
-        }
-      }
-      if (line && lines.length < maxLines) lines.push(line);
-      return lines;
-    };
-
-    // Deep green liquid-glass background.
-    const background = ctx.createLinearGradient(0, 0, 1080, 1920);
-    background.addColorStop(0, '#08291e');
-    background.addColorStop(0.48, '#0d7c4a');
-    background.addColorStop(1, '#061a17');
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, 1080, 1920);
-    ctx.fillStyle = 'rgba(72, 220, 166, 0.10)';
-    ctx.beginPath(); ctx.arc(980, 300, 360, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(15, 90, 105, 0.18)';
-    ctx.beginPath(); ctx.arc(80, 1460, 420, 0, Math.PI * 2); ctx.fill();
-
-    // Real program artwork is preferred; if it cannot be decoded, try the
-    // first frame of the exported MP4 and retain the designed background.
-    let coverDrawn = false;
-    const firstShow = shows[0] as any;
-    const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
-    const legacyImageList = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
-    const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
-      || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\//i.test(value as string) || /^https:\/\//i.test(value as string)))
-      || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
-    if (typeof coverSource === 'string') {
-      try {
-        const image = await loadImage(coverSource);
-        ctx.save();
-        ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-        drawCover(image, 64, 300, 952, 870);
-        ctx.fillStyle = 'rgba(2, 18, 14, 0.30)';
-        ctx.fillRect(0, 0, 952, 870);
-        ctx.restore();
-        coverDrawn = true;
-      } catch {
-        // Try the actual video frame below.
-      }
-    }
-    if (!coverDrawn && typeof directVideoUrl === 'string' && directVideoUrl) {
-      const video = document.createElement('video');
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = 'auto';
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const timer = window.setTimeout(() => reject(new Error('video preview timeout')), 9000);
-          video.onloadeddata = () => { window.clearTimeout(timer); resolve(); };
-          video.onerror = () => { window.clearTimeout(timer); reject(new Error('video preview decode failed')); };
-          video.src = directVideoUrl;
-          video.load();
-        });
-        if (video.videoWidth > 0 && video.videoHeight > 0) {
-          ctx.save();
-          ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-          drawCover(video, 64, 300, 952, 870);
-          ctx.fillStyle = 'rgba(2, 18, 14, 0.26)';
-          ctx.fillRect(0, 0, 952, 870);
-          ctx.restore();
-          coverDrawn = true;
-        }
-      } catch {
-        // The branded background remains a valid cover if video decoding fails.
-      } finally {
-        video.removeAttribute('src');
-        video.load();
-      }
-    }
-    if (!coverDrawn) {
-      ctx.save();
-      ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-      const fallback = ctx.createLinearGradient(64, 300, 1016, 1170);
-      fallback.addColorStop(0, 'rgba(24, 150, 105, 0.75)');
-      fallback.addColorStop(1, 'rgba(4, 29, 31, 0.96)');
-      ctx.fillStyle = fallback;
-      ctx.fillRect(64, 300, 952, 870);
-      ctx.restore();
-    }
-
-    // Brand header and logo.
+    setSending(true);
+    setSendResult(null);
     try {
-      const logo = await loadImage('/banke-rasane-logo.png');
-      const scale = Math.min(220 / logo.naturalWidth, 112 / logo.naturalHeight);
-      const width = logo.naturalWidth * scale;
-      const height = logo.naturalHeight * scale;
-      ctx.drawImage(logo, (1080 - width) / 2, 70, width, height);
-    } catch {
-      ctx.fillStyle = '#f0fdf4';
-      ctx.font = 'bold 44px Vazirmatn, sans-serif';
-      ctx.fillText('بانک رسانه', 540, 140);
-    }
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.78)';
-    ctx.font = '26px Vazirmatn, sans-serif';
-    ctx.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 540, 230);
-
-    // Dark glass text panel.
-    ctx.fillStyle = 'rgba(3, 23, 19, 0.78)';
-    ctx.beginPath(); ctx.roundRect(64, 1210, 952, 560, 48); ctx.fill();
-    ctx.strokeStyle = 'rgba(167, 243, 208, 0.28)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 64px Vazirmatn, sans-serif';
-    const heading = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
-    const titleLines = wrapText(heading, 'bold 64px Vazirmatn, sans-serif', 850, 2);
-    titleLines.forEach((line, index) => ctx.fillText(line, 540, 1310 + index * 78));
-
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.88)';
-    const description = shows.length === 1
-      ? String(shows[0]?.descriptionFa || shows[0]?.summary || '')
-      : shows.slice(0, 4).map((show: any) => show.name).join(' • ');
-    const descriptionLines = wrapText(description || postText, '30px Vazirmatn, sans-serif', 840, 4);
-    const descriptionY = 1310 + titleLines.length * 78 + 45;
-    descriptionLines.forEach((line, index) => ctx.fillText(line, 540, descriptionY + index * 44));
-
-    // Genre chip.
-    const category = String(shows[0]?.category || 'تاک‌شو').replace(/^\d+\.\s*/, '').split('|')[0];
-    ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
-    ctx.beginPath(); ctx.roundRect(280, 1680, 520, 62, 31); ctx.fill();
-    ctx.strokeStyle = 'rgba(167, 243, 208, 0.45)';
-    ctx.stroke();
-    ctx.fillStyle = '#d1fae5';
-    ctx.font = 'bold 28px Vazirmatn, sans-serif';
-    ctx.fillText(category, 540, 1721);
-
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.65)';
-    ctx.font = '24px Vazirmatn, sans-serif';
-    ctx.fillText('بانک رسانه  •  BankResaneh', 540, 1840);
-
-    canvas.toBlob(async (blob) => {
-      if (!blob) {
-        setSendResult({ ok: false, msg: 'ساخت تصویر عمودی ناموفق بود؛ دوباره تلاش کنید.' });
-        return;
+      let file: File | undefined;
+      if (directImageUrl) {
+        const coverDataUrl = await createBrandedSocialCoverDataUrl(directImageUrl, shows[0]);
+        const blob = await (await fetch(coverDataUrl)).blob();
+        file = new File([blob], 'banke-rasane-post-16x9.jpg', { type: 'image/jpeg' });
       }
-      const file = new File([blob], 'banke-rasane-vertical-post.png', { type: 'image/png' });
 
-      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      if (navigator.share && navigator.canShare) {
         try {
-          await navigator.share({ title: 'بانک رسانه', text: postText, files: [file] });
-          onConfirm(selectedPlatform);
-          return;
+          const shareData: ShareData = file
+            ? { title: 'بانک رسانه', text: postText, files: [file] }
+            : { title: 'بانک رسانه', text: postText };
+          if (!file || navigator.canShare({ files: [file] })) {
+            await navigator.share(shareData);
+            onConfirm(selectedPlatform);
+            return;
+          }
         } catch {
-          // User cancelled or the platform share sheet is unavailable.
+          // Fall through to download/copy/open when the native share sheet is unavailable.
         }
       }
 
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'banke-rasane-vertical-post.png';
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-
+      if (file) {
+        const url = URL.createObjectURL(file);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = file.name;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+      }
       try { await navigator.clipboard.writeText(postText); } catch {}
       const platformUrls: Record<string, string> = {
         'تلگرام': `https://t.me/share/url?url=${encodeURIComponent(shows[0]?.youtube || 'https://github.com/salbeheshti-lang/banke-rasane')}&text=${encodeURIComponent(postText)}`,
@@ -7332,8 +7166,13 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       };
       const shareUrl = platformUrls[selectedPlatform];
       if (shareUrl) window.open(shareUrl, '_blank');
-      onConfirm(selectedPlatform + ' — تصویر عمودی دانلود شد، متن کپی شد، پلتفرم باز شد');
-    }, 'image/png');
+      setSendResult({ ok: true, msg: file ? 'تصویر ۱۶:۹ با قاب طلایی آماده و متن کامل کپی شد' : 'متن کامل کپی شد' });
+      onConfirm(selectedPlatform + (file ? ' — تصویر ۱۶:۹ دانلود شد و متن کپی شد' : ' — متن کپی شد'));
+    } catch (error) {
+      setSendResult({ ok: false, msg: error instanceof Error ? error.message : 'آماده‌سازی پست ناموفق بود' });
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
