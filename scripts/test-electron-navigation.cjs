@@ -12,6 +12,10 @@ assert(mainSource.includes('اتصال به سرور مرکزی'), 'Windows menu
 assert(mainSource.includes("preload: path.join(__dirname, 'preload.js')"), 'main window must load the isolated preload bridge');
 assert(mainSource.includes('buildContextMenuTemplate(params)'), 'central-server changes must preserve the native Paste/context menu');
 assert(preloadSource.includes('contextBridge.exposeInMainWorld'), 'preload must expose only the narrow desktop bridge');
+assert(mainSource.includes('central-server:choose-storage') && mainSource.includes('central-server:set-storage'), 'main process must own the native media directory picker and persistence');
+assert(preloadSource.includes('chooseStorageDirectory') && preloadSource.includes('setStorageRoot'), 'storage path selection must be exposed only through preload IPC');
+const centralSettingsSource = fs.readFileSync(path.join(__dirname, '..', 'electron', 'central-server.html'), 'utf8');
+assert(centralSettingsSource.includes('btn-choose-storage') && centralSettingsSource.includes('btn-save-storage'), 'central settings window must expose the storage directory controls');
 
 
 const port = 3000;
