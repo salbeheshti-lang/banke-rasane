@@ -24,6 +24,7 @@ assert(!/s\.images\[0\]|show\.images\[0\]|programImages/.test(pdfHtml));
 assert(!/programImages|show\.images|s\.images/.test(pdfFile));
 assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('organizationLogoDataUrl'));
 assert(cover.includes("const TEMPLATE_URL = '/social-banner-template.png'"));
+// Social publishing security regression checks for the manager-controlled channel model.
 // Social publishing must be a narrow ID-only proxy. The API owns role checks,
 // credential decryption, destination selection, caption construction and audit.
 assert(publish.includes("'/api/social-bot/publish'"));
