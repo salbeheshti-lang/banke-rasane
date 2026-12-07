@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { gatePermission } from '@/lib/server-auth';
-import { fitTextToMessageLimit, TELEGRAM_CAPTION_LIMIT, TELEGRAM_MESSAGE_LIMIT } from '@/lib/social-post-text';
+import { TELEGRAM_CAPTION_LIMIT, TELEGRAM_MESSAGE_LIMIT } from '@/lib/social-post-text';
 
 export const runtime = 'nodejs';
 
@@ -105,19 +105,18 @@ export async function POST(request: NextRequest) {
 
     const base = API_BASE[platform];
     const rawText = typeof text === 'string' ? text : '';
-    // ONE post per publish — this is an organisational channel, never a
-    // message burst. Telegram/Bale hard limits: 1024 characters on a media
-    // caption, 4096 on a standalone message. The client composes the caption
-    // to fit 1024 up front; this server-side fit is a safety net for
-    // operator-edited text and only ever shortens at a complete-sentence
-    // boundary (marked with "…") — no follow-up messages are ever sent.
+    // ONE post per publish — never silently truncate operator-edited details.
+    // The client-side composer fits generated captions; manually supplied text
+    // over the platform limit is rejected so the operator can shorten it explicitly.
     const hasVideo = typeof body.videoUrl === 'string' && body.videoUrl.length > 0;
     const hasImage = typeof imageUrl === 'string' && imageUrl.length > 0;
     const captionLimit = hasVideo || hasImage ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
-    const fitted = fitTextToMessageLimit(rawText, captionLimit);
-    const caption = fitted.text;
-    if (fitted.trimmed) {
-      console.warn(`[publish-social] caption fitted ${rawText.length} -> ${caption.length} chars (sentence boundary)`);
+    const caption = rawText.trim();
+    if (caption.length > captionLimit) {
+      return NextResponse.json({
+        ok: false,
+        error: `متن پست ${caption.length} نویسه است و از سقف ${captionLimit} نویسه بیشتر است؛ برای جلوگیری از حذف ناخواستهٔ جزئیات، متن را کوتاه کنید.`,
+      }, { status: 400 });
     }
     // Early guard: accept only a direct HTTPS MP4 or the server-transcoded MP4
     // data URL. Browser-native WebM and streaming-page links are not publishable.
