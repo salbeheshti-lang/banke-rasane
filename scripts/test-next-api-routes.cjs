@@ -378,6 +378,11 @@ async function main() {
   assert(selectedBackendAuth.status === 200, 'Next.js auth checks use the selected API backend header');
   const rejectedBackendAuth = await request(nextBase, '/api/settings/report', { token: adminToken, apiBase: 'https://untrusted.invalid' });
   assert(rejectedBackendAuth.status === 403, 'untrusted API origins are rejected before server-side fetch');
+  const rejectedSocialBackend = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: adminToken, apiBase: 'https://untrusted.invalid',
+    body: { platform: 'bale', destination: 'personal', showNums: [1] },
+  });
+  assert(rejectedSocialBackend.status === 403, 'social publishing proxy rejects untrusted selected API origins');
 
   // The editor role is the app's manager role for day-to-day report work.
   // It has export_reports by default and must be able to save shared PDF defaults.
