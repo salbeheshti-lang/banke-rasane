@@ -1,3 +1,4 @@
+/* eslint @typescript-eslint/no-require-imports: off */
 // Preload bridge — بانک رسانه desktop.
 //
 // Exposes a minimal, explicitly-allow-listed API to the renderer through
