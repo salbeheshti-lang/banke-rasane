@@ -7175,17 +7175,17 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // Telegram/Bale) with clean Persian typography and complete sentences.
   // The textarea below shows exactly what will be published — no hidden
   // splitting, no follow-up messages, nothing sent that is not previewed.
-  const initialPost = useMemo(() => {
-    if (shows.length === 1) return buildProgramPostText(shows[0]);
-    return buildSelectionPostText(shows, `${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب بانک رسانه`);
-  }, [shows]);
+  const initialPost = useMemo(() => ({
+    text: shows.map((show) => {
+      const title = String(show.name || '').trim();
+      const category = String(show.category || '').split('|').map((value) => value.trim()).filter(Boolean)[0] || '';
+      const prepared = String(show.socialPost || show.summary || show.descriptionFa || '').trim();
+      return [title ? '🎬 ' + title : '', category ? 'دسته‌بندی: ' + category : '', prepared].filter(Boolean).join('\\n');
+    }).filter(Boolean).join('\\n\\n').trim(),
+  }), [shows]);
   const [postText, setPostText] = useState(initialPost.text);
-  // Sections the composer had to leave out so the full description fits one
-  // post (empty for most programmes); surfaced to the operator below.
-  const postNotes = useMemo(() => ({
-    droppedSections: 'droppedSections' in initialPost ? initialPost.droppedSections : [],
-    aboutTruncated: 'aboutTruncated' in initialPost ? initialPost.aboutTruncated : false,
-  }), [initialPost]);
+  const postNotes = { droppedSections: [] as string[], aboutTruncated: false };
+
   // Server-backed metadata only. Bot tokens never enter browser state.
   const [botConfigs, setBotConfigs] = useState<SocialBotConfig[]>([]);
   const [canPublishOfficial, setCanPublishOfficial] = useState(false);
@@ -7558,7 +7558,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
               )}
               {/* Slide 2 — the designed 16:9 cover (always the second slide) */}
               <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
-                <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر ۱۶:۹ با طرح اختصاصی</div>
+                <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر برنامه از آرشیو</div>
                 {coverPreviewUrl ? (
                   <img
                     data-testid="social-post-preview-cover"
@@ -7572,7 +7572,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                     className="flex items-center justify-center"
                     style={{ width: '100%', aspectRatio: '16/9', color: 'rgba(244,255,255,0.65)', fontSize: 13, background: 'linear-gradient(135deg, #0b3d2e 0%, #14532d 55%, #061a17 100%)' }}
                   >
-                    ⏳ در حال آماده‌سازی تصویر ۱۶:۹…
+                    تصویر برنامه در آرشیو ثبت نشده است
                   </div>
                 )}
               </div>
