@@ -679,6 +679,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     typeof value === 'string' && (
       /^https?:\/\//i.test(value) ||
       /^data:image\//i.test(value) ||
+      /^\/api\/media\/[0-9a-f-]{36}$/i.test(value) ||
       /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
     );
 
@@ -691,12 +692,12 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     const image = revision && !/^data:image\//i.test(latestProgramImage)
       ? latestProgramImage + (latestProgramImage.includes('?') ? '&' : '?') + 'v=' + revision
       : latestProgramImage;
-    return { ...thumb, image };
+    return { ...thumb, image: resolveMediaReference(image) };
   }
 
   // The database-backed programme image is also programme artwork.
   // Login controls editing, not whether visitors can see catalogue covers.
-  if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
+  if (show.decorIncluded !== true && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
     const cacheBuster = encodeURIComponent(String(show.imageUpdatedAt || show.imageSource || '0'));
     // NOTE: the query string must be part of the path passed to getApiUrl —
     // appending '?v=' after the call produced URLs like
@@ -707,9 +708,9 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   }
 
   // Decor/studio gallery images are fallback only when no programme artwork exists.
-  const galleryImages = Array.isArray(show.images) ? show.images : [];
+  const galleryImages = show.decorIncluded !== true && Array.isArray(show.images) ? show.images : [];
   const latestGalleryImage = [...galleryImages].reverse().find(isRenderableImage);
-  if (latestGalleryImage) return { ...thumb, image: latestGalleryImage };
+  if (latestGalleryImage) return { ...thumb, image: resolveMediaReference(latestGalleryImage) };
 
   return { ...thumb, image: null };
 }
