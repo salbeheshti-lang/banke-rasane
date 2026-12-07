@@ -81,13 +81,10 @@ async function main() {
       body: JSON.stringify({ username: 'admin', password: 'admin' }),
     });
     assert(login.status === 200 && !!login.data.token, 'default test admin can authenticate');
-    const change = await request('/api/auth/change-password', {
-      method: 'PUT',
-      token: login.data.token,
-      body: JSON.stringify({ oldPassword: 'admin', newPassword: 'SmokeTest!2026' }),
-    });
-    assert(change.status === 200 && !!change.data.token, 'first-login password change unlocks admin permissions');
-    const token = change.data.token;
+    assert(login.data.user?.mustChangePassword === false, 'default admin session has no forced password-change flag');
+    const token = login.data.token;
+    const immediateArchive = await request('/api/shows', { token });
+    assert(immediateArchive.status === 200, 'admin archive permissions are available immediately after login');
 
     const suggestion = await request('/api/suggestions', {
       method: 'POST', token,
@@ -135,9 +132,10 @@ async function main() {
     assert(editorCreated.status === 200, 'admin can create an editor for capacity permission tests');
     const editorLogin = await request('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: 'capacity_editor', password: 'EditorCap!2026' }) });
     assert(editorLogin.status === 200 && !!editorLogin.data.token, 'editor can authenticate for capacity permission tests');
-    const editorPassword = await request('/api/auth/change-password', { method: 'PUT', token: editorLogin.data.token, body: JSON.stringify({ oldPassword: 'EditorCap!2026', newPassword: 'EditorCapChanged!2026' }) });
-    assert(editorPassword.status === 200 && !!editorPassword.data.token, 'editor completes the required first-login password change');
-    const editorCapacityEdit = await request(`/api/shows/${num}`, { method: 'PUT', token: editorPassword.data.token, body: JSON.stringify({ operationalCapacity: 'تغییر غیرمجاز توسط ویراستار' }) });
+    const editorToken = editorLogin.data.token;
+    const editorArchive = await request('/api/shows', { token: editorToken });
+    assert(editorArchive.status === 200, 'editor can use permitted archive access immediately after login');
+    const editorCapacityEdit = await request(`/api/shows/${num}`, { method: 'PUT', token: editorToken, body: JSON.stringify({ operationalCapacity: 'تغییر غیرمجاز توسط ویراستار' }) });
     assert(editorCapacityEdit.status === 403, 'editor cannot change the admin-only operational capacity field');
 
     const sameRecordUpdate = await request('/api/shows/' + num, {
@@ -277,8 +275,12 @@ async function main() {
       body: JSON.stringify({ num: 0, name: 'Invalid fixture' }),
     });
     assert(invalidImageFetch.status === 400, 'image-fetch endpoint rejects invalid show identifiers before external lookup');
-    const missingStoredImage = await request('/api/image/900001');
-    assert(missingStoredImage.status === 404, 'stored-image endpoint returns not-found when no binary image is attached');
+    const storedImageResponse = await fetch(base + '/api/image/900001');
+    const storedImageBytes = new Uint8Array(await storedImageResponse.arrayBuffer());
+    assert(storedImageResponse.status === 200
+      && (storedImageResponse.headers.get('content-type') || '').startsWith('image/webp')
+      && Buffer.from(storedImageBytes).toString('utf8') === 'test',
+      'uploaded programme image is persisted as a binary card thumbnail and served by the stored-image endpoint');
 
     const profileBefore = await request('/api/profile', { token });
     assert(profileBefore.status === 200, 'authenticated user can read their own profile');
@@ -320,6 +322,37 @@ async function main() {
     const viewerRowAfterGrant = limitedAdminUsersAfterGrant.data.users?.find(user => user.username === 'genre_file_viewer');
     assert(viewerRowAfterGrant?.phone === '09120000002',
       'regular admin sees other users’ phone numbers only after super-admin permission grant');
+
+    const managerCreated = await request('/api/users', {
+      method: 'POST', token,
+      body: JSON.stringify({ username: 'policy_manager', password: 'PolicyManager!2026', role: 'manager', name: 'Policy Manager', phone: '09120000004' }),
+    });
+    assert(managerCreated.status === 200 && managerCreated.data.role === 'manager', 'admin can create a manager account');
+    const managerLogin = await request('/api/auth/login', {
+      method: 'POST', body: JSON.stringify({ username: 'policy_manager', password: 'PolicyManager!2026' }),
+    });
+    assert(managerLogin.status === 200 && managerLogin.data.user?.permissions?.includes('manage_users'), 'manager receives broad permissions immediately after login');
+    const managerToken = managerLogin.data.token;
+    const regularAdminCannotRestrictManager = await request('/api/users?id=' + managerCreated.data.id, {
+      method: 'PUT', token: limitedAdminToken, body: JSON.stringify({ isActive: false }),
+    });
+    assert(regularAdminCannotRestrictManager.status === 403, 'regular admin cannot suspend or restrict a manager');
+    const managerRestrictsAdmin = await request('/api/users?id=' + limitedAdminCreated.data.id, {
+      method: 'PUT', token: managerToken, body: JSON.stringify({ permissions: ['export_reports'] }),
+    });
+    assert(managerRestrictsAdmin.status === 200, 'manager can restrict an admin account permissions');
+    const restrictedAdminUsers = await request('/api/users', { token: limitedAdminToken });
+    assert(restrictedAdminUsers.status === 403, 'restricted admin loses user-management permission without a new login');
+    const managerPasswordReset = await request('/api/users?id=' + limitedAdminCreated.data.id, {
+      method: 'PUT', token: managerToken, body: JSON.stringify({ newPassword: 'ManagerReset!2026' }),
+    });
+    assert(managerPasswordReset.status === 200, 'manager can reset another admin password');
+    const revokedAdminSession = await request('/api/auth/me', { token: limitedAdminToken });
+    assert(revokedAdminSession.status === 401, 'password reset revokes the target user’s active sessions');
+    const resetAdminLogin = await request('/api/auth/login', {
+      method: 'POST', body: JSON.stringify({ username: 'phone_limited_admin', password: 'ManagerReset!2026' }),
+    });
+    assert(resetAdminLogin.status === 200 && !!resetAdminLogin.data.token, 'target admin can sign in with the reset password without a forced-change prompt');
 
     const permissions = await request('/api/permissions', { token });
     assert(permissions.status === 200 && permissions.data.permissions.includes('manage_users'),
