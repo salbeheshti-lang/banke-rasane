@@ -1228,6 +1228,9 @@ const server = Bun.serve({
       if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
       const media = await mediaStorage.get(mediaMatch[1]);
       if (!media) return json({ error: 'فایل پیدا نشد' }, 404, req);
+      if (media.category === 'backups' && user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
+        return permissionFailure(req, 'دسترسی به نسخه‌های پشتیبان فقط برای مدیر مجاز است');
+      }
       const disposition = media.category === 'documents' || media.category === 'backups' ? 'attachment' : 'inline';
       return new Response(media.bytes, {
         status: 200,
