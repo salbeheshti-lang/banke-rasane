@@ -202,9 +202,9 @@ export function buildProgramPostText(
   _limit: number = TELEGRAM_MESSAGE_LIMIT
 ): ProgramPostResult {
   const droppedSections: string[] = [];
-  const title = cleanLabel(show.name);
-  const category = cleanCategory(show.category);
-  const country = cleanLabel(show.country);
+  const title = normalizePersianProse(show.name || '');
+  const category = normalizePersianProse(cleanCategory(show.category));
+  const country = normalizePersianProse(cleanLabel(show.country));
   const description = normalizePersianProse(show.descriptionFa || '');
   const summary = normalizePersianProse(show.summary || '');
   let about = '';
@@ -246,7 +246,7 @@ export function buildProgramPostText(
   ].filter(Boolean);
   if (meta.length) blocks.push(meta.join(' | '));
   if (about) blocks.push('📝 معرفی و توضیحات برنامه\n' + about);
-  if (customPost && customPost !== about && !about.includes(customPost) && !customPost.includes(about)) {
+  if (customPost && customPost !== about && (!about || (!about.includes(customPost) && !customPost.includes(about)))) {
     blocks.push('✍️ توضیح تکمیلی انتشار\n' + customPost);
   }
   if (capacity) blocks.push('⚙️ ظرفیت بهره‌برداری\n' + capacity);
