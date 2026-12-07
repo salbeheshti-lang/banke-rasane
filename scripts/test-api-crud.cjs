@@ -102,6 +102,13 @@ async function main() {
     const mediaDownload = Buffer.from(await mediaDownloadResponse.arrayBuffer());
     assert(mediaDownloadResponse.status === 200 && mediaDownload.toString() === 'test-image-bytes',
       'media ID downloads the exact stored bytes');
+    const mediaRangeResponse = await fetch(base + mediaUpload.url, {
+      headers: { Authorization: 'Bearer ' + token, Range: 'bytes=0-4' },
+    });
+    const mediaRange = Buffer.from(await mediaRangeResponse.arrayBuffer());
+    assert(mediaRangeResponse.status === 206 && mediaRange.toString() === 'test-'
+      && mediaRangeResponse.headers.get('content-range') === 'bytes 0-4/16',
+      'media endpoint supports byte ranges for video seeking');
     const mediaStats = await request('/api/media/storage', { token });
     assert(mediaStats.status === 200 && mediaStats.data.usedBytes >= mediaDownload.length,
       'manager can inspect current media quota usage');
