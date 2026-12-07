@@ -2,7 +2,7 @@ name: Quality checks
 
 on:
   push:
-    branches: [main, 'fix/**', 'feat/**', 'preview/**']
+    branches: [main, 'fix/**', 'feat/**']
   pull_request:
     branches: [main, 'fix/**', 'feat/**']
 
@@ -109,7 +109,7 @@ jobs:
         env:
           DATABASE_URL: file:./db/custom.db
 
-      - name: Verify preview branding and required UI features in compiled bundles
+      - name: Verify archive card images and PDF Worker logos
         run: node scripts/test-preview-branding.cjs
 
       - name: Smoke-test local Cloudflare Worker preview
