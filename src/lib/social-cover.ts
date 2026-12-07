@@ -21,6 +21,59 @@ export interface SocialCoverInput {
   height?: number;
 }
 
+const FLOATING_FRAME_TEMPLATE_URL = '/social-banner-template.png';
+let floatingFramePromise: Promise<HTMLImageElement | null> | null = null;
+
+function loadFloatingFrameTemplate(): Promise<HTMLImageElement | null> {
+  if (!floatingFramePromise) {
+    floatingFramePromise = new Promise((resolve) => {
+      if (typeof window === 'undefined') return resolve(null);
+      const image = new window.Image();
+      image.onload = () => resolve(image.naturalWidth > 0 ? image : null);
+      image.onerror = () => resolve(null);
+      image.src = FLOATING_FRAME_TEMPLATE_URL;
+    });
+  }
+  return floatingFramePromise;
+}
+
+/**
+ * Reuse the approved emerald/gold floating frame and film-strip architecture.
+ * The central glass banner is punched out so the programme photograph remains
+ * unobstructed; only its sculptural frame, diagonal layers and film strip stay.
+ */
+async function drawFloatingGlassFrame(ctx: CanvasRenderingContext2D, W: number, H: number): Promise<boolean> {
+  const template = await loadFloatingFrameTemplate();
+  if (!template) return false;
+  const frameW = Math.round(W * 0.72);
+  const frameH = Math.round(frameW * template.naturalHeight / template.naturalWidth);
+  const layer = document.createElement('canvas');
+  layer.width = frameW;
+  layer.height = frameH;
+  const layerCtx = layer.getContext('2d');
+  if (!layerCtx) return false;
+  layerCtx.drawImage(template, 0, 0, frameW, frameH);
+  layerCtx.globalCompositeOperation = 'destination-out';
+  layerCtx.beginPath();
+  layerCtx.moveTo(frameW * 0.18, frameH * 0.25);
+  layerCtx.lineTo(frameW * 0.86, frameH * 0.28);
+  layerCtx.lineTo(frameW * 0.75, frameH * 0.66);
+  layerCtx.lineTo(frameW * 0.12, frameH * 0.65);
+  layerCtx.closePath();
+  layerCtx.fill();
+  layerCtx.globalCompositeOperation = 'source-over';
+
+  const left = W - frameW;
+  const top = H * 0.54;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.46)';
+  ctx.shadowBlur = H * 0.018;
+  ctx.shadowOffsetY = H * 0.012;
+  ctx.drawImage(layer, left, top, frameW, frameH);
+  ctx.restore();
+  return true;
+}
+
 /** The app's own main logo (بانک رسانه) seated in the cover's footer lockup. */
 const APP_LOGO_URL = '/banke-rasane-logo.png';
 
@@ -463,41 +516,28 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   ctx.fillStyle = footerFade;
   ctx.fillRect(0, H * 0.72, W, H * 0.28);
 
-  // The approved multilayer metallic-gold frame remains; only the banner and
-  // programme-name lettering have been removed from the artwork.
-  const inset = Math.max(20, W * 0.018);
-  const radius = Math.max(18, H * 0.035);
-  const framePath = () => {
+  // Preserve the approved floating emerald-glass / gold-frame / film-strip
+  // structure while removing only its central banner panel and title.
+  const frameDrawn = await drawFloatingGlassFrame(ctx, W, H);
+  if (!frameDrawn) {
+    // Minimal gold-glass fallback if the official transparent frame asset fails.
+    ctx.save();
     ctx.beginPath();
-    ctx.roundRect(inset, inset, W - inset * 2, H - inset * 2, radius);
-  };
-  ctx.save();
-  framePath();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-  ctx.shadowBlur = H * 0.025;
-  ctx.shadowOffsetY = H * 0.008;
-  ctx.lineWidth = H * 0.018;
-  ctx.strokeStyle = goldLinearGradient(ctx, inset, inset, W - inset, H - inset);
-  ctx.stroke();
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-  framePath();
-  ctx.lineWidth = H * 0.006;
-  ctx.strokeStyle = 'rgba(255, 246, 211, 0.92)';
-  ctx.stroke();
-  framePath();
-  ctx.lineWidth = Math.max(1.5, H * 0.0022);
-  ctx.strokeStyle = 'rgba(112, 73, 20, 0.9)';
-  ctx.stroke();
-  framePath();
-  ctx.lineWidth = Math.max(1, H * 0.0012);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
-  ctx.stroke();
-  ctx.restore();
+    ctx.moveTo(W * 0.36, H * 0.60);
+    ctx.lineTo(W * 0.99, H * 0.62);
+    ctx.lineTo(W * 0.90, H * 0.91);
+    ctx.lineTo(W * 0.30, H * 0.88);
+    ctx.closePath();
+    ctx.lineWidth = H * 0.012;
+    ctx.strokeStyle = goldLinearGradient(ctx, W * 0.3, H * 0.6, W, H * 0.92);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+    ctx.shadowBlur = H * 0.02;
+    ctx.stroke();
+    ctx.restore();
+  }
 
-  // Two official marks only: BankResaneh + organization. The programme logo
-  // is deliberately excluded from the social-post artwork.
+  // Exactly two official logos, equal-height and side-by-side beneath the
+  // floating frame on the lower-right; no programme logo or programme name.
   let appMark: PreparedLogo | null = null;
   try {
     const appLogo = await loadAppLogo();
@@ -507,24 +547,11 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   drawBottomBrandLockup(
     ctx,
     [appMark, organizationMark],
-    W / 2,
-    H - inset - H * 0.035,
-    Math.min(H * 0.095, H * 0.12),
-    W * 0.66,
+    W * 0.78,
+    H * 0.975,
+    H * 0.068,
+    W * 0.28,
   );
-
-  // Fine inner reflection gives the glass frame its approved translucent finish.
-  const reflection = ctx.createLinearGradient(0, inset, 0, inset + H * 0.11);
-  reflection.addColorStop(0, 'rgba(255, 255, 255, 0.20)');
-  reflection.addColorStop(0.35, 'rgba(255, 255, 255, 0.035)');
-  reflection.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(inset + 3, inset + 3, W - (inset + 3) * 2, H * 0.11, Math.max(12, radius - 4));
-  ctx.clip();
-  ctx.fillStyle = reflection;
-  ctx.fillRect(inset, inset, W - inset * 2, H * 0.11);
-  ctx.restore();
 
   return canvas;
 }
