@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { composeBrandedSocialCover } from '../mini-services/api-service/social-cover.mjs';
 
