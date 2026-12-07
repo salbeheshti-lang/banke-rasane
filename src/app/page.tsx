@@ -7081,6 +7081,11 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       setSendResult({ ok: false, msg: 'ابتدا تنظیمات ربات را وارد کنید' });
       return;
     }
+    const expectedPlatform = selectedPlatform === 'بله' ? 'bale' : 'telegram';
+    if (botConfig.platform !== expectedPlatform) {
+      setSendResult({ ok: false, msg: 'پلتفرم انتخابی با ربات تنظیم‌شده یکسان نیست؛ تنظیمات ربات را با پلتفرم انتخابی هماهنگ کنید' });
+      return;
+    }
     if (directCaptionTooLong) {
       setSendResult({ ok: false, msg: 'متن کامل در سقف یک پست جا نمی‌شود؛ ارسال بدون حذف یا چندپیامی متوقف شد' });
       return;
