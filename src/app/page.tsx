@@ -6234,6 +6234,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [exportedUrl, setExportedUrl] = useState('');
+  const [exportedReference, setExportedReference] = useState('');
   const [filmstrip, setFilmstrip] = useState<Array<{ time: number; src: string }>>([]);
   const [filmstripLoading, setFilmstripLoading] = useState(false);
   const [activeFilmstripHandle, setActiveFilmstripHandle] = useState<'start' | 'end' | null>(null);
@@ -6249,6 +6250,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const chooseFile = (next: File | null) => {
     setError('');
     setExportedUrl('');
+    setExportedReference('');
     setFilmstrip([]);
     setFilmstripLoading(false);
     if (!next) return;
@@ -6293,6 +6295,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     setEnd(0);
     setError('');
     setExportedUrl('');
+    setExportedReference('');
     setFilmstrip([]);
     setFilmstripLoading(false);
     if (inputRef.current) inputRef.current.value = '';
@@ -6444,10 +6447,15 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
         body: form,
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || typeof result.dataUrl !== 'string' || !result.dataUrl.startsWith('data:video/mp4;base64,')) {
+      const reference = typeof result.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
+        ? result.mediaUrl
+        : result.dataUrl;
+      if (!response.ok || typeof reference !== 'string' ||
+          (!reference.startsWith('data:video/mp4;base64,') && !/^\/api\/media\/[0-9a-f-]{36}$/i.test(reference))) {
         throw new Error(result.error || 'تبدیل ویدیو به MP4 ناموفق بود.');
       }
-      setExportedUrl(result.dataUrl);
+      setExportedReference(reference);
+      setExportedUrl(reference.startsWith('/api/media/') ? getApiUrl(reference.slice(1)) : reference);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'پردازش ویدیو ناموفق بود.');
     } finally {
@@ -6591,9 +6599,9 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
           </div>
           <video src={exportedUrl} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: 260, borderRadius: 10, background: '#000', objectFit: 'contain' }} />
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => { onAdd(exportedUrl); resetEditor(); }} className="px-4 py-2 rounded-lg text-sm font-bold" style={{ background: '#0d7c4a', color: 'white' }}>تأیید و افزودن خروجی به برنامه</button>
+            <button type="button" onClick={() => { onAdd(exportedReference || exportedUrl); resetEditor(); }} className="px-4 py-2 rounded-lg text-sm font-bold" style={{ background: '#0d7c4a', color: 'white' }}>تأیید و افزودن خروجی به برنامه</button>
             <a href={exportedUrl} download="bankresaneh-edited-clip.mp4" className="px-4 py-2 rounded-lg text-sm" style={{ background: 'rgba(255,255,255,.12)', color: '#d1fae5' }}>دانلود فایل خروجی</a>
-            <button type="button" onClick={() => setExportedUrl('')} className="px-4 py-2 rounded-lg text-sm" style={{ color: '#fca5a5' }}>حذف پیش‌نمایش</button>
+            <button type="button" onClick={() => { setExportedUrl(''); setExportedReference(''); }} className="px-4 py-2 rounded-lg text-sm" style={{ color: '#fca5a5' }}>حذف پیش‌نمایش</button>
           </div>
         </div>
       )}
