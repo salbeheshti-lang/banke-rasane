@@ -41,7 +41,7 @@ assert(packageJson.build.extraResources[0].filter.includes('social-cover.mjs') &
 assert(afterPack.includes('socialCoverModule') && afterPack.includes('socialPostModule'), 'EXE packaging smoke test must verify both social modules');
 assert(api.includes("import { buildArchiveSocialCaption } from './social-post-text.mjs'"), 'API must use the tested shared caption builder');
 assert(socialPost.includes('operational_capacity') && socialPost.includes('ظرفیت بهره‌برداری'), 'shared caption builder must include operational capacity');
-assert(socialPost.includes('blocks.join(\\'\\n\\n\\')') && !socialPost.includes('slice(0, 4096)'), 'caption builder must keep full text and real paragraph breaks without truncation');
+assert(socialPost.includes("blocks.join('\\n\\n')") && !socialPost.includes('slice(0, 4096)'), 'caption builder must keep full text and real paragraph breaks without truncation');
 // Social publishing security regression checks for the manager-controlled channel model.
 // Social publishing must be a narrow ID-only proxy. The API owns role checks,
 // credential decryption, destination selection, caption construction and audit.
