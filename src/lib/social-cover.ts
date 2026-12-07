@@ -3,27 +3,18 @@
 /**
  * 16:9 social cover composer — بانک رسانه.
  *
- * The client's own broadcast banner template (emerald glass panel, gold
- * bevelled frame, looping film strip) is overlaid on the program artwork:
- *   • the artwork fills the whole 16:9 canvas edge-to-edge,
- *   • the client's banner template PNG is drawn over the lower part of the
- *     frame (transparent asset, ~86% of the width, anchored near the bottom),
- *   • the program name is typeset on the main glass panel,
- *   • BELOW the banner, directly on the artwork, both brand logos — the
- *     organization's mark and the بانک رسانه app's own main logo (plus an
- *     optional program mark) — sit side by side in a small, precisely centred
- *     footer lockup: equal height, tightly trimmed transparent marks, a
- *     bevelled gold diamond separator, and a soft elliptical scrim that keeps
- *     the row readable over any photo — broadcast end-board style.
- *
- * A hand-drawn fallback banner is used only if the template asset cannot be
- * loaded (offline/PWA edge cases), so publishing never breaks.
+ * The approved image treatment is retained: original programme artwork,
+ * translucent glass highlights, the distinctive multilayer metallic-gold
+ * frame, and the two official logos. Only the former banner and programme-name
+ * overlay are removed. Legacy title/logo inputs are accepted but never drawn.
  */
 
 export interface SocialCoverInput {
   /** Program artwork (image element, or a video element for first-frame covers). */
   cover?: CanvasImageSource | null;
-  programName: string;
+  /** Legacy compatibility only; never rendered on the image. */
+  programName?: string;
+  /** Legacy compatibility only; the post shows the two official brand logos. */
   programLogo?: HTMLImageElement | null;
   organizationLogo?: HTMLImageElement | null;
   width?: number;
@@ -398,9 +389,8 @@ function drawBottomBrandLockup(
   let gap = markH * 0.42;
   let totalW =
     sizes.reduce((sum, s) => sum + s.w, 0) + (sizes.length - 1) * (gap * 2 + diamond);
-  // Keep the row inside its measured safe width: the template hangs a small
-  // green tab / film tail from x ≈ 0.634·bw downwards, and a wide row must
-  // never reach it. Scaling everything as one keeps the marks equal.
+  // Keep the two-logo row within the inner gold frame. Scaling everything
+  // as one keeps both official marks optically equal.
   if (maxTotalW > 0 && totalW > maxTotalW) {
     const scale = maxTotalW / totalW;
     markH *= scale;
@@ -415,7 +405,7 @@ function drawBottomBrandLockup(
   const cy = bottomY - markH / 2;
   // Soft elliptical scrim under the whole row — guaranteed contrast without
   // ever drawing a visible plate. Flat enough that its faint upper fringe
-  // never muddies the banner's gold rim just above the row.
+  // never muddies the gold frame just above the row.
   const rx = totalW / 2 + markH * 0.55;
   ctx.save();
   ctx.translate(cx, cy);
