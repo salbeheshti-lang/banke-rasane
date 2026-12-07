@@ -617,7 +617,7 @@ function getUserPermissions(user) {
     const stored = String(user.permissions || '').trim();
     if (stored === 'NONE') return new Set();
     if (stored) return new Set(stored.split(',').filter(permission => ALL_PERMISSIONS[permission]));
-    return new Set(Object.keys(ALL_PERMISSIONS));
+    return new Set(Object.keys(ALL_PERMISSIONS).filter(permission => permission !== 'view_user_phone'));
   }
   const stored = String(user.permissions || '').trim();
   if (!stored || stored === 'NONE') return new Set();
@@ -2045,6 +2045,9 @@ const server = Bun.serve({
       const role = ['admin', 'manager', 'editor', 'viewer'].includes(body.role) ? body.role : 'viewer';
       if (role === 'admin' && !hasPermission(admin, 'create_admins')) {
         return json({ error: 'شما اجازه ساخت مدیر جدید ندارید' }, 403, req);
+      }
+      if (role === 'manager' && admin.role !== 'admin' && !isSuperAdmin(admin)) {
+        return json({ error: 'فقط ادمین مجاز به ایجاد حساب مدیر است' }, 403, req);
       }
       const username = String(body?.username || '').trim();
       const password = String(body?.password || '');
