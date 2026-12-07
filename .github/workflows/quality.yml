@@ -36,6 +36,12 @@ jobs:
       - name: Test Electron main-frame navigation policy
         run: bun run test:electron-navigation
 
+      - name: Test Persian ZWNJ and ambiguous-word preservation
+        run: bun run test:persian-text
+
+      - name: Test release role, image, PDF and social policy
+        run: bun run test:release-policy
+
       - name: Audit bundled archive seed data
         run: bun run test:seed-data
 
