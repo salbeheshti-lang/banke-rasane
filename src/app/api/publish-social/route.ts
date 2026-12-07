@@ -227,7 +227,6 @@ export async function POST(request: NextRequest) {
         messageId: tgData.result?.message_id,
         messageIds: [tgData.result?.message_id].filter((id): id is number => typeof id === 'number'),
         captionLength: caption.length,
-        ...(fitted.trimmed ? { captionTrimmed: true } : {}),
       });
     }
 
@@ -261,12 +260,11 @@ export async function POST(request: NextRequest) {
         messageId: tgData.result?.message_id,
         messageIds: [tgData.result?.message_id].filter((id): id is number => typeof id === 'number'),
         captionLength: caption.length,
-        ...(fitted.trimmed ? { captionTrimmed: true } : {}),
       });
     }
 
     // Text-only post: ONE message of up to 4096 characters. The caption was
-    // already fitted to that limit above — a single sendMessage, never a
+    // validated against that limit above — a single sendMessage, never a
     // multi-message burst.
     if (!caption) {
       return NextResponse.json({ ok: false, error: 'متن، تصویر یا ویدئوی پست الزامی است' }, { status: 400 });
@@ -287,7 +285,6 @@ export async function POST(request: NextRequest) {
       messageId: tgData.result?.message_id,
       messageIds: [tgData.result?.message_id].filter((id): id is number => typeof id === 'number'),
       captionLength: caption.length,
-      ...(fitted.trimmed ? { captionTrimmed: true } : {}),
     });
   } catch (e) {
     return NextResponse.json(
