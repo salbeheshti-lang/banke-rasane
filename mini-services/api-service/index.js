@@ -1330,6 +1330,15 @@ const server = Bun.serve({
       const maxCaption = hasMedia ? 1024 : 4096;
       if (caption.length > maxCaption) return json({ error: 'متن آماده ' + caption.length + ' نویسه است و از سقف ' + maxCaption + ' بیشتر است' }, 400, req);
 
+      let auditId = null;
+      try {
+        const audit = db.prepare('INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(user.id, user.username, 'publish_social_post_attempt', destination, showNums.join(','), 'platform=' + platform + '; destination=' + credential.chat_id + '; status=attempt', nowSec());
+        auditId = Number(audit.lastInsertRowid);
+      } catch {
+        return json({ error: 'ثبت رویداد انتشار در گزارش امنیتی ناموفق بود؛ ارسال انجام نشد' }, 500, req);
+      }
+
       const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
       try {
         const meRes = await fetch(apiBase + '/bot' + token + '/getMe', { signal: AbortSignal.timeout(15000) });
@@ -1462,13 +1471,27 @@ const server = Bun.serve({
           methodName = 'sendMessage';
         }
         const result = await response.json().catch(() => ({}));
-        if (!result?.ok) return json({ error: result?.description || 'ارسال به کانال ناموفق بود' }, 502, req);
+        if (!result?.ok) {
+          const failure = String(result?.description || 'ارسال به کانال ناموفق بود').slice(0, 300);
+          try {
+            db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
+              .run('publish_social_post_failed', 'platform=' + platform + '; destination=' + credential.chat_id + '; error=' + failure, auditId);
+          } catch {}
+          return json({ error: failure }, 502, req);
+        }
         const messageIds = Array.isArray(result.result)
           ? result.result.map(item => item.message_id).filter(Number.isSafeInteger)
           : [result.result?.message_id].filter(Number.isSafeInteger);
-        logActivity(user, 'publish_social_post', destination, showNums.join(','), 'platform=' + platform + '; destination=' + credential.chat_id + '; shows=' + showNums.join(',') + '; messageIds=' + messageIds.join(','));
+        try {
+          db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
+            .run('publish_social_post', 'platform=' + platform + '; destination=' + credential.chat_id + '; shows=' + showNums.join(',') + '; messageIds=' + messageIds.join(','), auditId);
+        } catch { /* the pre-send audit entry still records the action */ }
         return json({ ok: true, method: methodName, messageIds, destination, platform }, req);
       } catch (error) {
+        try {
+          db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
+            .run('publish_social_post_failed', 'platform=' + platform + '; destination=' + credential.chat_id + '; error=' + (error?.name || 'network'), auditId);
+        } catch {}
         console.warn('[social-publish] failed:', error?.name || 'Error');
         return json({ error: 'ارتباط با سرویس انتشار یا بررسی مجوز کانال ناموفق بود' }, 502, req);
       }
