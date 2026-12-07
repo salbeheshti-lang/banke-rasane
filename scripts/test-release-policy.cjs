@@ -28,7 +28,7 @@ assert(cover.includes("const TEMPLATE_URL = '/social-banner-template.png'"));
 // credential decryption, destination selection, caption construction and audit.
 assert(publish.includes("'/api/social-bot/publish'"));
 assert(publish.includes('showNums'));
-assert(!/token\\s*:|chatId\\s*:|imageUrl\\s*:|videoUrl\\s*:|text\\s*:/.test(publish), 'browser proxy must not forward credentials or editable post content');
+assert(!/token\s*:|chatId\s*:|imageUrl\s*:|videoUrl\s*:|text\s*:/.test(publish), 'browser proxy must not forward credentials or editable post content');
 assert(api.includes('social_bot_credentials'));
 assert(api.includes('social_official_publishers'));
 assert(api.includes('createCipheriv') && api.includes('createDecipheriv'));
@@ -39,5 +39,5 @@ assert(api.includes('caption.length > maxCaption'), 'API must reject archive cap
 assert(api.includes("logActivity(user, 'publish_social_post'"), 'publisher, destination and program IDs must be audited');
 assert(page.includes('showNums: shows.map((show) => show.num)'));
 assert(page.includes('readOnly'));
-assert(!/localStorage\\.setItem\\(BOT_CONFIG_KEY/.test(page), 'bot tokens must not be stored in browser localStorage');
+assert(!/localStorage\.setItem\(BOT_CONFIG_KEY/.test(page), 'bot tokens must not be stored in browser localStorage');
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
