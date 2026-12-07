@@ -10,7 +10,7 @@
 //  All endpoints under /api/*
 // ============================================================================
 import { Database } from 'bun:sqlite';
-import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
+import { createHash, randomBytes, scrypt, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { promisify } from 'node:util';
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -662,7 +662,7 @@ function backfillSocialTokenFingerprints() {
         decipher.update(Buffer.from(row.token_ciphertext, 'base64')),
         decipher.final(),
       ]).toString('utf8');
-      const fingerprint = createHmac('sha256', key).update(token, 'utf8').digest('hex');
+      const fingerprint = createHash('sha256').update(token, 'utf8').digest('hex');
       update.run(fingerprint, row.user_id, row.platform);
     } catch {
       console.warn('[social] unable to backfill a legacy bot-token fingerprint; credential changes remain blocked until the original key is restored');
@@ -1209,7 +1209,7 @@ const server = Bun.serve({
       if (!key) return json({ error: 'کلید رمزگذاری پایدار توکن‌های انتشار روی سرور تنظیم نشده است' }, 503, req);
       const legacyFingerprintCount = db.prepare("SELECT COUNT(*) AS count FROM social_bot_credentials WHERE token_fingerprint = ''").get().count;
       if (legacyFingerprintCount > 0) return json({ error: 'تنظیمات ربات قدیمی هنوز با کلید قبلی تطبیق داده نشده‌اند؛ ابتدا کلید رمزگذاری اصلی را روی سرور بازیابی کنید' }, 503, req);
-      const tokenFingerprint = createHmac('sha256', key).update(token, 'utf8').digest('hex');
+      const tokenFingerprint = createHash('sha256').update(token, 'utf8').digest('hex');
       const duplicateToken = db.prepare('SELECT user_id, platform, is_primary FROM social_bot_credentials WHERE token_fingerprint = ? AND NOT (user_id = ? AND platform = ?) LIMIT 1')
         .get(tokenFingerprint, user.id, platform);
       if (duplicateToken) return json({ error: 'این توکن قبلاً به حساب دیگری اختصاص یافته و قابل استفاده به‌عنوان ربات شخصی نیست' }, 403, req);
