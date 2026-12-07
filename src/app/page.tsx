@@ -7273,10 +7273,10 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource || '0')}`)
           : undefined))
     : undefined;
-  const directVideoUrl = shows.length === 1
+  const directVideoReference = shows.length === 1
     ? (shows[0].videos || []).find((value) => {
-        // Only FFmpeg-transcoded MP4 clips and direct HTTPS MP4 files can be published.
-        if (typeof value === 'string' && /^data:video\/mp4;base64,/i.test(value)) return true;
+        // Only transcoded MP4 media IDs, data URLs and direct HTTPS MP4 files can be published.
+        if (typeof value === 'string' && (/^data:video\/mp4;base64,/i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value))) return true;
         try {
           const parsed = new URL(value);
           return parsed.protocol === 'https:' && !parsed.username && !parsed.password && /\.mp4$/i.test(parsed.pathname);
@@ -7285,6 +7285,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
         }
       })
     : undefined;
+  const directVideoUrl = directVideoReference ? resolveMediaReference(directVideoReference) : undefined;
   const directProgramImageUrl = shows.length === 1
     ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
         || (shows[0].decorIncluded !== true
