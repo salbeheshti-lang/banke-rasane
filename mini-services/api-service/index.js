@@ -570,11 +570,11 @@ function getUserById(id) { return db.prepare('SELECT * FROM users WHERE id = ?')
 // WHY: card thumbnails and the PDF exporter fall back to /api/image/<num>,
 // which serves image_data. Programme artwork is the strongest card-image
 // signal (the card renderer prefers programImages), so it must win here too.
-function syncShowImageBlob(num, images, programImages) {
+function syncShowImageBlob(num, images, programImages, decorIncluded) {
   try {
     const inlinePattern = /^data:image\/[a-z0-9.+-]+;base64,/i;
     const dataUrl = (Array.isArray(programImages) ? programImages.find(u => typeof u === 'string' && inlinePattern.test(u)) : null)
-      || (Array.isArray(images) ? images.find(u => typeof u === 'string' && inlinePattern.test(u)) : null);
+      || (decorIncluded !== true && Array.isArray(images) ? images.find(u => typeof u === 'string' && inlinePattern.test(u)) : null);
     if (dataUrl) {
       const match = dataUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
       if (match) {
@@ -590,9 +590,7 @@ function syncShowImageBlob(num, images, programImages) {
     }
     // No inline image left in either gallery → clear a stale BLOB so cards
     // don't keep showing a removed image. External URLs don't need the BLOB.
-    const bothEmpty = (!Array.isArray(images) || images.length === 0)
-      && (!Array.isArray(programImages) || programImages.length === 0);
-    if (bothEmpty) {
+    if (!dataUrl) {
       db.prepare("UPDATE shows SET image_data = NULL, image_source = '' WHERE num = ?").run(num);
     }
   } catch (e) {
@@ -2550,7 +2548,7 @@ const server = Bun.serve({
       db.prepare(`INSERT INTO shows (${SHOW_COLUMNS.join(', ')}) VALUES (${SHOW_COLUMNS.map(() => '?').join(', ')})`).run(...showToValues(body));
       // Persist the first inline image as the DB BLOB so /api/image/<num>
       // (cards, PDF export) can serve it.
-      syncShowImageBlob(body.num, body.images, body.programImages);
+      syncShowImageBlob(body.num, body.images, body.programImages, body.decorIncluded);
       // User-created records are also protected from future seed resurrection.
       db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(body.num);
       logActivity(user, 'create_show', 'show', body.num, `Created show "${body.name}"`);
@@ -2607,7 +2605,7 @@ const server = Bun.serve({
         logActivity(user, 'restore_show', 'show', num, `Restored missing show "${merged.name}" during edit`);
       }
       // Keep the DB card-image BLOB in sync with the gallery's inline images.
-      syncShowImageBlob(num, merged.images, merged.programImages);
+      syncShowImageBlob(num, merged.images, merged.programImages, merged.decorIncluded);
       logActivity(user, 'update_show', 'show', num, `Updated show "${merged.name}"`);
       return json(rowToShow(db.prepare('SELECT * FROM shows WHERE num = ?').get(num)), req);
     }
