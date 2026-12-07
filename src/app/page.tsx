@@ -6965,7 +6965,7 @@ async function blobToSocialDataUrl(blob: Blob): Promise<string> {
 
 function loadSocialImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
-    const image = new Image();
+    const image = new window.Image();
     image.crossOrigin = 'anonymous';
     image.onload = () => resolve(image);
     image.onerror = () => reject(new Error('تصویر برای آماده‌سازی انتشار قابل خواندن نیست'));
