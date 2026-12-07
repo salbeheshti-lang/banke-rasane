@@ -1351,7 +1351,7 @@ const server = Bun.serve({
               }
             }
           } else if (selectedImage) imageUrl = selectedImage;
-          else if (show.image_data && show.image_source) {
+          else if (show.image_data) {
             imageBytes = Buffer.from(show.image_data);
             imageMime = String(show.image_mime || 'image/jpeg');
             if (!/^image\/(?:jpeg|png)$/.test(imageMime) || imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
