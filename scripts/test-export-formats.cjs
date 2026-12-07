@@ -44,7 +44,7 @@ async function main() {
   const footerStart = binaryPdfRoute.indexOf('footer:', headerStart);
   const headerBlock = binaryPdfRoute.slice(headerStart, footerStart > headerStart ? footerStart : headerStart + 1800);
   assert(headerStart >= 0, 'PDF must define a running header');
-  assert.doesNotMatch(headerBlock, /if \\(page === 1\\) return null/, 'PDF cover must also include the running header');
+  assert.doesNotMatch(headerBlock, /if \(page === 1\) return null/, 'PDF cover must also include the running header');
   assert.match(binaryPdfRoute, /logoBytes\.byteLength >= 100/, 'Empty custom logo responses must fall back to the official organization logo');
   assert.match(binaryPdfRoute, /organizationLogoDataUrl = logoDataUrl \|\| clientLogoDataUrl/, 'PDF must retain the official organization logo fallback');
   assert.doesNotMatch(binaryPdfRoute, /programImages|programLogo|showImageMap|firstProgramArtwork|show\.images|show\.imageSource/, 'PDF must never import programme posters or gallery photos');
