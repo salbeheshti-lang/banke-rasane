@@ -258,7 +258,7 @@ async function main() {
   assert(viewerLogin.status === 200, 'viewer can authenticate');
   const viewerToken = viewerLogin.data.token;
 
-  for (const route of ['/api/fetch-show-info', '/api/translate', '/api/publish-social', '/api/export-pdf', '/api/settings/logo']) {
+  for (const route of ['/api/fetch-show-info', '/api/translate', '/api/export-pdf', '/api/settings/logo']) {
     const response = await request(nextBase, route, {
       method: route === '/api/settings/logo' ? 'GET' : 'POST',
       token: viewerToken,
@@ -266,6 +266,20 @@ async function main() {
     });
     assert(response.status === 403, route + ' rejects a viewer without the required permission');
   }
+  const viewerOfficialPublish = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: viewerToken,
+    body: { platform: 'bale', destination: 'official', showNums: [1] },
+  });
+  assert(viewerOfficialPublish.status === 403, 'viewer cannot publish to the official organization channel');
+  const viewerPersonalPublish = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: viewerToken,
+    body: { platform: 'bale', destination: 'personal', showNums: [1] },
+  });
+  assert(viewerPersonalPublish.status === 404, 'viewer can reach personal publishing but cannot publish until their own bot is configured');
+  const viewerSocialConfig = await request(apiBase, '/api/social-bot/config', { token: viewerToken });
+  assert(viewerSocialConfig.status === 200 && Array.isArray(viewerSocialConfig.data.personal) &&
+    !JSON.stringify(viewerSocialConfig.data).includes('token_ciphertext'),
+    'viewer can read only non-secret metadata for their own bot configuration');
   const viewerReportSettings = await request(nextBase, '/api/settings/report', { token: viewerToken });
   assert(viewerReportSettings.status === 200, 'authenticated viewer can read non-sensitive report defaults');
 
