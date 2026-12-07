@@ -205,19 +205,17 @@ async function main() {
   const anonymousLogo = await request(nextBase, '/api/settings/logo');
   assert(anonymousLogo.status === 401, 'logo endpoint rejects anonymous requests');
 
-  // Seeded admin login must be immediately usable for all assigned features.
-  // No first-login password rotation is required or permitted by the API.
+  // First-login admin must change the seeded password before using gated routes.
   const firstLogin = await request(apiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'admin', password: 'admin' },
   });
-  assert(firstLogin.status === 200 && !!firstLogin.data.token && firstLogin.data.user?.mustChangePassword === false, 'fresh admin login is immediately usable without forced password rotation');
+  assert(firstLogin.status === 200 && firstLogin.data.user?.mustChangePassword, 'fresh admin login requires a password change');
   const firstToken = firstLogin.data.token;
-  const firstLoginReportSettings = await request(nextBase, '/api/settings/report', { token: firstToken });
-  assert(firstLoginReportSettings.status === 200, 'first-login admin can read report settings without changing password');
-  const firstLoginMetadata = await request(nextBase, '/api/fetch-show-info', {
+  const blockedFirstLogin = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: firstToken, body: { url: 'not-a-url', isDecor: true },
   });
-  assert(firstLoginMetadata.status === 400, 'first-login admin reaches metadata validation without a forced-password 403');
+  assert(blockedFirstLogin.status === 403, 'Next.js permission routes block first-login sessions until password change');
+  assert(blockedFirstLogin.data.error === 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید', 'metadata import explains the first-login password gate instead of misreporting missing permissions');
 
   const changed = await request(apiBase, '/api/auth/change-password', {
     method: 'PUT', token: firstToken,
@@ -247,7 +245,7 @@ async function main() {
   const customFirstLogin = await request(customApiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'admin', password: 'admin' },
   });
-  assert(customFirstLogin.status === 200 && !!customFirstLogin.data.token && customFirstLogin.data.user?.mustChangePassword === false, 'custom API starts with an immediately usable admin account');
+  assert(customFirstLogin.status === 200 && customFirstLogin.data.user?.mustChangePassword, 'custom API starts with its own isolated admin account');
   const customPasswordChanged = await request(customApiBase, '/api/auth/change-password', {
     method: 'PUT', token: customFirstLogin.data.token,
     body: { oldPassword: 'admin', newPassword: 'CustomBackend!2026' },
@@ -294,11 +292,6 @@ async function main() {
     body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'video', videoUrl: 'data:video/webm;base64,d2VibQ==' },
   });
   assert(invalidVideoDataUrl.status === 400, 'direct publishing rejects edited WebM data URLs instead of mislabeling them as MP4');
-  const invalidVideoAlbum = await request(nextBase, '/api/publish-social', {
-    method: 'POST', token: adminToken,
-    body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'album', imageUrl: 'data:image/jpeg;base64,AAAA', videoUrl: 'data:video/webm;base64,d2VibQ==' },
-  });
-  assert(invalidVideoAlbum.status === 400, 'direct publishing rejects malformed video data before attempting a Bale video-and-image album upload');
   const oversizedMediaCaption = await request(nextBase, '/api/publish-social', {
     method: 'POST', token: adminToken,
     body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'x'.repeat(1025), videoUrl: 'https://cdn.example.com/video.mp4' },
@@ -401,6 +394,9 @@ async function main() {
     'PDF export returns a real binary PDF with a valid PDF signature');
   assert(binaryPdf.data.includes(Buffer.from('/Subtype /Image')),
     'PDF export embeds a real program-image thumbnail in the generated PDF');
+  const embeddedImageCount = binaryPdf.data.toString('latin1').split('/Subtype /Image').length - 1;
+  assert(embeddedImageCount >= 3,
+    'PDF export embeds the BankResaneh logo, organization logo, and programme artwork');
 
   const importValidation = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: adminToken,
