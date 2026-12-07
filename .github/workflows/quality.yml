@@ -59,6 +59,9 @@ jobs:
       - name: Verify approved 16:9 gold-frame cover and official logos
         run: bun run test:social-cover-client
 
+      - name: Verify one-post Bale caption and video/image media group
+        run: bun run test:social-publish-route
+
       - name: Verify backend translation rate-limit concurrency and persistence
         run: bun run test:rate-limit
 
