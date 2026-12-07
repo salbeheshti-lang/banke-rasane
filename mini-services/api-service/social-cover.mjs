@@ -1,14 +1,17 @@
 import sharp from 'sharp';
 import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 
 const WIDTH = 1920;
 const HEIGHT = 1080;
 const TEMPLATE_ASPECT = 2474 / 695;
 
 function asset(name) {
-  const bundled = join(import.meta.dir, 'assets', name);
-  const source = existsSync(bundled) ? bundled : join(resolve(import.meta.dir, '../../public'), name);
+  const bundled = join(MODULE_DIR, 'assets', name);
+  const source = existsSync(bundled) ? bundled : join(resolve(MODULE_DIR, '../../public'), name);
   if (!existsSync(source)) throw new Error('Missing official social-cover asset: ' + name);
   return readFileSync(source);
 }
