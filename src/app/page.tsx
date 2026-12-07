@@ -1444,7 +1444,7 @@ function HomeInner() {
       {publishShows && (
         <PublishModal
           shows={publishShows}
-          canManageBotConfig={currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin === true}
+          currentUser={currentUser}
           onClose={() => setPublishShows(null)}
           onConfirm={(platform) => {
             showToast(`${publishShows.length.toLocaleString('fa-IR')} برنامه به ${platform} منتشر شد`);
@@ -1454,9 +1454,10 @@ function HomeInner() {
         />
       )}
 
-      {/* Bot config modal (Telegram / Bale token + chat ID) */}
-      {showBotConfig && (currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin === true) && (
+      {/* Personal bot settings are available to every signed-in account. */}
+      {showBotConfig && (
         <BotConfigModal
+          currentUser={currentUser}
           onClose={() => setShowBotConfig(false)}
           onSaved={() => { setShowBotConfig(false); showToast(t('publish.saved')); }}
         />
@@ -6776,35 +6777,19 @@ function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange }: 
 // Persisted in localStorage so the user enters their bot token + chat ID once.
 type SocialBotConfig = {
   platform: 'telegram' | 'bale';
-  token: string;
   chatId: string;
+  isPrimary: boolean;
 };
 
 const BOT_CONFIG_KEY = 'bankresaneh_bot_config_v1';
 
+// Purge legacy browser-stored credentials; only non-secret metadata is used client-side.
 function loadBotConfig(): SocialBotConfig | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(BOT_CONFIG_KEY);
-    if (!raw) return null;
-    const c = JSON.parse(raw);
-    if ((c.platform === 'telegram' || c.platform === 'bale') && typeof c.token === 'string' && typeof c.chatId === 'string') {
-      return c;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  if (typeof window !== 'undefined') window.localStorage.removeItem(BOT_CONFIG_KEY);
+  return null;
 }
-
-function saveBotConfig(cfg: SocialBotConfig | null) {
-  if (typeof window === 'undefined') return;
-  try {
-    if (cfg) window.localStorage.setItem(BOT_CONFIG_KEY, JSON.stringify(cfg));
-    else window.localStorage.removeItem(BOT_CONFIG_KEY);
-  } catch {
-    // ignore storage errors
-  }
+function saveBotConfig(_cfg: SocialBotConfig | null) {
+  if (typeof window !== 'undefined') window.localStorage.removeItem(BOT_CONFIG_KEY);
 }
 
 // ============================================
@@ -7184,9 +7169,9 @@ const SOCIAL_PLATFORMS = [
   { id: 'instagram', name: 'اینستاگرام', color: '#e1306c', icon: '📷' },
 ];
 
-function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBotConfig }: {
+function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig }: {
   shows: TalkShow[];
-  canManageBotConfig: boolean;
+  currentUser: User;
   onClose: () => void;
   onConfirm: (platform: string) => void;
   onOpenBotConfig: () => void;
@@ -7209,11 +7194,39 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     droppedSections: 'droppedSections' in initialPost ? initialPost.droppedSections : [],
     aboutTruncated: 'aboutTruncated' in initialPost ? initialPost.aboutTruncated : false,
   }), [initialPost]);
-  // Direct-send state (Telegram / Bale only)
-  const [botConfig, setBotConfig] = useState<SocialBotConfig | null>(() => loadBotConfig());
+  // Server-backed metadata only. Bot tokens never enter browser state.
+  const [botConfigs, setBotConfigs] = useState<SocialBotConfig[]>([]);
+  const [canPublishOfficial, setCanPublishOfficial] = useState(false);
+  const [destination, setDestination] = useState<'personal' | 'official'>('personal');
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
+  const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
+  const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (destination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadSocialConfig = async () => {
+      try {
+        const response = await fetch('/api/social-bot/config', { headers: authHeaders(), cache: 'no-store' });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!cancelled) {
+          const personal = Array.isArray(data.personal) ? data.personal : [];
+          const primary = Array.isArray(data.primary) ? data.primary : [];
+          setBotConfigs([...personal.filter((item: any) => !item.isPrimary), ...primary.map((item: any) => ({ platform: item.platform, chatId: item.chatId, isPrimary: true }))]);
+          setCanPublishOfficial(data.canPublishOfficial === true);
+        }
+      } catch { /* user can configure a bot later */ }
+    };
+    void loadSocialConfig();
+    const refresh = () => { void loadSocialConfig(); };
+    window.addEventListener('bankresaneh:social-config-updated', refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('bankresaneh:social-config-updated', refresh);
+    };
+  }, []);
 
   // Use the same organization logo as the final composed post, not a placeholder.
   useEffect(() => {
@@ -7353,190 +7366,28 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const hasVideoLinksWithoutDirectMp4 = shows.length === 1 &&
     ((shows[0].videos || []).length > 0 || !!shows[0].youtube) && !directVideoUrl;
 
-  // Send the post directly to the selected channel via the /api/publish-social route.
+  // Send only archive record IDs. The API resolves credentials and rebuilds
+  // the read-only caption/media from the database.
   const handleDirectSend = async () => {
-    if (!canManageBotConfig) {
-      setSendResult({ ok: false, msg: 'مدیریت توکن انتشار فقط برای مدیران مجاز است' });
-      return;
-    }
-    if (!botConfig || !botConfig.token || !botConfig.chatId) {
-      setSendResult({ ok: false, msg: 'ابتدا تنظیمات ربات را وارد کنید' });
+    if (!selectedPlatformId) return;
+    if (!botConfig) {
+      setSendResult({ ok: false, msg: 'برای این مقصد ابتدا ربات را در تنظیمات ذخیره کنید' });
       return;
     }
     setSending(true);
     setSendResult(null);
     try {
-      let publishImageUrl = directImageUrl;
-      // Database-backed cover images are served by the selected API (often
-      // localhost in the Windows EXE). Convert them to a data URL so Bale or
-      // Telegram receives the actual image bytes rather than an unreachable
-      // localhost URL.
-      if (publishImageUrl && !publishImageUrl.startsWith('data:') &&
-          (!/^https:\/\//i.test(publishImageUrl) || (shows.length === 1 && shows[0].imageSource && !(shows[0].programImages || []).length))) {
-        const imageResponse = await fetch(publishImageUrl, { headers: authHeaders() });
-        if (!imageResponse.ok) throw new Error('تصویر اصلی برنامه از پایگاه داده دریافت نشد');
-        const imageBlob = await imageResponse.blob();
-        publishImageUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('تصویر قابل تبدیل نیست'));
-          reader.onerror = () => reject(new Error('خواندن تصویر ناموفق بود'));
-          reader.readAsDataURL(imageBlob);
-        });
-      }
-      // Normalize approved external image URLs through the selected API backend.
-      // This avoids asking Bale to fetch a temporary or unsupported image format.
-      if (publishImageUrl && /^https:\/\//i.test(publishImageUrl)) {
-        try {
-          const normalizedResponse = await fetchWithSessionRecovery('/api/import-image', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeaders() },
-            body: JSON.stringify({ url: publishImageUrl }),
-          });
-          const normalized = await normalizedResponse.json().catch(() => ({}));
-          if (normalizedResponse.ok && typeof normalized.dataUrl === 'string') {
-            publishImageUrl = normalized.dataUrl;
-          }
-        } catch {
-          // If a legacy external host is not in the safe image allowlist,
-          // retain its HTTPS URL and let Bale fetch it directly.
-        }
-      }
-      // Compose a real vertical 9:16 cover for the video/photo album.
-      // The program image is preferred; if it is missing, use the first MP4 frame.
-      let coverMedia: HTMLImageElement | HTMLVideoElement | null = null;
-      if (publishImageUrl) {
-        try {
-          coverMedia = await new Promise<HTMLImageElement>((resolve, reject) => {
-            const image = document.createElement('img');
-            image.crossOrigin = 'anonymous';
-            image.onload = () => resolve(image);
-            image.onerror = () => reject(new Error('تصویر برای آماده‌سازی انتشار قابل خواندن نیست'));
-            image.src = publishImageUrl!;
-          });
-        } catch {
-          coverMedia = null;
-        }
-      }
-
-      let coverVideo: HTMLVideoElement | null = null;
-      if (!coverMedia && directVideoUrl) {
-        coverVideo = document.createElement('video');
-        coverVideo.muted = true;
-        coverVideo.playsInline = true;
-        coverVideo.preload = 'auto';
-        coverVideo.crossOrigin = 'anonymous';
-        try {
-          await new Promise<void>((resolve, reject) => {
-            const timer = window.setTimeout(() => reject(new Error('video cover timeout')), 9000);
-            coverVideo!.onloadeddata = () => { window.clearTimeout(timer); resolve(); };
-            coverVideo!.onerror = () => { window.clearTimeout(timer); reject(new Error('video cover decode failed')); };
-            coverVideo!.src = directVideoUrl!;
-            coverVideo!.load();
-          });
-          if (coverVideo.videoWidth > 0 && coverVideo.videoHeight > 0) coverMedia = coverVideo;
-        } catch {
-          coverMedia = null;
-        }
-      }
-
-      let programLogoImage: HTMLImageElement | null = null;
-      const selectedProgramLogo = typeof shows[0]?.programLogo === 'string' ? shows[0].programLogo : '';
-      if (selectedProgramLogo) {
-        try {
-          let logoSource = selectedProgramLogo;
-          if (/^https:\/\//i.test(logoSource)) {
-            const logoResponse = await fetchWithSessionRecovery('/api/import-image', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...authHeaders() },
-              body: JSON.stringify({ url: logoSource }),
-            });
-            const logoResult = await logoResponse.json().catch(() => ({}));
-            if (logoResponse.ok && typeof logoResult.dataUrl === 'string') logoSource = logoResult.dataUrl;
-          }
-          if (logoSource.startsWith('data:image/')) {
-            programLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
-              const image = document.createElement('img');
-              image.crossOrigin = 'anonymous';
-              image.onload = () => resolve(image);
-              image.onerror = () => reject(new Error('program logo decode failed'));
-              image.src = logoSource;
-            });
-          }
-        } catch {
-          programLogoImage = null;
-        }
-      }
-      let organizationLogoImage: HTMLImageElement | null = null;
-      // Use the administrator-uploaded organization logo stored on the active
-      // API backend. The static client mark is only a fallback for older
-      // installations that have not uploaded their official logo yet.
-      try {
-        const organizationLogoResponse = await fetch('/api/settings/logo', {
-          headers: authHeaders(),
-          cache: 'no-store',
-        });
-        if (organizationLogoResponse.ok) {
-          const organizationLogoBlob = await organizationLogoResponse.blob();
-          const organizationLogoUrl = URL.createObjectURL(organizationLogoBlob);
-          try {
-            organizationLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
-              const image = document.createElement('img');
-              image.onload = () => resolve(image);
-              image.onerror = () => reject(new Error('uploaded organization logo decode failed'));
-              image.src = organizationLogoUrl;
-            });
-          } finally {
-            URL.revokeObjectURL(organizationLogoUrl);
-          }
-        }
-      } catch {
-        organizationLogoImage = null;
-      }
-      if (!organizationLogoImage) {
-        try {
-          organizationLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
-            const image = document.createElement('img');
-            image.onload = () => resolve(image);
-            image.onerror = () => reject(new Error('fallback organization logo decode failed'));
-            image.src = CLIENT_BRANDING.logoWhitePath;
-          });
-        } catch {
-          organizationLogoImage = null;
-        }
-      }
-
-      // Compose the cinematic 16:9 cover (1920×1080): the program artwork fills
-      // the whole frame, the gold-frame glass banner carries the film reel and
-      // the program name, and both brand logos sit side by side in a small
-      // equal-height footer lockup on the artwork below the banner.
-      publishImageUrl = await composeSocialCoverDataUrl({
-        cover: coverMedia,
-        programName: String(shows[0]?.name || 'برنامه منتخب'),
-        programLogo: programLogoImage,
-        organizationLogo: organizationLogoImage,
-      });
-      if (coverVideo) {
-        coverVideo.removeAttribute('src');
-        coverVideo.load();
-      }
       const res = await fetch('/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({
-          platform: botConfig.platform,
-          token: botConfig.token,
-          chatId: botConfig.chatId,
-          text: postText,
-          imageUrl: publishImageUrl,
-          videoUrl: directVideoUrl,
-        }),
+        body: JSON.stringify({ platform: selectedPlatformId, destination, showNums: shows.map((show) => show.num) }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (data.ok) {
         const mediaLabel = data.method === 'sendMediaGroup' ? 'ویدئو و تصویر' : data.method === 'sendVideo' ? 'ویدئو' : data.method === 'sendPhoto' ? 'تصویر' : 'پیام';
-        setSendResult({ ok: true, msg: `✅ ${mediaLabel} همراه متن کامل در یک پست به ${selectedPlatform} ارسال شد` });
+        setSendResult({ ok: true, msg: '✅ ' + mediaLabel + ' با محتوای ثبت‌شده در آرشیو به ' + selectedPlatform + ' ارسال شد' });
       } else {
-        setSendResult({ ok: false, msg: `❌ ${data.error || 'ارسال ناموفق'}` });
+        setSendResult({ ok: false, msg: '❌ ' + (data.error || 'ارسال ناموفق') });
       }
     } catch {
       setSendResult({ ok: false, msg: '❌ خطای شبکه هنگام ارسال' });
@@ -7737,7 +7588,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                 <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
               <textarea
                 value={postText}
-                onChange={(e) => setPostText(e.target.value)}
+                readOnly
                 rows={12}
                 style={{
                   width: '100%',
@@ -7776,7 +7627,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
           {/* Action buttons */}
           <div className="space-y-3">
             {/* Direct send (Telegram / Bale only) */}
-            {directSendSupported && canManageBotConfig && (
+            {directSendSupported && (
               <div
                 className="p-3 rounded-xl"
                 style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.18)' }}
@@ -7785,9 +7636,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>📡 ارسال مستقیم به {selectedPlatform}</div>
                     <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-                      {botConfig
-                        ? `ربات ${botConfig.platform === 'telegram' ? 'تلگرام' : 'بله'} پیکربندی شده — مقصد: ${botConfig.chatId}`
-                        : 'برای ارسال مستقیم، ابتدا توکن ربات و شناسهٔ کانال را وارد کنید'}
+                      {destination === 'official'
+                        ? (botConfig ? 'ربات اصلی سازمان — مقصد: ' + botConfig.chatId : 'توکن اصلی سازمان تنظیم نشده است')
+                        : (botConfig ? 'ربات شخصی شما — مقصد: ' + botConfig.chatId : 'برای ارسال شخصی، ربات و کانال خود را تنظیم کنید')}
                     </div>
                   </div>
                   <button
@@ -7798,6 +7649,12 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                     {botConfig ? '⚙ تنظیمات ربات' : '＋ پیکربندی ربات'}
                   </button>
                 </div>
+                {canPublishOfficial && (
+                  <div className="flex gap-2 mt-3">
+                    <button onClick={() => setDestination('personal')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: destination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>
+                    <button onClick={() => setDestination('official')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: destination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
+                  </div>
+                )}
                 <button
                   onClick={handleDirectSend}
                   disabled={!botConfig || sending}
@@ -7848,57 +7705,77 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
 // ============================================
 // BOT CONFIG MODAL — configure Telegram/Bale bot token + chat ID
 // ============================================
-function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; onClose: () => void; onSaved: () => void }) {
   const { t } = useLang();
   useEscapeKey(onClose);
-  const initial = loadBotConfig();
-  const [platform, setPlatform] = useState<'telegram' | 'bale'>(initial?.platform || 'telegram');
-  const [token, setToken] = useState(initial?.token || '');
-  const [chatId, setChatId] = useState(initial?.chatId || '');
+  const [platform, setPlatform] = useState<'telegram' | 'bale'>('telegram');
+  const [token, setToken] = useState('');
+  const [chatId, setChatId] = useState('');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [showToken, setShowToken] = useState(false);
+  const [isPrimary, setIsPrimary] = useState(false);
+  const [hasSavedConfig, setHasSavedConfig] = useState(false);
 
-  const handleTest = async () => {
-    if (!token) { setTestResult({ ok: false, msg: 'توکن را وارد کنید' }); return; }
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/social-bot/config', { headers: authHeaders(), cache: 'no-store' })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => {
+        if (cancelled || !data) return;
+        const saved = (data.personal || []).find((item: any) => item.platform === platform);
+        setChatId(saved?.chatId || '');
+        setIsPrimary(!!saved?.isPrimary);
+        setHasSavedConfig(!!saved);
+      }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [platform]);
+
+  const handleTest = () => {
+    setTestResult({ ok: false, msg: 'توکن و مجوز انتشار هنگام ذخیره‌سازی روی سرور بررسی می‌شوند.' });
+  };
+
+  const handleSave = async () => {
+    if (!token || !chatId || testing) return;
     setTesting(true);
     setTestResult(null);
     try {
-      // SECURITY: previously this used a GET request with the token in the
-      // query string (?token=...), which leaks the bot token into server
-      // access logs, browser history, and any proxy in between. Now we
-      // send the token in the POST body (encrypted in transit via HTTPS)
-      // and use the {verify:true} flag to tell the backend to just validate
-      // the token, not send a message.
-      const res = await fetch('/api/publish-social', {
+      const response = await fetch('/api/social-bot/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform, token, verify: true }),
+        body: JSON.stringify({ platform, token, chatId, isPrimary: currentUser.role === 'manager' && isPrimary }),
       });
-      const data = await res.json();
-      if (data.ok) {
-        setTestResult({ ok: true, msg: `✅ ربات «@${data.bot.username}» شناسایی شد` });
-      } else {
-        setTestResult({ ok: false, msg: `❌ ${data.error || 'توکن نامعتبر'}` });
-      }
-    } catch {
-      setTestResult({ ok: false, msg: '❌ خطای شبکه' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات ناموفق بود');
+      setToken('');
+      setHasSavedConfig(true);
+      setTestResult({ ok: true, msg: 'ربات بررسی و به‌صورت رمزگذاری‌شده روی سرور ذخیره شد.' });
+      window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
+      onSaved();
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
     } finally {
       setTesting(false);
     }
   };
 
-  const handleSave = () => {
-    if (!token || !chatId) return;
-    saveBotConfig({ platform, token, chatId });
-    onSaved();
-  };
-
-  const handleClear = () => {
-    saveBotConfig(null);
-    setToken('');
-    setChatId('');
-    setTestResult(null);
+  const handleClear = async () => {
+    setTesting(true);
+    try {
+      const response = await fetch('/api/social-bot/config?platform=' + platform, { method: 'DELETE', headers: authHeaders() });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'حذف تنظیمات ناموفق بود');
+      setToken('');
+      setChatId('');
+      setIsPrimary(false);
+      setHasSavedConfig(false);
+      window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
+      setTestResult({ ok: true, msg: 'تنظیمات ربات حذف شد.' });
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
+    } finally {
+      setTesting(false);
+    }
   };
 
   return (
@@ -8006,20 +7883,15 @@ function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
             </p>
           </div>
 
-          {/* Test button */}
-          <button
-            onClick={handleTest}
-            disabled={testing || !token}
-            className="px-4 py-2 rounded-xl text-sm font-medium w-full"
-            style={{
-              background: testing || !token ? 'rgba(107, 143, 122,0.15)' : 'rgba(13, 124, 74,0.12)',
-              color: testing || !token ? '#8a8a7a' : '#0d7c4a',
-              border: '1px solid ' + (testing || !token ? 'rgba(107, 143, 122,0.3)' : 'rgba(13, 124, 74,0.3)'),
-              cursor: testing || !token ? 'not-allowed' : 'pointer',
-            }}
-          >
-            {testing ? '⏳ در حال بررسی...' : '🔍 تست اتصال ربات'}
-          </button>
+          {currentUser.role === 'manager' && (
+            <label className="flex items-center gap-2 text-sm" style={{ color: '#f0fdf4' }}>
+              <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
+              تعیین به‌عنوان توکن اصلی سازمان برای این پلتفرم
+            </label>
+          )}
+          <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>
+            توکن فقط روی سرور ذخیره می‌شود و در مرورگر نگهداری نمی‌شود. مقصد باید کانالی باشد که ربات در آن مجوز انتشار دارد.
+          </div>
           {testResult && (
             <div
               className="text-sm font-medium px-3 py-2 rounded-lg"
@@ -8036,13 +7908,13 @@ function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
           <div className="flex gap-3 pt-2">
             <button
               onClick={handleSave}
-              disabled={!token || !chatId}
+              disabled={!token || !chatId || testing}
               className="btn-enter-premium flex-1"
               style={{ opacity: token && chatId ? 1 : 0.5, cursor: token && chatId ? 'pointer' : 'not-allowed' }}
             >
               ✓ ذخیره تنظیمات
             </button>
-            {initial && (
+            {hasSavedConfig && (
               <button
                 onClick={handleClear}
                 className="px-4 py-2 rounded-xl text-sm font-medium"
