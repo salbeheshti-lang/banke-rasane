@@ -14,7 +14,8 @@ assert(api.includes("user.role === 'manager') return new Set(Object.keys(ALL_PER
 assert(api.includes("admin.role === 'admin' && target.role === 'manager'"));
 assert(api.includes("admin.role === 'manager' || isSuperAdmin(admin)"));
 assert(!/if\s*\(!user\s*\|\|\s*user\.must_change_password\)/.test(api));
-assert(api.includes("UPDATE users SET must_change_password = 0 WHERE must_change_password <> 0"));
+assert(api.includes('mustChangePassword: false'));
+assert(!/user\\.must_change_password/.test(api), 'legacy password flag must not gate a signed-in session');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
 assert(api.includes('syncShowImageBlob(body.num, body.images, body.programImages)'));
 assert(api.includes('syncShowImageBlob(num, merged.images, merged.programImages)'));
