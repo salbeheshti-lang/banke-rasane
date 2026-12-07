@@ -8240,18 +8240,21 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
               cache: 'no-store',
               signal: controller.signal,
             });
-            if (!logoResponse.ok) return '';
-            const logoBlob = await logoResponse.blob();
-            if (logoBlob.size < 100) return '';
-            return await new Promise<string>((resolve) => {
-              const reader = new FileReader();
-              reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-              reader.onerror = () => resolve('');
-              reader.readAsDataURL(logoBlob);
-            });
+            if (logoResponse.ok) {
+              const logoBlob = await logoResponse.blob();
+              if (logoBlob.size >= 100) {
+                return await new Promise<string>((resolve) => {
+                  const reader = new FileReader();
+                  reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+                  reader.onerror = () => resolve('');
+                  reader.readAsDataURL(logoBlob);
+                });
+              }
+            }
           } catch {
-            return '';
+            // Use the official bundled organization logo if no custom logo is saved.
           }
+          return fetchStaticAssetDataUrl('/client-logo.png');
         };
         if (!response.ok) {
           if (await confirmSessionExpiry(response)) return;
