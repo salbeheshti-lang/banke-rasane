@@ -52,12 +52,14 @@ async function main() {
     assert.equal(storageReset.ok, true);
     assert.equal(storageReset.config.storageRoot, null);
 
-    global.fetch = async () => new Response(JSON.stringify({ status: 'ok', showsCount: 1302 }), {
+    global.fetch = async () => new Response(JSON.stringify({ status: 'ok', showsCount: 1302, mediaStorage: { ready: true, limitBytes: 107374182400 } }), {
       status: 200, headers: { 'content-type': 'application/json' },
     });
     const healthy = await testCentralServer('https://api.example.com');
     assert.equal(healthy.ok, true);
     assert.equal(healthy.showsCount, 1302);
+    assert.equal(healthy.mediaStorageReady, true);
+    assert.equal(healthy.mediaStorageLimitBytes, 107374182400);
 
     global.fetch = async () => new Response('unavailable', { status: 503 });
     const unavailable = await testCentralServer('https://api.example.com');
@@ -66,7 +68,7 @@ async function main() {
     fs.writeFileSync(configPath(temp), '{broken json', 'utf8');
     assert.deepEqual(readCentralServerConfig(temp), { url: null, lastCentralUrl: null, storageRoot: null, updatedAt: null });
 
-    console.log('PASS central-server URL validation, persistence, local revert, health-check and corrupt-config recovery (27 assertions).');
+    console.log('PASS central-server URL validation, persistence, local revert, health-check and corrupt-config recovery (29 assertions).');
   } finally {
     global.fetch = originalFetch;
     fs.rmSync(temp, { recursive: true, force: true });
