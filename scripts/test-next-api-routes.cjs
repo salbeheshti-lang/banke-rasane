@@ -280,6 +280,60 @@ async function main() {
   assert(viewerSocialConfig.status === 200 && Array.isArray(viewerSocialConfig.data.personal) &&
     !JSON.stringify(viewerSocialConfig.data).includes('token_ciphertext'),
     'viewer can read only non-secret metadata for their own bot configuration');
+  const viewerPrimaryAttempt = await request(apiBase, '/api/social-bot/config', {
+    method: 'POST', token: viewerToken,
+    body: { platform: 'telegram', token: '1234567890:abcdefghijklmnopqrstuvwxyz123456', chatId: '@viewer_test', isPrimary: true },
+  });
+  assert(viewerPrimaryAttempt.status === 403, 'viewer cannot set an organization primary bot token');
+
+  const socialManagerCreated = await request(apiBase, '/api/users', {
+    method: 'POST', token: adminToken,
+    body: { username: 'social_manager', password: 'SocialManager!2026', role: 'manager', name: 'Social Manager', phone: '09120000007' },
+  });
+  assert(socialManagerCreated.status === 200, 'super admin can create a manager for social publishing tests');
+  const socialAdminCreated = await request(apiBase, '/api/users', {
+    method: 'POST', token: adminToken,
+    body: { username: 'social_allowed', password: 'SocialAllowed!2026', role: 'admin', name: 'Social Allowed', phone: '09120000008' },
+  });
+  assert(socialAdminCreated.status === 200, 'admin can create an admin for manager designation tests');
+  const socialManagerLogin = await request(apiBase, '/api/auth/login', {
+    method: 'POST', body: { username: 'social_manager', password: 'SocialManager!2026' },
+  });
+  assert(socialManagerLogin.status === 200, 'manager can authenticate for social publisher designation');
+  const socialManagerToken = socialManagerLogin.data.token;
+  const designationSaved = await request(apiBase, '/api/social-bot/official-publishers', {
+    method: 'PUT', token: socialManagerToken,
+    body: { userIds: [socialAdminCreated.data.id] },
+  });
+  assert(designationSaved.status === 200, 'only the manager can designate an active admin for official publishing');
+  const managerSocialConfig = await request(apiBase, '/api/social-bot/config', { token: socialManagerToken });
+  assert(managerSocialConfig.status === 200 && managerSocialConfig.data.canPublishOfficial === true &&
+    managerSocialConfig.data.eligibleAdmins.some((item) => item.id === socialAdminCreated.data.id),
+    'manager receives the official-channel controls and active admin list');
+  const designatedAdminLogin = await request(apiBase, '/api/auth/login', {
+    method: 'POST', body: { username: 'social_allowed', password: 'SocialAllowed!2026' },
+  });
+  assert(designatedAdminLogin.status === 200, 'designated admin can authenticate');
+  const designatedAdminToken = designatedAdminLogin.data.token;
+  const nonDesignatedAdminPublish = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: adminToken,
+    body: { platform: 'bale', destination: 'official', showNums: [1] },
+  });
+  assert(nonDesignatedAdminPublish.status === 403, 'non-designated admin cannot publish to the official channel');
+  const designatedAdminPublish = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: designatedAdminToken,
+    body: { platform: 'bale', destination: 'official', showNums: [1] },
+  });
+  assert(designatedAdminPublish.status === 404, 'designated admin passes role authorization but requires a configured official bot');
+  const managerOfficialPublish = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: socialManagerToken,
+    body: { platform: 'bale', destination: 'official', showNums: [1] },
+  });
+  assert(managerOfficialPublish.status === 404, 'manager may publish officially but requires the primary bot to be configured');
+  const adminDesignationAttempt = await request(apiBase, '/api/social-bot/official-publishers', {
+    method: 'PUT', token: adminToken, body: { userIds: [] },
+  });
+  assert(adminDesignationAttempt.status === 403, 'admin cannot change the manager-controlled official publisher list');
   const viewerReportSettings = await request(nextBase, '/api/settings/report', { token: viewerToken });
   assert(viewerReportSettings.status === 200, 'authenticated viewer can read non-sensitive report defaults');
 
