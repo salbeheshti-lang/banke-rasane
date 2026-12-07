@@ -1,20 +1,14 @@
 /**
  * Social publish caption builder — بانک رسانه.
  *
- * ONE post, complete sentences, clean Persian typography.
+ * ONE post, complete descriptions, clean Persian typography.
  *
- * - The complete programme description travels with the post (the longer of
- *   description/summary is used once — the archive stores a truncated copy
- *   of the same text in both fields, so they are de-duplicated).
- * - Machine-translation spacing artefacts in the stored Persian prose are
- *   repaired before publishing (" ,"→"، ", "2004پخش"→"2004 پخش", stray
- *   blank lines, double spaces…).
- * - The نیم‌فاصله stripped by the translator is restored (fixZwnj): «میشود»
- *   → «می‌شود»، «تختهسیاه» → «تخته‌سیاه»، «گلدانهایی» → «گلدان‌هایی»…
- * - The caption is composed to fit ONE Telegram/Bale media caption (1024
- *   characters). Sections are dropped whole in a fixed priority order before
- *   any text is cut, and the description itself is only ever shortened at a
- *   complete-sentence boundary — never mid-word, never mid-sentence.
+ * - Includes description, summary, custom social copy, operational capacity,
+ *   programme characteristics, tags and source links.
+ * - Repairs machine-translation spacing and common Persian نیم‌فاصله forms.
+ * - Never drops sections, truncates sentences or splits a post. The API checks
+ *   the actual platform limit and rejects an overlong caption rather than
+ *   silently publishing incomplete information.
  */
 
 import { fixZwnj } from './persian-text';
@@ -61,7 +55,7 @@ export interface SelectionPostResult {
   droppedCount: number;
 }
 
-/** Telegram family hard limits (Telegram and Bale behave identically). */
+/** Telegram media-caption and full-message limits; Bale media captions use its 4096-character allowance. */
 export const TELEGRAM_CAPTION_LIMIT = 1024;
 export const TELEGRAM_MESSAGE_LIMIT = 4096;
 
