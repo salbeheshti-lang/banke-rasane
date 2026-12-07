@@ -9,6 +9,8 @@ const pdfFile = read('src/app/api/export-pdf-file/route.ts');
 const pdfHtml = read('src/app/api/export-pdf/route.ts');
 const page = read('src/app/page.tsx');
 const cover = read('src/lib/social-cover.ts');
+const serverCover = read('mini-services/api-service/social-cover.mjs');
+const apiDockerfile = read('mini-services/api-service/Dockerfile');
 const publish = read('src/app/api/publish-social/route.ts');
 assert(api.includes("user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS))"));
 assert(api.includes("admin.role === 'admin' && target.role === 'manager'"));
@@ -24,6 +26,9 @@ assert(!/s\.images\[0\]|show\.images\[0\]|programImages/.test(pdfHtml));
 assert(!/programImages|show\.images|s\.images/.test(pdfFile));
 assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('organizationLogoDataUrl'));
 assert(cover.includes("const TEMPLATE_URL = '/social-banner-template.png'"));
+assert(api.includes("import { composeBrandedSocialCover } from './social-cover.mjs'") && api.includes('composeBrandedSocialCover({'), 'direct Bale/Telegram publishing must use the server-composed branded cover');
+assert(serverCover.includes("asset('social-banner-template.png')") && serverCover.includes("asset('client-logo-white.png')") && serverCover.includes("asset('banke-rasane-logo.png')"), 'server cover must use the official template and both official logos');
+assert(apiDockerfile.includes('COPY mini-services/api-service/social-cover.mjs') && apiDockerfile.includes('COPY public/social-banner-template.png') && apiDockerfile.includes('fonts-noto-core'), 'Render API container must package the cover renderer, official assets and Persian font');
 // Social publishing security regression checks for the manager-controlled channel model.
 // Social publishing must be a narrow ID-only proxy. The API owns role checks,
 // credential decryption, destination selection, caption construction and audit.
