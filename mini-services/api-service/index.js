@@ -911,14 +911,11 @@ async function seedDefaultAdmin() {
     db.prepare('INSERT INTO users (username, password_hash, role, name, must_change_password) VALUES (?, ?, ?, ?, 0)')
       .run('admin', initialHash, 'admin', 'مدیر سیستم');
     console.log('[seed] created default admin using the configured initial credential');
-  } else if (stillUsingPublicDefault) {
-    if (!IS_LOOPBACK_HOST) {
-      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?')
-        .run(await hashPassword(INITIAL_ADMIN_PASSWORD), defaultAdmin.id);
-      console.log('[security] replaced public default admin credential using BANKRESANEH_ADMIN_PASSWORD');
-    } else {
-      db.prepare('UPDATE users SET must_change_password = 0 WHERE id = ?').run(defaultAdmin.id);
-    }
+  } else if (stillUsingPublicDefault && !IS_LOOPBACK_HOST) {
+    // Replace the public credential on remote hosts without rewriting unrelated legacy flags.
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+      .run(await hashPassword(INITIAL_ADMIN_PASSWORD), defaultAdmin.id);
+    console.log('[security] replaced public default admin credential using BANKRESANEH_ADMIN_PASSWORD');
   }
 }
 function seedShows() {
