@@ -7264,15 +7264,16 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   }, []);
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
-  const directImageUrl = shows.length === 1
-    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+  const directImageReference = shows.length === 1
+    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
         || (shows[0].decorIncluded !== true
-          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
           : undefined)
         || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
           ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource || '0')}`)
           : undefined))
     : undefined;
+  const directImageUrl = directImageReference ? resolveMediaReference(directImageReference) : undefined;
   const directVideoReference = shows.length === 1
     ? (shows[0].videos || []).find((value) => {
         // Only transcoded MP4 media IDs, data URLs and direct HTTPS MP4 files can be published.
@@ -7286,18 +7287,19 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       })
     : undefined;
   const directVideoUrl = directVideoReference ? resolveMediaReference(directVideoReference) : undefined;
-  const directProgramImageUrl = shows.length === 1
-    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+  const directProgramImageReference = shows.length === 1
+    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
         || (shows[0].decorIncluded !== true
-          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
           : undefined)
         || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
           ? getApiUrl('api/image/' + shows[0].num + '?v=' + encodeURIComponent(shows[0].imageSource || '0'))
           : undefined))
     : undefined;
+  const directProgramImageUrl = directProgramImageReference ? resolveMediaReference(directProgramImageReference) : undefined;
   const directProgramLogoUrl = shows.length === 1 && typeof shows[0].programLogo === 'string'
-    && (/^data:image\//i.test(shows[0].programLogo) || /^https:\/\//i.test(shows[0].programLogo))
-    ? shows[0].programLogo
+    && (/^data:image\//i.test(shows[0].programLogo) || /^https:\/\//i.test(shows[0].programLogo) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(shows[0].programLogo))
+    ? resolveMediaReference(shows[0].programLogo)
     : undefined;
 
   // Live-composed 16:9 cover preview — pixel-exact preview of the slide that
