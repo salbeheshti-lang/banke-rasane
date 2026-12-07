@@ -1379,16 +1379,29 @@ const server = Bun.serve({
       }
 
       const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
+      const markAuditFailure = message => {
+        try {
+          db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
+            .run('publish_social_post_failed', 'platform=' + platform + '; destination=' + credential.chat_id + '; error=' + String(message).slice(0, 300), auditId);
+        } catch {}
+      };
       try {
         const meRes = await fetch(apiBase + '/bot' + token + '/getMe', { signal: AbortSignal.timeout(15000) });
         const me = await meRes.json();
-        if (!me?.ok) return json({ error: 'توکن ربات دیگر معتبر نیست' }, 400, req);
+        if (!me?.ok) {
+          markAuditFailure('bot token invalid');
+          return json({ error: 'توکن ربات دیگر معتبر نیست' }, 400, req);
+        }
         const chatRes = await fetch(apiBase + '/bot' + token + '/getChat?chat_id=' + encodeURIComponent(credential.chat_id), { signal: AbortSignal.timeout(15000) });
         const chat = await chatRes.json();
-        if (!chat?.ok || chat.result?.type !== 'channel') return json({ error: 'دسترسی ربات به کانال مقصد تأیید نشد' }, 403, req);
+        if (!chat?.ok || chat.result?.type !== 'channel') {
+          markAuditFailure('destination is not an accessible channel');
+          return json({ error: 'دسترسی ربات به کانال مقصد تأیید نشد' }, 403, req);
+        }
         const memberRes = await fetch(apiBase + '/bot' + token + '/getChatMember?chat_id=' + encodeURIComponent(credential.chat_id) + '&user_id=' + encodeURIComponent(me.result.id), { signal: AbortSignal.timeout(15000) });
         const member = await memberRes.json();
         if (!member?.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
+          markAuditFailure('bot lacks channel posting permission');
           return json({ error: 'ربات در کانال مقصد مجوز انتشار ندارد' }, 403, req);
         }
 
