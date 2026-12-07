@@ -114,6 +114,11 @@ module.exports = async function afterPack(context) {
   if (!fs.existsSync(socialCoverModule)) {
     throw new Error('[afterPack] API social-cover.mjs is missing from packaged resources/api-service');
   }
+
+  const socialPostModule = path.join(context.appOutDir, 'resources', 'api-service', 'social-post-text.mjs');
+  if (!fs.existsSync(socialPostModule)) {
+    throw new Error('[afterPack] API social-post-text.mjs is missing from packaged resources/api-service');
+  }
   for (const logo of ['banke-rasane-logo.png', 'client-logo-white.png']) {
     if (!fs.existsSync(path.join(destination, 'public', logo))) {
       throw new Error('[afterPack] Official social-cover logo is missing from standalone public assets: ' + logo);
