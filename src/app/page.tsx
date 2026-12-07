@@ -7125,6 +7125,10 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
 
   const handlePublish = async () => {
     if (!selectedPlatform) return;
+    if (directCaptionTooLong) {
+      setSendResult({ ok: false, msg: 'متن کامل در سقف یک انتشار جا نمی‌شود؛ هیچ بخشی حذف یا به پیام جداگانه تبدیل نمی‌شود' });
+      return;
+    }
     setSending(true);
     setSendResult(null);
     try {
