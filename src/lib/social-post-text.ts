@@ -46,11 +46,11 @@ export interface ProgramPostShow {
 
 /** Result of building a single-programme post. */
 export interface ProgramPostResult {
-  /** The final caption text — always fits `limit`. */
+  /** The complete caption; the API rejects it if it exceeds the platform limit. */
   text: string;
-  /** True when the description had to be shortened at a sentence boundary. */
+  /** Kept for compatibility; complete-caption generation never truncates. */
   aboutTruncated: boolean;
-  /** Persian labels of whole sections dropped to fit the limit. */
+  /** Kept for compatibility; complete-caption generation drops no sections. */
   droppedSections: string[];
 }
 
