@@ -126,6 +126,16 @@ function writeStorageRootConfig(userDataDir, rawPath) {
     if (storageRoot === path.parse(storageRoot).root) {
       return { ok: false, error: 'انتخاب ریشهٔ دیسک به‌عنوان پوشهٔ ذخیره‌سازی مجاز نیست' };
     }
+    try {
+      fs.mkdirSync(storageRoot, { recursive: true });
+      const stat = fs.lstatSync(storageRoot);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        return { ok: false, error: 'مسیر انتخاب‌شده باید یک پوشه واقعی و بدون پیوند نمادین باشد' };
+      }
+      fs.accessSync(storageRoot, fs.constants.R_OK | fs.constants.W_OK);
+    } catch (error) {
+      return { ok: false, error: 'پوشهٔ انتخاب‌شده قابل‌خواندن یا نوشتن نیست: ' + error.message };
+    }
   }
   const next = { ...before, storageRoot, updatedAt: new Date().toISOString() };
   const saved = writeConfigAtomically(userDataDir, next);
