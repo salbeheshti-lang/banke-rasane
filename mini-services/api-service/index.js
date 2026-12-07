@@ -1238,7 +1238,7 @@ const server = Bun.serve({
         doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-        txt: 'text/plain', csv: 'text/csv', zip: 'application/zip', sqlite: 'application/octet-stream', db: 'application/octet-stream',
+        txt: 'text/plain', csv: 'text/csv', zip: 'application/zip', sqlite: 'application/x-sqlite3', db: 'application/x-sqlite3',
       };
       const uploadMime = file.type || mimeByExtension[extension] || 'application/octet-stream';
       const stored = await mediaStorage.store(category, Buffer.from(await file.arrayBuffer()), uploadMime);
