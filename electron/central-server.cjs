@@ -78,7 +78,7 @@ function validateCentralServerUrl(raw, options = {}) {
  * Shape: { url: string|null, lastCentralUrl: string|null, updatedAt: string|null }
  */
 function readCentralServerConfig(userDataDir) {
-  const empty = { url: null, lastCentralUrl: null, updatedAt: null };
+  const empty = { url: null, lastCentralUrl: null, storageRoot: null, updatedAt: null };
   try {
     const raw = fs.readFileSync(configPath(userDataDir), 'utf-8');
     const parsed = JSON.parse(raw);
@@ -87,6 +87,7 @@ function readCentralServerConfig(userDataDir) {
     return {
       url: url || null,
       lastCentralUrl: lastCentralUrl || null,
+      storageRoot: typeof parsed.storageRoot === 'string' && parsed.storageRoot.trim() ? path.resolve(parsed.storageRoot.trim()) : null,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
     };
   } catch {
@@ -100,6 +101,36 @@ function readCentralServerConfig(userDataDir) {
  * the renderer can cleanly revert a stale localStorage `server_url` when an
  * administrator switches the machine back to local mode.
  */
+function writeConfigAtomically(userDataDir, config) {
+  const targetPath = configPath(userDataDir);
+  const temporaryPath = targetPath + '.tmp-' + process.pid;
+  try {
+    fs.writeFileSync(temporaryPath, JSON.stringify(config, null, 2) + '\n', { encoding: 'utf-8', mode: 0o600 });
+    fs.renameSync(temporaryPath, targetPath);
+    return { ok: true };
+  } catch (error) {
+    try { fs.unlinkSync(temporaryPath); } catch {}
+    return { ok: false, error: error.message };
+  }
+}
+
+function writeStorageRootConfig(userDataDir, rawPath) {
+  const before = readCentralServerConfig(userDataDir);
+  const trimmed = String(rawPath == null ? '' : rawPath).trim();
+  let storageRoot = null;
+  if (trimmed) {
+    if (!path.isAbsolute(trimmed)) return { ok: false, error: 'مسیر ذخیره‌سازی باید یک مسیر کامل باشد' };
+    storageRoot = path.resolve(trimmed);
+    if (storageRoot === path.parse(storageRoot).root) {
+      return { ok: false, error: 'انتخاب ریشهٔ دیسک به‌عنوان پوشهٔ ذخیره‌سازی مجاز نیست' };
+    }
+  }
+  const next = { ...before, storageRoot, updatedAt: new Date().toISOString() };
+  const saved = writeConfigAtomically(userDataDir, next);
+  if (!saved.ok) return { ok: false, error: 'ذخیره مسیر ذخیره‌سازی ناموفق بود: ' + saved.error };
+  return { ok: true, config: next, requiresRestart: before.storageRoot !== storageRoot };
+}
+
 function writeCentralServerConfig(userDataDir, rawUrl, options = {}) {
   const trimmed = String(rawUrl == null ? '' : rawUrl).trim();
   const before = readCentralServerConfig(userDataDir);
@@ -108,22 +139,16 @@ function writeCentralServerConfig(userDataDir, rawUrl, options = {}) {
     next = {
       url: null,
       lastCentralUrl: before.lastCentralUrl || before.url,
+      storageRoot: before.storageRoot || null,
       updatedAt: new Date().toISOString(),
     };
   } else {
     const validated = validateCentralServerUrl(trimmed, options);
     if (!validated.ok) return { ok: false, error: validated.error };
-    next = { url: validated.origin, lastCentralUrl: validated.origin, updatedAt: new Date().toISOString() };
+    next = { url: validated.origin, lastCentralUrl: validated.origin, storageRoot: before.storageRoot || null, updatedAt: new Date().toISOString() };
   }
-  const targetPath = configPath(userDataDir);
-  const temporaryPath = targetPath + '.tmp-' + process.pid;
-  try {
-    fs.writeFileSync(temporaryPath, JSON.stringify(next, null, 2) + '\n', { encoding: 'utf-8', mode: 0o600 });
-    fs.renameSync(temporaryPath, targetPath);
-  } catch (error) {
-    try { fs.unlinkSync(temporaryPath); } catch {}
-    return { ok: false, error: 'نوشتن فایل تنظیمات ناموفق بود: ' + error.message };
-  }
+  const saved = writeConfigAtomically(userDataDir, next);
+  if (!saved.ok) return { ok: false, error: 'نوشتن فایل تنظیمات ناموفق بود: ' + saved.error };
   return { ok: true, config: next, requiresRestart: (before.url || null) !== (next.url || null) };
 }
 
@@ -169,5 +194,6 @@ module.exports = {
   validateCentralServerUrl,
   readCentralServerConfig,
   writeCentralServerConfig,
+  writeStorageRootConfig,
   testCentralServer,
 };
