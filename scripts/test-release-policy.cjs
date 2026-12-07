@@ -45,6 +45,8 @@ assert(api.includes("pathname === '/api/media/backup-database'") && api.includes
 assert(api.includes("Accept-Ranges: 'bytes'") && api.includes('mediaStorage.readRange'), 'saved videos must support browser byte-range playback');
 assert(api.includes("pathname === '/api/media/storage'") && api.includes("pathname === '/api/media/manifest'"), 'manager must be able to inspect quota and migration checksums');
 assert(api.includes('social_official_publishers'));
+assert(api.includes('social_publish_rate_limits') && api.includes('windowCount >= 5') && api.includes('dayCount >= 50')
+  && api.includes('rate_limit_social_publish'), 'social publishing must be rate-limited per user and audited');
 assert(api.includes('createCipheriv') && api.includes('createDecipheriv'));
 assert(api.includes("createHash('sha256').update(token, 'utf8')") && api.includes('token_fingerprint') && api.includes('duplicateToken'), 'a bot token cannot be reused across accounts or as a personal copy of the official bot');
 assert(api.includes('getSocialEncryptionKey'));
