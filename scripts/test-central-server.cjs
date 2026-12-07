@@ -66,7 +66,7 @@ async function main() {
     fs.writeFileSync(configPath(temp), '{broken json', 'utf8');
     assert.deepEqual(readCentralServerConfig(temp), { url: null, lastCentralUrl: null, storageRoot: null, updatedAt: null });
 
-    console.log('PASS central-server URL validation, persistence, local revert, health-check and corrupt-config recovery (16 assertions).');
+    console.log('PASS central-server URL validation, persistence, local revert, health-check and corrupt-config recovery (27 assertions).');
   } finally {
     global.fetch = originalFetch;
     fs.rmSync(temp, { recursive: true, force: true });
