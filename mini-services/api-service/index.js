@@ -17,6 +17,7 @@ import { resolve, join } from 'node:path';
 import { validateShowVideos } from './video-validation.mjs';
 import { transcodeVideoToMp4, VIDEO_TRANSCODE_LIMITS } from './video-transcode.mjs';
 import { importImageFromUrl, optimizeImageBuffer } from './image-import.mjs';
+import { composeBrandedSocialCover } from './social-cover.mjs';
 
 const PORT = parseInt(process.env.PORT || '3002', 10);
 // Bind to loopback by default. Public/server deployments must opt in explicitly.
@@ -1420,31 +1421,65 @@ const server = Bun.serve({
           let legacyImages = [];
           try { programImages = JSON.parse(show.program_images || '[]'); } catch {}
           try { legacyImages = JSON.parse(show.images || '[]'); } catch {}
-          const isImageSource = value => typeof value === 'string' && (/^data:image\/(?:jpeg|png);base64,/i.test(value) || (() => {
+          const isImageSource = value => typeof value === 'string' && (/^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(value) || (() => {
             try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
           })());
-          const selectedImage = (Array.isArray(programImages) ? programImages.find(isImageSource) : null)
-            || (show.decor_included !== 1 && Array.isArray(legacyImages) ? legacyImages.find(isImageSource) : null);
+          const selectedImage = (Array.isArray(programImages) ? [...programImages].reverse().find(isImageSource) : null)
+            || (show.decor_included !== 1 && Array.isArray(legacyImages) ? [...legacyImages].reverse().find(isImageSource) : null);
+          const decodeImageDataUrl = value => {
+            const match = typeof value === 'string' ? value.match(/^data:(image\/(?:jpeg|png|webp|gif|avif));base64,([A-Za-z0-9+/=\r\n]+)$/i) : null;
+            if (!match) return null;
+            const bytes = Buffer.from(match[2], 'base64');
+            return bytes.length > 0 && bytes.length <= 5 * 1024 * 1024 ? { bytes, mime: match[1].toLowerCase() } : null;
+          };
           if (selectedImage && selectedImage.startsWith('data:')) {
-            const match = selectedImage.match(/^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=\r\n]+)$/i);
-            if (match) {
-              const bytes = Buffer.from(match[2], 'base64');
-              if (bytes.length > 0 && bytes.length <= 5 * 1024 * 1024) {
-                imageBytes = bytes;
-                imageMime = match[1].toLowerCase();
-              }
+            const decoded = decodeImageDataUrl(selectedImage);
+            if (decoded) {
+              imageBytes = decoded.bytes;
+              imageMime = decoded.mime;
             }
-          } else if (selectedImage) imageUrl = selectedImage;
-          else if (show.image_data) {
+          } else if (selectedImage) {
+            // Download only through the existing allowlisted image importer; never fetch arbitrary hosts.
+            const imported = await importImageFromUrl(selectedImage);
+            const decoded = imported.status === 200 ? decodeImageDataUrl(imported.body?.dataUrl) : null;
+            if (!decoded) {
+              markAuditFailure('programme poster could not be safely imported for branded cover');
+              return json({ error: 'برای ساخت کاور رسمی، تصویر باید از منبع پشتیبانی‌شده وارد آرشیو شود؛ لینک تصویر را در فرم افزودن یا ویرایش ذخیره کنید' }, 400, req);
+            }
+            imageBytes = decoded.bytes;
+            imageMime = decoded.mime;
+          } else if (show.image_data) {
             imageBytes = Buffer.from(show.image_data);
             imageMime = String(show.image_mime || 'image/jpeg');
             if (imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
-            else if (!/^image\/(?:jpeg|png)$/.test(imageMime)) {
-              try {
-                const sharp = (await import('sharp')).default;
-                imageBytes = await sharp(imageBytes).rotate().jpeg({ quality: 86, mozjpeg: true }).toBuffer();
-                imageMime = 'image/jpeg';
-              } catch { imageBytes = null; }
+          }
+
+          let programLogoBytes = null;
+          const logoIndex = Number(show.program_logo_index);
+          if (Number.isSafeInteger(logoIndex) && logoIndex >= 0 && Array.isArray(legacyImages)) {
+            const logoValue = legacyImages[logoIndex];
+            const logoData = decodeImageDataUrl(logoValue);
+            if (logoData) programLogoBytes = logoData.bytes;
+            else if (typeof logoValue === 'string' && /^https:\/\//i.test(logoValue)) {
+              const importedLogo = await importImageFromUrl(logoValue);
+              const decodedLogo = importedLogo.status === 200 ? decodeImageDataUrl(importedLogo.body?.dataUrl) : null;
+              if (decodedLogo) programLogoBytes = decodedLogo.bytes;
+            }
+          }
+
+          if (imageBytes) {
+            try {
+              imageBytes = await composeBrandedSocialCover({
+                artwork: imageBytes,
+                title: show.name,
+                programLogo: programLogoBytes,
+              });
+              imageMime = 'image/jpeg';
+              imageUrl = '';
+            } catch (error) {
+              markAuditFailure('official social cover composition failed');
+              console.error('[social-cover] composition failed:', error?.name || 'Error');
+              return json({ error: 'ساخت کاور رسمی برنامه ناموفق بود؛ تصویر و لوگوهای رسمی را بررسی کنید' }, 500, req);
             }
           }
 
