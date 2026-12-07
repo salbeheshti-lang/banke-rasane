@@ -88,6 +88,8 @@ async function main() {
   }
   assert.match(pdfFileRoute, /getAppLogoDataUrl\(request\)/, 'server PDF must load the official app logo asset');
   assert.match(pdfFileRoute, /getClientLogoDataUrl\(request\)/, 'server PDF must load the bundled organization logo fallback');
+  assert.match(pdfFileRoute, /logoBytes\.byteLength >= 100/, 'empty custom logo responses must not mask the official organization logo');
+  assert.match(pdfFileRoute, /organizationLogoDataUrl = logoDataUrl \|\| clientLogoDataUrl/, 'server PDF must fall back to the official organization logo');
   console.log('PASS server and browser PDF branding: both official logos on cover and every page header; no programme photos');
 }
 
