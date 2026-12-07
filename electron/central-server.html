@@ -320,7 +320,10 @@
         var count = (typeof r.showsCount === 'number' && r.showsCount > 0)
           ? ' — تعداد برنامه‌های آرشیو مرکزی: ' + r.showsCount.toLocaleString('fa-IR')
           : '';
-        showResult('ok', 'اتصال برقرار شد ✓' + count);
+        var storageStatus = r.mediaStorageReady === false
+          ? ' — هشدار: فضای ذخیره‌سازی رسانه روی سرور آماده نیست'
+          : (r.mediaStorageReady === true ? ' — فضای ذخیره‌سازی رسانه آماده است' : '');
+        showResult(r.mediaStorageReady === false ? 'warnbox' : 'ok', 'اتصال برقرار شد ✓' + count + storageStatus);
       } else {
         showResult('err', '⚠ ' + ((r && r.error) || 'پاسخ نامعتبر از سرور'));
       }
