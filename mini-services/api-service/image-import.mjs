@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import sharp from 'sharp';
 
 // Mirrors src/lib/edge-image-fetch.ts: accept ANY HTTPS image URL (with SSRF
