@@ -10,6 +10,7 @@ const {
   validateCentralServerUrl,
   readCentralServerConfig,
   writeCentralServerConfig,
+  writeStorageRootConfig,
   testCentralServer,
 } = require('../electron/central-server.cjs');
 
@@ -41,6 +42,16 @@ async function main() {
     assert.equal(reverted.config.url, null);
     assert.equal(reverted.config.lastCentralUrl, 'https://api.example.com');
 
+    const selectedStorage = path.join(temp, 'custom-media-root');
+    const storageSaved = writeStorageRootConfig(temp, selectedStorage);
+    assert.equal(storageSaved.ok, true);
+    assert.equal(storageSaved.requiresRestart, true);
+    assert.equal(readCentralServerConfig(temp).storageRoot, selectedStorage);
+    assert.equal(writeStorageRootConfig(temp, 'relative/path').ok, false);
+    const storageReset = writeStorageRootConfig(temp, '');
+    assert.equal(storageReset.ok, true);
+    assert.equal(storageReset.config.storageRoot, null);
+
     global.fetch = async () => new Response(JSON.stringify({ status: 'ok', showsCount: 1302 }), {
       status: 200, headers: { 'content-type': 'application/json' },
     });
@@ -53,9 +64,9 @@ async function main() {
     assert.equal(unavailable.ok, false);
 
     fs.writeFileSync(configPath(temp), '{broken json', 'utf8');
-    assert.deepEqual(readCentralServerConfig(temp), { url: null, lastCentralUrl: null, updatedAt: null });
+    assert.deepEqual(readCentralServerConfig(temp), { url: null, lastCentralUrl: null, storageRoot: null, updatedAt: null });
 
-    console.log('PASS central-server URL validation, persistence, local revert, health-check and corrupt-config recovery (11 assertions).');
+    console.log('PASS central-server URL validation, persistence, local revert, health-check and corrupt-config recovery (16 assertions).');
   } finally {
     global.fetch = originalFetch;
     fs.rmSync(temp, { recursive: true, force: true });
