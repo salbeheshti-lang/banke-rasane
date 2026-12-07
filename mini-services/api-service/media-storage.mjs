@@ -159,6 +159,16 @@ export function createMediaStorage(options = {}) {
       if (usage.usedBytes + buffer.length > limitBytes) {
         return { ok: false, status: 413, error: 'The 100 GiB media storage quota has been reached', usage };
       }
+      // Respect the actual volume capacity as well as the application quota.
+      try {
+        const disk = await fs.statfs(canonicalRoot);
+        const freeBytes = Number(disk.bavail) * Number(disk.bsize);
+        if (Number.isFinite(freeBytes) && freeBytes < buffer.length + 64 * 1024 * 1024) {
+          return { ok: false, status: 507, error: 'فضای آزاد دیسک برای ذخیره امن فایل کافی نیست', usage };
+        }
+      } catch {
+        // Some supported filesystems do not expose statfs; the hard app quota remains enforced.
+      }
       const id = randomUUID();
       const tempPath = path.join(canonicalRoot, 'temp', id + '.tmp');
       const targetPath = path.join(canonicalRoot, category, id + '.' + extension);
