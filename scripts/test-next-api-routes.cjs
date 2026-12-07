@@ -356,8 +356,8 @@ async function main() {
       videoUrl: 'https://cdn.example.com/video.mov',
     },
   });
-  assert(legacyClientPublishPayload.status === 404,
-    'publishing ignores browser-supplied credentials, channel ID, caption and media and requires the caller's saved bot configuration');
+  assert(legacyClientPublishPayload.status === 400,
+    'publishing rejects browser-supplied credentials, channel IDs, captions and media; only archive IDs are accepted');
 
   // Admin success paths for local Next.js features; external services are not contacted.
   const unsafeImageSource = await request(nextBase, '/api/import-image', {
