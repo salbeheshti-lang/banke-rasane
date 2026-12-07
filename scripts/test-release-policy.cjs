@@ -31,6 +31,7 @@ assert(publish.includes("'/api/social-bot/publish'"));
 assert(publish.includes('showNums'));
 assert(!/token\s*:|chatId\s*:|imageUrl\s*:|videoUrl\s*:|text\s*:/.test(publish), 'browser proxy must not forward credentials or editable post content');
 assert(api.includes('social_bot_credentials'));
+assert(api.includes("['platform', 'token', 'chatId', 'isPrimary']") && api.includes("['platform', 'destination', 'showNums']"), 'configuration and publishing APIs must accept only their own field sets');
 assert(api.includes('social_official_publishers'));
 assert(api.includes('createCipheriv') && api.includes('createDecipheriv'));
 assert(api.includes("createHash('sha256').update(token, 'utf8')") && api.includes('token_fingerprint') && api.includes('duplicateToken'), 'a bot token cannot be reused across accounts or as a personal copy of the official bot');
