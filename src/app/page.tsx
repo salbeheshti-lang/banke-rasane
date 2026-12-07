@@ -7030,7 +7030,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const [botConfig, setBotConfig] = useState<SocialBotConfig | null>(() => loadBotConfig());
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string>('');
+  const [coverPreview, setCoverPreview] = useState<{ source: string; dataUrl: string } | null>(null);
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageUrl = shows.length === 1
@@ -7055,15 +7055,13 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       })
     : undefined;
   const mediaCaptionLimit = selectedPlatform === 'بله' ? TELEGRAM_MESSAGE_LIMIT : (directImageUrl || directVideoUrl ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT);
+  const coverPreviewUrl = coverPreview?.source === directImageUrl ? coverPreview.dataUrl : '';
   useEffect(() => {
     let cancelled = false;
-    if (!directImageUrl) {
-      setCoverPreviewUrl('');
-      return () => { cancelled = true; };
-    }
+    if (!directImageUrl) return () => { cancelled = true; };
     void createBrandedSocialCoverDataUrl(directImageUrl, shows[0])
-      .then((dataUrl) => { if (!cancelled) setCoverPreviewUrl(dataUrl); })
-      .catch(() => { if (!cancelled) setCoverPreviewUrl(''); });
+      .then((dataUrl) => { if (!cancelled) setCoverPreview({ source: directImageUrl, dataUrl }); })
+      .catch(() => { if (!cancelled) setCoverPreview(null); });
     return () => { cancelled = true; };
   }, [directImageUrl, shows[0]?.num, shows[0]?.imageSource, shows[0]?.programImages?.length]);
 
