@@ -661,44 +661,40 @@ function adjustColor(hex: string, amount: number): string {
 // When the user is NOT logged in, we show only the gradient placeholder.
 function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
-  const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
-
-  // 1. Programme artwork is the archive-card cover. Prefer the dedicated
-  // programme gallery and never mix in explicitly classified decor galleries.
-  const cardImages = show.programImages || [];
   const isRenderableImage = (value: unknown): value is string =>
     typeof value === 'string' && (
       /^https?:\/\//i.test(value) ||
       /^data:image\//i.test(value) ||
       /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
     );
-  const dedicatedArtwork = cardImages.find(isRenderableImage);
-  if (dedicatedArtwork) {
-    return { ...thumb, image: dedicatedArtwork };
+
+  // Programme artwork is distinct from decor/studio photos. Always use the
+  // newest saved programme image first, including optimized data URLs.
+  const programImages = Array.isArray(show.programImages) ? show.programImages : [];
+  const latestProgramImage = [...programImages].reverse().find(isRenderableImage);
+  if (latestProgramImage) {
+    const revision = String(show.imageSource || '');
+    const image = revision && !/^data:image\//i.test(latestProgramImage)
+      ? latestProgramImage + (latestProgramImage.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(revision)
+      : latestProgramImage;
+    return { ...thumb, image };
   }
 
-  // 2. Prefer the database-backed image when the API confirms that its BLOB
-  // exists. Some legacy rows also contain an old poster URL in images[]; that
-  // URL may be stale even though the curated image stored in SQLite is valid.
-  // Checking the confirmed BLOB first prevents a broken legacy URL from
-  // masking the image that the archive actually owns.
-  if (loggedIn && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
-    const cacheBuster = encodeURIComponent(show.imageSource || '0');
-    return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
+  // A database-backed programme image must be visible to catalogue visitors;
+  // login state controls editing, not read access to an existing cover.
+  if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
+    const cacheBuster = encodeURIComponent(String(show.imageSource || '0'));
+    return { ...thumb, image: getApiUrl('api/image/' + show.num + '?v=' + cacheBuster) };
   }
 
-  // Older imported archive records stored their selected poster in images[]
-  // before programImages existed. Reuse those legacy artwork URLs only when
-  // the record is not explicitly marked as a decor-only gallery and no
-  // confirmed database image is available.
+  // Legacy artwork is a fallback only for records not explicitly classified
+  // as decor-only. Never substitute a studio/decor gallery for a programme poster.
   if (show.decorIncluded !== true) {
-    const legacyArtwork = (show.images || []).find(isRenderableImage);
-    if (legacyArtwork) {
-      return { ...thumb, image: legacyArtwork };
-    }
+    const legacyImages = Array.isArray(show.images) ? show.images : [];
+    const latestLegacyImage = [...legacyImages].reverse().find(isRenderableImage);
+    if (latestLegacyImage) return { ...thumb, image: latestLegacyImage };
   }
 
-  // No programme artwork or stored image BLOB is available.
   return { ...thumb, image: null };
 }
 
@@ -4982,10 +4978,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           if (v !== (form as Record<string, unknown>)[k]) changed[k] = v;
         }
         if (Object.keys(changed).length === 0) {
-          showToast('متن از قبل فارسی است — چیزی برای ترجمه نیست.');
+          // A failed provider must never be reported as already-Persian text.
+          if (data.serviceError || (Array.isArray(data.warnings) && data.warnings.length > 0)) {
+            showToast('ترجمه انجام نشد — سرویس ترجمه موقتاً در دسترس نیست؛ متن اصلی حفظ شد. لطفاً بعداً دوباره تلاش کنید.');
+          } else {
+            showToast('متن از قبل فارسی است — چیزی برای ترجمه نیست.');
+          }
         } else {
           setTranslatePreview(changed);
-          showToast(`${Object.keys(changed).length} فیلد ترجمه شد — پیش‌نمایش را بررسی کنید.`);
+          const failedCount = Array.isArray(data.warnings) ? data.warnings.length : 0;
+          showToast(failedCount > 0
+            ? `${Object.keys(changed).length} فیلد ترجمه شد؛ ${failedCount} فیلد ترجمه نشد و متن اصلی حفظ شد — می‌توانید دوباره تلاش کنید.`
+            : `${Object.keys(changed).length} فیلد ترجمه شد — پیش‌نمایش را بررسی کنید.`);
         }
       }
     } catch (e: unknown) {

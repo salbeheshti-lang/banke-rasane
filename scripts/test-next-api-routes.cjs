@@ -1,6 +1,6 @@
 /* eslint @typescript-eslint/no-require-imports: off */
 const { spawn, execFileSync } = require('node:child_process');
-const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require('node:fs');
+const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
@@ -94,6 +94,13 @@ function assert(condition, message) {
   if (!condition) throw new Error('FAIL ' + message);
   console.log('PASS ' + message);
 }
+
+const edgeImageResolverSource = readFileSync(path.join(root, 'src/lib/edge-image-fetch.ts'), 'utf8');
+assert(!edgeImageResolverSource.includes('ALLOWED_IMAGE_HOSTS')
+  && edgeImageResolverSource.includes('isPrivateOrReservedHost')
+  && edgeImageResolverSource.includes('og:image')
+  && edgeImageResolverSource.includes('MAX_SOURCE_BYTES = 50'),
+  'edge image resolver accepts arbitrary public HTTPS page images while blocking private/reserved hosts');
 
 async function main() {
   const [apiPort, nextPort, customApiPort] = await freePorts();
@@ -227,9 +234,9 @@ async function main() {
   const adminToken = changed.data.token;
 
   const invalidImageImport = await request(apiBase, '/api/import-image', {
-    method: 'POST', token: adminToken, body: { url: 'https://example.com/not-allowed.png' },
+    method: 'POST', token: adminToken, body: { url: 'https://127.0.0.1/private.png' },
   });
-  assert(invalidImageImport.status === 400, 'Bun image import rejects unapproved hosts before fetching');
+  assert(invalidImageImport.status === 400, 'Bun image import rejects private and loopback hosts before fetching');
   const imageUploadForm = new FormData();
   imageUploadForm.set('file', new Blob([
     '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#167a50"/></svg>',

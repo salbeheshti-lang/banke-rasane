@@ -47,6 +47,18 @@ function assertFeatures(chunks, label) {
 }
 
 async function localCheck() {
+  const pageSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'page.tsx'), 'utf8');
+  const thumbnailStart = pageSource.indexOf('function getShowThumbnail(');
+  const thumbnailEnd = pageSource.indexOf('function generateThumbnailColors', thumbnailStart);
+  assert(thumbnailStart >= 0 && thumbnailEnd > thumbnailStart, 'Archive card thumbnail resolver must exist');
+  const thumbnailSource = pageSource.slice(thumbnailStart, thumbnailEnd);
+  assert(thumbnailSource.includes('const programImages = Array.isArray(show.programImages)') && thumbnailSource.includes('const latestProgramImage = [...programImages].reverse().find(isRenderableImage)'), 'Archive cards must render the newest programme poster before decor/studio images');
+  assert(thumbnailSource.includes('show.imageSource') && thumbnailSource.includes("getApiUrl('api/image/' + show.num + '?v="), 'Database-backed programme images must be cache-busted without a login gate');
+
+  const translationSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'translate', 'route.ts'), 'utf8');
+  assert(translationSource.includes('ZAI.create()') && translationSource.includes('translateWithMyMemory'), 'Persian translation must use the primary server-side engine with a bounded fallback');
+  assert(translationSource.includes('serviceError') && pageSource.includes('data.serviceError'), 'translation provider failures must be reported instead of being mistaken for already-Persian text');
+
   const assetRoot = path.join(process.cwd(), '.open-next', 'assets');
   for (const name of ASSETS) {
     const file = path.join(assetRoot, name);
