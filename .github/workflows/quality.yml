@@ -56,6 +56,9 @@ jobs:
         env:
           BUN_BINARY: bun
 
+      - name: Verify server-side branded social cover composition
+        run: bun run test:social-cover
+
       - name: Verify native XLSX and Persian PDF generation
         run: bun run test:export
 
