@@ -84,10 +84,12 @@ function readCentralServerConfig(userDataDir) {
     const parsed = JSON.parse(raw);
     const url = typeof parsed.url === 'string' ? parsed.url.trim() : '';
     const lastCentralUrl = typeof parsed.lastCentralUrl === 'string' ? parsed.lastCentralUrl.trim() : '';
+    const storageRootRaw = typeof parsed.storageRoot === 'string' ? parsed.storageRoot.trim() : '';
+    const storageRoot = storageRootRaw && path.isAbsolute(storageRootRaw) ? path.resolve(storageRootRaw) : null;
     return {
       url: url || null,
       lastCentralUrl: lastCentralUrl || null,
-      storageRoot: typeof parsed.storageRoot === 'string' && parsed.storageRoot.trim() ? path.resolve(parsed.storageRoot.trim()) : null,
+      storageRoot,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
     };
   } catch {
