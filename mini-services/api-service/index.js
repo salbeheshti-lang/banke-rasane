@@ -645,6 +645,32 @@ function getSocialEncryptionKey() {
   } catch { return null; }
 }
 
+function backfillSocialTokenFingerprints() {
+  const legacyRows = db.prepare("SELECT user_id, platform, token_ciphertext, token_iv, token_auth_tag FROM social_bot_credentials WHERE token_fingerprint = ''").all();
+  if (!legacyRows.length) return;
+  const key = getSocialEncryptionKey();
+  if (!key) {
+    console.warn('[social] legacy credential fingerprints need the stable encryption key before new bot configs can be saved');
+    return;
+  }
+  const update = db.prepare('UPDATE social_bot_credentials SET token_fingerprint = ? WHERE user_id = ? AND platform = ?');
+  for (const row of legacyRows) {
+    try {
+      const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(row.token_iv, 'base64'));
+      decipher.setAuthTag(Buffer.from(row.token_auth_tag, 'base64'));
+      const token = Buffer.concat([
+        decipher.update(Buffer.from(row.token_ciphertext, 'base64')),
+        decipher.final(),
+      ]).toString('utf8');
+      const fingerprint = createHmac('sha256', key).update(token, 'utf8').digest('hex');
+      update.run(fingerprint, row.user_id, row.platform);
+    } catch {
+      console.warn('[social] unable to backfill a legacy bot-token fingerprint; credential changes remain blocked until the original key is restored');
+    }
+  }
+}
+backfillSocialTokenFingerprints();
+
 function logActivity(user, action, targetType, targetId, details) {
   try {
     db.prepare('INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -1181,6 +1207,8 @@ const server = Bun.serve({
       if (requestPrimary && user.role !== 'manager') return json({ error: 'فقط مدیر می‌تواند ربات اصلی سازمان را تعیین کند' }, 403, req);
       const key = getSocialEncryptionKey();
       if (!key) return json({ error: 'کلید رمزگذاری پایدار توکن‌های انتشار روی سرور تنظیم نشده است' }, 503, req);
+      const legacyFingerprintCount = db.prepare("SELECT COUNT(*) AS count FROM social_bot_credentials WHERE token_fingerprint = ''").get().count;
+      if (legacyFingerprintCount > 0) return json({ error: 'تنظیمات ربات قدیمی هنوز با کلید قبلی تطبیق داده نشده‌اند؛ ابتدا کلید رمزگذاری اصلی را روی سرور بازیابی کنید' }, 503, req);
       const tokenFingerprint = createHmac('sha256', key).update(token, 'utf8').digest('hex');
       const duplicateToken = db.prepare('SELECT user_id, platform, is_primary FROM social_bot_credentials WHERE token_fingerprint = ? AND NOT (user_id = ? AND platform = ?) LIMIT 1')
         .get(tokenFingerprint, user.id, platform);
