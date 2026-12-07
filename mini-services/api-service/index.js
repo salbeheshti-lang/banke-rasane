@@ -246,7 +246,7 @@ db.exec(`
     PRIMARY KEY(user_id, platform)
   );
   DROP INDEX IF EXISTS idx_social_one_primary;
-  CREATE UNIQUE INDEX IF NOT EXISTS idx_social_one_primary ON social_bot_credentials(platform) WHERE is_primary = 1;
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_social_one_primary_by_platform ON social_bot_credentials(platform) WHERE is_primary = 1;
   CREATE TABLE IF NOT EXISTS social_official_publishers (
     user_id INTEGER PRIMARY KEY,
     designated_by INTEGER NOT NULL,
