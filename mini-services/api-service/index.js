@@ -1454,7 +1454,7 @@ const server = Bun.serve({
               const match = candidate.match(/^data:video\/mp4;base64,([A-Za-z0-9+/=\r\n]+)$/i);
               if (match) {
                 const bytes = Buffer.from(match[1], 'base64');
-                if (bytes.length >= 12 && bytes.length <= 8 * 1024 * 1024 && bytes.subarray(4, 8).toString('ascii') === 'ftyp') videoBytes = bytes;
+                if (bytes.length >= 12 && bytes.length <= 48 * 1024 * 1024 && bytes.subarray(4, 8).toString('ascii') === 'ftyp') videoBytes = bytes;
               }
             } else videoUrl = candidate;
           }
