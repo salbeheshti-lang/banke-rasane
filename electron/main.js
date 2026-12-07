@@ -669,7 +669,7 @@ ipcMain.handle('central-server:set', async (_event, rawUrl) => {
     const config = result.config;
     if (result.requiresRestart) applyServerSelectionToRenderer(config.url);
     log('Central server selection saved: ' + (config.url || '(local mode)'));
-    return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, requiresRestart: !!result.requiresRestart };
+    return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, storageRoot: config.storageRoot, requiresRestart: !!result.requiresRestart };
   } catch (error) {
     log('central-server:set failed: ' + error.message);
     return { ok: false, error: 'ذخیره تنظیمات سرور مرکزی ناموفق بود: ' + error.message };
