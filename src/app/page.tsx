@@ -36,8 +36,11 @@ interface TalkShow {
   country?: string;
   isFilm?: boolean;
   tags?: string[];
-  images?: string[];
+  images?: string[]; // Decor / studio photos (legacy field retained).
+  programImages?: string[]; // Programme posters and promotional artwork.
   programLogo?: string;
+  imageUpdatedAt?: number;
+  hasImage?: boolean;
   videos?: string[];
   // Explicit user choice; undefined preserves legacy decor classification.
   decorIncluded?: boolean;
@@ -658,39 +661,46 @@ function adjustColor(hex: string, amount: number): string {
 // When the user is NOT logged in, we show only the gradient placeholder.
 function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
-  const loggedIn = typeof window !== 'undefined' && !!localStorage.getItem('bankresaneh_token');
-  const images = Array.isArray(show.images) ? show.images : [];
 
-  // Images fetched through /api/import-image are optimized and saved as data
-  // URLs in show.images. Use the MOST RECENT imported gallery image as the card
-  // cover; older records may already have a first image, so find() would keep
-  // showing that stale cover after a new image is added.
-  const inlineImage = [...images].reverse().find((value) =>
-    typeof value === 'string' && /^data:image\/(?:avif|webp|png|jpe?g|gif);base64,/i.test(value)
-  );
-  if (inlineImage) return { ...thumb, image: inlineImage };
+  const isRenderableImage = (value: unknown): value is string =>
+    typeof value === 'string' && (
+      /^https?:\/\//i.test(value) ||
+      /^data:image\//i.test(value) ||
+      /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
+    );
 
-  // Prefer the database-owned image over a remote Wikipedia/IMDb hotlink.
-  // A browser may be blocked from loading the source CDN even though the
-  // server successfully fetched and stored the image.
-  if (loggedIn && show.imageSource) {
-    const cacheBuster = encodeURIComponent(show.imageSource);
-    return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=' + cacheBuster };
+  // Explicit programme posters/imports always win on programme cards.
+  // Choose the newest item so a new IMDb/Wikipedia image replaces older artwork.
+  const cardImages = Array.isArray(show.programImages) ? show.programImages : [];
+  const latestProgramImage = [...cardImages].reverse().find(isRenderableImage);
+  if (latestProgramImage) {
+    const revision = Number(show.imageUpdatedAt || 0);
+    const image = revision && !/^data:image\//i.test(latestProgramImage)
+      ? latestProgramImage + (latestProgramImage.includes('?') ? '&' : '?') + 'v=' + revision
+      : latestProgramImage;
+    return { ...thumb, image };
   }
 
-  // Older records may still contain a direct external image URL.
-  const externalUrl = images.find((value) =>
-    typeof value === 'string' && /^https?:\/\//i.test(value)
-  );
-  if (externalUrl) return { ...thumb, image: externalUrl };
-
-  // Preserve the legacy BLOB fallback for older authenticated records.
-  if (loggedIn) {
-    return { ...thumb, image: getApiUrl('api/image/' + show.num) + '?v=0' };
+  // The database-backed programme image is also programme artwork.
+  // Login controls editing, not whether visitors can see catalogue covers.
+  if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
+    const cacheBuster = encodeURIComponent(String(show.imageUpdatedAt || show.imageSource || '0'));
+    // NOTE: the query string must be part of the path passed to getApiUrl —
+    // appending '?v=' after the call produced URLs like
+    //   /api/image/3?XTransformPort=3002?v=0
+    // behind preview gateways (a second '?' instead of '&'), which the
+    // gateway refused with 502, breaking every BLOB-backed card image.
+    return { ...thumb, image: getApiUrl('api/image/' + show.num + '?v=' + cacheBuster) };
   }
+
+  // Decor/studio gallery images are fallback only when no programme artwork exists.
+  const galleryImages = Array.isArray(show.images) ? show.images : [];
+  const latestGalleryImage = [...galleryImages].reverse().find(isRenderableImage);
+  if (latestGalleryImage) return { ...thumb, image: latestGalleryImage };
 
   return { ...thumb, image: null };
 }
+
 function generateThumbnailColors(show: TalkShow): { gradient: string; pattern: string; accent: string } {
   // Extract colors from show's color field
   const colorStr = show.colors || '';
@@ -4871,6 +4881,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       wikipedia: '',
       country: '',
       decorIncluded: presetGenre?.id === 'decor',
+      images: [],
+      programImages: [],
       tags: [],
     }
   );
@@ -4942,10 +4954,24 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           if (v !== (form as Record<string, unknown>)[k]) changed[k] = v;
         }
         if (Object.keys(changed).length === 0) {
-          showToast('متن از قبل فارسی است — چیزی برای ترجمه نیست.');
+          // Distinguish a genuine "already Persian" result from a failed
+          // translation service: when the backend flags serviceError (or the
+          // per-field warnings say the service did not answer), say so —
+          // never claim the text was already Persian.
+          if (data.serviceError || (Array.isArray(data.warnings) && data.warnings.length > 0)) {
+            showToast('ترجمه انجام نشد — سرویس ترجمه موقتاً در دسترس نیست؛ متن اصلی حفظ شد. لطفاً بعداً دوباره تلاش کنید.');
+          } else {
+            showToast('متن از قبل فارسی است — چیزی برای ترجمه نیست.');
+          }
         } else {
           setTranslatePreview(changed);
-          showToast(`${Object.keys(changed).length} فیلد ترجمه شد — پیش‌نمایش را بررسی کنید.`);
+          // Some fields may have failed (the backend pushes a warning per
+          // failed field) — tell the user so they can retry instead of
+          // silently leaving a foreign-language field in the form.
+          const failedCount = Array.isArray(data.warnings) ? data.warnings.length : 0;
+          showToast(failedCount > 0
+            ? `${Object.keys(changed).length} فیلد ترجمه شد؛ ${failedCount} فیلد ترجمه نشد و متن اصلی حفظ شد — می‌توانید دوباره تلاش کنید.`
+            : `${Object.keys(changed).length} فیلد ترجمه شد — پیش‌نمایش را بررسی کنید.`);
         }
       }
     } catch (e: unknown) {
@@ -5009,17 +5035,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showToast('از این لینک تصویر قابل دریافت نبود؛ اطلاعات فعلی برنامه بدون تغییر ماند.');
           return;
         }
-        const existingImages = Array.isArray(form.images) ? form.images : [];
+        const existingImages = Array.isArray(form.programImages) ? form.programImages : [];
         if (existingImages.includes(importedImage)) {
-          showToast('این تصویر قبلاً به برنامه اضافه شده است.');
+          showToast('این تصویر قبلاً به گالری تصاویر معرفی برنامه اضافه شده است.');
           return;
         }
         if (existingImages.length >= 8) {
-          showToast('حداکثر ۸ تصویر برای هر برنامه قابل ثبت است.');
+          showToast('حداکثر ۸ تصویر معرفی برای هر برنامه قابل ثبت است.');
           return;
         }
-        setForm({ ...form, images: [...existingImages, importedImage] });
-        showToast('تصویر اضافه شد؛ سایر اطلاعات برنامه بدون تغییر ماند.');
+        setForm((prev) => ({ ...prev, programImages: [...existingImages, importedImage] }));
+        showToast('تصویر معرفی برنامه اضافه شد؛ سایر اطلاعات برنامه بدون تغییر ماند.');
         return;
       }
 
@@ -5031,9 +5057,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (!updated.summary) updated.summary = info.description.substring(0, 200);
       }
       if (importedImage) {
-        const existingImages = updated.images || [];
+        const existingImages = updated.programImages || [];
         if (!existingImages.includes(importedImage) && existingImages.length < 8) {
-          updated.images = [...existingImages, importedImage];
+          updated.programImages = [...existingImages, importedImage];
         }
       }
       if (info.country && !updated.country) updated.country = info.country;
@@ -5129,6 +5155,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
     // Ensure images and tags arrays exist
     if (!finalForm.images) finalForm.images = [];
+    if (!finalForm.programImages) finalForm.programImages = [];
     if (!finalForm.tags) finalForm.tags = [];
 
     // Update state with the final form
@@ -5394,12 +5421,23 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           />
         </div>
 
-        {/* Multi-image upload section — up to 8 images per show */}
+        {/* Programme artwork is stored separately so it always drives the archive-card cover. */}
         <ImageGalleryEditor
+          title="تصاویر معرفی و پوستر برنامه"
+          showLogoPicker={false}
+          images={form.programImages || []}
+          onChange={(imgs) => setForm((prev) => ({ ...prev, programImages: imgs }))}
+          programLogo=""
+          onProgramLogoChange={() => {}}
+          showToast={showToast}
+        />
+        {/* Decor/studio photographs remain a separate gallery. */}
+        <ImageGalleryEditor
+          title="تصاویر دکور و استودیو"
           images={form.images || []}
-          onChange={(imgs) => setForm({ ...form, images: imgs })}
+          onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
           programLogo={form.programLogo || ''}
-          onProgramLogoChange={(logo) => setForm({ ...form, programLogo: logo })}
+          onProgramLogoChange={(logo) => setForm((prev) => ({ ...prev, programLogo: logo }))}
           showToast={showToast}
         />
 
@@ -5504,12 +5542,14 @@ function FormSelect({ label, value, onChange, options }: {
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر برنامه', showLogoPicker = true }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
   onProgramLogoChange: (logo: string) => void;
   showToast: (msg: string) => void;
+  title?: string;
+  showLogoPicker?: boolean;
 }) {
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
@@ -5620,12 +5660,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     <div className="p-4 rounded-xl" style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.15)' }}>
       <div className="flex items-center justify-between mb-3">
         <h4 className="font-bold" style={{ color: '#f0fdf4' }}>
-          🖼 تصاویر برنامه
+          🖼 {title}
           <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
             ({images.length.toLocaleString('fa-IR')} از {MAX_IMAGES.toLocaleString('fa-IR')})
           </span>
         </h4>
-        {images.length > 0 && (
+        {showLogoPicker && images.length > 0 && (
           <span className="text-xs" style={{ color: programLogo ? '#fbbf24' : '#54D9C0' }}>
             {programLogo ? 'لوگوی برنامه انتخاب شده' : 'برای تعیین لوگوی برنامه، روی تصویر موردنظر بزنید'}
           </span>
@@ -5769,7 +5809,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                   کاور
                 </span>
               )}
-              {programLogo === img && (
+              {showLogoPicker && programLogo === img && (
                 <span
                   className="absolute bottom-1 right-1 text-[10px] px-2 py-1 rounded-md font-bold"
                   style={{ background: '#f59e0b', color: '#1f2937' }}
@@ -5804,6 +5844,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
                   </svg>
                 </button>
+                {showLogoPicker && (
                 <button
                   onClick={() => onProgramLogoChange(programLogo === img ? '' : img)}
                   className="px-2 py-1.5 rounded-lg text-[10px] font-bold"
@@ -5812,6 +5853,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                 >
                   {programLogo === img ? '★ انتخاب شد' : '★ لوگو'}
                 </button>
+                )}
                 <button
                   onClick={() => removeImage(idx)}
                   className="p-1.5 rounded-lg"

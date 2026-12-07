@@ -267,6 +267,7 @@ addColumnIfMissing('shows', 'country', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shows', 'decor_included', 'INTEGER');
 addColumnIfMissing('shows', 'operational_capacity', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shows', 'program_logo_index', 'INTEGER NOT NULL DEFAULT -1');
+addColumnIfMissing('shows', 'program_images', "TEXT NOT NULL DEFAULT '[]'");
 
 // Full-text search index for the archive. Triggers keep it in sync with show edits.
 let showsFtsAvailable = false;
@@ -418,8 +419,9 @@ function normalizePersianPluralSpacing(value) {
 
 function rowToShow(r) {
   if (!r) return null;
-  let images = [], videos = [];
+  let images = [], videos = [], programImages = [];
   try { images = JSON.parse(r.images || '[]'); } catch {}
+  try { programImages = JSON.parse(r.program_images || '[]'); } catch {}
   try { videos = JSON.parse(r.videos || '[]'); } catch {}
   let tags = [];
   try { tags = JSON.parse(r.tags || '[]'); } catch {}
@@ -432,7 +434,7 @@ function rowToShow(r) {
     colors: fa(r.colors), lighting: fa(r.lighting), summary: fa(r.summary),
     descriptionFa: fa(r.descriptionFa), operationalCapacity: fa(r.operational_capacity || ''), youtube: r.youtube, imdb: r.imdb,
     wikipedia: r.wikipedia, socialPost: fa(r.socialPost), country: fa(r.country || ''),
-    images, videos, tags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
+    images, programImages, videos, tags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
     isFilm: !!(r.is_film),
     // Expose the image source so the frontend can:
     //   1. know whether a BLOB image exists (non-empty string)
@@ -444,7 +446,7 @@ function rowToShow(r) {
 const SHOW_COLUMNS = [
   'num', 'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
   'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa', 'operational_capacity',
-  'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'videos', 'tags',
+  'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'program_images', 'videos', 'tags',
   'is_film', 'country', 'decor_included', 'program_logo_index',
 ];
 function showToValues(s) {
@@ -454,6 +456,7 @@ function showToValues(s) {
     s.colors || '', s.lighting || '', s.summary || '', s.descriptionFa || '', s.operationalCapacity || '',
     s.youtube || '', s.imdb || '', s.wikipedia || '', s.socialPost || '',
     JSON.stringify(Array.isArray(s.images) ? s.images : []),
+    JSON.stringify(Array.isArray(s.programImages) ? s.programImages : []),
     JSON.stringify(Array.isArray(s.videos) ? s.videos : []),
     JSON.stringify(Array.isArray(s.tags) ? s.tags : []),
     s.isFilm ? 1 : 0, s.country || '',
@@ -514,6 +517,36 @@ function rewriteGenreCategory(category, oldName, newName) {
 }
 
 function getUserById(id) { return db.prepare('SELECT * FROM users WHERE id = ?').get(id); }
+function syncShowImageBlob(num, images, programImages) {
+  try {
+    const inlinePattern = /^data:image\/[a-z0-9.+-]+;base64,/i;
+    const dataUrl = (Array.isArray(programImages) ? programImages.find(u => typeof u === 'string' && inlinePattern.test(u)) : null)
+      || (Array.isArray(images) ? images.find(u => typeof u === 'string' && inlinePattern.test(u)) : null);
+    if (dataUrl) {
+      const match = dataUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
+      if (match) {
+        const bytes = Buffer.from(match[2], 'base64');
+        if (bytes.length > 0 && bytes.length <= 3 * 1024 * 1024) {
+          // A fresh timestamp keeps the client cache-buster (?v=…) changing
+          // on every save so browsers re-fetch the new card image.
+          db.prepare('UPDATE shows SET image_data = ?, image_mime = ?, image_source = ? WHERE num = ?')
+            .run(new Uint8Array(bytes), match[1].toLowerCase(), 'upload-' + nowSec(), num);
+          return;
+        }
+      }
+    }
+    // No inline image left in either gallery → clear a stale BLOB so cards
+    // don't keep showing a removed image. External URLs don't need the BLOB.
+    const bothEmpty = (!Array.isArray(images) || images.length === 0)
+      && (!Array.isArray(programImages) || programImages.length === 0);
+    if (bothEmpty) {
+      db.prepare("UPDATE shows SET image_data = NULL, image_source = '' WHERE num = ?").run(num);
+    }
+  } catch (e) {
+    console.warn('[image-sync] failed for show ' + num + ':', e.message);
+  }
+}
+
 function getUserByUsername(username) { return db.prepare('SELECT * FROM users WHERE username = ?').get(username); }
 function getUserByToken(token) {
   const row = db.prepare('SELECT user_id FROM sessions WHERE token = ? AND expires > ?').get(token, nowSec());
@@ -1876,6 +1909,7 @@ const server = Bun.serve({
         body.num = (max?.m || 0) + 1;
       }
       db.prepare(`INSERT INTO shows (${SHOW_COLUMNS.join(', ')}) VALUES (${SHOW_COLUMNS.map(() => '?').join(', ')})`).run(...showToValues(body));
+      syncShowImageBlob(body.num, body.images, body.programImages);
       // User-created records are also protected from future seed resurrection.
       db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(body.num);
       logActivity(user, 'create_show', 'show', body.num, `Created show "${body.name}"`);
@@ -1931,6 +1965,7 @@ const server = Bun.serve({
         db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(num);
         logActivity(user, 'restore_show', 'show', num, `Restored missing show "${merged.name}" during edit`);
       }
+      syncShowImageBlob(num, merged.images, merged.programImages);
       logActivity(user, 'update_show', 'show', num, `Updated show "${merged.name}"`);
       return json(rowToShow(db.prepare('SELECT * FROM shows WHERE num = ?').get(num)), req);
     }

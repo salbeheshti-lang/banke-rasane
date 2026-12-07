@@ -118,6 +118,7 @@ async function main() {
       wikipedia: '',
       videos: [],
       images: ['data:image/webp;base64,dGVzdA=='],
+      programImages: ['https://images.example.test/program-poster.jpg'],
       programLogo: 'data:image/webp;base64,dGVzdA==',
       tags: [],
       decorIncluded: false,
@@ -127,6 +128,7 @@ async function main() {
     });
     assert(created.status === 200 && created.data.num === num, 'new fixture show is created');
     assert(created.data.programLogo === 'data:image/webp;base64,dGVzdA==', 'program logo is persisted and returned by show CRUD');
+    assert(created.data.programImages?.[0] === 'https://images.example.test/program-poster.jpg', 'programme poster URL is persisted and returned by show CRUD');
     const capacitySave = await request(`/api/shows/${num}`, { method: 'PUT', token, body: JSON.stringify({ operationalCapacity: 'ظرفیت نمونه برای آزمون' }) });
     assert(capacitySave.status === 200 && capacitySave.data.operationalCapacity === 'ظرفیت نمونه برای آزمون', 'operational capacity can be saved on a show');
     const capacityReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
@@ -277,8 +279,8 @@ async function main() {
       body: JSON.stringify({ num: 0, name: 'Invalid fixture' }),
     });
     assert(invalidImageFetch.status === 400, 'image-fetch endpoint rejects invalid show identifiers before external lookup');
-    const missingStoredImage = await request('/api/image/900001');
-    assert(missingStoredImage.status === 404, 'stored-image endpoint returns not-found when no binary image is attached');
+    const storedCardImage = await request('/api/image/900001');
+    assert(storedCardImage.status === 200 && typeof storedCardImage.data.raw === 'string', 'stored-image endpoint serves the programme image saved during show creation');
 
     const profileBefore = await request('/api/profile', { token });
     assert(profileBefore.status === 200, 'authenticated user can read their own profile');
