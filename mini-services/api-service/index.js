@@ -2138,9 +2138,18 @@ const server = Bun.serve({
       }
       try {
         const output = await transcodeVideoToMp4(file, startSeconds, endSeconds);
+        const storedMedia = mediaStorageReady ? await mediaStorage.store('videos', output, 'video/mp4') : null;
+        if (storedMedia && !storedMedia.ok) {
+          return json({ error: storedMedia.error || 'فضای ذخیره‌سازی ویدئو کافی نیست' }, storedMedia.status || 413, req);
+        }
         logActivity(user, 'transcode_video', 'video', String(file.name || 'uploaded video').slice(0, 120),
-          'Created H.264/AAC MP4 clip (' + (endSeconds - startSeconds).toFixed(1) + ' seconds)');
+          'Created H.264/AAC MP4 clip (' + (endSeconds - startSeconds).toFixed(1) + ' seconds)' +
+          (storedMedia?.ok ? '; media_id=' + storedMedia.id : '; legacy_data_url'));
         return json({
+          // New clients save this stable relative API path; old clients retain
+          // the data URL fallback until their next edit/save.
+          mediaUrl: storedMedia?.url || null,
+          mediaId: storedMedia?.id || null,
           dataUrl: 'data:video/mp4;base64,' + output.toString('base64'),
           mime: 'video/mp4',
           size: output.length,
