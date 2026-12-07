@@ -7055,7 +7055,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       })
     : undefined;
   const mediaCaptionLimit = selectedPlatform === 'بله' ? TELEGRAM_MESSAGE_LIMIT : (directImageUrl || directVideoUrl ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT);
-  const coverPreviewUrl = coverPreview?.source === directImageUrl ? coverPreview.dataUrl : '';
+  const coverPreviewUrl = coverPreview && coverPreview.source === directImageUrl ? coverPreview.dataUrl : '';
   useEffect(() => {
     let cancelled = false;
     if (!directImageUrl) return () => { cancelled = true; };
