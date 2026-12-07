@@ -29,6 +29,7 @@
     "test:export": "node scripts/test-export-formats.cjs",
     "test:social-post-client": "node scripts/test-social-post-client.mjs",
     "test:social-cover-client": "node scripts/test-social-cover-client.mjs",
+    "test:social-publish-route": "node scripts/test-social-publish-route.mjs",
     "test:rate-limit": "bun scripts/test-rate-limit-atomic.mjs",
     "test:cloudflare-preview": "node scripts/test-cloudflare-preview.cjs",
     "test:electron-navigation": "node scripts/test-electron-navigation.cjs"
