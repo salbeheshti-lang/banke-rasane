@@ -255,6 +255,13 @@ db.exec(`
     designated_by INTEGER NOT NULL,
     created_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS social_publish_rate_limits (
+    user_id INTEGER PRIMARY KEY,
+    window_start INTEGER NOT NULL DEFAULT 0,
+    window_count INTEGER NOT NULL DEFAULT 0,
+    day_start INTEGER NOT NULL DEFAULT 0,
+    day_count INTEGER NOT NULL DEFAULT 0
+  );
 `);
 
 // Shared custom genres — stored server-side so every authorized account/device sees the same list.
@@ -1507,6 +1514,38 @@ const server = Bun.serve({
       if (!credential) return json({ error: destination === 'official'
         ? 'توکن اصلی سازمان برای این پلتفرم تنظیم نشده است'
         : 'ابتدا ربات شخصی خود را تنظیم کنید' }, 404, req);
+
+      // Per-user abuse protection: five attempts per minute and fifty per UTC day.
+      // The single-row transaction makes concurrent requests consume the same bucket.
+      const rateNow = nowSec();
+      const minuteStart = Math.floor(rateNow / 60) * 60;
+      const dayStart = Math.floor(rateNow / 86400) * 86400;
+      let rateLimitRetryAfter = 0;
+      db.transaction(() => {
+        const current = db.prepare('SELECT window_start, window_count, day_start, day_count FROM social_publish_rate_limits WHERE user_id = ?').get(user.id);
+        const windowCount = current?.window_start === minuteStart ? Number(current.window_count) : 0;
+        const dayCount = current?.day_start === dayStart ? Number(current.day_count) : 0;
+        if (windowCount >= 5) {
+          rateLimitRetryAfter = Math.max(1, minuteStart + 60 - rateNow);
+          return;
+        }
+        if (dayCount >= 50) {
+          rateLimitRetryAfter = Math.max(1, dayStart + 86400 - rateNow);
+          return;
+        }
+        db.prepare(`INSERT INTO social_publish_rate_limits (user_id, window_start, window_count, day_start, day_count)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET
+            window_start=excluded.window_start,
+            window_count=excluded.window_count,
+            day_start=excluded.day_start,
+            day_count=excluded.day_count`)
+          .run(user.id, minuteStart, windowCount + 1, dayStart, dayCount + 1);
+      })();
+      if (rateLimitRetryAfter > 0) {
+        logActivity(user, 'rate_limit_social_publish', 'social_bot', platform, 'destination=' + destination + '; retry_after=' + rateLimitRetryAfter);
+        return json({ error: 'سقف دفعات انتشار موقتاً پر شده است؛ کمی بعد دوباره تلاش کنید', retryAfterSeconds: rateLimitRetryAfter }, 429, req);
+      }
 
       const key = getSocialEncryptionKey();
       if (!key) return json({ error: 'کلید رمزگذاری پایدار توکن‌های انتشار روی سرور تنظیم نشده است' }, 503, req);
