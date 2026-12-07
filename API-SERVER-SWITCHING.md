@@ -92,7 +92,7 @@ The Windows API service now stores newly imported programme images, transcoded M
 - For unattended API deployments, override before starting the API process with `BANKRESANEH_STORAGE_ROOT`.
 - Categories: `images`, `videos`, `pdf`, `documents`, `backups`, and `temp`.
 - The hard application quota is 100 GiB across all categories, including temporary files and backups. Per-file limits, MIME allow-lists, atomic temp-write/rename, symlink/path-escape checks, and an inter-process quota lock are enforced.
-- The API reports current usage at `GET /api/media/storage` and exposes a manager-only SHA-256 manifest at `GET /api/media/manifest`.
+- The API reports current usage at `GET /api/media/storage`, creates a consistent SQLite snapshot at `POST /api/media/backup-database`, and exposes a manager-only SHA-256 manifest at `GET /api/media/manifest`.
 - Stored media references are relative IDs such as `/api/media/{uuid}`; clients resolve them against the currently selected API origin. This keeps references stable when the central API host changes.
 - Render Free storage is ephemeral and is not an acceptable permanent media destination. Use the Windows host or a VPS with a persistent volume for central media.
 
