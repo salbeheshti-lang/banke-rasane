@@ -130,7 +130,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw '5.3.9 baseline startup/API/DB smoke test failed.' }
 
           # Reproduce the exact package version already installed by the user.
-          $baselineSetup = Join-Path $env:RUNNER_TEMP 'BankResaneh-5.4.4-Setup.exe'
+          $baselineSetup = Join-Path $env:RUNNER_TEMP 'BankResaneh-5.4.6-Setup.exe'
           if (-not (Test-Path $baselineSetup)) { throw 'Official v5.4.6 baseline installer is missing.' }
           Install-App $baselineSetup (Join-Path $env:RUNNER_TEMP 'upgrade-539-to-546.log')
           node scripts/smoke-electron.cjs "$exe"
