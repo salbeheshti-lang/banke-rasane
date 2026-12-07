@@ -306,11 +306,16 @@ async function main() {
     body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'album', imageUrl: 'data:image/jpeg;base64,AAAA', videoUrl: 'data:video/webm;base64,d2VibQ==' },
   });
   assert(invalidVideoAlbum.status === 400, 'direct publishing rejects malformed video data before attempting a Bale video-and-image album upload');
-  const oversizedMediaCaption = await request(nextBase, '/api/publish-social', {
+  const oversizedTelegramMediaCaption = await request(nextBase, '/api/publish-social', {
     method: 'POST', token: adminToken,
-    body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'x'.repeat(1025), videoUrl: 'https://cdn.example.com/video.mp4' },
+    body: { platform: 'telegram', token: fakeBotToken, chatId: '@bankresane_test', text: 'x'.repeat(1025), videoUrl: 'https://cdn.example.com/video.mp4' },
   });
-  assert(oversizedMediaCaption.status === 400, 'direct publishing rejects over-limit media captions instead of silently truncating program details');
+  assert(oversizedTelegramMediaCaption.status === 400, 'Telegram media captions above 1024 characters are rejected without truncation');
+  const oversizedBaleCaption = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: adminToken,
+    body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'x'.repeat(4097), videoUrl: 'https://cdn.example.com/video.mp4' },
+  });
+  assert(oversizedBaleCaption.status === 400, 'Bale captions above 4096 characters are rejected without truncation');
 
   // Admin success paths for local Next.js features; external services are not contacted.
   const unsafeImageSource = await request(nextBase, '/api/import-image', {
