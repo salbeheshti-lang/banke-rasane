@@ -4,6 +4,7 @@ const { mkdtempSync, writeFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
+const sharp = require('sharp');
 
 const root = path.resolve(__dirname, '..');
 const apiEntry = path.join(root, 'mini-services', 'api-service', 'index.js');
@@ -111,6 +112,21 @@ async function main() {
       method: 'DELETE', headers: { Authorization: 'Bearer ' + token },
     });
     assert(mediaDeleteResponse.status === 200, 'manager can delete a stored media object');
+
+    const uploadPng = await sharp({
+      create: { width: 64, height: 48, channels: 3, background: { r: 24, g: 112, b: 168 } },
+    }).png().toBuffer();
+    const imageForm = new FormData();
+    imageForm.set('file', new Blob([uploadPng], { type: 'image/png' }), 'poster.png');
+    const importedImageResponse = await fetch(base + '/api/import-image', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token },
+      body: imageForm,
+    });
+    const importedImage = await importedImageResponse.json().catch(() => ({}));
+    assert(importedImageResponse.status === 200 && /^data:image\/webp;base64,/.test(importedImage.dataUrl || '')
+      && /^\/api\/media\//.test(importedImage.mediaUrl || ''),
+      'image upload is optimized to WebP and persisted under the media quota');
 
     const immediateArchive = await request('/api/shows', { token });
     assert(immediateArchive.status === 200, 'admin archive permissions are available immediately after login');
