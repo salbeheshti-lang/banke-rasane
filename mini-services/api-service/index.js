@@ -1246,8 +1246,10 @@ const server = Bun.serve({
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       const platform = String(body?.platform || '');
-      const destination = body?.destination === 'official' ? 'official' : 'personal';
-      if (!['telegram', 'bale'].includes(platform)) return json({ error: 'پلتفرم نامعتبر است' }, 400, req);
+      const destination = String(body?.destination || '');
+      if (!['telegram', 'bale'].includes(platform) || !['official', 'personal'].includes(destination)) {
+        return json({ error: 'پلتفرم یا مقصد انتشار نامعتبر است' }, 400, req);
+      }
       const showNums = Array.isArray(body?.showNums)
         ? [...new Set(body.showNums.map(Number).filter(n => Number.isSafeInteger(n) && n > 0))].slice(0, 10)
         : [];
