@@ -549,6 +549,7 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
     if (appLogo) appMark = prepareLogo(appLogo);
   } catch { /* keep the post available if an optional asset cannot load */ }
   const organizationMark = input.organizationLogo ? prepareLogo(input.organizationLogo) : null;
+  if (!appMark || !organizationMark) throw new Error('هر دو لوگوی رسمی بانک رسانه و سازمان باید برای کاور در دسترس باشند');
   drawBottomBrandLockup(
     ctx,
     [appMark, organizationMark],
