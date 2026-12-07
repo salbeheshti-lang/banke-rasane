@@ -105,6 +105,18 @@ module.exports = async function afterPack(context) {
     throw new Error('[afterPack] API image-import.mjs is missing from packaged resources/api-service');
   }
 
+  const mediaStorageModule = path.join(context.appOutDir, 'resources', 'api-service', 'media-storage.mjs');
+  if (!fs.existsSync(mediaStorageModule)) {
+    throw new Error('[afterPack] API media-storage.mjs is missing from packaged resources/api-service');
+  }
+
+  for (const requiredElectronFile of ['preload.js', 'central-server.cjs', 'central-server.html']) {
+    if (!fs.existsSync(path.join(context.appOutDir, 'resources', 'app', 'electron', requiredElectronFile))
+      && !fs.existsSync(path.join(context.appOutDir, 'resources', 'electron', requiredElectronFile))) {
+      throw new Error('[afterPack] Electron central-server resource is missing: ' + requiredElectronFile);
+    }
+  }
+
   const required = [
     path.join(destination, 'server.js'),
     path.join(destination, 'node_modules', 'next', 'package.json'),
