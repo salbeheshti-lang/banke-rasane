@@ -13,6 +13,7 @@ import {
   buildProgramPostText,
   buildSelectionPostText,
   TELEGRAM_CAPTION_LIMIT,
+  TELEGRAM_MESSAGE_LIMIT,
 } from '@/lib/social-post-text';
 import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from '@/lib/jalali-date';
 import type { JalaliDate } from '@/lib/jalali-date';
@@ -7197,17 +7198,14 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const { t, lang } = useLang();
   useEscapeKey(onClose);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
-  // The caption is composed ONCE to fit a single media post (1024 chars for
-  // Telegram/Bale) with clean Persian typography and complete sentences.
-  // The textarea below shows exactly what will be published — no hidden
-  // splitting, no follow-up messages, nothing sent that is not previewed.
+  // Preview the complete archive description, including operational capacity
+  // and all recorded programme characteristics. Never silently omit sections.
   const initialPost = useMemo(() => ({
-    text: [...shows].sort((a, b) => a.num - b.num).map((show) => {
-      const title = String(show.name || '').trim();
-      const category = String(show.category || '').split('|').map((value) => value.trim()).filter(Boolean)[0] || '';
-      const prepared = String(show.socialPost || show.summary || show.descriptionFa || '').trim();
-      return [title ? '🎬 ' + title : '', category ? 'دسته‌بندی: ' + category : '', prepared].filter(Boolean).join('\n');
-    }).filter(Boolean).join('\n\n').trim(),
+    text: [...shows].sort((a, b) => a.num - b.num)
+      .map((show) => buildProgramPostText(show, TELEGRAM_MESSAGE_LIMIT).text)
+      .filter(Boolean)
+      .join('\\n\\n')
+      .trim(),
   }), [shows]);
   const [postText, setPostText] = useState(initialPost.text);
   const postNotes = { droppedSections: [] as string[], aboutTruncated: false };
@@ -7383,7 +7381,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // caption exceeds the platform limit: at send time the route shortens it
   // at the last complete sentence (never mid-word) so the channel always
   // receives exactly ONE clean post.
-  const directSendCaptionLimit = shows.length === 1 && (directImageUrl || directVideoUrl) ? TELEGRAM_CAPTION_LIMIT : 4096;
+  const directSendCaptionLimit = selectedPlatformId === 'telegram' && shows.length === 1 && (directImageUrl || directVideoUrl) ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
   const postTextOverLimit = postText.trim().length > directSendCaptionLimit;
   const hasVideoLinksWithoutDirectMp4 = shows.length === 1 &&
     ((shows[0].videos || []).length > 0 || !!shows[0].youtube) && !directVideoUrl;
@@ -7644,7 +7642,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
               </div>
               <div className="mt-1 text-xs text-right" style={{ color: postTextOverLimit ? '#fbbf24' : 'rgba(244,255,255,0.65)' }}>
                 {postText.trim().length.toLocaleString('fa-IR')} از {directSendCaptionLimit.toLocaleString('fa-IR')} نویسه — همهٔ توضیحات در همین یک پست منتشر می‌شود
-                {postTextOverLimit ? ' — متن بلندتر از سقف کپشن است و هنگام ارسال تا آخرین جملهٔ کامل کوتاه می‌شود' : ''}
+                {postTextOverLimit ? ' — برای حفظ کامل متن، ارسال تا زمانی که در سقف یک پست جا شود انجام نمی‌شود' : ''}
               </div>
               {(postNotes.droppedSections.length > 0 || postNotes.aboutTruncated) && (
                 <div className="mt-2 text-xs px-3 py-2 rounded-lg" style={{ color: 'rgba(244,255,255,0.75)', background: 'rgba(255,255,255,0.05)' }}>
@@ -7697,7 +7695,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                 )}
                 <button
                   onClick={handleDirectSend}
-                  disabled={!botConfig || sending}
+                  disabled={!botConfig || sending || postTextOverLimit}
                   className="btn-enter-premium w-full mt-3"
                   style={{ opacity: botConfig && !sending ? 1 : 0.5, cursor: botConfig && !sending ? 'pointer' : 'not-allowed' }}
                 >
