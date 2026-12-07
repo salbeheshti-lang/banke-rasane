@@ -53,6 +53,12 @@ jobs:
       - name: Verify native XLSX and Persian PDF generation
         run: bun run test:export
 
+      - name: Verify complete social captions and no truncation
+        run: bun run test:social-post-client
+
+      - name: Verify approved 16:9 gold-frame cover and official logos
+        run: bun run test:social-cover-client
+
       - name: Verify backend translation rate-limit concurrency and persistence
         run: bun run test:rate-limit
 
