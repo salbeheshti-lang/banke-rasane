@@ -40,6 +40,13 @@ async function main() {
   assert.match(binaryPdfRoute, /organizationLogoDataUrl/, 'Binary PDF includes the official organization logo');
   assert.match(binaryPdfRoute, /if \(appLogoDataUrl\) headerColumns\.push/, 'Running header includes the BankResaneh logo');
   assert.match(binaryPdfRoute, /if \(organizationLogoDataUrl\) headerColumns\.push/, 'Running header includes the organization logo');
+  const headerStart = binaryPdfRoute.indexOf('header: () =>');
+  const footerStart = binaryPdfRoute.indexOf('footer:', headerStart);
+  const headerBlock = binaryPdfRoute.slice(headerStart, footerStart > headerStart ? footerStart : headerStart + 1800);
+  assert(headerStart >= 0, 'PDF must define a running header');
+  assert.doesNotMatch(headerBlock, /if \\(page === 1\\) return null/, 'PDF cover must also include the running header');
+  assert.match(binaryPdfRoute, /logoBytes\.byteLength >= 100/, 'Empty custom logo responses must fall back to the official organization logo');
+  assert.match(binaryPdfRoute, /organizationLogoDataUrl = logoDataUrl \|\| clientLogoDataUrl/, 'PDF must retain the official organization logo fallback');
   assert.doesNotMatch(binaryPdfRoute, /programImages|programLogo|showImageMap|firstProgramArtwork|show\.images|show\.imageSource/, 'PDF must never import programme posters or gallery photos');
   assert.doesNotMatch(binaryPdfRoute, /text: 'تصویر'/, 'Detailed PDF table contains no programme-image column');
   console.log('PASS binary PDF uses only the two official logos on the cover and running header; programme photos are excluded');
