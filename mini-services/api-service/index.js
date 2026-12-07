@@ -611,6 +611,37 @@ function getTokenFromRequest(req) {
 }
 
 // === Activity Log — records who did what, when ===
+function getSocialEncryptionKey() {
+  const configured = String(process.env.BANKRESANEH_SOCIAL_ENCRYPTION_KEY || '').trim();
+  if (configured) {
+    try {
+      const key = /^[a-f0-9]{64}$/i.test(configured) ? Buffer.from(configured, 'hex') : Buffer.from(configured, 'base64');
+      return key.length === 32 ? key : null;
+    } catch { return null; }
+  }
+  // Hosted services must use a stable secret environment variable. A local
+  // desktop API may create a persistent per-install key beside its user DB.
+  if (!IS_LOOPBACK_HOST) return null;
+  const keyPath = join(APP_DATA_DIR, 'social-bot.key');
+  try {
+    if (existsSync(keyPath)) {
+      const saved = readFileSync(keyPath);
+      return saved.length === 32 ? saved : null;
+    }
+    const generated = randomBytes(32);
+    try {
+      writeFileSync(keyPath, generated, { flag: 'wx', mode: 0o600 });
+      return generated;
+    } catch {
+      if (existsSync(keyPath)) {
+        const saved = readFileSync(keyPath);
+        return saved.length === 32 ? saved : null;
+      }
+      return null;
+    }
+  } catch { return null; }
+}
+
 function logActivity(user, action, targetType, targetId, details) {
   try {
     db.prepare('INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -1145,12 +1176,8 @@ const server = Bun.serve({
         return json({ error: 'پلتفرم، توکن یا شناسه مقصد معتبر نیست' }, 400, req);
       }
       if (requestPrimary && user.role !== 'manager') return json({ error: 'فقط مدیر می‌تواند ربات اصلی سازمان را تعیین کند' }, 403, req);
-      const keyText = String(process.env.BANKRESANEH_SOCIAL_ENCRYPTION_KEY || '').trim();
-      let key;
-      try {
-        key = /^[a-f0-9]{64}$/i.test(keyText) ? Buffer.from(keyText, 'hex') : Buffer.from(keyText, 'base64');
-      } catch { key = Buffer.alloc(0); }
-      if (!key || key.length !== 32) return json({ error: 'کلید رمزگذاری توکن‌های انتشار روی سرور تنظیم نشده است' }, 503, req);
+      const key = getSocialEncryptionKey();
+      if (!key) return json({ error: 'کلید رمزگذاری پایدار توکن‌های انتشار روی سرور تنظیم نشده است' }, 503, req);
       const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
       try {
         const meRes = await fetch(`${apiBase}/bot${token}/getMe`, { signal: AbortSignal.timeout(15000) });
@@ -1249,12 +1276,8 @@ const server = Bun.serve({
         ? 'توکن اصلی سازمان برای این پلتفرم تنظیم نشده است'
         : 'ابتدا ربات شخصی خود را تنظیم کنید' }, 404, req);
 
-      const keyText = String(process.env.BANKRESANEH_SOCIAL_ENCRYPTION_KEY || '').trim();
-      let key;
-      try {
-        key = /^[a-f0-9]{64}$/i.test(keyText) ? Buffer.from(keyText, 'hex') : Buffer.from(keyText, 'base64');
-      } catch { key = Buffer.alloc(0); }
-      if (!key || key.length !== 32) return json({ error: 'کلید رمزگذاری توکن‌های انتشار روی سرور تنظیم نشده است' }, 503, req);
+      const key = getSocialEncryptionKey();
+      if (!key) return json({ error: 'کلید رمزگذاری پایدار توکن‌های انتشار روی سرور تنظیم نشده است' }, 503, req);
 
       let token = '';
       try {
