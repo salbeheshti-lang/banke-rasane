@@ -10,7 +10,7 @@
 //  All endpoints under /api/*
 // ============================================================================
 import { Database } from 'bun:sqlite';
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { promisify } from 'node:util';
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -232,6 +232,27 @@ db.exec(`
     created_at    INTEGER NOT NULL DEFAULT 0
   );
 `);
+// Social bot credentials are encrypted at rest and isolated per account.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS social_bot_credentials (
+    user_id INTEGER NOT NULL,
+    platform TEXT NOT NULL CHECK(platform IN ('telegram','bale')),
+    chat_id TEXT NOT NULL,
+    token_ciphertext TEXT NOT NULL,
+    token_iv TEXT NOT NULL,
+    token_auth_tag TEXT NOT NULL,
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(user_id, platform)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_social_one_primary ON social_bot_credentials(is_primary) WHERE is_primary = 1;
+  CREATE TABLE IF NOT EXISTS social_official_publishers (
+    user_id INTEGER PRIMARY KEY,
+    designated_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+`);
+
 // Shared custom genres — stored server-side so every authorized account/device sees the same list.
 db.exec(`
   CREATE TABLE IF NOT EXISTS custom_genres (
@@ -1089,6 +1110,101 @@ const server = Bun.serve({
         return json({ error: 'Not Found' }, 404, req);
       }
       return json({ status: 'ready' }, req);
+    }
+
+    // ----- Social bot credentials: per-user encrypted storage -----
+    if (pathname === '/api/social-bot/config' && method === 'GET') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      const own = db.prepare('SELECT platform, chat_id, is_primary, updated_at FROM social_bot_credentials WHERE user_id = ? ORDER BY platform').all(user.id);
+      const result = { personal: own.map(row => ({ platform: row.platform, chatId: row.chat_id, isPrimary: !!row.is_primary, updatedAt: row.updated_at })), canDesignatePrimary: user.role === 'manager' || isSuperAdmin(user) };
+      if (user.role === 'manager' || isSuperAdmin(user)) {
+        result.officialPublishers = db.prepare(`SELECT u.id, u.username, u.name FROM social_official_publishers p JOIN users u ON u.id = p.user_id WHERE u.role = 'admin' ORDER BY u.id`).all();
+        const primary = db.prepare('SELECT platform, chat_id, user_id FROM social_bot_credentials WHERE is_primary = 1').get();
+        result.primary = primary ? { platform: primary.platform, chatId: primary.chat_id, ownerUserId: primary.user_id } : null;
+      }
+      return json(result, req);
+    }
+
+    if (pathname === '/api/social-bot/config' && method === 'POST') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      let body;
+      try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
+      const platform = String(body?.platform || '');
+      const token = String(body?.token || '').trim();
+      const chatId = String(body?.chatId || '').trim();
+      const requestPrimary = body?.isPrimary === true;
+      if (!['telegram', 'bale'].includes(platform) || !/^[0-9]+:[A-Za-z0-9_-]{20,}$/.test(token) || !chatId || chatId.length > 200) {
+        return json({ error: 'پلتفرم، توکن یا شناسه مقصد معتبر نیست' }, 400, req);
+      }
+      if (requestPrimary && user.role !== 'manager' && !isSuperAdmin(user)) return json({ error: 'فقط مدیر می‌تواند ربات اصلی سازمان را تعیین کند' }, 403, req);
+      const keyText = String(process.env.BANKRESANEH_SOCIAL_ENCRYPTION_KEY || '').trim();
+      let key;
+      try {
+        key = /^[a-f0-9]{64}$/i.test(keyText) ? Buffer.from(keyText, 'hex') : Buffer.from(keyText, 'base64');
+      } catch { key = Buffer.alloc(0); }
+      if (!key || key.length !== 32) return json({ error: 'کلید رمزگذاری توکن‌های انتشار روی سرور تنظیم نشده است' }, 503, req);
+      const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
+      try {
+        const meRes = await fetch(`${apiBase}/bot${token}/getMe`, { signal: AbortSignal.timeout(15000) });
+        const me = await meRes.json();
+        if (!me?.ok) return json({ error: 'توکن ربات معتبر نیست' }, 400, req);
+        const chatRes = await fetch(`${apiBase}/bot${token}/getChat?chat_id=${encodeURIComponent(chatId)}`, { signal: AbortSignal.timeout(15000) });
+        const chat = await chatRes.json();
+        if (!chat?.ok) return json({ error: 'ربات به کانال یا مقصد انتخاب‌شده دسترسی ندارد' }, 400, req);
+        const memberRes = await fetch(`${apiBase}/bot${token}/getChatMember?chat_id=${encodeURIComponent(chatId)}&user_id=${encodeURIComponent(me.result.id)}`, { signal: AbortSignal.timeout(15000) });
+        const member = await memberRes.json();
+        if (!member?.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
+          return json({ error: 'ربات باید در کانال مقصد مدیر و دارای مجوز انتشار باشد' }, 400, req);
+        }
+      } catch {
+        return json({ error: 'بررسی دسترسی ربات به مقصد ناموفق بود' }, 502, req);
+      }
+      const iv = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', key, iv);
+      const ciphertext = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+      const authTag = cipher.getAuthTag();
+      db.transaction(() => {
+        if (requestPrimary) db.prepare('UPDATE social_bot_credentials SET is_primary = 0 WHERE is_primary = 1').run();
+        db.prepare(`INSERT INTO social_bot_credentials (user_id, platform, chat_id, token_ciphertext, token_iv, token_auth_tag, is_primary, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id, platform) DO UPDATE SET chat_id=excluded.chat_id, token_ciphertext=excluded.token_ciphertext, token_iv=excluded.token_iv, token_auth_tag=excluded.token_auth_tag, is_primary=excluded.is_primary, updated_at=excluded.updated_at`)
+          .run(user.id, platform, chatId, ciphertext.toString('base64'), iv.toString('base64'), authTag.toString('base64'), requestPrimary ? 1 : 0, nowSec());
+      })();
+      logActivity(user, requestPrimary ? 'set_official_social_bot' : 'save_personal_social_bot', 'social_bot', platform, `platform=${platform}; destination=${chatId}`);
+      return json({ success: true, platform, chatId, isPrimary: requestPrimary, tokenStoredEncrypted: true }, req);
+    }
+
+    if (pathname === '/api/social-bot/config' && method === 'DELETE') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      const platform = String(url.searchParams.get('platform') || '');
+      if (!['telegram', 'bale'].includes(platform)) return json({ error: 'پلتفرم نامعتبر است' }, 400, req);
+      const existing = db.prepare('SELECT is_primary FROM social_bot_credentials WHERE user_id = ? AND platform = ?').get(user.id, platform);
+      if (existing?.is_primary && user.role !== 'manager' && !isSuperAdmin(user)) return json({ error: 'فقط مدیر می‌تواند ربات اصلی سازمان را حذف کند' }, 403, req);
+      db.prepare('DELETE FROM social_bot_credentials WHERE user_id = ? AND platform = ?').run(user.id, platform);
+      logActivity(user, 'delete_social_bot', 'social_bot', platform, 'Removed own bot configuration');
+      return json({ success: true }, req);
+    }
+
+    if (pathname === '/api/social-bot/official-publishers' && method === 'PUT') {
+      const manager = requireRole(req, ['manager']);
+      if (!manager && !isSuperAdmin(requireUser(req))) return permissionFailure(req, 'فقط مدیر می‌تواند ادمین‌های مجاز انتشار در کانال اصلی را تعیین کند');
+      const actor = manager || requireUser(req);
+      let body;
+      try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
+      const ids = Array.isArray(body?.userIds) ? [...new Set(body.userIds.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))] : null;
+      if (!ids || ids.length > 100) return json({ error: 'فهرست ادمین‌های مجاز معتبر نیست' }, 400, req);
+      const admins = ids.length ? db.prepare(`SELECT id FROM users WHERE role = 'admin' AND is_active = 1 AND id IN (${ids.map(() => '?').join(',')})`).all(...ids) : [];
+      if (admins.length !== ids.length) return json({ error: 'فقط حساب‌های ادمین فعال قابل انتخاب هستند' }, 400, req);
+      db.transaction(() => {
+        db.prepare('DELETE FROM social_official_publishers').run();
+        const insert = db.prepare('INSERT INTO social_official_publishers (user_id, designated_by, created_at) VALUES (?, ?, ?)');
+        for (const id of ids) insert.run(id, actor.id, nowSec());
+      })();
+      logActivity(actor, 'designate_official_publishers', 'social_bot', 'official', `adminIds=${ids.join(',')}`);
+      return json({ success: true, userIds: ids }, req);
     }
 
     // ----- Health -----
