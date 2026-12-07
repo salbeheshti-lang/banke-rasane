@@ -206,6 +206,32 @@ export function createMediaStorage(options = {}) {
     return { id: found.id, category: found.category, mime: found.mime, size: bytes.length, bytes };
   }
 
+  async function getInfo(id) {
+    const found = await findFile(id);
+    if (!found) return null;
+    return { id: found.id, category: found.category, mime: found.mime, size: found.size };
+  }
+
+  async function readRange(id, start, end) {
+    const found = await findFile(id);
+    if (!found) return null;
+    const safeStart = Math.max(0, Math.min(found.size - 1, Number(start)));
+    const safeEnd = Math.max(safeStart, Math.min(found.size - 1, Number(end)));
+    const length = safeEnd - safeStart + 1;
+    const handle = await fs.open(found.path, 'r');
+    try {
+      const bytes = Buffer.alloc(length);
+      const result = await handle.read(bytes, 0, length, safeStart);
+      return {
+        id: found.id, category: found.category, mime: found.mime, size: found.size,
+        start: safeStart, end: safeStart + result.bytesRead - 1,
+        bytes: result.bytesRead === length ? bytes : bytes.subarray(0, result.bytesRead),
+      };
+    } finally {
+      await handle.close();
+    }
+  }
+
   async function manifest() {
     if (!canonicalRoot) await init();
     const entries = [];
@@ -241,7 +267,7 @@ export function createMediaStorage(options = {}) {
     });
   }
 
-  return { root, limitBytes, init, stats: scanUsage, store, get, manifest, remove };
+  return { root, limitBytes, init, stats: scanUsage, store, get, getInfo, readRange, manifest, remove };
 }
 
 export const mediaStorage = createMediaStorage();
