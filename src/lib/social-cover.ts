@@ -55,10 +55,10 @@ async function drawFloatingGlassFrame(ctx: CanvasRenderingContext2D, W: number, 
   layerCtx.drawImage(template, 0, 0, frameW, frameH);
   layerCtx.globalCompositeOperation = 'destination-out';
   layerCtx.beginPath();
-  layerCtx.moveTo(frameW * 0.18, frameH * 0.25);
-  layerCtx.lineTo(frameW * 0.86, frameH * 0.28);
-  layerCtx.lineTo(frameW * 0.75, frameH * 0.66);
-  layerCtx.lineTo(frameW * 0.12, frameH * 0.65);
+  layerCtx.moveTo(frameW * (430 / 2474), frameH * (184 / 695));
+  layerCtx.lineTo(frameW * (2135 / 2474), frameH * (194 / 695));
+  layerCtx.lineTo(frameW * (1888 / 2474), frameH * (452 / 695));
+  layerCtx.lineTo(frameW * (286 / 2474), frameH * (444 / 695));
   layerCtx.closePath();
   layerCtx.fill();
   layerCtx.globalCompositeOperation = 'source-over';
