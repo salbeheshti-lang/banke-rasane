@@ -7200,7 +7200,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     let cancelled = false;
     const loadSocialConfig = async () => {
       try {
-        const response = await fetch('/api/social-bot/config', { headers: authHeaders(), cache: 'no-store' });
+        const response = await fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders(), cache: 'no-store' });
         if (!response.ok) return;
         const data = await response.json();
         if (!cancelled) {
@@ -7712,7 +7712,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/social-bot/config', { headers: authHeaders(), cache: 'no-store' })
+    fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders(), cache: 'no-store' })
       .then((response) => response.ok ? response.json() : null)
       .then((data) => {
         if (cancelled || !data) return;
@@ -7729,7 +7729,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const handleSavePublishers = async () => {
     setTesting(true);
     try {
-      const response = await fetch('/api/social-bot/official-publishers', {
+      const response = await fetch(getApiUrl('api/social-bot/official-publishers'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ userIds: publisherIds }),
@@ -7750,7 +7750,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
     setTesting(true);
     setTestResult(null);
     try {
-      const response = await fetch('/api/social-bot/config', {
+      const response = await fetch(getApiUrl('api/social-bot/config'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ platform, token, chatId, isPrimary: currentUser.role === 'manager' && isPrimary }),
@@ -7772,7 +7772,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const handleClear = async () => {
     setTesting(true);
     try {
-      const response = await fetch('/api/social-bot/config?platform=' + platform, { method: 'DELETE', headers: authHeaders() });
+      const response = await fetch(getApiUrl('api/social-bot/config?platform=' + platform), { method: 'DELETE', headers: authHeaders() });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'حذف تنظیمات ناموفق بود');
       setToken('');
@@ -7804,11 +7804,11 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
         <div className="p-6 space-y-5">
           {/* Intro help */}
           <div className="p-3 rounded-xl text-sm" style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.15)', color: '#99f6e4' }}>
-            برای ارسال مستقیم پست‌ها به کانال یا گروه، یک ربات بسازید و آن را ادمین مقصد کنید:
+            برای انتشار در کانال، یک ربات بسازید و آن را با مجوز ارسال پیام به کانال اضافه کنید:
             <ul className="mt-2 space-y-1 text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
               <li>• تلگرام: ربات <code style={{ direction: 'ltr' }}>@BotFather</code> → /newbot</li>
               <li>• بله: ربات <code style={{ direction: 'ltr' }}>@BotFather@</code> → ساخت ربات جدید</li>
-              <li>• سپس ربات را به کانال/گروه ادمین کنید</li>
+              <li>• سپس ربات را در کانال ادمین کنید و مجوز ارسال پیام بدهید</li>
             </ul>
           </div>
 
