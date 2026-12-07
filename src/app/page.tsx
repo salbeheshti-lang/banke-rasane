@@ -5885,7 +5885,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           // Direct image URLs are not metadata pages; continue with image import.
         }
       }
-      const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; dataUrl?: undefined; error?: undefined } | { stopped?: false; dataUrl?: string; error?: string }> => {
+      const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; imageReference?: undefined; error?: undefined } | { stopped?: false; imageReference?: string; error?: string }> => {
         const attemptResponse = await fetchWithSessionRecovery('/api/import-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -5893,10 +5893,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         });
         if (await confirmSessionExpiry(attemptResponse)) return { stopped: true };
         const attemptPayload = await attemptResponse.json().catch(() => ({}));
-        if (!attemptResponse.ok || typeof attemptPayload?.dataUrl !== 'string') {
+        const dataUrl = typeof attemptPayload?.dataUrl === 'string' ? attemptPayload.dataUrl : '';
+        const mediaUrl = typeof attemptPayload?.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(attemptPayload.mediaUrl)
+          ? attemptPayload.mediaUrl : '';
+        if (!attemptResponse.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
           return { error: typeof attemptPayload?.error === 'string' ? attemptPayload.error : 'دریافت تصویر از لینک ناموفق بود' };
         }
-        return { dataUrl: attemptPayload.dataUrl as string };
+        return { imageReference: mediaUrl || dataUrl };
       };
       let importOutcome = await importViaUrl(sourceUrl);
       // Metadata resolvers regularly hand out artwork URLs that were later
@@ -5906,24 +5909,24 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       // retry once with the page URL so the server-side candidate chain
       // (OMDb poster → IMDb suggestion → og:image → Wikidata) can pick
       // artwork that actually exists.
-      if (!importOutcome.stopped && !importOutcome.dataUrl && sourceUrl !== trimmed) {
+      if (!importOutcome.stopped && !importOutcome.imageReference && sourceUrl !== trimmed) {
         importOutcome = await importViaUrl(trimmed);
       }
       if (importOutcome.stopped) return;
-      if (typeof importOutcome.dataUrl !== 'string') {
+      if (typeof importOutcome.imageReference !== 'string') {
         showToast(importOutcome.error || 'دریافت تصویر از لینک ناموفق بود');
         return;
       }
-      const result = { dataUrl: importOutcome.dataUrl };
+      const result = { imageReference: importOutcome.imageReference };
       if (images.length >= MAX_IMAGES) {
         showToast(`حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')} تصویر مجاز است`);
         return;
       }
-      if (images.includes(result.dataUrl)) {
+      if (images.includes(result.imageReference)) {
         showToast('این تصویر قبلاً در این بخش ثبت شده است.');
         return;
       }
-      onChange([...images, result.dataUrl]);
+      onChange([...images, result.imageReference]);
       setUrlInput('');
       showToast(`✓ تصویر دریافت و بهینه شد (${(images.length + 1).toLocaleString('fa-IR')} از ${MAX_IMAGES.toLocaleString('fa-IR')})`);
     } catch {
@@ -5956,12 +5959,16 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         });
         if (await confirmSessionExpiry(response)) break;
         const result = await response.json().catch(() => ({}));
-        if (!response.ok || typeof result.dataUrl !== 'string') {
+        const dataUrl = typeof result.dataUrl === 'string' ? result.dataUrl : '';
+        const mediaUrl = typeof result.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
+          ? result.mediaUrl : '';
+        const imageReference = mediaUrl || dataUrl;
+        if (!response.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
           throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
         }
         const current = imagesRef.current;
-        if (current.length < MAX_IMAGES && !current.includes(result.dataUrl)) {
-          onChange([...current, result.dataUrl]);
+        if (current.length < MAX_IMAGES && !current.includes(imageReference)) {
+          onChange([...current, imageReference]);
         }
       } catch (error) {
         showToast(error instanceof Error ? error.message : `خطا در پردازش تصویر: ${file.name}`);
