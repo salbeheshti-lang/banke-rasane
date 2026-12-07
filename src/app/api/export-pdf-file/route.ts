@@ -201,9 +201,13 @@ export async function POST(request: NextRequest) {
       signal: AbortSignal.timeout(10_000),
     });
     if (logoResponse.ok) {
-      const mime = logoResponse.headers.get('content-type') || 'image/png';
-      const encoded = Buffer.from(await logoResponse.arrayBuffer()).toString('base64');
-      logoDataUrl = `data:${mime};base64,${encoded}`;
+      const logoBytes = Buffer.from(await logoResponse.arrayBuffer());
+      // Ignore an empty settings-logo response so the official bundled logo
+      // remains visible on the cover and every running header.
+      if (logoBytes.byteLength >= 100) {
+        const mime = logoResponse.headers.get('content-type') || 'image/png';
+        logoDataUrl = `data:${mime};base64,${logoBytes.toString('base64')}`;
+      }
     }
     const clientLogoDataUrl = await getClientLogoDataUrl(request);
     const appLogoDataUrl = await getAppLogoDataUrl(request);
