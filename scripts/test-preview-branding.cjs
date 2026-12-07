@@ -52,6 +52,10 @@ async function localCheck() {
   assert(thumbnailSource.includes('const cardImages = Array.isArray(show.programImages)') && thumbnailSource.includes('const latestProgramImage = [...cardImages].reverse().find(isRenderableImage)'), 'Archive cards must render the newest programme poster before decor/studio images');
   assert(thumbnailSource.includes('show.imageSource') && thumbnailSource.includes("getApiUrl('api/image/' + show.num + '?v="), 'Database-backed programme images must be cache-busted without a login gate');
 
+  const translationSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'translate', 'route.ts'), 'utf8');
+  assert(translationSource.includes('ZAI.create()') && translationSource.includes('translateWithMyMemory'), 'Persian translation must use the primary server-side engine with a bounded fallback');
+  assert(translationSource.includes('serviceError') && pageSource.includes('data.serviceError'), 'translation provider failures must be reported instead of being mistaken for already-Persian text');
+
   const pdfSource = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
   assert(pdfSource.includes('getCloudflareContext'), 'PDF logo loader must access Cloudflare runtime bindings');
   assert(pdfSource.includes('ASSETS'), 'PDF logo loader must read the deployed Workers Static Assets binding');
