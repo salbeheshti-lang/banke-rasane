@@ -150,7 +150,8 @@
           "download-all-images.bat",
           "video-validation.mjs",
           "video-transcode.mjs",
-          "image-import.mjs"
+          "image-import.mjs",
+          "media-storage.mjs"
         ]
       },
       {
