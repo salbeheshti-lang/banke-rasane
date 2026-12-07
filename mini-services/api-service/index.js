@@ -1207,6 +1207,179 @@ const server = Bun.serve({
       return json({ success: true, userIds: ids }, req);
     }
 
+    // ----- Secure social publishing: server-selected credentials + archive-only content -----
+    if (pathname === '/api/social-bot/publish' && method === 'POST') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      let body;
+      try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
+      const platform = String(body?.platform || '');
+      const destination = body?.destination === 'official' ? 'official' : 'personal';
+      if (!['telegram', 'bale'].includes(platform)) return json({ error: 'پلتفرم نامعتبر است' }, 400, req);
+      const showNums = Array.isArray(body?.showNums)
+        ? [...new Set(body.showNums.map(Number).filter(n => Number.isSafeInteger(n) && n > 0))].slice(0, 10)
+        : [];
+      if (!showNums.length || showNums.length !== body.showNums.length) {
+        return json({ error: 'حداقل یک برنامه معتبر از آرشیو انتخاب کنید' }, 400, req);
+      }
+
+      let credential;
+      if (destination === 'official') {
+        const isManager = user.role === 'manager';
+        const isDesignatedAdmin = user.role === 'admin' && !!db.prepare(
+          'SELECT 1 FROM social_official_publishers WHERE user_id = ?'
+        ).get(user.id);
+        if (!isManager && !isDesignatedAdmin) {
+          return json({ error: 'اجازه انتشار در کانال رسمی سازمان برای این حساب ثبت نشده است' }, 403, req);
+        }
+        credential = db.prepare(
+          'SELECT * FROM social_bot_credentials WHERE platform = ? AND is_primary = 1'
+        ).get(platform);
+      } else {
+        credential = db.prepare(
+          'SELECT * FROM social_bot_credentials WHERE user_id = ? AND platform = ? AND is_primary = 0'
+        ).get(user.id, platform);
+      }
+      if (!credential) return json({ error: destination === 'official'
+        ? 'توکن اصلی سازمان برای این پلتفرم تنظیم نشده است'
+        : 'ابتدا ربات شخصی خود را تنظیم کنید' }, 404, req);
+
+      const keyText = String(process.env.BANKRESANEH_SOCIAL_ENCRYPTION_KEY || '').trim();
+      let key;
+      try {
+        key = /^[a-f0-9]{64}$/i.test(keyText) ? Buffer.from(keyText, 'hex') : Buffer.from(keyText, 'base64');
+      } catch { key = Buffer.alloc(0); }
+      if (!key || key.length !== 32) return json({ error: 'کلید رمزگذاری توکن‌های انتشار روی سرور تنظیم نشده است' }, 503, req);
+
+      let token = '';
+      try {
+        const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(credential.token_iv, 'base64'));
+        decipher.setAuthTag(Buffer.from(credential.token_auth_tag, 'base64'));
+        token = Buffer.concat([
+          decipher.update(Buffer.from(credential.token_ciphertext, 'base64')),
+          decipher.final(),
+        ]).toString('utf8');
+      } catch {
+        return json({ error: 'بازیابی امن توکن ربات ناموفق بود؛ تنظیمات ربات را دوباره ذخیره کنید' }, 500, req);
+      }
+
+      const rows = db.prepare(
+        'SELECT num, name, category, summary, descriptionFa, socialPost, videos, image_data, image_mime FROM shows WHERE num IN (' +
+        showNums.map(() => '?').join(',') + ') ORDER BY num'
+      ).all(...showNums);
+      if (rows.length !== showNums.length) return json({ error: 'یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد' }, 404, req);
+
+      // Caption is composed only from persisted archive fields. The browser
+      // cannot replace titles, descriptions, media, or the publication text.
+      const caption = rows.map(show => {
+        const title = String(show.name || '').trim();
+        const category = String(show.category || '').split('|').map(v => v.trim()).filter(Boolean)[0] || '';
+        const prepared = String(show.socialPost || show.summary || show.descriptionFa || '').trim();
+        return [title ? '🎬 ' + title : '', category ? 'دسته‌بندی: ' + category : '', prepared].filter(Boolean).join('\n');
+      }).filter(Boolean).join('\n\n').trim();
+      if (!caption) return json({ error: 'برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد' }, 400, req);
+
+      const hasMedia = rows.length === 1 && (rows[0].image_data || rows[0].videos);
+      const maxCaption = hasMedia ? 1024 : 4096;
+      if (caption.length > maxCaption) return json({ error: 'متن آماده ' + caption.length + ' نویسه است و از سقف ' + maxCaption + ' بیشتر است' }, 400, req);
+
+      const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
+      try {
+        const meRes = await fetch(apiBase + '/bot' + token + '/getMe', { signal: AbortSignal.timeout(15000) });
+        const me = await meRes.json();
+        if (!me?.ok) return json({ error: 'توکن ربات دیگر معتبر نیست' }, 400, req);
+        const chatRes = await fetch(apiBase + '/bot' + token + '/getChat?chat_id=' + encodeURIComponent(credential.chat_id), { signal: AbortSignal.timeout(15000) });
+        const chat = await chatRes.json();
+        if (!chat?.ok || chat.result?.type !== 'channel') return json({ error: 'دسترسی ربات به کانال مقصد تأیید نشد' }, 403, req);
+        const memberRes = await fetch(apiBase + '/bot' + token + '/getChatMember?chat_id=' + encodeURIComponent(credential.chat_id) + '&user_id=' + encodeURIComponent(me.result.id), { signal: AbortSignal.timeout(15000) });
+        const member = await memberRes.json();
+        if (!member?.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
+          return json({ error: 'ربات در کانال مقصد مجوز انتشار ندارد' }, 403, req);
+        }
+
+        let imageBytes = null;
+        let imageMime = 'image/jpeg';
+        let videoBytes = null;
+        let videoUrl = '';
+        if (rows.length === 1) {
+          const show = rows[0];
+          if (show.image_data) {
+            imageBytes = Buffer.from(show.image_data);
+            imageMime = String(show.image_mime || 'image/jpeg');
+            if (!/^image\/(?:jpeg|png)$/.test(imageMime) || imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
+          }
+          let videos = [];
+          try { videos = JSON.parse(show.videos || '[]'); } catch {}
+          const candidate = Array.isArray(videos) ? videos.find(v => typeof v === 'string' && (
+            /^data:video\/mp4;base64,/i.test(v) || (() => { try { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password && /\.mp4$/i.test(u.pathname); } catch { return false; } })()
+          )) : '';
+          if (candidate) {
+            if (candidate.startsWith('data:video/mp4;base64,')) {
+              const match = candidate.match(/^data:video\/mp4;base64,([A-Za-z0-9+/=\r\n]+)$/i);
+              if (match) {
+                const bytes = Buffer.from(match[1], 'base64');
+                if (bytes.length >= 12 && bytes.length <= 8 * 1024 * 1024 && bytes.subarray(4, 8).toString('ascii') === 'ftyp') videoBytes = bytes;
+              }
+            } else videoUrl = candidate;
+          }
+        }
+
+        let response;
+        let methodName;
+        if (videoBytes && imageBytes) {
+          const form = new FormData();
+          form.set('chat_id', credential.chat_id);
+          form.set('media', JSON.stringify([
+            { type: 'video', media: 'attach://program_video', caption },
+            { type: 'photo', media: 'attach://program_image' },
+          ]));
+          form.set('program_video', new Blob([videoBytes], { type: 'video/mp4' }), 'program.mp4');
+          form.set('program_image', new Blob([imageBytes], { type: imageMime }), 'program.jpg');
+          response = await fetch(apiBase + '/bot' + token + '/sendMediaGroup', { method: 'POST', body: form, signal: AbortSignal.timeout(120000) });
+          methodName = 'sendMediaGroup';
+        } else if (videoBytes || videoUrl) {
+          if (videoBytes) {
+            const form = new FormData();
+            form.set('chat_id', credential.chat_id);
+            form.set('video', new Blob([videoBytes], { type: 'video/mp4' }), 'program.mp4');
+            form.set('caption', caption);
+            response = await fetch(apiBase + '/bot' + token + '/sendVideo', { method: 'POST', body: form, signal: AbortSignal.timeout(120000) });
+          } else {
+            response = await fetch(apiBase + '/bot' + token + '/sendVideo', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chat_id: credential.chat_id, video: videoUrl, caption }),
+              signal: AbortSignal.timeout(120000),
+            });
+          }
+          methodName = 'sendVideo';
+        } else if (imageBytes) {
+          const form = new FormData();
+          form.set('chat_id', credential.chat_id);
+          form.set('photo', new Blob([imageBytes], { type: imageMime }), 'program.jpg');
+          form.set('caption', caption);
+          response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(60000) });
+          methodName = 'sendPhoto';
+        } else {
+          response = await fetch(apiBase + '/bot' + token + '/sendMessage', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: credential.chat_id, text: caption }),
+            signal: AbortSignal.timeout(20000),
+          });
+          methodName = 'sendMessage';
+        }
+        const result = await response.json().catch(() => ({}));
+        if (!result?.ok) return json({ error: result?.description || 'ارسال به کانال ناموفق بود' }, 502, req);
+        const messageIds = Array.isArray(result.result)
+          ? result.result.map(item => item.message_id).filter(Number.isSafeInteger)
+          : [result.result?.message_id].filter(Number.isSafeInteger);
+        logActivity(user, 'publish_social_post', destination, showNums.join(','), 'platform=' + platform + '; destination=' + credential.chat_id + '; shows=' + showNums.join(',') + '; messageIds=' + messageIds.join(','));
+        return json({ ok: true, method: methodName, messageIds, destination, platform }, req);
+      } catch (error) {
+        console.warn('[social-publish] failed:', error?.name || 'Error');
+        return json({ error: 'ارتباط با سرویس انتشار یا بررسی مجوز کانال ناموفق بود' }, 502, req);
+      }
+    }
+
     // ----- Health -----
     if (pathname === '/api/health' && method === 'GET') {
       const showsCount = db.prepare('SELECT COUNT(*) AS count FROM shows').get()?.count || 0;
