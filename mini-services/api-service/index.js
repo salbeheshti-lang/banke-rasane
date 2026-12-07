@@ -553,10 +553,9 @@ function syncShowImageBlob(num, images, programImages) {
         }
       }
     }
-    // No inline image left in either gallery: clear a stale BLOB.
-    const bothEmpty = (!Array.isArray(images) || images.length === 0)
-      && (!Array.isArray(programImages) || programImages.length === 0);
-    if (bothEmpty) {
+    // No inline image remains: clear a stale BLOB so an old upload cannot
+    // mask a newly selected external programme image or decor gallery.
+    if (!dataUrl) {
       db.prepare("UPDATE shows SET image_data = NULL, image_source = '' WHERE num = ?").run(num);
     }
   } catch (e) {
