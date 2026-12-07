@@ -1354,7 +1354,14 @@ const server = Bun.serve({
           else if (show.image_data) {
             imageBytes = Buffer.from(show.image_data);
             imageMime = String(show.image_mime || 'image/jpeg');
-            if (!/^image\/(?:jpeg|png)$/.test(imageMime) || imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
+            if (imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
+            else if (!/^image\/(?:jpeg|png)$/.test(imageMime)) {
+              try {
+                const sharp = (await import('sharp')).default;
+                imageBytes = await sharp(imageBytes).rotate().jpeg({ quality: 86, mozjpeg: true }).toBuffer();
+                imageMime = 'image/jpeg';
+              } catch { imageBytes = null; }
+            }
           }
 
           let videos = [];
