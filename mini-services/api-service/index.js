@@ -1292,7 +1292,7 @@ const server = Bun.serve({
       }
 
       const rows = db.prepare(
-        'SELECT num, name, category, summary, descriptionFa, socialPost, videos, image_data, image_mime FROM shows WHERE num IN (' +
+        'SELECT num, name, category, summary, descriptionFa, socialPost, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (' +
         showNums.map(() => '?').join(',') + ') ORDER BY num'
       ).all(...showNums);
       if (rows.length !== showNums.length) return json({ error: 'یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد' }, 404, req);
@@ -1307,7 +1307,7 @@ const server = Bun.serve({
       }).filter(Boolean).join('\n\n').trim();
       if (!caption) return json({ error: 'برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد' }, 400, req);
 
-      const hasMedia = rows.length === 1 && (rows[0].image_data || rows[0].videos);
+      const hasMedia = rows.length === 1 && (!!rows[0].image_data || String(rows[0].program_images || '[]') !== '[]' || String(rows[0].videos || '[]') !== '[]');
       const maxCaption = hasMedia ? 1024 : 4096;
       if (caption.length > maxCaption) return json({ error: 'متن آماده ' + caption.length + ' نویسه است و از سقف ' + maxCaption + ' بیشتر است' }, 400, req);
 
@@ -1327,15 +1327,36 @@ const server = Bun.serve({
 
         let imageBytes = null;
         let imageMime = 'image/jpeg';
+        let imageUrl = '';
         let videoBytes = null;
         let videoUrl = '';
         if (rows.length === 1) {
           const show = rows[0];
-          if (show.image_data) {
+          let programImages = [];
+          let legacyImages = [];
+          try { programImages = JSON.parse(show.program_images || '[]'); } catch {}
+          try { legacyImages = JSON.parse(show.images || '[]'); } catch {}
+          const isImageSource = value => typeof value === 'string' && (/^data:image\/(?:jpeg|png);base64,/i.test(value) || (() => {
+            try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
+          })());
+          const selectedImage = (Array.isArray(programImages) ? programImages.find(isImageSource) : null)
+            || (show.decor_included !== 1 && Array.isArray(legacyImages) ? legacyImages.find(isImageSource) : null);
+          if (selectedImage && selectedImage.startsWith('data:')) {
+            const match = selectedImage.match(/^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=\r\n]+)$/i);
+            if (match) {
+              const bytes = Buffer.from(match[2], 'base64');
+              if (bytes.length > 0 && bytes.length <= 5 * 1024 * 1024) {
+                imageBytes = bytes;
+                imageMime = match[1].toLowerCase();
+              }
+            }
+          } else if (selectedImage) imageUrl = selectedImage;
+          else if (show.image_data && show.image_source) {
             imageBytes = Buffer.from(show.image_data);
             imageMime = String(show.image_mime || 'image/jpeg');
             if (!/^image\/(?:jpeg|png)$/.test(imageMime) || imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
           }
+
           let videos = [];
           try { videos = JSON.parse(show.videos || '[]'); } catch {}
           const candidate = Array.isArray(videos) ? videos.find(v => typeof v === 'string' && (
@@ -1354,16 +1375,27 @@ const server = Bun.serve({
 
         let response;
         let methodName;
-        if (videoBytes && imageBytes) {
-          const form = new FormData();
-          form.set('chat_id', credential.chat_id);
-          form.set('media', JSON.stringify([
-            { type: 'video', media: 'attach://program_video', caption },
-            { type: 'photo', media: 'attach://program_image' },
-          ]));
-          form.set('program_video', new Blob([videoBytes], { type: 'video/mp4' }), 'program.mp4');
-          form.set('program_image', new Blob([imageBytes], { type: imageMime }), 'program.jpg');
-          response = await fetch(apiBase + '/bot' + token + '/sendMediaGroup', { method: 'POST', body: form, signal: AbortSignal.timeout(120000) });
+        const hasVideo = !!(videoBytes || videoUrl);
+        const hasImage = !!(imageBytes || imageUrl);
+        if (hasVideo && hasImage) {
+          const media = [
+            { type: 'video', media: videoBytes ? 'attach://program_video' : videoUrl, caption },
+            { type: 'photo', media: imageBytes ? 'attach://program_image' : imageUrl },
+          ];
+          if (videoBytes || imageBytes) {
+            const form = new FormData();
+            form.set('chat_id', credential.chat_id);
+            form.set('media', JSON.stringify(media));
+            if (videoBytes) form.set('program_video', new Blob([videoBytes], { type: 'video/mp4' }), 'program.mp4');
+            if (imageBytes) form.set('program_image', new Blob([imageBytes], { type: imageMime }), 'program.jpg');
+            response = await fetch(apiBase + '/bot' + token + '/sendMediaGroup', { method: 'POST', body: form, signal: AbortSignal.timeout(120000) });
+          } else {
+            response = await fetch(apiBase + '/bot' + token + '/sendMediaGroup', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chat_id: credential.chat_id, media }),
+              signal: AbortSignal.timeout(120000),
+            });
+          }
           methodName = 'sendMediaGroup';
         } else if (videoBytes || videoUrl) {
           if (videoBytes) {
@@ -1380,12 +1412,20 @@ const server = Bun.serve({
             });
           }
           methodName = 'sendVideo';
-        } else if (imageBytes) {
-          const form = new FormData();
-          form.set('chat_id', credential.chat_id);
-          form.set('photo', new Blob([imageBytes], { type: imageMime }), 'program.jpg');
-          form.set('caption', caption);
-          response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(60000) });
+        } else if (imageBytes || imageUrl) {
+          if (imageBytes) {
+            const form = new FormData();
+            form.set('chat_id', credential.chat_id);
+            form.set('photo', new Blob([imageBytes], { type: imageMime }), 'program.jpg');
+            form.set('caption', caption);
+            response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(60000) });
+          } else {
+            response = await fetch(apiBase + '/bot' + token + '/sendPhoto', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chat_id: credential.chat_id, photo: imageUrl, caption }),
+              signal: AbortSignal.timeout(60000),
+            });
+          }
           methodName = 'sendPhoto';
         } else {
           response = await fetch(apiBase + '/bot' + token + '/sendMessage', {
