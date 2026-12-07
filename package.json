@@ -27,6 +27,8 @@
     "cloudflare:preview": "bun run cloudflare:build && opennextjs-cloudflare preview",
     "cloudflare:deploy": "bun run cloudflare:build && opennextjs-cloudflare deploy",
     "test:export": "node scripts/test-export-formats.cjs",
+    "test:social-post-client": "node scripts/test-social-post-client.mjs",
+    "test:social-cover-client": "node scripts/test-social-cover-client.mjs",
     "test:rate-limit": "bun scripts/test-rate-limit-atomic.mjs",
     "test:cloudflare-preview": "node scripts/test-cloudflare-preview.cjs",
     "test:electron-navigation": "node scripts/test-electron-navigation.cjs"
