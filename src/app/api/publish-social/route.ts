@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
+import { getApiBaseForRequest } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 
@@ -28,7 +28,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: 'پلتفرم، مقصد یا برنامه‌های انتخاب‌شده معتبر نیستند' }, { status: 400 });
   }
 
-  const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
+  const apiBase = getApiBaseForRequest(request);
+  if (!apiBase) {
+    return NextResponse.json({ ok: false, error: 'نشانی سرویس انتخاب‌شده مجاز نیست' }, { status: 403 });
+  }
   try {
     const upstream = await fetch(apiBase.replace(/\/+$/, '') + '/api/social-bot/publish', {
       method: 'POST',
