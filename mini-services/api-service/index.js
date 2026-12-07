@@ -1197,6 +1197,10 @@ const server = Bun.serve({
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
+      if (!body || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some(key => !['platform', 'destination', 'showNums'].includes(key))) {
+        return json({ error: 'فقط پلتفرم، نوع مقصد و شناسه برنامه‌های آرشیو پذیرفته می‌شود' }, 400, req);
+      }
       const platform = String(body?.platform || '');
       const token = String(body?.token || '').trim();
       const chatId = String(body?.chatId || '').trim();
