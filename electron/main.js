@@ -9,6 +9,12 @@ const path = require('path');
 const http = require('http');
 const fs = require('fs');
 const { classifyNavigation } = require('./navigation-policy.cjs');
+const {
+  readCentralServerConfig,
+  writeCentralServerConfig,
+  testCentralServer,
+  validateCentralServerUrl,
+} = require('./central-server.cjs');
 const { buildContextMenuTemplate } = require('./context-menu.cjs');
 const { randomBytes } = require('crypto');
 
@@ -21,6 +27,7 @@ let mainWindow = null;
 let nextServer = null;
 let manualUpdateCheck = false;
 let apiServer = null;
+let centralServerWindow = null;
 const NEXT_PORT = 3000;
 const API_PORT = 3002;
 const NEXT_URL = `http://127.0.0.1:${NEXT_PORT}`;
@@ -284,6 +291,22 @@ function startNextServer() {
       // which is correct in dev but explicit is better).
       BANKRESANEH_API_BASE: 'http://127.0.0.1:' + API_PORT,
     };
+
+    // Add the selected shared API origin to the Next.js allow-list so every
+    // authenticated route uses the same backend as the archive UI.
+    const centralConfig = readCentralServerConfig(userDataDir);
+    if (centralConfig.url) {
+      const validated = validateCentralServerUrl(centralConfig.url);
+      if (validated.ok) {
+        const existing = (env.BANKRESANEH_ALLOWED_API_ORIGINS || '')
+          .split(',').map((value) => value.trim()).filter(Boolean);
+        if (!existing.includes(validated.origin)) existing.push(validated.origin);
+        env.BANKRESANEH_ALLOWED_API_ORIGINS = existing.join(',');
+        log('CENTRAL SERVER MODE: ' + validated.origin + ' added to Next.js API allow-list');
+      } else {
+        log('Invalid central-server.json origin ignored: ' + validated.error);
+      }
+    }
     nextServer = spawn(process.execPath, [serverPath], {
       cwd: staticDir,
       env,
@@ -352,6 +375,8 @@ function installApplicationMenu() {
     {
       label: 'ویندوز',
       submenu: [
+        { label: 'اتصال به سرور مرکزی…', click: () => { openCentralServerWindow(); } },
+        { type: 'separator' },
         { label: 'بررسی به‌روزرسانی', click: () => { void checkForUpdatesManually(); } },
         { type: 'separator' },
         { role: 'minimize', label: 'کوچک‌کردن پنجره' },
@@ -379,7 +404,12 @@ function createWindow() {
     width: 1440, height: 900, minWidth: 1024, minHeight: 700,
     title: 'بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی',
     backgroundColor: '#010a05', show: false,
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
+    },
     icon: path.join(__dirname, 'icon.ico'),
   });
   mainWindow.once('ready-to-show', () => {
@@ -447,6 +477,40 @@ function createWindow() {
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
+
+/** Open the native central-server settings window, even before login. */
+function openCentralServerWindow() {
+  if (centralServerWindow) { centralServerWindow.focus(); return; }
+  centralServerWindow = new BrowserWindow({
+    width: 600, height: 760, minWidth: 500, minHeight: 640,
+    title: 'اتصال به سرور مرکزی — بانک رسانه',
+    backgroundColor: '#010a05',
+    ...(mainWindow ? { parent: mainWindow, modal: true } : {}),
+    autoHideMenuBar: true,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
+    },
+  });
+  centralServerWindow.setMenuBarVisibility(false);
+  centralServerWindow.loadFile(path.join(__dirname, 'central-server.html'))
+    .catch((error) => log('Could not load central-server.html: ' + error.message));
+  centralServerWindow.on('closed', () => { centralServerWindow = null; });
+}
+
+/** Apply a saved server selection immediately and invalidate the old session. */
+function applyServerSelectionToRenderer(origin) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const setScript = origin
+    ? 'try{localStorage.setItem("server_url",' + JSON.stringify(origin) + ');}catch(e){}'
+    : 'try{localStorage.removeItem("server_url");}catch(e){}';
+  const clearToken = 'try{localStorage.removeItem("bankresaneh_token");}catch(e){}';
+  mainWindow.webContents.executeJavaScript(setScript + clearToken + 'undefined', true)
+    .catch((error) => log('Could not apply server selection: ' + error.message));
+}
+
 app.whenReady().then(async () => {
   // Rotate the previous run's log before recording this startup.
   try {
@@ -461,6 +525,10 @@ app.whenReady().then(async () => {
   log('UserData: ' + app.getPath('userData'));
   log('Exec: ' + process.execPath);
   log('Resources: ' + process.resourcesPath);
+  const bootCentralConfig = readCentralServerConfig(app.getPath('userData'));
+  log(bootCentralConfig.url
+    ? 'Central server configured: ' + bootCentralConfig.url
+    : 'Central server: standalone local archive mode');
 
   // === Auto-updater ===
   autoUpdater.autoDownload = false;
@@ -531,6 +599,30 @@ app.whenReady().then(async () => {
     await startNextServer();
     createWindow();
     installApplicationMenu();
+
+    if (bootCentralConfig.url) {
+      const validatedBoot = validateCentralServerUrl(bootCentralConfig.url);
+      if (validatedBoot.ok) {
+        testCentralServer(validatedBoot.origin)
+          .then((result) => {
+            if (result.ok) {
+              log('Central server reachable: ' + validatedBoot.origin + ' (' + (result.showsCount ?? '?') + ' shows)');
+            } else {
+              log('Central server NOT reachable: ' + result.error);
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                dialog.showMessageBox(mainWindow, {
+                  type: 'warning',
+                  title: 'سرور مرکزی در دسترس نیست',
+                  message: 'اتصال به سرور مرکزی برقرار نشد.',
+                  detail: result.error + '\n\nبرنامه اجرا شده است؛ از منوی «ویندوز ← اتصال به سرور مرکزی…» می‌توانید آدرس را اصلاح کنید یا به حالت محلی برگردید.',
+                  buttons: ['متوجه شدم'],
+                }).catch(() => {});
+              }
+            }
+          })
+          .catch((error) => log('Central server check failed: ' + error.message));
+      }
+    }
     // Run one automatic check after the window and native menu are ready.
     try { autoUpdater.checkForUpdates().catch(err => log('Update check failed: ' + err.message)); }
     catch(e) { log('Update check skipped: ' + e.message); }
@@ -546,6 +638,43 @@ ipcMain.handle('check-for-updates', async () => {
     const result = await autoUpdater.checkForUpdates();
     return { hasUpdate: !!result, version: result?.updateInfo?.version || null };
   } catch(e) { return { hasUpdate: false, error: e.message }; }
+});
+
+
+ipcMain.on('central-server:get-sync', (event) => {
+  try {
+    const config = readCentralServerConfig(app.getPath('userData'));
+    event.returnValue = { active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, updatedAt: config.updatedAt };
+  } catch (error) {
+    log('central-server:get-sync failed: ' + error.message);
+    event.returnValue = null;
+  }
+});
+
+ipcMain.handle('central-server:get', async () => {
+  const config = readCentralServerConfig(app.getPath('userData'));
+  return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, updatedAt: config.updatedAt };
+});
+
+ipcMain.handle('central-server:set', async (_event, rawUrl) => {
+  try {
+    const result = writeCentralServerConfig(app.getPath('userData'), rawUrl);
+    if (!result.ok) return { ok: false, error: result.error };
+    const config = result.config;
+    if (result.requiresRestart) applyServerSelectionToRenderer(config.url);
+    log('Central server selection saved: ' + (config.url || '(local mode)'));
+    return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, requiresRestart: !!result.requiresRestart };
+  } catch (error) {
+    log('central-server:set failed: ' + error.message);
+    return { ok: false, error: 'ذخیره تنظیمات سرور مرکزی ناموفق بود: ' + error.message };
+  }
+});
+
+ipcMain.handle('central-server:test', async (_event, rawUrl) => {
+  const config = readCentralServerConfig(app.getPath('userData'));
+  const target = String(rawUrl || '').trim() || config.url || '';
+  if (!target) return { ok: false, error: 'آدرسی برای تست وجود ندارد' };
+  return testCentralServer(target);
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
