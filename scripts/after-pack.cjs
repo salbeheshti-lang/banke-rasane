@@ -119,7 +119,7 @@ module.exports = async function afterPack(context) {
   if (!fs.existsSync(socialPostModule)) {
     throw new Error('[afterPack] API social-post-text.mjs is missing from packaged resources/api-service');
   }
-  for (const logo of ['banke-rasane-logo.png', 'client-logo-white.png']) {
+  for (const logo of ['banke-rasane-logo.png', 'client-logo-white.png', 'social-banner-template.png']) {
     if (!fs.existsSync(path.join(destination, 'public', logo))) {
       throw new Error('[afterPack] Official social-cover logo is missing from standalone public assets: ' + logo);
     }
