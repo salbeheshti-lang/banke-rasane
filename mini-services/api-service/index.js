@@ -1184,6 +1184,80 @@ const server = Bun.serve({
       return json({ status: 'ready' }, req);
     }
 
+    // ----- Local media storage: quota-limited filesystem with stable IDs -----
+    if (pathname === '/api/media/storage' && method === 'GET') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
+        return permissionFailure(req, 'فقط مدیر می‌تواند وضعیت فضای ذخیره‌سازی را ببیند');
+      }
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      try { return json(await mediaStorage.stats(), req); }
+      catch (error) { return json({ error: 'خواندن وضعیت فضای ذخیره‌سازی ناموفق بود: ' + error.message }, 500, req); }
+    }
+
+    if (pathname === '/api/media/upload' && method === 'POST') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست؛ فایل در DB جایگزین ذخیره نشد' }, 503, req);
+      let form;
+      try { form = await req.formData(); }
+      catch { return json({ error: 'فرم بارگذاری فایل معتبر نیست' }, 400, req); }
+      const category = String(form.get('category') || '');
+      const file = form.get('file');
+      if (!file || typeof file.arrayBuffer !== 'function' || typeof file.size !== 'number') {
+        return json({ error: 'فایلی برای بارگذاری انتخاب نشده است' }, 400, req);
+      }
+      const archiveMedia = category === 'images' || category === 'videos';
+      if (archiveMedia) {
+        if (!hasPermission(user, 'add_shows') && !hasPermission(user, 'edit_shows')) {
+          return permissionFailure(req, 'شما اجازه بارگذاری رسانه برنامه را ندارید');
+        }
+      } else if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
+        return permissionFailure(req, 'فقط مدیر می‌تواند PDF، اسناد و نسخه‌های پشتیبان را بارگذاری کند');
+      }
+      const stored = await mediaStorage.store(category, Buffer.from(await file.arrayBuffer()), file.type || 'application/octet-stream');
+      if (!stored.ok) return json({ error: stored.error, usage: stored.usage || undefined }, stored.status, req);
+      logActivity(user, 'upload_media', 'media', stored.id, 'category=' + category + '; bytes=' + stored.size);
+      return json(stored, 201, req);
+    }
+
+    const mediaMatch = pathname.match(/^\/api\/media\/([0-9a-f-]{36})$/i);
+    if (mediaMatch && method === 'GET') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      const media = await mediaStorage.get(mediaMatch[1]);
+      if (!media) return json({ error: 'فایل پیدا نشد' }, 404, req);
+      const disposition = media.category === 'documents' || media.category === 'backups' ? 'attachment' : 'inline';
+      return new Response(media.bytes, {
+        status: 200,
+        headers: {
+          'Content-Type': media.mime,
+          'Content-Length': String(media.size),
+          'Content-Disposition': disposition + '; filename="' + media.id + '"',
+          'Cache-Control': 'private, max-age=3600',
+          'Access-Control-Allow-Origin': getCorsHeader(req),
+          'Access-Control-Allow-Credentials': 'true',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Frame-Options': 'DENY',
+        },
+      });
+    }
+
+    if (mediaMatch && method === 'DELETE') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
+        return permissionFailure(req, 'فقط مدیر می‌تواند فایل ذخیره‌شده را حذف کند');
+      }
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      const removed = await mediaStorage.remove(mediaMatch[1]);
+      if (!removed) return json({ error: 'فایل پیدا نشد' }, 404, req);
+      logActivity(user, 'delete_media', 'media', mediaMatch[1], 'deleted stored media');
+      return json({ success: true }, req);
+    }
+
     // ----- Social bot credentials: per-user encrypted storage -----
     if (pathname === '/api/social-bot/config' && method === 'GET') {
       const user = requireUser(req);
