@@ -77,6 +77,10 @@ async function main() {
       await sleep(500);
     }
     assert(ready, 'isolated API starts with a fresh SQLite database');
+    const health = await request('/api/health');
+    assert(health.data.mediaStorage?.ready === true
+      && health.data.mediaStorage.limitBytes === 100 * 1024 * 1024 * 1024,
+      'health check reports the writable media store and exact 100 GiB quota');
 
     const login = await request('/api/auth/login', {
       method: 'POST',
