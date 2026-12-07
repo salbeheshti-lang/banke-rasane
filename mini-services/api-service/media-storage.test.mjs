@@ -22,6 +22,10 @@ test('stores, reads, accounts for, and deletes files inside the 100 GiB category
     assert.equal(stats.usedBytes, 6);
     assert.equal(stats.byCategory.images, 6);
     assert.equal(stats.limitBytes, 32);
+    const manifest = await storage.manifest();
+    assert.equal(manifest.length, 1);
+    assert.equal(manifest[0].id, saved.id);
+    assert.equal(manifest[0].sha256, saved.sha256);
     assert.equal(await storage.remove(saved.id), true);
     assert.equal(await storage.get(saved.id), null);
     assert.equal((await storage.stats()).usedBytes, 0);
