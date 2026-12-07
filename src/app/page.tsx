@@ -6781,16 +6781,8 @@ type SocialBotConfig = {
   isPrimary: boolean;
 };
 
-const BOT_CONFIG_KEY = 'bankresaneh_bot_config_v1';
-
-// Purge legacy browser-stored credentials; only non-secret metadata is used client-side.
-function loadBotConfig(): SocialBotConfig | null {
-  if (typeof window !== 'undefined') window.localStorage.removeItem(BOT_CONFIG_KEY);
-  return null;
-}
-function saveBotConfig(_cfg: SocialBotConfig | null) {
-  if (typeof window !== 'undefined') window.localStorage.removeItem(BOT_CONFIG_KEY);
-}
+// Purge the legacy browser token key once on module initialization.
+if (typeof window !== 'undefined') window.localStorage.removeItem('bankresaneh_bot_config_v1');
 
 // ============================================
 // TAGS EDITOR — comma-separated input + removable pills + preset quick-adds
@@ -7706,7 +7698,6 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
 // BOT CONFIG MODAL — configure Telegram/Bale bot token + chat ID
 // ============================================
 function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; onClose: () => void; onSaved: () => void }) {
-  const { t } = useLang();
   useEscapeKey(onClose);
   const [platform, setPlatform] = useState<'telegram' | 'bale'>('telegram');
   const [token, setToken] = useState('');
@@ -7716,6 +7707,8 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const [showToken, setShowToken] = useState(false);
   const [isPrimary, setIsPrimary] = useState(false);
   const [hasSavedConfig, setHasSavedConfig] = useState(false);
+  const [eligibleAdmins, setEligibleAdmins] = useState<any[]>([]);
+  const [publisherIds, setPublisherIds] = useState<number[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -7727,12 +7720,29 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
         setChatId(saved?.chatId || '');
         setIsPrimary(!!saved?.isPrimary);
         setHasSavedConfig(!!saved);
+        setEligibleAdmins(Array.isArray(data.eligibleAdmins) ? data.eligibleAdmins : []);
+        setPublisherIds(Array.isArray(data.officialPublishers) ? data.officialPublishers.map((item: any) => Number(item.id)) : []);
       }).catch(() => {});
     return () => { cancelled = true; };
   }, [platform]);
 
-  const handleTest = () => {
-    setTestResult({ ok: false, msg: 'توکن و مجوز انتشار هنگام ذخیره‌سازی روی سرور بررسی می‌شوند.' });
+  const handleSavePublishers = async () => {
+    setTesting(true);
+    try {
+      const response = await fetch('/api/social-bot/official-publishers', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ userIds: publisherIds }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'ذخیره فهرست مجازان ناموفق بود');
+      setTestResult({ ok: true, msg: 'فهرست ادمین‌های مجاز کانال رسمی ذخیره شد.' });
+      window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
+    } finally {
+      setTesting(false);
+    }
   };
 
   const handleSave = async () => {
@@ -7884,10 +7894,26 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
           </div>
 
           {currentUser.role === 'manager' && (
-            <label className="flex items-center gap-2 text-sm" style={{ color: '#f0fdf4' }}>
-              <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
-              تعیین به‌عنوان توکن اصلی سازمان برای این پلتفرم
-            </label>
+            <>
+              <label className="flex items-center gap-2 text-sm" style={{ color: '#f0fdf4' }}>
+                <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
+                تعیین به‌عنوان توکن اصلی سازمان برای این پلتفرم
+              </label>
+              <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
+                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>ادمین‌های مجاز انتشار در کانال رسمی</div>
+                {eligibleAdmins.length === 0 ? (
+                  <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>ادمین فعالی برای تعیین دسترسی وجود ندارد.</div>
+                ) : eligibleAdmins.map((admin) => (
+                  <label key={admin.id} className="flex items-center gap-2 text-xs" style={{ color: '#f0fdf4' }}>
+                    <input type="checkbox" checked={publisherIds.includes(Number(admin.id))} onChange={(e) => setPublisherIds((current) => e.target.checked ? [...current, Number(admin.id)] : current.filter((id) => id !== Number(admin.id)))} />
+                    {admin.name || admin.username} (@{admin.username})
+                  </label>
+                ))}
+                <button type="button" onClick={handleSavePublishers} disabled={testing} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.18)', color: '#54D9C0', border: '1px solid rgba(13,124,74,0.3)' }}>
+                  ذخیره مجوزهای انتشار رسمی
+                </button>
+              </div>
+            </>
           )}
           <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>
             توکن فقط روی سرور ذخیره می‌شود و در مرورگر نگهداری نمی‌شود. مقصد باید کانالی باشد که ربات در آن مجوز انتشار دارد.
