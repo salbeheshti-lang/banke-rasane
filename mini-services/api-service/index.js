@@ -1631,7 +1631,7 @@ const server = Bun.serve({
 
       // Caption is composed only from persisted archive fields. The browser
       // cannot replace titles, descriptions, media, or the publication text.
-      const caption = rows.map(buildArchiveSocialCaption).filter(Boolean).join('\\n\\n').trim();
+      const caption = rows.map(buildArchiveSocialCaption).filter(Boolean).join('\n\n').trim();
       if (!caption) return json({ error: 'برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد' }, 400, req);
 
       let auditId = null;
