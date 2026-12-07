@@ -277,8 +277,8 @@ async function main() {
       body: JSON.stringify({ num: 0, name: 'Invalid fixture' }),
     });
     assert(invalidImageFetch.status === 400, 'image-fetch endpoint rejects invalid show identifiers before external lookup');
-    const missingStoredImage = await request('/api/image/900001');
-    assert(missingStoredImage.status === 404, 'stored-image endpoint returns not-found when no binary image is attached');
+    const storedCardImage = await request('/api/image/900001');
+    assert(storedCardImage.status === 200 && typeof storedCardImage.data.raw === 'string', 'stored-image endpoint serves the programme image saved during show creation');
 
     const profileBefore = await request('/api/profile', { token });
     assert(profileBefore.status === 200, 'authenticated user can read their own profile');
