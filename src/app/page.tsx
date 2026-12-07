@@ -7223,32 +7223,26 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                 <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
                   <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
                   <video src={directVideoUrl} controls playsInline muted preload="metadata"
-                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'contain', background: '#000' }} />
+                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '16/9', objectFit: 'contain', background: '#000' }} />
                 </div>
               )}
-              <div className="rounded-xl overflow-hidden" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)' }}>
-                {directVideoUrl && <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر و معرفی برنامه</div>}
-                {shows.length === 1 && (shows[0].programLogo || (shows[0].programImages || [])[0] || (shows[0].decorIncluded !== true ? (shows[0].images || [])[0] : undefined)) && (
-                  <img src={shows[0].programLogo || (shows[0].programImages || [])[0] || (shows[0].decorIncluded !== true ? (shows[0].images || [])[0] : undefined)} alt={shows[0].name}
-                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'cover', display: 'block' }}
-                    onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                )}
-                <div className="relative z-10 p-5 text-center text-white">
-                  <div className="text-xs mb-2 opacity-70">بانک رسانه</div>
-                  <div className="text-xl font-bold mb-3">
-                    {shows.length === 1 ? shows[0].name : `${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب`}
+              {directImageUrl && (
+                <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
+                  <div className="px-3 py-2 text-xs font-bold" style={{ color: '#e9c46a' }}>
+                    {directVideoUrl ? 'اسلاید ۲ — تصویر برنامه با قاب طلایی و دو لوگوی رسمی' : 'تصویر برنامه با قاب طلایی و دو لوگوی رسمی'}
                   </div>
-                  <div className="text-sm opacity-90" style={{ lineHeight: 1.7 }}>
-                    {shows.length === 1
-                      ? (shows[0].descriptionFa || shows[0].summary || 'توضیحات برنامه ثبت نشده است')
-                      : shows.slice(0, 3).map(s => `• ${s.name}`).join('  ')
-                    }
-                  </div>
-                  <div className="mt-3 inline-block px-4 py-1.5 rounded-full text-xs" style={{ background: 'rgba(255,255,255,0.2)' }}>
-                    {shows[0]?.category?.replace(/^\d+\.\s*/, '') || 'تاک‌شو'}
-                  </div>
+                  {coverPreviewUrl ? (
+                    <img src={coverPreviewUrl} alt="کاور ۱۶:۹ بانک رسانه" style={{ width: '100%', aspectRatio: '16/9', objectFit: 'contain', display: 'block', background: '#071b14' }} />
+                  ) : (
+                    <div className="p-6 text-center text-sm" style={{ color: '#99f6e4' }}>در حال آماده‌سازی تصویر ۱۶:۹ و قاب طلایی…</div>
+                  )}
                 </div>
-              </div>
+              )}
+              {!directVideoUrl && !directImageUrl && (
+                <div className="rounded-xl p-5 text-center text-sm" style={{ background: 'rgba(255,255,255,0.06)', color: 'rgba(244,255,255,0.72)' }}>
+                  برای این برنامه تصویر یا فایل ویدئوی مستقیم ثبت نشده است؛ پست به‌صورت متن کامل منتشر می‌شود.
+                </div>
+              )}
               <div className="px-2">
                 <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
               <textarea
