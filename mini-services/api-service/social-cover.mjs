@@ -92,7 +92,7 @@ export async function composeBrandedSocialCover({ artwork }) {
   const diamondSize = 22;
   const totalWidth = appLogo.width + organizationLogo.width + gap + diamondSize;
   let x = Math.round((WIDTH - totalWidth) / 2);
-  const logoTop = 934;
+  const logoTop = 892;
   const layers = [
     { input: fadeSvg, left: 0, top: 0 },
     { input: scrimSvg, left: 0, top: 0 },
