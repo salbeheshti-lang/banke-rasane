@@ -15,38 +15,94 @@ function normalizeTitle(s: string): string {
 }
 
 async function fetchImdbPoster(imdbId: string): Promise<string | null> {
-  // OMDb sometimes returns a valid title record without a poster. Fall back to
-  // IMDb's public page metadata so editing can still import the title artwork.
-  const pageUrl = `https://www.imdb.com/title/${encodeURIComponent(imdbId)}/`;
-  const response = await fetchRetry(pageUrl, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-      'Accept': 'text/html,application/xhtml+xml',
-      'Accept-Language': 'en-US,en;q=0.9',
-    },
-  }, 1);
-  if (!response) return null;
-  const html = await response.text();
-  const candidates = [
-    /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
-    /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
-    /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
-    /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i,
-  ];
-  for (const pattern of candidates) {
-    const match = html.match(pattern);
-    if (!match?.[1]) continue;
-    const imageUrl = decodeHtml(match[1].replace(/\\u0026/g, '&'));
-    try {
-      const image = new URL(imageUrl);
-      if (image.protocol === 'https:' && (image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) {
-        return image.href;
+  // IMDb may block server-side HTML requests. Treat that as a missing poster,
+  // not as a fatal import error, so the exact-ID fallback chain can continue.
+  try {
+    const pageUrl = `https://www.imdb.com/title/${encodeURIComponent(imdbId)}/`;
+    const response = await fetchRetry(pageUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    }, 1);
+    if (!response) return null;
+    const html = await response.text();
+    const candidates = [
+      /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
+      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
+      /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
+      /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i,
+    ];
+    for (const pattern of candidates) {
+      const match = html.match(pattern);
+      if (!match?.[1]) continue;
+      const imageUrl = decodeHtml(match[1].replace(/\\u0026/g, '&'));
+      try {
+        const image = new URL(imageUrl);
+        if (image.protocol === 'https:' && (image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) {
+          return image.href;
+        }
+      } catch {
+        // Ignore malformed metadata URLs and try the next candidate.
       }
-    } catch {
-      // Ignore malformed metadata URLs and try the next candidate.
     }
+  } catch {
+    // Network errors, timeouts, and IMDb anti-bot responses are recoverable.
   }
   return null;
+}
+
+async function fetchImdbSuggestionPoster(imdbId: string, title: string): Promise<string | null> {
+  // IMDb's public title-suggestion endpoint can expose primaryImage even when
+  // the HTML page is blocked and OMDb reports Poster=N/A. Match the exact ID;
+  // never use a poster belonging to a similarly named programme.
+  try {
+    if (!/^tt\d+$/i.test(imdbId)) return null;
+    const query = cleanQuery(title);
+    if (!query) return null;
+    const slug = query.replace(/\s+/g, '_');
+    const endpoint = 'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(slug) + '.json';
+    const response = await fetchRetry(endpoint, {
+      headers: { 'User-Agent': UA, 'Accept': 'application/json' },
+    }, 1);
+    if (!response) return null;
+    const data = await response.json();
+    const match = Array.isArray(data?.d) ? data.d.find((item: any) => String(item?.id || '').toLowerCase() === imdbId.toLowerCase()) : null;
+    const candidate = match?.i?.imageUrl || match?.image?.url;
+    if (typeof candidate !== 'string') return null;
+    const image = new URL(candidate);
+    if (image.protocol !== 'https:' || !(image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) return null;
+    return image.href;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWikidataImageByImdbId(imdbId: string): Promise<string | null> {
+  // Wikidata links IMDb IDs (P345) to Commons artwork (P18). This is an
+  // exact-identifier fallback and avoids guessing from a similarly named show.
+  try {
+    if (!/^tt\d+$/i.test(imdbId)) return null;
+    // Prefer the title-specific poster (P3383), then fall back to a general image (P18).
+    const query = `SELECT ?image WHERE { ?item wdt:P345 "${imdbId}". { ?item wdt:P3383 ?image. BIND(0 AS ?priority) } UNION { ?item wdt:P18 ?image. BIND(1 AS ?priority) } } ORDER BY ?priority LIMIT 1`;
+    const endpoint = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query);
+    const response = await fetchRetry(endpoint, {
+      headers: { 'User-Agent': UA, 'Accept': 'application/sparql-results+json' },
+    }, 1);
+    if (!response) return null;
+    const data = await response.json();
+    const imageUrl = data?.results?.bindings?.[0]?.image?.value;
+    if (typeof imageUrl !== 'string') return null;
+    const image = new URL(imageUrl);
+    if (image.protocol !== 'https:' || image.hostname !== 'commons.wikimedia.org') return null;
+    const fileName = decodeURIComponent(image.pathname.split('/').pop() || '');
+    if (!fileName) return null;
+    return await fetchCommonsFileImage('File:' + fileName);
+  } catch {
+    // Wikidata/Commons outages must not prevent metadata-only imports.
+    return null;
+  }
 }
 
 async function fetchCommonsFileImage(fileTitle: string): Promise<string | null> {
@@ -142,7 +198,9 @@ export async function POST(request: NextRequest) {
   if (!gate.ok) {
     const error = gate.reason === 'unauthenticated'
       ? 'احراز هویت لازم است'
-      : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
+      : gate.reason === 'password-change-required'
+        ? 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید'
+        : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
     return NextResponse.json({ error }, { status: gate.status });
   }
   try {
@@ -177,10 +235,7 @@ export async function POST(request: NextRequest) {
               if (record?.Response === 'True') {
                 if (record.Title) info.title = record.Title;
                 if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
-                if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) {
-                  info.programImage = record.Poster;
-                  if (!isDecor) info.image = record.Poster;
-                }
+                if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) info.image = record.Poster;
                 if (record.Country && record.Country !== 'N/A') info.country = record.Country;
                 if (record.Year && record.Year !== 'N/A') info.year = record.Year;
                 info.imdbUrl = `https://www.imdb.com/title/${first.imdbID}/`;
@@ -206,12 +261,9 @@ export async function POST(request: NextRequest) {
             const d = await r.json();
             if (!info.title && d.title) info.title = d.title;
             if (!info.description && d.extract) info.description = d.extract;
-            if (!info.programImage) {
-              const programmeImage = d.originalimage?.source || d.thumbnail?.source;
-              if (programmeImage) {
-                info.programImage = programmeImage;
-                if (!isDecor) info.image = programmeImage;
-              }
+            if (!info.image) {
+              if (d.originalimage?.source) info.image = d.originalimage.source;
+              else if (d.thumbnail?.source) info.image = d.thumbnail.source;
             }
             if (!info.wikiUrl) info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
           } catch { /* ignore — try next lang */ }
@@ -260,8 +312,12 @@ export async function POST(request: NextRequest) {
       const searchQuery = parsed.searchParams.get('q') || parsed.searchParams.get('s');
       let record: any = null;
       if (imdbMatch) {
-        const r = await fetchRetry(`https://www.omdbapi.com/?i=${imdbMatch[1]}&apikey=${encodeURIComponent(OMDB_API_KEY)}&plot=full`, {}, 1);
-        if (r) record = await r.json();
+        try {
+          const r = await fetchRetry(`https://www.omdbapi.com/?i=${imdbMatch[1]}&apikey=${encodeURIComponent(OMDB_API_KEY)}&plot=full`, {}, 1);
+          if (r) record = await r.json();
+        } catch {
+          // Continue to the exact IMDb/Wikidata poster fallbacks if OMDb is down.
+        }
       } else if (searchQuery) {
         const r = await fetchRetry(`https://www.omdbapi.com/?s=${encodeURIComponent(cleanQuery(searchQuery))}&apikey=${encodeURIComponent(OMDB_API_KEY)}`, {}, 1);
         if (r) {
@@ -276,11 +332,8 @@ export async function POST(request: NextRequest) {
       if (record?.Response === 'True') {
         if (record.Title) info.title = record.Title;
         if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
-        // Always return programme artwork separately; the decor image is resolved independently below.
-        if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) {
-          info.programImage = record.Poster;
-          if (!isDecor) info.image = record.Poster;
-        }
+        // Preserve IMDb/OMDb posters for other genres; decor needs real program/set imagery.
+        if (!isDecor && record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) info.image = record.Poster;
         if (record.imdbRating && record.imdbRating !== 'N/A') info.rating = record.imdbRating;
         if (record.Genre && record.Genre !== 'N/A') info.genres = record.Genre;
         if (record.Year && record.Year !== 'N/A') info.year = record.Year;
@@ -295,7 +348,15 @@ export async function POST(request: NextRequest) {
       // return an unrelated image for ambiguous titles such as "Top Gear").
       if (!isDecor && !info.image && imdbMatch) {
         const fallbackPoster = await fetchImdbPoster(imdbMatch[1]);
-        if (fallbackPoster) { info.programImage = fallbackPoster; info.image = fallbackPoster; }
+        if (fallbackPoster) info.image = fallbackPoster;
+        if (!info.image) {
+          const suggestionPoster = await fetchImdbSuggestionPoster(imdbMatch[1], info.title || String(showName || ''));
+          if (suggestionPoster) info.image = suggestionPoster;
+        }
+        if (!info.image) {
+          const wikidataImage = await fetchWikidataImageByImdbId(imdbMatch[1]);
+          if (wikidataImage) info.image = wikidataImage;
+        }
       }
       // Only use Wikipedia/Wikimedia as a last resort when IMDb has no image.
       if (!info.image && (isDecor || info.title || showName)) {
@@ -305,10 +366,7 @@ export async function POST(request: NextRequest) {
           ? String(showName)
           : (info.title || String(showName || ''));
         const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
-        if (fallbackImage) {
-          info.decorImage = fallbackImage;
-          if (!info.image) info.image = fallbackImage;
-        }
+        if (fallbackImage) info.image = fallbackImage;
       }
     }
 
@@ -333,8 +391,8 @@ export async function POST(request: NextRequest) {
           const d = await r.json();
           if (d.title) info.title = d.title;
           if (d.extract) info.description = d.extract;
-          if (d.originalimage?.source) { info.programImage = d.originalimage.source; info.image = d.originalimage.source; }
-          else if (d.thumbnail?.source) { info.programImage = d.thumbnail.source; info.image = d.thumbnail.source; }
+          if (d.originalimage?.source) info.image = d.originalimage.source;
+          else if (d.thumbnail?.source) info.image = d.thumbnail.source;
           info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
         }
       }
@@ -343,10 +401,7 @@ export async function POST(request: NextRequest) {
           ? String(showName)
           : (info.title || pageTitle || String(showName || ''));
         const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
-        if (fallbackImage) {
-          info.decorImage = fallbackImage;
-          if (!info.image) info.image = fallbackImage;
-        }
+        if (fallbackImage) info.image = fallbackImage;
       }
     }
 
