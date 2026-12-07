@@ -33,6 +33,7 @@ assert(!/token\s*:|chatId\s*:|imageUrl\s*:|videoUrl\s*:|text\s*:/.test(publish),
 assert(api.includes('social_bot_credentials'));
 assert(api.includes('social_official_publishers'));
 assert(api.includes('createCipheriv') && api.includes('createDecipheriv'));
+assert(api.includes('createHmac') && api.includes('token_fingerprint') && api.includes('duplicateToken'), 'a bot token cannot be reused across accounts or as a personal copy of the official bot');
 assert(api.includes('getSocialEncryptionKey'));
 assert(api.includes("destination === 'official'"));
 assert(api.includes('isDesignatedAdmin'));
