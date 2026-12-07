@@ -15,5 +15,7 @@ assert(topFramePixel[0] > topFramePixel[2], 'the top border must retain the meta
 const source = await readFile(new URL('../mini-services/api-service/social-cover.mjs', import.meta.url), 'utf8');
 assert.match(source, /asset\('banke-rasane-logo\.png'\)/, 'BankResaneh logo must be included');
 assert.match(source, /asset\('client-logo-white\.png'\)/, 'organization logo must be included');
-assert.doesNotMatch(source, /social-banner-template|titleSvg|programName/, 'banner and programme-name overlay must stay removed');
+assert.match(source, /asset\('social-banner-template\.png'\)/, 'the approved floating frame/film-strip asset must be reused');
+assert.match(source, /blend: 'dest-out'/, 'the central banner surface must be transparent so the photo remains unobstructed');
+assert.doesNotMatch(source, /titleSvg|programName/, 'programme-name lettering must stay removed');
 console.log('PASS 16:9 gold-frame social cover with both official logos and no banner/programme title.');
