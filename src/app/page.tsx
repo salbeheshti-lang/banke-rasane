@@ -5035,17 +5035,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showToast('از این لینک تصویر قابل دریافت نبود؛ اطلاعات فعلی برنامه بدون تغییر ماند.');
           return;
         }
-        const existingImages = Array.isArray(form.images) ? form.images : [];
+        const existingImages = Array.isArray(form.programImages) ? form.programImages : [];
         if (existingImages.includes(importedImage)) {
-          showToast('این تصویر قبلاً به برنامه اضافه شده است.');
+          showToast('این تصویر قبلاً به گالری تصاویر معرفی برنامه اضافه شده است.');
           return;
         }
         if (existingImages.length >= 8) {
-          showToast('حداکثر ۸ تصویر برای هر برنامه قابل ثبت است.');
+          showToast('حداکثر ۸ تصویر معرفی برای هر برنامه قابل ثبت است.');
           return;
         }
-        setForm({ ...form, images: [...existingImages, importedImage] });
-        showToast('تصویر اضافه شد؛ سایر اطلاعات برنامه بدون تغییر ماند.');
+        setForm((prev) => ({ ...prev, programImages: [...existingImages, importedImage] }));
+        showToast('تصویر معرفی برنامه اضافه شد؛ سایر اطلاعات برنامه بدون تغییر ماند.');
         return;
       }
 
@@ -5057,9 +5057,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (!updated.summary) updated.summary = info.description.substring(0, 200);
       }
       if (importedImage) {
-        const existingImages = updated.images || [];
+        const existingImages = updated.programImages || [];
         if (!existingImages.includes(importedImage) && existingImages.length < 8) {
-          updated.images = [...existingImages, importedImage];
+          updated.programImages = [...existingImages, importedImage];
         }
       }
       if (info.country && !updated.country) updated.country = info.country;
