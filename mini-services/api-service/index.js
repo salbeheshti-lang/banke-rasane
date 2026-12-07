@@ -1240,30 +1240,58 @@ const server = Bun.serve({
     const mediaMatch = pathname.match(/^\/api\/media\/([0-9a-f-]{36})$/i);
     if (mediaMatch && method === 'GET') {
       if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
-      const media = await mediaStorage.get(mediaMatch[1]);
-      if (!media) return json({ error: 'فایل پیدا نشد' }, 404, req);
+      const info = await mediaStorage.getInfo(mediaMatch[1]);
+      if (!info) return json({ error: 'فایل پیدا نشد' }, 404, req);
       // Random UUID media IDs let browser <img>/<video> tags fetch archive
-      // artwork without leaking bearer tokens into URLs. Private documents,
-      // PDFs and backups remain manager-only.
-      if (['documents', 'pdf', 'backups'].includes(media.category)) {
+      // artwork without bearer tokens. Private documents, PDFs and backups
+      // remain manager-only. Byte ranges are required for reliable MP4 seeking.
+      if (['documents', 'pdf', 'backups'].includes(info.category)) {
         const user = requireUser(req);
         if (!user) return json({ error: 'Unauthorized' }, 401, req);
         if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
           return permissionFailure(req, 'دسترسی به اسناد و نسخه‌های پشتیبان فقط برای مدیر مجاز است');
         }
       }
-      const disposition = media.category === 'documents' || media.category === 'backups' || media.category === 'pdf' ? 'attachment' : 'inline';
-      return new Response(media.bytes, {
-        status: 200,
+      const disposition = ['documents', 'backups', 'pdf'].includes(info.category) ? 'attachment' : 'inline';
+      const rangeHeader = req.headers.get('range') || '';
+      let bytes;
+      let status = 200;
+      let rangeHeaders = {};
+      if (rangeHeader) {
+        const match = rangeHeader.match(/^bytes=(\d*)-(\d*)$/i);
+        if (!match || (!match[1] && !match[2])) {
+          return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + info.size, 'Access-Control-Allow-Origin': getCorsHeader(req) } });
+        }
+        let start = match[1] ? Number(match[1]) : Math.max(0, info.size - Number(match[2]));
+        let end = match[1] ? (match[2] ? Number(match[2]) : info.size - 1) : info.size - 1;
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || start >= info.size) {
+          return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + info.size, 'Access-Control-Allow-Origin': getCorsHeader(req) } });
+        }
+        end = Math.min(end, info.size - 1);
+        const partial = await mediaStorage.readRange(mediaMatch[1], start, end);
+        if (!partial) return json({ error: 'فایل پیدا نشد' }, 404, req);
+        bytes = partial.bytes;
+        status = 206;
+        rangeHeaders = { 'Content-Range': 'bytes ' + start + '-' + end + '/' + info.size };
+      } else {
+        const full = await mediaStorage.get(mediaMatch[1]);
+        if (!full) return json({ error: 'فایل پیدا نشد' }, 404, req);
+        bytes = full.bytes;
+      }
+      return new Response(bytes, {
+        status,
         headers: {
-          'Content-Type': media.mime,
-          'Content-Length': String(media.size),
-          'Content-Disposition': disposition + '; filename="' + media.id + '"',
+          'Content-Type': info.mime,
+          'Content-Length': String(bytes.length),
+          'Content-Disposition': disposition + '; filename="' + info.id + '"',
+          'Accept-Ranges': 'bytes',
           'Cache-Control': 'private, max-age=3600',
           'Access-Control-Allow-Origin': getCorsHeader(req),
           'Access-Control-Allow-Credentials': 'true',
+          'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges, Content-Length',
           'X-Content-Type-Options': 'nosniff',
           'X-Frame-Options': 'DENY',
+          ...rangeHeaders,
         },
       });
     }
