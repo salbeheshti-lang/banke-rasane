@@ -248,7 +248,6 @@ db.exec(`
   );
   DROP INDEX IF EXISTS idx_social_one_primary;
   CREATE UNIQUE INDEX IF NOT EXISTS idx_social_one_primary_by_platform ON social_bot_credentials(platform) WHERE is_primary = 1;
-  CREATE UNIQUE INDEX IF NOT EXISTS idx_social_token_fingerprint ON social_bot_credentials(token_fingerprint) WHERE token_fingerprint <> '';
   CREATE TABLE IF NOT EXISTS social_official_publishers (
     user_id INTEGER PRIMARY KEY,
     designated_by INTEGER NOT NULL,
@@ -310,6 +309,7 @@ addColumnIfMissing('shows', 'program_logo_index', 'INTEGER NOT NULL DEFAULT -1')
 // program cards after a reload.
 addColumnIfMissing('shows', 'program_images', "TEXT NOT NULL DEFAULT '[]'");
 addColumnIfMissing('social_bot_credentials', 'token_fingerprint', "TEXT NOT NULL DEFAULT ''");
+try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_social_token_fingerprint ON social_bot_credentials(token_fingerprint) WHERE token_fingerprint <> ''"); } catch (e) { console.warn('[migration] social token fingerprint index:', e.message); }
 
 // Full-text search index for the archive. Triggers keep it in sync with show edits.
 let showsFtsAvailable = false;
