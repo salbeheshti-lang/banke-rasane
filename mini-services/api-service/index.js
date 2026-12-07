@@ -2106,7 +2106,13 @@ const server = Bun.serve({
       let body;
       try { body = await req.json(); } catch { return json({ error: 'درخواست تصویر نامعتبر است' }, 400, req); }
       const result = await importImageFromUrl(body?.url);
-      return json(result.body, result.status, req);
+      if (result.status !== 200 || !result.body?.dataUrl) return json(result.body, result.status, req);
+      if (!mediaStorageReady) return json(result.body, result.status, req);
+      const match = String(result.body.dataUrl).match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
+      if (!match) return json({ error: 'خروجی بهینه‌سازی تصویر معتبر نیست' }, 415, req);
+      const stored = await mediaStorage.store('images', Buffer.from(match[2], 'base64'), match[1].toLowerCase());
+      if (!stored.ok) return json({ error: stored.error || 'ذخیره تصویر در فضای محلی ناموفق بود' }, stored.status || 413, req);
+      return json({ ...result.body, mediaUrl: stored.url, mediaId: stored.id }, 200, req);
     }
 
     // ----- Authenticated server-side video trim and MP4 transcode -----
