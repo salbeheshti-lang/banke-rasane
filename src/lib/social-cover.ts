@@ -9,6 +9,16 @@
  * overlay are removed. Legacy title/logo inputs are accepted but never drawn.
  */
 
+type LogoSource = HTMLImageElement | HTMLCanvasElement;
+type PreparedLogo = {
+  source: LogoSource;
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  luminance: number;
+};
+
 export interface SocialCoverInput {
   /** Program artwork (image element, or a video element for first-frame covers). */
   cover?: CanvasImageSource | null;
@@ -409,14 +419,9 @@ function drawGoldDiamond(ctx: CanvasRenderingContext2D, cx: number, cy: number, 
   ctx.restore();
 }
 
-/** The footer brand lockup: every mark drawn at the SAME visual height
- * (equal size, optically capped for ultra-wide wordmarks), side by side and
- * precisely centred on the artwork — separated by bevelled gold diamonds and
- * seated on a soft elliptical scrim (never a plate) so the whole row stays
- * crisp over any photo. The row is anchored to `bottomY` (its lowest edge)
- * and, should it ever grow past `maxTotalW` (e.g. a third program mark
- * joining the two brand marks), the whole row scales down as one so it stays
- * centred and clear of the banner's hanging film tail. */
+/** The two official logos share a centred lower-right lockup at equal
+ * visual height, separated by a bevelled gold diamond and seated on a soft
+ * elliptical scrim so both marks remain legible over the programme photo. */
 function drawBottomBrandLockup(
   ctx: CanvasRenderingContext2D,
   marks: (PreparedLogo | null)[],
