@@ -36,6 +36,7 @@ async function main() {
       PORT: String(port),
       BANKRESANEH_HOST: '127.0.0.1',
       BANKRESANEH_SEED_PATH: seedPath,
+      BANKRESANEH_STORAGE_ROOT: path.join(tempDir, 'media-storage'),
       DB_PATH: dbPath,
     },
   });
@@ -83,6 +84,34 @@ async function main() {
     assert(login.status === 200 && !!login.data.token, 'default test admin can authenticate');
     assert(login.data.user?.mustChangePassword === false, 'default admin session has no forced password-change flag');
     const token = login.data.token;
+
+    // Exercise the new local media path independently of the archive BLOB fallback.
+    const mediaForm = new FormData();
+    mediaForm.set('category', 'images');
+    mediaForm.set('file', new Blob([Buffer.from('test-image-bytes')], { type: 'image/jpeg' }), 'test.jpg');
+    const mediaUploadResponse = await fetch(base + '/api/media/upload', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token },
+      body: mediaForm,
+    });
+    const mediaUpload = await mediaUploadResponse.json().catch(() => ({}));
+    assert(mediaUploadResponse.status === 201 && /^\/api\/media\//.test(mediaUpload.url || ''),
+      'authenticated media upload stores image under stable media ID');
+    const mediaDownloadResponse = await fetch(base + mediaUpload.url, { headers: { Authorization: 'Bearer ' + token } });
+    const mediaDownload = Buffer.from(await mediaDownloadResponse.arrayBuffer());
+    assert(mediaDownloadResponse.status === 200 && mediaDownload.toString() === 'test-image-bytes',
+      'media ID downloads the exact stored bytes');
+    const mediaStats = await request('/api/media/storage', { token });
+    assert(mediaStats.status === 200 && mediaStats.data.usedBytes >= mediaDownload.length,
+      'manager can inspect current media quota usage');
+    const mediaManifest = await request('/api/media/manifest', { token });
+    assert(mediaManifest.status === 200 && mediaManifest.data.entries.some(entry => entry.id === mediaUpload.id && entry.sha256 === mediaUpload.sha256),
+      'manager migration manifest includes stable ID and SHA-256');
+    const mediaDeleteResponse = await fetch(base + mediaUpload.url, {
+      method: 'DELETE', headers: { Authorization: 'Bearer ' + token },
+    });
+    assert(mediaDeleteResponse.status === 200, 'manager can delete a stored media object');
+
     const immediateArchive = await request('/api/shows', { token });
     assert(immediateArchive.status === 200, 'admin archive permissions are available immediately after login');
 
