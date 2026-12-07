@@ -7390,6 +7390,10 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   };
 
   const handlePublish = async () => {
+    if (!canPublishOfficial) {
+      setSendResult({ ok: false, msg: 'انتشار دستی برای این نقش مجاز نیست؛ از ربات شخصی یا مسیر رسمی مجاز استفاده کنید.' });
+      return;
+    }
     if (!selectedPlatform) return;
 
     const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
@@ -7670,24 +7674,34 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
               </div>
             )}
 
-            {/* Manual fallback (download image + copy text + open platform) */}
-            <div className="flex gap-3">
-              <button
-                onClick={handlePublish}
-                disabled={!selectedPlatform}
-                className="btn-enter-premium flex-1"
-                style={{ opacity: selectedPlatform ? 1 : 0.5, cursor: selectedPlatform ? 'pointer' : 'not-allowed' }}
-              >
-                {selectedPlatform ? `📤 انتشار دستی در ${selectedPlatform}` : 'ابتدا پلتفرم را انتخاب کنید'}
-              </button>
-              <button
-                onClick={onClose}
-                className="px-6 py-3 rounded-xl text-sm font-medium"
-                style={{ background: 'rgba(107, 143, 122,0.15)', color: 'rgba(255, 255, 255, 0.9)', border: '1px solid rgba(107, 143, 122,0.3)' }}
-              >
-                انصراف
-              </button>
-            </div>
+            {canPublishOfficial ? (
+              <div className="flex gap-3">
+                <button
+                  onClick={handlePublish}
+                  disabled={!selectedPlatform}
+                  className="btn-enter-premium flex-1"
+                  style={{ opacity: selectedPlatform ? 1 : 0.5, cursor: selectedPlatform ? 'pointer' : 'not-allowed' }}
+                >
+                  {selectedPlatform ? `📤 انتشار دستی در ${selectedPlatform}` : 'ابتدا پلتفرم را انتخاب کنید'}
+                </button>
+                <button
+                  onClick={onClose}
+                  className="px-6 py-3 rounded-xl text-sm font-medium"
+                  style={{ background: 'rgba(107, 143, 122,0.15)', color: 'rgba(255, 255, 255, 0.9)', border: '1px solid rgba(107, 143, 122,0.3)' }}
+                >
+                  انصراف
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-xs" style={{ color: 'rgba(244,255,255,0.7)' }}>
+                  انتشار دستی برای این نقش بسته است؛ فقط مقصد شخصیِ تأییدشده از طریق ربات خودتان در دسترس است.
+                </div>
+                <button onClick={onClose} className="px-6 py-3 rounded-xl text-sm font-medium" style={{ background: 'rgba(107, 143, 122,0.15)', color: 'rgba(255, 255, 255, 0.9)', border: '1px solid rgba(107, 143, 122,0.3)' }}>
+                  انصراف
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
