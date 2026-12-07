@@ -1118,9 +1118,14 @@ const server = Bun.serve({
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const own = db.prepare('SELECT platform, chat_id, is_primary, updated_at FROM social_bot_credentials WHERE user_id = ? ORDER BY platform').all(user.id);
-      const result = { personal: own.map(row => ({ platform: row.platform, chatId: row.chat_id, isPrimary: !!row.is_primary, updatedAt: row.updated_at })), canDesignatePrimary: user.role === 'manager' };
+      const isDesignatedAdmin = user.role === 'admin' && !!db.prepare('SELECT 1 FROM social_official_publishers WHERE user_id = ?').get(user.id);
+      const canPublishOfficial = user.role === 'manager' || isDesignatedAdmin;
+      const result = { personal: own.map(row => ({ platform: row.platform, chatId: row.chat_id, isPrimary: !!row.is_primary, updatedAt: row.updated_at })), canDesignatePrimary: user.role === 'manager', canPublishOfficial };
       if (user.role === 'manager') {
         result.officialPublishers = db.prepare(`SELECT u.id, u.username, u.name FROM social_official_publishers p JOIN users u ON u.id = p.user_id WHERE u.role = 'admin' ORDER BY u.id`).all();
+        result.eligibleAdmins = db.prepare(`SELECT id, username, name FROM users WHERE role = 'admin' AND is_active = 1 ORDER BY id`).all();
+      }
+      if (canPublishOfficial) {
         const primary = db.prepare('SELECT platform, chat_id, user_id FROM social_bot_credentials WHERE is_primary = 1 ORDER BY platform').all();
         result.primary = primary.map(row => ({ platform: row.platform, chatId: row.chat_id, ownerUserId: row.user_id }));
       }
