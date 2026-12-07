@@ -23,5 +23,6 @@ assert(!/s\.images\[0\]|show\.images\[0\]|programImages/.test(pdfHtml));
 assert(!/programImages|show\.images|s\.images/.test(pdfFile));
 assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('organizationLogoDataUrl'));
 assert(cover.includes("const TEMPLATE_URL = '/social-banner-template.png'"));
-assert(publish.includes('fitTextToMessageLimit') && publish.includes('TELEGRAM_CAPTION_LIMIT'));
+assert(publish.includes('caption.length > captionLimit') && publish.includes('TELEGRAM_CAPTION_LIMIT'));
+assert(!publish.includes('fitTextToMessageLimit'), 'server must reject over-limit captions rather than truncate details');
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, and social-caption policy checks.');
