@@ -89,6 +89,7 @@ The Windows API service now stores newly imported programme images, transcoded M
 
 - Default Windows root: `D:\BankResaneh-Storage`.
 - Change it from **Windows → اتصال به سرور مرکزی… → انتخاب پوشه → ذخیره مسیر**. The chosen absolute path is persisted in `central-server.json` and applied after restarting the EXE.
+- This setting controls the API service running on **this computer**. Configure it on the computer that hosts the central API; connected client computers use the media directory on that central host, not their own local folders.
 - For unattended API deployments, override before starting the API process with `BANKRESANEH_STORAGE_ROOT`.
 - Categories: `images`, `videos`, `pdf`, `documents`, `backups`, and `temp`.
 - The hard application quota is 100 GiB across all categories, including temporary files and backups. Per-file limits, MIME allow-lists, atomic temp-write/rename, symlink/path-escape checks, and an inter-process quota lock are enforced.
