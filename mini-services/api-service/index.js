@@ -1777,7 +1777,7 @@ const server = Bun.serve({
     // ----- Health -----
     if (pathname === '/api/health' && method === 'GET') {
       const showsCount = db.prepare('SELECT COUNT(*) AS count FROM shows').get()?.count || 0;
-      return json({ status: 'ok', time: nowSec(), showsCount }, req);
+      return json({ status: 'ok', time: nowSec(), showsCount, mediaStorage: { ready: mediaStorageReady, limitBytes: mediaStorage.limitBytes } }, req);
     }
 
     if (pathname === '/api/rate-limit/translate' && method === 'POST') {
