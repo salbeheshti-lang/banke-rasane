@@ -12,7 +12,7 @@
 import { Database } from 'bun:sqlite';
 import { createHash, randomBytes, scrypt, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { promisify } from 'node:util';
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, copyFileSync, unlinkSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { validateShowVideos } from './video-validation.mjs';
 import { transcodeVideoToMp4, VIDEO_TRANSCODE_LIMITS } from './video-transcode.mjs';
@@ -1209,6 +1209,30 @@ const server = Bun.serve({
       if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
       try { return json(await mediaStorage.stats(), req); }
       catch (error) { return json({ error: 'خواندن وضعیت فضای ذخیره‌سازی ناموفق بود: ' + error.message }, 500, req); }
+    }
+
+    if (pathname === '/api/media/backup-database' && method === 'POST') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
+        return permissionFailure(req, 'فقط مدیر می‌تواند از پایگاه داده نسخه پشتیبان بگیرد');
+      }
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      const backupId = randomBytes(16).toString('hex');
+      const temporaryBackupPath = join(mediaStorage.root, 'temp', backupId + '.sqlite');
+      try {
+        // VACUUM INTO creates a consistent SQLite snapshot, including committed WAL data.
+        db.exec("VACUUM INTO '" + temporaryBackupPath.replace(/'/g, "''") + "'");
+        const backupBytes = readFileSync(temporaryBackupPath);
+        unlinkSync(temporaryBackupPath);
+        const stored = await mediaStorage.store('backups', backupBytes, 'application/x-sqlite3');
+        if (!stored.ok) return json({ error: stored.error || 'ذخیره نسخه پشتیبان ناموفق بود' }, stored.status || 413, req);
+        logActivity(user, 'backup_database', 'backup', stored.id, 'SQLite snapshot; bytes=' + stored.size);
+        return json({ ...stored, fileName: 'bankresaneh-' + new Date().toISOString().replace(/[:.]/g, '-') + '.sqlite' }, 201, req);
+      } catch (error) {
+        try { unlinkSync(temporaryBackupPath); } catch {}
+        return json({ error: 'تهیه نسخه پشتیبان ناموفق بود: ' + error.message }, 500, req);
+      }
     }
 
     if (pathname === '/api/media/upload' && method === 'POST') {
