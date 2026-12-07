@@ -287,6 +287,7 @@ db.exec(`
     updated_at INTEGER NOT NULL DEFAULT 0
   );
 `);
+addColumnIfMissing('genre_files', 'media_id', "TEXT NOT NULL DEFAULT ''");
 
 // Track one-time data migrations so intentionally cleared fields are never
 // repopulated from the bundled seed on every application launch.
@@ -1982,7 +1983,7 @@ const server = Bun.serve({
       const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
       if (!user) return permissionFailure(req, 'برای دریافت فایل وارد شوید');
       const genreId = genreFileMatch[1];
-      const file = db.prepare('SELECT file_name, mime_type, data, size, updated_at FROM genre_files WHERE genre_id = ?').get(genreId);
+      const file = db.prepare('SELECT file_name, mime_type, data, media_id, size, updated_at FROM genre_files WHERE genre_id = ?').get(genreId);
       if (!file) return json({ error: 'فایلی برای این ژانر ثبت نشده است' }, 404, req);
 
       if (url.searchParams.get('download') !== '1') {
@@ -1994,7 +1995,14 @@ const server = Bun.serve({
         }, req);
       }
 
-      const bytes = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data);
+      let bytes;
+      if (file.media_id) {
+        const stored = mediaStorageReady ? await mediaStorage.get(file.media_id) : null;
+        if (!stored || stored.category !== 'documents') return json({ error: 'فایل پیوست در فضای ذخیره‌سازی پیدا نشد' }, 503, req);
+        bytes = stored.bytes;
+      } else {
+        bytes = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data);
+      }
       const origin = getCorsHeader(req);
       return new Response(bytes, {
         status: 200,
@@ -2041,26 +2049,35 @@ const server = Bun.serve({
       if (!mimeType) return json({ error: 'فقط فایل‌های PDF، Excel و CSV مجاز هستند' }, 415, req);
       const bytes = new Uint8Array(await file.arrayBuffer());
       const genreId = genreFileMatch[1];
+      const previous = db.prepare('SELECT media_id FROM genre_files WHERE genre_id = ?').get(genreId);
+      const stored = mediaStorageReady ? await mediaStorage.store('documents', Buffer.from(bytes), mimeType) : null;
+      if (stored && !stored.ok) return json({ error: stored.error || 'فضای ذخیره‌سازی اسناد کافی نیست' }, stored.status || 413, req);
+      const mediaId = stored?.ok ? stored.id : '';
+      const legacyBytes = stored?.ok ? new Uint8Array(0) : bytes;
       db.prepare(`
-        INSERT INTO genre_files (genre_id, file_name, mime_type, data, size, updated_by, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO genre_files (genre_id, file_name, mime_type, data, media_id, size, updated_by, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(genre_id) DO UPDATE SET
           file_name = excluded.file_name,
           mime_type = excluded.mime_type,
           data = excluded.data,
+          media_id = excluded.media_id,
           size = excluded.size,
           updated_by = excluded.updated_by,
           updated_at = excluded.updated_at
-      `).run(genreId, fileName, mimeType, bytes, bytes.byteLength, user.id, nowSec());
-      logActivity(user, 'upload_genre_file', 'genre', genreId, 'Uploaded ' + fileName);
-      return json({ success: true, name: fileName, type: mimeType, size: bytes.byteLength }, req);
+      `).run(genreId, fileName, mimeType, legacyBytes, mediaId, bytes.byteLength, user.id, nowSec());
+      if (previous?.media_id && previous.media_id !== mediaId) await mediaStorage.remove(previous.media_id).catch(() => {});
+      logActivity(user, 'upload_genre_file', 'genre', genreId, 'Uploaded ' + fileName + (mediaId ? '; media_id=' + mediaId : '; legacy DB BLOB'));
+      return json({ success: true, name: fileName, type: mimeType, size: bytes.byteLength, mediaId: mediaId || null }, req);
     }
 
     if (genreFileMatch && method === 'DELETE') {
       const user = requireRole(req, ['admin', 'manager', 'editor']);
       if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر را حذف کند');
+      const previous = db.prepare('SELECT media_id FROM genre_files WHERE genre_id = ?').get(genreFileMatch[1]);
       const result = db.prepare('DELETE FROM genre_files WHERE genre_id = ?').run(genreFileMatch[1]);
       if (!result.changes) return json({ error: 'فایلی برای این ژانر ثبت نشده است' }, 404, req);
+      if (previous?.media_id) await mediaStorage.remove(previous.media_id).catch(() => {});
       logActivity(user, 'delete_genre_file', 'genre', genreFileMatch[1], 'Deleted genre attachment');
       return json({ success: true }, req);
     }
