@@ -245,7 +245,8 @@ db.exec(`
     updated_at INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(user_id, platform)
   );
-  CREATE UNIQUE INDEX IF NOT EXISTS idx_social_one_primary ON social_bot_credentials(is_primary) WHERE is_primary = 1;
+  DROP INDEX IF EXISTS idx_social_one_primary;
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_social_one_primary ON social_bot_credentials(platform) WHERE is_primary = 1;
   CREATE TABLE IF NOT EXISTS social_official_publishers (
     user_id INTEGER PRIMARY KEY,
     designated_by INTEGER NOT NULL,
@@ -1117,11 +1118,11 @@ const server = Bun.serve({
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const own = db.prepare('SELECT platform, chat_id, is_primary, updated_at FROM social_bot_credentials WHERE user_id = ? ORDER BY platform').all(user.id);
-      const result = { personal: own.map(row => ({ platform: row.platform, chatId: row.chat_id, isPrimary: !!row.is_primary, updatedAt: row.updated_at })), canDesignatePrimary: user.role === 'manager' || isSuperAdmin(user) };
-      if (user.role === 'manager' || isSuperAdmin(user)) {
+      const result = { personal: own.map(row => ({ platform: row.platform, chatId: row.chat_id, isPrimary: !!row.is_primary, updatedAt: row.updated_at })), canDesignatePrimary: user.role === 'manager' };
+      if (user.role === 'manager') {
         result.officialPublishers = db.prepare(`SELECT u.id, u.username, u.name FROM social_official_publishers p JOIN users u ON u.id = p.user_id WHERE u.role = 'admin' ORDER BY u.id`).all();
-        const primary = db.prepare('SELECT platform, chat_id, user_id FROM social_bot_credentials WHERE is_primary = 1').get();
-        result.primary = primary ? { platform: primary.platform, chatId: primary.chat_id, ownerUserId: primary.user_id } : null;
+        const primary = db.prepare('SELECT platform, chat_id, user_id FROM social_bot_credentials WHERE is_primary = 1 ORDER BY platform').all();
+        result.primary = primary.map(row => ({ platform: row.platform, chatId: row.chat_id, ownerUserId: row.user_id }));
       }
       return json(result, req);
     }
@@ -1138,7 +1139,7 @@ const server = Bun.serve({
       if (!['telegram', 'bale'].includes(platform) || !/^[0-9]+:[A-Za-z0-9_-]{20,}$/.test(token) || !chatId || chatId.length > 200) {
         return json({ error: 'پلتفرم، توکن یا شناسه مقصد معتبر نیست' }, 400, req);
       }
-      if (requestPrimary && user.role !== 'manager' && !isSuperAdmin(user)) return json({ error: 'فقط مدیر می‌تواند ربات اصلی سازمان را تعیین کند' }, 403, req);
+      if (requestPrimary && user.role !== 'manager') return json({ error: 'فقط مدیر می‌تواند ربات اصلی سازمان را تعیین کند' }, 403, req);
       const keyText = String(process.env.BANKRESANEH_SOCIAL_ENCRYPTION_KEY || '').trim();
       let key;
       try {
@@ -1152,7 +1153,7 @@ const server = Bun.serve({
         if (!me?.ok) return json({ error: 'توکن ربات معتبر نیست' }, 400, req);
         const chatRes = await fetch(`${apiBase}/bot${token}/getChat?chat_id=${encodeURIComponent(chatId)}`, { signal: AbortSignal.timeout(15000) });
         const chat = await chatRes.json();
-        if (!chat?.ok) return json({ error: 'ربات به کانال یا مقصد انتخاب‌شده دسترسی ندارد' }, 400, req);
+        if (!chat?.ok || chat.result?.type !== 'channel') return json({ error: 'مقصد باید کانال باشد و ربات به آن دسترسی داشته باشد' }, 400, req);
         const memberRes = await fetch(`${apiBase}/bot${token}/getChatMember?chat_id=${encodeURIComponent(chatId)}&user_id=${encodeURIComponent(me.result.id)}`, { signal: AbortSignal.timeout(15000) });
         const member = await memberRes.json();
         if (!member?.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
@@ -1166,7 +1167,7 @@ const server = Bun.serve({
       const ciphertext = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
       const authTag = cipher.getAuthTag();
       db.transaction(() => {
-        if (requestPrimary) db.prepare('UPDATE social_bot_credentials SET is_primary = 0 WHERE is_primary = 1').run();
+        if (requestPrimary) db.prepare('UPDATE social_bot_credentials SET is_primary = 0 WHERE platform = ? AND is_primary = 1').run(platform);
         db.prepare(`INSERT INTO social_bot_credentials (user_id, platform, chat_id, token_ciphertext, token_iv, token_auth_tag, is_primary, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(user_id, platform) DO UPDATE SET chat_id=excluded.chat_id, token_ciphertext=excluded.token_ciphertext, token_iv=excluded.token_iv, token_auth_tag=excluded.token_auth_tag, is_primary=excluded.is_primary, updated_at=excluded.updated_at`)
@@ -1182,16 +1183,15 @@ const server = Bun.serve({
       const platform = String(url.searchParams.get('platform') || '');
       if (!['telegram', 'bale'].includes(platform)) return json({ error: 'پلتفرم نامعتبر است' }, 400, req);
       const existing = db.prepare('SELECT is_primary FROM social_bot_credentials WHERE user_id = ? AND platform = ?').get(user.id, platform);
-      if (existing?.is_primary && user.role !== 'manager' && !isSuperAdmin(user)) return json({ error: 'فقط مدیر می‌تواند ربات اصلی سازمان را حذف کند' }, 403, req);
+      if (existing?.is_primary && user.role !== 'manager') return json({ error: 'فقط مدیر می‌تواند ربات اصلی سازمان را حذف کند' }, 403, req);
       db.prepare('DELETE FROM social_bot_credentials WHERE user_id = ? AND platform = ?').run(user.id, platform);
       logActivity(user, 'delete_social_bot', 'social_bot', platform, 'Removed own bot configuration');
       return json({ success: true }, req);
     }
 
     if (pathname === '/api/social-bot/official-publishers' && method === 'PUT') {
-      const manager = requireRole(req, ['manager']);
-      if (!manager && !isSuperAdmin(requireUser(req))) return permissionFailure(req, 'فقط مدیر می‌تواند ادمین‌های مجاز انتشار در کانال اصلی را تعیین کند');
-      const actor = manager || requireUser(req);
+      const actor = requireRole(req, ['manager']);
+      if (!actor) return permissionFailure(req, 'فقط مدیر می‌تواند ادمین‌های مجاز انتشار در کانال اصلی را تعیین کند');
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       const ids = Array.isArray(body?.userIds) ? [...new Set(body.userIds.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))] : null;
