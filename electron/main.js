@@ -246,6 +246,10 @@ async function startApiService() {
       BANKRESANEH_HOST: '127.0.0.1',
       DB_PATH: dbPath,
       BANKRESANEH_DATA_DIR: userData,
+      // Local media lives outside the SQLite user-data folder so large images
+      // and videos do not inflate the database or slow down in-place updates.
+      BANKRESANEH_STORAGE_ROOT: process.env.BANKRESANEH_STORAGE_ROOT ||
+        (process.platform === 'win32' ? 'D:\\BankResaneh-Storage' : path.join(userData, 'BankResaneh-Storage')),
       BANKRESANEH_SEED_PATH: seedPath,
       BANKRESANEH_STARTUP_TOKEN: STARTUP_TOKEN,
     },
