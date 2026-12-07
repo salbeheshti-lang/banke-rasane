@@ -190,6 +190,7 @@ export function createMediaStorage(options = {}) {
         return {
           ok: true, id, category, mime, size: buffer.length, sha256,
           url: '/api/media/' + id,
+          fileName: id + '.' + extension,
           usedBytes: nextUsage.usedBytes, limitBytes, availableBytes: nextUsage.availableBytes,
         };
       } catch (error) {
@@ -204,13 +205,13 @@ export function createMediaStorage(options = {}) {
     const found = await findFile(id);
     if (!found) return null;
     const bytes = await fs.readFile(found.path);
-    return { id: found.id, category: found.category, mime: found.mime, size: bytes.length, bytes };
+    return { id: found.id, category: found.category, mime: found.mime, size: bytes.length, fileName: found.name, bytes };
   }
 
   async function getInfo(id) {
     const found = await findFile(id);
     if (!found) return null;
-    return { id: found.id, category: found.category, mime: found.mime, size: found.size };
+    return { id: found.id, category: found.category, mime: found.mime, size: found.size, fileName: found.name };
   }
 
   async function readRange(id, start, end) {
@@ -224,7 +225,7 @@ export function createMediaStorage(options = {}) {
       const bytes = Buffer.alloc(length);
       const result = await handle.read(bytes, 0, length, safeStart);
       return {
-        id: found.id, category: found.category, mime: found.mime, size: found.size,
+        id: found.id, category: found.category, mime: found.mime, size: found.size, fileName: found.name,
         start: safeStart, end: safeStart + result.bytesRead - 1,
         bytes: result.bytesRead === length ? bytes : bytes.subarray(0, result.bytesRead),
       };
@@ -248,6 +249,7 @@ export function createMediaStorage(options = {}) {
         const extension = path.extname(name).slice(1).toLowerCase();
         entries.push({
           id: path.basename(name, path.extname(name)),
+          fileName: name,
           category,
           mime: [...MIME_EXTENSIONS].find(([, ext]) => ext === extension)?.[0] || 'application/octet-stream',
           size: stat.size,
