@@ -36,6 +36,9 @@ jobs:
       - name: Test Electron main-frame navigation policy
         run: bun run test:electron-navigation
 
+      - name: Test central-server selection, validation and fallback
+        run: bun run test:central-server
+
       - name: Test Persian ZWNJ and ambiguous-word preservation
         run: bun run test:persian-text
 
