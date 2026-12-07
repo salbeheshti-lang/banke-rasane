@@ -20,8 +20,6 @@
  * loaded (offline/PWA edge cases), so publishing never breaks.
  */
 
-import { fixZwnj } from './persian-text';
-
 export interface SocialCoverInput {
   /** Program artwork (image element, or a video element for first-frame covers). */
   cover?: CanvasImageSource | null;
@@ -30,36 +28,6 @@ export interface SocialCoverInput {
   organizationLogo?: HTMLImageElement | null;
   width?: number;
   height?: number;
-}
-
-/** The client's banner template asset (transparent PNG, 2474×695 = 3× native). */
-const TEMPLATE_URL = '/social-banner-template.png';
-/** Native aspect ratio of the template (width / height). */
-const TEMPLATE_ASPECT = 2474 / 695;
-
-// Geometry measured on the template (fractions of its bounding box):
-const TEMPLATE = {
-  /** Clean dark-glass zone of the main hero panel — the title area. */
-  title: { x0: 0.300, y0: 0.250, x1: 0.811, y1: 0.700 },
-} as const;
-
-let templatePromise: Promise<HTMLImageElement | null> | null = null;
-
-/** Load (and cache) the client's banner template; resolves null on failure. */
-function loadBannerTemplate(): Promise<HTMLImageElement | null> {
-  if (!templatePromise) {
-    templatePromise = new Promise((resolve) => {
-      if (typeof window === 'undefined') {
-        resolve(null);
-        return;
-      }
-      const image = new window.Image();
-      image.onload = () => resolve(image.naturalWidth > 0 ? image : null);
-      image.onerror = () => resolve(null);
-      image.src = TEMPLATE_URL;
-    });
-  }
-  return templatePromise;
 }
 
 /** The app's own main logo (بانک رسانه) seated in the cover's footer lockup. */
@@ -125,143 +93,6 @@ function goldLinearGradient(ctx: CanvasRenderingContext2D, x0: number, y0: numbe
   grad.addColorStop(0.72, '#C88F1D');
   grad.addColorStop(1, '#8A5A0A');
   return grad;
-}
-
-/** Soft dark silhouette of the template, blurred and offset — seats the
- * banner on the artwork with cinematic depth. */
-function drawTemplateShadow(ctx: CanvasRenderingContext2D, tpl: HTMLImageElement, x: number, y: number, w: number, h: number) {
-  const off = document.createElement('canvas');
-  off.width = Math.max(2, Math.round(tpl.naturalWidth / 3));
-  off.height = Math.max(2, Math.round(tpl.naturalHeight / 3));
-  const octx = off.getContext('2d');
-  if (!octx) return;
-  octx.drawImage(tpl, 0, 0, off.width, off.height);
-  octx.globalCompositeOperation = 'source-in';
-  octx.fillStyle = 'rgba(2, 12, 8, 0.58)';
-  octx.fillRect(0, 0, off.width, off.height);
-  ctx.save();
-  try {
-    ctx.filter = `blur(${Math.max(6, h * 0.045)}px)`;
-  } catch {
-    /* crisp shadow fallback */
-  }
-  ctx.drawImage(off, x + w * 0.006, y + h * 0.055, w, h);
-  ctx.restore();
-}
-
-/** Typeset the program name (RTL, auto-fit) in warm white with a soft gold
- * ambience — matching the template's cream/gold highlight palette. */
-function drawProgramName(
-  ctx: CanvasRenderingContext2D,
-  rawName: string,
-  cx: number,
-  cy: number,
-  maxW: number,
-  maxFontSize: number,
-  minFontSize: number
-) {
-  const family = 'Vazirmatn, Tahoma, sans-serif';
-  // Repair the نیم‌فاصله the machine translator stripped ("گفتوگومحور" →
-  // "گفت‌وگو‌محور") so the typeset name reads correctly on the cover.
-  const name = fixZwnj(String(rawName || 'برنامه منتخب')
-    .replace(/\s+/g, ' ')
-    .replace(/\s+-\s+/g, ' – ')
-    .trim()) || 'برنامه منتخب';
-  // Persian/Arabic names need an RTL paragraph direction; Latin names must
-  // stay LTR or bidi reordering detaches dashes and punctuation.
-  const isRtl = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(name);
-  const measure = (text: string, size: number) => {
-    ctx.font = `900 ${size}px ${family}`;
-    return ctx.measureText(text).width;
-  };
-  const fitSize = (text: string, start: number, min: number) => {
-    let size = start;
-    while (size > min && measure(text, size) > maxW) size -= 2;
-    return size;
-  };
-
-  let lines: string[] = [name];
-  let size = fitSize(name, maxFontSize, minFontSize);
-  // Long names read better as two balanced lines at a larger size than one
-  // cramped line — switch when the split gains meaningful size.
-  if (name.includes(' ')) {
-    // Glue dashes to the preceding word so a line never starts or ends with
-    // a dangling "–" token.
-    const words = name
-      .split(' ')
-      .reduce<string[]>((acc, word) => {
-        if (word === '–' && acc.length) acc[acc.length - 1] += ' –';
-        else acc.push(word);
-        return acc;
-      }, []);
-    let bestSplit: [string, string] | null = null;
-    let bestDiff = Infinity;
-    for (let i = 1; i < words.length; i++) {
-      const a = words.slice(0, i).join(' ');
-      const b = words.slice(i).join(' ');
-      const diff = Math.abs(measure(a, 60) - measure(b, 60));
-      if (diff < bestDiff) {
-        bestDiff = diff;
-        bestSplit = [a, b];
-      }
-    }
-    if (bestSplit) {
-      const twoLineMax = Math.round(maxFontSize * 0.78);
-      const twoSize = Math.min(
-        fitSize(bestSplit[0], twoLineMax, minFontSize),
-        fitSize(bestSplit[1], twoLineMax, minFontSize)
-      );
-      if (twoSize > size * 1.16 && twoSize >= minFontSize) {
-        lines = [bestSplit[0], bestSplit[1]];
-        size = twoSize;
-      }
-    }
-  }
-
-  ctx.save();
-  ctx.direction = isRtl ? 'rtl' : 'ltr';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const lineH = size * 1.14;
-  const startY = cy - (lines.length - 1) * (lineH / 2);
-  ctx.font = `900 ${size}px ${family}`;
-  lines.forEach((line, index) => {
-    // Warm gold ambient halo behind the lettering.
-    ctx.shadowColor = 'rgba(245, 197, 66, 0.30)';
-    ctx.shadowBlur = size * 0.34;
-    ctx.shadowOffsetY = 0;
-    ctx.fillStyle = '#F5C542';
-    ctx.fillText(line, cx, startY + index * lineH);
-    // Main pass: warm-white letters with a dark drop shadow for contrast.
-    ctx.shadowColor = 'rgba(1, 10, 7, 0.66)';
-    ctx.shadowBlur = size * 0.16;
-    ctx.shadowOffsetY = size * 0.045;
-    const fill = ctx.createLinearGradient(0, startY + index * lineH - size * 0.6, 0, startY + index * lineH + size * 0.6);
-    fill.addColorStop(0, '#FFFFFF');
-    fill.addColorStop(0.62, '#FFFEF6');
-    fill.addColorStop(1, '#F4E3AC');
-    ctx.fillStyle = fill;
-    ctx.fillText(line, cx, startY + index * lineH);
-  });
-  ctx.restore();
-}
-
-/** A drawable logo source (an image, or a processed canvas). */
-type LogoSource = HTMLImageElement | HTMLCanvasElement;
-
-/** A logo prepared for optimal display: background keyed out when the file
- * had a solid one, transparent margins trimmed so the mark sits as large and
- * centred as possible, plus a luminance probe used to decide whether it needs
- * the light-lift treatment to stay readable on the dark glass panel. */
-interface PreparedLogo {
-  source: LogoSource;
-  /** Source crop (tight bounding box of the visible mark). */
-  sx: number;
-  sy: number;
-  sw: number;
-  sh: number;
-  /** Average luminance of the visible mark (0–255). */
-  luminance: number;
 }
 
 /** When a logo file carries its own solid background (a JPEG export, a PNG
@@ -610,80 +441,10 @@ function drawBottomBrandLockup(
   });
 }
 
-/** Hand-drawn safety net used only when the template asset fails to load. */
-function drawFallbackBanner(
-  ctx: CanvasRenderingContext2D,
-  bx: number,
-  by: number,
-  bw: number,
-  bh: number,
-  programName: string
-) {
-  const padX = bw * 0.06;
-  const panelH = bh * 0.56;
-  const y = by + bh * 0.24;
-  const h = panelH;
-  const x0 = bx + padX;
-  const x1 = bx + bw - padX;
-  const skew = bh * 0.09;
-  ctx.save();
-  // Contact shadow.
-  ctx.save();
-  try { ctx.filter = `blur(${bh * 0.05}px)`; } catch { /* noop */ }
-  ctx.fillStyle = 'rgba(2, 12, 8, 0.5)';
-  ctx.beginPath();
-  ctx.moveTo(x0 + skew + bw * 0.008, y + bh * 0.07);
-  ctx.lineTo(x1 + skew + bw * 0.008, y + bh * 0.07);
-  ctx.lineTo(x1 - skew + bw * 0.008, y + h + bh * 0.07);
-  ctx.lineTo(x0 - skew + bw * 0.008, y + h + bh * 0.07);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-  // Emerald glass body (parallelogram).
-  const body = ctx.createLinearGradient(x0, y, x1, y + h);
-  body.addColorStop(0, 'rgba(8, 46, 34, 0.97)');
-  body.addColorStop(0.5, 'rgba(16, 76, 52, 0.95)');
-  body.addColorStop(1, 'rgba(5, 30, 23, 0.98)');
-  ctx.fillStyle = body;
-  ctx.beginPath();
-  ctx.moveTo(x0 + skew, y);
-  ctx.lineTo(x1 + skew, y);
-  ctx.lineTo(x1 - skew, y + h);
-  ctx.lineTo(x0 - skew, y + h);
-  ctx.closePath();
-  ctx.fill();
-  // Gold bevelled frame (outer + inner seam).
-  ctx.strokeStyle = goldLinearGradient(ctx, x0, y, x1, y + h);
-  ctx.lineWidth = bh * 0.014;
-  ctx.beginPath();
-  ctx.moveTo(x0 + skew, y);
-  ctx.lineTo(x1 + skew, y);
-  ctx.lineTo(x1 - skew, y + h);
-  ctx.lineTo(x0 - skew, y + h);
-  ctx.closePath();
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(90, 58, 8, 0.6)';
-  ctx.lineWidth = bh * 0.004;
-  ctx.beginPath();
-  ctx.moveTo(x0 + skew - bh * 0.012, y - bh * 0.012);
-  ctx.lineTo(x1 + skew + bh * 0.012, y - bh * 0.012);
-  ctx.lineTo(x1 - skew + bh * 0.012, y + h + bh * 0.012);
-  ctx.lineTo(x0 - skew + bh * 0.012, y + h + bh * 0.012);
-  ctx.closePath();
-  ctx.stroke();
-  ctx.restore();
-  // Content on the fallback panel — the program name, centred on the glass.
-  const nameCx = (x0 + x1) / 2 + bw * 0.02;
-  const nameCy = y + h * 0.5;
-  drawProgramName(ctx, programName, nameCx, nameCy, (x1 - x0) * 0.68, bh * 0.185, bh * 0.095);
-}
-
 /**
- * Compose the full 16:9 social cover (default 1920×1080): the program artwork
- * fills the frame edge-to-edge, the client's broadcast banner template is
- * overlaid carrying the program name, and both brand logos sit side by side
- * in a small equal-height footer lockup on the artwork below the banner.
- * Returns the canvas.
+ * Compose the approved 16:9 programme image: original artwork, multilayer
+ * metallic-gold glass frame and the two official logos. No banner or
+ * programme-name lettering is drawn on the image.
  */
 export async function composeSocialCover16x9(input: SocialCoverInput): Promise<HTMLCanvasElement> {
   const W = input.width ?? 1920;
@@ -757,7 +518,7 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
     ctx,
     [appMark, organizationMark],
     W / 2,
-    H - inset * 1.65,
+    H - inset - H * 0.035,
     Math.min(H * 0.095, H * 0.12),
     W * 0.66,
   );
