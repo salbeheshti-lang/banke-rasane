@@ -187,6 +187,8 @@ async function testCentralServer(rawUrl, options = {}) {
         ok: true,
         status: 'ok',
         showsCount: typeof data.showsCount === 'number' ? data.showsCount : null,
+        mediaStorageReady: typeof data.mediaStorage?.ready === 'boolean' ? data.mediaStorage.ready : null,
+        mediaStorageLimitBytes: typeof data.mediaStorage?.limitBytes === 'number' ? data.mediaStorage.limitBytes : null,
         url: validated.origin,
       };
     }
