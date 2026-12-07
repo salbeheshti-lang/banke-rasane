@@ -106,9 +106,13 @@ export async function POST(request: NextRequest) {
       signal: AbortSignal.timeout(10_000),
     });
     if (logoResponse.ok) {
-      const mime = logoResponse.headers.get('content-type') || 'image/png';
-      const encoded = Buffer.from(await logoResponse.arrayBuffer()).toString('base64');
-      logoDataUrl = `data:${mime};base64,${encoded}`;
+      const logoBytes = Buffer.from(await logoResponse.arrayBuffer());
+      // An empty/invalid settings-logo response must not mask the bundled
+      // official organization logo fallback.
+      if (logoBytes.byteLength >= 100) {
+        const mime = logoResponse.headers.get('content-type') || 'image/png';
+        logoDataUrl = `data:${mime};base64,${logoBytes.toString('base64')}`;
+      }
     }
     const clientLogoDataUrl = getClientLogoDataUrl();
     const appLogoDataUrl = getAppLogoDataUrl();
@@ -187,16 +191,13 @@ export async function POST(request: NextRequest) {
         section: { fontSize: 14, bold: true, color: brandGreen, margin: [0, 16, 0, 8] },
         small: { fontSize: 8, color: '#64748B' },
       },
-      header: (page: number) => {
-        // The cover page (page 1) has its own full logo block; skip the
-        // running header there to avoid duplication.
-        if (page === 1) return null;
-        return {
-          margin: [32, 14, 32, 4],
-          columns: headerColumns,
-          columnGap: 8,
-        };
-      },
+      // Both official logos are required in the running header on EVERY
+      // page, including the cover (the cover also keeps its larger logo block).
+      header: () => ({
+        margin: [32, 8, 32, 4],
+        columns: headerColumns,
+        columnGap: 8,
+      }),
       footer: (page: number, pages: number) => {
         if (page === 1) return null;
         return {
