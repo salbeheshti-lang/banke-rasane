@@ -1198,8 +1198,8 @@ const server = Bun.serve({
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       if (!body || typeof body !== 'object' || Array.isArray(body) ||
-          Object.keys(body).some(key => !['platform', 'destination', 'showNums'].includes(key))) {
-        return json({ error: 'فقط پلتفرم، نوع مقصد و شناسه برنامه‌های آرشیو پذیرفته می‌شود' }, 400, req);
+          Object.keys(body).some(key => !['platform', 'token', 'chatId', 'isPrimary'].includes(key))) {
+        return json({ error: 'فقط پلتفرم، توکن ربات، شناسه کانال و وضعیت توکن اصلی پذیرفته می‌شود' }, 400, req);
       }
       const platform = String(body?.platform || '');
       const token = String(body?.token || '').trim();
@@ -1295,6 +1295,10 @@ const server = Bun.serve({
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
+      if (!body || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some(key => !['platform', 'destination', 'showNums'].includes(key))) {
+        return json({ error: 'فقط پلتفرم، نوع مقصد و شناسه برنامه‌های آرشیو پذیرفته می‌شود' }, 400, req);
+      }
       const platform = String(body?.platform || '');
       const destination = String(body?.destination || '');
       if (!['telegram', 'bale'].includes(platform) || !['official', 'personal'].includes(destination)) {
