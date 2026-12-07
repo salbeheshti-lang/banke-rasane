@@ -39,6 +39,9 @@ jobs:
       - name: Test central-server selection, validation and fallback
         run: bun run test:central-server
 
+      - name: Test 100 GiB local media storage quota and path safety
+        run: bun run test:media-storage
+
       - name: Test Persian ZWNJ and ambiguous-word preservation
         run: bun run test:persian-text
 
