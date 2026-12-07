@@ -7452,7 +7452,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     const legacyImageList = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
     const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
       || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\//i.test(value as string) || /^https:\/\//i.test(value as string)))
-      || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
+      || undefined;
     if (typeof coverSource === 'string') {
       try {
         cover = await loadImage(coverSource);
