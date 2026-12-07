@@ -29,7 +29,7 @@ assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('org
 assert(cover.includes("const TEMPLATE_URL = '/social-banner-template.png'"));
 assert(api.includes("import { composeBrandedSocialCover } from './social-cover.mjs'") && api.includes('composeBrandedSocialCover({'), 'direct Bale/Telegram publishing must use the server-composed branded cover');
 assert(serverCover.includes("asset('social-banner-template.png')") && serverCover.includes("asset('client-logo-white.png')") && serverCover.includes("asset('banke-rasane-logo.png')"), 'server cover must use the official template and both official logos');
-assert(apiDockerfile.includes('COPY mini-services/api-service/social-cover.mjs') && apiDockerfile.includes('COPY public/social-banner-template.png') && apiDockerfile.includes('fonts-noto-core'), 'Render API container must package the cover renderer, official assets and Persian font');
+assert(apiDockerfile.includes('COPY mini-services/api-service/social-cover.mjs') && apiDockerfile.includes('COPY mini-services/api-service/media-storage.mjs') && apiDockerfile.includes('COPY public/social-banner-template.png') && apiDockerfile.includes('fonts-noto-core'), 'API container must package the cover renderer, media storage, official assets and Persian font');
 // Social publishing security regression checks for the manager-controlled channel model.
 // Social publishing must be a narrow ID-only proxy. The API owns role checks,
 // credential decryption, destination selection, caption construction and audit.
