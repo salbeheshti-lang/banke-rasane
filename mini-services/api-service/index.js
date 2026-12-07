@@ -18,6 +18,7 @@ import { validateShowVideos } from './video-validation.mjs';
 import { transcodeVideoToMp4, VIDEO_TRANSCODE_LIMITS } from './video-transcode.mjs';
 import { importImageFromUrl, optimizeImageBuffer } from './image-import.mjs';
 import { composeBrandedSocialCover } from './social-cover.mjs';
+import { mediaStorage } from './media-storage.mjs';
 
 const PORT = parseInt(process.env.PORT || '3002', 10);
 // Bind to loopback by default. Public/server deployments must opt in explicitly.
@@ -1138,6 +1139,15 @@ function seedShows() {
 const databaseHadUsersBeforeStartup = (db.prepare('SELECT COUNT(*) AS c FROM users').get()?.c || 0) > 0;
 await seedDefaultAdmin();
 seedShows();
+
+let mediaStorageReady = false;
+try {
+  const storageInfo = await mediaStorage.init();
+  mediaStorageReady = true;
+  console.log('[media-storage] ready at ' + storageInfo.root + ' (100 GiB hard quota)');
+} catch (error) {
+  console.error('[media-storage] unavailable; legacy DB-backed media remains active:', error.message);
+}
 
 // Mark the first user (id=1) as super admin — cannot be deleted or demoted.
 // Runs AFTER seeding so the row exists. Safe to call on every startup (idempotent).
