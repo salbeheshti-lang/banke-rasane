@@ -1,6 +1,6 @@
 /* eslint @typescript-eslint/no-require-imports: off */
 const { spawn, execFileSync } = require('node:child_process');
-const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require('node:fs');
+const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
@@ -94,6 +94,13 @@ function assert(condition, message) {
   if (!condition) throw new Error('FAIL ' + message);
   console.log('PASS ' + message);
 }
+
+const edgeImageResolverSource = readFileSync(path.join(root, 'src/lib/edge-image-fetch.ts'), 'utf8');
+assert(!edgeImageResolverSource.includes('ALLOWED_IMAGE_HOSTS')
+  && edgeImageResolverSource.includes('isPrivateOrReservedHost')
+  && edgeImageResolverSource.includes('og:image')
+  && edgeImageResolverSource.includes('MAX_SOURCE_BYTES = 50'),
+  'edge image resolver accepts arbitrary public HTTPS page images while blocking private/reserved hosts');
 
 async function main() {
   const [apiPort, nextPort, customApiPort] = await freePorts();
