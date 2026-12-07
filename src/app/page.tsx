@@ -7204,7 +7204,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     text: [...shows].sort((a, b) => a.num - b.num)
       .map((show) => buildProgramPostText(show, TELEGRAM_MESSAGE_LIMIT).text)
       .filter(Boolean)
-      .join('\\n\\n')
+      .join('\n\n')
       .trim(),
   }), [shows]);
   const [postText, setPostText] = useState(initialPost.text);
