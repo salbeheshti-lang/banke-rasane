@@ -131,10 +131,9 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
       section: { fontSize: 14, bold: true, color: brandGreen, margin: [0, 16, 0, 8] },
       small: { fontSize: 8, color: '#64748B' },
     },
-    header: (page: number) => {
-      if (page === 1) return null;
-      return { margin: [32, 14, 32, 4], columns: headerColumns, columnGap: 8 };
-    },
+    // Keep both official logos in the running header on EVERY page,
+    // including the cover; the cover also carries the larger logo lockup.
+    header: () => ({ margin: [32, 8, 32, 4], columns: headerColumns, columnGap: 8 }),
     footer: (page: number, pages: number) => {
       if (page === 1) return null;
       return {
