@@ -2540,6 +2540,23 @@ const server = Bun.serve({
       const newName = body.name ?? target.name;
       const newActive = body.isActive !== undefined ? (body.isActive ? 1 : 0) : target.is_active;
       db.prepare('UPDATE users SET name = ?, role = ?, is_active = ?, permissions = ? WHERE id = ?').run(newName, newRole, newActive, newPerms, id);
+      // Revoke organization publishing authority immediately when a designated
+      // admin loses the admin role or is suspended. A demoted manager's primary
+      // token and publisher designations must not survive the role change.
+      if (target.role === 'admin' && newRole !== 'admin') {
+        db.prepare('DELETE FROM social_official_publishers WHERE user_id = ?').run(id);
+      }
+      if (target.role === 'manager' && newRole !== 'manager') {
+        db.prepare('DELETE FROM social_bot_credentials WHERE user_id = ? AND is_primary = 1').run(id);
+        db.prepare('DELETE FROM social_official_publishers WHERE designated_by = ?').run(id);
+      }
+      if (newActive === 0 && target.is_active === 1) {
+        db.prepare('DELETE FROM social_official_publishers WHERE user_id = ?').run(id);
+        if (target.role === 'manager') {
+          db.prepare('DELETE FROM social_bot_credentials WHERE user_id = ? AND is_primary = 1').run(id);
+          db.prepare('DELETE FROM social_official_publishers WHERE designated_by = ?').run(id);
+        }
+      }
       // SECURITY: if the user was just suspended, immediately destroy all
       // their sessions. Their tokens would otherwise linger in the DB for
       // up to 7 days (requireUser already blocks them at the auth gate, but
@@ -2565,6 +2582,10 @@ const server = Bun.serve({
       if (isSuperAdmin(target)) return json({ error: 'مدیر اصلی قابل حذف نیست' }, 403, req);
       if (admin.role === 'admin' && target.role === 'manager' && !isSuperAdmin(admin)) return json({ error: 'ادمین اجازه حذف حساب مدیر را ندارد' }, 403, req);
       if (admin.role === 'manager' && target.role === 'manager' && !isSuperAdmin(admin)) return json({ error: 'مدیر نمی‌تواند حساب مدیر هم‌سطح را حذف کند' }, 403, req);
+      // Revoke personal and official social credentials and any designations
+      // created by this manager before removing the user account.
+      db.prepare('DELETE FROM social_bot_credentials WHERE user_id = ?').run(id);
+      db.prepare('DELETE FROM social_official_publishers WHERE user_id = ? OR designated_by = ?').run(id, id);
       // Destroy all sessions of the deleted user
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
       db.prepare('DELETE FROM users WHERE id = ?').run(id);
