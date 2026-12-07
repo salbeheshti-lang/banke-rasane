@@ -115,9 +115,13 @@ function writeCentralServerConfig(userDataDir, rawUrl, options = {}) {
     if (!validated.ok) return { ok: false, error: validated.error };
     next = { url: validated.origin, lastCentralUrl: validated.origin, updatedAt: new Date().toISOString() };
   }
+  const targetPath = configPath(userDataDir);
+  const temporaryPath = targetPath + '.tmp-' + process.pid;
   try {
-    fs.writeFileSync(configPath(userDataDir), JSON.stringify(next, null, 2) + '\n', 'utf-8');
+    fs.writeFileSync(temporaryPath, JSON.stringify(next, null, 2) + '\n', { encoding: 'utf-8', mode: 0o600 });
+    fs.renameSync(temporaryPath, targetPath);
   } catch (error) {
+    try { fs.unlinkSync(temporaryPath); } catch {}
     return { ok: false, error: 'نوشتن فایل تنظیمات ناموفق بود: ' + error.message };
   }
   return { ok: true, config: next, requiresRestart: (before.url || null) !== (next.url || null) };
