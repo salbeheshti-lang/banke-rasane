@@ -45,5 +45,6 @@ assert(api.includes('publish_social_post_attempt') && api.includes('publish_soci
   api.includes('INSERT INTO activity_log'), 'publisher, destination, program IDs and timestamp must be recorded before sending');
 assert(page.includes('showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num)'));
 assert(page.includes('readOnly'));
+assert(page.includes('if (!canPublishOfficial)') && page.includes('انتشار دستی برای این نقش بسته است'), 'viewers and non-designated admins must not access the unrestricted manual share flow');
 assert(!/localStorage\.setItem\(BOT_CONFIG_KEY/.test(page), 'bot tokens must not be stored in browser localStorage');
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
