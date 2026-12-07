@@ -135,6 +135,14 @@ async function main() {
       && /^\/api\/media\//.test(importedImage.mediaUrl || ''),
       'image upload is optimized to WebP and persisted under the media quota');
 
+    const backupResult = await request('/api/media/backup-database', { method: 'POST', token });
+    assert(backupResult.status === 201 && /^\/api\/media\//.test(backupResult.data.url || ''),
+      'manager can create a consistent SQLite backup in the backups category');
+    const backupResponse = await fetch(base + backupResult.data.url, { headers: { Authorization: 'Bearer ' + token } });
+    const backupBytes = Buffer.from(await backupResponse.arrayBuffer());
+    assert(backupResponse.status === 200 && backupBytes.subarray(0, 15).toString('ascii') === 'SQLite format 3',
+      'database backup downloads as a valid SQLite file');
+
     const immediateArchive = await request('/api/shows', { token });
     assert(immediateArchive.status === 200, 'admin archive permissions are available immediately after login');
 
