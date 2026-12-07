@@ -1239,15 +1239,20 @@ const server = Bun.serve({
 
     const mediaMatch = pathname.match(/^\/api\/media\/([0-9a-f-]{36})$/i);
     if (mediaMatch && method === 'GET') {
-      const user = requireUser(req);
-      if (!user) return json({ error: 'Unauthorized' }, 401, req);
       if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
       const media = await mediaStorage.get(mediaMatch[1]);
       if (!media) return json({ error: 'فایل پیدا نشد' }, 404, req);
-      if (media.category === 'backups' && user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
-        return permissionFailure(req, 'دسترسی به نسخه‌های پشتیبان فقط برای مدیر مجاز است');
+      // Random UUID media IDs let browser <img>/<video> tags fetch archive
+      // artwork without leaking bearer tokens into URLs. Private documents,
+      // PDFs and backups remain manager-only.
+      if (['documents', 'pdf', 'backups'].includes(media.category)) {
+        const user = requireUser(req);
+        if (!user) return json({ error: 'Unauthorized' }, 401, req);
+        if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
+          return permissionFailure(req, 'دسترسی به اسناد و نسخه‌های پشتیبان فقط برای مدیر مجاز است');
+        }
       }
-      const disposition = media.category === 'documents' || media.category === 'backups' ? 'attachment' : 'inline';
+      const disposition = media.category === 'documents' || media.category === 'backups' || media.category === 'pdf' ? 'attachment' : 'inline';
       return new Response(media.bytes, {
         status: 200,
         headers: {
