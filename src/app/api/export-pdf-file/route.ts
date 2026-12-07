@@ -282,16 +282,13 @@ export async function POST(request: NextRequest) {
         section: { fontSize: 14, bold: true, color: brandGreen, margin: [0, 16, 0, 8] },
         small: { fontSize: 8, color: '#64748B' },
       },
-      header: (page: number) => {
-        // The dedicated cover (page 1) carries its own prominent logo block;
-        // skip the running header there to keep the jacket clean.
-        if (page === 1) return null;
-        return {
-          margin: [32, 14, 32, 4],
-          columns: headerColumns,
-          columnGap: 8,
-        };
-      },
+      // Both official logos are required in the running header on EVERY
+      // page, including the cover (which also carries the larger logo lockup).
+      header: () => ({
+        margin: [32, 8, 32, 4],
+        columns: headerColumns,
+        columnGap: 8,
+      }),
       footer: (page: number, pages: number) => {
         if (page === 1) return null;
         return {
