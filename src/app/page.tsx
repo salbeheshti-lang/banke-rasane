@@ -7697,7 +7697,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                   onClick={handleDirectSend}
                   disabled={!botConfig || sending || postTextOverLimit}
                   className="btn-enter-premium w-full mt-3"
-                  style={{ opacity: botConfig && !sending ? 1 : 0.5, cursor: botConfig && !sending ? 'pointer' : 'not-allowed' }}
+                  style={{ opacity: botConfig && !sending && !postTextOverLimit ? 1 : 0.5, cursor: botConfig && !sending && !postTextOverLimit ? 'pointer' : 'not-allowed' }}
                 >
                   {sending ? '⏳ در حال ارسال...' : `📡 ارسال مستقیم به ${selectedPlatform}`}
                 </button>
