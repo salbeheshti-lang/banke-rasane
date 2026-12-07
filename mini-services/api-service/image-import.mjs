@@ -331,7 +331,7 @@ export async function importImageFromUrl(rawUrl, fetchImpl = fetch) {
       if (isWikiHost(pageUrl.hostname) || isImdbHost(pageUrl.hostname)) {
         target = await resolveKnownPageImageUrl(pageUrl, fetchImpl);
         if (!target && isImdbHost(pageUrl.hostname)) {
-          const imdbId = pageUrl.pathname.match(/(?:^|\\/)title\\/(tt\\d+)/i)?.[1];
+          const imdbId = pageUrl.pathname.match(/(?:^|\/)title\/(tt\d+)/i)?.[1];
           if (imdbId) target = await resolveWikidataImageByImdbId(imdbId, fetchImpl);
         }
       } else {
