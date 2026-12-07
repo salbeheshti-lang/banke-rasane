@@ -4,10 +4,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
-
 const WIDTH = 1920;
 const HEIGHT = 1080;
-const TEMPLATE_ASPECT = 2474 / 695;
 
 function asset(name) {
   const bundled = join(MODULE_DIR, 'assets', name);
@@ -16,118 +14,95 @@ function asset(name) {
   return readFileSync(source);
 }
 
-function xml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
-  })[char]);
-}
-
 async function prepareLogo(bytes) {
   if (!bytes?.length) return null;
   try {
     const trimmed = await sharp(bytes).rotate().trim({ background: { r: 0, g: 0, b: 0, alpha: 0 } })
-      .resize({ width: 220, height: 112, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+      .resize({ width: 250, height: 118, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
     const meta = await sharp(trimmed).metadata();
-    if (!meta.width || !meta.height) return null;
-    return { input: trimmed, width: meta.width, height: meta.height };
+    return meta.width && meta.height ? { input: trimmed, width: meta.width, height: meta.height } : null;
   } catch {
-    const fallback = await sharp(bytes).rotate().resize({ width: 220, height: 112, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
-    const meta = await sharp(fallback).metadata();
-    if (!meta.width || !meta.height) return null;
-    return { input: fallback, width: meta.width, height: meta.height };
+    return null;
   }
 }
 
 /**
- * Compose the same official 16:9 end-board used by the app's share preview.
- * All source media and branding are selected server-side from the archive and
- * the repository's official assets; callers cannot supply arbitrary cover art.
+ * Compose the approved 16:9 programme image: original artwork, multilayer
+ * metallic-gold glass frame and the two official logos. The old banner and
+ * programme-name overlay are intentionally absent.
  */
-export async function composeBrandedSocialCover({ artwork, title, programLogo = null }) {
+export async function composeBrandedSocialCover({ artwork }) {
   if (!Buffer.isBuffer(artwork) || !artwork.length) throw new Error('Programme artwork is required for a branded social cover.');
 
-  const [template, appLogo, organizationLogo] = [
-    asset('social-banner-template.png'),
+  const [appLogoBytes, organizationLogoBytes] = [
     asset('banke-rasane-logo.png'),
     asset('client-logo-white.png'),
   ];
-
-  const background = await sharp(artwork, { failOn: 'error' }).rotate()
-    .resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' })
-    .jpeg({ quality: 91, mozjpeg: true }).toBuffer();
-
-  const bannerWidth = Math.round(WIDTH * 0.86);
-  const bannerHeight = Math.round(bannerWidth / TEMPLATE_ASPECT);
-  const bannerLeft = Math.round((WIDTH - bannerWidth) / 2);
-  const bannerTop = Math.round(HEIGHT * 0.92 - bannerHeight);
-  const banner = await sharp(template).resize(bannerWidth, bannerHeight, { fit: 'fill' }).png().toBuffer();
-
-  const cleanTitle = xml(String(title || 'برنامه منتخب').replace(/\\s+/g, ' ').trim() || 'برنامه منتخب');
-  const fontSize = Math.max(48, Math.min(98, Math.round(98 * Math.min(1, 30 / Math.max(1, String(title || '').length)))));
-  const titleSvg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}">
-    <defs>
-      <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%">
-        <feGaussianBlur in="SourceAlpha" stdDeviation="7"/>
-        <feOffset dy="4" result="offset"/>
-        <feComponentTransfer><feFuncA type="linear" slope="0.7"/></feComponentTransfer>
-        <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
-      </filter>
-      <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#fffdf4"/><stop offset="1" stop-color="#f2dca6"/>
-      </linearGradient>
-    </defs>
-    <text x="${Math.round(bannerLeft + bannerWidth * 0.5555)}" y="${Math.round(bannerTop + bannerHeight * 0.56)}"
-      text-anchor="middle" direction="rtl" unicode-bidi="plaintext"
-      font-family="Noto Naskh Arabic, DejaVu Sans, sans-serif" font-size="${fontSize}" font-weight="700"
-      fill="url(#gold)" stroke="#2b2114" stroke-width="2" paint-order="stroke" filter="url(#shadow)">${cleanTitle}</text>
-  </svg>`);
+  const background = await sharp(artwork, { failOn: 'error' })
+    .rotate().resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' })
+    .jpeg({ quality: 92, mozjpeg: true }).toBuffer();
 
   const fadeSvg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}">
-    <defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#03140f" stop-opacity="0"/>
-      <stop offset="0.45" stop-color="#03140f" stop-opacity="0.28"/>
-      <stop offset="1" stop-color="#03140f" stop-opacity="0.58"/>
+    <defs><linearGradient id="footer" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#020e0a" stop-opacity="0"/>
+      <stop offset="1" stop-color="#020e0a" stop-opacity=".66"/>
     </linearGradient></defs>
-    <rect x="0" y="${Math.max(0, bannerTop - 170)}" width="${WIDTH}" height="${HEIGHT - Math.max(0, bannerTop - 170)}" fill="url(#fade)"/>
+    <rect x="0" y="760" width="${WIDTH}" height="320" fill="url(#footer)"/>
+  </svg>`);
+  const frameSvg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}">
+    <defs>
+      <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#fff5ce"/>
+        <stop offset=".16" stop-color="#d9a83b"/>
+        <stop offset=".34" stop-color="#fff0ad"/>
+        <stop offset=".53" stop-color="#c88f1d"/>
+        <stop offset=".73" stop-color="#f4d477"/>
+        <stop offset="1" stop-color="#80520d"/>
+      </linearGradient>
+      <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#fff" stop-opacity=".38"/>
+        <stop offset=".45" stop-color="#fff" stop-opacity=".05"/>
+        <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+      </linearGradient>
+      <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+        <feGaussianBlur stdDeviation="9"/>
+      </filter>
+    </defs>
+    <rect x="26" y="26" width="1868" height="1028" rx="38" fill="none" stroke="#020b08" stroke-opacity=".85" stroke-width="26" filter="url(#shadow)"/>
+    <rect x="28" y="28" width="1864" height="1024" rx="36" fill="none" stroke="url(#gold)" stroke-width="18"/>
+    <rect x="43" y="43" width="1834" height="994" rx="27" fill="none" stroke="#fff4c9" stroke-opacity=".92" stroke-width="5"/>
+    <rect x="51" y="51" width="1818" height="978" rx="22" fill="none" stroke="#6f4812" stroke-opacity=".92" stroke-width="3"/>
+    <rect x="48" y="48" width="1824" height="112" rx="20" fill="url(#shine)"/>
+    <path d="M75 170 V82 Q75 65 92 65 H1828" fill="none" stroke="#fff" stroke-opacity=".48" stroke-width="3"/>
+  </svg>`);
+  const scrimSvg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}">
+    <defs><radialGradient id="scrim"><stop offset="0" stop-color="#020d09" stop-opacity=".78"/><stop offset="1" stop-color="#020d09" stop-opacity="0"/></radialGradient></defs>
+    <ellipse cx="960" cy="1000" rx="390" ry="92" fill="url(#scrim)"/>
   </svg>`);
 
-  const logoItems = [];
-  const preparedApp = await prepareLogo(appLogo);
-  const preparedProgram = await prepareLogo(programLogo);
-  const preparedOrganization = await prepareLogo(organizationLogo);
-  if (preparedApp) logoItems.push(preparedApp);
-  if (preparedProgram) logoItems.push(preparedProgram);
-  if (preparedOrganization) logoItems.push(preparedOrganization);
+  const appLogo = await prepareLogo(appLogoBytes);
+  const organizationLogo = await prepareLogo(organizationLogoBytes);
+  if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
 
-  const footerSvg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}">
-    <defs><radialGradient id="scrim"><stop offset="0" stop-color="#020d09" stop-opacity=".66"/><stop offset="1" stop-color="#020d09" stop-opacity="0"/></radialGradient></defs>
-    <ellipse cx="960" cy="1016" rx="360" ry="78" fill="url(#scrim)"/>
-  </svg>`);
-
+  const gap = 78;
+  const diamondSize = 22;
+  const totalWidth = appLogo.width + organizationLogo.width + gap + diamondSize;
+  let x = Math.round((WIDTH - totalWidth) / 2);
+  const logoTop = 934;
   const layers = [
     { input: fadeSvg, left: 0, top: 0 },
-    { input: banner, left: bannerLeft, top: bannerTop },
-    { input: titleSvg, left: 0, top: 0 },
-    { input: footerSvg, left: 0, top: 0 },
+    { input: scrimSvg, left: 0, top: 0 },
   ];
-
-  if (logoItems.length) {
-    const gap = 48;
-    const totalWidth = logoItems.reduce((sum, item) => sum + item.width, 0) + gap * (logoItems.length - 1);
-    let x = Math.round((WIDTH - totalWidth) / 2);
-    const top = 958;
-    for (let index = 0; index < logoItems.length; index++) {
-      const item = logoItems[index];
-      const y = top + Math.round((112 - item.height) / 2);
-      layers.push({ input: item.input, left: x, top: y });
-      x += item.width;
-      if (index < logoItems.length - 1) {
-        const diamond = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><path d="M11 0 L22 11 L11 22 L0 11 Z" fill="#e9b843" stroke="#fff1c1" stroke-width="1"/></svg>');
-        layers.push({ input: diamond, left: x + 13, top: top + 45 });
-        x += gap;
-      }
+  for (const logo of [appLogo, organizationLogo]) {
+    const y = logoTop + Math.round((118 - logo.height) / 2);
+    layers.push({ input: logo.input, left: x, top: y });
+    x += logo.width;
+    if (logo === appLogo) {
+      const diamond = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${diamondSize}" height="${diamondSize}"><path d="M11 0 L22 11 L11 22 L0 11 Z" fill="#e9b843" stroke="#fff1c1" stroke-width="1.2"/></svg>`);
+      layers.push({ input: diamond, left: x + Math.round((gap - diamondSize) / 2), top: logoTop + 48 });
+      x += gap;
     }
   }
-
-  return sharp(background).composite(layers).jpeg({ quality: 91, mozjpeg: true }).toBuffer();
+  layers.push({ input: frameSvg, left: 0, top: 0 });
+  return sharp(background).composite(layers).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
 }
