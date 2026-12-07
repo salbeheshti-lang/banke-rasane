@@ -67,7 +67,7 @@ async function fetchCommonsFileImage(fileTitle, fetchImpl) {
 async function resolveWikidataImageByImdbId(imdbId, fetchImpl) {
   try {
     if (!/^tt\d+$/i.test(imdbId)) return null;
-    const query = 'SELECT ?image WHERE { ?item wdt:P345 "' + imdbId + '" ; wdt:P18 ?image. } LIMIT 1';
+    const query = 'SELECT ?image WHERE { ?item wdt:P345 "' + imdbId + '". { ?item wdt:P3383 ?image. BIND(0 AS ?priority) } UNION { ?item wdt:P18 ?image. BIND(1 AS ?priority) } } ORDER BY ?priority LIMIT 1';
     const endpoint = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query);
     const response = await fetchImpl(endpoint, {
       headers: {
