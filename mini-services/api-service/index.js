@@ -1197,7 +1197,7 @@ const server = Bun.serve({
         return json({ error: 'بررسی دسترسی ربات به مقصد ناموفق بود' }, 502, req);
       }
       if (requestPrimary) {
-        const personalCollision = db.prepare('SELECT user_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 0 AND chat_id = ? LIMIT 1').get(platform, verifiedChatId);
+        const personalCollision = db.prepare('SELECT user_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 0 AND chat_id = ? AND user_id != ? LIMIT 1').get(platform, verifiedChatId, user.id);
         if (personalCollision) return json({ error: 'این کانال به‌عنوان مقصد شخصی یک کاربر ثبت شده است؛ ابتدا آن تنظیم شخصی باید حذف شود' }, 409, req);
       } else {
         const official = db.prepare('SELECT chat_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 1').get(platform);
