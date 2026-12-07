@@ -5236,6 +5236,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             const imageDurationMs = Date.now() - imageStartedAt;
             const imageResult = await imageResponse.json().catch(() => ({}));
             const dataUrl = typeof imageResult.dataUrl === 'string' ? imageResult.dataUrl : '';
+            const mediaUrl = typeof imageResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(imageResult.mediaUrl)
+              ? imageResult.mediaUrl : '';
+            const imageReference = mediaUrl || dataUrl;
             const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
             const imageBytes = base64 ? Math.floor(base64.length * 3 / 4) : 0;
             console.info('[show-import] image request completed ' + JSON.stringify({
@@ -5247,7 +5250,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
             }));
             if (await confirmSessionExpiry(imageResponse)) return;
-            if (!imageResponse.ok || !dataUrl.startsWith('data:image/')) {
+            if (!imageResponse.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
               // Metadata resolvers regularly hand out artwork URLs that were
               // later deleted from the CDN (an OMDb poster URL 404s on
               // m.media-amazon.com while IMDb's suggestion feed still serves
@@ -5263,8 +5266,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   if (await confirmSessionExpiry(retryResponse)) return;
                   const retryResult = await retryResponse.json().catch(() => ({}));
                   const retryDataUrl = typeof retryResult?.dataUrl === 'string' ? retryResult.dataUrl : '';
-                  if (retryResponse.ok && retryDataUrl.startsWith('data:image/')) {
-                    optimizedImage = retryDataUrl;
+                  const retryMediaUrl = typeof retryResult?.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(retryResult.mediaUrl)
+                    ? retryResult.mediaUrl : '';
+                  if (retryResponse.ok && (retryDataUrl.startsWith('data:image/') || retryMediaUrl)) {
+                    optimizedImage = retryMediaUrl || retryDataUrl;
                   }
                 } catch {
                   // Fall through to the failure message below.
@@ -5276,7 +5281,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   : (imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.');
               }
             } else {
-              optimizedImage = dataUrl;
+              optimizedImage = imageReference;
             }
           } catch (error) {
             console.error('[show-import] image request failed', {
@@ -5285,7 +5290,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             });
             imageFailure = 'دریافت تصویر ناموفق بود؛ اطلاعات قبلی ویرایش حفظ شدند.';
           }
-        } else if (/^data:image\//i.test(importedImage)) {
+        } else if (/^data:image\//i.test(importedImage) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(importedImage)) {
           optimizedImage = importedImage;
         }
 
