@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, handleAuthFailure, isAuthError } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, confirmSessionExpiry, isAuthError } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -5025,7 +5025,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
       });
-      if (handleAuthFailure(res)) return;
+      if (await confirmSessionExpiry(res)) return;
       const data = await res.json();
       if (!res.ok || data.error) {
         showToast(`خطا: ${data.error || 'دریافت اطلاعات ناموفق بود'}`);
@@ -5044,7 +5044,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ url: importedImage }),
         });
-        if (handleAuthFailure(imageResponse)) return;
+        if (await confirmSessionExpiry(imageResponse)) return;
         const imageResult = await imageResponse.json().catch(() => ({}));
         if (!imageResponse.ok || typeof imageResult.dataUrl !== 'string') {
           importedImage = undefined;
@@ -5627,7 +5627,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
             body: JSON.stringify({ url: trimmed, category, showName, isDecor: imageKind === 'decor' }),
           });
-          if (handleAuthFailure(infoResponse)) return;
+          if (await confirmSessionExpiry(infoResponse)) return;
           const infoPayload = await infoResponse.json().catch(() => ({}));
           if (infoResponse.ok && infoPayload.info) {
             const info = infoPayload.info as Record<string, string>;
@@ -5665,7 +5665,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: sourceUrl }),
       });
-      if (handleAuthFailure(response)) return;
+      if (await confirmSessionExpiry(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || typeof result.dataUrl !== 'string') {
         showToast(result.error || 'دریافت تصویر از لینک ناموفق بود');
@@ -5710,7 +5710,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           headers: authHeaders(),
           body: formData,
         });
-        if (handleAuthFailure(response)) break;
+        if (await confirmSessionExpiry(response)) break;
         const result = await response.json().catch(() => ({}));
         if (!response.ok || typeof result.dataUrl !== 'string') {
           throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
@@ -8078,6 +8078,10 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         });
         if (!response.ok) {
           const error = await response.json().catch(() => ({}));
+          if (await confirmSessionExpiry(response)) return;
+          if (response.status === 401) {
+            throw new Error('نشست برنامه معتبر است، اما سرویس گزارش این درخواست را نپذیرفت؛ اطلاعات ورود و فرم فعلی حفظ شدند.');
+          }
           throw new Error(error.error || 'ساخت پیش‌نمایش PDF ناموفق بود');
         }
         const blob = await response.blob();
