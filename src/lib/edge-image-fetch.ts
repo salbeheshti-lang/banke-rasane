@@ -51,8 +51,8 @@ function isImdbHost(host: string): boolean {
 
 /** Reject hostnames that point at private / loopback / reserved addresses (SSRF guard). */
 function isPrivateOrReservedHost(hostname: string): boolean {
-  const h = hostname.toLowerCase();
-  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  const h = hostname.toLowerCase().replace(/\.$/, '');
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.home.arpa')) return true;
   if (h === 'metadata.google.internal' || h === 'metadata') return true;
   if (h === '169.254.169.254') return true;
   // Literal IPv4
@@ -65,11 +65,15 @@ function isPrivateOrReservedHost(hostname: string): boolean {
     if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local
     if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
     if (a === 192 && b === 168) return true; // 192.168.0.0/16
+    if (a === 192 && b === 0) return true; // IETF protocol assignments / documentation
+    if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
+    if (a === 203 && b === 0) return true; // documentation range
     if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
     if (a >= 224) return true; // multicast / reserved
   }
   // Literal IPv6 — block loopback, link-local, unique-local, unspecified
-  if (h === '::1' || h === '::' || h.startsWith('fe80') || h.startsWith('fc') || h.startsWith('fd')) return true;
+  if (h === '::1' || h === '::' || /^fe[89ab]/.test(h) || h.startsWith('fc') || h.startsWith('fd')) return true;
+  if (h.startsWith('::ffff:') && isPrivateOrReservedHost(h.slice(7))) return true;
   if (h.startsWith('[') && h.endsWith(']')) {
     const inner = h.slice(1, -1);
     if (inner === '::1' || inner === '::' || inner.startsWith('fe80') || inner.startsWith('fc') || inner.startsWith('fd')) return true;
@@ -103,9 +107,32 @@ function decodeHtml(value: string): string {
 async function fetchRetry(url: string, opts: RequestInit = {}, retries = 1): Promise<Response | null> {
   for (let i = 0; i <= retries; i++) {
     try {
-      const r = await fetch(url, { ...opts, signal: opts.signal || AbortSignal.timeout(15_000) });
-      if (r.ok) return r;
-      if (r.status === 429 || r.status === 503) {
+      let current = isAcceptableImageUrl(url);
+      if (!current) return null;
+      let response: Response | null = null;
+      for (let redirectCount = 0; redirectCount <= 5; redirectCount++) {
+        response = await fetch(current.href, {
+          ...opts,
+          redirect: 'manual',
+          signal: opts.signal || AbortSignal.timeout(15_000),
+        });
+        if (response.status < 300 || response.status >= 400) break;
+        const location = response.headers.get('location');
+        if (!location || redirectCount === 5) {
+          await response.body?.cancel();
+          return null;
+        }
+        const redirected = isAcceptableImageUrl(new URL(location, current).href);
+        if (!redirected) {
+          await response.body?.cancel();
+          return null;
+        }
+        await response.body?.cancel();
+        current = redirected;
+      }
+      if (response?.ok) return response;
+      if (response && (response.status === 429 || response.status === 503)) {
+        await response.body?.cancel();
         await new Promise((x) => setTimeout(x, 2500 * (i + 1)));
         continue;
       }
