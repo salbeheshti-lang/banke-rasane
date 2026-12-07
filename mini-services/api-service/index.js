@@ -1503,7 +1503,7 @@ const server = Bun.serve({
           let legacyImages = [];
           try { programImages = JSON.parse(show.program_images || '[]'); } catch {}
           try { legacyImages = JSON.parse(show.images || '[]'); } catch {}
-          const isImageSource = value => typeof value === 'string' && (/^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(value) || (() => {
+          const isImageSource = value => typeof value === 'string' && (/^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value) || (() => {
             try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
           })());
           const selectedImage = (Array.isArray(programImages) ? [...programImages].reverse().find(isImageSource) : null)
@@ -1520,13 +1520,19 @@ const server = Bun.serve({
               imageBytes = decoded.bytes;
               imageMime = decoded.mime;
             }
+          } else if (selectedImage && /^\/api\/media\/[0-9a-f-]{36}$/i.test(selectedImage)) {
+            const storedImage = await mediaStorage.get(selectedImage.split('/').pop());
+            if (storedImage?.category === 'images') {
+              imageBytes = storedImage.bytes;
+              imageMime = storedImage.mime;
+            }
           } else if (selectedImage) {
-            // Download only through the existing allowlisted image importer; never fetch arbitrary hosts.
+            // Download only through the SSRF-guarded image importer.
             const imported = await importImageFromUrl(selectedImage);
             const decoded = imported.status === 200 ? decodeImageDataUrl(imported.body?.dataUrl) : null;
             if (!decoded) {
               markAuditFailure('programme poster could not be safely imported for branded cover');
-              return json({ error: 'برای ساخت کاور رسمی، تصویر باید از منبع پشتیبانی‌شده وارد آرشیو شود؛ لینک تصویر را در فرم افزودن یا ویرایش ذخیره کنید' }, 400, req);
+              return json({ error: 'برای ساخت کاور رسمی، تصویر باید از منبع عمومی امن وارد آرشیو شود؛ لینک تصویر را در فرم افزودن یا ویرایش ذخیره کنید' }, 400, req);
             }
             imageBytes = decoded.bytes;
             imageMime = decoded.mime;
@@ -1542,7 +1548,10 @@ const server = Bun.serve({
             const logoValue = legacyImages[logoIndex];
             const logoData = decodeImageDataUrl(logoValue);
             if (logoData) programLogoBytes = logoData.bytes;
-            else if (typeof logoValue === 'string' && /^https:\/\//i.test(logoValue)) {
+            else if (typeof logoValue === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(logoValue)) {
+              const storedLogo = await mediaStorage.get(logoValue.split('/').pop());
+              if (storedLogo?.category === 'images') programLogoBytes = storedLogo.bytes;
+            } else if (typeof logoValue === 'string' && /^https:\/\//i.test(logoValue)) {
               const importedLogo = await importImageFromUrl(logoValue);
               const decodedLogo = importedLogo.status === 200 ? decodeImageDataUrl(importedLogo.body?.dataUrl) : null;
               if (decodedLogo) programLogoBytes = decodedLogo.bytes;
@@ -1568,7 +1577,7 @@ const server = Bun.serve({
           let videos = [];
           try { videos = JSON.parse(show.videos || '[]'); } catch {}
           const candidate = Array.isArray(videos) ? videos.find(v => typeof v === 'string' && (
-            /^data:video\/mp4;base64,/i.test(v) || (() => { try { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password && /\.mp4$/i.test(u.pathname); } catch { return false; } })()
+            /^data:video\/mp4;base64,/i.test(v) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(v) || (() => { try { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password && /\.mp4$/i.test(u.pathname); } catch { return false; } })()
           )) : '';
           if (candidate) {
             if (candidate.startsWith('data:video/mp4;base64,')) {
@@ -1576,6 +1585,14 @@ const server = Bun.serve({
               if (match) {
                 const bytes = Buffer.from(match[1], 'base64');
                 if (bytes.length >= 12 && bytes.length <= 48 * 1024 * 1024 && bytes.subarray(4, 8).toString('ascii') === 'ftyp') videoBytes = bytes;
+              }
+            } else if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(candidate)) {
+              const storedVideo = await mediaStorage.get(candidate.split('/').pop());
+              if (storedVideo?.category === 'videos' && storedVideo.mime === 'video/mp4' && storedVideo.size <= 48 * 1024 * 1024) {
+                videoBytes = storedVideo.bytes;
+              } else {
+                markAuditFailure('stored MP4 media could not be read');
+                return json({ error: 'فایل ویدیوی ذخیره‌شده در فضای محلی پیدا نشد یا معتبر نیست' }, 404, req);
               }
             } else videoUrl = candidate;
           }
