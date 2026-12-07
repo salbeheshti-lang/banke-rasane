@@ -347,22 +347,17 @@ async function main() {
   assert(viewerReportSettings.status === 200, 'authenticated viewer can read non-sensitive report defaults');
 
   const fakeBotToken = '1234567890:abcdefghijklmnopqrstuvwxyz123456';
-  const invalidVideoUrl = await request(nextBase, '/api/publish-social', {
+  const legacyClientPublishPayload = await request(nextBase, '/api/publish-social', {
     method: 'POST', token: adminToken,
-    body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'video', videoUrl: 'https://cdn.example.com/video.mov' },
+    body: {
+      platform: 'bale', destination: 'personal', showNums: [1],
+      token: fakeBotToken, chatId: '@bankresane_test',
+      text: 'tampered client caption', imageUrl: 'https://cdn.example.com/edited.jpg',
+      videoUrl: 'https://cdn.example.com/video.mov',
+    },
   });
-  assert(invalidVideoUrl.status === 400, 'direct publishing rejects non-MP4 and non-direct video links before contacting the bot API');
-
-  const invalidVideoDataUrl = await request(nextBase, '/api/publish-social', {
-    method: 'POST', token: adminToken,
-    body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'video', videoUrl: 'data:video/webm;base64,d2VibQ==' },
-  });
-  assert(invalidVideoDataUrl.status === 400, 'direct publishing rejects edited WebM data URLs instead of mislabeling them as MP4');
-  const oversizedMediaCaption = await request(nextBase, '/api/publish-social', {
-    method: 'POST', token: adminToken,
-    body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'x'.repeat(1025), videoUrl: 'https://cdn.example.com/video.mp4' },
-  });
-  assert(oversizedMediaCaption.status === 400, 'direct publishing rejects over-limit media captions instead of silently truncating program details');
+  assert(legacyClientPublishPayload.status === 404,
+    'publishing ignores browser-supplied credentials, destination, caption and media and requires the caller saved bot configuration');
 
   // Admin success paths for local Next.js features; external services are not contacted.
   const unsafeImageSource = await request(nextBase, '/api/import-image', {
