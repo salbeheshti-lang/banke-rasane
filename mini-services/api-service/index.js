@@ -1184,6 +1184,22 @@ const server = Bun.serve({
     }
 
     // ----- Local media storage: quota-limited filesystem with stable IDs -----
+    if (pathname === '/api/media/manifest' && method === 'GET') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
+        return permissionFailure(req, 'فقط مدیر می‌تواند فهرست و checksum رسانه‌ها را دریافت کند');
+      }
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      try {
+        const entries = await mediaStorage.manifest();
+        const stats = await mediaStorage.stats();
+        return json({ entries, stats, generatedAt: nowSec() }, req);
+      } catch (error) {
+        return json({ error: 'ساخت فهرست مهاجرت رسانه ناموفق بود: ' + error.message }, 500, req);
+      }
+    }
+
     if (pathname === '/api/media/storage' && method === 'GET') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
