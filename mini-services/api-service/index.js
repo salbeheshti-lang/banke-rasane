@@ -518,19 +518,19 @@ function showToValues(s) {
 }
 
 
-const SOCIAL_PERSIAN_LETTERS = '\\u0621-\\u063A\\u0641-\\u064A\\u067E\\u0686\\u0698\\u06A9\\u06AF\\u06CC\\u06C0-\\u06C3\\u0750-\\u077F';
+const SOCIAL_PERSIAN_LETTERS = '\u0621-\u063A\u0641-\u064A\u067E\u0686\u0698\u06A9\u06AF\u06CC\u06C0-\u06C3\u0750-\u077F';
 
 function normalizeSocialProse(value) {
-  let text = String(value || '').normalize('NFKC').replace(/\\r\\n?/g, '\\n');
-  text = text.replace(/[ \\t]+/g, ' ').replace(/[ \\t]*\\n[ \\t]*/g, '\\n').trim();
-  text = text.replace(/\\s+([،؛.؟!…:])/g, '$1');
+  let text = String(value || '').normalize('NFKC').replace(/\r\n?/g, '\n');
+  text = text.replace(/[ \t]+/g, ' ').replace(/[ \t]*\n[ \t]*/g, '\n').trim();
+  text = text.replace(/\s+([،؛.؟!…:])/g, '$1');
   text = text.replace(new RegExp('([،؛.؟!…:])(?=[' + SOCIAL_PERSIAN_LETTERS + '])', 'g'), '$1 ');
   text = text.replace(new RegExp('([0-9A-Za-z])(?=[' + SOCIAL_PERSIAN_LETTERS + '])', 'g'), '$1 ');
   text = text.replace(new RegExp('([' + SOCIAL_PERSIAN_LETTERS + '])(?=[0-9A-Za-z])', 'g'), '$1 ');
   text = text.replace(/ {2,}/g, ' ');
   text = text.replace(new RegExp('(^|[^' + SOCIAL_PERSIAN_LETTERS + '])(می|نمی)(?=[' + SOCIAL_PERSIAN_LETTERS + '])', 'g'), '$1$2‌');
   text = text.replace(new RegExp('([' + SOCIAL_PERSIAN_LETTERS + '])(ها|های|هایی|تر|ترین)(?=$|[\\s،؛.؟!…:])', 'g'), '$1‌$2');
-  return text.replace(/\\n{3,}/g, '\\n\\n').trim();
+  return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function mergeDistinctSocialText(values) {
@@ -543,7 +543,7 @@ function mergeDistinctSocialText(values) {
       if (value.length > unique[match].length) unique[match] = value;
     } else unique.push(value);
   }
-  return unique.join('\\n\\n');
+  return unique.join('\n\n');
 }
 
 function buildArchiveSocialCaption(show) {
@@ -569,14 +569,14 @@ function buildArchiveSocialCaption(show) {
   if (title) blocks.push('🎬 ' + title);
   const meta = [category ? '🗂 دسته‌بندی: ' + category : '', country ? '🌍 کشور: ' + country : ''].filter(Boolean);
   if (meta.length) blocks.push(meta.join(' | '));
-  if (about) blocks.push('📝 معرفی و توضیحات برنامه\\n' + about);
-  if (customPost && customPost !== about && !about.includes(customPost) && !customPost.includes(about)) blocks.push('✍️ توضیح تکمیلی انتشار\\n' + customPost);
-  if (capacity) blocks.push('⚙️ ظرفیت بهره‌برداری\\n' + capacity);
-  if (specs.length) blocks.push('🎨 ویژگی‌های دکور و صحنه\\n' + specs.join('\\n'));
+  if (about) blocks.push('📝 معرفی و توضیحات برنامه\n' + about);
+  if (customPost && customPost !== about && !about.includes(customPost) && !customPost.includes(about)) blocks.push('✍️ توضیح تکمیلی انتشار\n' + customPost);
+  if (capacity) blocks.push('⚙️ ظرفیت بهره‌برداری\n' + capacity);
+  if (specs.length) blocks.push('🎨 ویژگی‌های دکور و صحنه\n' + specs.join('\n'));
   if (tagLine) blocks.push('🔖 ' + tagLine);
-  if (links.length) blocks.push('🔗 منابع\\n' + links.join('\\n'));
+  if (links.length) blocks.push('🔗 منابع\n' + links.join('\n'));
   blocks.push('#بانک_رسانه #برنامه_تلویزیونی');
-  return blocks.join('\\n\\n').trim();
+  return blocks.join('\n\n').trim();
 }
 
 function normalizeCatalogValue(value) {
