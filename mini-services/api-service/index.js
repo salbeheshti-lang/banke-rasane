@@ -197,6 +197,8 @@ addColumnIfMissing('users', 'deputy', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'phone', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
+// Compatibility-only legacy column: role and permissions are final for the session.
+db.prepare('UPDATE users SET must_change_password = 0 WHERE must_change_password <> 0').run();
 addColumnIfMissing('users', 'is_active', 'INTEGER NOT NULL DEFAULT 1');
 addColumnIfMissing('users', 'is_super_admin', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'permissions', "TEXT NOT NULL DEFAULT ''");
@@ -412,7 +414,7 @@ function publicUser(u, viewer) {
     createdAt: u.created_at, lastSeen: u.last_seen,
     online: u.last_seen && (nowSec() - u.last_seen) < 120,
     jobTitle: u.job_title || '', deputy: u.deputy || '', avatar: u.avatar || '',
-    mustChangePassword: !!u.must_change_password,
+    mustChangePassword: false,
     isActive: !u.is_active ? false : true,
     isSuperAdmin: !!u.is_super_admin,
     permissions: Array.from(perms),
@@ -420,7 +422,7 @@ function publicUser(u, viewer) {
   // Users can always see their own phone. Other users' phone numbers are
   // visible only to admins explicitly granted this permission by super admin.
   if (viewer && (viewer.id === u.id ||
-      (viewer.role === 'admin' && hasPermission(viewer, 'view_user_phone')))) {
+      (['admin', 'manager'].includes(viewer.role) && hasPermission(viewer, 'view_user_phone')))) {
     base.phone = u.phone || '';
   }
   return base;
@@ -600,46 +602,25 @@ function isSuperAdmin(user) {
   return user && !!user.is_super_admin;
 }
 
-// All permission keys and their default roles (what each role CAN do by default).
+// Manager is the senior operational role; admin has broad access but cannot administer manager accounts.
 const ALL_PERMISSIONS = {
-  manage_users:     ['admin'],           // create/list/update/delete users
-  create_admins:    ['admin'],           // create new admin-role users
-  suspend_users:    ['admin'],           // suspend/activate users
-  add_shows:        ['admin', 'editor'], // add new programs
-  edit_shows:       ['admin', 'editor'], // edit existing programs
-  delete_shows:     ['admin'],           // delete programs
-  manage_genres:    ['admin'],           // add/edit/delete custom genres
-  manage_settings:  ['admin'],           // change server URL, report settings
-  view_activity:    ['admin'],           // view activity log
-  view_user_phone:  ['admin'],           // view users' phone numbers (explicitly granted by super admin)
-  export_reports:   ['admin', 'editor'], // export PDF/Excel
+  manage_users: ['admin', 'manager'], create_admins: ['admin', 'manager'], suspend_users: ['admin', 'manager'],
+  add_shows: ['admin', 'manager'], edit_shows: ['admin', 'manager'], delete_shows: ['admin', 'manager'],
+  manage_genres: ['admin', 'manager'], manage_settings: ['admin', 'manager'], view_activity: ['admin', 'manager'],
+  view_user_phone: ['admin', 'manager'], export_reports: ['admin', 'manager'],
 };
-
-// Parse a user's permissions string into a Set of granted permissions.
-// Super admins have ALL permissions.
-// Regular admins have ALL permissions by default UNLESS the super admin has
-// explicitly set a custom permissions string (non-empty) — in which case
-// only the stored permissions are granted.
-// Editors have: add_shows, edit_shows, export_reports.
-// Viewers have: none.
 function getUserPermissions(user) {
   if (!user) return new Set();
-  if (isSuperAdmin(user)) return new Set(Object.keys(ALL_PERMISSIONS));
-  
-  // If user has a custom permissions string stored, use ONLY those.
-  const storedPerms = (user.permissions || '').trim();
-  if (storedPerms === 'NONE') {
-    // Explicitly revoked all permissions
-    return new Set();
+  if (isSuperAdmin(user) || user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS));
+  if (user.role === 'admin') {
+    const stored = String(user.permissions || '').trim();
+    if (stored === 'NONE') return new Set();
+    if (stored) return new Set(stored.split(',').filter(permission => ALL_PERMISSIONS[permission]));
+    return new Set(Object.keys(ALL_PERMISSIONS));
   }
-  if (storedPerms) {
-    return new Set(storedPerms.split(',').filter(p => ALL_PERMISSIONS[p]));
-  }
-  
-  // No custom permissions — use role-based defaults.
-  if (user.role === 'admin') return new Set(Object.keys(ALL_PERMISSIONS).filter(p => p !== 'view_user_phone'));
-  if (user.role === 'editor') return new Set(['add_shows', 'edit_shows', 'export_reports']);
-  return new Set();
+  const stored = String(user.permissions || '').trim();
+  if (!stored || stored === 'NONE') return new Set();
+  return new Set(stored.split(',').filter(permission => permission === 'export_reports'));
 }
 
 // Check if a user has a specific permission.
@@ -650,7 +631,7 @@ function hasPermission(user, perm) {
 // Require a specific permission (not just a role).
 function requirePermission(req, perm) {
   const user = requireUser(req);
-  if (!user || user.must_change_password) return null;
+  if (!user) return null;
   if (!hasPermission(user, perm)) return null;
   return user;
 }
@@ -659,7 +640,6 @@ function requirePermission(req, perm) {
 function permissionFailure(req, message = 'Forbidden') {
   const user = requireUser(req);
   if (!user) return json({ error: 'Unauthorized' }, 401, req);
-  if (user.must_change_password) return json({ error: 'Password change required' }, 403, req);
   return json({ error: message }, 403, req);
 }
 
@@ -673,9 +653,7 @@ function requireUser(req) {
 }
 function requireRole(req, roles) {
   const user = requireUser(req);
-  // A forced password rotation must not lock users out of read-only archive
-  // access. All write/administrative endpoints use requirePermission(), which
-  // continues to enforce must_change_password until the password is changed.
+  // Session authorization is determined by the user's role and permissions.
   if (!user || !roles.includes(user.role)) return null;
   return user;
 }
@@ -930,16 +908,16 @@ async function seedDefaultAdmin() {
 
   if (existing.c === 0) {
     const initialHash = IS_LOOPBACK_HOST ? sha256('admin') : await hashPassword(INITIAL_ADMIN_PASSWORD);
-    db.prepare('INSERT INTO users (username, password_hash, role, name, must_change_password) VALUES (?, ?, ?, ?, 1)')
+    db.prepare('INSERT INTO users (username, password_hash, role, name, must_change_password) VALUES (?, ?, ?, ?, 0)')
       .run('admin', initialHash, 'admin', 'مدیر سیستم');
-    console.log('[seed] created default admin; password change is required at first login');
+    console.log('[seed] created default admin using the configured initial credential');
   } else if (stillUsingPublicDefault) {
     if (!IS_LOOPBACK_HOST) {
-      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?')
+      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?')
         .run(await hashPassword(INITIAL_ADMIN_PASSWORD), defaultAdmin.id);
       console.log('[security] replaced public default admin credential using BANKRESANEH_ADMIN_PASSWORD');
     } else {
-      db.prepare('UPDATE users SET must_change_password = 1 WHERE id = ?').run(defaultAdmin.id);
+      db.prepare('UPDATE users SET must_change_password = 0 WHERE id = ?').run(defaultAdmin.id);
     }
   }
 }
@@ -1157,14 +1135,13 @@ const server = Bun.serve({
     if (pathname === '/api/settings/report' && method === 'GET') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
-      if (user.must_change_password) return json({ error: 'Password change required' }, 403, req);
       let saved = {};
       try { if (existsSync(REPORT_SETTINGS_FILE)) saved = JSON.parse(readFileSync(REPORT_SETTINGS_FILE, 'utf8')); } catch {}
       return json({ ...DEFAULT_REPORT_SETTINGS, ...saved }, req);
     }
 
     if (pathname === '/api/settings/report' && method === 'POST') {
-      const user = requireRole(req, ['admin']) || requirePermission(req, 'manage_settings');
+      const user = requireRole(req, ['admin', 'manager']) || requirePermission(req, 'manage_settings');
       if (!user) return permissionFailure(req, 'فقط مدیر سیستم یا مدیر دارای مجوز مدیریت تنظیمات می‌تواند متن و تنظیمات پیش‌فرض گزارش را تغییر دهد');
       let body;
       try { body = await req.json(); } catch { return json({ ok: false, error: 'بدنه درخواست معتبر نیست' }, 400, req); }
@@ -1210,7 +1187,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/settings/logo' && method === 'POST') {
-      const user = requireRole(req, ['admin']) || requirePermission(req, 'manage_settings');
+      const user = requireRole(req, ['admin', 'manager']) || requirePermission(req, 'manage_settings');
       if (!user) return permissionFailure(req, 'فقط مدیر سیستم یا مدیر دارای مجوز مدیریت تنظیمات می‌تواند لوگوی گزارش را تغییر دهد');
       try {
         const form = await req.formData();
@@ -1276,7 +1253,7 @@ const server = Bun.serve({
 
     // ----- Shared custom genres -----
     if (pathname === '/api/genres' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const rows = db.prepare('SELECT id, name_fa, name, color, description, aliases, is_active FROM custom_genres ORDER BY created_at, name_fa').all();
       return json({ genres: rows.map(g => ({
@@ -1287,7 +1264,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/genres' && method === 'POST') {
-      const admin = requireRole(req, ['admin']);
+      const admin = requireRole(req, ['admin', 'manager']);
       if (!admin) return permissionFailure(req, 'فقط مدیران می‌توانند ژانر بسازند');
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
@@ -1313,7 +1290,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/genres' && method === 'PUT') {
-      const admin = requireRole(req, ['admin']);
+      const admin = requireRole(req, ['admin', 'manager']);
       if (!admin) return permissionFailure(req, 'فقط مدیران می‌توانند ژانر ویرایش کنند');
       const id = String(url.searchParams.get('id') || '').trim();
       if (!id) return json({ error: 'شناسه ژانر نامعتبر است' }, 400, req);
@@ -1361,7 +1338,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/genres' && method === 'DELETE') {
-      const admin = requireRole(req, ['admin']);
+      const admin = requireRole(req, ['admin', 'manager']);
       if (!admin) return permissionFailure(req, 'فقط مدیران می‌توانند ژانر حذف کنند');
       const id = String(url.searchParams.get('id') || '').trim();
       if (!id) return json({ error: 'شناسه ژانر نامعتبر است' }, 400, req);
@@ -1404,7 +1381,7 @@ const server = Bun.serve({
     // ----- Shared genre file attachments (admin/editor upload, all users download) -----
     const genreFileMatch = pathname.match(/^\/api\/genres\/([a-zA-Z0-9_-]{1,64})\/file$/);
     if (genreFileMatch && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
       if (!user) return permissionFailure(req, 'برای دریافت فایل وارد شوید');
       const genreId = genreFileMatch[1];
       const file = db.prepare('SELECT file_name, mime_type, data, size, updated_at FROM genre_files WHERE genre_id = ?').get(genreId);
@@ -1439,7 +1416,7 @@ const server = Bun.serve({
     }
 
     if (genreFileMatch && method === 'POST') {
-      const user = requireRole(req, ['admin', 'editor']);
+      const user = requireRole(req, ['admin', 'manager', 'editor']);
       if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر بارگذاری کند');
       let form;
       try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری نامعتبر است' }, 400, req); }
@@ -1482,7 +1459,7 @@ const server = Bun.serve({
     }
 
     if (genreFileMatch && method === 'DELETE') {
-      const user = requireRole(req, ['admin', 'editor']);
+      const user = requireRole(req, ['admin', 'manager', 'editor']);
       if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر را حذف کند');
       const result = db.prepare('DELETE FROM genre_files WHERE genre_id = ?').run(genreFileMatch[1]);
       if (!result.changes) return json({ error: 'فایلی برای این ژانر ثبت نشده است' }, 404, req);
@@ -1863,7 +1840,7 @@ const server = Bun.serve({
 
     // ----- Persian full-text archive search with bounded pagination -----
     if (pathname === '/api/shows/search' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
 
       const normalize = (value) => String(value || '').normalize('NFKC').toLowerCase()
@@ -1935,7 +1912,7 @@ const server = Bun.serve({
     // The default (no params) returns page 1 limit 100 so existing callers
     // that ignore pagination still get a useful first page.
     if (pathname === '/api/shows' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const page = Math.max(1, Math.min(1000000, parseInt(url.searchParams.get('page') || '1', 10) || 1));
       const limit = Math.max(1, Math.min(500, parseInt(url.searchParams.get('limit') || '100', 10) || 100));
@@ -1956,7 +1933,7 @@ const server = Bun.serve({
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       const videoValidation = validateShowVideos(body?.videos);
       if (!videoValidation.valid) return json({ error: videoValidation.error }, 400, req);
-      if (String(body?.operationalCapacity || '').trim() && user.role !== 'admin' && !isSuperAdmin(user)) {
+      if (String(body?.operationalCapacity || '').trim() && !['admin', 'manager'].includes(user.role) && !isSuperAdmin(user)) {
         return json({ error: 'تکمیل ظرفیت بهره‌برداری فقط با دسترسی مدیر امکان‌پذیر است' }, 403, req);
       }
       const duplicate = findDuplicateShow(body);
@@ -2000,7 +1977,7 @@ const server = Bun.serve({
       const merged = existing ? { ...rowToShow(existing), ...body, num } : { ...body, num };
       const previousCapacity = existing ? String(rowToShow(existing).operationalCapacity || '') : '';
       const nextCapacity = String(merged.operationalCapacity || '');
-      if (nextCapacity !== previousCapacity && user.role !== 'admin' && !isSuperAdmin(user)) {
+      if (nextCapacity !== previousCapacity && !['admin', 'manager'].includes(user.role) && !isSuperAdmin(user)) {
         return json({ error: 'تکمیل ظرفیت بهره‌برداری فقط با دسترسی مدیر امکان‌پذیر است' }, 403, req);
       }
       if (!existing && (typeof merged.name !== 'string' || !merged.name.trim())) {
@@ -2064,7 +2041,7 @@ const server = Bun.serve({
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       // Creating an admin requires the create_admins permission
-      const role = ['admin', 'editor', 'viewer'].includes(body.role) ? body.role : 'viewer';
+      const role = ['admin', 'manager', 'viewer'].includes(body.role) ? body.role : 'viewer';
       if (role === 'admin' && !hasPermission(admin, 'create_admins')) {
         return json({ error: 'شما اجازه ساخت مدیر جدید ندارید' }, 403, req);
       }
@@ -2102,6 +2079,19 @@ const server = Bun.serve({
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       const target = getUserById(id);
       if (!target) return json({ error: 'user not found' }, 404, req);
+      if (id === admin.id && (body.role || body.isActive !== undefined || body.newPassword)) return json({ error: 'تغییر نقش، تعلیق یا بازنشانی رمز حساب خودتان از این بخش مجاز نیست' }, 403, req);
+      if (admin.role === 'admin' && target.role === 'manager' && !isSuperAdmin(admin) && (body.role !== undefined || body.isActive !== undefined || body.permissions !== undefined || body.newPassword !== undefined)) return json({ error: 'ادمین اجازه تغییر سطح دسترسی یا وضعیت حساب مدیر را ندارد' }, 403, req);
+      if (admin.role === 'manager' && target.role === 'manager' && target.id !== admin.id && !isSuperAdmin(admin)) return json({ error: 'مدیر نمی‌تواند حساب مدیر هم‌سطح را تغییر دهد' }, 403, req);
+      if (body.newPassword !== undefined) {
+        const nextPassword = String(body.newPassword || '');
+        if (nextPassword.length < 8) return json({ error: 'رمز عبور باید حداقل ۸ کاراکتر باشد' }, 400, req);
+        if (isSuperAdmin(target) && !isSuperAdmin(admin)) return json({ error: 'بازنشانی رمز مدیر اصلی مجاز نیست' }, 403, req);
+        const passwordHash = await hashPassword(nextPassword);
+        db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(passwordHash, id);
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+        logActivity(admin, 'reset_user_password', 'user', id, `Reset password for "${target.username}"`);
+        return json({ success: true, message: 'رمز عبور بازنشانی شد؛ کاربر باید با رمز جدید وارد شود' }, req);
+      }
 
       // Super admin protection: cannot demote or suspend super admin
       if (isSuperAdmin(target) && body.role && body.role !== 'admin') {
@@ -2138,13 +2128,10 @@ const server = Bun.serve({
         }
       }
 
-      // SECURITY: Only super admin can change permissions
-      // Regular admins CANNOT modify permissions (theirs or anyone else's)
+      // Only a manager (or the protected super-admin account) can restrict admin permissions.
       let newPerms = target.permissions || '';
       if (Array.isArray(body.permissions)) {
-        if (!isSuperAdmin(admin)) {
-          return json({ error: 'تنها مدیر اصلی می‌تواند اختیارات را تغییر دهد' }, 403, req);
-        }
+        if (!(admin.role === 'manager' || isSuperAdmin(admin)) || target.role !== 'admin') return json({ error: 'فقط مدیر می‌تواند اختیارات ادمین را محدود کند' }, 403, req);
         // Super admin can set any permissions (including empty = revoke all)
         newPerms = body.permissions.filter(p => ALL_PERMISSIONS[p]).join(',');
         if (newPerms === '') {
@@ -2153,13 +2140,8 @@ const server = Bun.serve({
         logActivity(admin, 'update_permissions', 'user', id, `Changed permissions for "${target.username}" to: ${newPerms}`);
       }
 
-      // SECURITY: Only super admin can change another admin's role
-      // Regular admins can only change role for non-admin users (e.g. viewer→editor)
-      if (body.role && body.role !== target.role) {
-        if (target.role === 'admin' && !isSuperAdmin(admin)) {
-          return json({ error: 'تنها مدیر اصلی می‌تواند نقش مدیران را تغییر دهد' }, 403, req);
-        }
-      }
+      if (body.role && !['admin', 'manager', 'viewer'].includes(body.role)) return json({ error: 'نقش انتخاب‌شده معتبر نیست' }, 400, req);
+      if (body.role && body.role !== target.role && target.role === 'admin' && admin.role !== 'manager' && !isSuperAdmin(admin)) return json({ error: 'فقط مدیر می‌تواند نقش ادمین را تغییر دهد' }, 403, req);
 
       // Update name, role, isActive, and permissions
       const newRole = body.role || target.role;
@@ -2189,6 +2171,8 @@ const server = Bun.serve({
       const target = getUserById(id);
       if (!target) return json({ error: 'کاربر یافت نشد' }, 404, req);
       if (isSuperAdmin(target)) return json({ error: 'مدیر اصلی قابل حذف نیست' }, 403, req);
+      if (admin.role === 'admin' && target.role === 'manager' && !isSuperAdmin(admin)) return json({ error: 'ادمین اجازه حذف حساب مدیر را ندارد' }, 403, req);
+      if (admin.role === 'manager' && target.role === 'manager' && !isSuperAdmin(admin)) return json({ error: 'مدیر نمی‌تواند حساب مدیر هم‌سطح را حذف کند' }, 403, req);
       // Destroy all sessions of the deleted user
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
       db.prepare('DELETE FROM users WHERE id = ?').run(id);

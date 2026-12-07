@@ -3,6 +3,7 @@
 
 const assert = require('node:assert/strict');
 const { classifyNavigation } = require('../electron/navigation-policy.cjs');
+const { buildContextMenuTemplate } = require('../electron/context-menu.cjs');
 
 const port = 3000;
 
@@ -33,4 +34,9 @@ for (const url of [
   assert.equal(classifyNavigation(url, port).action, 'block', url);
 }
 
-console.log('PASS Electron main-frame navigation policy.');
+const editable = buildContextMenuTemplate({isEditable:true,editFlags:{canUndo:true,canCut:true,canCopy:true,canPaste:true}});
+assert(editable.some(item=>item.role==='paste' && item.enabled),'editable inputs must expose Paste');
+const readOnly = buildContextMenuTemplate({isEditable:false,selectionText:'selected',editFlags:{canCopy:true}});
+assert.deepEqual(readOnly.map(item=>item.role),['copy','selectAll']);
+assert.deepEqual(buildContextMenuTemplate({isEditable:false,selectionText:''}),[]);
+console.log('PASS Electron navigation policy and native context-menu behavior.');

@@ -9,6 +9,7 @@ const path = require('path');
 const http = require('http');
 const fs = require('fs');
 const { classifyNavigation } = require('./navigation-policy.cjs');
+const { buildContextMenuTemplate } = require('./context-menu.cjs');
 const { randomBytes } = require('crypto');
 
 function toPrismaSqliteUrl(filePath) {
@@ -409,6 +410,11 @@ function createWindow() {
   });
   mainWindow.webContents.on('will-redirect', (event, url) => {
     handleMainFrameNavigation(event, url, 'will-redirect');
+  });
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const template = buildContextMenuTemplate(params);
+    if (template.length) Menu.buildFromTemplate(template).popup({ window: mainWindow });
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     let target;

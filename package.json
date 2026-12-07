@@ -29,7 +29,9 @@
     "test:export": "node scripts/test-export-formats.cjs",
     "test:rate-limit": "bun scripts/test-rate-limit-atomic.mjs",
     "test:cloudflare-preview": "node scripts/test-cloudflare-preview.cjs",
-    "test:electron-navigation": "node scripts/test-electron-navigation.cjs"
+    "test:electron-navigation": "node scripts/test-electron-navigation.cjs",
+    "test:persian-text": "bun scripts/test-persian-text.mjs",
+    "test:release-policy": "node scripts/test-release-policy.cjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
