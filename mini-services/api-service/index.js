@@ -1720,22 +1720,6 @@ const server = Bun.serve({
             if (imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
           }
 
-          let programLogoBytes = null;
-          const logoIndex = Number(show.program_logo_index);
-          if (Number.isSafeInteger(logoIndex) && logoIndex >= 0 && Array.isArray(legacyImages)) {
-            const logoValue = legacyImages[logoIndex];
-            const logoData = decodeImageDataUrl(logoValue);
-            if (logoData) programLogoBytes = logoData.bytes;
-            else if (typeof logoValue === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(logoValue)) {
-              const storedLogo = await mediaStorage.get(logoValue.split('/').pop());
-              if (storedLogo?.category === 'images') programLogoBytes = storedLogo.bytes;
-            } else if (typeof logoValue === 'string' && /^https:\/\//i.test(logoValue)) {
-              const importedLogo = await importImageFromUrl(logoValue);
-              const decodedLogo = importedLogo.status === 200 ? decodeImageDataUrl(importedLogo.body?.dataUrl) : null;
-              if (decodedLogo) programLogoBytes = decodedLogo.bytes;
-            }
-          }
-
           if (imageBytes) {
             try {
               imageBytes = await composeBrandedSocialCover({ artwork: imageBytes });
