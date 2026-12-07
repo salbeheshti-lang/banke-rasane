@@ -2109,9 +2109,16 @@ const server = Bun.serve({
         }
         try {
           const output = await optimizeImageBuffer(Buffer.from(await file.arrayBuffer()));
+          const stored = mediaStorageReady ? await mediaStorage.store('images', output, 'image/webp') : null;
+          if (stored && !stored.ok) return json({ error: stored.error || 'فضای ذخیره‌سازی تصویر کافی نیست' }, stored.status || 413, req);
           logActivity(user, 'import_image_upload', 'image', String(file.name || 'uploaded image').slice(0, 120),
-            'Optimized to WebP (' + output.length + ' bytes)');
-          return json({ dataUrl: 'data:image/webp;base64,' + output.toString('base64'), size: output.length }, 200, req);
+            'Optimized to WebP (' + output.length + ' bytes)' + (stored?.ok ? '; media_id=' + stored.id : '; legacy_data_url'));
+          return json({
+            dataUrl: 'data:image/webp;base64,' + output.toString('base64'),
+            mediaUrl: stored?.url || null,
+            mediaId: stored?.id || null,
+            size: output.length,
+          }, 200, req);
         } catch (error) {
           const message = error instanceof Error ? error.message : '';
           if (message.includes('2 MiB')) return json({ error: 'حجم تصویر پس از بهینه‌سازی هنوز زیاد است' }, 413, req);
