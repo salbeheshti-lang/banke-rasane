@@ -325,6 +325,15 @@ async function main() {
     body: { platform: 'bale', destination: 'official', showNums: [1] },
   });
   assert(designatedAdminPublish.status === 404, 'designated admin passes role authorization but requires a configured official bot');
+  const demoteDesignatedAdmin = await request(apiBase, '/api/users?id=' + socialAdminCreated.data.id, {
+    method: 'PUT', token: socialManagerToken, body: { role: 'viewer' },
+  });
+  assert(demoteDesignatedAdmin.status === 200, 'manager can demote a designated admin');
+  const demotedAdminPublish = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: designatedAdminToken,
+    body: { platform: 'bale', destination: 'official', showNums: [1] },
+  });
+  assert(demotedAdminPublish.status === 403, 'official publishing designation is revoked when an admin is demoted');
   const managerOfficialPublish = await request(nextBase, '/api/publish-social', {
     method: 'POST', token: socialManagerToken,
     body: { platform: 'bale', destination: 'official', showNums: [1] },
