@@ -6782,7 +6782,7 @@ type SocialBotConfig = {
 };
 
 // Purge the legacy browser token key once on module initialization.
-if (typeof window !== 'undefined') window.localStorage.removeItem('bankresaneh_bot_config_v1');
+if (typeof window !== 'undefined') { try { window.localStorage.removeItem('bankresaneh_bot_config_v1'); } catch { /* browser storage may be disabled */ } }
 
 // ============================================
 // TAGS EDITOR — comma-separated input + removable pills + preset quick-adds
