@@ -222,7 +222,7 @@ export function createMediaStorage(options = {}) {
         entries.push({
           id: path.basename(name, path.extname(name)),
           category,
-          mime: MIME_EXTENSIONS.get('application/octet-stream') && [...MIME_EXTENSIONS].find(([, ext]) => ext === extension)?.[0] || 'application/octet-stream',
+          mime: [...MIME_EXTENSIONS].find(([, ext]) => ext === extension)?.[0] || 'application/octet-stream',
           size: stat.size,
           sha256: hash.digest('hex'),
           modifiedAt: Math.floor(stat.mtimeMs),
