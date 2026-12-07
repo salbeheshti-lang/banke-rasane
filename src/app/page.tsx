@@ -789,10 +789,10 @@ function ShowImageGallery({ images, showName, title = 'تصاویر برنامه
       <div
         className="rounded-xl overflow-hidden mb-3 relative cursor-pointer"
         style={{ aspectRatio: '16/9', background: 'rgba(232, 228, 216, 0.5)', border: '1px solid rgba(13, 124, 74, 0.3)' }}
-        onClick={() => images[activeIdx] && setLightbox(images[activeIdx])}
+        onClick={() => images[activeIdx] && setLightbox(resolveMediaReference(images[activeIdx]))}
       >
         <img
-          src={images[activeIdx]}
+          src={resolveMediaReference(images[activeIdx] || '')}
           alt={`${showName} - تصویر ${(activeIdx + 1).toLocaleString('fa-IR')}`}
           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           onError={(e) => { (e.target as HTMLImageElement).style.opacity = '0.3'; }}
@@ -843,7 +843,7 @@ function ShowImageGallery({ images, showName, title = 'تصاویر برنامه
               }}
             >
               <img
-                src={img}
+                src={resolveMediaReference(img)}
                 alt={`تصویر ${(idx + 1).toLocaleString('fa-IR')}`}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 onError={(e) => { (e.target as HTMLImageElement).style.opacity = '0.3'; }}
