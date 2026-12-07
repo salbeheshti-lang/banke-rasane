@@ -8,6 +8,8 @@ import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
 import { BrandFooter } from '@/components/brand/BrandFooter';
 import { CLIENT_BRANDING } from '@/lib/branding';
+import { composeSocialCover16x9 } from '@/lib/social-cover';
+import { buildProgramPostText, TELEGRAM_CAPTION_LIMIT, TELEGRAM_MESSAGE_LIMIT } from '@/lib/social-post-text';
 
 // ============================================
 // TYPES
@@ -6951,6 +6953,61 @@ const SOCIAL_PLATFORMS = [
   { id: 'gap', name: 'گپ', color: '#22c55e', icon: '💬' },
   { id: 'instagram', name: 'اینستاگرام', color: '#e1306c', icon: '📷' },
 ];
+
+async function blobToSocialDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('تصویر قابل تبدیل نیست'));
+    reader.onerror = () => reject(new Error('خواندن تصویر ناموفق بود'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function loadSocialImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('تصویر برای آماده‌سازی انتشار قابل خواندن نیست'));
+    image.src = src;
+  });
+}
+
+async function resolveSocialArtwork(source: string, show?: TalkShow): Promise<string> {
+  if (!source || source.startsWith('data:')) return source;
+  let imageSource = source;
+  const needsAuthenticatedFetch = !/^https:\/\//i.test(imageSource)
+    || Boolean(show?.imageSource && !(show?.programImages || []).length);
+  if (needsAuthenticatedFetch) {
+    const response = await fetch(imageSource, { headers: authHeaders() });
+    if (!response.ok) throw new Error('تصویر اصلی برنامه از پایگاه داده دریافت نشد');
+    imageSource = await blobToSocialDataUrl(await response.blob());
+  }
+  if (/^https:\/\//i.test(imageSource)) {
+    try {
+      const normalizedResponse = await fetch('/api/import-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ url: imageSource }),
+      });
+      const normalized = await normalizedResponse.json().catch(() => ({}));
+      if (normalizedResponse.ok && typeof normalized.dataUrl === 'string') imageSource = normalized.dataUrl;
+    } catch {
+      // The original HTTPS image is retained only as a last resort.
+    }
+  }
+  return imageSource;
+}
+
+async function createBrandedSocialCoverDataUrl(source: string, show?: TalkShow): Promise<string> {
+  const resolved = await resolveSocialArtwork(source, show);
+  const [artwork, organizationLogo] = await Promise.all([
+    loadSocialImage(resolved),
+    loadSocialImage(CLIENT_BRANDING.logoWhitePath),
+  ]);
+  const canvas = await composeSocialCover16x9({ cover: artwork, organizationLogo });
+  return canvas.toDataURL('image/jpeg', 0.92);
+}
 
 function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBotConfig }: {
   shows: TalkShow[];
