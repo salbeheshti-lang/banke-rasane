@@ -245,14 +245,14 @@ export function buildProgramPostText(
     country ? '🌍 کشور: ' + country : '',
   ].filter(Boolean);
   if (meta.length) blocks.push(meta.join(' | '));
-  if (about) blocks.push('📝 معرفی و توضیحات برنامه\\n' + about);
+  if (about) blocks.push('📝 معرفی و توضیحات برنامه\n' + about);
   if (customPost && customPost !== about && !about.includes(customPost) && !customPost.includes(about)) {
-    blocks.push('✍️ توضیح تکمیلی انتشار\\n' + customPost);
+    blocks.push('✍️ توضیح تکمیلی انتشار\n' + customPost);
   }
-  if (capacity) blocks.push('⚙️ ظرفیت بهره‌برداری\\n' + capacity);
-  if (specs.length) blocks.push('🎨 ویژگی‌های دکور و صحنه\\n' + specs.join('\n'));
+  if (capacity) blocks.push('⚙️ ظرفیت بهره‌برداری\n' + capacity);
+  if (specs.length) blocks.push('🎨 ویژگی‌های دکور و صحنه\n' + specs.join('\n'));
   if (tags) blocks.push('🔖 ' + tags);
-  if (links.length) blocks.push('🔗 منابع\\n' + links.join('\n'));
+  if (links.length) blocks.push('🔗 منابع\n' + links.join('\n'));
   blocks.push('#بانک_رسانه #برنامه_تلویزیونی');
 
   return { text: blocks.join('\n\n').trim(), aboutTruncated: false, droppedSections };
