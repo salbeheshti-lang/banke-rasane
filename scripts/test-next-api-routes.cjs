@@ -357,7 +357,7 @@ async function main() {
     },
   });
   assert(legacyClientPublishPayload.status === 404,
-    'publishing ignores browser-supplied credentials, destination, caption and media and requires the caller saved bot configuration');
+    'publishing ignores browser-supplied credentials, channel ID, caption and media and requires the caller's saved bot configuration');
 
   // Admin success paths for local Next.js features; external services are not contacted.
   const unsafeImageSource = await request(nextBase, '/api/import-image', {
