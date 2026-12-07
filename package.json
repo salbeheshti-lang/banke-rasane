@@ -32,6 +32,7 @@
     "test:cloudflare-preview": "node scripts/test-cloudflare-preview.cjs",
     "test:electron-navigation": "node scripts/test-electron-navigation.cjs",
     "test:central-server": "node scripts/test-central-server.cjs",
+    "test:media-storage": "node --test mini-services/api-service/media-storage.test.mjs",
     "test:persian-text": "bun scripts/test-persian-text.mjs",
     "test:release-policy": "node scripts/test-release-policy.cjs"
   },
