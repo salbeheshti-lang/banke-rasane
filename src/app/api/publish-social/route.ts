@@ -135,8 +135,11 @@ export async function POST(request: NextRequest) {
     }
 
     const hasMedia = hasVideo || hasImage;
-    if (hasMedia && rawText.length > 1024) {
-      return NextResponse.json({ ok: false, error: 'سقف کپشن رسانه ۱۰۲۴ نویسه است؛ متن را در پیش‌نمایش کوتاه کنید تا هیچ بخشی بی‌صدا حذف نشود' }, { status: 400 });
+    // Bale accepts a long caption on its single media post. Telegram keeps
+    // its stricter 1024-character media-caption limit.
+    const maxCaption = platform === 'bale' ? 4096 : (hasMedia ? 1024 : 4096);
+    if (rawText.length > maxCaption) {
+      return NextResponse.json({ ok: false, error: `متن کامل پست از سقف یک انتشار (${maxCaption.toLocaleString('fa-IR')} نویسه) بیشتر است؛ هیچ بخشی حذف یا به پیام جداگانه تبدیل نمی‌شود` }, { status: 400 });
     }
     const caption = rawText;
 
