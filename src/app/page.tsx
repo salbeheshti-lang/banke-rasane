@@ -7394,6 +7394,20 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       setSendResult({ ok: false, msg: 'انتشار دستی برای این نقش مجاز نیست؛ از ربات شخصی یا مسیر رسمی مجاز استفاده کنید.' });
       return;
     }
+    // Re-check the current server-side role/designation at click time so a
+    // stale open modal cannot retain manual official-sharing access.
+    try {
+      const permissionResponse = await fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders() });
+      const permissionData = await permissionResponse.json().catch(() => ({}));
+      if (!permissionResponse.ok || permissionData.canPublishOfficial !== true) {
+        setCanPublishOfficial(false);
+        setSendResult({ ok: false, msg: 'مجوز انتشار رسمی دیگر فعال نیست؛ پنجره را ببندید و دوباره وارد شوید.' });
+        return;
+      }
+    } catch {
+      setSendResult({ ok: false, msg: 'بررسی مجوز انتشار ناموفق بود؛ ارسال دستی متوقف شد.' });
+      return;
+    }
     if (!selectedPlatform) return;
 
     const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
