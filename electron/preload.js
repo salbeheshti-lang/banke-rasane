@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('bankresanehDesktop', {
   getCentralServer: () => ipcRenderer.invoke('central-server:get'),
   setCentralServer: (url) => ipcRenderer.invoke('central-server:set', url),
   testCentralServer: (url) => ipcRenderer.invoke('central-server:test', url),
+  chooseStorageDirectory: () => ipcRenderer.invoke('central-server:choose-storage'),
+  setStorageRoot: (path) => ipcRenderer.invoke('central-server:set-storage', path),
 });
 
 // ── Boot-time server_url repair (main application origin only) ────────────
