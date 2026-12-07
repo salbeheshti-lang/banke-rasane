@@ -1231,7 +1231,17 @@ const server = Bun.serve({
       } else if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
         return permissionFailure(req, 'فقط مدیر می‌تواند PDF، اسناد و نسخه‌های پشتیبان را بارگذاری کند');
       }
-      const stored = await mediaStorage.store(category, Buffer.from(await file.arrayBuffer()), file.type || 'application/octet-stream');
+      const extension = String(file.name || '').split('.').pop().toLowerCase();
+      const mimeByExtension = {
+        jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif',
+        mp4: 'video/mp4', webm: 'video/webm', pdf: 'application/pdf',
+        doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        txt: 'text/plain', csv: 'text/csv', zip: 'application/zip', sqlite: 'application/octet-stream', db: 'application/octet-stream',
+      };
+      const uploadMime = file.type || mimeByExtension[extension] || 'application/octet-stream';
+      const stored = await mediaStorage.store(category, Buffer.from(await file.arrayBuffer()), uploadMime);
       if (!stored.ok) return json({ error: stored.error, usage: stored.usage || undefined }, stored.status, req);
       logActivity(user, 'upload_media', 'media', stored.id, 'category=' + category + '; bytes=' + stored.size);
       return json(stored, 201, req);
