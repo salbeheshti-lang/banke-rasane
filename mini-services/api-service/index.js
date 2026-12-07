@@ -562,7 +562,7 @@ function buildArchiveSocialCaption(show) {
   let tags = [];
   try { tags = JSON.parse(show.tags || '[]'); } catch {}
   const tagLine = Array.isArray(tags) ? tags.filter(value => typeof value === 'string' && value.trim()).map(value => '#' + value.trim().replace(/^#/, '')).join(' ') : '';
-  const links = [['IMDb', show.imdb], ['ویکی‌پدیا', show.wikipedia], ['YouTube', show.youtube]]
+  const links = [['منبع', show.source], ['IMDb', show.imdb], ['ویکی‌پدیا', show.wikipedia], ['YouTube', show.youtube]]
     .filter(([, value]) => typeof value === 'string' && value.trim() && value.trim() !== '—')
     .map(([label, value]) => '• ' + label + ': ' + String(value).trim());
   const blocks = [];
@@ -570,7 +570,7 @@ function buildArchiveSocialCaption(show) {
   const meta = [category ? '🗂 دسته‌بندی: ' + category : '', country ? '🌍 کشور: ' + country : ''].filter(Boolean);
   if (meta.length) blocks.push(meta.join(' | '));
   if (about) blocks.push('📝 معرفی و توضیحات برنامه\n' + about);
-  if (customPost && customPost !== about && !about.includes(customPost) && !customPost.includes(about)) blocks.push('✍️ توضیح تکمیلی انتشار\n' + customPost);
+  if (customPost && customPost !== about && (!about || (!about.includes(customPost) && !customPost.includes(about)))) blocks.push('✍️ توضیح تکمیلی انتشار\n' + customPost);
   if (capacity) blocks.push('⚙️ ظرفیت بهره‌برداری\n' + capacity);
   if (specs.length) blocks.push('🎨 ویژگی‌های دکور و صحنه\n' + specs.join('\n'));
   if (tagLine) blocks.push('🔖 ' + tagLine);
