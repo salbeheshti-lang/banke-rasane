@@ -30,7 +30,7 @@ function mergeDistinctSocialText(values) {
 /** Build the complete programme caption. Never shortens or splits the post. */
 export function buildArchiveSocialCaption(show) {
   const title = normalizeSocialProse(show.name);
-  const category = normalizeSocialProse(String(show.category || '').split('|').map(value => value.trim()).filter(Boolean)[0] || '');
+  const category = normalizeSocialProse(String(show.category || '').replace(/^[۰-۹0-9]+\\.\\s*/, '').split('|').map(value => value.trim()).filter(Boolean)[0] || '');
   const country = normalizeSocialProse(show.country);
   const about = mergeDistinctSocialText([show.descriptionFa, show.summary]);
   const customPost = normalizeSocialProse(show.socialPost);
