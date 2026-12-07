@@ -673,9 +673,9 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   const programImages = Array.isArray(show.programImages) ? show.programImages : [];
   const latestProgramImage = [...programImages].reverse().find(isRenderableImage);
   if (latestProgramImage) {
-    const revision = Number(show.imageUpdatedAt || 0);
+    const revision = String(show.imageSource || '');
     const image = revision && !/^data:image\//i.test(latestProgramImage)
-      ? latestProgramImage + (latestProgramImage.includes('?') ? '&' : '?') + 'v=' + revision
+      ? latestProgramImage + (latestProgramImage.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(revision)
       : latestProgramImage;
     return { ...thumb, image };
   }
@@ -683,7 +683,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   // A database-backed programme image must be visible to catalogue visitors;
   // login state controls editing, not read access to an existing cover.
   if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
-    const cacheBuster = encodeURIComponent(String(show.imageUpdatedAt || show.imageSource || '0'));
+    const cacheBuster = encodeURIComponent(String(show.imageSource || '0'));
     return { ...thumb, image: getApiUrl('api/image/' + show.num + '?v=' + cacheBuster) };
   }
 
