@@ -174,6 +174,6 @@ test('falls back from a blocked IMDb page to the exact P3383/P18 Wikidata artwor
     return imageResponse();
   });
   assert.equal(result.status, 200);
-  assert.match(result.body.dataUrl, /^data:image\\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
   assert.equal(calls.length, 3);
 });
