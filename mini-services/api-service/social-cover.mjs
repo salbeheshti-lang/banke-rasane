@@ -8,9 +8,13 @@ const WIDTH = 1920;
 const HEIGHT = 1080;
 
 function asset(name) {
-  const bundled = join(MODULE_DIR, 'assets', name);
-  const source = existsSync(bundled) ? bundled : join(resolve(MODULE_DIR, '../../public'), name);
-  if (!existsSync(source)) throw new Error('Missing official social-cover asset: ' + name);
+  const candidates = [
+    join(MODULE_DIR, 'assets', name),
+    resolve(MODULE_DIR, '../next-service-dist/public', name),
+    resolve(MODULE_DIR, '../../public', name),
+  ];
+  const source = candidates.find(candidate => existsSync(candidate));
+  if (!source) throw new Error('Missing official social-cover asset: ' + name);
   return readFileSync(source);
 }
 
