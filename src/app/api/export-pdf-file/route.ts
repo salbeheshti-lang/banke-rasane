@@ -79,8 +79,6 @@ type ShowRow = {
   socialPost?: string;
   tags?: string[];
   videos?: string[];
-  images?: string[];
-  imageSource?: string;
   isFilm?: boolean;
   decorIncluded?: boolean;
 };
@@ -150,46 +148,7 @@ export async function POST(request: NextRequest) {
       .sort((a, b) => b[1] - a[1])
       .map(([category, count]) => [category, count.toLocaleString('fa-IR'), (count / shows.length * 100).toFixed(1) + '٪']);
 
-    // Add a small, real program image beside each row where the archive has one.
-    // The image column is bounded for very large reports to keep PDF generation
-    // predictable; all textual rows and metadata remain complete.
-    const showImageMap = new Map<number, string>();
-    const imageCandidates = shows.slice(0, 24);
-    if (imageCandidates.some(show => (show.images || []).some(image => image.startsWith('data:image/')) || !!show.imageSource)) {
-      for (let offset = 0; offset < imageCandidates.length; offset += 6) {
-        const batch = imageCandidates.slice(offset, offset + 6);
-        await Promise.all(batch.map(async (show) => {
-          if (!show.num) return;
-          try {
-            let imageDataUrl = '';
-            // Prefer the compact JPEG thumbnail prepared by the browser. If it
-            // is absent, fall back to the API's stored image BLOB.
-            const inlineImage = (show.images || []).find(image => /^data:image\/(?:jpeg|png);base64,/i.test(image));
-            if (inlineImage) imageDataUrl = inlineImage;
-            if (!imageDataUrl && show.imageSource) {
-              const imageResponse = await fetch(apiBase + '/api/image/' + show.num + '?v=' + encodeURIComponent(show.imageSource), {
-                headers: { Authorization: authorization },
-                cache: 'no-store',
-                signal: AbortSignal.timeout(12_000),
-              });
-              if (imageResponse.ok) {
-                const mime = (imageResponse.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
-                if (/^image\/(?:jpeg|png)$/i.test(mime)) {
-                  const imageBytes = Buffer.from(await imageResponse.arrayBuffer());
-                  if (imageBytes.length) imageDataUrl = 'data:' + mime + ';base64,' + imageBytes.toString('base64');
-                }
-              }
-            }
-            if (imageDataUrl) showImageMap.set(show.num, imageDataUrl);
-          } catch {
-            // A missing or invalid optional image must not prevent a report.
-          }
-        }));
-      }
-    }
-    const imageLimitNote = shows.length > 200
-      ? 'برای حفظ حجم و سرعت فایل، تصویر برنامه فقط برای ۲۰۰ ردیف نخست درج شده است؛ تمام اطلاعات متنی همه ردیف‌ها کامل است.'
-      : '';
+    // Fixed template branding only: programme posters and gallery photos are excluded.
 
     const pdfModule: any = await import('@digicole/pdfmake-rtl');
     const pdfMake: any = pdfModule.default || pdfModule;
@@ -314,12 +273,11 @@ export async function POST(request: NextRequest) {
         {
           table: {
             headerRows: 1,
-            widths: [28, 48, 108, 78, 140, '*'],
+            widths: [32, 120, 88, 150, '*'],
             dontBreakRows: false,
             body: [
               [
                 { text: 'ردیف', bold: true, color: '#FFFFFF', fillColor: '#075B3B', alignment: 'center' },
-                { text: 'تصویر', bold: true, color: '#FFFFFF', fillColor: '#075B3B', alignment: 'center' },
                 { text: 'نام برنامه', bold: true, color: '#FFFFFF', fillColor: '#075B3B' },
                 { text: 'دسته‌بندی', bold: true, color: '#FFFFFF', fillColor: '#075B3B' },
                 { text: 'مشخصات', bold: true, color: '#FFFFFF', fillColor: '#075B3B' },
@@ -327,9 +285,6 @@ export async function POST(request: NextRequest) {
               ],
               ...shows.map((show, index) => [
                 (index + 1).toLocaleString('fa-IR'),
-                showImageMap.get(show.num || -1)
-                  ? { image: showImageMap.get(show.num || -1), fit: [40, 40], alignment: 'center' }
-                  : { text: '—', alignment: 'center', color: '#94A3B8' },
                 text(show.name),
                 text(show.category),
                 [
@@ -368,7 +323,6 @@ export async function POST(request: NextRequest) {
             paddingBottom: () => 4,
           },
         },
-        ...(imageLimitNote ? [{ text: imageLimitNote, fontSize: 7, color: '#64748B', margin: [0, 4, 0, 4] }] : []),
         { text: 'یادداشت', style: 'section' },
         { text: text(saved.reportText, 'این گزارش به‌صورت خودکار از داده‌های انتخاب‌شده در آرشیو بانک رسانه تهیه شده است. اطلاعات و دسته‌بندی‌ها مطابق داده‌های ثبت‌شده در زمان تهیه گزارش هستند.'), fontSize: 8, color: '#475569' },
       ],
