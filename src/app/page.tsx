@@ -7130,19 +7130,34 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     setSending(true);
     setSendResult(null);
     try {
-      let file: File | undefined;
+      // Keep the manual share-sheet order identical to the direct bot route:
+      // video first, branded 16:9 programme photo second, full caption once.
+      const files: File[] = [];
+      if (directVideoUrl) {
+        try {
+          const videoResponse = await fetch(directVideoUrl);
+          if (videoResponse.ok) {
+            const videoBlob = await videoResponse.blob();
+            if (videoBlob.size > 0 && videoBlob.size <= 8 * 1024 * 1024 && /mp4/i.test(videoBlob.type)) {
+              files.push(new File([videoBlob], 'banke-rasane-program.mp4', { type: 'video/mp4' }));
+            }
+          }
+        } catch {
+          // A remote MP4 may be shareable by URL only; direct bot publishing still sends it.
+        }
+      }
       if (directImageUrl) {
         const coverDataUrl = await createBrandedSocialCoverDataUrl(directImageUrl, shows[0]);
         const blob = await (await fetch(coverDataUrl)).blob();
-        file = new File([blob], 'banke-rasane-post-16x9.jpg', { type: 'image/jpeg' });
+        files.push(new File([blob], 'banke-rasane-post-16x9.jpg', { type: 'image/jpeg' }));
       }
 
       if (navigator.share && navigator.canShare) {
         try {
-          const shareData: ShareData = file
-            ? { title: 'بانک رسانه', text: postText, files: [file] }
+          const shareData: ShareData = files.length
+            ? { title: 'بانک رسانه', text: postText, files }
             : { title: 'بانک رسانه', text: postText };
-          if (!file || navigator.canShare({ files: [file] })) {
+          if (!files.length || navigator.canShare({ files })) {
             await navigator.share(shareData);
             onConfirm(selectedPlatform);
             return;
@@ -7152,7 +7167,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         }
       }
 
-      if (file) {
+      for (const file of files) {
         const url = URL.createObjectURL(file);
         const link = document.createElement('a');
         link.href = url;
@@ -7171,8 +7186,8 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       };
       const shareUrl = platformUrls[selectedPlatform];
       if (shareUrl) window.open(shareUrl, '_blank');
-      setSendResult({ ok: true, msg: file ? 'تصویر ۱۶:۹ با قاب طلایی آماده و متن کامل کپی شد' : 'متن کامل کپی شد' });
-      onConfirm(selectedPlatform + (file ? ' — تصویر ۱۶:۹ دانلود شد و متن کپی شد' : ' — متن کپی شد'));
+      setSendResult({ ok: true, msg: files.length ? 'ویدئو و تصویر ۱۶:۹ آماده شدند و متن کامل کپی شد' : 'متن کامل کپی شد' });
+      onConfirm(selectedPlatform + (files.length ? ' — رسانه‌ها آماده و متن کپی شد' : ' — متن کپی شد'));
     } catch (error) {
       setSendResult({ ok: false, msg: error instanceof Error ? error.message : 'آماده‌سازی پست ناموفق بود' });
     } finally {
