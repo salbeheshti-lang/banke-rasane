@@ -7559,10 +7559,10 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
               {/* Slide 2 — the designed 16:9 cover (always the second slide) */}
               <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
                 <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر برنامه از آرشیو</div>
-                {coverPreviewUrl ? (
+                {directImageUrl ? (
                   <img
                     data-testid="social-post-preview-cover"
-                    src={coverPreviewUrl}
+                    src={directImageUrl}
                     alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه') : 'پوستر برنامه‌های منتخب'}
                     style={{ width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover', background: '#000' }}
                   />
