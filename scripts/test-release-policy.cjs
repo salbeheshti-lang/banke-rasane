@@ -29,8 +29,9 @@ assert(page.includes('const latestProgramImage = [...cardImages].reverse().find(
 assert(!/s\.images\[0\]|show\.images\[0\]|programImages/.test(pdfHtml));
 assert(!/programImages|show\.images|s\.images/.test(pdfFile));
 assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('organizationLogoDataUrl'));
-assert(/composeSocialCover16x9[\\s\\S]*?drawBottomBrandLockup/.test(cover), 'client cover must retain the gold frame and official logo lockup');
-assert(!/composeSocialCover16x9[\\s\\S]*?loadBannerTemplate/.test(cover), 'client cover must not draw the old banner');
+const clientComposer = cover.slice(cover.indexOf('export async function composeSocialCover16x9'), cover.indexOf('/** Convenience', cover.indexOf('export async function composeSocialCover16x9')));
+assert(clientComposer.includes('goldLinearGradient') && clientComposer.includes('drawBottomBrandLockup'), 'client cover must retain the gold frame and official logo lockup');
+assert(!clientComposer.includes('loadBannerTemplate') && !clientComposer.includes('programName'), 'client cover must not draw the old banner or programme title');
 assert(api.includes("import { composeBrandedSocialCover } from './social-cover.mjs'") && api.includes('composeBrandedSocialCover({'), 'direct Bale/Telegram publishing must use the server-composed branded cover');
 assert(serverCover.includes("asset('client-logo-white.png')") && serverCover.includes("asset('banke-rasane-logo.png')"), 'server cover must use both official logos');
 assert(!/social-banner-template|titleSvg|programName/.test(serverCover), 'server cover must not draw the banner or programme-name text');
