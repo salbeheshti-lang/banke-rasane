@@ -5196,7 +5196,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         updated.youtube = `https://www.youtube.com/results?search_query=${encodeURIComponent(updated.name)}`;
       }
       if (updated.name && !updated.socialPost) {
-        updated.socialPost = `🎬 ${updated.name}\\n\\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\\n\\n#بانک_رسانه #تاک_شو`;
+        updated.socialPost = `🎬 ${updated.name}\n\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\n\n#بانک_رسانه #تاک_شو`;
       }
       setForm(updated);
 
@@ -7180,8 +7180,8 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       const title = String(show.name || '').trim();
       const category = String(show.category || '').split('|').map((value) => value.trim()).filter(Boolean)[0] || '';
       const prepared = String(show.socialPost || show.summary || show.descriptionFa || '').trim();
-      return [title ? '🎬 ' + title : '', category ? 'دسته‌بندی: ' + category : '', prepared].filter(Boolean).join('\\n');
-    }).filter(Boolean).join('\\n\\n').trim(),
+      return [title ? '🎬 ' + title : '', category ? 'دسته‌بندی: ' + category : '', prepared].filter(Boolean).join('\n');
+    }).filter(Boolean).join('\n\n').trim(),
   }), [shows]);
   const [postText, setPostText] = useState(initialPost.text);
   const postNotes = { droppedSections: [] as string[], aboutTruncated: false };
