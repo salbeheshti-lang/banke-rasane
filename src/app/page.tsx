@@ -4658,14 +4658,16 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
                 {show.videos.map((url, idx) => {
                   const platform = getVideoPlatformInfo(url);
                   const thumbUrl = getYoutubeThumbnail(url);
-                  const playableMp4 = /^data:video\/mp4;base64,/i.test(url) || (() => {
-                    try {
-                      const parsed = new URL(url);
-                      return parsed.protocol === 'https:' && !parsed.username && !parsed.password && /\.mp4$/i.test(parsed.pathname);
-                    } catch {
-                      return false;
-                    }
-                  })();
+                  const playableMp4 = /^data:video\/mp4;base64,/i.test(url)
+                    || /^\/api\/media\/[0-9a-f-]{36}$/i.test(url)
+                    || (() => {
+                      try {
+                        const parsed = new URL(url);
+                        return parsed.protocol === 'https:' && !parsed.username && !parsed.password && /\.mp4$/i.test(parsed.pathname);
+                      } catch {
+                        return false;
+                      }
+                    })();
                   if (playableMp4) {
                     return (
                       <div
@@ -4680,7 +4682,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
                       >
                         <video
                           data-testid="saved-program-video"
-                          src={url}
+                          src={resolveMediaReference(url)}
                           controls
                           playsInline
                           preload="metadata"
@@ -6723,8 +6725,8 @@ function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange }: 
                   className="w-16 h-12 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden"
                   style={{ background: thumb ? '#000' : `${platform.color}20` }}
                 >
-                  {url.startsWith('data:video/') ? (
-                    <video src={url} muted playsInline preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  {url.startsWith('data:video/') || /^\/api\/media\/[0-9a-f-]{36}$/i.test(url) ? (
+                    <video src={resolveMediaReference(url)} muted playsInline preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : thumb ? (
                     <img src={thumb} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                   ) : (
