@@ -7890,7 +7890,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
               }}
             />
             <p className="text-xs mt-1" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-              برای کانال: نام کاربری کانال (مثل @mychannel) یا Chat ID عددی. برای چت خصوصی: Chat ID عددی شما.
+              فقط شناسه یا نام کاربری کانال (مثل @mychannel) پذیرفته می‌شود؛ ربات باید در کانال مجوز انتشار داشته باشد.
             </p>
           </div>
 
