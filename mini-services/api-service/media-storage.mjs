@@ -64,6 +64,11 @@ export function createMediaStorage(options = {}) {
     for (const category of MEDIA_STORAGE_CATEGORIES) {
       await ensureDirectory(path.join(canonicalRoot, category));
     }
+    // A readable directory is not necessarily writable (for example after
+    // changing Windows ACLs); probe an atomic create/delete before reporting ready.
+    const writeProbe = path.join(canonicalRoot, '.write-probe-' + randomUUID());
+    await fs.writeFile(writeProbe, new Uint8Array([1]), { flag: 'wx', mode: 0o600 });
+    await fs.unlink(writeProbe);
     return { root: canonicalRoot, limitBytes };
   }
 
