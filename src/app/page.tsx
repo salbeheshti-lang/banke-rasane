@@ -16,6 +16,9 @@ import {
 } from '@/lib/social-post-text';
 import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from '@/lib/jalali-date';
 import type { JalaliDate } from '@/lib/jalali-date';
+
+// Stored media references are relative to the selected API, not the current frontend host.
+const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
 import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
 
 // Lazy client-side PDF generator hook (registered from app start so the
