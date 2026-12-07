@@ -2060,7 +2060,7 @@ const server = Bun.serve({
       let bytes;
       if (file.media_id) {
         const stored = mediaStorageReady ? await mediaStorage.get(file.media_id) : null;
-        if (!stored || stored.category !== 'documents') return json({ error: 'فایل پیوست در فضای ذخیره‌سازی پیدا نشد' }, 503, req);
+        if (!stored || !['documents', 'pdf'].includes(stored.category)) return json({ error: 'فایل پیوست در فضای ذخیره‌سازی پیدا نشد' }, 503, req);
         bytes = stored.bytes;
       } else {
         bytes = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data);
@@ -2112,7 +2112,8 @@ const server = Bun.serve({
       const bytes = new Uint8Array(await file.arrayBuffer());
       const genreId = genreFileMatch[1];
       const previous = db.prepare('SELECT media_id FROM genre_files WHERE genre_id = ?').get(genreId);
-      const stored = mediaStorageReady ? await mediaStorage.store('documents', Buffer.from(bytes), mimeType) : null;
+      const mediaCategory = mimeType === 'application/pdf' ? 'pdf' : 'documents';
+      const stored = mediaStorageReady ? await mediaStorage.store(mediaCategory, Buffer.from(bytes), mimeType) : null;
       if (stored && !stored.ok) return json({ error: stored.error || 'فضای ذخیره‌سازی اسناد کافی نیست' }, stored.status || 413, req);
       const mediaId = stored?.ok ? stored.id : '';
       const legacyBytes = stored?.ok ? new Uint8Array(0) : bytes;
