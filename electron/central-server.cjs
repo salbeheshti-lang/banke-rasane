@@ -1,3 +1,4 @@
+/* eslint @typescript-eslint/no-require-imports: off */
 // Central server configuration — بانک رسانه desktop (EXE) build.
 //
 // Multi-system deployments point every desktop installation at ONE shared
