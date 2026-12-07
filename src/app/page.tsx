@@ -6774,7 +6774,7 @@ function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange }: 
 // ============================================
 
 // ----- Social bot configuration (Telegram / Bale) -----
-// Persisted in localStorage so the user enters their bot token + chat ID once.
+// Bot credentials are stored encrypted by the selected API backend; the browser keeps metadata only.
 type SocialBotConfig = {
   platform: 'telegram' | 'bale';
   chatId: string;
@@ -7176,7 +7176,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // The textarea below shows exactly what will be published — no hidden
   // splitting, no follow-up messages, nothing sent that is not previewed.
   const initialPost = useMemo(() => ({
-    text: shows.map((show) => {
+    text: [...shows].sort((a, b) => a.num - b.num).map((show) => {
       const title = String(show.name || '').trim();
       const category = String(show.category || '').split('|').map((value) => value.trim()).filter(Boolean)[0] || '';
       const prepared = String(show.socialPost || show.summary || show.descriptionFa || '').trim();
@@ -7354,7 +7354,8 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // caption exceeds the platform limit: at send time the route shortens it
   // at the last complete sentence (never mid-word) so the channel always
   // receives exactly ONE clean post.
-  const postTextOverLimit = postText.trim().length > TELEGRAM_CAPTION_LIMIT;
+  const directSendCaptionLimit = shows.length === 1 && (directImageUrl || directVideoUrl) ? TELEGRAM_CAPTION_LIMIT : 4096;
+  const postTextOverLimit = postText.trim().length > directSendCaptionLimit;
   const hasVideoLinksWithoutDirectMp4 = shows.length === 1 &&
     ((shows[0].videos || []).length > 0 || !!shows[0].youtube) && !directVideoUrl;
 
@@ -7372,7 +7373,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       const res = await fetch('/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform: selectedPlatformId, destination, showNums: shows.map((show) => show.num) }),
+        body: JSON.stringify({ platform: selectedPlatformId, destination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num) }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.ok) {
@@ -7595,7 +7596,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
               />
               </div>
               <div className="mt-1 text-xs text-right" style={{ color: postTextOverLimit ? '#fbbf24' : 'rgba(244,255,255,0.65)' }}>
-                {postText.trim().length.toLocaleString('fa-IR')} از {TELEGRAM_CAPTION_LIMIT.toLocaleString('fa-IR')} نویسه — همهٔ توضیحات در همین یک پست منتشر می‌شود
+                {postText.trim().length.toLocaleString('fa-IR')} از {directSendCaptionLimit.toLocaleString('fa-IR')} نویسه — همهٔ توضیحات در همین یک پست منتشر می‌شود
                 {postTextOverLimit ? ' — متن بلندتر از سقف کپشن است و هنگام ارسال تا آخرین جملهٔ کامل کوتاه می‌شود' : ''}
               </div>
               {(postNotes.droppedSections.length > 0 || postNotes.aboutTruncated) && (
