@@ -59,6 +59,9 @@ jobs:
       - name: Verify server-side branded social cover composition
         run: bun run test:social-cover
 
+      - name: Build Render API container with official cover assets
+        run: docker build -f mini-services/api-service/Dockerfile -t bankresaneh-api-social-cover .
+
       - name: Verify native XLSX and Persian PDF generation
         run: bun run test:export
 
