@@ -23,6 +23,8 @@ import { fixZwnj } from './persian-text';
 export interface ProgramPostShow {
   name?: string;
   category?: string;
+  source?: string;
+  socialPost?: string;
   country?: string;
   style?: string;
   size?: string;
@@ -197,25 +199,24 @@ function pickAboutText(show: ProgramPostShow): string {
  */
 export function buildProgramPostText(
   show: ProgramPostShow,
-  limit: number = TELEGRAM_CAPTION_LIMIT
+  _limit: number = TELEGRAM_MESSAGE_LIMIT
 ): ProgramPostResult {
   const droppedSections: string[] = [];
-  const result: ProgramPostResult = { text: '', aboutTruncated: false, droppedSections };
-
-  const titleLine = `🎬 ${cleanLabel(show.name)}`.trim();
-  const metaParts: string[] = [];
+  const title = cleanLabel(show.name);
   const category = cleanCategory(show.category);
-  if (category) metaParts.push(`🗂 دسته‌بندی: ${category}`);
-  if (hasValue(show.country)) metaParts.push(`🌍 کشور: ${cleanLabel(show.country)}`);
-  const metaLine = metaParts.join(' | ');
+  const country = cleanLabel(show.country);
+  const description = normalizePersianProse(show.descriptionFa || '');
+  const summary = normalizePersianProse(show.summary || '');
+  let about = '';
+  if (description && summary) {
+    if (description.includes(summary)) about = description;
+    else if (summary.includes(description)) about = summary;
+    else about = description + '\\n\\n' + summary;
+  } else about = description || summary;
 
-  // Never publish a paragraph that ends mid-sentence — the stored data is
-  // often truncated mid-word by the importer, so clean the dangling tail up
-  // front (the operator is told below when this happened).
-  const aboutCleaned = trimDanglingSentence(pickAboutText(show));
-  const aboutProse = aboutCleaned.text;
-  result.aboutTruncated = aboutCleaned.trimmed;
-  const specEntries: Array<[string, string]> = [
+  const customPost = normalizePersianProse(show.socialPost || '');
+  const capacity = normalizePersianProse(show.operationalCapacity || '');
+  const specs: string[] = [
     ['سبک دکور', show.style],
     ['اندازهٔ استودیو', show.size],
     ['تماشاگر', show.viewers],
@@ -225,71 +226,36 @@ export function buildProgramPostText(
     ['عناصر دکور', show.elements],
     ['مواد', show.materials],
     ['رنگ‌آمیزی', show.colors],
-  ].filter(([, value]) => hasValue(value)) as Array<[string, string]>;
-
-  const capacityProse = normalizePersianProse(show.operationalCapacity || '');
-  const linkRows: string[] = [];
-  if (hasValue(show.imdb)) linkRows.push(`• IMDb: ${cleanLabel(show.imdb)}`);
-  if (hasValue(show.wikipedia)) linkRows.push(`• ویکی‌پدیا: ${cleanLabel(show.wikipedia)}`);
-  if (hasValue(show.youtube)) linkRows.push(`• YouTube: ${cleanLabel(show.youtube)}`);
-  const tagLine = Array.isArray(show.tags) && show.tags.length
-    ? show.tags.filter((tag) => typeof tag === 'string' && tag.trim()).map((tag) => `#${tag.trim().replace(/^#/, '')}`).join(' ')
+  ].filter(([, value]) => hasValue(value))
+    .map(([label, value]) => '• ' + label + ': ' + normalizePersianProse(String(value)));
+  const tags = Array.isArray(show.tags)
+    ? show.tags.filter((tag) => typeof tag === 'string' && tag.trim()).map((tag) => '#' + tag.trim().replace(/^#/, '')).join(' ')
     : '';
-  const hashtagLine = '#بانک_رسانه #تاک_شو #برنامه_تلویزیونی';
-
-  // Blocks in priority order (title/meta always kept). Drop order when the
-  // budget runs out is the REVERSE of data value: links → hashtags → tags →
-  // capacity → spec rows → and only then the description (sentence-trimmed).
-  const joinBlocks = (aboutText: string, specRows: string[], include: {
-    capacity: boolean; tags: boolean; hashtags: boolean; links: boolean;
-  }): string => {
-    const blocks: string[] = [];
-    blocks.push(metaLine ? [titleLine, metaLine].join('\n') : titleLine);
-    if (aboutText) blocks.push(['📝 دربارهٔ برنامه', aboutText].join('\n'));
-    if (include.capacity && capacityProse) blocks.push(['⚙️ ظرفیت بهره‌برداری', capacityProse].join('\n'));
-    if (specRows.length) blocks.push(['🎨 مشخصات دکور و صحنه', ...specRows].join('\n'));
-    if (include.tags && tagLine) blocks.push(`🔖 ${tagLine}`);
-    if (include.hashtags) blocks.push(hashtagLine);
-    if (include.links && linkRows.length) blocks.push(['🔗 منابع', ...linkRows].join('\n'));
-    return blocks.join('\n\n');
-  };
-
-  const fullSpecRows = specEntries.map(([label, value]) => `• ${label}: ${cleanLabel(value)}`);
-  let specRows = [...fullSpecRows];
-  let include = { capacity: true, tags: true, hashtags: true, links: true };
-  let aboutText = aboutProse;
-
-  const fits = (candidate: string): boolean => candidate.length <= limit;
-
-  // Progressively drop the lowest-value blocks, then spec rows, then trim the
-  // description — in that fixed order — until everything fits one caption.
-  let attempts = 0;
-  let text = joinBlocks(aboutText, specRows, include);
-  while (!fits(text) && attempts < 200) {
-    attempts += 1;
-    if (include.links) { include.links = false; droppedSections.push('منابع'); }
-    else if (include.hashtags) { include.hashtags = false; droppedSections.push('هشتگ‌ها'); }
-    else if (include.tags && tagLine) { include.tags = false; droppedSections.push('برچسب‌ها'); }
-    else if (include.capacity && capacityProse) { include.capacity = false; droppedSections.push('ظرفیت بهره‌برداری'); }
-    else if (specRows.length > 0) {
-      specRows.pop();
-      if (specRows.length === 0) droppedSections.push('مشخصات دکور و صحنه');
-    } else {
-      // Nothing left but the description — shorten it at a sentence boundary
-      // to whatever budget remains after title/meta and the about header.
-      const header = joinBlocks('', [], { capacity: false, tags: false, hashtags: false, links: false });
-      const aboutHeader = '📝 دربارهٔ برنامه\n';
-      const budget = limit - header.length - 2 - aboutHeader.length; // "\n\n" + header
-      const fitted = fitProseToBudget(aboutProse, Math.max(0, budget));
-      aboutText = fitted.text;
-      if (fitted.trimmed) result.aboutTruncated = true;
-      text = joinBlocks(aboutText, specRows, include);
-      break;
-    }
-    text = joinBlocks(aboutText, specRows, include);
+  const links = [
+    ['منبع', show.source],
+    ['IMDb', show.imdb],
+    ['ویکی‌پدیا', show.wikipedia],
+    ['YouTube', show.youtube],
+  ].filter(([, value]) => hasValue(value))
+    .map(([label, value]) => '• ' + label + ': ' + cleanLabel(value));
+  const blocks: string[] = [];
+  if (title) blocks.push('🎬 ' + title);
+  const meta = [
+    category ? '🗂 دسته‌بندی: ' + category : '',
+    country ? '🌍 کشور: ' + country : '',
+  ].filter(Boolean);
+  if (meta.length) blocks.push(meta.join(' | '));
+  if (about) blocks.push('📝 معرفی و توضیحات برنامه\\n' + about);
+  if (customPost && customPost !== about && !about.includes(customPost) && !customPost.includes(about)) {
+    blocks.push('✍️ توضیح تکمیلی انتشار\\n' + customPost);
   }
-  result.text = text;
-  return result;
+  if (capacity) blocks.push('⚙️ ظرفیت بهره‌برداری\\n' + capacity);
+  if (specs.length) blocks.push('🎨 ویژگی‌های دکور و صحنه\\n' + specs.join('\\n'));
+  if (tags) blocks.push('🔖 ' + tags);
+  if (links.length) blocks.push('🔗 منابع\\n' + links.join('\\n'));
+  blocks.push('#بانک_رسانه #برنامه_تلویزیونی');
+
+  return { text: blocks.join('\\n\\n').trim(), aboutTruncated: false, droppedSections };
 }
 
 // ---------------------------------------------------------------------------
