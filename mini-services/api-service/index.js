@@ -611,7 +611,12 @@ const ALL_PERMISSIONS = {
 function getUserPermissions(user) {
   if (!user) return new Set();
   if (isSuperAdmin(user) || user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS));
-  if (user.role === 'editor') return new Set(['add_shows', 'edit_shows', 'export_reports']);
+  if (user.role === 'editor') {
+    const stored = String(user.permissions || '').trim();
+    if (stored === 'NONE') return new Set();
+    if (stored) return new Set(stored.split(',').filter(permission => ALL_PERMISSIONS[permission]));
+    return new Set(['add_shows', 'edit_shows', 'export_reports']);
+  }
   if (user.role === 'admin') {
     const stored = String(user.permissions || '').trim();
     if (stored === 'NONE') return new Set();
@@ -2134,13 +2139,13 @@ const server = Bun.serve({
         const canEditTargetPermissions =
           target.role === 'admin'
             ? (admin.role === 'manager' || isSuperAdmin(admin))
-            : target.role === 'viewer'
+            : ['viewer', 'editor'].includes(target.role)
               ? (admin.role === 'admin' || admin.role === 'manager' || isSuperAdmin(admin))
               : false;
         if (!canEditTargetPermissions) return json({ error: 'اجازه تغییر اختیارات این نقش را ندارید' }, 403, req);
         const allowedPermissions = target.role === 'viewer' ? ['export_reports'] : Object.keys(ALL_PERMISSIONS);
         newPerms = body.permissions.filter(permission => allowedPermissions.includes(permission)).join(',');
-        if (target.role === 'admin' && newPerms === '') newPerms = 'NONE';
+        if (['admin', 'editor'].includes(target.role) && newPerms === '') newPerms = 'NONE';
         logActivity(admin, 'update_permissions', 'user', id, `Changed permissions for "${target.username}" to: ${newPerms || 'NONE'}`);
       }
 
