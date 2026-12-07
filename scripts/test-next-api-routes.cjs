@@ -358,6 +358,11 @@ async function main() {
   });
   assert(legacyClientPublishPayload.status === 400,
     'publishing rejects browser-supplied credentials, channel IDs, captions and media; only archive IDs are accepted');
+  const legacyDirectApiPayload = await request(apiBase, '/api/social-bot/publish', {
+    method: 'POST', token: adminToken,
+    body: { platform: 'bale', destination: 'personal', showNums: [1], token: fakeBotToken, text: 'tampered' },
+  });
+  assert(legacyDirectApiPayload.status === 400, 'the Bun API also rejects client-supplied credentials and editable content');
 
   // Admin success paths for local Next.js features; external services are not contacted.
   const unsafeImageSource = await request(nextBase, '/api/import-image', {
