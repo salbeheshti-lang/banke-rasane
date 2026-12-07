@@ -13,7 +13,7 @@ The API implementation is Bun + SQLite, not a D1-compatible Worker. It uses scry
 
 ## Destination verified
 
-Cloudflare D1 `bankresaneh-test` (UUID `b291597f-ca96-4a78-8d5d-35975d184df0`) has the main tables but is currently empty. The live preview Worker still points to Render. The D1 `shows` schema was found to be missing `image_updated_at`, which the current Bun API uses. Apply `migrations/cloudflare/0002_api_parity.sql` only after a backup and after confirming the destination remains the intended empty test database.
+Cloudflare D1 `bankresaneh-test` (UUID `b291597f-ca96-4a78-8d5d-35975d184df0`) has the main tables but is currently empty. The live preview Worker still points to Render. The D1 `shows` schema was found to be missing `image_updated_at`, which the current Bun API uses. The additive schema parity migration was applied to this empty test D1 on 2026-12-07: `image_updated_at`, supporting indexes, and migration-ledger tables are present. Post-migration row counts remain zero. No archive/user data was written.
 
 ## Export requirements
 
@@ -54,4 +54,8 @@ Cloudflare R2 is not enabled on the account; the account API currently returns t
 
 ## Current safety status
 
-No Render source data has been changed. No export was run. No D1 rows were written. No live Worker binding was changed. No deploy or release was triggered.
+- Render source data has not been changed and no export was run.
+- D1 schema-only migration completed; all checked data row counts remain zero (users, shows, sessions, custom_genres, media_objects, activity_log).
+- `shows.image_updated_at` is now present and the migration ledger tables/indexes exist.
+- No D1 archive rows were written, no live Worker binding was changed, and no deploy or release was triggered.
+- R2 is not enabled on this Cloudflare account, so large uploaded media cannot yet be moved into Cloudflare object storage.
