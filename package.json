@@ -31,6 +31,7 @@
     "test:rate-limit": "bun scripts/test-rate-limit-atomic.mjs",
     "test:cloudflare-preview": "node scripts/test-cloudflare-preview.cjs",
     "test:electron-navigation": "node scripts/test-electron-navigation.cjs",
+    "test:central-server": "node scripts/test-central-server.cjs",
     "test:persian-text": "bun scripts/test-persian-text.mjs",
     "test:release-policy": "node scripts/test-release-policy.cjs"
   },
