@@ -4,6 +4,15 @@
 const assert = require('node:assert/strict');
 const { classifyNavigation } = require('../electron/navigation-policy.cjs');
 const { buildContextMenuTemplate } = require('../electron/context-menu.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const mainSource = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8');
+const preloadSource = fs.readFileSync(path.join(__dirname, '..', 'electron', 'preload.js'), 'utf8');
+assert(mainSource.includes('اتصال به سرور مرکزی'), 'Windows menu must expose central-server settings');
+assert(mainSource.includes("preload: path.join(__dirname, 'preload.js')"), 'main window must load the isolated preload bridge');
+assert(mainSource.includes('buildContextMenuTemplate(params)'), 'central-server changes must preserve the native Paste/context menu');
+assert(preloadSource.includes('contextBridge.exposeInMainWorld'), 'preload must expose only the narrow desktop bridge');
+
 
 const port = 3000;
 
