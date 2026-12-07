@@ -42,7 +42,7 @@ assert(api.includes("import { mediaStorage } from './media-storage.mjs'"));
 assert(api.includes("mediaStorage.store('images'") && api.includes("mediaStorage.store('videos'") && api.includes("mediaStorage.store('backups'"), 'images, transcoded video and database backups must use the 100 GiB media store');
 assert(api.includes("mediaStorage.store(mediaCategory") && api.includes("mediaStorage.manifest()"), 'genre attachments and migration checksums must use filesystem storage');
 assert(api.includes("pathname === '/api/media/backup-database'") && api.includes("VACUUM INTO"), 'manager backup must be a consistent SQLite snapshot');
-assert(api.includes("Accept-Ranges: 'bytes'") && api.includes('mediaStorage.readRange'), 'saved videos must support browser byte-range playback');
+assert(/['"]Accept-Ranges['"]:\s*['"]bytes['"]/.test(api) && api.includes('mediaStorage.readRange'), 'saved videos must support browser byte-range playback');
 assert(api.includes("pathname === '/api/media/storage'") && api.includes("pathname === '/api/media/manifest'"), 'manager must be able to inspect quota and migration checksums');
 assert(api.includes('social_official_publishers'));
 assert(api.includes('social_publish_rate_limits') && api.includes('windowCount >= 5') && api.includes('dayCount >= 50')
