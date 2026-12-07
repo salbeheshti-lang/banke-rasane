@@ -2,30 +2,59 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-function getClientLogoDataUrl(): string {
-  const fileName = path.basename(CLIENT_BRANDING.logoColorPath);
-  const candidate = path.join(process.cwd(), 'public', fileName);
+async function getPublicAssetDataUrl(request: NextRequest, publicPath: string): Promise<string> {
+  const normalizedPath = publicPath.startsWith('/') ? publicPath : '/' + publicPath;
+
+  // Cloudflare Workers do not expose the repository's public directory as a
+  // normal filesystem. Read the exact deployed asset through OpenNext's
+  // Workers Static Assets binding instead.
   try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without optional client branding. */ }
-  console.warn('[PDF] Client logo not found in packaged public paths');
+    const context = getCloudflareContext();
+    const assets = (context.env as unknown as {
+      ASSETS?: { fetch: (request: Request) => Promise<Response> };
+    }).ASSETS;
+    if (assets?.fetch) {
+      const response = await assets.fetch(new Request(new URL(normalizedPath, request.url)));
+      if (response.ok) {
+        const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (/^image\/(?:png|jpeg|webp|gif)$/i.test(mime)) {
+          const bytes = Buffer.from(await response.arrayBuffer());
+          if (bytes.length > 0) return `data:${mime};base64,${bytes.toString('base64')}`;
+        }
+      }
+    }
+  } catch (error) {
+    // Expected outside a Worker (for example Render, Electron, or local Node).
+    console.warn('[PDF] Cloudflare asset binding unavailable; trying packaged file:', String(error).slice(0, 180));
+  }
+
+  // Keep the existing Node.js/Electron path working.
+  const candidate = path.join(process.cwd(), 'public', path.basename(normalizedPath));
+  try {
+    if (fs.existsSync(candidate)) {
+      const bytes = fs.readFileSync(candidate);
+      if (bytes.length > 0) return `data:image/png;base64,${bytes.toString('base64')}`;
+    }
+  } catch {
+    // The report can still be generated if an optional logo is unavailable.
+  }
+  console.warn('[PDF] Public logo asset could not be loaded:', normalizedPath);
   return '';
 }
 
-function getAppLogoDataUrl(): string {
-  const candidate = path.join(process.cwd(), 'public', 'banke-rasane-logo.png');
-  try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without the optional app logo. */ }
-  console.warn('[PDF] BankResaneh app logo not found in packaged public paths');
-  return '';
+async function getClientLogoDataUrl(request: NextRequest): Promise<string> {
+  return getPublicAssetDataUrl(request, CLIENT_BRANDING.logoColorPath);
 }
 
+async function getAppLogoDataUrl(request: NextRequest): Promise<string> {
+  return getPublicAssetDataUrl(request, '/banke-rasane-logo.png');
+}
 type ShowRow = {
   num?: number;
   name?: string;
@@ -51,8 +80,6 @@ type ShowRow = {
   tags?: string[];
   videos?: string[];
   images?: string[];
-  programImages?: string[];
-  programLogo?: string;
   imageSource?: string;
   isFilm?: boolean;
   decorIncluded?: boolean;
@@ -96,13 +123,6 @@ export async function POST(request: NextRequest) {
     const title = text(body.title, saved.title);
     const subtitle = text(body.subtitle, saved.subtitle);
     const organization = text(body.organization, saved.organization);
-    // The default report text is editable by admin/manager via the Reports
-    // settings panel (or directly in the export modal). It appears as the
-    // closing note of the report.
-    const reportText = text(body.reportText, saved.reportText);
-
-    // Organization logo (uploaded by admin via Settings) — appears in the
-    // header of every page and on the cover.
     let logoDataUrl = '';
     const logoResponse = await fetch(apiBase + '/api/settings/logo', {
       headers: { Authorization: authorization },
@@ -110,12 +130,17 @@ export async function POST(request: NextRequest) {
       signal: AbortSignal.timeout(10_000),
     });
     if (logoResponse.ok) {
-      const mime = logoResponse.headers.get('content-type') || 'image/png';
-      const encoded = Buffer.from(await logoResponse.arrayBuffer()).toString('base64');
-      logoDataUrl = `data:${mime};base64,${encoded}`;
+      const mime = (logoResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (/^image\/(?:png|jpe?g|webp|gif)$/i.test(mime)) {
+        const bytes = Buffer.from(await logoResponse.arrayBuffer());
+        if (bytes.length > 0) logoDataUrl = `data:${mime};base64,${bytes.toString('base64')}`;
+      }
     }
-    const clientLogoDataUrl = getClientLogoDataUrl();
-    const appLogoDataUrl = getAppLogoDataUrl();
+    const [clientLogoDataUrl, appLogoDataUrl] = await Promise.all([
+      getClientLogoDataUrl(request),
+      getAppLogoDataUrl(request),
+    ]);
+    const organizationLogoDataUrl = logoDataUrl || clientLogoDataUrl;
     const categories = new Map<string, number>();
     for (const show of shows) {
       const category = text(show.category, 'سایر').replace(/^\d+\.\s*/, '');
@@ -130,26 +155,16 @@ export async function POST(request: NextRequest) {
     // predictable; all textual rows and metadata remain complete.
     const showImageMap = new Map<number, string>();
     const imageCandidates = shows.slice(0, 24);
-    if (imageCandidates.some(show =>
-      !!show.programLogo ||
-      (show.programImages || []).some(image => /^data:image\/(?:jpeg|png);base64,/i.test(image)) ||
-      (show.images || []).some(image => /^data:image\/(?:jpeg|png);base64,/i.test(image)) ||
-      !!show.imageSource
-    )) {
+    if (imageCandidates.some(show => (show.images || []).some(image => image.startsWith('data:image/')) || !!show.imageSource)) {
       for (let offset = 0; offset < imageCandidates.length; offset += 6) {
         const batch = imageCandidates.slice(offset, offset + 6);
         await Promise.all(batch.map(async (show) => {
           if (!show.num) return;
           try {
             let imageDataUrl = '';
-            const artworkCandidates = [
-              show.programLogo,
-              ...(Array.isArray(show.programImages) ? show.programImages : []),
-              ...(Array.isArray(show.images) ? show.images : []),
-            ];
-            const inlineImage = artworkCandidates.find(image =>
-              typeof image === 'string' && /^data:image\/(?:jpeg|png);base64,/i.test(image)
-            );
+            // Prefer the compact JPEG thumbnail prepared by the browser. If it
+            // is absent, fall back to the API's stored image BLOB.
+            const inlineImage = (show.images || []).find(image => /^data:image\/(?:jpeg|png);base64,/i.test(image));
             if (inlineImage) imageDataUrl = inlineImage;
             if (!imageDataUrl && show.imageSource) {
               const imageResponse = await fetch(apiBase + '/api/image/' + show.num + '?v=' + encodeURIComponent(show.imageSource), {
@@ -199,32 +214,10 @@ export async function POST(request: NextRequest) {
         bolditalics: 'Roboto-MediumItalic.ttf',
       },
     });
-
-    const todayFa = new Date().toLocaleDateString('fa-IR');
-    const brandGreen = '#075B3B';
-    const lightGreen = '#E8F5EE';
-
-    // Repeat the first selected programme's artwork and the organization logo
-    // in the running header on every content page. The app logo remains on cover.
-    const firstProgramArtwork = shows[0]?.num ? showImageMap.get(shows[0].num) || '' : '';
-    const organizationLogoDataUrl = logoDataUrl || clientLogoDataUrl;
-    const headerColumns: any[] = [];
-    if (firstProgramArtwork) headerColumns.push({ image: firstProgramArtwork, fit: [24, 24], alignment: 'right', margin: [0, 0, 0, 0] });
-    headerColumns.push({
-      width: '*',
-      text: title,
-      alignment: 'center',
-      fontSize: 8,
-      color: '#64748B',
-      bold: true,
-      margin: [0, 4, 0, 0],
-    });
-    if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, fit: [24, 24], alignment: 'left', margin: [0, 0, 0, 0] });
-
     const docDefinition: any = {
       pageSize: 'A4',
       pageOrientation: 'landscape',
-      pageMargins: [32, 52, 32, 48],
+      pageMargins: [32, 60, 32, 48],
       rtl: true,
       info: {
         title,
@@ -234,110 +227,73 @@ export async function POST(request: NextRequest) {
       },
       defaultStyle: { fontSize: 9, alignment: 'right', lineHeight: 1.35 },
       styles: {
-        coverTitle: { fontSize: 26, bold: true, color: brandGreen, alignment: 'center', margin: [0, 6, 0, 4] },
-        coverSubtitle: { fontSize: 12, color: '#475569', alignment: 'center', margin: [0, 0, 0, 10] },
-        title: { fontSize: 22, bold: true, color: brandGreen, alignment: 'center', margin: [0, 8, 0, 6] },
+        title: { fontSize: 22, bold: true, color: '#075B3B', alignment: 'center', margin: [0, 8, 0, 6] },
         subtitle: { fontSize: 11, color: '#475569', alignment: 'center', margin: [0, 0, 0, 12] },
-        section: { fontSize: 14, bold: true, color: brandGreen, margin: [0, 16, 0, 8] },
+        section: { fontSize: 14, bold: true, color: '#075B3B', margin: [0, 16, 0, 8] },
         small: { fontSize: 8, color: '#64748B' },
       },
-      header: (page: number) => {
-        // The cover page (page 1) has its own full logo block; skip the
-        // running header there to avoid duplication.
-        if (page === 1) return null;
-        return {
-          margin: [32, 14, 32, 4],
-          columns: headerColumns,
-          columnGap: 8,
-        };
-      },
-      footer: (page: number, pages: number) => {
-        if (page === 1) return null;
-        return {
-          margin: [32, 0, 32, 14],
-          columns: [
-            { text: organization, fontSize: 8, color: '#64748B', alignment: 'right' },
-            { text: CLIENT_BRANDING.organizationFa, fontSize: 8, color: '#64748B', alignment: 'center' },
-            { text: `صفحه ${page.toLocaleString('fa-IR')} از ${pages.toLocaleString('fa-IR')}`, fontSize: 8, color: '#64748B', alignment: 'left' },
-          ],
-        };
-      },
+      header: (_page: number) => ({
+        margin: [32, 14, 32, 4],
+        columns: [
+          ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [24, 24], alignment: 'right' }] : []),
+          { width: '*', text: 'بانک رسانه', color: '#075B3B', bold: true, fontSize: 10, alignment: 'right', margin: [0, 5, 0, 0] },
+          { width: '*', text: 'گزارش آرشیو برنامه‌های تلویزیونی', color: '#64748B', fontSize: 8, alignment: 'left', margin: [0, 6, 0, 0] },
+          ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [24, 24], alignment: 'left' }] : []),
+        ],
+        columnGap: 8,
+      }),
+      footer: (page: number, pages: number) => ({
+        margin: [32, 0, 32, 16],
+        columns: [
+          { text: organization, fontSize: 8, color: '#64748B', alignment: 'right' },
+          { text: CLIENT_BRANDING.organizationFa, fontSize: 8, color: '#64748B', alignment: 'center' },
+          ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, width: 18, alignment: 'center', margin: [0, -3, 0, 0] }] : []),
+          { text: `صفحه ${page.toLocaleString('fa-IR')} از ${pages.toLocaleString('fa-IR')}`, fontSize: 8, color: '#64748B', alignment: 'left' },
+        ],
+      }),
       content: [
-        // ────────────────────────────────────────────────────────────────
-        // COVER PAGE — professional first page with both logos, title,
-        // organization, date and summary stats.
-        // ────────────────────────────────────────────────────────────────
-        // Top brand band: app logo + app name on a green ribbon.
         {
-          table: {
-            widths: ['*'],
-            body: [[{
-              columns: [
-                ...(appLogoDataUrl ? [{ image: appLogoDataUrl, width: 34, alignment: 'right' }] : []),
-                { text: 'بانک رسانه', color: '#FFFFFF', bold: true, fontSize: 15, alignment: 'left', margin: [0, 6, 0, 0] },
+          columns: [
+            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, width: 48, alignment: 'right', margin: [0, 4, 0, 0] }] : []),
+            {
+              width: '*',
+              stack: [
+                ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, width: 60, alignment: 'center', margin: [0, 0, 0, 4] }] : []),
+                { text: title, style: 'title', alignment: 'center' },
+                { text: subtitle, style: 'subtitle', alignment: 'center' },
               ],
-              fillColor: brandGreen,
-              margin: [14, 10, 14, 10],
-            }]],
-          },
-          layout: 'noBorders',
-          margin: [0, 0, 0, 24],
-        },
-        // Programme artwork + organization logo — both prominent on the cover.
-        ...((firstProgramArtwork || organizationLogoDataUrl) ? [{
-          columns: [
-            ...(firstProgramArtwork ? [{ image: firstProgramArtwork, fit: [118, 118], alignment: 'right' }] : []),
-            { width: '*', text: CLIENT_BRANDING.organizationFa, alignment: 'center', bold: true, fontSize: 11, color: brandGreen, margin: [0, 42, 0, 0] },
-            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [118, 118], alignment: 'left' }] : []),
+            },
           ],
-          columnGap: 18,
-          margin: [0, 8, 0, 16],
-        }] : []),
-        // Report title + subtitle.
-        { text: title, style: 'coverTitle' },
-        { text: subtitle, style: 'coverSubtitle' },
-        // Decorative divider (a thin colored line via a one-row table).
-        {
-          table: { widths: ['*'], body: [[{ text: '', fillColor: brandGreen, margin: [0, 1, 0, 1] }]] },
-          layout: 'noBorders',
-          margin: [40, 0, 40, 18],
+          columnGap: 12,
+          margin: [0, 0, 0, 10],
         },
-        // Organization + date row.
         {
           columns: [
-            { text: [{ text: 'تهیه‌کننده: ', bold: true, color: '#334155' }, { text: organization, color: '#334155' }], alignment: 'right', fontSize: 10 },
-            { text: [{ text: 'تاریخ تهیه: ', bold: true, color: '#334155' }, { text: todayFa, color: '#334155' }], alignment: 'left', fontSize: 10 },
+            { text: [{ text: 'تهیه‌کننده: ', bold: true }, organization], alignment: 'right' },
+            { text: [{ text: 'تاریخ تهیه: ', bold: true }, new Date().toLocaleDateString('fa-IR')], alignment: 'left' },
           ],
-          margin: [0, 0, 0, 20],
+          margin: [0, 0, 0, 10],
         },
-        // Summary stat cards.
-        { text: 'خلاصه اجرایی', style: 'section', alignment: 'center' },
+        {
+          columns: [
+            { text: CLIENT_BRANDING.organizationFa, alignment: 'right', fontSize: 9, color: '#334155' },
+            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, width: 30, alignment: 'left' }] : []),
+          ],
+          margin: [0, 0, 0, 18],
+        },
+        { text: 'خلاصه اجرایی', style: 'section' },
         {
           table: {
             widths: ['*', '*', '*'],
             body: [[
-              { text: `تعداد برنامه‌ها\n${shows.length.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
-              { text: `تعداد ژانرها\n${categories.size.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
-              { text: `تاریخ گزارش\n${todayFa}`, alignment: 'center', bold: true, fontSize: 12, fillColor: lightGreen, margin: [0, 8, 0, 8] },
+              { text: `تعداد برنامه‌ها\n${shows.length.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fillColor: '#E8F5EE' },
+              { text: `تعداد ژانرها\n${categories.size.toLocaleString('fa-IR')}`, alignment: 'center', bold: true, fillColor: '#E8F5EE' },
+              { text: `تاریخ گزارش\n${new Date().toLocaleDateString('fa-IR')}`, alignment: 'center', bold: true, fillColor: '#E8F5EE' },
             ]],
           },
           layout: 'noBorders',
-          margin: [0, 0, 0, 16],
+          margin: [0, 0, 0, 10],
         },
-        // Organization identity line.
-        {
-          columns: [
-            { text: CLIENT_BRANDING.organizationFa, alignment: 'right', fontSize: 9, color: '#334155' },
-            ...(clientLogoDataUrl ? [{ image: clientLogoDataUrl, width: 30, alignment: 'left' }] : []),
-          ],
-          margin: [0, 0, 0, 8],
-        },
-        // Force the detailed content onto a fresh page.
-        { text: '', pageBreak: 'after' },
-
-        // ────────────────────────────────────────────────────────────────
-        // BODY — genre distribution + detailed program list.
-        // ────────────────────────────────────────────────────────────────
         { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section' },
         {
           table: {
@@ -345,9 +301,9 @@ export async function POST(request: NextRequest) {
             widths: ['*', 90, 90],
             body: [
               [
-                { text: 'دسته‌بندی', bold: true, color: '#FFFFFF', fillColor: brandGreen },
-                { text: 'تعداد', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
-                { text: 'سهم از کل', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
+                { text: 'دسته‌بندی', bold: true, color: '#FFFFFF', fillColor: '#075B3B' },
+                { text: 'تعداد', bold: true, color: '#FFFFFF', fillColor: '#075B3B', alignment: 'center' },
+                { text: 'سهم از کل', bold: true, color: '#FFFFFF', fillColor: '#075B3B', alignment: 'center' },
               ],
               ...categoryRows,
             ],
@@ -362,12 +318,12 @@ export async function POST(request: NextRequest) {
             dontBreakRows: false,
             body: [
               [
-                { text: 'ردیف', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
-                { text: 'تصویر', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
-                { text: 'نام برنامه', bold: true, color: '#FFFFFF', fillColor: brandGreen },
-                { text: 'دسته‌بندی', bold: true, color: '#FFFFFF', fillColor: brandGreen },
-                { text: 'مشخصات', bold: true, color: '#FFFFFF', fillColor: brandGreen },
-                { text: 'توضیحات', bold: true, color: '#FFFFFF', fillColor: brandGreen },
+                { text: 'ردیف', bold: true, color: '#FFFFFF', fillColor: '#075B3B', alignment: 'center' },
+                { text: 'تصویر', bold: true, color: '#FFFFFF', fillColor: '#075B3B', alignment: 'center' },
+                { text: 'نام برنامه', bold: true, color: '#FFFFFF', fillColor: '#075B3B' },
+                { text: 'دسته‌بندی', bold: true, color: '#FFFFFF', fillColor: '#075B3B' },
+                { text: 'مشخصات', bold: true, color: '#FFFFFF', fillColor: '#075B3B' },
+                { text: 'توضیحات', bold: true, color: '#FFFFFF', fillColor: '#075B3B' },
               ],
               ...shows.map((show, index) => [
                 (index + 1).toLocaleString('fa-IR'),
@@ -413,9 +369,8 @@ export async function POST(request: NextRequest) {
           },
         },
         ...(imageLimitNote ? [{ text: imageLimitNote, fontSize: 7, color: '#64748B', margin: [0, 4, 0, 4] }] : []),
-        // Closing note — the editable default report text.
         { text: 'یادداشت', style: 'section' },
-        { text: reportText || 'این گزارش به‌صورت خودکار از داده‌های انتخاب‌شده در آرشیو بانک رسانه تهیه شده است. اطلاعات و دسته‌بندی‌ها مطابق داده‌های ثبت‌شده در زمان تهیه گزارش هستند.', fontSize: 8, color: '#475569' },
+        { text: text(saved.reportText, 'این گزارش به‌صورت خودکار از داده‌های انتخاب‌شده در آرشیو بانک رسانه تهیه شده است. اطلاعات و دسته‌بندی‌ها مطابق داده‌های ثبت‌شده در زمان تهیه گزارش هستند.'), fontSize: 8, color: '#475569' },
       ],
     };
 
