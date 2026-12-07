@@ -1179,6 +1179,7 @@ const server = Bun.serve({
       const key = getSocialEncryptionKey();
       if (!key) return json({ error: 'کلید رمزگذاری پایدار توکن‌های انتشار روی سرور تنظیم نشده است' }, 503, req);
       const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
+      let verifiedChatId = chatId;
       try {
         const meRes = await fetch(`${apiBase}/bot${token}/getMe`, { signal: AbortSignal.timeout(15000) });
         const me = await meRes.json();
@@ -1186,6 +1187,7 @@ const server = Bun.serve({
         const chatRes = await fetch(`${apiBase}/bot${token}/getChat?chat_id=${encodeURIComponent(chatId)}`, { signal: AbortSignal.timeout(15000) });
         const chat = await chatRes.json();
         if (!chat?.ok || chat.result?.type !== 'channel') return json({ error: 'مقصد باید کانال باشد و ربات به آن دسترسی داشته باشد' }, 400, req);
+        verifiedChatId = String(chat.result.id || chatId);
         const memberRes = await fetch(`${apiBase}/bot${token}/getChatMember?chat_id=${encodeURIComponent(chatId)}&user_id=${encodeURIComponent(me.result.id)}`, { signal: AbortSignal.timeout(15000) });
         const member = await memberRes.json();
         if (!member?.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
@@ -1193,6 +1195,12 @@ const server = Bun.serve({
         }
       } catch {
         return json({ error: 'بررسی دسترسی ربات به مقصد ناموفق بود' }, 502, req);
+      }
+      if (!requestPrimary) {
+        const official = db.prepare('SELECT chat_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 1').get(platform);
+        if (official && String(official.chat_id) === verifiedChatId) {
+          return json({ error: 'کانال رسمی سازمان را نمی‌توان به‌عنوان مقصد ربات شخصی ثبت کرد' }, 403, req);
+        }
       }
       const iv = randomBytes(12);
       const cipher = createCipheriv('aes-256-gcm', key, iv);
@@ -1203,10 +1211,10 @@ const server = Bun.serve({
         db.prepare(`INSERT INTO social_bot_credentials (user_id, platform, chat_id, token_ciphertext, token_iv, token_auth_tag, is_primary, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(user_id, platform) DO UPDATE SET chat_id=excluded.chat_id, token_ciphertext=excluded.token_ciphertext, token_iv=excluded.token_iv, token_auth_tag=excluded.token_auth_tag, is_primary=excluded.is_primary, updated_at=excluded.updated_at`)
-          .run(user.id, platform, chatId, ciphertext.toString('base64'), iv.toString('base64'), authTag.toString('base64'), requestPrimary ? 1 : 0, nowSec());
+          .run(user.id, platform, verifiedChatId, ciphertext.toString('base64'), iv.toString('base64'), authTag.toString('base64'), requestPrimary ? 1 : 0, nowSec());
       })();
-      logActivity(user, requestPrimary ? 'set_official_social_bot' : 'save_personal_social_bot', 'social_bot', platform, `platform=${platform}; destination=${chatId}`);
-      return json({ success: true, platform, chatId, isPrimary: requestPrimary, tokenStoredEncrypted: true }, req);
+      logActivity(user, requestPrimary ? 'set_official_social_bot' : 'save_personal_social_bot', 'social_bot', platform, `platform=${platform}; destination=${verifiedChatId}`);
+      return json({ success: true, platform, chatId: verifiedChatId, isPrimary: requestPrimary, tokenStoredEncrypted: true }, req);
     }
 
     if (pathname === '/api/social-bot/config' && method === 'DELETE') {
@@ -1273,6 +1281,12 @@ const server = Bun.serve({
         credential = db.prepare(
           'SELECT * FROM social_bot_credentials WHERE user_id = ? AND platform = ? AND is_primary = 0'
         ).get(user.id, platform);
+        if (credential) {
+          const official = db.prepare('SELECT chat_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 1').get(platform);
+          if (official && String(official.chat_id) === String(credential.chat_id)) {
+            return json({ error: 'کانال رسمی سازمان فقط از مسیر انتشار رسمی قابل استفاده است' }, 403, req);
+          }
+        }
       }
       if (!credential) return json({ error: destination === 'official'
         ? 'توکن اصلی سازمان برای این پلتفرم تنظیم نشده است'
