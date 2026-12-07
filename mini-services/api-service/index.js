@@ -10,7 +10,7 @@
 //  All endpoints under /api/*
 // ============================================================================
 import { Database } from 'bun:sqlite';
-import { createHash, randomBytes, scrypt, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { promisify } from 'node:util';
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -241,12 +241,14 @@ db.exec(`
     token_ciphertext TEXT NOT NULL,
     token_iv TEXT NOT NULL,
     token_auth_tag TEXT NOT NULL,
+    token_fingerprint TEXT NOT NULL DEFAULT '',
     is_primary INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(user_id, platform)
   );
   DROP INDEX IF EXISTS idx_social_one_primary;
   CREATE UNIQUE INDEX IF NOT EXISTS idx_social_one_primary_by_platform ON social_bot_credentials(platform) WHERE is_primary = 1;
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_social_token_fingerprint ON social_bot_credentials(token_fingerprint) WHERE token_fingerprint <> '';
   CREATE TABLE IF NOT EXISTS social_official_publishers (
     user_id INTEGER PRIMARY KEY,
     designated_by INTEGER NOT NULL,
@@ -307,6 +309,7 @@ addColumnIfMissing('shows', 'program_logo_index', 'INTEGER NOT NULL DEFAULT -1')
 // silently dropped on save, so freshly imported artwork never appeared on
 // program cards after a reload.
 addColumnIfMissing('shows', 'program_images', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('social_bot_credentials', 'token_fingerprint', "TEXT NOT NULL DEFAULT ''");
 
 // Full-text search index for the archive. Triggers keep it in sync with show edits.
 let showsFtsAvailable = false;
@@ -1178,6 +1181,10 @@ const server = Bun.serve({
       if (requestPrimary && user.role !== 'manager') return json({ error: 'فقط مدیر می‌تواند ربات اصلی سازمان را تعیین کند' }, 403, req);
       const key = getSocialEncryptionKey();
       if (!key) return json({ error: 'کلید رمزگذاری پایدار توکن‌های انتشار روی سرور تنظیم نشده است' }, 503, req);
+      const tokenFingerprint = createHmac('sha256', key).update(token, 'utf8').digest('hex');
+      const duplicateToken = db.prepare('SELECT user_id, platform, is_primary FROM social_bot_credentials WHERE token_fingerprint = ? AND NOT (user_id = ? AND platform = ?) LIMIT 1')
+        .get(tokenFingerprint, user.id, platform);
+      if (duplicateToken) return json({ error: 'این توکن قبلاً به حساب دیگری اختصاص یافته و قابل استفاده به‌عنوان ربات شخصی نیست' }, 403, req);
       const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
       let verifiedChatId = chatId;
       try {
@@ -1211,10 +1218,10 @@ const server = Bun.serve({
       const authTag = cipher.getAuthTag();
       db.transaction(() => {
         if (requestPrimary) db.prepare('UPDATE social_bot_credentials SET is_primary = 0 WHERE platform = ? AND is_primary = 1').run(platform);
-        db.prepare(`INSERT INTO social_bot_credentials (user_id, platform, chat_id, token_ciphertext, token_iv, token_auth_tag, is_primary, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(user_id, platform) DO UPDATE SET chat_id=excluded.chat_id, token_ciphertext=excluded.token_ciphertext, token_iv=excluded.token_iv, token_auth_tag=excluded.token_auth_tag, is_primary=excluded.is_primary, updated_at=excluded.updated_at`)
-          .run(user.id, platform, verifiedChatId, ciphertext.toString('base64'), iv.toString('base64'), authTag.toString('base64'), requestPrimary ? 1 : 0, nowSec());
+        db.prepare(`INSERT INTO social_bot_credentials (user_id, platform, chat_id, token_ciphertext, token_iv, token_auth_tag, token_fingerprint, is_primary, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id, platform) DO UPDATE SET chat_id=excluded.chat_id, token_ciphertext=excluded.token_ciphertext, token_iv=excluded.token_iv, token_auth_tag=excluded.token_auth_tag, token_fingerprint=excluded.token_fingerprint, is_primary=excluded.is_primary, updated_at=excluded.updated_at`)
+          .run(user.id, platform, verifiedChatId, ciphertext.toString('base64'), iv.toString('base64'), authTag.toString('base64'), tokenFingerprint, requestPrimary ? 1 : 0, nowSec());
       })();
       logActivity(user, requestPrimary ? 'set_official_social_bot' : 'save_personal_social_bot', 'social_bot', platform, `platform=${platform}; destination=${verifiedChatId}`);
       return json({ success: true, platform, chatId: verifiedChatId, isPrimary: requestPrimary, tokenStoredEncrypted: true }, req);
