@@ -1317,7 +1317,7 @@ const server = Bun.serve({
         headers: {
           'Content-Type': info.mime,
           'Content-Length': String(bytes.length),
-          'Content-Disposition': disposition + '; filename="' + info.id + '"',
+          'Content-Disposition': disposition + '; filename="' + (info.fileName || info.id) + '"',
           'Accept-Ranges': 'bytes',
           'Cache-Control': 'private, max-age=3600',
           'Access-Control-Allow-Origin': getCorsHeader(req),
