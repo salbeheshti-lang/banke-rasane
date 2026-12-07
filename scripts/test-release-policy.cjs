@@ -40,7 +40,8 @@ assert(api.includes('personalCollision'), 'personal bots cannot target official 
 assert(api.includes('DELETE FROM social_official_publishers WHERE user_id = ?'), 'admin designation is revoked when an admin loses the role');
 assert(api.includes('DELETE FROM social_official_publishers WHERE user_id = ? OR designated_by = ?'), 'user deletion removes social publisher designations');
 assert(api.includes('caption.length > maxCaption'), 'API must reject archive captions that exceed platform limits');
-assert(api.includes("logActivity(user, 'publish_social_post'"), 'publisher, destination and program IDs must be audited');
+assert(api.includes('publish_social_post_attempt') && api.includes('publish_social_post_failed') &&
+  api.includes('INSERT INTO activity_log'), 'publisher, destination, program IDs and timestamp must be recorded before sending');
 assert(page.includes('showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num)'));
 assert(page.includes('readOnly'));
 assert(!/localStorage\.setItem\(BOT_CONFIG_KEY/.test(page), 'bot tokens must not be stored in browser localStorage');
