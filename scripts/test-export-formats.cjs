@@ -73,15 +73,15 @@ async function main() {
   const pdfFileRoute = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
   const pdfClient = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'pdf-client.ts'), 'utf8');
   for (const [label, source] of [['server PDF', pdfFileRoute], ['browser/Cloudflare PDF', pdfClient]]) {
-    assert.match(source, /header: \\(\\) =>|header: \\(page: number\\) =>/, label + ' must define a running header');
-    assert.doesNotMatch(source, /if \\(page === 1\\) return null/, label + ' must not omit the header on the cover');
+    assert.match(source, /header: \(\) =>|header: \(page: number\) =>/, label + ' must define a running header');
+    assert.doesNotMatch(source, /if \(page === 1\) return null/, label + ' must not omit the header on the cover');
     assert.match(source, /appLogoDataUrl/, label + ' must include the BankResaneh logo');
     assert.match(source, /organizationLogoDataUrl/, label + ' must include the organization logo');
     assert.match(source, /pageBreak: 'after'/, label + ' must retain the dedicated cover page');
-    assert.doesNotMatch(source, /showImageMap|firstProgramArtwork|programImages|show\\.images/, label + ' must not insert programme photos into the report');
+    assert.doesNotMatch(source, /showImageMap|firstProgramArtwork|programImages|show\.images/, label + ' must not insert programme photos into the report');
   }
-  assert.match(pdfFileRoute, /getAppLogoDataUrl\\(request\\)/, 'server PDF must load the official app logo asset');
-  assert.match(pdfFileRoute, /getClientLogoDataUrl\\(request\\)/, 'server PDF must load the bundled organization logo fallback');
+  assert.match(pdfFileRoute, /getAppLogoDataUrl\(request\)/, 'server PDF must load the official app logo asset');
+  assert.match(pdfFileRoute, /getClientLogoDataUrl\(request\)/, 'server PDF must load the bundled organization logo fallback');
   console.log('PASS server and browser PDF branding: both official logos on cover and every page header; no programme photos');
 }
 
