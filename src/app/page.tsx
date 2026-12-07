@@ -10084,7 +10084,6 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
   const { t, lang } = useLang();
   const [perms, setPerms] = useState<Set<string>>(new Set(user.permissions || []));
   const [saving, setSaving] = useState(false);
-  useEffect(() => { setPerms(new Set(user.permissions || [])); }, [user.id, (user.permissions || []).join(',')]);
 
   const toggle = (perm: string) => {
     const next = new Set(perms);
@@ -10591,6 +10590,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
               {/* Viewer PDF export permission is managed by admins only. */}
               {((u.role === 'viewer' && (currentUser.role === 'admin' || currentUser.role === 'manager')) || (u.role === 'admin' && currentUser.role === 'manager')) && !u.isSuperAdmin && (
                 <PermissionsPanel
+                  key={`${u.id}-${(u.permissions || []).join(',')}`}
                   user={u}
                   currentUser={currentUser}
                   onSaved={(perms) => {
