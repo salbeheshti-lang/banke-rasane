@@ -7019,31 +7019,18 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const { t, lang } = useLang();
   useEscapeKey(onClose);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
-  const [postText, setPostText] = useState(() => {
-    if (shows.length === 1) {
-      const s = shows[0] as any;
-      const cat = String(s.category || '').replace(/^\d+\.\s*/, '').split('|')[0].trim();
-      const parts: string[] = [`🎬 ${s.name || ''}`];
-      if (cat) parts.push(`🏷 دسته‌بندی: ${cat}`);
-      if (s.country) parts.push(`🌍 کشور: ${s.country}`);
-      const desc = s.descriptionFa || s.summary || '';
-      if (desc) parts.push(`📝 ${desc}`);
-      const links: string[] = [];
-      if (s.imdb) links.push(`IMDb: ${s.imdb}`);
-      if (s.wikipedia) links.push(`ویکی‌پدیا: ${s.wikipedia}`);
-      if (s.youtube) links.push(`YouTube: ${s.youtube}`);
-      if (links.length) parts.push(`🔗 ${links.join('  |  ')}`);
-      const tags = Array.isArray(s.tags) && s.tags.length ? s.tags.join('، ') : '';
-      if (tags) parts.push(`🔖 ${tags}`);
-      parts.push('\n#بانک_رسانه #تاک_شو #برنامه_تلویزیونی');
-      return parts.join('\n\n');
-    }
-    return `🎬 ${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب بانک رسانه\n\n${shows.map(s => `• ${s.name}`).join('\n')}\n\n📦 برای مشاهدهٔ جزئیات کامل هر برنامه، روی نام آن در آرشیو کلیک کنید.\n\n#بانک_رسانه #تاک_شو #برنامه_تلویزیونی`;
-  });
+  const [postText, setPostText] = useState(() =>
+    [...shows].sort((a, b) => a.num - b.num)
+      .map((show) => buildProgramPostText(show, TELEGRAM_MESSAGE_LIMIT).text)
+      .filter(Boolean)
+      .join('\n\n')
+      .trim()
+  );
   // Direct-send state (Telegram / Bale only)
   const [botConfig, setBotConfig] = useState<SocialBotConfig | null>(() => loadBotConfig());
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string>('');
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageUrl = shows.length === 1
@@ -7067,7 +7054,19 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         }
       })
     : undefined;
-  const mediaCaptionLimit = directImageUrl || directVideoUrl ? 1024 : 4096;
+  const mediaCaptionLimit = selectedPlatform === 'بله' ? TELEGRAM_MESSAGE_LIMIT : (directImageUrl || directVideoUrl ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT);
+  useEffect(() => {
+    let cancelled = false;
+    if (!directImageUrl) {
+      setCoverPreviewUrl('');
+      return () => { cancelled = true; };
+    }
+    void createBrandedSocialCoverDataUrl(directImageUrl, shows[0])
+      .then((dataUrl) => { if (!cancelled) setCoverPreviewUrl(dataUrl); })
+      .catch(() => { if (!cancelled) setCoverPreviewUrl(''); });
+    return () => { cancelled = true; };
+  }, [directImageUrl, shows[0]?.num, shows[0]?.imageSource, shows[0]?.programImages?.length]);
+
   const directCaptionTooLong = postText.length > mediaCaptionLimit;
   const hasVideoLinksWithoutDirectMp4 = shows.length === 1 &&
     ((shows[0].videos || []).length > 0 || !!shows[0].youtube) && !directVideoUrl;
@@ -7083,7 +7082,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       return;
     }
     if (directCaptionTooLong) {
-      setSendResult({ ok: false, msg: `کپشن رسانه باید حداکثر ${mediaCaptionLimit.toLocaleString('fa-IR')} نویسه باشد؛ متن را کوتاه کنید تا چیزی حذف نشود` });
+      setSendResult({ ok: false, msg: `متن کامل ${postText.length.toLocaleString('fa-IR')} نویسه است و در سقف یک پست (${mediaCaptionLimit.toLocaleString('fa-IR')}) جا نمی‌شود؛ هیچ بخشی حذف یا به پیام جداگانه تبدیل نمی‌شود` });
       return;
     }
     setSending(true);
