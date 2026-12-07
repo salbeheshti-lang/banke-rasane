@@ -26,9 +26,12 @@ assert(page.includes('const latestProgramImage = [...cardImages].reverse().find(
 assert(!/s\.images\[0\]|show\.images\[0\]|programImages/.test(pdfHtml));
 assert(!/programImages|show\.images|s\.images/.test(pdfFile));
 assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('organizationLogoDataUrl'));
-assert(cover.includes("const TEMPLATE_URL = '/social-banner-template.png'"));
+assert(/composeSocialCover16x9[\\s\\S]*?drawBottomBrandLockup/.test(cover), 'client cover must retain the gold frame and official logo lockup');
+assert(!/composeSocialCover16x9[\\s\\S]*?loadBannerTemplate/.test(cover), 'client cover must not draw the old banner');
 assert(api.includes("import { composeBrandedSocialCover } from './social-cover.mjs'") && api.includes('composeBrandedSocialCover({'), 'direct Bale/Telegram publishing must use the server-composed branded cover');
-assert(serverCover.includes("asset('social-banner-template.png')") && serverCover.includes("asset('client-logo-white.png')") && serverCover.includes("asset('banke-rasane-logo.png')"), 'server cover must use the official template and both official logos');
+assert(serverCover.includes("asset('client-logo-white.png')") && serverCover.includes("asset('banke-rasane-logo.png')"), 'server cover must use both official logos');
+assert(!/social-banner-template|titleSvg|programName/.test(serverCover), 'server cover must not draw the banner or programme-name text');
+assert(serverCover.includes('linearGradient id="gold"') && serverCover.includes('stroke="url(#gold)"'), 'server cover must retain the multilayer metallic-gold frame');
 assert(apiDockerfile.includes('COPY mini-services/api-service/social-cover.mjs') && apiDockerfile.includes('COPY mini-services/api-service/media-storage.mjs') && apiDockerfile.includes('COPY public/social-banner-template.png') && apiDockerfile.includes('fonts-noto-core'), 'API container must package the cover renderer, media storage, official assets and Persian font');
 // Social publishing security regression checks for the manager-controlled channel model.
 // Social publishing must be a narrow ID-only proxy. The API owns role checks,
@@ -55,8 +58,10 @@ assert(api.includes("SELECT platform, chat_id, is_primary, updated_at FROM socia
 assert(api.includes("requestPrimary && user.role !== 'manager'"), 'only the manager may configure the official bot');
 assert(api.includes("getChat?chat_id=") && api.includes("getChatMember?chat_id=")
   && api.includes("member.result?.can_post_messages === false"), 'bot destination and posting rights must be verified before saving');
-assert(api.includes('SELECT num, name, category, summary, descriptionFa, socialPost, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (')
-  && api.includes('Caption is composed only from persisted archive fields'), 'published text and media must be rebuilt from saved archive records');
+assert(api.includes('SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (')
+  && api.includes('Caption is composed only from persisted archive fields'), 'published text and media must be rebuilt from all saved archive fields');
+assert(api.includes('buildArchiveSocialCaption') && api.includes('operational_capacity'), 'caption must include complete descriptions and operational capacity');
+assert(api.includes("platform === 'bale' ? 4096"), 'Bale must use its long single-post caption budget');
 assert(page.includes("localStorage.removeItem('bankresaneh_bot_config_v1')"), 'legacy browser-stored bot tokens must be purged');
 assert(api.includes("destination === 'official'"));
 assert(api.includes('isDesignatedAdmin'));
