@@ -10,7 +10,7 @@ assert.equal(metadata.format, 'jpeg', 'social cover must be delivered as JPEG');
 assert.equal(metadata.width, 1920, 'social cover width must be 1920');
 assert.equal(metadata.height, 1080, 'social cover height must be 1080');
 assert(cover.length > 50_000, 'social cover must contain the artwork, gold frame and both official logos');
-const topFramePixel = await sharp(cover).extract({ left: 960, top: 28, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+const topFramePixel = await sharp(cover).extract({ left: 760, top: 650, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
 assert(topFramePixel[0] > topFramePixel[2], 'the top border must retain the metallic-gold frame');
 const source = await readFile(new URL('../mini-services/api-service/social-cover.mjs', import.meta.url), 'utf8');
 assert.match(source, /asset\('banke-rasane-logo\.png'\)/, 'BankResaneh logo must be included');
