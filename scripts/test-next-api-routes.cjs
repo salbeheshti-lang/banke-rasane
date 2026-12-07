@@ -205,24 +205,18 @@ async function main() {
   const anonymousLogo = await request(nextBase, '/api/settings/logo');
   assert(anonymousLogo.status === 401, 'logo endpoint rejects anonymous requests');
 
-  // First-login admin must change the seeded password before using gated routes.
+  // The user's role is final for the session; no forced password-change gate is applied after login.
   const firstLogin = await request(apiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'admin', password: 'admin' },
   });
-  assert(firstLogin.status === 200 && firstLogin.data.user?.mustChangePassword, 'fresh admin login requires a password change');
+  assert(firstLogin.status === 200 && firstLogin.data.user?.mustChangePassword === false, 'fresh admin login has no forced password-change requirement');
   const firstToken = firstLogin.data.token;
-  const blockedFirstLogin = await request(nextBase, '/api/fetch-show-info', {
+  const invalidMetadata = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: firstToken, body: { url: 'not-a-url', isDecor: true },
   });
-  assert(blockedFirstLogin.status === 403, 'Next.js permission routes block first-login sessions until password change');
-  assert(blockedFirstLogin.data.error === 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید', 'metadata import explains the first-login password gate instead of misreporting missing permissions');
-
-  const changed = await request(apiBase, '/api/auth/change-password', {
-    method: 'PUT', token: firstToken,
-    body: { oldPassword: 'admin', newPassword: 'NextRouteTest!2026' },
-  });
-  assert(changed.status === 200 && !!changed.data.token, 'admin password change rotates the session token');
-  const adminToken = changed.data.token;
+  assert(invalidMetadata.status === 400, 'authenticated Next.js metadata route reaches normal input validation immediately after login');
+  assert(!String(invalidMetadata.data.error || '').includes('ابتدا رمز عبور'), 'metadata route does not show a forced password-change prompt');
+  const adminToken = firstToken;
 
   const invalidImageImport = await request(apiBase, '/api/import-image', {
     method: 'POST', token: adminToken, body: { url: 'https://example.com/not-allowed.png' },
@@ -245,14 +239,9 @@ async function main() {
   const customFirstLogin = await request(customApiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'admin', password: 'admin' },
   });
-  assert(customFirstLogin.status === 200 && customFirstLogin.data.user?.mustChangePassword, 'custom API starts with its own isolated admin account');
-  const customPasswordChanged = await request(customApiBase, '/api/auth/change-password', {
-    method: 'PUT', token: customFirstLogin.data.token,
-    body: { oldPassword: 'admin', newPassword: 'CustomBackend!2026' },
-  });
-  assert(customPasswordChanged.status === 200 && !!customPasswordChanged.data.token, 'custom API admin can establish an independent session');
+  assert(customFirstLogin.status === 200 && customFirstLogin.data.user?.mustChangePassword === false, 'custom API starts with an immediately usable admin session');
   const customBackendRead = await request(nextBase, '/api/settings/report', {
-    token: customPasswordChanged.data.token,
+    token: customFirstLogin.data.token,
     apiBase: customApiBase,
   });
   assert(customBackendRead.status === 200, 'Next.js routes authenticate against the selected custom API backend');
