@@ -16,7 +16,7 @@ interface PublishBody {
   token: string;
   chatId: string;
   text: string;
-  imageUrl?: string; // remote URL or optimized data URL for a program image
+  imageUrl?: string; // remote URL or 16:9 branded gold-frame cover data URL
   videoUrl?: string; // direct HTTPS MP4 URL OR an MP4 data URL from the FFmpeg clip editor
 }
 
