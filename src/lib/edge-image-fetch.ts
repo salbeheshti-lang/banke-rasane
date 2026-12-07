@@ -40,7 +40,6 @@ const BROWSER_HEADERS = {
 // Hosts whose page URLs we know how to resolve to a direct image via a
 // documented API. Page URLs on ANY other host are handled by the generic
 // og:image scraper below.
-const WIKI_HOSTS = new Set(['wikipedia.org', 'commons.wikimedia.org']);
 const IMDB_HOSTS = new Set(['imdb.com', 'www.imdb.com', 'm.imdb.com']);
 
 function isWikiHost(host: string): boolean {
