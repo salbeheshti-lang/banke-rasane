@@ -10575,8 +10575,8 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                   disabled={u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)}
                   className="p-2 rounded-lg transition-colors flex-shrink-0"
                   style={{
-                    color: (u.id === currentUser.id || u.isSuperAdmin) ? 'rgba(107, 143, 122, 0.4)' : '#dc2626',
-                    background: (u.id === currentUser.id || u.isSuperAdmin) ? 'transparent' : 'rgba(220, 38, 38, 0.1)',
+                    color: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager')) ? 'rgba(107, 143, 122, 0.4)' : '#dc2626',
+                    background: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager')) ? 'transparent' : 'rgba(220, 38, 38, 0.1)',
                     border: '1px solid rgba(220, 38, 38, 0.25)',
                     cursor: (u.id === currentUser.id || u.isSuperAdmin || false) ? 'not-allowed' : 'pointer',
                     opacity: (u.id === currentUser.id || u.isSuperAdmin) ? 0.4 : 1,
