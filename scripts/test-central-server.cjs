@@ -1,0 +1,68 @@
+/* eslint @typescript-eslint/no-require-imports: off */
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {
+  configPath,
+  validateCentralServerUrl,
+  readCentralServerConfig,
+  writeCentralServerConfig,
+  testCentralServer,
+} = require('../electron/central-server.cjs');
+
+async function main() {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'bankresaneh-central-server-'));
+  const originalFetch = global.fetch;
+  try {
+    assert.equal(validateCentralServerUrl('https://api.example.com').origin, 'https://api.example.com');
+    assert.equal(validateCentralServerUrl('http://127.0.0.1:3002').origin, 'http://127.0.0.1:3002');
+    assert.equal(validateCentralServerUrl('http://api.example.com').ok, false);
+    assert.equal(validateCentralServerUrl('ftp://api.example.com').ok, false);
+    assert.equal(validateCentralServerUrl('https://user:pass@api.example.com').ok, false);
+    assert.equal(validateCentralServerUrl('https://api.example.com/api').ok, false);
+    assert.equal(validateCentralServerUrl('https://api.example.com/?token=x').ok, false);
+    assert.equal(validateCentralServerUrl('https://api.example.com/#fragment').ok, false);
+
+    const saved = writeCentralServerConfig(temp, 'https://api.example.com/');
+    assert.equal(saved.ok, true);
+    assert.equal(saved.requiresRestart, true);
+    assert.equal(readCentralServerConfig(temp).url, 'https://api.example.com');
+
+    const unchanged = writeCentralServerConfig(temp, 'https://api.example.com');
+    assert.equal(unchanged.ok, true);
+    assert.equal(unchanged.requiresRestart, false);
+
+    const reverted = writeCentralServerConfig(temp, '');
+    assert.equal(reverted.ok, true);
+    assert.equal(reverted.requiresRestart, true);
+    assert.equal(reverted.config.url, null);
+    assert.equal(reverted.config.lastCentralUrl, 'https://api.example.com');
+
+    global.fetch = async () => new Response(JSON.stringify({ status: 'ok', showsCount: 1302 }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    });
+    const healthy = await testCentralServer('https://api.example.com');
+    assert.equal(healthy.ok, true);
+    assert.equal(healthy.showsCount, 1302);
+
+    global.fetch = async () => new Response('unavailable', { status: 503 });
+    const unavailable = await testCentralServer('https://api.example.com');
+    assert.equal(unavailable.ok, false);
+
+    fs.writeFileSync(configPath(temp), '{broken json', 'utf8');
+    assert.deepEqual(readCentralServerConfig(temp), { url: null, lastCentralUrl: null, updatedAt: null });
+
+    console.log('PASS central-server URL validation, persistence, local revert, health-check and corrupt-config recovery (11 assertions).');
+  } finally {
+    global.fetch = originalFetch;
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
