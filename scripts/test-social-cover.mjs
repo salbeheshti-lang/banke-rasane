@@ -28,11 +28,11 @@ assert(Math.abs(lowerPhotoPixel[0] - 20) < 24 && Math.abs(lowerPhotoPixel[1] - 1
   'the lower photo must remain full-brightness with no banner or footer band');
 
 const source = await readFile(new URL('../mini-services/api-service/social-cover.mjs', import.meta.url), 'utf8');
-assert.match(source, /asset\\('banke-rasane-logo\\.png'\\)/, 'BankResaneh logo must be included');
-assert.match(source, /assetFirstAvailable\\(\\['client-logo-white\\.png', 'client-logo\\.png'\\]\\)/, 'organization logo must include white and color fallback variants');
-assert.match(source, /stroke=\\"#D6AE52\\" stroke-width=\\"5\\"/, 'the border must be a five-pixel gold outline');
-assert.match(source, /const centerX = Math\\.round\\(WIDTH \\/ 2\\)/, 'both logos must be centered as one bottom lockup');
-assert.match(source, /const logoTop = HEIGHT - 100/, 'the logo lockup must sit at the bottom edge');
+assert(source.includes("asset('banke-rasane-logo.png')"), 'BankResaneh logo must be included');
+assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])"), 'organization logo must include white and color fallback variants');
+assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'the border must be a five-pixel gold outline');
+assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
+assert(source.includes('const logoTop = HEIGHT - 100'), 'the logo lockup must sit at the bottom edge');
 assert.doesNotMatch(source, /social-banner-template|plaqueSvg|film-strip|titleSvg|programName|scrimSvg|fadeSvg/,
   'social cover must not include a banner, plaque, film strip, title, or scrim');
 
