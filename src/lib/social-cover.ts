@@ -39,8 +39,15 @@ function loadFloatingFrameTemplate(): Promise<HTMLImageElement | null> {
     floatingFramePromise = new Promise((resolve) => {
       if (typeof window === 'undefined') return resolve(null);
       const image = new window.Image();
-      image.onload = () => resolve(image.naturalWidth > 0 ? image : null);
-      image.onerror = () => resolve(null);
+      image.onload = () => {
+        const loaded = image.naturalWidth > 0 ? image : null;
+        if (!loaded) floatingFramePromise = null;
+        resolve(loaded);
+      };
+      image.onerror = () => {
+        floatingFramePromise = null;
+        resolve(null);
+      };
       image.src = FLOATING_FRAME_TEMPLATE_URL;
     });
   }
@@ -98,8 +105,15 @@ function loadAppLogo(): Promise<HTMLImageElement | null> {
         return;
       }
       const image = new window.Image();
-      image.onload = () => resolve(image.naturalWidth > 0 ? image : null);
-      image.onerror = () => resolve(null);
+      image.onload = () => {
+        const loaded = image.naturalWidth > 0 ? image : null;
+        if (!loaded) appLogoPromise = null;
+        resolve(loaded);
+      };
+      image.onerror = () => {
+        appLogoPromise = null;
+        resolve(null);
+      };
       image.src = APP_LOGO_URL;
     });
   }
