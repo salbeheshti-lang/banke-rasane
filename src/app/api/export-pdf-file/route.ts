@@ -441,12 +441,14 @@ export async function POST(request: NextRequest) {
         },
         
         {
+          pageBreak: 'before',
           table: {
-            headerRows: 1,
+            headerRows: 2,
             widths: [34, 120, 88, 150, '*'],
             dontBreakRows: false,
-            keepWithHeaderRows: 1,
+            keepWithHeaderRows: 2,
             body: [
+              [{ text: 'فهرست تفصیلی برنامه‌ها', colSpan: 5, bold: true, fontSize: 13, color: brandGreen, fillColor: '#E8F5EE', margin: [8, 7, 8, 7] }, {}, {}, {}, {}],
               [
                 { text: 'ردیف', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
                 { text: 'نام برنامه', bold: true, color: '#FFFFFF', fillColor: brandGreen },
@@ -490,8 +492,8 @@ export async function POST(request: NextRequest) {
             vLineColor: () => '#E8EEE9',
             paddingLeft: () => 5,
             paddingRight: () => 5,
-            paddingTop: () => 4,
-            paddingBottom: () => 4,
+            paddingTop: () => 6,
+            paddingBottom: () => 6,
           },
         },
         // Closing note — the editable default report text.
