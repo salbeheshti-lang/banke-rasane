@@ -111,7 +111,7 @@ function cleanLabel(raw: unknown): string {
 /** Strip a leading "۱۲. " ordering prefix (Persian or Latin digits) and take the segment before "|". */
 function cleanCategory(raw: unknown): string {
   if (!hasValue(raw)) return '';
-  return String(raw).replace(/^[۰-۹0-9]+\.\s*/, '').split('|')[0].trim();
+  return String(raw).replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').split('|')[0].trim();
 }
 
 /**
