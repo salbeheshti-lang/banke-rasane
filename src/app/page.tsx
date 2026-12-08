@@ -8,6 +8,8 @@ import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
 import { BrandFooter } from '@/components/brand/BrandFooter';
 import { CLIENT_BRANDING } from '@/lib/branding';
+import { composeSocialCover16x9 } from '@/lib/social-cover';
+import { buildProgramPostText, TELEGRAM_CAPTION_LIMIT, TELEGRAM_MESSAGE_LIMIT } from '@/lib/social-post-text';
 
 // ============================================
 // TYPES
@@ -4944,7 +4946,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const translationKeys = [
         'summary', 'descriptionFa', 'elements', 'materials', 'colors',
         'lighting', 'layout', 'style', 'effects', 'viewers', 'size',
-        'category', 'country',
+        'category', 'country', 'operationalCapacity',
       ] as const;
       const translationFields: Record<string, string> = {};
       for (const key of translationKeys) {
@@ -6952,6 +6954,61 @@ const SOCIAL_PLATFORMS = [
   { id: 'instagram', name: 'اینستاگرام', color: '#e1306c', icon: '📷' },
 ];
 
+async function blobToSocialDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('تصویر قابل تبدیل نیست'));
+    reader.onerror = () => reject(new Error('خواندن تصویر ناموفق بود'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function loadSocialImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new window.Image();
+    image.crossOrigin = 'anonymous';
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('تصویر برای آماده‌سازی انتشار قابل خواندن نیست'));
+    image.src = src;
+  });
+}
+
+async function resolveSocialArtwork(source: string, show?: TalkShow): Promise<string> {
+  if (!source || source.startsWith('data:')) return source;
+  let imageSource = source;
+  const needsAuthenticatedFetch = !/^https:\/\//i.test(imageSource)
+    || Boolean(show?.imageSource && !(show?.programImages || []).length);
+  if (needsAuthenticatedFetch) {
+    const response = await fetch(imageSource, { headers: authHeaders() });
+    if (!response.ok) throw new Error('تصویر اصلی برنامه از پایگاه داده دریافت نشد');
+    imageSource = await blobToSocialDataUrl(await response.blob());
+  }
+  if (/^https:\/\//i.test(imageSource)) {
+    try {
+      const normalizedResponse = await fetch('/api/import-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ url: imageSource }),
+      });
+      const normalized = await normalizedResponse.json().catch(() => ({}));
+      if (normalizedResponse.ok && typeof normalized.dataUrl === 'string') imageSource = normalized.dataUrl;
+    } catch {
+      // The original HTTPS image is retained only as a last resort.
+    }
+  }
+  return imageSource;
+}
+
+async function createBrandedSocialCoverDataUrl(source: string, show?: TalkShow): Promise<string> {
+  const resolved = await resolveSocialArtwork(source, show);
+  const [artwork, organizationLogo] = await Promise.all([
+    loadSocialImage(resolved),
+    loadSocialImage(CLIENT_BRANDING.logoWhitePath),
+  ]);
+  const canvas = await composeSocialCover16x9({ cover: artwork, organizationLogo });
+  return canvas.toDataURL('image/jpeg', 0.92);
+}
+
 function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBotConfig }: {
   shows: TalkShow[];
   canManageBotConfig: boolean;
@@ -6962,31 +7019,18 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const { t, lang } = useLang();
   useEscapeKey(onClose);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
-  const [postText, setPostText] = useState(() => {
-    if (shows.length === 1) {
-      const s = shows[0] as any;
-      const cat = String(s.category || '').replace(/^\d+\.\s*/, '').split('|')[0].trim();
-      const parts: string[] = [`🎬 ${s.name || ''}`];
-      if (cat) parts.push(`🏷 دسته‌بندی: ${cat}`);
-      if (s.country) parts.push(`🌍 کشور: ${s.country}`);
-      const desc = s.descriptionFa || s.summary || '';
-      if (desc) parts.push(`📝 ${desc}`);
-      const links: string[] = [];
-      if (s.imdb) links.push(`IMDb: ${s.imdb}`);
-      if (s.wikipedia) links.push(`ویکی‌پدیا: ${s.wikipedia}`);
-      if (s.youtube) links.push(`YouTube: ${s.youtube}`);
-      if (links.length) parts.push(`🔗 ${links.join('  |  ')}`);
-      const tags = Array.isArray(s.tags) && s.tags.length ? s.tags.join('، ') : '';
-      if (tags) parts.push(`🔖 ${tags}`);
-      parts.push('\n#بانک_رسانه #تاک_شو #برنامه_تلویزیونی');
-      return parts.join('\n\n');
-    }
-    return `🎬 ${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب بانک رسانه\n\n${shows.map(s => `• ${s.name}`).join('\n')}\n\n📦 برای مشاهدهٔ جزئیات کامل هر برنامه، روی نام آن در آرشیو کلیک کنید.\n\n#بانک_رسانه #تاک_شو #برنامه_تلویزیونی`;
-  });
+  const [postText, setPostText] = useState(() =>
+    [...shows].sort((a, b) => a.num - b.num)
+      .map((show) => buildProgramPostText(show, TELEGRAM_MESSAGE_LIMIT).text)
+      .filter(Boolean)
+      .join('\n\n')
+      .trim()
+  );
   // Direct-send state (Telegram / Bale only)
   const [botConfig, setBotConfig] = useState<SocialBotConfig | null>(() => loadBotConfig());
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [coverPreview, setCoverPreview] = useState<{ source: string; dataUrl: string } | null>(null);
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageUrl = shows.length === 1
@@ -7010,7 +7054,17 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         }
       })
     : undefined;
-  const mediaCaptionLimit = directImageUrl || directVideoUrl ? 1024 : 4096;
+  const mediaCaptionLimit = selectedPlatform === 'بله' ? TELEGRAM_MESSAGE_LIMIT : (directImageUrl || directVideoUrl ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT);
+  const coverPreviewUrl = coverPreview && coverPreview.source === directImageUrl ? coverPreview.dataUrl : '';
+  useEffect(() => {
+    let cancelled = false;
+    if (!directImageUrl) return () => { cancelled = true; };
+    void createBrandedSocialCoverDataUrl(directImageUrl, shows[0])
+      .then((dataUrl) => { if (!cancelled) setCoverPreview({ source: directImageUrl, dataUrl }); })
+      .catch(() => { if (!cancelled) setCoverPreview(null); });
+    return () => { cancelled = true; };
+  }, [directImageUrl, shows[0]?.num, shows[0]?.imageSource, shows[0]?.programImages?.length]);
+
   const directCaptionTooLong = postText.length > mediaCaptionLimit;
   const hasVideoLinksWithoutDirectMp4 = shows.length === 1 &&
     ((shows[0].videos || []).length > 0 || !!shows[0].youtube) && !directVideoUrl;
@@ -7021,249 +7075,28 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       setSendResult({ ok: false, msg: 'مدیریت توکن انتشار فقط برای مدیران مجاز است' });
       return;
     }
-    if (!botConfig || !botConfig.token || !botConfig.chatId) {
+    if (!botConfig?.token || !botConfig.chatId) {
       setSendResult({ ok: false, msg: 'ابتدا تنظیمات ربات را وارد کنید' });
       return;
     }
+    const expectedPlatform = selectedPlatform === 'بله' ? 'bale' : 'telegram';
+    if (botConfig.platform !== expectedPlatform) {
+      setSendResult({ ok: false, msg: 'پلتفرم انتخابی با ربات تنظیم‌شده یکسان نیست؛ تنظیمات ربات را با پلتفرم انتخابی هماهنگ کنید' });
+      return;
+    }
     if (directCaptionTooLong) {
-      setSendResult({ ok: false, msg: `کپشن رسانه باید حداکثر ${mediaCaptionLimit.toLocaleString('fa-IR')} نویسه باشد؛ متن را کوتاه کنید تا چیزی حذف نشود` });
+      setSendResult({ ok: false, msg: 'متن کامل در سقف یک پست جا نمی‌شود؛ ارسال بدون حذف یا چندپیامی متوقف شد' });
       return;
     }
     setSending(true);
     setSendResult(null);
     try {
-      let publishImageUrl = directImageUrl;
-      // Database-backed cover images are served by the selected API (often
-      // localhost in the Windows EXE). Convert them to a data URL so Bale or
-      // Telegram receives the actual image bytes rather than an unreachable
-      // localhost URL.
-      if (publishImageUrl && !publishImageUrl.startsWith('data:') &&
-          (!/^https:\/\//i.test(publishImageUrl) || (shows.length === 1 && shows[0].imageSource && !(shows[0].programImages || []).length))) {
-        const imageResponse = await fetch(publishImageUrl, { headers: authHeaders() });
-        if (!imageResponse.ok) throw new Error('تصویر اصلی برنامه از پایگاه داده دریافت نشد');
-        const imageBlob = await imageResponse.blob();
-        publishImageUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('تصویر قابل تبدیل نیست'));
-          reader.onerror = () => reject(new Error('خواندن تصویر ناموفق بود'));
-          reader.readAsDataURL(imageBlob);
-        });
-      }
-      // Normalize approved external image URLs through the selected API backend.
-      // This avoids asking Bale to fetch a temporary or unsupported image format.
-      if (publishImageUrl && /^https:\/\//i.test(publishImageUrl)) {
-        try {
-          const normalizedResponse = await fetch('/api/import-image', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeaders() },
-            body: JSON.stringify({ url: publishImageUrl }),
-          });
-          const normalized = await normalizedResponse.json().catch(() => ({}));
-          if (normalizedResponse.ok && typeof normalized.dataUrl === 'string') {
-            publishImageUrl = normalized.dataUrl;
-          }
-        } catch {
-          // If a legacy external host is not in the safe image allowlist,
-          // retain its HTTPS URL and let Bale fetch it directly.
-        }
-      }
-      // Compose a real vertical 9:16 cover for the video/photo album.
-      // The program image is preferred; if it is missing, use the first MP4 frame.
-      let coverMedia: HTMLImageElement | HTMLVideoElement | null = null;
-      if (publishImageUrl) {
-        try {
-          coverMedia = await new Promise<HTMLImageElement>((resolve, reject) => {
-            const image = document.createElement('img');
-            image.crossOrigin = 'anonymous';
-            image.onload = () => resolve(image);
-            image.onerror = () => reject(new Error('تصویر برای آماده‌سازی انتشار قابل خواندن نیست'));
-            image.src = publishImageUrl!;
-          });
-        } catch {
-          coverMedia = null;
-        }
-      }
-
-      let coverVideo: HTMLVideoElement | null = null;
-      if (!coverMedia && directVideoUrl) {
-        coverVideo = document.createElement('video');
-        coverVideo.muted = true;
-        coverVideo.playsInline = true;
-        coverVideo.preload = 'auto';
-        coverVideo.crossOrigin = 'anonymous';
-        try {
-          await new Promise<void>((resolve, reject) => {
-            const timer = window.setTimeout(() => reject(new Error('video cover timeout')), 9000);
-            coverVideo!.onloadeddata = () => { window.clearTimeout(timer); resolve(); };
-            coverVideo!.onerror = () => { window.clearTimeout(timer); reject(new Error('video cover decode failed')); };
-            coverVideo!.src = directVideoUrl!;
-            coverVideo!.load();
-          });
-          if (coverVideo.videoWidth > 0 && coverVideo.videoHeight > 0) coverMedia = coverVideo;
-        } catch {
-          coverMedia = null;
-        }
-      }
-
-      let programLogoImage: HTMLImageElement | null = null;
-      const selectedProgramLogo = typeof shows[0]?.programLogo === 'string' ? shows[0].programLogo : '';
-      if (selectedProgramLogo) {
-        try {
-          let logoSource = selectedProgramLogo;
-          if (/^https:\/\//i.test(logoSource)) {
-            const logoResponse = await fetch('/api/import-image', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...authHeaders() },
-              body: JSON.stringify({ url: logoSource }),
-            });
-            const logoResult = await logoResponse.json().catch(() => ({}));
-            if (logoResponse.ok && typeof logoResult.dataUrl === 'string') logoSource = logoResult.dataUrl;
-          }
-          if (logoSource.startsWith('data:image/')) {
-            programLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
-              const image = document.createElement('img');
-              image.crossOrigin = 'anonymous';
-              image.onload = () => resolve(image);
-              image.onerror = () => reject(new Error('program logo decode failed'));
-              image.src = logoSource;
-            });
-          }
-        } catch {
-          programLogoImage = null;
-        }
-      }
-      let organizationLogoImage: HTMLImageElement | null = null;
-      try {
-        organizationLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const image = document.createElement('img');
-          image.onload = () => resolve(image);
-          image.onerror = () => reject(new Error('organization logo decode failed'));
-          image.src = CLIENT_BRANDING.logoColorPath;
-        });
-      } catch {
-        organizationLogoImage = null;
-      }
-
-      const canvas = document.createElement('canvas');
-      canvas.width = 1080;
-      canvas.height = 1920;
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('امکان آماده‌سازی تصویر عمودی برای انتشار وجود ندارد');
-      context.direction = 'rtl';
-      context.textAlign = 'center';
-
-      const background = context.createLinearGradient(0, 0, 1080, 1920);
-      background.addColorStop(0, '#08291e');
-      background.addColorStop(0.5, '#0d7c4a');
-      background.addColorStop(1, '#061a17');
-      context.fillStyle = background;
-      context.fillRect(0, 0, 1080, 1920);
-
-      // Cover image / first video frame.
-      context.save();
-      context.beginPath();
-      context.roundRect(64, 260, 952, 1010, 56);
-      context.clip();
-      if (coverMedia) {
-        const sw = 'videoWidth' in coverMedia ? coverMedia.videoWidth : coverMedia.naturalWidth;
-        const sh = 'videoHeight' in coverMedia ? coverMedia.videoHeight : coverMedia.naturalHeight;
-        if (sw > 0 && sh > 0) {
-          const scale = Math.max(952 / sw, 1010 / sh);
-          const cropWidth = 952 / scale;
-          const cropHeight = 1010 / scale;
-          context.drawImage(coverMedia, (sw - cropWidth) / 2, (sh - cropHeight) / 2, cropWidth, cropHeight, 64, 260, 952, 1010);
-        }
-      } else {
-        const coverGradient = context.createLinearGradient(64, 260, 1016, 1270);
-        coverGradient.addColorStop(0, 'rgba(26, 165, 115, 0.88)');
-        coverGradient.addColorStop(1, 'rgba(3, 27, 31, 0.98)');
-        context.fillStyle = coverGradient;
-        context.fillRect(64, 260, 952, 1010);
-      }
-      const overlay = context.createLinearGradient(0, 760, 0, 1270);
-      overlay.addColorStop(0, 'rgba(0,0,0,0)');
-      overlay.addColorStop(1, 'rgba(0,0,0,0.58)');
-      context.fillStyle = overlay;
-      context.fillRect(64, 260, 952, 1010);
-      context.restore();
-
-      // Brand, title, description, and category.
-      context.fillStyle = '#f0fdf4';
-      context.font = 'bold 42px Vazirmatn, sans-serif';
-      context.fillText('بانک رسانه', 540, 145);
-      context.fillStyle = 'rgba(240,253,244,0.78)';
-      context.font = '25px Vazirmatn, sans-serif';
-      context.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 540, 205);
-
-      context.fillStyle = 'rgba(3, 23, 19, 0.84)';
-      context.beginPath();
-      context.roundRect(64, 1310, 952, 490, 46);
-      context.fill();
-      context.strokeStyle = 'rgba(167,243,208,0.35)';
-      context.lineWidth = 2;
-      context.stroke();
-
-      const wrap = (value: string, font: string, maxWidth: number, maxLines: number) => {
-        context.font = font;
-        const words = String(value || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-        const lines: string[] = [];
-        let line = '';
-        for (const word of words) {
-          const next = line ? line + ' ' + word : word;
-          if (line && context.measureText(next).width > maxWidth) {
-            lines.push(line);
-            line = word;
-            if (lines.length >= maxLines) break;
-          } else line = next;
-        }
-        if (line && lines.length < maxLines) lines.push(line);
-        return lines;
-      };
-      const title = String(shows[0]?.name || 'برنامه منتخب');
-      const titleLines = wrap(title, 'bold 58px Vazirmatn, sans-serif', 830, 2);
-      context.fillStyle = '#ffffff';
-      titleLines.forEach((line, index) => context.fillText(line, 540, 1415 + index * 70));
-
-      const description = String(shows[0]?.descriptionFa || shows[0]?.summary || postText || '');
-      const descriptionLines = wrap(description, '29px Vazirmatn, sans-serif', 830, 3);
-      const descriptionY = 1415 + titleLines.length * 70 + 35;
-      context.fillStyle = 'rgba(240,253,244,0.88)';
-      descriptionLines.forEach((line, index) => context.fillText(line, 540, descriptionY + index * 43));
-
-      const category = String(shows[0]?.category || 'تاک‌شو').replace(/^\d+\.\s*/, '').split('|')[0];
-      context.fillStyle = 'rgba(16,185,129,0.22)';
-      context.beginPath();
-      context.roundRect(330, 1710, 420, 56, 28);
-      context.fill();
-      context.fillStyle = '#d1fae5';
-      context.font = 'bold 25px Vazirmatn, sans-serif';
-      context.fillText(category, 540, 1747);
-
-      // Program and organization marks sit on a white footer rail.
-      const logos = [
-        { image: programLogoImage, side: 'left' as const },
-        { image: organizationLogoImage, side: 'right' as const },
-      ].filter((item): item is { image: HTMLImageElement; side: 'left' | 'right' } => Boolean(item.image));
-      if (logos.length) {
-        context.fillStyle = 'rgba(255,255,255,0.96)';
-        context.beginPath();
-        context.roundRect(64, 1815, 952, 78, 28);
-        context.fill();
-        const badgeWidth = 260;
-        const badgeHeight = 58;
-        for (const item of logos) {
-          const x = item.side === 'left' ? 110 : 710;
-          const scale = Math.min(badgeWidth / item.image.naturalWidth, badgeHeight / item.image.naturalHeight);
-          const width = Math.max(1, item.image.naturalWidth * scale);
-          const height = Math.max(1, item.image.naturalHeight * scale);
-          context.drawImage(item.image, x + (badgeWidth - width) / 2, 1825 + (badgeHeight - height) / 2, width, height);
-        }
-      }
-      publishImageUrl = canvas.toDataURL('image/jpeg', 0.88);
-      if (coverVideo) {
-        coverVideo.removeAttribute('src');
-        coverVideo.load();
-      }
+      // The programme photo is wrapped in the approved 16:9 floating gold
+      // frame. The video remains the first album item; the branded photo is
+      // the second item. No programme title/banner is drawn over the artwork.
+      const publishImageUrl = directImageUrl
+        ? await createBrandedSocialCoverDataUrl(directImageUrl, shows[0])
+        : undefined;
       const res = await fetch('/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -7276,15 +7109,15 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
           videoUrl: directVideoUrl,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (data.ok) {
         const mediaLabel = data.method === 'sendMediaGroup' ? 'ویدئو و تصویر' : data.method === 'sendVideo' ? 'ویدئو' : data.method === 'sendPhoto' ? 'تصویر' : 'پیام';
-        setSendResult({ ok: true, msg: `✅ ${mediaLabel} به ${selectedPlatform} ارسال شد` });
+        setSendResult({ ok: true, msg: `✅ ${mediaLabel} به ${selectedPlatform} در یک انتشار ارسال شد` });
       } else {
         setSendResult({ ok: false, msg: `❌ ${data.error || 'ارسال ناموفق'}` });
       }
-    } catch {
-      setSendResult({ ok: false, msg: '❌ خطای شبکه هنگام ارسال' });
+    } catch (error) {
+      setSendResult({ ok: false, msg: '❌ ' + (error instanceof Error ? error.message : 'خطا هنگام آماده‌سازی یا ارسال پست') });
     } finally {
       setSending(false);
     }
@@ -7292,205 +7125,58 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
 
   const handlePublish = async () => {
     if (!selectedPlatform) return;
-
-    // Build a real 9:16 social cover (1080x1920). The MP4 editor exports the
-    // companion video in 720x1280, so the image and video share the same ratio.
-    const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = 1920;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.direction = 'rtl';
-    ctx.textAlign = 'center';
-
-    const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = document.createElement('img');
-      image.crossOrigin = 'anonymous';
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('image load failed'));
-      image.src = src;
-    });
-    const drawCover = (image: CanvasImageSource, x: number, y: number, width: number, height: number) => {
-      const source = image as HTMLImageElement | HTMLVideoElement;
-      const sw = 'videoWidth' in source ? source.videoWidth : source.naturalWidth;
-      const sh = 'videoHeight' in source ? source.videoHeight : source.naturalHeight;
-      if (!sw || !sh) return;
-      const scale = Math.max(width / sw, height / sh);
-      const cropWidth = width / scale;
-      const cropHeight = height / scale;
-      const sx = (sw - cropWidth) / 2;
-      const sy = (sh - cropHeight) / 2;
-      ctx.drawImage(image, sx, sy, cropWidth, cropHeight, x, y, width, height);
-    };
-    const wrapText = (raw: string, font: string, maxWidth: number, maxLines: number) => {
-      ctx.font = font;
-      const words = String(raw || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-      const lines: string[] = [];
-      let line = '';
-      for (const word of words) {
-        const candidate = line ? line + ' ' + word : word;
-        if (line && ctx.measureText(candidate).width > maxWidth) {
-          lines.push(line);
-          line = word;
-          if (lines.length >= maxLines) break;
-        } else {
-          line = candidate;
-        }
-      }
-      if (line && lines.length < maxLines) lines.push(line);
-      return lines;
-    };
-
-    // Deep green liquid-glass background.
-    const background = ctx.createLinearGradient(0, 0, 1080, 1920);
-    background.addColorStop(0, '#08291e');
-    background.addColorStop(0.48, '#0d7c4a');
-    background.addColorStop(1, '#061a17');
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, 1080, 1920);
-    ctx.fillStyle = 'rgba(72, 220, 166, 0.10)';
-    ctx.beginPath(); ctx.arc(980, 300, 360, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(15, 90, 105, 0.18)';
-    ctx.beginPath(); ctx.arc(80, 1460, 420, 0, Math.PI * 2); ctx.fill();
-
-    // Real program artwork is preferred; if it cannot be decoded, try the
-    // first frame of the exported MP4 and retain the designed background.
-    let coverDrawn = false;
-    const firstShow = shows[0] as any;
-    const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
-    const legacyImageList = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
-    const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
-      || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\//i.test(value as string) || /^https:\/\//i.test(value as string)))
-      || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
-    if (typeof coverSource === 'string') {
-      try {
-        const image = await loadImage(coverSource);
-        ctx.save();
-        ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-        drawCover(image, 64, 300, 952, 870);
-        ctx.fillStyle = 'rgba(2, 18, 14, 0.30)';
-        ctx.fillRect(0, 0, 952, 870);
-        ctx.restore();
-        coverDrawn = true;
-      } catch {
-        // Try the actual video frame below.
-      }
+    if (directCaptionTooLong) {
+      setSendResult({ ok: false, msg: 'متن کامل در سقف یک انتشار جا نمی‌شود؛ هیچ بخشی حذف یا به پیام جداگانه تبدیل نمی‌شود' });
+      return;
     }
-    if (!coverDrawn && typeof directVideoUrl === 'string' && directVideoUrl) {
-      const video = document.createElement('video');
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = 'auto';
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const timer = window.setTimeout(() => reject(new Error('video preview timeout')), 9000);
-          video.onloadeddata = () => { window.clearTimeout(timer); resolve(); };
-          video.onerror = () => { window.clearTimeout(timer); reject(new Error('video preview decode failed')); };
-          video.src = directVideoUrl;
-          video.load();
-        });
-        if (video.videoWidth > 0 && video.videoHeight > 0) {
-          ctx.save();
-          ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-          drawCover(video, 64, 300, 952, 870);
-          ctx.fillStyle = 'rgba(2, 18, 14, 0.26)';
-          ctx.fillRect(0, 0, 952, 870);
-          ctx.restore();
-          coverDrawn = true;
-        }
-      } catch {
-        // The branded background remains a valid cover if video decoding fails.
-      } finally {
-        video.removeAttribute('src');
-        video.load();
-      }
-    }
-    if (!coverDrawn) {
-      ctx.save();
-      ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-      const fallback = ctx.createLinearGradient(64, 300, 1016, 1170);
-      fallback.addColorStop(0, 'rgba(24, 150, 105, 0.75)');
-      fallback.addColorStop(1, 'rgba(4, 29, 31, 0.96)');
-      ctx.fillStyle = fallback;
-      ctx.fillRect(64, 300, 952, 870);
-      ctx.restore();
-    }
-
-    // Brand header and logo.
+    setSending(true);
+    setSendResult(null);
     try {
-      const logo = await loadImage('/banke-rasane-logo.png');
-      const scale = Math.min(220 / logo.naturalWidth, 112 / logo.naturalHeight);
-      const width = logo.naturalWidth * scale;
-      const height = logo.naturalHeight * scale;
-      ctx.drawImage(logo, (1080 - width) / 2, 70, width, height);
-    } catch {
-      ctx.fillStyle = '#f0fdf4';
-      ctx.font = 'bold 44px Vazirmatn, sans-serif';
-      ctx.fillText('بانک رسانه', 540, 140);
-    }
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.78)';
-    ctx.font = '26px Vazirmatn, sans-serif';
-    ctx.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 540, 230);
-
-    // Dark glass text panel.
-    ctx.fillStyle = 'rgba(3, 23, 19, 0.78)';
-    ctx.beginPath(); ctx.roundRect(64, 1210, 952, 560, 48); ctx.fill();
-    ctx.strokeStyle = 'rgba(167, 243, 208, 0.28)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 64px Vazirmatn, sans-serif';
-    const heading = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
-    const titleLines = wrapText(heading, 'bold 64px Vazirmatn, sans-serif', 850, 2);
-    titleLines.forEach((line, index) => ctx.fillText(line, 540, 1310 + index * 78));
-
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.88)';
-    const description = shows.length === 1
-      ? String(shows[0]?.descriptionFa || shows[0]?.summary || '')
-      : shows.slice(0, 4).map((show: any) => show.name).join(' • ');
-    const descriptionLines = wrapText(description || postText, '30px Vazirmatn, sans-serif', 840, 4);
-    const descriptionY = 1310 + titleLines.length * 78 + 45;
-    descriptionLines.forEach((line, index) => ctx.fillText(line, 540, descriptionY + index * 44));
-
-    // Genre chip.
-    const category = String(shows[0]?.category || 'تاک‌شو').replace(/^\d+\.\s*/, '').split('|')[0];
-    ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
-    ctx.beginPath(); ctx.roundRect(280, 1680, 520, 62, 31); ctx.fill();
-    ctx.strokeStyle = 'rgba(167, 243, 208, 0.45)';
-    ctx.stroke();
-    ctx.fillStyle = '#d1fae5';
-    ctx.font = 'bold 28px Vazirmatn, sans-serif';
-    ctx.fillText(category, 540, 1721);
-
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.65)';
-    ctx.font = '24px Vazirmatn, sans-serif';
-    ctx.fillText('بانک رسانه  •  BankResaneh', 540, 1840);
-
-    canvas.toBlob(async (blob) => {
-      if (!blob) {
-        setSendResult({ ok: false, msg: 'ساخت تصویر عمودی ناموفق بود؛ دوباره تلاش کنید.' });
-        return;
-      }
-      const file = new File([blob], 'banke-rasane-vertical-post.png', { type: 'image/png' });
-
-      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      // Keep the manual share-sheet order identical to the direct bot route:
+      // video first, branded 16:9 programme photo second, full caption once.
+      const files: File[] = [];
+      if (directVideoUrl) {
         try {
-          await navigator.share({ title: 'بانک رسانه', text: postText, files: [file] });
-          onConfirm(selectedPlatform);
-          return;
+          const videoResponse = await fetch(directVideoUrl);
+          if (videoResponse.ok) {
+            const videoBlob = await videoResponse.blob();
+            if (videoBlob.size > 0 && videoBlob.size <= 8 * 1024 * 1024 && /mp4/i.test(videoBlob.type)) {
+              files.push(new File([videoBlob], 'banke-rasane-program.mp4', { type: 'video/mp4' }));
+            }
+          }
         } catch {
-          // User cancelled or the platform share sheet is unavailable.
+          // A remote MP4 may be shareable by URL only; direct bot publishing still sends it.
+        }
+      }
+      if (directImageUrl) {
+        const coverDataUrl = await createBrandedSocialCoverDataUrl(directImageUrl, shows[0]);
+        const blob = await (await fetch(coverDataUrl)).blob();
+        files.push(new File([blob], 'banke-rasane-post-16x9.jpg', { type: 'image/jpeg' }));
+      }
+
+      if (navigator.share && navigator.canShare) {
+        try {
+          const shareData: ShareData = files.length
+            ? { title: 'بانک رسانه', text: postText, files }
+            : { title: 'بانک رسانه', text: postText };
+          if (!files.length || navigator.canShare({ files })) {
+            await navigator.share(shareData);
+            onConfirm(selectedPlatform);
+            return;
+          }
+        } catch {
+          // Fall through to download/copy/open when the native share sheet is unavailable.
         }
       }
 
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'banke-rasane-vertical-post.png';
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-
+      for (const file of files) {
+        const url = URL.createObjectURL(file);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = file.name;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+      }
       try { await navigator.clipboard.writeText(postText); } catch {}
       const platformUrls: Record<string, string> = {
         'تلگرام': `https://t.me/share/url?url=${encodeURIComponent(shows[0]?.youtube || 'https://github.com/salbeheshti-lang/banke-rasane')}&text=${encodeURIComponent(postText)}`,
@@ -7502,8 +7188,13 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       };
       const shareUrl = platformUrls[selectedPlatform];
       if (shareUrl) window.open(shareUrl, '_blank');
-      onConfirm(selectedPlatform + ' — تصویر عمودی دانلود شد، متن کپی شد، پلتفرم باز شد');
-    }, 'image/png');
+      setSendResult({ ok: true, msg: files.length ? 'ویدئو و تصویر ۱۶:۹ آماده شدند و متن کامل کپی شد' : 'متن کامل کپی شد' });
+      onConfirm(selectedPlatform + (files.length ? ' — رسانه‌ها آماده و متن کپی شد' : ' — متن کپی شد'));
+    } catch (error) {
+      setSendResult({ ok: false, msg: error instanceof Error ? error.message : 'آماده‌سازی پست ناموفق بود' });
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -7554,32 +7245,26 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                 <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
                   <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
                   <video src={directVideoUrl} controls playsInline muted preload="metadata"
-                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'contain', background: '#000' }} />
+                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '16/9', objectFit: 'contain', background: '#000' }} />
                 </div>
               )}
-              <div className="rounded-xl overflow-hidden" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)' }}>
-                {directVideoUrl && <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر و معرفی برنامه</div>}
-                {shows.length === 1 && (shows[0].programLogo || (shows[0].programImages || [])[0] || (shows[0].decorIncluded !== true ? (shows[0].images || [])[0] : undefined)) && (
-                  <img src={shows[0].programLogo || (shows[0].programImages || [])[0] || (shows[0].decorIncluded !== true ? (shows[0].images || [])[0] : undefined)} alt={shows[0].name}
-                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'cover', display: 'block' }}
-                    onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                )}
-                <div className="relative z-10 p-5 text-center text-white">
-                  <div className="text-xs mb-2 opacity-70">بانک رسانه</div>
-                  <div className="text-xl font-bold mb-3">
-                    {shows.length === 1 ? shows[0].name : `${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب`}
+              {directImageUrl && (
+                <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
+                  <div className="px-3 py-2 text-xs font-bold" style={{ color: '#e9c46a' }}>
+                    {directVideoUrl ? 'اسلاید ۲ — تصویر برنامه با قاب طلایی و دو لوگوی رسمی' : 'تصویر برنامه با قاب طلایی و دو لوگوی رسمی'}
                   </div>
-                  <div className="text-sm opacity-90" style={{ lineHeight: 1.7 }}>
-                    {shows.length === 1
-                      ? (shows[0].descriptionFa || shows[0].summary || 'توضیحات برنامه ثبت نشده است')
-                      : shows.slice(0, 3).map(s => `• ${s.name}`).join('  ')
-                    }
-                  </div>
-                  <div className="mt-3 inline-block px-4 py-1.5 rounded-full text-xs" style={{ background: 'rgba(255,255,255,0.2)' }}>
-                    {shows[0]?.category?.replace(/^\d+\.\s*/, '') || 'تاک‌شو'}
-                  </div>
+                  {coverPreviewUrl ? (
+                    <img src={coverPreviewUrl} alt="کاور ۱۶:۹ بانک رسانه" style={{ width: '100%', aspectRatio: '16/9', objectFit: 'contain', display: 'block', background: '#071b14' }} />
+                  ) : (
+                    <div className="p-6 text-center text-sm" style={{ color: '#99f6e4' }}>در حال آماده‌سازی تصویر ۱۶:۹ و قاب طلایی…</div>
+                  )}
                 </div>
-              </div>
+              )}
+              {!directVideoUrl && !directImageUrl && (
+                <div className="rounded-xl p-5 text-center text-sm" style={{ background: 'rgba(255,255,255,0.06)', color: 'rgba(244,255,255,0.72)' }}>
+                  برای این برنامه تصویر یا فایل ویدئوی مستقیم ثبت نشده است؛ پست به‌صورت متن کامل منتشر می‌شود.
+                </div>
+              )}
               <div className="px-2">
                 <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
               <textarea
