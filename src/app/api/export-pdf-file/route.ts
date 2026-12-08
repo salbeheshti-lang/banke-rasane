@@ -457,7 +457,7 @@ export async function POST(request: NextRequest) {
                 faDigits(index + 1),
                 fixZwnj(text(show.name)),
                 fixZwnj(text(show.category).replace(/^\\s*[0-9۰-۹٠-٩]+[.．٫]\\s*/u, '')),
-                [
+                { text: [
                   `کشور: ${normalizePersianDisplay(text(show.country))}`,
                   `منبع: ${text(show.source)}`,
                   `اندازه: ${normalizePersianDisplay(text(show.size))}`,
@@ -478,8 +478,8 @@ export async function POST(request: NextRequest) {
                   `متن انتشار: ${normalizePersianDisplay(text(show.socialPost))}`,
                   `فیلم: ${show.isFilm ? 'بله' : 'خیر'}`,
                   `در ژانر دکور: ${show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'}`,
-                ].join('\n'),
-                [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n') || '—',
+                ].join('\n'), fontSize: 7.2, lineHeight: 1.05, margin: [1, 1, 1, 1] },
+                { text: [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n') || '—', fontSize: 7.2, lineHeight: 1.05, margin: [1, 1, 1, 1] },
               ]),
             ],
           },
