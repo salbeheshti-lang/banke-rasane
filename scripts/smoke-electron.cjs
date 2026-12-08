@@ -27,7 +27,7 @@ const smokeUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bankresaneh-smok
 const child = spawn(executable, [`--user-data-dir=${smokeUserDataDir}`, '--disable-gpu', '--no-sandbox', '--enable-logging=stderr', '--remote-debugging-port=9229'], {
   stdio: ['ignore', 'pipe', 'pipe'],
   windowsHide: false,
-  env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
+  env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true', BANKRESANEH_SMOKE_TEST: '1', BANKRESANEH_SMOKE_USER_DATA_DIR: smokeUserDataDir },
 });
 let childOutput = '';
 child.stdout.on('data', (data) => {
