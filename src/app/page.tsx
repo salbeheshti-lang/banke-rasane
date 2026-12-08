@@ -8255,7 +8255,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
               const reader = new FileReader();
               reader.onloadend = () => {
                 const value = typeof reader.result === 'string' ? reader.result : '';
-                resolve(/^data:image\\/(?:png|jpeg|webp|gif);base64,/i.test(value) ? value : '');
+                resolve(/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(value) ? value : '');
               };
               reader.onerror = () => resolve('');
               reader.readAsDataURL(assetBlob);
@@ -8278,7 +8278,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                   const reader = new FileReader();
                   reader.onloadend = () => {
                     const value = typeof reader.result === 'string' ? reader.result : '';
-                    resolve(/^data:image\\/(?:png|jpeg|webp|gif);base64,/i.test(value) ? value : '');
+                    resolve(/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(value) ? value : '');
                   };
                   reader.onerror = () => resolve('');
                   reader.readAsDataURL(logoBlob);
