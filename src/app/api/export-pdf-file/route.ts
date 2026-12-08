@@ -281,7 +281,7 @@ export async function POST(request: NextRequest) {
         author: organization,
         creator: 'بانک رسانه',
       },
-      defaultStyle: { fontSize: 9, alignment: 'right', lineHeight: 1.35 },
+      defaultStyle: { fontSize: 9, alignment: 'right', lineHeight: 1.18 },
       styles: {
         coverTitle: { fontSize: 26, bold: true, color: brandGreen, alignment: 'center', margin: [0, 6, 0, 4] },
         coverSubtitle: { fontSize: 12, color: '#475569', alignment: 'center', margin: [0, 0, 0, 10] },
@@ -479,7 +479,7 @@ export async function POST(request: NextRequest) {
                   `فیلم: ${show.isFilm ? 'بله' : 'خیر'}`,
                   `در ژانر دکور: ${show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'}`,
                 ].join('\n'),
-                [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n\n') || '—',
+                [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n') || '—',
               ]),
             ],
           },
