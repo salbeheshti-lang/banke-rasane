@@ -38,6 +38,16 @@ jobs:
       - name: Verify show edit, duplicate protection, and decor persistence through the real API
         run: bun run test:api-crud
 
+      - name: Verify official release includes PDF, social publishing, translation and output contracts
+        run: |
+          bun run test:release-policy
+          bun run test:social-post
+          bun run test:social-cover
+          bun run test:pdf-client
+          bun run test:preview-output-contracts
+          bun run test:translation-provider
+          bun run test:translation-pipeline
+
       - name: Cache Electron and electron-builder downloads
         uses: actions/cache@v4
         with:
