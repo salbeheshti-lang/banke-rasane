@@ -35,6 +35,16 @@ jobs:
       - name: Test real API CRUD, duplicate protection, and missing-show recovery
         run: bun run test:api-crud
 
+      - name: Verify Windows package includes PDF, social publishing, translation and release contracts
+        run: |
+          bun run test:release-policy
+          bun run test:social-post
+          bun run test:social-cover
+          bun run test:pdf-client
+          bun run test:preview-output-contracts
+          bun run test:translation-provider
+          bun run test:translation-pipeline
+
       - name: Check Electron main-process syntax
         run: node --check electron/main.js
 
