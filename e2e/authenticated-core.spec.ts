@@ -192,4 +192,46 @@ test('authenticated app shell, edit persistence, real PDF preview, and video tri
   expect(videoShow?.videos?.some((url: string) =>
     url.startsWith('data:video/mp4;base64,') || /^\/api\/media\/[0-9a-f-]{36}$/i.test(url)
   )).toBeTruthy();
+
+  const savedVideoReference = videoShow.videos.find((url: string) =>
+    url.startsWith('data:video/mp4;base64,') || /^\/api\/media\/[0-9a-f-]{36}$/i.test(url)
+  );
+  expect(savedVideoReference).toBeTruthy();
+  if (savedVideoReference.startsWith('/api/media/')) {
+    const rangedVideo = await request.get(API + savedVideoReference, {
+      headers: { Range: 'bytes=0-1023' },
+    });
+    expect(rangedVideo.status()).toBe(206);
+    expect(rangedVideo.headers()['content-type']).toContain('video/mp4');
+    expect(rangedVideo.headers()['content-range']).toMatch(/^bytes 0-1023\//);
+    expect((await rangedVideo.body()).length).toBe(1024);
+  }
+
+  // Reopen the saved programme card and verify the real <video> element can
+  // load metadata and start playback from the persisted storage reference.
+  await editedHeading.click();
+  const savedVideoElement = page.locator('[data-testid="saved-program-video"]').first();
+  await expect(savedVideoElement).toBeVisible({ timeout: 30_000 });
+  await savedVideoElement.evaluate(video => {
+    const element = video as HTMLVideoElement;
+    element.muted = true;
+    element.load();
+  });
+  await expect.poll(() => savedVideoElement.evaluate(video => ({
+    readyState: (video as HTMLVideoElement).readyState,
+    duration: (video as HTMLVideoElement).duration,
+    error: (video as HTMLVideoElement).error?.code || 0,
+  })), { timeout: 30_000 }).toMatchObject({ readyState: 2, error: 0 });
+  const playbackStarted = await savedVideoElement.evaluate(async video => {
+    const element = video as HTMLVideoElement;
+    try {
+      await element.play();
+      const started = !element.paused;
+      element.pause();
+      return started;
+    } catch {
+      return false;
+    }
+  });
+  expect(playbackStarted, 'saved programme video must play after reopening its archive card').toBe(true);
 });
