@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getApiBaseForRequest } from '@/lib/server-auth';
+import { gatePermission, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 
@@ -8,6 +8,13 @@ export const runtime = 'nodejs';
 // accepted from the browser. The API resolves the caller's saved credential
 // and builds the post from immutable archive records.
 export async function POST(request: NextRequest) {
+  // Bot credentials and direct publishing are restricted to administrators.
+  // Editors may export reports, but must never be able to submit or verify
+  // a Bale/Telegram bot token through this endpoint.
+  const gate = await gatePermission(request, 'manage_settings');
+  if (!gate.ok) {
+    return NextResponse.json({ ok: false, error: gate.status === 401 ? 'احراز هویت لازم است' : gate.status === 503 ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید' : 'دسترسی غیرمجاز — مدیریت ربات انتشار فقط برای مدیران مجاز است' }, { status: gate.status });
+  }
   const authorization = request.headers.get('Authorization') || '';
   if (!authorization.startsWith('Bearer ')) {
     return NextResponse.json({ ok: false, error: 'احراز هویت لازم است' }, { status: 401 });
@@ -36,10 +43,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: 'پلتفرم، مقصد یا برنامه‌های انتخاب‌شده معتبر نیستند' }, { status: 400 });
   }
 
-  const apiBase = getApiBaseForRequest(request);
-  if (!apiBase) {
-    return NextResponse.json({ ok: false, error: 'نشانی سرویس انتخاب‌شده مجاز نیست' }, { status: 403 });
-  }
+  // Session validity and publishing credentials both belong to the backend
+  // that owns the session. An untrusted/stale client-selected origin is never
+  // fetched; the route falls back to the configured backend instead of a
+  // phantom 403 (the same policy the auth gate uses behind preview gateways).
+  const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
   try {
     const upstream = await fetch(apiBase.replace(/\/+$/, '') + '/api/social-bot/publish', {
       method: 'POST',

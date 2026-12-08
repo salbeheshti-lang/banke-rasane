@@ -1,11 +1,16 @@
-import { Buffer } from 'node:buffer';
 import sharp from 'sharp';
+import { Buffer } from 'node:buffer';
 
 // Mirrors src/lib/edge-image-fetch.ts: accept ANY HTTPS image URL (with SSRF
 // guard), resolve Wikipedia / Wikimedia Commons / IMDb page URLs, and fall
 // back to og:image scraping for any other public page URL. The edge Worker
 // normally downloads bytes and forwards them as multipart; this JSON-{url}
 // path is used by direct callers (e.g. the Electron desktop app).
+//
+// Candidate resilience: every resolver returns an ORDERED candidate list and
+// the importer tries each in turn — metadata APIs (OMDb in particular)
+// regularly keep poster URLs for artwork that was later deleted from the
+// CDN, so a single resolved URL is not enough.
 
 const MAX_SOURCE_BYTES = 50 * 1024 * 1024; // 50 MiB
 const MAX_SOURCE_PIXELS = 60_000_000;
@@ -71,6 +76,10 @@ function decodeHtml(value) {
     .replace(/&#39;/g, "'")
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>');
+}
+
+function pushCandidate(list, candidate) {
+  if (candidate && !list.some((u) => u.href === candidate.href)) list.push(candidate);
 }
 
 async function fetchRetry(url, opts = {}, retries = 1, fetchImpl = fetch) {
@@ -141,20 +150,28 @@ async function scrapePageOgImage(pageUrl, fetchImpl) {
   }
 }
 
-async function resolveKnownPageImageUrl(pageUrl, fetchImpl) {
+/**
+ * Resolve a known page URL (Wikipedia / Commons / IMDb) to an ORDERED list
+ * of candidate image URLs. The caller downloads candidates in order and
+ * uses the first one that actually serves a valid image — metadata APIs
+ * (OMDb in particular) regularly keep poster URLs for artwork that was
+ * later deleted from the CDN, so a single resolved URL is not enough.
+ */
+async function resolvePageImageCandidates(pageUrl, fetchImpl) {
   const host = pageUrl.hostname.toLowerCase();
+  const candidates = [];
   if (host === 'commons.wikimedia.org') {
     let fileTitle = '';
     if (pageUrl.pathname.startsWith('/wiki/')) {
       try {
         fileTitle = decodeURIComponent(pageUrl.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' ');
       } catch {
-        return null;
+        return candidates;
       }
     } else {
       fileTitle = pageUrl.searchParams.get('title') || '';
     }
-    if (!/^File:/i.test(fileTitle.trim())) return null;
+    if (!/^File:/i.test(fileTitle.trim())) return candidates;
     const apiUrl = new URL('https://commons.wikimedia.org/w/api.php');
     apiUrl.search = new URLSearchParams({
       action: 'query', format: 'json', prop: 'imageinfo', iiprop: 'url',
@@ -163,42 +180,133 @@ async function resolveKnownPageImageUrl(pageUrl, fetchImpl) {
     const response = await fetchRetry(apiUrl.href, {
       headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
     }, 1, fetchImpl);
-    if (!response) return null;
-    const data = await response.json();
-    const page = Object.values(data?.query?.pages || {})[0];
-    const candidate = page?.imageinfo?.[0]?.thumburl || page?.imageinfo?.[0]?.url;
-    return typeof candidate === 'string' ? isAcceptableImageUrl(candidate) : null;
+    if (!response) return candidates;
+    // A 200 with a non-JSON body (proxy error page, HTML challenge) must not
+    // abort the whole import — skip this API's candidates and fall through.
+    try {
+      const data = await response.json();
+      const page = Object.values(data?.query?.pages || {})[0];
+      const info = page?.imageinfo?.[0];
+      pushCandidate(candidates, typeof info?.thumburl === 'string' ? isAcceptableImageUrl(info.thumburl) : null);
+      pushCandidate(candidates, typeof info?.url === 'string' ? isAcceptableImageUrl(info.url) : null);
+    } catch {
+      // Malformed commons API JSON — fall through.
+    }
+    return candidates;
   }
   if (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) {
     const firstLabel = host.split('.')[0];
     const lang = host === 'wikipedia.org' || firstLabel === 'www' || firstLabel === 'm' ? 'en' : firstLabel;
-    if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(lang)) return null;
+    if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(lang)) return candidates;
     let title = '';
     if (pageUrl.pathname.startsWith('/wiki/')) {
       try {
         title = decodeURIComponent(pageUrl.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' ');
       } catch {
-        return null;
+        return candidates;
       }
     } else {
       title = pageUrl.searchParams.get('title') || pageUrl.searchParams.get('search') || '';
     }
-    if (!title.trim()) return null;
+    if (!title.trim()) return candidates;
     const summaryUrl = 'https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.trim());
     const response = await fetchRetry(summaryUrl, {
       headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
     }, 1, fetchImpl);
-    if (!response) return null;
-    const data = await response.json();
-    const candidate = data?.originalimage?.source || data?.thumbnail?.source;
-    return typeof candidate === 'string' ? isAcceptableImageUrl(candidate) : null;
+    if (response) {
+      // Malformed summary JSON must not abort the import — the pageimages
+      // fallback below still gets a chance to resolve the article image.
+      try {
+        const data = await response.json();
+        pushCandidate(candidates, typeof data?.originalimage?.source === 'string' ? isAcceptableImageUrl(data.originalimage.source) : null);
+        pushCandidate(candidates, typeof data?.thumbnail?.source === 'string' ? isAcceptableImageUrl(data.thumbnail.source) : null);
+      } catch {
+        // Malformed REST summary JSON — fall through to pageimages.
+      }
+    }
+    // Some articles have a page image but the REST summary omits it — ask
+    // MediaWiki's pageimages API before reporting that no image exists.
+    const pageImagesUrl = new URL('https://' + lang + '.wikipedia.org/w/api.php');
+    pageImagesUrl.search = new URLSearchParams({
+      action: 'query', format: 'json', prop: 'pageimages',
+      piprop: 'original|thumbnail', pithumbsize: '1600', redirects: '1',
+      titles: title.trim(),
+    }).toString();
+    const pageImagesResponse = await fetchRetry(pageImagesUrl.href, {
+      headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+    }, 1, fetchImpl);
+    if (pageImagesResponse) {
+      // Same guard: a non-JSON 200 from the pageimages API must not abort
+      // the import when the REST summary already produced a valid candidate.
+      try {
+        const data = await pageImagesResponse.json();
+        const page = Object.values(data?.query?.pages || {})[0];
+        pushCandidate(candidates, typeof page?.original?.source === 'string' ? isAcceptableImageUrl(page.original.source) : null);
+        pushCandidate(candidates, typeof page?.thumbnail?.source === 'string' ? isAcceptableImageUrl(page.thumbnail.source) : null);
+      } catch {
+        // Malformed pageimages JSON — fall through.
+      }
+    }
+    return candidates;
   }
   if (isImdbHost(host)) {
     const match = pageUrl.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || pageUrl.href.match(/\b(tt\d+)\b/i);
-    if (!match) return null;
-    return await scrapePageOgImage(pageUrl, fetchImpl);
+    if (!match) return candidates;
+    // IMDb pages are behind Cloudflare/AWS WAF bot protection — datacenter
+    // IPs get a 202 challenge page instead of HTML. Collect OMDb AND IMDb's
+    // suggestion API (not WAF-protected) as candidates: OMDb's poster URL
+    // may 404 (deleted artwork) while the suggestion entry still serves
+    // bytes. The WAF-protected page scrape and the Wikidata mapping are
+    // only consulted when both metadata APIs come up empty.
+    const omdbKey = (typeof process !== 'undefined' && process.env?.OMDB_API_KEY) || 'thewdb';
+    const omdbResponse = await fetchRetry(
+      'https://www.omdbapi.com/?i=' + encodeURIComponent(match[1]) + '&apikey=' + encodeURIComponent(omdbKey),
+      { headers: { ...BROWSER_HEADERS, Accept: 'application/json' } },
+      1,
+      fetchImpl,
+    );
+    if (omdbResponse) {
+      try {
+        const data = await omdbResponse.json();
+        const poster = typeof data?.Poster === 'string' ? data.Poster : '';
+        if (poster && /^https:\/\//i.test(poster) && poster !== 'N/A') {
+          pushCandidate(candidates, isAcceptableImageUrl(poster));
+        }
+      } catch {
+        // Malformed OMDb JSON — fall through.
+      }
+    }
+    // Fallback: IMDb suggestion API (the imdb.com search-box backend).
+    try {
+      const suggestResponse = await fetchImpl(
+        'https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(match[1]) + '.json',
+        { headers: { ...BROWSER_HEADERS, Accept: 'application/json' }, signal: AbortSignal.timeout(12_000) },
+      );
+      if (suggestResponse && suggestResponse.ok) {
+        const data = await suggestResponse.json();
+        const entry = Array.isArray(data?.d) ? data.d.find(item => item?.id === match[1]) : null;
+        const imageUrl = typeof entry?.i?.imageUrl === 'string' ? entry.i.imageUrl : '';
+        if (imageUrl && /^https:\/\//i.test(imageUrl)) {
+          pushCandidate(candidates, isAcceptableImageUrl(imageUrl));
+        }
+      }
+    } catch {
+      // Suggestion API unavailable — fall through.
+    }
+    if (!candidates.length) {
+      // Last resort: scrape the page itself for og:image (works when the
+      // datacenter IP is not challenged).
+      const scraped = await scrapePageOgImage(pageUrl, fetchImpl);
+      pushCandidate(candidates, scraped);
+    }
+    if (!candidates.length) {
+      // Final fallback: the exact P3383/P18 Wikidata artwork mapping.
+      const wikidata = await resolveWikidataImageByImdbId(match[1], fetchImpl);
+      pushCandidate(candidates, wikidata);
+    }
+    return candidates;
   }
-  return null;
+  return candidates;
 }
 
 function looksLikeImage(bytes) {
@@ -301,7 +409,9 @@ async function resolveWikidataImageByImdbId(imdbId, fetchImpl) {
     } catch {
       return null;
     }
-    return fileName ? fetchCommonsFileImage('File:' + fileName, fetchImpl) : null;
+    if (!fileName) return null;
+    const commonsCandidates = await resolvePageImageCandidates(new URL('https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(fileName)), fetchImpl);
+    return commonsCandidates[0] || null;
   } catch {
     // Wikidata/Commons failures must not break manual image import.
     return null;
@@ -317,8 +427,9 @@ export async function importImageFromUrl(rawUrl, fetchImpl = fetch) {
     return failure(400, 'لینک تصویر یا صفحهٔ وب معتبر نیست');
   }
   // Resolve known article pages before treating HTTPS as a direct image URL.
-  let target = isKnownPageUrl(pageUrl) ? null : isAcceptableImageUrl(rawUrl.trim());
-  if (!target) {
+  const direct = isKnownPageUrl(pageUrl) ? null : isAcceptableImageUrl(rawUrl.trim());
+  let candidates = direct ? [direct] : null;
+  if (!candidates) {
     if (pageUrl.protocol !== 'https:') {
       return failure(400, 'فقط لینک HTTPS پذیرفته می‌شود');
     }
@@ -330,22 +441,33 @@ export async function importImageFromUrl(rawUrl, fetchImpl = fetch) {
     }
     try {
       if (isWikiHost(pageUrl.hostname) || isImdbHost(pageUrl.hostname)) {
-        target = await resolveKnownPageImageUrl(pageUrl, fetchImpl);
-        if (!target && isImdbHost(pageUrl.hostname)) {
-          const imdbId = pageUrl.pathname.match(/(?:^|\/)title\/(tt\d+)/i)?.[1];
-          if (imdbId) target = await resolveWikidataImageByImdbId(imdbId, fetchImpl);
-        }
+        candidates = await resolvePageImageCandidates(pageUrl, fetchImpl);
       } else {
-        target = await scrapePageOgImage(pageUrl, fetchImpl);
+        // Any other public HTTPS page: scrape og:image / twitter:image.
+        const scraped = await scrapePageOgImage(pageUrl, fetchImpl);
+        candidates = scraped ? [scraped] : [];
       }
-    } catch (error) {
+    } catch {
       return failure(502, 'استخراج تصویر از صفحهٔ وب ناموفق بود؛ لینک مستقیم تصویر را امتحان کنید');
     }
-    if (!target) {
+    if (!candidates.length) {
       return failure(404, 'از این صفحه تصویری پیدا نشد. لینک مستقیم تصویر (پایان‌یافته با jpg/png/webp/...) یا صفحهٔ ویکی‌پدیا/IMDb را بدهید.');
     }
   }
 
+  // Try candidates in order and keep the first one that actually serves a
+  // valid image. A stale resolved URL (deleted CDN artwork) must not abort
+  // the whole import when a lower-priority candidate still works.
+  let lastFailure = null;
+  for (const candidate of candidates) {
+    const result = await importFromCandidate(candidate, fetchImpl);
+    if (result.status === 200) return result;
+    lastFailure = result;
+  }
+  return lastFailure || failure(502, 'دریافت تصویر از منبع ناموفق بود');
+}
+
+async function importFromCandidate(target, fetchImpl) {
   let response = null;
   let pageFallbackUsed = false;
   try {

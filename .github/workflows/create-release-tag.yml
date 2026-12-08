@@ -46,7 +46,7 @@ jobs:
             ];
             const required = sourceBranch === 'main'
               ? [...commonRequired,
-                  { name: 'Cloudflare Preview', event: 'push' },
+                  { name: 'Cloudflare Preview', id: 425757623, event: 'push' },
                   { name: 'Build Windows installer', id: 394923824, event: 'workflow_run' }]
               : commonRequired;
             for (const workflow of required) {

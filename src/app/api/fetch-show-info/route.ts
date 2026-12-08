@@ -5,6 +5,28 @@ import { fixZwnj } from '@/lib/persian-text';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
+// Realistic desktop UA for arbitrary public pages — many sites 403 unknown bots.
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+/** Reject hostnames that point at private / loopback / reserved addresses (SSRF guard). */
+function isPrivateOrReservedHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  if (h === 'metadata.google.internal' || h === 'metadata' || h === '169.254.169.254') return true;
+  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const a = Number(v4[1]);
+    const b = Number(v4[2]);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+  }
+  if (h === '::1' || h === '::' || h.startsWith('fe80') || h.startsWith('fc') || h.startsWith('fd')) return true;
+  return false;
+}
 
 const PERSIAN_RE = /[\u0600-\u06FF]/;
 
@@ -66,6 +88,36 @@ function normalizeTitle(s: string): string {
 }
 
 async function fetchImdbPoster(imdbId: string): Promise<string | null> {
+  // IMDb pages are behind AWS WAF bot protection — datacenter IPs (Workers,
+  // Render, CI) receive a 202 challenge instead of HTML, so og:image scraping
+  // usually fails. Try IMDb's suggestion API first (the imdb.com search-box
+  // backend, NOT WAF-protected) which returns the primary artwork for any
+  // title, then fall back to scraping the page meta tags.
+  const suggestResponse = await fetchRetry(
+    `https://v2.sg.media-imdb.com/suggestion/t/${encodeURIComponent(imdbId)}.json`,
+    { headers: { 'User-Agent': UA, Accept: 'application/json' } },
+    2,
+  );
+  if (suggestResponse) {
+    try {
+      const data: any = await suggestResponse.json();
+      const entry = Array.isArray(data?.d) ? data.d.find((item: any) => item?.id === imdbId) : null;
+      const imageUrl = typeof entry?.i?.imageUrl === 'string' ? entry.i.imageUrl : '';
+      if (imageUrl && /^https:\/\//i.test(imageUrl)) {
+        try {
+          const image = new URL(imageUrl);
+          if (image.protocol === 'https:' && (image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) {
+            return image.href;
+          }
+        } catch {
+          // Ignore malformed suggestion URLs and try scraping.
+        }
+      }
+    } catch {
+      // Malformed suggestion JSON — fall through to scraping.
+    }
+  }
+
   // OMDb sometimes returns a valid title record without a poster. Fall back to
   // IMDb's public page metadata so editing can still import the title artwork.
   const pageUrl = `https://www.imdb.com/title/${encodeURIComponent(imdbId)}/`;
@@ -231,29 +283,6 @@ async function fetchWikipediaShowImage(title: string): Promise<string | null> {
   return null;
 }
 
-// Realistic desktop UA for arbitrary public pages — many sites 403 unknown bots.
-const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-
-/** Reject hostnames that point at private / loopback / reserved addresses (SSRF guard). */
-function isPrivateOrReservedHost(hostname: string): boolean {
-  const h = hostname.toLowerCase();
-  if (h === 'localhost' || h.endsWith('.localhost')) return true;
-  if (h === 'metadata.google.internal' || h === 'metadata' || h === '169.254.169.254') return true;
-  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const a = Number(v4[1]);
-    const b = Number(v4[2]);
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    if (a >= 224) return true;
-  }
-  if (h === '::1' || h === '::' || h.startsWith('fe80') || h.startsWith('fc') || h.startsWith('fd')) return true;
-  return false;
-}
-
 /**
  * Generic public-page scraper: read og:title / og:description / og:image (with
  * twitter:* and <title> fallbacks) from ANY public HTTPS page so every
@@ -336,9 +365,11 @@ export async function POST(request: NextRequest) {
   if (!gate.ok) {
     const error = gate.reason === 'unauthenticated'
       ? 'احراز هویت لازم است'
-      : gate.reason === 'auth-service-unavailable'
-        ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید'
-        : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
+      : gate.reason === 'password-change-required'
+        ? 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید'
+        : gate.reason === 'auth-service-unavailable'
+          ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید'
+          : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
     return NextResponse.json({ error }, { status: gate.status });
   }
   try {
@@ -600,6 +631,25 @@ export async function POST(request: NextRequest) {
         if (!info.programImage) info.programImage = generic.image;
         if (isDecor && !info.decorImage) info.decorImage = generic.image;
       }
+      if (!info.title && !info.description && !info.image) {
+        const error = generic.blocked
+          ? 'سایت منبع درخواست‌های سرور ما را مسدود می‌کند و اجازهٔ خواندن اطلاعات نمی‌دهد؛ لینک مستقیم تصویر (پایان‌یافته با jpg/png/webp) یا لینک IMDb/ویکی‌پدیا را امتحان کنید'
+          : 'از این صفحه متادیتای اشتراک‌گذاری (og:title/og:image) استخراج نشد؛ لینک صفحهٔ دقیق‌تر برنامه یا لینک مستقیم تصویر را بدهید';
+        return NextResponse.json({ error }, { status: generic.blocked ? 502 : 404 });
+      }
+    }
+
+    // ── Any other public HTTPS page ────────────────────────────────────
+    // Every program link must work: read og:title / og:description / og:image
+    // from the page itself, then let the client-side image importer download
+    // the artwork. This is the same pipeline the image importer uses for
+    // arbitrary pages, so "add program from link" no longer rejects network,
+    // news or streaming-site URLs.
+    if (!isImdb && !isWikipedia && !isCommons) {
+      const generic = await scrapeGenericPage(parsed);
+      if (generic.title && !info.title) info.title = generic.title;
+      if (generic.description && !info.description) info.description = generic.description;
+      if (generic.image && !info.image) info.image = generic.image;
       if (!info.title && !info.description && !info.image) {
         const error = generic.blocked
           ? 'سایت منبع درخواست‌های سرور ما را مسدود می‌کند و اجازهٔ خواندن اطلاعات نمی‌دهد؛ لینک مستقیم تصویر (پایان‌یافته با jpg/png/webp) یا لینک IMDb/ویکی‌پدیا را امتحان کنید'

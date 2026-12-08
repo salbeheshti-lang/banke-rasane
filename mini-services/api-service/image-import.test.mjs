@@ -44,14 +44,67 @@ test('resolves a Wikipedia article through its fixed summary API', async () => {
         originalimage: { source: 'https://upload.wikimedia.org/wikipedia/commons/test-image.png' },
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
+    // The resolver also consults MediaWiki's pageimages API as a fallback —
+    // answer with a valid "no image" payload so the summary candidate wins.
+    if (String(url).includes('/w/api.php')) {
+      return new Response(JSON.stringify({ query: { pages: {} } }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    }
     return imageResponse();
   });
   assert.equal(result.status, 200);
-  assert.equal(calls.length, 2);
+  // Three calls: REST summary → pageimages fallback → the resolved image.
+  assert.equal(calls.length, 3);
   assert.ok(calls[0].includes('en.wikipedia.org/api/rest_v1/'));
 });
 
-test('resolves an IMDb title page through its Open Graph poster', async () => {
+test('still imports the Wikipedia summary image when the pageimages fallback returns garbage', async () => {
+  // A 200 with a non-JSON body (proxy error page, HTML challenge) from the
+  // pageimages API must not abort the import when the REST summary already
+  // produced a valid candidate.
+  const result = await importImageFromUrl('https://en.wikipedia.org/wiki/Top_Gear', async (url) => {
+    if (String(url).includes('/api/rest_v1/page/summary/')) {
+      return new Response(JSON.stringify({
+        originalimage: { source: 'https://upload.wikimedia.org/wikipedia/commons/test-image.png' },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (String(url).includes('/w/api.php')) {
+      return imageResponse(); // non-JSON 200 — must be skipped, not fatal
+    }
+    return imageResponse();
+  });
+  assert.equal(result.status, 200);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+});
+
+test('resolves an IMDb title page through the OMDb API poster', async () => {
+  const calls = [];
+  const result = await importImageFromUrl('https://www.imdb.com/title/tt1234567/', async (url) => {
+    calls.push(String(url));
+    // The resolver calls OMDb (not IMDb HTML) first because IMDb pages are
+    // behind Cloudflare bot protection. Mock the OMDb JSON response.
+    if (String(url).includes('omdbapi.com')) {
+      return new Response(JSON.stringify({ Response: 'True', Poster: 'https://m.media-amazon.com/images/test-poster.jpg' }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    }
+    // The resolver also collects IMDb's suggestion API as a fallback candidate
+    // — answer with a valid "no entry" payload.
+    if (String(url).includes('media-imdb.com/suggestion/')) {
+      return new Response(JSON.stringify({ d: [] }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    }
+    return imageResponse();
+  });
+  assert.equal(result.status, 200);
+  // Three calls: OMDb → suggestion fallback → the poster image.
+  assert.equal(calls.length, 3);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+});
+
+test('resolves a blocked IMDb title page through its Open Graph poster', async () => {
   const calls = [];
   const result = await importImageFromUrl('https://www.imdb.com/title/tt1234567/', async (url) => {
     calls.push(String(url));
@@ -63,8 +116,33 @@ test('resolves an IMDb title page through its Open Graph poster', async () => {
     return imageResponse();
   });
   assert.equal(result.status, 200);
-  assert.equal(calls.length, 2);
+  // Four calls: OMDb (non-JSON) → suggestion (non-JSON) → page scrape → image.
+  assert.equal(calls.length, 4);
+  assert.ok(calls.some(c => c.includes('omdbapi.com')));
   assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+});
+
+test('falls back from a blocked IMDb page to the exact P3383/P18 Wikidata artwork', async () => {
+  const calls = [];
+  const result = await importImageFromUrl('https://www.imdb.com/title/tt1083863/', async (url) => {
+    const parsed = new URL(String(url));
+    calls.push(parsed.href);
+    if (parsed.hostname === 'www.imdb.com') return new Response(null, { status: 403 });
+    if (parsed.hostname === 'query.wikidata.org') {
+      const query = decodeURIComponent(parsed.searchParams.get('query') || '');
+      assert.match(query, /P345 "tt1083863"/);
+      assert.match(query, /P3383/);
+      assert.match(query, /P18/);
+      return new Response(JSON.stringify({
+        results: { bindings: [{ image: { value: 'https://upload.wikimedia.org/wikipedia/commons/test-poster.jpg' } }] },
+      }), { status: 200, headers: { 'content-type': 'application/sparql-results+json' } });
+    }
+    return imageResponse();
+  });
+  assert.equal(result.status, 200);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  // Five calls: OMDb → suggestion → blocked page scrape → Wikidata → image.
+  assert.equal(calls.length, 5);
 });
 
 test('rejects redirects to private or reserved hosts', async () => {
@@ -155,25 +233,26 @@ test('sniffs valid image bytes when the source server sends application/octet-st
   assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
 });
 
-
-test('falls back from a blocked IMDb page to the exact P3383/P18 Wikidata artwork', async () => {
-  const calls = [];
-  const result = await importImageFromUrl('https://www.imdb.com/title/tt1083863/', async (url) => {
-    const parsed = new URL(String(url));
-    calls.push(parsed.href);
-    if (parsed.hostname === 'www.imdb.com') return new Response(null, { status: 403 });
-    if (parsed.hostname === 'query.wikidata.org') {
-      const query = decodeURIComponent(parsed.searchParams.get('query') || '');
-      assert.match(query, /P345 "tt1083863"/);
-      assert.match(query, /P3383/);
-      assert.match(query, /P18/);
+test('tries the next candidate when a resolved poster URL was deleted from the CDN', async () => {
+  // OMDb's poster URL serves 404 (deleted artwork); the suggestion API's
+  // entry still serves bytes — the import must succeed via the second
+  // candidate instead of failing the whole request.
+  const result = await importImageFromUrl('https://www.imdb.com/title/tt1234567/', async (url) => {
+    if (String(url).includes('omdbapi.com')) {
+      return new Response(JSON.stringify({ Response: 'True', Poster: 'https://m.media-amazon.com/images/deleted-poster.jpg' }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (String(url).includes('media-imdb.com/suggestion/')) {
       return new Response(JSON.stringify({
-        results: { bindings: [{ image: { value: 'https://upload.wikimedia.org/wikipedia/commons/test-poster.jpg' } }] },
-      }), { status: 200, headers: { 'content-type': 'application/sparql-results+json' } });
+        d: [{ id: 'tt1234567', i: { imageUrl: 'https://m.media-amazon.com/images/live-poster.jpg' } }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (String(url).includes('deleted-poster.jpg')) {
+      return new Response(null, { status: 404 });
     }
     return imageResponse();
   });
   assert.equal(result.status, 200);
   assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
-  assert.equal(calls.length, 3);
 });

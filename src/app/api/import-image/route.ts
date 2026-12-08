@@ -28,16 +28,17 @@ export async function POST(request: NextRequest) {
   if (!gate.ok) {
     const error = gate.reason === 'unauthenticated'
       ? 'احراز هویت لازم است'
-      : gate.reason === 'auth-service-unavailable'
-        ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید'
-        : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
+      : gate.reason === 'password-change-required'
+        ? 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید'
+        : gate.reason === 'auth-service-unavailable'
+          ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید'
+          : 'دسترسی غیرمجاز — حساب شما مجوز افزودن یا ویرایش برنامه را ندارد';
     return NextResponse.json({ error }, { status: gate.status });
   }
 
   // The image bytes are forwarded for Sharp optimization to the backend that
-  // owns the session. A disallowed client-selected origin (stale server_url,
-  // allow-list mismatch) previously answered a phantom 403 here and then
-  // forced a logout; fall back to the configured backend instead.
+  // owns the session; a disallowed client-selected origin falls back to the
+  // configured backend instead of a phantom 403 + forced logout.
   const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
   if (!apiBase) {
     return NextResponse.json({ error: 'سرور API انتخاب‌شده مجاز نیست' }, { status: 403 });

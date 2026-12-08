@@ -95,7 +95,7 @@ export function getCachedCurrentUser(): User | null {
   if (typeof window === 'undefined') return null;
   try {
     const value = JSON.parse(localStorage.getItem(USER_CACHE_KEY) || 'null');
-    if (!value || typeof value.id !== 'number' || !['admin', 'manager', 'viewer'].includes(value.role)) return null;
+    if (!value || typeof value.id !== 'number' || !['admin', 'manager', 'editor', 'viewer'].includes(value.role)) return null;
     return value as User;
   } catch {
     return null;
@@ -112,7 +112,7 @@ export function getShowImageUrl(showNum: number, imageRevision?: string | number
 export interface User {
   id: number;
   username: string;
-  role: 'admin' | 'manager' | 'viewer';
+  role: 'admin' | 'manager' | 'editor' | 'viewer';
   name: string;
   jobTitle?: string;
   deputy?: string;
@@ -184,11 +184,11 @@ export function handleAuthFailure(res: Response): boolean {
 }
 
 /**
- * A single feature endpoint can occasionally return 401 because it was
- * routed to a different API origin or rejected an upstream request. Do not
- * clear a healthy app session (and close an edit form) on that response.
- * Confirm the actual session against /api/auth/me first; only a confirmed
- * 401 from the session endpoint logs the user out.
+ * A single feature endpoint can occasionally return 401 because it was routed
+ * to a different API origin, hit a cold-starting backend, or raced a proxy
+ * retry. Do not clear a healthy app session (and close the user's work) on
+ * that response. Confirm the actual session against /api/auth/me first; only
+ * a confirmed 401 from the session endpoint logs the user out.
  */
 export async function confirmSessionExpiry(res: Response): Promise<boolean> {
   if (res.status !== 401 || typeof window === 'undefined') return false;
@@ -248,9 +248,10 @@ async function request<T = any>(url: string, options: RequestInit = {}): Promise
     ...options,
     headers: { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers },
   });
-  // A feature endpoint can return an isolated 401 even while the user's
-  // canonical session is still valid (for example, proxy/backend routing).
-  // Only log out after /api/auth/me independently confirms the session expired.
+  // 401 on a feature endpoint can be an isolated routing/cold-start hiccup.
+  // Only log out when /api/auth/me independently confirms the session ended;
+  // otherwise throw a regular error so the UI shows a retryable message and
+  // the user's work stays intact.
   if (res.status === 401 && await confirmSessionExpiry(res)) {
     const err = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
     err.isAuthExpired = true;
@@ -270,7 +271,7 @@ export const api = {
     });
     if (typeof window !== 'undefined') {
       localStorage.setItem(TOKEN_KEY, data.token);
-      localStorage.setItem(USER_CACHE_KEY, JSON.stringify(data.user));
+      if (data.user) localStorage.setItem(USER_CACHE_KEY, JSON.stringify(data.user));
     }
     return data;
   },
@@ -408,7 +409,9 @@ export const api = {
         return null;
       }
       const user = await response.json() as User;
-      localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+      if (typeof window !== 'undefined' && user) {
+        localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+      }
       return user;
     } catch {
       // Preserve the token and cached identity through temporary outages.

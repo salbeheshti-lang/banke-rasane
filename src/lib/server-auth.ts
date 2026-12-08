@@ -145,13 +145,16 @@ const MANAGER_OPERATIONAL_PERMISSIONS = new Set([
 function hasRolePermission(user: AuthUser, permission: string): boolean {
   if (user.isSuperAdmin || user.role === 'admin') return true;
   if (user.role === 'manager') return MANAGER_OPERATIONAL_PERMISSIONS.has(permission);
+  // editor and viewer access stays permission-scoped: editors carry their
+  // grants in the permissions array, viewer grants are explicitly assigned
+  // by an administrator.
   return Array.isArray(user.permissions) && user.permissions.includes(permission);
 }
 
 export interface AuthUser {
   id: number;
   username: string;
-  role: 'admin' | 'manager' | 'viewer';
+  role: 'admin' | 'manager' | 'editor' | 'viewer';
   name: string;
   isSuperAdmin?: boolean;
   isActive?: boolean;
@@ -161,9 +164,13 @@ export interface AuthUser {
 
 /**
  * Validate the caller's session by proxying to the Bun API service.
- * Returns the user object on success, or null on any failure
- * (missing token, invalid token, expired session, suspended user,
- * API service down, etc.).
+ *
+ * A timeout / network failure / 5xx from the auth backend is NOT evidence
+ * that the user's token is invalid — free hosted API instances can need
+ * longer than five seconds to wake (Render cold starts). Those cases return
+ * kind:'unavailable' so routes can answer 503 "try again" instead of 401,
+ * which previously force-logged users out mid-action (PDF, image import,
+ * fetch-from-link) whenever the backend was slow.
  */
 type UserResolution =
   | { kind: 'authenticated'; user: AuthUser }
@@ -237,22 +244,19 @@ export async function requireUser(req: NextRequest): Promise<AuthUser | null> {
  * Validate the caller's session AND require a specific permission.
  * Returns the user object if they have the permission, or null otherwise.
  *
- * Permissions are checked via the Bun API service's /api/permissions endpoint
- * shape — we rely on the `permissions` array already present in the /api/auth/me
- * response (the Bun service populates it via getUserPermissions()).
+ * A user flagged with mustChangePassword may still authenticate (so they can
+ * read the archive and reach the password-change screen) but is blocked from
+ * every permission-gated action until the rotation completes.
  */
 export async function requirePermission(
   req: NextRequest,
   permission: string
 ): Promise<AuthUser | null> {
   const user = await requireUser(req);
-  if (!user) return null;
-  // Admin and manager have broad operational access; viewer access remains permission-scoped.
+  if (!user || user.mustChangePassword) return null;
+  // Admin and manager have broad operational access; editor and viewer
+  // access remains permission-scoped via the permissions array.
   if (hasRolePermission(user, permission)) return user;
-  // Viewer permissions are explicitly granted by an administrator.
-  if (user.role === 'viewer' && Array.isArray(user.permissions) && user.permissions.includes(permission)) {
-    return user;
-  }
   return null;
 }
 
@@ -269,24 +273,17 @@ export async function requirePermissionAny(
   ...permissions: string[]
 ): Promise<AuthUser | null> {
   const user = await requireUser(req);
-  if (!user) return null;
-  // Super admin has all permissions.
-  if (user.isSuperAdmin || user.role === 'admin') return user;
-  if (user.role === 'manager' && permissions.some(permission => hasRolePermission(user, permission))) return user;
-  // Viewer permissions are explicitly granted by an administrator.
-  if (user.role === 'viewer' && Array.isArray(user.permissions)) {
-    for (const p of permissions) {
-      if (user.permissions.includes(p)) return user;
-    }
-  }
+  if (!user || user.mustChangePassword) return null;
+  if (permissions.some(permission => hasRolePermission(user, permission))) return user;
   return null;
 }
 
 // ---------------------------------------------------------------------------
 // Gate helpers — return a discriminated result that lets the caller
-// distinguish "unauthenticated" (401) from "authenticated but forbidden" (403).
-// This fixes the issue where requirePermission returns null for BOTH cases,
-// causing some routes to respond 403 to unauthenticated callers.
+// distinguish "unauthenticated" (401) from "authenticated but forbidden" (403)
+// and from "auth backend temporarily unreachable" (503). Answering 401 for a
+// mere backend outage made the client clear a perfectly valid session and
+// force-log the user out mid-action.
 //
 // Each gate makes exactly ONE call to the Bun API service (no double-fetch).
 // ---------------------------------------------------------------------------
@@ -294,7 +291,7 @@ export async function requirePermissionAny(
 export type AuthGate =
   | { ok: true; user: AuthUser }
   | { ok: false; status: 401; reason: 'unauthenticated'; debug?: string }
-  | { ok: false; status: 403; reason: 'permission-denied'; debug?: string }
+  | { ok: false; status: 403; reason: 'password-change-required' | 'permission-denied'; debug?: string }
   | { ok: false; status: 503; reason: 'auth-service-unavailable'; debug?: string };
 
 /**
@@ -309,31 +306,25 @@ export async function gatePermission(
   if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   const user = resolution.user;
+  if (user.mustChangePassword) return { ok: false, status: 403, reason: 'password-change-required' };
   if (hasRolePermission(user, permission)) return { ok: true, user };
-  if (user.role === 'viewer' && Array.isArray(user.permissions) && user.permissions.includes(permission)) {
-    return { ok: true, user };
-  }
   return { ok: false, status: 403, reason: 'permission-denied' };
 }
 
 /**
  * Check authentication + at-least-one of several permissions, returning a
- * gate result that distinguishes 401 (unauthenticated) from 403 (forbidden).
+ * gate result that distinguishes 401 (unauthenticated) from 403 (forbidden)
+ * and from 503 (unavailable).
  */
 export async function gatePermissionAny(
   req: NextRequest,
   ...permissions: string[]
 ): Promise<AuthGate> {
   const resolution = await resolveUser(req);
-  if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated' };
-  if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable' };
+  if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
+  if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   const user = resolution.user;
-  if (user.isSuperAdmin || user.role === 'admin') return { ok: true, user };
-  if (user.role === 'manager' && permissions.some(permission => hasRolePermission(user, permission))) return { ok: true, user };
-  if (user.role === 'viewer' && Array.isArray(user.permissions)) {
-    for (const p of permissions) {
-      if (user.permissions.includes(p)) return { ok: true, user };
-    }
-  }
+  if (user.mustChangePassword) return { ok: false, status: 403, reason: 'password-change-required' };
+  if (permissions.some(permission => hasRolePermission(user, permission))) return { ok: true, user };
   return { ok: false, status: 403, reason: 'permission-denied' };
 }

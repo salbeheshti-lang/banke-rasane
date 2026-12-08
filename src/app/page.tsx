@@ -17,10 +17,10 @@ import {
 } from '@/lib/social-post-text';
 import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from '@/lib/jalali-date';
 import type { JalaliDate } from '@/lib/jalali-date';
+import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
 
 // Stored media references are relative to the selected API, not the current frontend host.
 const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
-import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
 
 // Lazy client-side PDF generator hook (registered from app start so the
 // live acceptance tests and power users can always produce the exact report
@@ -1797,9 +1797,9 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
       <div
         className="flex items-center justify-between"
         style={{
-          padding: isMobile ? '10px 12px' : '14px 28px',
+          padding: isMobile ? '12px 16px' : '14px 28px',
           minHeight: '64px',
-          gap: isMobile ? '6px' : '12px',
+          gap: '12px',
         }}
       >
         {/* Hamburger button — 3 lines — opens the drawer from the right */}
@@ -1865,9 +1865,9 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
               <span style={{ color: '#54D9C0', fontSize: '11px', marginTop: '2px' }}>
                 {t('app.title')} — {totalShows?.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') || '0'} {t('dashboard.programs')} {t('dashboard.stripTitle').includes('ژانر') ? 'در' : 'in'} {totalGenres?.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') || '0'} {t('drawer.genres')}
               </span>
-              <div title={CLIENT_BRANDING.organizationFa} data-testid="header-organization-brand" dir="rtl" style={{ marginTop: '5px', display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: '8px', opacity: 0.98, maxWidth: '260px' }}>
-                <img data-testid="header-organization-logo" src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={32} height={32} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
-                <span dir="rtl" style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '11px', fontWeight: 700, lineHeight: 1.4, textAlign: 'right', whiteSpace: 'normal' }}>{CLIENT_BRANDING.organizationFa}</span>
+              <div title={CLIENT_BRANDING.organizationFa} data-testid="header-organization-brand" dir="rtl" style={{ marginTop: '4px', display: 'flex', flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'flex-start', gap: '6px', opacity: 0.98, maxWidth: '260px' }}>
+                <img data-testid="header-organization-logo" src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={30} height={30} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
+                <span dir="rtl" style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '10px', fontWeight: 700, lineHeight: 1.35, textAlign: 'right', whiteSpace: 'normal' }}>{CLIENT_BRANDING.organizationFa}</span>
               </div>
             </div>
           )}
@@ -8192,6 +8192,9 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           setPdfPreviewError('');
         }
         const preparedShows = await preparePdfShows(shows, controller.signal);
+        // An isolated 401 (proxy/backend hiccup) must not look like an expired
+        // session; fetchWithSessionRecovery retries once after confirming the
+        // login against /api/auth/me.
         const response = await fetchWithSessionRecovery('/api/export-pdf-file', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -8205,6 +8208,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           }),
           signal: controller.signal,
         });
+        if (await confirmSessionExpiry(response)) return;
         const applyPreviewBlob = (blob: Blob) => {
           const objectUrl = URL.createObjectURL(blob);
           if (!controller.signal.aborted) {
@@ -8217,9 +8221,9 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             URL.revokeObjectURL(objectUrl);
           }
         };
-        const fetchStaticAssetDataUrl = async (path: string): Promise<string> => {
+        const fetchStaticAssetDataUrl = async (assetPath: string): Promise<string> => {
           try {
-            const assetResponse = await fetch(path, { signal: controller.signal, cache: 'force-cache' });
+            const assetResponse = await fetch(assetPath, { signal: controller.signal, cache: 'force-cache' });
             if (!assetResponse.ok) return '';
             const assetBlob = await assetResponse.blob();
             if (assetBlob.size < 100) return '';

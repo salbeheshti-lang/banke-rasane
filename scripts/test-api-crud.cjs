@@ -339,12 +339,27 @@ async function main() {
       body: JSON.stringify({ num: 0, name: 'Invalid fixture' }),
     });
     assert(invalidImageFetch.status === 400, 'image-fetch endpoint rejects invalid show identifiers before external lookup');
+    // The fixture show carries an inline gallery image (a data: URL). The
+    // card-image BLOB sync persists it on create/update (programme artwork
+    // first, then the decor gallery) so /api/image/<num> serves it to program
+    // cards and the PDF exporter — that is exactly the behavior that makes
+    // freshly uploaded/imported images visible.
     const storedImageResponse = await fetch(base + '/api/image/900001');
     const storedImageBytes = new Uint8Array(await storedImageResponse.arrayBuffer());
     assert(storedImageResponse.status === 200
       && (storedImageResponse.headers.get('content-type') || '').startsWith('image/webp')
       && Buffer.from(storedImageBytes).toString('utf8') === 'test',
       'uploaded programme image is persisted as a binary card thumbnail and served by the stored-image endpoint');
+    // A show with NO image anywhere must still return not-found.
+    const noImageShow = await request('/api/shows', {
+      method: 'POST', token,
+      body: JSON.stringify({ num: 900003, name: 'No Image Fixture', category: 'سفر جاده‌ای', videos: [], images: [], tags: [], decorIncluded: false }),
+    });
+    assert(noImageShow.status === 200, 'no-image fixture show is created');
+    const missingStoredImage = await request('/api/image/900003');
+    assert(missingStoredImage.status === 404, 'stored-image endpoint returns not-found when no binary image is attached');
+    const noImageCleanup = await request('/api/shows?num=900003', { method: 'DELETE', token });
+    assert(noImageCleanup.status === 200, 'no-image fixture show is cleaned up');
 
     const profileBefore = await request('/api/profile', { token });
     assert(profileBefore.status === 200, 'authenticated user can read their own profile');
