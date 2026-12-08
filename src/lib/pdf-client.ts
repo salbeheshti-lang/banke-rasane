@@ -68,6 +68,11 @@ const CLIENT_ORGANIZATION_FA = 'مانیتورینگ مرکز طرح و برنا
 const text = (value: unknown, fallback = '—') =>
   typeof value === 'string' && value.trim() ? value.trim() : fallback;
 
+// Persian, Arabic-Indic and Latin numbering are all used in imported genres.
+function cleanCategory(value: unknown): string {
+  return text(value, 'سایر').replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '');
+}
+
 function base64ToUint8(base64: string): Uint8Array {
   if (typeof Buffer !== 'undefined') {
     return new Uint8Array(Buffer.from(base64, 'base64'));
@@ -99,7 +104,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
 
   const categories = new Map<string, number>();
   for (const show of shows) {
-    const category = text(show.category, 'سایر').replace(/^\d+\.\s*/, '');
+    const category = cleanCategory(show.category);
     categories.set(category, (categories.get(category) || 0) + 1);
   }
   const categoryRows = [...categories.entries()]
@@ -306,6 +311,12 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
 
 /** Generate the report entirely in the browser and return a PDF Blob. */
 export async function generateReportPdfBlob(p: ReportPdfPayload): Promise<Blob> {
+  if (!p.appLogoDataUrl.startsWith('data:image/')) {
+    throw new Error('لوگوی رسمی بانک رسانه برای ساخت PDF بارگذاری نشد؛ خروجی ناقص ساخته نمی‌شود.');
+  }
+  if (!p.organizationLogoDataUrl.startsWith('data:image/')) {
+    throw new Error('لوگوی رسمی مانیتورینگ مرکز طرح و برنامه سیما برای ساخت PDF بارگذاری نشد؛ خروجی ناقص ساخته نمی‌شود.');
+  }
   const pdfModule: any = await import('@digicole/pdfmake-rtl');
   const pdfMake: any = pdfModule.default || pdfModule;
   // Embed the RTL and Latin font files. The fork's VirtualFileSystem accepts
