@@ -257,7 +257,8 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
         table: {
           headerRows: 1,
           widths: [34, 120, 88, 150, '*'],
-          dontBreakRows: true,
+          dontBreakRows: false,
+          keepWithHeaderRows: 1,
           body: [
             [
               { text: 'ردیف', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
