@@ -4,6 +4,7 @@ const { mkdtempSync, writeFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
+const sharp = require('sharp');
 
 const root = path.resolve(__dirname, '..');
 const apiEntry = path.join(root, 'mini-services', 'api-service', 'index.js');
@@ -36,6 +37,7 @@ async function main() {
       PORT: String(port),
       BANKRESANEH_HOST: '127.0.0.1',
       BANKRESANEH_SEED_PATH: seedPath,
+      BANKRESANEH_STORAGE_ROOT: path.join(tempDir, 'media-storage'),
       DB_PATH: dbPath,
     },
   });
@@ -75,19 +77,78 @@ async function main() {
       await sleep(500);
     }
     assert(ready, 'isolated API starts with a fresh SQLite database');
+    const health = await request('/api/health');
+    assert(health.data.mediaStorage?.ready === true
+      && health.data.mediaStorage.limitBytes === 100 * 1024 * 1024 * 1024,
+      'health check reports the writable media store and exact 100 GiB quota');
 
     const login = await request('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username: 'admin', password: 'admin' }),
     });
     assert(login.status === 200 && !!login.data.token, 'default test admin can authenticate');
-    const change = await request('/api/auth/change-password', {
-      method: 'PUT',
-      token: login.data.token,
-      body: JSON.stringify({ oldPassword: 'admin', newPassword: 'SmokeTest!2026' }),
+    assert(login.data.user?.mustChangePassword === false, 'default admin session has no forced password-change flag');
+    const token = login.data.token;
+
+    // Exercise the new local media path independently of the archive BLOB fallback.
+    const mediaForm = new FormData();
+    mediaForm.set('category', 'images');
+    mediaForm.set('file', new Blob([Buffer.from('test-image-bytes')], { type: 'image/jpeg' }), 'test.jpg');
+    const mediaUploadResponse = await fetch(base + '/api/media/upload', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token },
+      body: mediaForm,
     });
-    assert(change.status === 200 && !!change.data.token, 'first-login password change unlocks admin permissions');
-    const token = change.data.token;
+    const mediaUpload = await mediaUploadResponse.json().catch(() => ({}));
+    assert(mediaUploadResponse.status === 201 && /^\/api\/media\//.test(mediaUpload.url || ''),
+      'authenticated media upload stores image under stable media ID');
+    const mediaDownloadResponse = await fetch(base + mediaUpload.url, { headers: { Authorization: 'Bearer ' + token } });
+    const mediaDownload = Buffer.from(await mediaDownloadResponse.arrayBuffer());
+    assert(mediaDownloadResponse.status === 200 && mediaDownload.toString() === 'test-image-bytes',
+      'media ID downloads the exact stored bytes');
+    const mediaRangeResponse = await fetch(base + mediaUpload.url, {
+      headers: { Authorization: 'Bearer ' + token, Range: 'bytes=0-4' },
+    });
+    const mediaRange = Buffer.from(await mediaRangeResponse.arrayBuffer());
+    assert(mediaRangeResponse.status === 206 && mediaRange.toString() === 'test-'
+      && mediaRangeResponse.headers.get('content-range') === 'bytes 0-4/16',
+      'media endpoint supports byte ranges for video seeking');
+    const mediaStats = await request('/api/media/storage', { token });
+    assert(mediaStats.status === 200 && mediaStats.data.usedBytes >= mediaDownload.length,
+      'manager can inspect current media quota usage');
+    const mediaManifest = await request('/api/media/manifest', { token });
+    assert(mediaManifest.status === 200 && mediaManifest.data.entries.some(entry => entry.id === mediaUpload.id && entry.sha256 === mediaUpload.sha256),
+      'manager migration manifest includes stable ID and SHA-256');
+    const mediaDeleteResponse = await fetch(base + mediaUpload.url, {
+      method: 'DELETE', headers: { Authorization: 'Bearer ' + token },
+    });
+    assert(mediaDeleteResponse.status === 200, 'manager can delete a stored media object');
+
+    const uploadPng = await sharp({
+      create: { width: 64, height: 48, channels: 3, background: { r: 24, g: 112, b: 168 } },
+    }).png().toBuffer();
+    const imageForm = new FormData();
+    imageForm.set('file', new Blob([uploadPng], { type: 'image/png' }), 'poster.png');
+    const importedImageResponse = await fetch(base + '/api/import-image', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token },
+      body: imageForm,
+    });
+    const importedImage = await importedImageResponse.json().catch(() => ({}));
+    assert(importedImageResponse.status === 200 && /^data:image\/webp;base64,/.test(importedImage.dataUrl || '')
+      && /^\/api\/media\//.test(importedImage.mediaUrl || ''),
+      'image upload is optimized to WebP and persisted under the media quota');
+
+    const backupResult = await request('/api/media/backup-database', { method: 'POST', token });
+    assert(backupResult.status === 201 && /^\/api\/media\//.test(backupResult.data.url || ''),
+      'manager can create a consistent SQLite backup in the backups category');
+    const backupResponse = await fetch(base + backupResult.data.url, { headers: { Authorization: 'Bearer ' + token } });
+    const backupBytes = Buffer.from(await backupResponse.arrayBuffer());
+    assert(backupResponse.status === 200 && backupBytes.subarray(0, 15).toString('ascii') === 'SQLite format 3',
+      'database backup downloads as a valid SQLite file');
+
+    const immediateArchive = await request('/api/shows', { token });
+    assert(immediateArchive.status === 200, 'admin archive permissions are available immediately after login');
 
     const suggestion = await request('/api/suggestions', {
       method: 'POST', token,
@@ -135,9 +196,10 @@ async function main() {
     assert(editorCreated.status === 200, 'admin can create an editor for capacity permission tests');
     const editorLogin = await request('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: 'capacity_editor', password: 'EditorCap!2026' }) });
     assert(editorLogin.status === 200 && !!editorLogin.data.token, 'editor can authenticate for capacity permission tests');
-    const editorPassword = await request('/api/auth/change-password', { method: 'PUT', token: editorLogin.data.token, body: JSON.stringify({ oldPassword: 'EditorCap!2026', newPassword: 'EditorCapChanged!2026' }) });
-    assert(editorPassword.status === 200 && !!editorPassword.data.token, 'editor completes the required first-login password change');
-    const editorCapacityEdit = await request(`/api/shows/${num}`, { method: 'PUT', token: editorPassword.data.token, body: JSON.stringify({ operationalCapacity: 'تغییر غیرمجاز توسط ویراستار' }) });
+    const editorToken = editorLogin.data.token;
+    const editorArchive = await request('/api/shows', { token: editorToken });
+    assert(editorArchive.status === 200, 'editor can use permitted archive access immediately after login');
+    const editorCapacityEdit = await request(`/api/shows/${num}`, { method: 'PUT', token: editorToken, body: JSON.stringify({ operationalCapacity: 'تغییر غیرمجاز توسط ویراستار' }) });
     assert(editorCapacityEdit.status === 403, 'editor cannot change the admin-only operational capacity field');
 
     const sameRecordUpdate = await request('/api/shows/' + num, {
@@ -277,8 +339,12 @@ async function main() {
       body: JSON.stringify({ num: 0, name: 'Invalid fixture' }),
     });
     assert(invalidImageFetch.status === 400, 'image-fetch endpoint rejects invalid show identifiers before external lookup');
-    const missingStoredImage = await request('/api/image/900001');
-    assert(missingStoredImage.status === 404, 'stored-image endpoint returns not-found when no binary image is attached');
+    const storedImageResponse = await fetch(base + '/api/image/900001');
+    const storedImageBytes = new Uint8Array(await storedImageResponse.arrayBuffer());
+    assert(storedImageResponse.status === 200
+      && (storedImageResponse.headers.get('content-type') || '').startsWith('image/webp')
+      && Buffer.from(storedImageBytes).toString('utf8') === 'test',
+      'uploaded programme image is persisted as a binary card thumbnail and served by the stored-image endpoint');
 
     const profileBefore = await request('/api/profile', { token });
     assert(profileBefore.status === 200, 'authenticated user can read their own profile');
@@ -320,6 +386,37 @@ async function main() {
     const viewerRowAfterGrant = limitedAdminUsersAfterGrant.data.users?.find(user => user.username === 'genre_file_viewer');
     assert(viewerRowAfterGrant?.phone === '09120000002',
       'regular admin sees other users’ phone numbers only after super-admin permission grant');
+
+    const managerCreated = await request('/api/users', {
+      method: 'POST', token,
+      body: JSON.stringify({ username: 'policy_manager', password: 'PolicyManager!2026', role: 'manager', name: 'Policy Manager', phone: '09120000004' }),
+    });
+    assert(managerCreated.status === 200 && managerCreated.data.role === 'manager', 'admin can create a manager account');
+    const managerLogin = await request('/api/auth/login', {
+      method: 'POST', body: JSON.stringify({ username: 'policy_manager', password: 'PolicyManager!2026' }),
+    });
+    assert(managerLogin.status === 200 && managerLogin.data.user?.permissions?.includes('manage_users'), 'manager receives broad permissions immediately after login');
+    const managerToken = managerLogin.data.token;
+    const regularAdminCannotRestrictManager = await request('/api/users?id=' + managerCreated.data.id, {
+      method: 'PUT', token: limitedAdminToken, body: JSON.stringify({ isActive: false }),
+    });
+    assert(regularAdminCannotRestrictManager.status === 403, 'regular admin cannot suspend or restrict a manager');
+    const managerRestrictsAdmin = await request('/api/users?id=' + limitedAdminCreated.data.id, {
+      method: 'PUT', token: managerToken, body: JSON.stringify({ permissions: ['export_reports'] }),
+    });
+    assert(managerRestrictsAdmin.status === 200, 'manager can restrict an admin account permissions');
+    const restrictedAdminUsers = await request('/api/users', { token: limitedAdminToken });
+    assert(restrictedAdminUsers.status === 403, 'restricted admin loses user-management permission without a new login');
+    const managerPasswordReset = await request('/api/users?id=' + limitedAdminCreated.data.id, {
+      method: 'PUT', token: managerToken, body: JSON.stringify({ newPassword: 'ManagerReset!2026' }),
+    });
+    assert(managerPasswordReset.status === 200, 'manager can reset another admin password');
+    const revokedAdminSession = await request('/api/auth/me', { token: limitedAdminToken });
+    assert(revokedAdminSession.status === 401, 'password reset revokes the target user’s active sessions');
+    const resetAdminLogin = await request('/api/auth/login', {
+      method: 'POST', body: JSON.stringify({ username: 'phone_limited_admin', password: 'ManagerReset!2026' }),
+    });
+    assert(resetAdminLogin.status === 200 && !!resetAdminLogin.data.token, 'target admin can sign in with the reset password without a forced-change prompt');
 
     const permissions = await request('/api/permissions', { token });
     assert(permissions.status === 200 && permissions.data.permissions.includes('manage_users'),

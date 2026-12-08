@@ -3,63 +3,85 @@
 /**
  * 16:9 social cover composer — بانک رسانه.
  *
- * The client's own broadcast banner template (emerald glass panel, gold
- * bevelled frame, looping film strip) is overlaid on the program artwork:
- *   • the artwork fills the whole 16:9 canvas edge-to-edge,
- *   • the client's banner template PNG is drawn over the lower part of the
- *     frame (transparent asset, ~86% of the width, anchored near the bottom),
- *   • the program name is typeset on the main glass panel,
- *   • BELOW the banner, directly on the artwork, both brand logos — the
- *     organization's mark and the بانک رسانه app's own main logo (plus an
- *     optional program mark) — sit side by side in a small, precisely centred
- *     footer lockup: equal height, tightly trimmed transparent marks, a
- *     bevelled gold diamond separator, and a soft elliptical scrim that keeps
- *     the row readable over any photo — broadcast end-board style.
- *
- * A hand-drawn fallback banner is used only if the template asset cannot be
- * loaded (offline/PWA edge cases), so publishing never breaks.
+ * The approved image treatment is retained: original programme artwork,
+ * translucent glass highlights, the distinctive multilayer metallic-gold
+ * frame, and the two official logos. Only the former banner and programme-name
+ * overlay are removed. Legacy title/logo inputs are accepted but never drawn.
  */
 
-import { fixZwnj } from './persian-text';
+type LogoSource = HTMLImageElement | HTMLCanvasElement;
+type PreparedLogo = {
+  source: LogoSource;
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  luminance: number;
+};
 
 export interface SocialCoverInput {
   /** Program artwork (image element, or a video element for first-frame covers). */
   cover?: CanvasImageSource | null;
-  programName: string;
+  /** Legacy compatibility only; never rendered on the image. */
+  programName?: string;
+  /** Legacy compatibility only; the post shows the two official brand logos. */
   programLogo?: HTMLImageElement | null;
   organizationLogo?: HTMLImageElement | null;
   width?: number;
   height?: number;
 }
 
-/** The client's banner template asset (transparent PNG, 2474×695 = 3× native). */
-const TEMPLATE_URL = '/social-banner-template.png';
-/** Native aspect ratio of the template (width / height). */
-const TEMPLATE_ASPECT = 2474 / 695;
+const FLOATING_FRAME_TEMPLATE_URL = '/social-banner-template.png';
+let floatingFramePromise: Promise<HTMLImageElement | null> | null = null;
 
-// Geometry measured on the template (fractions of its bounding box):
-const TEMPLATE = {
-  /** Clean dark-glass zone of the main hero panel — the title area. */
-  title: { x0: 0.300, y0: 0.250, x1: 0.811, y1: 0.700 },
-} as const;
-
-let templatePromise: Promise<HTMLImageElement | null> | null = null;
-
-/** Load (and cache) the client's banner template; resolves null on failure. */
-function loadBannerTemplate(): Promise<HTMLImageElement | null> {
-  if (!templatePromise) {
-    templatePromise = new Promise((resolve) => {
-      if (typeof window === 'undefined') {
-        resolve(null);
-        return;
-      }
+function loadFloatingFrameTemplate(): Promise<HTMLImageElement | null> {
+  if (!floatingFramePromise) {
+    floatingFramePromise = new Promise((resolve) => {
+      if (typeof window === 'undefined') return resolve(null);
       const image = new window.Image();
       image.onload = () => resolve(image.naturalWidth > 0 ? image : null);
       image.onerror = () => resolve(null);
-      image.src = TEMPLATE_URL;
+      image.src = FLOATING_FRAME_TEMPLATE_URL;
     });
   }
-  return templatePromise;
+  return floatingFramePromise;
+}
+
+/**
+ * Reuse the approved emerald/gold floating frame and film-strip architecture.
+ * The central glass banner is punched out so the programme photograph remains
+ * unobstructed; only its sculptural frame, diagonal layers and film strip stay.
+ */
+async function drawFloatingGlassFrame(ctx: CanvasRenderingContext2D, W: number, H: number): Promise<boolean> {
+  const template = await loadFloatingFrameTemplate();
+  if (!template) return false;
+  const frameW = Math.round(W * 0.72);
+  const frameH = Math.round(frameW * template.naturalHeight / template.naturalWidth);
+  const layer = document.createElement('canvas');
+  layer.width = frameW;
+  layer.height = frameH;
+  const layerCtx = layer.getContext('2d');
+  if (!layerCtx) return false;
+  layerCtx.drawImage(template, 0, 0, frameW, frameH);
+  layerCtx.globalCompositeOperation = 'destination-out';
+  layerCtx.beginPath();
+  layerCtx.moveTo(frameW * (430 / 2474), frameH * (184 / 695));
+  layerCtx.lineTo(frameW * (2135 / 2474), frameH * (194 / 695));
+  layerCtx.lineTo(frameW * (1888 / 2474), frameH * (452 / 695));
+  layerCtx.lineTo(frameW * (286 / 2474), frameH * (444 / 695));
+  layerCtx.closePath();
+  layerCtx.fill();
+  layerCtx.globalCompositeOperation = 'source-over';
+
+  const left = W - frameW;
+  const top = H * 0.54;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.46)';
+  ctx.shadowBlur = H * 0.018;
+  ctx.shadowOffsetY = H * 0.012;
+  ctx.drawImage(layer, left, top, frameW, frameH);
+  ctx.restore();
+  return true;
 }
 
 /** The app's own main logo (بانک رسانه) seated in the cover's footer lockup. */
@@ -125,143 +147,6 @@ function goldLinearGradient(ctx: CanvasRenderingContext2D, x0: number, y0: numbe
   grad.addColorStop(0.72, '#C88F1D');
   grad.addColorStop(1, '#8A5A0A');
   return grad;
-}
-
-/** Soft dark silhouette of the template, blurred and offset — seats the
- * banner on the artwork with cinematic depth. */
-function drawTemplateShadow(ctx: CanvasRenderingContext2D, tpl: HTMLImageElement, x: number, y: number, w: number, h: number) {
-  const off = document.createElement('canvas');
-  off.width = Math.max(2, Math.round(tpl.naturalWidth / 3));
-  off.height = Math.max(2, Math.round(tpl.naturalHeight / 3));
-  const octx = off.getContext('2d');
-  if (!octx) return;
-  octx.drawImage(tpl, 0, 0, off.width, off.height);
-  octx.globalCompositeOperation = 'source-in';
-  octx.fillStyle = 'rgba(2, 12, 8, 0.58)';
-  octx.fillRect(0, 0, off.width, off.height);
-  ctx.save();
-  try {
-    ctx.filter = `blur(${Math.max(6, h * 0.045)}px)`;
-  } catch {
-    /* crisp shadow fallback */
-  }
-  ctx.drawImage(off, x + w * 0.006, y + h * 0.055, w, h);
-  ctx.restore();
-}
-
-/** Typeset the program name (RTL, auto-fit) in warm white with a soft gold
- * ambience — matching the template's cream/gold highlight palette. */
-function drawProgramName(
-  ctx: CanvasRenderingContext2D,
-  rawName: string,
-  cx: number,
-  cy: number,
-  maxW: number,
-  maxFontSize: number,
-  minFontSize: number
-) {
-  const family = 'Vazirmatn, Tahoma, sans-serif';
-  // Repair the نیم‌فاصله the machine translator stripped ("گفتوگومحور" →
-  // "گفت‌وگو‌محور") so the typeset name reads correctly on the cover.
-  const name = fixZwnj(String(rawName || 'برنامه منتخب')
-    .replace(/\s+/g, ' ')
-    .replace(/\s+-\s+/g, ' – ')
-    .trim()) || 'برنامه منتخب';
-  // Persian/Arabic names need an RTL paragraph direction; Latin names must
-  // stay LTR or bidi reordering detaches dashes and punctuation.
-  const isRtl = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(name);
-  const measure = (text: string, size: number) => {
-    ctx.font = `900 ${size}px ${family}`;
-    return ctx.measureText(text).width;
-  };
-  const fitSize = (text: string, start: number, min: number) => {
-    let size = start;
-    while (size > min && measure(text, size) > maxW) size -= 2;
-    return size;
-  };
-
-  let lines: string[] = [name];
-  let size = fitSize(name, maxFontSize, minFontSize);
-  // Long names read better as two balanced lines at a larger size than one
-  // cramped line — switch when the split gains meaningful size.
-  if (name.includes(' ')) {
-    // Glue dashes to the preceding word so a line never starts or ends with
-    // a dangling "–" token.
-    const words = name
-      .split(' ')
-      .reduce<string[]>((acc, word) => {
-        if (word === '–' && acc.length) acc[acc.length - 1] += ' –';
-        else acc.push(word);
-        return acc;
-      }, []);
-    let bestSplit: [string, string] | null = null;
-    let bestDiff = Infinity;
-    for (let i = 1; i < words.length; i++) {
-      const a = words.slice(0, i).join(' ');
-      const b = words.slice(i).join(' ');
-      const diff = Math.abs(measure(a, 60) - measure(b, 60));
-      if (diff < bestDiff) {
-        bestDiff = diff;
-        bestSplit = [a, b];
-      }
-    }
-    if (bestSplit) {
-      const twoLineMax = Math.round(maxFontSize * 0.78);
-      const twoSize = Math.min(
-        fitSize(bestSplit[0], twoLineMax, minFontSize),
-        fitSize(bestSplit[1], twoLineMax, minFontSize)
-      );
-      if (twoSize > size * 1.16 && twoSize >= minFontSize) {
-        lines = [bestSplit[0], bestSplit[1]];
-        size = twoSize;
-      }
-    }
-  }
-
-  ctx.save();
-  ctx.direction = isRtl ? 'rtl' : 'ltr';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const lineH = size * 1.14;
-  const startY = cy - (lines.length - 1) * (lineH / 2);
-  ctx.font = `900 ${size}px ${family}`;
-  lines.forEach((line, index) => {
-    // Warm gold ambient halo behind the lettering.
-    ctx.shadowColor = 'rgba(245, 197, 66, 0.30)';
-    ctx.shadowBlur = size * 0.34;
-    ctx.shadowOffsetY = 0;
-    ctx.fillStyle = '#F5C542';
-    ctx.fillText(line, cx, startY + index * lineH);
-    // Main pass: warm-white letters with a dark drop shadow for contrast.
-    ctx.shadowColor = 'rgba(1, 10, 7, 0.66)';
-    ctx.shadowBlur = size * 0.16;
-    ctx.shadowOffsetY = size * 0.045;
-    const fill = ctx.createLinearGradient(0, startY + index * lineH - size * 0.6, 0, startY + index * lineH + size * 0.6);
-    fill.addColorStop(0, '#FFFFFF');
-    fill.addColorStop(0.62, '#FFFEF6');
-    fill.addColorStop(1, '#F4E3AC');
-    ctx.fillStyle = fill;
-    ctx.fillText(line, cx, startY + index * lineH);
-  });
-  ctx.restore();
-}
-
-/** A drawable logo source (an image, or a processed canvas). */
-type LogoSource = HTMLImageElement | HTMLCanvasElement;
-
-/** A logo prepared for optimal display: background keyed out when the file
- * had a solid one, transparent margins trimmed so the mark sits as large and
- * centred as possible, plus a luminance probe used to decide whether it needs
- * the light-lift treatment to stay readable on the dark glass panel. */
-interface PreparedLogo {
-  source: LogoSource;
-  /** Source crop (tight bounding box of the visible mark). */
-  sx: number;
-  sy: number;
-  sw: number;
-  sh: number;
-  /** Average luminance of the visible mark (0–255). */
-  luminance: number;
 }
 
 /** When a logo file carries its own solid background (a JPEG export, a PNG
@@ -534,14 +419,9 @@ function drawGoldDiamond(ctx: CanvasRenderingContext2D, cx: number, cy: number, 
   ctx.restore();
 }
 
-/** The footer brand lockup: every mark drawn at the SAME visual height
- * (equal size, optically capped for ultra-wide wordmarks), side by side and
- * precisely centred on the artwork — separated by bevelled gold diamonds and
- * seated on a soft elliptical scrim (never a plate) so the whole row stays
- * crisp over any photo. The row is anchored to `bottomY` (its lowest edge)
- * and, should it ever grow past `maxTotalW` (e.g. a third program mark
- * joining the two brand marks), the whole row scales down as one so it stays
- * centred and clear of the banner's hanging film tail. */
+/** The two official logos share a centred lower-right lockup at equal
+ * visual height, separated by a bevelled gold diamond and seated on a soft
+ * elliptical scrim so both marks remain legible over the programme photo. */
 function drawBottomBrandLockup(
   ctx: CanvasRenderingContext2D,
   marks: (PreparedLogo | null)[],
@@ -567,9 +447,8 @@ function drawBottomBrandLockup(
   let gap = markH * 0.42;
   let totalW =
     sizes.reduce((sum, s) => sum + s.w, 0) + (sizes.length - 1) * (gap * 2 + diamond);
-  // Keep the row inside its measured safe width: the template hangs a small
-  // green tab / film tail from x ≈ 0.634·bw downwards, and a wide row must
-  // never reach it. Scaling everything as one keeps the marks equal.
+  // Keep the two-logo row within the inner gold frame. Scaling everything
+  // as one keeps both official marks optically equal.
   if (maxTotalW > 0 && totalW > maxTotalW) {
     const scale = maxTotalW / totalW;
     markH *= scale;
@@ -584,7 +463,7 @@ function drawBottomBrandLockup(
   const cy = bottomY - markH / 2;
   // Soft elliptical scrim under the whole row — guaranteed contrast without
   // ever drawing a visible plate. Flat enough that its faint upper fringe
-  // never muddies the banner's gold rim just above the row.
+  // never muddies the gold frame just above the row.
   const rx = totalW / 2 + markH * 0.55;
   ctx.save();
   ctx.translate(cx, cy);
@@ -610,93 +489,17 @@ function drawBottomBrandLockup(
   });
 }
 
-/** Hand-drawn safety net used only when the template asset fails to load. */
-function drawFallbackBanner(
-  ctx: CanvasRenderingContext2D,
-  bx: number,
-  by: number,
-  bw: number,
-  bh: number,
-  programName: string
-) {
-  const padX = bw * 0.06;
-  const panelH = bh * 0.56;
-  const y = by + bh * 0.24;
-  const h = panelH;
-  const x0 = bx + padX;
-  const x1 = bx + bw - padX;
-  const skew = bh * 0.09;
-  ctx.save();
-  // Contact shadow.
-  ctx.save();
-  try { ctx.filter = `blur(${bh * 0.05}px)`; } catch { /* noop */ }
-  ctx.fillStyle = 'rgba(2, 12, 8, 0.5)';
-  ctx.beginPath();
-  ctx.moveTo(x0 + skew + bw * 0.008, y + bh * 0.07);
-  ctx.lineTo(x1 + skew + bw * 0.008, y + bh * 0.07);
-  ctx.lineTo(x1 - skew + bw * 0.008, y + h + bh * 0.07);
-  ctx.lineTo(x0 - skew + bw * 0.008, y + h + bh * 0.07);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-  // Emerald glass body (parallelogram).
-  const body = ctx.createLinearGradient(x0, y, x1, y + h);
-  body.addColorStop(0, 'rgba(8, 46, 34, 0.97)');
-  body.addColorStop(0.5, 'rgba(16, 76, 52, 0.95)');
-  body.addColorStop(1, 'rgba(5, 30, 23, 0.98)');
-  ctx.fillStyle = body;
-  ctx.beginPath();
-  ctx.moveTo(x0 + skew, y);
-  ctx.lineTo(x1 + skew, y);
-  ctx.lineTo(x1 - skew, y + h);
-  ctx.lineTo(x0 - skew, y + h);
-  ctx.closePath();
-  ctx.fill();
-  // Gold bevelled frame (outer + inner seam).
-  ctx.strokeStyle = goldLinearGradient(ctx, x0, y, x1, y + h);
-  ctx.lineWidth = bh * 0.014;
-  ctx.beginPath();
-  ctx.moveTo(x0 + skew, y);
-  ctx.lineTo(x1 + skew, y);
-  ctx.lineTo(x1 - skew, y + h);
-  ctx.lineTo(x0 - skew, y + h);
-  ctx.closePath();
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(90, 58, 8, 0.6)';
-  ctx.lineWidth = bh * 0.004;
-  ctx.beginPath();
-  ctx.moveTo(x0 + skew - bh * 0.012, y - bh * 0.012);
-  ctx.lineTo(x1 + skew + bh * 0.012, y - bh * 0.012);
-  ctx.lineTo(x1 - skew + bh * 0.012, y + h + bh * 0.012);
-  ctx.lineTo(x0 - skew + bh * 0.012, y + h + bh * 0.012);
-  ctx.closePath();
-  ctx.stroke();
-  ctx.restore();
-  // Content on the fallback panel — the program name, centred on the glass.
-  const nameCx = (x0 + x1) / 2 + bw * 0.02;
-  const nameCy = y + h * 0.5;
-  drawProgramName(ctx, programName, nameCx, nameCy, (x1 - x0) * 0.68, bh * 0.185, bh * 0.095);
-}
-
 /**
- * Compose the full 16:9 social cover (default 1920×1080): the program artwork
- * fills the frame edge-to-edge, the client's broadcast banner template is
- * overlaid carrying the program name, and both brand logos sit side by side
- * in a small equal-height footer lockup on the artwork below the banner.
- * Returns the canvas.
+ * Compose the approved 16:9 programme image: original artwork, multilayer
+ * metallic-gold glass frame and the two official logos. No banner or
+ * programme-name lettering is drawn on the image.
  */
 export async function composeSocialCover16x9(input: SocialCoverInput): Promise<HTMLCanvasElement> {
   const W = input.width ?? 1920;
   const H = input.height ?? 1080;
-
-  // Make sure the Persian webfont is ready before rasterising any text.
   try {
-    if (typeof document !== 'undefined' && document.fonts?.ready) {
-      await document.fonts.ready;
-    }
-  } catch {
-    /* fall back to whatever font is available */
-  }
+    if (typeof document !== 'undefined' && document.fonts?.ready) await document.fonts.ready;
+  } catch { /* use the available font */ }
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -704,79 +507,56 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('امکان آماده‌سازی بوم گرافیکی برای انتشار وجود ندارد');
 
-  // ── 1. Background: the program artwork fills the whole 16:9 frame. ──
   let coverDrawn = false;
   if (input.cover) {
-    try {
-      coverDrawn = drawCoverFill(ctx, input.cover, W, H);
-    } catch {
-      coverDrawn = false;
-    }
+    try { coverDrawn = drawCoverFill(ctx, input.cover, W, H); } catch { coverDrawn = false; }
   }
   if (!coverDrawn) drawBrandBackground(ctx, W, H);
 
-  // ── 2. Banner geometry: the client's template, wide and anchored low,
-  // leaving a slim footer band under it for the brand logo lockup. ──
-  const bw = W * 0.86;
-  const bh = bw / TEMPLATE_ASPECT;
-  const bx = (W - bw) / 2;
-  const bannerBottom = H * 0.92; // footer band ≈ 8% of the frame height
-  const by = bannerBottom - bh;
+  // A restrained lower glass shadow keeps both official logos legible without
+  // covering the programme artwork or introducing a banner/title.
+  const footerFade = ctx.createLinearGradient(0, H * 0.72, 0, H);
+  footerFade.addColorStop(0, 'rgba(2, 14, 10, 0)');
+  footerFade.addColorStop(1, 'rgba(2, 14, 10, 0.64)');
+  ctx.fillStyle = footerFade;
+  ctx.fillRect(0, H * 0.72, W, H * 0.28);
 
-  // Gentle darkening only around the banner zone keeps busy artwork from
-  // fighting the overlay while the photo itself stays fully visible.
-  const fade = ctx.createLinearGradient(0, by - bh * 0.35, 0, H);
-  fade.addColorStop(0, 'rgba(3, 20, 15, 0)');
-  fade.addColorStop(0.45, 'rgba(3, 20, 15, 0.28)');
-  fade.addColorStop(1, 'rgba(3, 20, 15, 0.58)');
-  ctx.fillStyle = fade;
-  ctx.fillRect(0, by - bh * 0.35, W, H - (by - bh * 0.35));
-
-  const logos: HTMLImageElement[] = [];
-  if (input.programLogo) logos.push(input.programLogo);
-  if (input.organizationLogo) logos.push(input.organizationLogo);
-
-  // ── 3. The client's banner template over the artwork. ──
-  const template = await loadBannerTemplate();
-  if (template) {
-    drawTemplateShadow(ctx, template, bx, by, bw, bh);
-    ctx.drawImage(template, bx, by, bw, bh);
-    // ── 4. Program name on the main hero panel (clean dark-glass zone). ──
-    const titleCx = bx + ((TEMPLATE.title.x0 + TEMPLATE.title.x1) / 2) * bw;
-    const titleCy = by + 0.53 * bh;
-    const titleMaxW = (TEMPLATE.title.x1 - TEMPLATE.title.x0) * bw * 0.88;
-    drawProgramName(ctx, input.programName, titleCx, titleCy, titleMaxW, bh * 0.23, bh * 0.105);
-  } else {
-    drawFallbackBanner(ctx, bx, by, bw, bh, input.programName);
+  // Preserve the approved floating emerald-glass / gold-frame / film-strip
+  // structure while removing only its central banner panel and title.
+  const frameDrawn = await drawFloatingGlassFrame(ctx, W, H);
+  if (!frameDrawn) {
+    // Minimal gold-glass fallback if the official transparent frame asset fails.
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(W * 0.36, H * 0.60);
+    ctx.lineTo(W * 0.99, H * 0.62);
+    ctx.lineTo(W * 0.90, H * 0.91);
+    ctx.lineTo(W * 0.30, H * 0.88);
+    ctx.closePath();
+    ctx.lineWidth = H * 0.012;
+    ctx.strokeStyle = goldLinearGradient(ctx, W * 0.3, H * 0.6, W, H * 0.92);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+    ctx.shadowBlur = H * 0.02;
+    ctx.stroke();
+    ctx.restore();
   }
 
-  // ── 5. Footer brand lockup — both logos side by side, small and equal in
-  // height, seated directly on the artwork below the banner. The marks are
-  // sized off the FRAME height (the slim band alone would keep them tiny) and
-  // anchored just above the frame's bottom edge — measured on the template
-  // asset, the row's top stays clear of the glass rim (bottoms out at
-  // y ≈ 0.87·bh across this span) and its right edge clear of the hanging
-  // film tail/tab (which starts at x ≈ 0.634·bw).
-  // Left → right: [بانک رسانه] ◆ [program] ◆ [organization] — i.e. the RTL
-  // reading order presents the organization first and the app's mark last. ──
+  // Exactly two official logos, equal-height and side-by-side beneath the
+  // floating frame on the lower-right; no programme logo or programme name.
   let appMark: PreparedLogo | null = null;
   try {
     const appLogo = await loadAppLogo();
     if (appLogo) appMark = prepareLogo(appLogo);
-  } catch {
-    /* the brand mark is decorative — publishing must never break for it */
-  }
-  const marks: (PreparedLogo | null)[] = [
-    appMark,
-    ...logos.map((logo) => prepareLogo(logo)),
-  ];
-  const bandTop = by + bh;
-  const bandH = Math.max(0, H - bandTop);
-  const markH = Math.min(H * 0.105, bandH * 1.9);
-  const bottomY = H - Math.max(10, H * 0.011);
-  const maxRight = bx + 0.634 * bw - W * 0.003;
-  const maxTotalW = Math.max(0, 2 * (maxRight - W / 2));
-  drawBottomBrandLockup(ctx, marks, W / 2, bottomY, markH, maxTotalW);
+  } catch { /* keep the post available if an optional asset cannot load */ }
+  const organizationMark = input.organizationLogo ? prepareLogo(input.organizationLogo) : null;
+  drawBottomBrandLockup(
+    ctx,
+    [appMark, organizationMark],
+    W * 0.78,
+    H * 0.975,
+    H * 0.068,
+    W * 0.28,
+  );
 
   return canvas;
 }

@@ -13,9 +13,13 @@ import {
   buildProgramPostText,
   buildSelectionPostText,
   TELEGRAM_CAPTION_LIMIT,
+  TELEGRAM_MESSAGE_LIMIT,
 } from '@/lib/social-post-text';
 import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from '@/lib/jalali-date';
 import type { JalaliDate } from '@/lib/jalali-date';
+
+// Stored media references are relative to the selected API, not the current frontend host.
+const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
 import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
 
 // Lazy client-side PDF generator hook (registered from app start so the
@@ -676,6 +680,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     typeof value === 'string' && (
       /^https?:\/\//i.test(value) ||
       /^data:image\//i.test(value) ||
+      /^\/api\/media\/[0-9a-f-]{36}$/i.test(value) ||
       /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
     );
 
@@ -688,12 +693,12 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     const image = revision && !/^data:image\//i.test(latestProgramImage)
       ? latestProgramImage + (latestProgramImage.includes('?') ? '&' : '?') + 'v=' + revision
       : latestProgramImage;
-    return { ...thumb, image };
+    return { ...thumb, image: resolveMediaReference(image) };
   }
 
   // The database-backed programme image is also programme artwork.
   // Login controls editing, not whether visitors can see catalogue covers.
-  if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
+  if (show.decorIncluded !== true && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
     const cacheBuster = encodeURIComponent(String(show.imageUpdatedAt || show.imageSource || '0'));
     // NOTE: the query string must be part of the path passed to getApiUrl —
     // appending '?v=' after the call produced URLs like
@@ -704,9 +709,9 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   }
 
   // Decor/studio gallery images are fallback only when no programme artwork exists.
-  const galleryImages = Array.isArray(show.images) ? show.images : [];
+  const galleryImages = show.decorIncluded !== true && Array.isArray(show.images) ? show.images : [];
   const latestGalleryImage = [...galleryImages].reverse().find(isRenderableImage);
-  if (latestGalleryImage) return { ...thumb, image: latestGalleryImage };
+  if (latestGalleryImage) return { ...thumb, image: resolveMediaReference(latestGalleryImage) };
 
   return { ...thumb, image: null };
 }
@@ -785,10 +790,10 @@ function ShowImageGallery({ images, showName, title = 'تصاویر برنامه
       <div
         className="rounded-xl overflow-hidden mb-3 relative cursor-pointer"
         style={{ aspectRatio: '16/9', background: 'rgba(232, 228, 216, 0.5)', border: '1px solid rgba(13, 124, 74, 0.3)' }}
-        onClick={() => images[activeIdx] && setLightbox(images[activeIdx])}
+        onClick={() => images[activeIdx] && setLightbox(resolveMediaReference(images[activeIdx]))}
       >
         <img
-          src={images[activeIdx]}
+          src={resolveMediaReference(images[activeIdx] || '')}
           alt={`${showName} - تصویر ${(activeIdx + 1).toLocaleString('fa-IR')}`}
           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           onError={(e) => { (e.target as HTMLImageElement).style.opacity = '0.3'; }}
@@ -839,7 +844,7 @@ function ShowImageGallery({ images, showName, title = 'تصاویر برنامه
               }}
             >
               <img
-                src={img}
+                src={resolveMediaReference(img)}
                 alt={`تصویر ${(idx + 1).toLocaleString('fa-IR')}`}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 onError={(e) => { (e.target as HTMLImageElement).style.opacity = '0.3'; }}
@@ -1384,7 +1389,7 @@ function HomeInner() {
         onOpenSettings={() => { setShowSettings(true); setDrawerOpen(false); }}
         onOpenProfile={() => { setShowUserProfile(true); setDrawerOpen(false); }}
         currentUser={currentUser}
-        isAdmin={currentUser.role === 'admin' || currentUser.isSuperAdmin === true}
+        isAdmin={currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin === true}
         talkShows={talkShows}
         genres={genres}
       />
@@ -1444,7 +1449,7 @@ function HomeInner() {
       {publishShows && (
         <PublishModal
           shows={publishShows}
-          canManageBotConfig={currentUser.role === 'admin' || currentUser.isSuperAdmin === true}
+          currentUser={currentUser}
           onClose={() => setPublishShows(null)}
           onConfirm={(platform) => {
             showToast(`${publishShows.length.toLocaleString('fa-IR')} برنامه به ${platform} منتشر شد`);
@@ -1454,16 +1459,17 @@ function HomeInner() {
         />
       )}
 
-      {/* Bot config modal (Telegram / Bale token + chat ID) */}
-      {showBotConfig && (currentUser.role === 'admin' || currentUser.isSuperAdmin === true) && (
+      {/* Personal bot settings are available to every signed-in account. */}
+      {showBotConfig && (
         <BotConfigModal
+          currentUser={currentUser}
           onClose={() => setShowBotConfig(false)}
           onSaved={() => { setShowBotConfig(false); showToast(t('publish.saved')); }}
         />
       )}
 
       {/* Settings modal (admin only) — server URL, users, change password */}
-      {showSettings && (currentUser.role === 'admin' || currentUser.isSuperAdmin === true) && (
+      {showSettings && (currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin === true) && (
         <SettingsModal
           currentUser={currentUser}
           onClose={() => setShowSettings(false)}
@@ -4654,14 +4660,16 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
                 {show.videos.map((url, idx) => {
                   const platform = getVideoPlatformInfo(url);
                   const thumbUrl = getYoutubeThumbnail(url);
-                  const playableMp4 = /^data:video\/mp4;base64,/i.test(url) || (() => {
-                    try {
-                      const parsed = new URL(url);
-                      return parsed.protocol === 'https:' && !parsed.username && !parsed.password && /\.mp4$/i.test(parsed.pathname);
-                    } catch {
-                      return false;
-                    }
-                  })();
+                  const playableMp4 = /^data:video\/mp4;base64,/i.test(url)
+                    || /^\/api\/media\/[0-9a-f-]{36}$/i.test(url)
+                    || (() => {
+                      try {
+                        const parsed = new URL(url);
+                        return parsed.protocol === 'https:' && !parsed.username && !parsed.password && /\.mp4$/i.test(parsed.pathname);
+                      } catch {
+                        return false;
+                      }
+                    })();
                   if (playableMp4) {
                     return (
                       <div
@@ -4676,7 +4684,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
                       >
                         <video
                           data-testid="saved-program-video"
-                          src={url}
+                          src={resolveMediaReference(url)}
                           controls
                           playsInline
                           preload="metadata"
@@ -5053,7 +5061,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const translationKeys = [
         'summary', 'descriptionFa', 'elements', 'materials', 'colors',
         'lighting', 'layout', 'style', 'effects', 'viewers', 'size',
-        'category', 'country',
+        'category', 'country', 'operationalCapacity',
       ] as const;
       const translationFields: Record<string, string> = {};
       for (const key of translationKeys) {
@@ -5195,7 +5203,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         updated.youtube = `https://www.youtube.com/results?search_query=${encodeURIComponent(updated.name)}`;
       }
       if (updated.name && !updated.socialPost) {
-        updated.socialPost = `🎬 ${updated.name}\\n\\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\\n\\n#بانک_رسانه #تاک_شو`;
+        updated.socialPost = `🎬 ${updated.name}\n\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\n\n#بانک_رسانه #تاک_شو`;
       }
       setForm(updated);
 
@@ -5229,6 +5237,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             const imageDurationMs = Date.now() - imageStartedAt;
             const imageResult = await imageResponse.json().catch(() => ({}));
             const dataUrl = typeof imageResult.dataUrl === 'string' ? imageResult.dataUrl : '';
+            const mediaUrl = typeof imageResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(imageResult.mediaUrl)
+              ? imageResult.mediaUrl : '';
+            const imageReference = mediaUrl || dataUrl;
             const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
             const imageBytes = base64 ? Math.floor(base64.length * 3 / 4) : 0;
             console.info('[show-import] image request completed ' + JSON.stringify({
@@ -5240,7 +5251,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
             }));
             if (await confirmSessionExpiry(imageResponse)) return;
-            if (!imageResponse.ok || !dataUrl.startsWith('data:image/')) {
+            if (!imageResponse.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
               // Metadata resolvers regularly hand out artwork URLs that were
               // later deleted from the CDN (an OMDb poster URL 404s on
               // m.media-amazon.com while IMDb's suggestion feed still serves
@@ -5256,8 +5267,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   if (await confirmSessionExpiry(retryResponse)) return;
                   const retryResult = await retryResponse.json().catch(() => ({}));
                   const retryDataUrl = typeof retryResult?.dataUrl === 'string' ? retryResult.dataUrl : '';
-                  if (retryResponse.ok && retryDataUrl.startsWith('data:image/')) {
-                    optimizedImage = retryDataUrl;
+                  const retryMediaUrl = typeof retryResult?.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(retryResult.mediaUrl)
+                    ? retryResult.mediaUrl : '';
+                  if (retryResponse.ok && (retryDataUrl.startsWith('data:image/') || retryMediaUrl)) {
+                    optimizedImage = retryMediaUrl || retryDataUrl;
                   }
                 } catch {
                   // Fall through to the failure message below.
@@ -5269,7 +5282,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   : (imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.');
               }
             } else {
-              optimizedImage = dataUrl;
+              optimizedImage = imageReference;
             }
           } catch (error) {
             console.error('[show-import] image request failed', {
@@ -5278,7 +5291,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             });
             imageFailure = 'دریافت تصویر ناموفق بود؛ اطلاعات قبلی ویرایش حفظ شدند.';
           }
-        } else if (/^data:image\//i.test(importedImage)) {
+        } else if (/^data:image\//i.test(importedImage) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(importedImage)) {
           optimizedImage = importedImage;
         }
 
@@ -5873,7 +5886,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           // Direct image URLs are not metadata pages; continue with image import.
         }
       }
-      const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; dataUrl?: undefined; error?: undefined } | { stopped?: false; dataUrl?: string; error?: string }> => {
+      const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; imageReference?: undefined; error?: undefined } | { stopped?: false; imageReference?: string; error?: string }> => {
         const attemptResponse = await fetchWithSessionRecovery('/api/import-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -5881,10 +5894,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         });
         if (await confirmSessionExpiry(attemptResponse)) return { stopped: true };
         const attemptPayload = await attemptResponse.json().catch(() => ({}));
-        if (!attemptResponse.ok || typeof attemptPayload?.dataUrl !== 'string') {
+        const dataUrl = typeof attemptPayload?.dataUrl === 'string' ? attemptPayload.dataUrl : '';
+        const mediaUrl = typeof attemptPayload?.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(attemptPayload.mediaUrl)
+          ? attemptPayload.mediaUrl : '';
+        if (!attemptResponse.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
           return { error: typeof attemptPayload?.error === 'string' ? attemptPayload.error : 'دریافت تصویر از لینک ناموفق بود' };
         }
-        return { dataUrl: attemptPayload.dataUrl as string };
+        return { imageReference: mediaUrl || dataUrl };
       };
       let importOutcome = await importViaUrl(sourceUrl);
       // Metadata resolvers regularly hand out artwork URLs that were later
@@ -5894,24 +5910,24 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       // retry once with the page URL so the server-side candidate chain
       // (OMDb poster → IMDb suggestion → og:image → Wikidata) can pick
       // artwork that actually exists.
-      if (!importOutcome.stopped && !importOutcome.dataUrl && sourceUrl !== trimmed) {
+      if (!importOutcome.stopped && !importOutcome.imageReference && sourceUrl !== trimmed) {
         importOutcome = await importViaUrl(trimmed);
       }
       if (importOutcome.stopped) return;
-      if (typeof importOutcome.dataUrl !== 'string') {
+      if (typeof importOutcome.imageReference !== 'string') {
         showToast(importOutcome.error || 'دریافت تصویر از لینک ناموفق بود');
         return;
       }
-      const result = { dataUrl: importOutcome.dataUrl };
+      const result = { imageReference: importOutcome.imageReference };
       if (images.length >= MAX_IMAGES) {
         showToast(`حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')} تصویر مجاز است`);
         return;
       }
-      if (images.includes(result.dataUrl)) {
+      if (images.includes(result.imageReference)) {
         showToast('این تصویر قبلاً در این بخش ثبت شده است.');
         return;
       }
-      onChange([...images, result.dataUrl]);
+      onChange([...images, result.imageReference]);
       setUrlInput('');
       showToast(`✓ تصویر دریافت و بهینه شد (${(images.length + 1).toLocaleString('fa-IR')} از ${MAX_IMAGES.toLocaleString('fa-IR')})`);
     } catch {
@@ -5944,12 +5960,16 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         });
         if (await confirmSessionExpiry(response)) break;
         const result = await response.json().catch(() => ({}));
-        if (!response.ok || typeof result.dataUrl !== 'string') {
+        const dataUrl = typeof result.dataUrl === 'string' ? result.dataUrl : '';
+        const mediaUrl = typeof result.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
+          ? result.mediaUrl : '';
+        const imageReference = mediaUrl || dataUrl;
+        if (!response.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
           throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
         }
         const current = imagesRef.current;
-        if (current.length < MAX_IMAGES && !current.includes(result.dataUrl)) {
-          onChange([...current, result.dataUrl]);
+        if (current.length < MAX_IMAGES && !current.includes(imageReference)) {
+          onChange([...current, imageReference]);
         }
       } catch (error) {
         showToast(error instanceof Error ? error.message : `خطا در پردازش تصویر: ${file.name}`);
@@ -6233,6 +6253,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [exportedUrl, setExportedUrl] = useState('');
+  const [exportedReference, setExportedReference] = useState('');
   const [filmstrip, setFilmstrip] = useState<Array<{ time: number; src: string }>>([]);
   const [filmstripLoading, setFilmstripLoading] = useState(false);
   const [activeFilmstripHandle, setActiveFilmstripHandle] = useState<'start' | 'end' | null>(null);
@@ -6248,6 +6269,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const chooseFile = (next: File | null) => {
     setError('');
     setExportedUrl('');
+    setExportedReference('');
     setFilmstrip([]);
     setFilmstripLoading(false);
     if (!next) return;
@@ -6292,6 +6314,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     setEnd(0);
     setError('');
     setExportedUrl('');
+    setExportedReference('');
     setFilmstrip([]);
     setFilmstripLoading(false);
     if (inputRef.current) inputRef.current.value = '';
@@ -6443,10 +6466,15 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
         body: form,
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || typeof result.dataUrl !== 'string' || !result.dataUrl.startsWith('data:video/mp4;base64,')) {
+      const reference = typeof result.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
+        ? result.mediaUrl
+        : result.dataUrl;
+      if (!response.ok || typeof reference !== 'string' ||
+          (!reference.startsWith('data:video/mp4;base64,') && !/^\/api\/media\/[0-9a-f-]{36}$/i.test(reference))) {
         throw new Error(result.error || 'تبدیل ویدیو به MP4 ناموفق بود.');
       }
-      setExportedUrl(result.dataUrl);
+      setExportedReference(reference);
+      setExportedUrl(reference.startsWith('/api/media/') ? getApiUrl(reference.slice(1)) : reference);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'پردازش ویدیو ناموفق بود.');
     } finally {
@@ -6590,9 +6618,9 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
           </div>
           <video src={exportedUrl} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: 260, borderRadius: 10, background: '#000', objectFit: 'contain' }} />
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => { onAdd(exportedUrl); resetEditor(); }} className="px-4 py-2 rounded-lg text-sm font-bold" style={{ background: '#0d7c4a', color: 'white' }}>تأیید و افزودن خروجی به برنامه</button>
+            <button type="button" onClick={() => { onAdd(exportedReference || exportedUrl); resetEditor(); }} className="px-4 py-2 rounded-lg text-sm font-bold" style={{ background: '#0d7c4a', color: 'white' }}>تأیید و افزودن خروجی به برنامه</button>
             <a href={exportedUrl} download="bankresaneh-edited-clip.mp4" className="px-4 py-2 rounded-lg text-sm" style={{ background: 'rgba(255,255,255,.12)', color: '#d1fae5' }}>دانلود فایل خروجی</a>
-            <button type="button" onClick={() => setExportedUrl('')} className="px-4 py-2 rounded-lg text-sm" style={{ color: '#fca5a5' }}>حذف پیش‌نمایش</button>
+            <button type="button" onClick={() => { setExportedUrl(''); setExportedReference(''); }} className="px-4 py-2 rounded-lg text-sm" style={{ color: '#fca5a5' }}>حذف پیش‌نمایش</button>
           </div>
         </div>
       )}
@@ -6711,8 +6739,8 @@ function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange }: 
                   className="w-16 h-12 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden"
                   style={{ background: thumb ? '#000' : `${platform.color}20` }}
                 >
-                  {url.startsWith('data:video/') ? (
-                    <video src={url} muted playsInline preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  {url.startsWith('data:video/') || /^\/api\/media\/[0-9a-f-]{36}$/i.test(url) ? (
+                    <video src={resolveMediaReference(url)} muted playsInline preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : thumb ? (
                     <img src={thumb} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                   ) : (
@@ -6773,39 +6801,15 @@ function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange }: 
 // ============================================
 
 // ----- Social bot configuration (Telegram / Bale) -----
-// Persisted in localStorage so the user enters their bot token + chat ID once.
+// Bot credentials are stored encrypted by the selected API backend; the browser keeps metadata only.
 type SocialBotConfig = {
   platform: 'telegram' | 'bale';
-  token: string;
   chatId: string;
+  isPrimary: boolean;
 };
 
-const BOT_CONFIG_KEY = 'bankresaneh_bot_config_v1';
-
-function loadBotConfig(): SocialBotConfig | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(BOT_CONFIG_KEY);
-    if (!raw) return null;
-    const c = JSON.parse(raw);
-    if ((c.platform === 'telegram' || c.platform === 'bale') && typeof c.token === 'string' && typeof c.chatId === 'string') {
-      return c;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function saveBotConfig(cfg: SocialBotConfig | null) {
-  if (typeof window === 'undefined') return;
-  try {
-    if (cfg) window.localStorage.setItem(BOT_CONFIG_KEY, JSON.stringify(cfg));
-    else window.localStorage.removeItem(BOT_CONFIG_KEY);
-  } catch {
-    // ignore storage errors
-  }
-}
+// Purge the legacy browser token key once on module initialization.
+if (typeof window !== 'undefined') { try { window.localStorage.removeItem('bankresaneh_bot_config_v1'); } catch { /* browser storage may be disabled */ } }
 
 // ============================================
 // TAGS EDITOR — comma-separated input + removable pills + preset quick-adds
@@ -7184,9 +7188,9 @@ const SOCIAL_PLATFORMS = [
   { id: 'instagram', name: 'اینستاگرام', color: '#e1306c', icon: '📷' },
 ];
 
-function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBotConfig }: {
+function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig }: {
   shows: TalkShow[];
-  canManageBotConfig: boolean;
+  currentUser: User;
   onClose: () => void;
   onConfirm: (platform: string) => void;
   onOpenBotConfig: () => void;
@@ -7194,26 +7198,51 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const { t, lang } = useLang();
   useEscapeKey(onClose);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
-  // The caption is composed ONCE to fit a single media post (1024 chars for
-  // Telegram/Bale) with clean Persian typography and complete sentences.
-  // The textarea below shows exactly what will be published — no hidden
-  // splitting, no follow-up messages, nothing sent that is not previewed.
-  const initialPost = useMemo(() => {
-    if (shows.length === 1) return buildProgramPostText(shows[0]);
-    return buildSelectionPostText(shows, `${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب بانک رسانه`);
-  }, [shows]);
+  // Preview the complete archive description, including operational capacity
+  // and all recorded programme characteristics. Never silently omit sections.
+  const initialPost = useMemo(() => ({
+    text: [...shows].sort((a, b) => a.num - b.num)
+      .map((show) => buildProgramPostText(show, TELEGRAM_MESSAGE_LIMIT).text)
+      .filter(Boolean)
+      .join('\n\n')
+      .trim(),
+  }), [shows]);
   const [postText, setPostText] = useState(initialPost.text);
-  // Sections the composer had to leave out so the full description fits one
-  // post (empty for most programmes); surfaced to the operator below.
-  const postNotes = useMemo(() => ({
-    droppedSections: 'droppedSections' in initialPost ? initialPost.droppedSections : [],
-    aboutTruncated: 'aboutTruncated' in initialPost ? initialPost.aboutTruncated : false,
-  }), [initialPost]);
-  // Direct-send state (Telegram / Bale only)
-  const [botConfig, setBotConfig] = useState<SocialBotConfig | null>(() => loadBotConfig());
+  const postNotes = { droppedSections: [] as string[], aboutTruncated: false };
+
+  // Server-backed metadata only. Bot tokens never enter browser state.
+  const [botConfigs, setBotConfigs] = useState<SocialBotConfig[]>([]);
+  const [canPublishOfficial, setCanPublishOfficial] = useState(false);
+  const [destination, setDestination] = useState<'personal' | 'official'>('personal');
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
+  const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
+  const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (destination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadSocialConfig = async () => {
+      try {
+        const response = await fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders(), cache: 'no-store' });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!cancelled) {
+          const personal = Array.isArray(data.personal) ? data.personal : [];
+          const primary = Array.isArray(data.primary) ? data.primary : [];
+          setBotConfigs([...personal.filter((item: any) => !item.isPrimary), ...primary.map((item: any) => ({ platform: item.platform, chatId: item.chatId, isPrimary: true }))]);
+          setCanPublishOfficial(data.canPublishOfficial === true);
+        }
+      } catch { /* user can configure a bot later */ }
+    };
+    void loadSocialConfig();
+    const refresh = () => { void loadSocialConfig(); };
+    window.addEventListener('bankresaneh:social-config-updated', refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('bankresaneh:social-config-updated', refresh);
+    };
+  }, []);
 
   // Use the same organization logo as the final composed post, not a placeholder.
   useEffect(() => {
@@ -7246,19 +7275,20 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   }, []);
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
-  const directImageUrl = shows.length === 1
-    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+  const directImageReference = shows.length === 1
+    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
         || (shows[0].decorIncluded !== true
-          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
           : undefined)
         || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
           ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource || '0')}`)
           : undefined))
     : undefined;
-  const directVideoUrl = shows.length === 1
+  const directImageUrl = directImageReference ? resolveMediaReference(directImageReference) : undefined;
+  const directVideoReference = shows.length === 1
     ? (shows[0].videos || []).find((value) => {
-        // Only FFmpeg-transcoded MP4 clips and direct HTTPS MP4 files can be published.
-        if (typeof value === 'string' && /^data:video\/mp4;base64,/i.test(value)) return true;
+        // Only transcoded MP4 media IDs, data URLs and direct HTTPS MP4 files can be published.
+        if (typeof value === 'string' && (/^data:video\/mp4;base64,/i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value))) return true;
         try {
           const parsed = new URL(value);
           return parsed.protocol === 'https:' && !parsed.username && !parsed.password && /\.mp4$/i.test(parsed.pathname);
@@ -7267,18 +7297,20 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         }
       })
     : undefined;
-  const directProgramImageUrl = shows.length === 1
-    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+  const directVideoUrl = directVideoReference ? resolveMediaReference(directVideoReference) : undefined;
+  const directProgramImageReference = shows.length === 1
+    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
         || (shows[0].decorIncluded !== true
-          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
+          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
           : undefined)
         || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
           ? getApiUrl('api/image/' + shows[0].num + '?v=' + encodeURIComponent(shows[0].imageSource || '0'))
           : undefined))
     : undefined;
+  const directProgramImageUrl = directProgramImageReference ? resolveMediaReference(directProgramImageReference) : undefined;
   const directProgramLogoUrl = shows.length === 1 && typeof shows[0].programLogo === 'string'
-    && (/^data:image\//i.test(shows[0].programLogo) || /^https:\/\//i.test(shows[0].programLogo))
-    ? shows[0].programLogo
+    && (/^data:image\//i.test(shows[0].programLogo) || /^https:\/\//i.test(shows[0].programLogo) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(shows[0].programLogo))
+    ? resolveMediaReference(shows[0].programLogo)
     : undefined;
 
   // Live-composed 16:9 cover preview — pixel-exact preview of the slide that
@@ -7349,194 +7381,33 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   // caption exceeds the platform limit: at send time the route shortens it
   // at the last complete sentence (never mid-word) so the channel always
   // receives exactly ONE clean post.
-  const postTextOverLimit = postText.trim().length > TELEGRAM_CAPTION_LIMIT;
+  const directSendCaptionLimit = selectedPlatformId === 'telegram' && shows.length === 1 && (directImageUrl || directVideoUrl) ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
+  const postTextOverLimit = postText.trim().length > directSendCaptionLimit;
   const hasVideoLinksWithoutDirectMp4 = shows.length === 1 &&
     ((shows[0].videos || []).length > 0 || !!shows[0].youtube) && !directVideoUrl;
 
-  // Send the post directly to the selected channel via the /api/publish-social route.
+  // Send only archive record IDs. The API resolves credentials and rebuilds
+  // the read-only caption/media from the database.
   const handleDirectSend = async () => {
-    if (!canManageBotConfig) {
-      setSendResult({ ok: false, msg: 'مدیریت توکن انتشار فقط برای مدیران مجاز است' });
-      return;
-    }
-    if (!botConfig || !botConfig.token || !botConfig.chatId) {
-      setSendResult({ ok: false, msg: 'ابتدا تنظیمات ربات را وارد کنید' });
+    if (!selectedPlatformId) return;
+    if (!botConfig) {
+      setSendResult({ ok: false, msg: 'برای این مقصد ابتدا ربات را در تنظیمات ذخیره کنید' });
       return;
     }
     setSending(true);
     setSendResult(null);
     try {
-      let publishImageUrl = directImageUrl;
-      // Database-backed cover images are served by the selected API (often
-      // localhost in the Windows EXE). Convert them to a data URL so Bale or
-      // Telegram receives the actual image bytes rather than an unreachable
-      // localhost URL.
-      if (publishImageUrl && !publishImageUrl.startsWith('data:') &&
-          (!/^https:\/\//i.test(publishImageUrl) || (shows.length === 1 && shows[0].imageSource && !(shows[0].programImages || []).length))) {
-        const imageResponse = await fetch(publishImageUrl, { headers: authHeaders() });
-        if (!imageResponse.ok) throw new Error('تصویر اصلی برنامه از پایگاه داده دریافت نشد');
-        const imageBlob = await imageResponse.blob();
-        publishImageUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('تصویر قابل تبدیل نیست'));
-          reader.onerror = () => reject(new Error('خواندن تصویر ناموفق بود'));
-          reader.readAsDataURL(imageBlob);
-        });
-      }
-      // Normalize approved external image URLs through the selected API backend.
-      // This avoids asking Bale to fetch a temporary or unsupported image format.
-      if (publishImageUrl && /^https:\/\//i.test(publishImageUrl)) {
-        try {
-          const normalizedResponse = await fetchWithSessionRecovery('/api/import-image', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeaders() },
-            body: JSON.stringify({ url: publishImageUrl }),
-          });
-          const normalized = await normalizedResponse.json().catch(() => ({}));
-          if (normalizedResponse.ok && typeof normalized.dataUrl === 'string') {
-            publishImageUrl = normalized.dataUrl;
-          }
-        } catch {
-          // If a legacy external host is not in the safe image allowlist,
-          // retain its HTTPS URL and let Bale fetch it directly.
-        }
-      }
-      // Compose a real vertical 9:16 cover for the video/photo album.
-      // The program image is preferred; if it is missing, use the first MP4 frame.
-      let coverMedia: HTMLImageElement | HTMLVideoElement | null = null;
-      if (publishImageUrl) {
-        try {
-          coverMedia = await new Promise<HTMLImageElement>((resolve, reject) => {
-            const image = document.createElement('img');
-            image.crossOrigin = 'anonymous';
-            image.onload = () => resolve(image);
-            image.onerror = () => reject(new Error('تصویر برای آماده‌سازی انتشار قابل خواندن نیست'));
-            image.src = publishImageUrl!;
-          });
-        } catch {
-          coverMedia = null;
-        }
-      }
-
-      let coverVideo: HTMLVideoElement | null = null;
-      if (!coverMedia && directVideoUrl) {
-        coverVideo = document.createElement('video');
-        coverVideo.muted = true;
-        coverVideo.playsInline = true;
-        coverVideo.preload = 'auto';
-        coverVideo.crossOrigin = 'anonymous';
-        try {
-          await new Promise<void>((resolve, reject) => {
-            const timer = window.setTimeout(() => reject(new Error('video cover timeout')), 9000);
-            coverVideo!.onloadeddata = () => { window.clearTimeout(timer); resolve(); };
-            coverVideo!.onerror = () => { window.clearTimeout(timer); reject(new Error('video cover decode failed')); };
-            coverVideo!.src = directVideoUrl!;
-            coverVideo!.load();
-          });
-          if (coverVideo.videoWidth > 0 && coverVideo.videoHeight > 0) coverMedia = coverVideo;
-        } catch {
-          coverMedia = null;
-        }
-      }
-
-      let programLogoImage: HTMLImageElement | null = null;
-      const selectedProgramLogo = typeof shows[0]?.programLogo === 'string' ? shows[0].programLogo : '';
-      if (selectedProgramLogo) {
-        try {
-          let logoSource = selectedProgramLogo;
-          if (/^https:\/\//i.test(logoSource)) {
-            const logoResponse = await fetchWithSessionRecovery('/api/import-image', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...authHeaders() },
-              body: JSON.stringify({ url: logoSource }),
-            });
-            const logoResult = await logoResponse.json().catch(() => ({}));
-            if (logoResponse.ok && typeof logoResult.dataUrl === 'string') logoSource = logoResult.dataUrl;
-          }
-          if (logoSource.startsWith('data:image/')) {
-            programLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
-              const image = document.createElement('img');
-              image.crossOrigin = 'anonymous';
-              image.onload = () => resolve(image);
-              image.onerror = () => reject(new Error('program logo decode failed'));
-              image.src = logoSource;
-            });
-          }
-        } catch {
-          programLogoImage = null;
-        }
-      }
-      let organizationLogoImage: HTMLImageElement | null = null;
-      // Use the administrator-uploaded organization logo stored on the active
-      // API backend. The static client mark is only a fallback for older
-      // installations that have not uploaded their official logo yet.
-      try {
-        const organizationLogoResponse = await fetch('/api/settings/logo', {
-          headers: authHeaders(),
-          cache: 'no-store',
-        });
-        if (organizationLogoResponse.ok) {
-          const organizationLogoBlob = await organizationLogoResponse.blob();
-          const organizationLogoUrl = URL.createObjectURL(organizationLogoBlob);
-          try {
-            organizationLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
-              const image = document.createElement('img');
-              image.onload = () => resolve(image);
-              image.onerror = () => reject(new Error('uploaded organization logo decode failed'));
-              image.src = organizationLogoUrl;
-            });
-          } finally {
-            URL.revokeObjectURL(organizationLogoUrl);
-          }
-        }
-      } catch {
-        organizationLogoImage = null;
-      }
-      if (!organizationLogoImage) {
-        try {
-          organizationLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
-            const image = document.createElement('img');
-            image.onload = () => resolve(image);
-            image.onerror = () => reject(new Error('fallback organization logo decode failed'));
-            image.src = CLIENT_BRANDING.logoWhitePath;
-          });
-        } catch {
-          organizationLogoImage = null;
-        }
-      }
-
-      // Compose the cinematic 16:9 cover (1920×1080): the program artwork fills
-      // the whole frame, the gold-frame glass banner carries the film reel and
-      // the program name, and both brand logos sit side by side in a small
-      // equal-height footer lockup on the artwork below the banner.
-      publishImageUrl = await composeSocialCoverDataUrl({
-        cover: coverMedia,
-        programName: String(shows[0]?.name || 'برنامه منتخب'),
-        programLogo: programLogoImage,
-        organizationLogo: organizationLogoImage,
-      });
-      if (coverVideo) {
-        coverVideo.removeAttribute('src');
-        coverVideo.load();
-      }
       const res = await fetch('/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({
-          platform: botConfig.platform,
-          token: botConfig.token,
-          chatId: botConfig.chatId,
-          text: postText,
-          imageUrl: publishImageUrl,
-          videoUrl: directVideoUrl,
-        }),
+        body: JSON.stringify({ platform: selectedPlatformId, destination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num) }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (data.ok) {
         const mediaLabel = data.method === 'sendMediaGroup' ? 'ویدئو و تصویر' : data.method === 'sendVideo' ? 'ویدئو' : data.method === 'sendPhoto' ? 'تصویر' : 'پیام';
-        setSendResult({ ok: true, msg: `✅ ${mediaLabel} همراه متن کامل در یک پست به ${selectedPlatform} ارسال شد` });
+        setSendResult({ ok: true, msg: '✅ ' + mediaLabel + ' با محتوای ثبت‌شده در آرشیو به ' + selectedPlatform + ' ارسال شد' });
       } else {
-        setSendResult({ ok: false, msg: `❌ ${data.error || 'ارسال ناموفق'}` });
+        setSendResult({ ok: false, msg: '❌ ' + (data.error || 'ارسال ناموفق') });
       }
     } catch {
       setSendResult({ ok: false, msg: '❌ خطای شبکه هنگام ارسال' });
@@ -7546,6 +7417,24 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   };
 
   const handlePublish = async () => {
+    if (!canPublishOfficial) {
+      setSendResult({ ok: false, msg: 'انتشار دستی برای این نقش مجاز نیست؛ از ربات شخصی یا مسیر رسمی مجاز استفاده کنید.' });
+      return;
+    }
+    // Re-check the current server-side role/designation at click time so a
+    // stale open modal cannot retain manual official-sharing access.
+    try {
+      const permissionResponse = await fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders() });
+      const permissionData = await permissionResponse.json().catch(() => ({}));
+      if (!permissionResponse.ok || permissionData.canPublishOfficial !== true) {
+        setCanPublishOfficial(false);
+        setSendResult({ ok: false, msg: 'مجوز انتشار رسمی دیگر فعال نیست؛ پنجره را ببندید و دوباره وارد شوید.' });
+        return;
+      }
+    } catch {
+      setSendResult({ ok: false, msg: 'بررسی مجوز انتشار ناموفق بود؛ ارسال دستی متوقف شد.' });
+      return;
+    }
     if (!selectedPlatform) return;
 
     const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
@@ -7563,7 +7452,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
     const legacyImageList = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
     const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
       || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\//i.test(value as string) || /^https:\/\//i.test(value as string)))
-      || (typeof firstShow?.programLogo === 'string' && firstShow.programLogo);
+      || undefined;
     if (typeof coverSource === 'string') {
       try {
         cover = await loadImage(coverSource);
@@ -7715,11 +7604,11 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
               )}
               {/* Slide 2 — the designed 16:9 cover (always the second slide) */}
               <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
-                <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر ۱۶:۹ با طرح اختصاصی</div>
-                {coverPreviewUrl ? (
+                <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر برنامه از آرشیو</div>
+                {directImageUrl ? (
                   <img
                     data-testid="social-post-preview-cover"
-                    src={coverPreviewUrl}
+                    src={directImageUrl}
                     alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه') : 'پوستر برنامه‌های منتخب'}
                     style={{ width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover', background: '#000' }}
                   />
@@ -7729,7 +7618,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                     className="flex items-center justify-center"
                     style={{ width: '100%', aspectRatio: '16/9', color: 'rgba(244,255,255,0.65)', fontSize: 13, background: 'linear-gradient(135deg, #0b3d2e 0%, #14532d 55%, #061a17 100%)' }}
                   >
-                    ⏳ در حال آماده‌سازی تصویر ۱۶:۹…
+                    تصویر برنامه در آرشیو ثبت نشده است
                   </div>
                 )}
               </div>
@@ -7737,7 +7626,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                 <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
               <textarea
                 value={postText}
-                onChange={(e) => setPostText(e.target.value)}
+                readOnly
                 rows={12}
                 style={{
                   width: '100%',
@@ -7752,8 +7641,8 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
               />
               </div>
               <div className="mt-1 text-xs text-right" style={{ color: postTextOverLimit ? '#fbbf24' : 'rgba(244,255,255,0.65)' }}>
-                {postText.trim().length.toLocaleString('fa-IR')} از {TELEGRAM_CAPTION_LIMIT.toLocaleString('fa-IR')} نویسه — همهٔ توضیحات در همین یک پست منتشر می‌شود
-                {postTextOverLimit ? ' — متن بلندتر از سقف کپشن است و هنگام ارسال تا آخرین جملهٔ کامل کوتاه می‌شود' : ''}
+                {postText.trim().length.toLocaleString('fa-IR')} از {directSendCaptionLimit.toLocaleString('fa-IR')} نویسه — همهٔ توضیحات در همین یک پست منتشر می‌شود
+                {postTextOverLimit ? ' — برای حفظ کامل متن، ارسال تا زمانی که در سقف یک پست جا شود انجام نمی‌شود' : ''}
               </div>
               {(postNotes.droppedSections.length > 0 || postNotes.aboutTruncated) && (
                 <div className="mt-2 text-xs px-3 py-2 rounded-lg" style={{ color: 'rgba(244,255,255,0.75)', background: 'rgba(255,255,255,0.05)' }}>
@@ -7776,7 +7665,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
           {/* Action buttons */}
           <div className="space-y-3">
             {/* Direct send (Telegram / Bale only) */}
-            {directSendSupported && canManageBotConfig && (
+            {directSendSupported && (
               <div
                 className="p-3 rounded-xl"
                 style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.18)' }}
@@ -7785,9 +7674,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>📡 ارسال مستقیم به {selectedPlatform}</div>
                     <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-                      {botConfig
-                        ? `ربات ${botConfig.platform === 'telegram' ? 'تلگرام' : 'بله'} پیکربندی شده — مقصد: ${botConfig.chatId}`
-                        : 'برای ارسال مستقیم، ابتدا توکن ربات و شناسهٔ کانال را وارد کنید'}
+                      {destination === 'official'
+                        ? (botConfig ? 'ربات اصلی سازمان — مقصد: ' + botConfig.chatId : 'توکن اصلی سازمان تنظیم نشده است')
+                        : (botConfig ? 'ربات شخصی شما — مقصد: ' + botConfig.chatId : 'برای ارسال شخصی، ربات و کانال خود را تنظیم کنید')}
                     </div>
                   </div>
                   <button
@@ -7798,11 +7687,17 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                     {botConfig ? '⚙ تنظیمات ربات' : '＋ پیکربندی ربات'}
                   </button>
                 </div>
+                {canPublishOfficial && (
+                  <div className="flex gap-2 mt-3">
+                    <button onClick={() => setDestination('personal')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: destination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>
+                    <button onClick={() => setDestination('official')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: destination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
+                  </div>
+                )}
                 <button
                   onClick={handleDirectSend}
-                  disabled={!botConfig || sending}
+                  disabled={!botConfig || sending || postTextOverLimit}
                   className="btn-enter-premium w-full mt-3"
-                  style={{ opacity: botConfig && !sending ? 1 : 0.5, cursor: botConfig && !sending ? 'pointer' : 'not-allowed' }}
+                  style={{ opacity: botConfig && !sending && !postTextOverLimit ? 1 : 0.5, cursor: botConfig && !sending && !postTextOverLimit ? 'pointer' : 'not-allowed' }}
                 >
                   {sending ? '⏳ در حال ارسال...' : `📡 ارسال مستقیم به ${selectedPlatform}`}
                 </button>
@@ -7820,24 +7715,34 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
               </div>
             )}
 
-            {/* Manual fallback (download image + copy text + open platform) */}
-            <div className="flex gap-3">
-              <button
-                onClick={handlePublish}
-                disabled={!selectedPlatform}
-                className="btn-enter-premium flex-1"
-                style={{ opacity: selectedPlatform ? 1 : 0.5, cursor: selectedPlatform ? 'pointer' : 'not-allowed' }}
-              >
-                {selectedPlatform ? `📤 انتشار دستی در ${selectedPlatform}` : 'ابتدا پلتفرم را انتخاب کنید'}
-              </button>
-              <button
-                onClick={onClose}
-                className="px-6 py-3 rounded-xl text-sm font-medium"
-                style={{ background: 'rgba(107, 143, 122,0.15)', color: 'rgba(255, 255, 255, 0.9)', border: '1px solid rgba(107, 143, 122,0.3)' }}
-              >
-                انصراف
-              </button>
-            </div>
+            {canPublishOfficial ? (
+              <div className="flex gap-3">
+                <button
+                  onClick={handlePublish}
+                  disabled={!selectedPlatform}
+                  className="btn-enter-premium flex-1"
+                  style={{ opacity: selectedPlatform ? 1 : 0.5, cursor: selectedPlatform ? 'pointer' : 'not-allowed' }}
+                >
+                  {selectedPlatform ? `📤 انتشار دستی در ${selectedPlatform}` : 'ابتدا پلتفرم را انتخاب کنید'}
+                </button>
+                <button
+                  onClick={onClose}
+                  className="px-6 py-3 rounded-xl text-sm font-medium"
+                  style={{ background: 'rgba(107, 143, 122,0.15)', color: 'rgba(255, 255, 255, 0.9)', border: '1px solid rgba(107, 143, 122,0.3)' }}
+                >
+                  انصراف
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-xs" style={{ color: 'rgba(244,255,255,0.7)' }}>
+                  انتشار دستی برای این نقش بسته است؛ فقط مقصد شخصیِ تأییدشده از طریق ربات خودتان در دسترس است.
+                </div>
+                <button onClick={onClose} className="px-6 py-3 rounded-xl text-sm font-medium" style={{ background: 'rgba(107, 143, 122,0.15)', color: 'rgba(255, 255, 255, 0.9)', border: '1px solid rgba(107, 143, 122,0.3)' }}>
+                  انصراف
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -7848,57 +7753,95 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
 // ============================================
 // BOT CONFIG MODAL — configure Telegram/Bale bot token + chat ID
 // ============================================
-function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const { t } = useLang();
+function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; onClose: () => void; onSaved: () => void }) {
   useEscapeKey(onClose);
-  const initial = loadBotConfig();
-  const [platform, setPlatform] = useState<'telegram' | 'bale'>(initial?.platform || 'telegram');
-  const [token, setToken] = useState(initial?.token || '');
-  const [chatId, setChatId] = useState(initial?.chatId || '');
+  const [platform, setPlatform] = useState<'telegram' | 'bale'>('telegram');
+  const [token, setToken] = useState('');
+  const [chatId, setChatId] = useState('');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [showToken, setShowToken] = useState(false);
+  const [isPrimary, setIsPrimary] = useState(false);
+  const [hasSavedConfig, setHasSavedConfig] = useState(false);
+  const [eligibleAdmins, setEligibleAdmins] = useState<any[]>([]);
+  const [publisherIds, setPublisherIds] = useState<number[]>([]);
 
-  const handleTest = async () => {
-    if (!token) { setTestResult({ ok: false, msg: 'توکن را وارد کنید' }); return; }
+  useEffect(() => {
+    let cancelled = false;
+    fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders(), cache: 'no-store' })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => {
+        if (cancelled || !data) return;
+        const saved = (data.personal || []).find((item: any) => item.platform === platform);
+        setChatId(saved?.chatId || '');
+        setIsPrimary(!!saved?.isPrimary);
+        setHasSavedConfig(!!saved);
+        setEligibleAdmins(Array.isArray(data.eligibleAdmins) ? data.eligibleAdmins : []);
+        setPublisherIds(Array.isArray(data.officialPublishers) ? data.officialPublishers.map((item: any) => Number(item.id)) : []);
+      }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [platform]);
+
+  const handleSavePublishers = async () => {
     setTesting(true);
-    setTestResult(null);
     try {
-      // SECURITY: previously this used a GET request with the token in the
-      // query string (?token=...), which leaks the bot token into server
-      // access logs, browser history, and any proxy in between. Now we
-      // send the token in the POST body (encrypted in transit via HTTPS)
-      // and use the {verify:true} flag to tell the backend to just validate
-      // the token, not send a message.
-      const res = await fetch('/api/publish-social', {
-        method: 'POST',
+      const response = await fetch(getApiUrl('api/social-bot/official-publishers'), {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform, token, verify: true }),
+        body: JSON.stringify({ userIds: publisherIds }),
       });
-      const data = await res.json();
-      if (data.ok) {
-        setTestResult({ ok: true, msg: `✅ ربات «@${data.bot.username}» شناسایی شد` });
-      } else {
-        setTestResult({ ok: false, msg: `❌ ${data.error || 'توکن نامعتبر'}` });
-      }
-    } catch {
-      setTestResult({ ok: false, msg: '❌ خطای شبکه' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'ذخیره فهرست مجازان ناموفق بود');
+      setTestResult({ ok: true, msg: 'فهرست ادمین‌های مجاز کانال رسمی ذخیره شد.' });
+      window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
     } finally {
       setTesting(false);
     }
   };
 
-  const handleSave = () => {
-    if (!token || !chatId) return;
-    saveBotConfig({ platform, token, chatId });
-    onSaved();
+  const handleSave = async () => {
+    if (!token || !chatId || testing) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const response = await fetch(getApiUrl('api/social-bot/config'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ platform, token, chatId, isPrimary: currentUser.role === 'manager' && isPrimary }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات ناموفق بود');
+      setToken('');
+      setHasSavedConfig(true);
+      setTestResult({ ok: true, msg: 'ربات بررسی و به‌صورت رمزگذاری‌شده روی سرور ذخیره شد.' });
+      window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
+      onSaved();
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
+    } finally {
+      setTesting(false);
+    }
   };
 
-  const handleClear = () => {
-    saveBotConfig(null);
-    setToken('');
-    setChatId('');
-    setTestResult(null);
+  const handleClear = async () => {
+    setTesting(true);
+    try {
+      const response = await fetch(getApiUrl('api/social-bot/config?platform=' + platform), { method: 'DELETE', headers: authHeaders() });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'حذف تنظیمات ناموفق بود');
+      setToken('');
+      setChatId('');
+      setIsPrimary(false);
+      setHasSavedConfig(false);
+      window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
+      setTestResult({ ok: true, msg: 'تنظیمات ربات حذف شد.' });
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
+    } finally {
+      setTesting(false);
+    }
   };
 
   return (
@@ -7917,11 +7860,11 @@ function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
         <div className="p-6 space-y-5">
           {/* Intro help */}
           <div className="p-3 rounded-xl text-sm" style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.15)', color: '#99f6e4' }}>
-            برای ارسال مستقیم پست‌ها به کانال یا گروه، یک ربات بسازید و آن را ادمین مقصد کنید:
+            برای انتشار در کانال، یک ربات بسازید و آن را با مجوز ارسال پیام به کانال اضافه کنید:
             <ul className="mt-2 space-y-1 text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
               <li>• تلگرام: ربات <code style={{ direction: 'ltr' }}>@BotFather</code> → /newbot</li>
               <li>• بله: ربات <code style={{ direction: 'ltr' }}>@BotFather@</code> → ساخت ربات جدید</li>
-              <li>• سپس ربات را به کانال/گروه ادمین کنید</li>
+              <li>• سپس ربات را در کانال ادمین کنید و مجوز ارسال پیام بدهید</li>
             </ul>
           </div>
 
@@ -8002,24 +7945,35 @@ function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
               }}
             />
             <p className="text-xs mt-1" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-              برای کانال: نام کاربری کانال (مثل @mychannel) یا Chat ID عددی. برای چت خصوصی: Chat ID عددی شما.
+              فقط شناسه یا نام کاربری کانال (مثل @mychannel) پذیرفته می‌شود؛ ربات باید در کانال مجوز انتشار داشته باشد.
             </p>
           </div>
 
-          {/* Test button */}
-          <button
-            onClick={handleTest}
-            disabled={testing || !token}
-            className="px-4 py-2 rounded-xl text-sm font-medium w-full"
-            style={{
-              background: testing || !token ? 'rgba(107, 143, 122,0.15)' : 'rgba(13, 124, 74,0.12)',
-              color: testing || !token ? '#8a8a7a' : '#0d7c4a',
-              border: '1px solid ' + (testing || !token ? 'rgba(107, 143, 122,0.3)' : 'rgba(13, 124, 74,0.3)'),
-              cursor: testing || !token ? 'not-allowed' : 'pointer',
-            }}
-          >
-            {testing ? '⏳ در حال بررسی...' : '🔍 تست اتصال ربات'}
-          </button>
+          {currentUser.role === 'manager' && (
+            <>
+              <label className="flex items-center gap-2 text-sm" style={{ color: '#f0fdf4' }}>
+                <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
+                تعیین به‌عنوان توکن اصلی سازمان برای این پلتفرم
+              </label>
+              <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
+                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>ادمین‌های مجاز انتشار در کانال رسمی</div>
+                {eligibleAdmins.length === 0 ? (
+                  <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>ادمین فعالی برای تعیین دسترسی وجود ندارد.</div>
+                ) : eligibleAdmins.map((admin) => (
+                  <label key={admin.id} className="flex items-center gap-2 text-xs" style={{ color: '#f0fdf4' }}>
+                    <input type="checkbox" checked={publisherIds.includes(Number(admin.id))} onChange={(e) => setPublisherIds((current) => e.target.checked ? [...current, Number(admin.id)] : current.filter((id) => id !== Number(admin.id)))} />
+                    {admin.name || admin.username} (@{admin.username})
+                  </label>
+                ))}
+                <button type="button" onClick={handleSavePublishers} disabled={testing} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.18)', color: '#54D9C0', border: '1px solid rgba(13,124,74,0.3)' }}>
+                  ذخیره مجوزهای انتشار رسمی
+                </button>
+              </div>
+            </>
+          )}
+          <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>
+            توکن فقط روی سرور ذخیره می‌شود و در مرورگر نگهداری نمی‌شود. مقصد باید کانالی باشد که ربات در آن مجوز انتشار دارد.
+          </div>
           {testResult && (
             <div
               className="text-sm font-medium px-3 py-2 rounded-lg"
@@ -8036,13 +7990,13 @@ function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
           <div className="flex gap-3 pt-2">
             <button
               onClick={handleSave}
-              disabled={!token || !chatId}
+              disabled={!token || !chatId || testing}
               className="btn-enter-premium flex-1"
               style={{ opacity: token && chatId ? 1 : 0.5, cursor: token && chatId ? 'pointer' : 'not-allowed' }}
             >
               ✓ ذخیره تنظیمات
             </button>
-            {initial && (
+            {hasSavedConfig && (
               <button
                 onClick={handleClear}
                 className="px-4 py-2 rounded-xl text-sm font-medium"
@@ -8286,18 +8240,21 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
               cache: 'no-store',
               signal: controller.signal,
             });
-            if (!logoResponse.ok) return '';
-            const logoBlob = await logoResponse.blob();
-            if (logoBlob.size < 100) return '';
-            return await new Promise<string>((resolve) => {
-              const reader = new FileReader();
-              reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-              reader.onerror = () => resolve('');
-              reader.readAsDataURL(logoBlob);
-            });
+            if (logoResponse.ok) {
+              const logoBlob = await logoResponse.blob();
+              if (logoBlob.size >= 100) {
+                return await new Promise<string>((resolve) => {
+                  const reader = new FileReader();
+                  reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+                  reader.onerror = () => resolve('');
+                  reader.readAsDataURL(logoBlob);
+                });
+              }
+            }
           } catch {
-            return '';
+            // Use the official bundled organization logo if no custom logo is saved.
           }
+          return fetchStaticAssetDataUrl('/client-logo.png');
         };
         if (!response.ok) {
           if (await confirmSessionExpiry(response)) return;
@@ -10104,9 +10061,10 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
     }
   };
 
-  // Admin and manager permissions are role-fixed; viewers may receive PDF export only.
+  // Managers may explicitly restrict an admin account; manager and super-admin roles stay fixed.
   const isSuper = user.isSuperAdmin;
-  const isRoleFixed = user.role !== 'viewer';
+  const canEditAdminPermissions = currentUser.role === 'manager' && user.role === 'admin' && !isSuper;
+  const isRoleFixed = user.role !== 'viewer' && !canEditAdminPermissions;
 
   return (
     <div className="p-3 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)' }}>
@@ -10114,13 +10072,13 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
         {lang === 'fa' ? 'اختیارات دسترسی' : 'Permissions'}
         {isSuper && <span className="mr-2 text-[10px]" style={{ color: '#10b981' }}>({lang === 'fa' ? 'مدیر اصلی — همه اختیارات' : 'Super admin — all permissions'})</span>}
       </div>
-      {user.role !== 'viewer' && !isSuper && (
+      {isRoleFixed && !isSuper && (
         <div className="text-xs mb-2" style={{ color: 'rgba(244,255,255,0.65)' }}>
           {lang === 'fa' ? 'دسترسی این نقش به‌صورت ثابت و بر اساس سطح نقش تعیین می‌شود.' : 'Permissions are fixed by this role.'}
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {Object.keys(PERMISSION_LABELS).filter(perm => user.role === 'viewer' && perm === 'export_reports').map(perm => {
+        {Object.keys(PERMISSION_LABELS).filter(perm => canEditAdminPermissions || (user.role === 'viewer' && perm === 'export_reports')).map(perm => {
           const label = lang === 'fa' ? PERMISSION_LABELS[perm].fa : PERMISSION_LABELS[perm].en;
           const checked = isSuper || (isRoleFixed ? (user.role === 'admin' || user.role === 'manager') : perms.has(perm));
           return (
@@ -10277,6 +10235,15 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
     } catch (e: any) {
       showToast(e?.message || t('toast.error'));
     }
+  };
+
+  const handleResetPassword = async (u: User) => {
+    const nextPassword = window.prompt(`رمز جدید برای «${u.username}» را وارد کنید (حداقل ۸ نویسه):`);
+    if (nextPassword === null) return;
+    if (nextPassword.length < 8) { showToast('رمز عبور باید حداقل ۸ نویسه باشد'); return; }
+    if (!window.confirm(`رمز عبور کاربر «${u.username}» بازنشانی شود؟ نشست‌های فعال او باطل خواهند شد.`)) return;
+    try { await api.updateUser(u.id, { newPassword: nextPassword }); showToast(`رمز عبور «${u.username}» بازنشانی شد`); }
+    catch (e: any) { showToast(e?.message || 'بازنشانی رمز عبور ناموفق بود'); }
   };
 
   const roleLabel: Record<string, string> = { admin: 'ادمین', manager: 'مدیر', viewer: 'کاربر مشاهده‌گر' };
@@ -10510,7 +10477,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                 <select
                   value={u.role}
                   onChange={(e) => handleChangeRole(u, e.target.value)}
-                  disabled={u.id === currentUser.id || u.isSuperAdmin || false}
+                  disabled={u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)}
                   style={{
                     background: 'rgba(255, 255, 255, 0.1)',
                     border: '1px solid rgba(255, 255, 255, 0.25)',
@@ -10520,8 +10487,8 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     color: '#f0fdf4',
                     outline: 'none',
                     fontFamily: 'inherit',
-                    cursor: (u.id === currentUser.id || u.isSuperAdmin || false) ? 'not-allowed' : 'pointer',
-                    opacity: (u.id === currentUser.id || u.isSuperAdmin || false) ? 0.6 : 1,
+                    cursor: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)) ? 'not-allowed' : 'pointer',
+                    opacity: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)) ? 0.6 : 1,
                   }}
                   title={u.isSuperAdmin ? t('settings.users.cannotChangeSuper') : u.id === currentUser.id ? 'نمی‌توانید نقش خودتان را تغییر دهید' : 'تغییر نقش'}
                 >
@@ -10530,7 +10497,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                   <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین</option>
                 </select>
                 {/* Suspend/Activate button — only for admins, not for super admin or self */}
-                {(currentUser.role === 'admin' || currentUser.isSuperAdmin) && u.role === 'admin' && !u.isSuperAdmin && u.id !== currentUser.id && (
+                {(currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin) && !u.isSuperAdmin && u.id !== currentUser.id && !(currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) && !(currentUser.role === 'manager' && u.role === 'manager') && (
                   <button
                     onClick={() => handleToggleSuspend(u)}
                     className="p-2 rounded-lg transition-colors flex-shrink-0"
@@ -10553,14 +10520,19 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     )}
                   </button>
                 )}
-                {/* Delete button — disabled for super admin and self */}
+                {(currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin) && u.id !== currentUser.id && !u.isSuperAdmin && !(currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) && !(currentUser.role === 'manager' && u.role === 'manager') && (
+                  <button onClick={() => handleResetPassword(u)} className="px-2.5 py-2 rounded-lg text-xs font-bold flex-shrink-0" style={{ color: '#fcd34d', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)' }}>
+                    🔑 بازنشانی رمز
+                  </button>
+                )}
+                {/* Delete button — disabled for super admin, self, and protected manager accounts */}
                 <button
                   onClick={() => handleDelete(u)}
-                  disabled={u.id === currentUser.id || u.isSuperAdmin || false}
+                  disabled={u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)}
                   className="p-2 rounded-lg transition-colors flex-shrink-0"
                   style={{
-                    color: (u.id === currentUser.id || u.isSuperAdmin) ? 'rgba(107, 143, 122, 0.4)' : '#dc2626',
-                    background: (u.id === currentUser.id || u.isSuperAdmin) ? 'transparent' : 'rgba(220, 38, 38, 0.1)',
+                    color: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager')) ? 'rgba(107, 143, 122, 0.4)' : '#dc2626',
+                    background: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager')) ? 'transparent' : 'rgba(220, 38, 38, 0.1)',
                     border: '1px solid rgba(220, 38, 38, 0.25)',
                     cursor: (u.id === currentUser.id || u.isSuperAdmin || false) ? 'not-allowed' : 'pointer',
                     opacity: (u.id === currentUser.id || u.isSuperAdmin) ? 0.4 : 1,
@@ -10573,8 +10545,9 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                   </svg>
                 </button>
               {/* Viewer PDF export permission is managed by admins only. */}
-              {u.role === 'viewer' && currentUser.role === 'admin' && !u.isSuperAdmin && (
+              {((u.role === 'viewer' && (currentUser.role === 'admin' || currentUser.role === 'manager')) || (u.role === 'admin' && currentUser.role === 'manager')) && !u.isSuperAdmin && (
                 <PermissionsPanel
+                  key={`${u.id}-${(u.permissions || []).join(',')}`}
                   user={u}
                   currentUser={currentUser}
                   onSaved={(perms) => {
