@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+
+const originalFetch = globalThis.fetch;
+try {
+  const { translateWithGoogle } = await import('../src/lib/translation-fallback.ts');
+  globalThis.fetch = async (input) => {
+    assert.match(String(input), /translate\.googleapis\.com/);
+    return new Response(JSON.stringify([[['این یک ترجمه فارسی است', 'This is a Persian translation']]]), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  assert.equal(await translateWithGoogle('This is a Persian translation'), 'این یک ترجمه فارسی است',
+    'Google fallback must parse the provider response and return Persian text');
+
+  globalThis.fetch = async () => new Response(JSON.stringify([[['English only output', 'test']]]), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+  assert.equal(await translateWithGoogle('test'), null,
+    'Non-Persian provider output must be rejected so the original text is preserved');
+
+  globalThis.fetch = async () => { throw new Error('simulated provider outage'); };
+  assert.equal(await translateWithGoogle('test'), null,
+    'Provider outage must be handled without throwing into the form');
+  console.log('PASS translation fallback provider: Persian parsing, non-Persian rejection, and provider outage handling.');
+} finally {
+  globalThis.fetch = originalFetch;
+}
