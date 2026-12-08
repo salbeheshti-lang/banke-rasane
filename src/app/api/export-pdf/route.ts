@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
 import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
+import { todayJalali, formatJalaliLong, formatJalaliShort } from '@/lib/jalali-date';
+import { faNum } from '@/lib/persian-text';
 
 export const runtime = 'nodejs';
 
@@ -22,7 +24,7 @@ export async function POST(request: NextRequest) {
   // PDFs from caller-supplied show data — a minor abuse vector. ---
   const gate = await gatePermission(request, 'export_reports');
   if (!gate.ok) {
-    return NextResponse.json({ error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' }, { status: gate.status });
+    return NextResponse.json({ error: gate.status === 401 ? 'احراز هویت لازم است' : gate.status === 503 ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' }, { status: gate.status });
   }
   const user = gate.user;
   try {
@@ -85,8 +87,10 @@ interface PDFOptions {
 
 function generatePDFHtml(shows: any[], opts: PDFOptions): string {
   const now = new Date();
-  const faDate = now.toLocaleDateString('fa-IR', { year: 'numeric', month: 'long', day: 'numeric' });
-  const faDateShort = now.toLocaleDateString('fa-IR');
+  // Pure-JS Jalali conversion — the runtime's fa-IR calendar data cannot be
+  // trusted on bundled Bun/Node builds (stripped ICU returns Gregorian).
+  const faDate = formatJalaliLong(todayJalali());
+  const faDateShort = formatJalaliShort(todayJalali());
   const docId = `BR-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}-${shows.length}`;
   const total = shows.length;
 
@@ -190,12 +194,12 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
 
         <div class="cover-stats">
           <div class="cover-stat">
-            <div class="cover-stat-num">${total.toLocaleString('fa-IR')}</div>
+            <div class="cover-stat-num">${faNum(total)}</div>
             <div class="cover-stat-label">برنامهٔ تلویزیونی</div>
           </div>
           <div class="cover-stat-divider"></div>
           <div class="cover-stat">
-            <div class="cover-stat-num">${sortedCategories.length.toLocaleString('fa-IR')}</div>
+            <div class="cover-stat-num">${faNum(sortedCategories.length)}</div>
             <div class="cover-stat-label">دستهٔ ژانری</div>
           </div>
           <div class="cover-stat-divider"></div>
@@ -236,7 +240,7 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
       <div class="toc-list">
         ${tocItems.map(t => `
           <div class="toc-item">
-            <span class="toc-num">${t.num.toLocaleString('fa-IR')}</span>
+            <span class="toc-num">${faNum(t.num)}</span>
             <span class="toc-title">${t.title}</span>
             <span class="toc-dots"></span>
             <span class="toc-page">${t.page}</span>
@@ -254,20 +258,20 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
         <h2 class="section-title">خلاصه اجرایی</h2>
       </div>
       <p>
-        گزارش پیش رو، حاصل بررسی و طبقه‌بندی <strong>${total.toLocaleString('fa-IR')}</strong> برنامهٔ تلویزیونی در قالب
-        <strong>${sortedCategories.length.toLocaleString('fa-IR')}</strong> دستهٔ ژانری است که در آرشیو تخصصی بانک رسانه نگهداری
+        گزارش پیش رو، حاصل بررسی و طبقه‌بندی <strong>${faNum(total)}</strong> برنامهٔ تلویزیونی در قالب
+        <strong>${faNum(sortedCategories.length)}</strong> دستهٔ ژانری است که در آرشیو تخصصی بانک رسانه نگهداری
         می‌شود. هدف این آرشیو، فراهم‌آوردن مرجعی جامع و قابل‌استناد از برنامه‌های گفتگومی، تخصصی، فرهنگی، سرگرمی و رئالیتی
         تلویزیونی است تا به مطالعهٔ تطبیقی، تحلیل دکور و صحنه، و تصمیم‌گیری در حوزهٔ تولید محتوا کمک کند.
       </p>
       <p>
         داده‌ها از دو منبع تأییدشده گردآوری شده‌اند: فایل اکسل دسته‌بندی دکور که مشخصات فنی صحنه را در بر دارد، و فایل PDF
-        توضیحات فارسی که روایت متنی هر برنامه را شامل می‌شود. در مجموع <strong>${(bySource.pdf + bySource.web).toLocaleString('fa-IR')}</strong>
-        برنامه دارای تصویر مرجع (از PDF یا منابع وب) و <strong>${bySource.text.toLocaleString('fa-IR')}</strong> برنامه با تحلیل متنی
+        توضیحات فارسی که روایت متنی هر برنامه را شامل می‌شود. در مجموع <strong>${faNum((bySource.pdf + bySource.web))}</strong>
+        برنامه دارای تصویر مرجع (از PDF یا منابع وب) و <strong>${faNum(bySource.text)}</strong> برنامه با تحلیل متنی
         ثبت شده‌اند. این تنوع منابع، اعتبار داده‌ها را در سطح قابل‌قبولی نگه می‌دارد.
       </p>
       <p>
         بزرگ‌ترین دستهٔ ژانری، <strong>${escapeHtml(sortedCategories[0]?.[0] || '—')}</strong> با
-        <strong>${(sortedCategories[0]?.[1]?.length || 0).toLocaleString('fa-IR')}</strong> برنامه است و پس از آن دسته‌های
+        <strong>${faNum((sortedCategories[0]?.[1]?.length || 0))}</strong> برنامه است و پس از آن دسته‌های
         <strong>${escapeHtml(sortedCategories[1]?.[0] || '—')}</strong> و
         <strong>${escapeHtml(sortedCategories[2]?.[0] || '—')}</strong> قرار دارند. این تمرکز نشان می‌دهد که بخش عمده‌ای از
         آرشیو به برنامه‌های گفتگومی و مصاحبه‌محور اختصاص دارد که با ماهیت آرشیو همخوانی دارد. در ادامه، گزارش به تحلیل
@@ -277,8 +281,8 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
       <div class="highlight-box">
         <div class="highlight-title">نکات کلیدی</div>
         <ul class="highlight-list">
-          <li>حجم آرشیو: <strong>${total.toLocaleString('fa-IR')}</strong> برنامه در <strong>${sortedCategories.length.toLocaleString('fa-IR')}</strong> دستهٔ ژانری</li>
-          <li>پراکندگی منبع داده: <strong>${bySource.pdf.toLocaleString('fa-IR')}</strong> PDF، <strong>${bySource.web.toLocaleString('fa-IR')}</strong> وب، <strong>${bySource.text.toLocaleString('fa-IR')}</strong> متنی</li>
+          <li>حجم آرشیو: <strong>${faNum(total)}</strong> برنامه در <strong>${faNum(sortedCategories.length)}</strong> دستهٔ ژانری</li>
+          <li>پراکندگی منبع داده: <strong>${faNum(bySource.pdf)}</strong> PDF، <strong>${faNum(bySource.web)}</strong> وب، <strong>${faNum(bySource.text)}</strong> متنی</li>
           <li>بزرگ‌ترین دسته: <strong>${escapeHtml(sortedCategories[0]?.[0] || '—')}</strong> (<strong>${((sortedCategories[0]?.[1]?.length || 0) / total * 100).toFixed(0)}%</strong> از کل)</li>
           <li>گزارش شامل توضیحات فارسی، مشخصات دکور و تحلیل آماری است</li>
         </ul>
@@ -325,12 +329,12 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
         <div class="method-card">
           <div class="method-icon">🖼</div>
           <h4>منبع ۳: تصاویر مرجع</h4>
-          <p>${bySource.pdf.toLocaleString('fa-IR')} برنامه با تصویر PDF و ${bySource.web.toLocaleString('fa-IR')} برنامه با تصویر وب — بقیه با تحلیل متنی.</p>
+          <p>${faNum(bySource.pdf)} برنامه با تصویر PDF و ${faNum(bySource.web)} برنامه با تصویر وب — بقیه با تحلیل متنی.</p>
         </div>
         <div class="method-card">
           <div class="method-icon">🏷</div>
           <h4>طبقه‌بندی ژانری</h4>
-          <p>${sortedCategories.length.toLocaleString('fa-IR')} دستهٔ ژانری بر اساس محتوای tematique و مشخصات دکور — چندژانری‌ها بر اساس ژانر غالب.</p>
+          <p>${faNum(sortedCategories.length)} دستهٔ ژانری بر اساس محتوای tematique و مشخصات دکور — چندژانری‌ها بر اساس ژانر غالب.</p>
         </div>
       </div>
     </section>
@@ -354,7 +358,7 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
         <div class="bar-track">
           <div class="bar-fill" style="width: ${(v / max * 100).toFixed(1)}%; background: ${color};"></div>
         </div>
-        <div class="bar-value">${v.toLocaleString('fa-IR')} <span class="bar-pct">(${(v / t * 100).toFixed(0)}%)</span></div>
+        <div class="bar-value">${faNum(v)} <span class="bar-pct">(${(v / t * 100).toFixed(0)}%)</span></div>
       </div>
     `).join('');
   };
@@ -369,7 +373,7 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
       <div class="stat-grid">
         ${statCards.map(s => `
           <div class="stat-card" style="border-top: 4px solid ${s.color};">
-            <div class="stat-num" style="color: ${s.color};">${s.value.toLocaleString('fa-IR')}</div>
+            <div class="stat-num" style="color: ${s.color};">${faNum(s.value)}</div>
             <div class="stat-label">${s.label}</div>
           </div>
         `).join('')}
@@ -414,7 +418,7 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
         <h2 class="section-title">تحلیل توزیع ژانرها</h2>
       </div>
       <p>
-        در این بخش، توزیع برنامه‌ها در <strong>${sortedCategories.length.toLocaleString('fa-IR')}</strong> دستهٔ ژانری
+        در این بخش، توزیع برنامه‌ها در <strong>${faNum(sortedCategories.length)}</strong> دستهٔ ژانری
         به‌تفصیل بررسی می‌شود. هر دسته با شمارش برنامه‌ها، سهم نسبتی از کل آرشیو، و معرفی کوتاه برنامه‌های شاخص ارائه
         می‌شود. نمودار میله‌ای زیر، توزیع کامل را به‌صورت بصری نمایش می‌دهد.
       </p>
@@ -431,16 +435,16 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
         return `
           <div class="genre-block">
             <div class="genre-block-header">
-              <span class="genre-block-num">${(idx + 1).toLocaleString('fa-IR')}</span>
+              <span class="genre-block-num">${faNum((idx + 1))}</span>
               <h4 class="genre-block-title">${escapeHtml(cat)}</h4>
-              <span class="genre-block-count">${items.length.toLocaleString('fa-IR')} برنامه</span>
+              <span class="genre-block-count">${faNum(items.length)} برنامه</span>
               <span class="genre-block-pct">${pct}٪</span>
             </div>
             <div class="genre-block-bar">
               <div class="genre-block-bar-fill" style="width: ${pct}%;"></div>
             </div>
             <p class="genre-block-desc">
-              این دسته با <strong>${items.length.toLocaleString('fa-IR')}</strong> برنامه، معادل <strong>${pct}٪</strong> از
+              این دسته با <strong>${faNum(items.length)}</strong> برنامه، معادل <strong>${pct}٪</strong> از
               کل آرشیو را در بر می‌گیرد. از برنامه‌های شاخص این دسته می‌توان به ${topShows || '—'} اشاره کرد.
             </p>
           </div>
@@ -492,9 +496,9 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
       <div class="highlight-box">
         <div class="highlight-title">یافته‌های تحلیل دکور</div>
         <ul class="highlight-list">
-          ${topElements.slice(0, 3).map(([e, c]) => `<li>عنصر صحنهٔ پرتکرار: <strong>${escapeHtml(e)}</strong> با ${c.toLocaleString('fa-IR')} مورد</li>`).join('') || '<li>داده‌ای در دسترس نیست.</li>'}
-          ${topMaterials.slice(0, 3).map(([m, c]) => `<li>مادهٔ پرکاربرد: <strong>${escapeHtml(m)}</strong> با ${c.toLocaleString('fa-IR')} مورد</li>`).join('') || ''}
-          ${topColors.slice(0, 3).map(([c, n]) => `<li>رنگ غالب: <strong>${escapeHtml(c)}</strong> با ${n.toLocaleString('fa-IR')} مورد</li>`).join('') || ''}
+          ${topElements.slice(0, 3).map(([e, c]) => `<li>عنصر صحنهٔ پرتکرار: <strong>${escapeHtml(e)}</strong> با ${faNum(c)} مورد</li>`).join('') || '<li>داده‌ای در دسترس نیست.</li>'}
+          ${topMaterials.slice(0, 3).map(([m, c]) => `<li>مادهٔ پرکاربرد: <strong>${escapeHtml(m)}</strong> با ${faNum(c)} مورد</li>`).join('') || ''}
+          ${topColors.slice(0, 3).map(([c, n]) => `<li>رنگ غالب: <strong>${escapeHtml(c)}</strong> با ${faNum(n)} مورد</li>`).join('') || ''}
         </ul>
       </div>
     </section>
@@ -510,29 +514,22 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
         <h2 class="section-title">فهرست تفصیلی برنامه‌ها</h2>
       </div>
       <p>
-        در این بخش، مشخصات کامل <strong>${DETAIL_LIMIT.toLocaleString('fa-IR')}</strong> برنامه از مجموع
-        <strong>${total.toLocaleString('fa-IR')}</strong> برنامهٔ آرشیو ارائه می‌شود. برای هر برنامه، توضیحات فارسی،
-        دسته‌بندی، مشخصات دکور و صحنه و خلاصهٔ تحلیلی آورده شده است. در صورت وجود تصویر مرجع، تصویر نیز درج شده است.
-        ${total > DETAIL_LIMIT ? `<br><br><strong>توجه:</strong> به‌دلیل محدودیت حجم گزارش، تنها ${DETAIL_LIMIT.toLocaleString('fa-IR')} برنامهٔ نخست به‌صورت کامل معرفی شده‌اند. برای مشاهدهٔ کامل همهٔ برنامه‌ها، خروجی Excel یا آرشیو آنلاین را ملاحظه فرمایید.` : ''}
+        در این بخش، مشخصات کامل <strong>${faNum(DETAIL_LIMIT)}</strong> برنامه از مجموع
+        <strong>${faNum(total)}</strong> برنامهٔ آرشیو ارائه می‌شود. برای هر برنامه، توضیحات فارسی،
+        دسته‌بندی، مشخصات دکور و صحنه و خلاصهٔ تحلیلی آورده شده است.
+        ${total > DETAIL_LIMIT ? `<br><br><strong>توجه:</strong> به‌دلیل محدودیت حجم گزارش، تنها ${faNum(DETAIL_LIMIT)} برنامهٔ نخست به‌صورت کامل معرفی شده‌اند. برای مشاهدهٔ کامل همهٔ برنامه‌ها، خروجی Excel یا آرشیو آنلاین را ملاحظه فرمایید.` : ''}
       </p>
 
       ${detailShows.map((s, i) => {
         const desc = s.descriptionFa || s.summary || 'توضیحاتی برای این برنامه ثبت نشده است.';
-        const hasImage = s.images && s.images.length > 0;
         return `
           <article class="program-card-print">
             <div class="program-card-header">
-              <span class="program-card-num">${(i + 1).toLocaleString('fa-IR')}</span>
+              <span class="program-card-num">${faNum((i + 1))}</span>
               <h3 class="program-card-name">${escapeHtml(s.name)}</h3>
-              <span class="program-card-id">شناسه: ${s.num ? s.num.toLocaleString('fa-IR') : (i + 1).toLocaleString('fa-IR')}</span>
+              <span class="program-card-id">شناسه: ${s.num ? faNum(s.num) : faNum((i + 1))}</span>
             </div>
             <div class="program-card-body">
-              ${hasImage ? `
-                <div class="program-card-image">
-                  <img src="${escapeHtml(s.images[0])}" alt="${escapeHtml(s.name)}" onerror="this.style.display='none';" />
-                  <div class="program-card-image-fallback">تصویر بارگذاری نشد</div>
-                </div>
-              ` : ''}
               <div class="program-card-info">
                 <div class="program-card-tags">
                   <span class="tag">${escapeHtml((s.category || 'سایر').replace(/^\d+\.\s*/, ''))}</span>
@@ -566,8 +563,8 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
         <h2 class="section-title">نتیجه‌گیری و پیشنهادها</h2>
       </div>
       <p>
-        آرشیو تخصصی بانک رسانه با <strong>${total.toLocaleString('fa-IR')}</strong> برنامه در
-        <strong>${sortedCategories.length.toLocaleString('fa-IR')}</strong> دستهٔ ژانری، یکی از جامع‌ترین مراجع موجود در
+        آرشیو تخصصی بانک رسانه با <strong>${faNum(total)}</strong> برنامه در
+        <strong>${faNum(sortedCategories.length)}</strong> دستهٔ ژانری، یکی از جامع‌ترین مراجع موجود در
         حوزهٔ برنامه‌های تلویزیونی است. تنوع ژانری از مصاحبه‌محور تا رئالیتی و از خبری تا فرهنگی، امکان مطالعهٔ تطبیقی
         گسترده‌ای را فراهم می‌کند. تحلیل دکور و صحنه نیز الگوهای پرتکرار طراحی صحنه را آشکار ساخته و می‌تواند مبنای
         طراحی برنامه‌های جدید قرار گیرد.
@@ -582,7 +579,7 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
       <div class="highlight-box">
         <div class="highlight-title">پیشنهادهای اجرایی</div>
         <ul class="highlight-list">
-          <li>تکمیل تصاویر مرجع برای ${bySource.text.toLocaleString('fa-IR')} برنامهٔ فاقد تصویر</li>
+          <li>تکمیل تصاویر مرجع برای ${faNum(bySource.text)} برنامهٔ فاقد تصویر</li>
           <li>افزودن قابلیت جستجوی چندبُعدی بر اساس مشخصات دکور</li>
           <li>به‌روزرسانی فصلی آرشیو با برنامه‌های جدید تولیدشده</li>
           <li>تدوین گزارش‌های تخصصی به تفکیک ژانر برای استفادهٔ پژوهشی</li>
@@ -610,7 +607,7 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
         <h2 class="section-title">پیوست: نمایهٔ الفبایی</h2>
       </div>
       <p>
-        در این پیوست، فهرست کامل <strong>${total.toLocaleString('fa-IR')}</strong> برنامه به ترتیب الفبایی ارائه می‌شود.
+        در این پیوست، فهرست کامل <strong>${faNum(total)}</strong> برنامه به ترتیب الفبایی ارائه می‌شود.
         برای هر برنامه، شمارهٔ داخلی و دستهٔ ژانری درج شده است تا جستجو و ارجاع سریع فراهم باشد.
       </p>
       <div class="alpha-grid">
@@ -618,7 +615,7 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
           <div class="alpha-item">
             <span class="alpha-name">${escapeHtml(s.name)}</span>
             <span class="alpha-cat">${escapeHtml((s.category || '').replace(/^\d+\.\s*/, '').substring(0, 30))}</span>
-            <span class="alpha-num">#${(s.num || 0).toLocaleString('fa-IR')}</span>
+            <span class="alpha-num">#${faNum((s.num || 0))}</span>
           </div>
         `).join('')}
       </div>
@@ -630,7 +627,7 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
-<title>${escapeHtml(opts.title)} — ${total.toLocaleString('fa-IR')} برنامه</title>
+<title>${escapeHtml(opts.title)} — ${faNum(total)} برنامه</title>
 <style>
 @font-face {
   font-family: 'Vazirmatn';
