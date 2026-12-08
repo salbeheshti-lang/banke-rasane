@@ -236,7 +236,8 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
       },
       { text: CLIENT_ORGANIZATION_FA, alignment: 'center', fontSize: 9, color: '#334155', margin: [0, 0, 0, 8] },
       // ── BODY.
-      { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', pageBreak: 'before', keepWithNext: true },
+      // ── BODY: headings flow naturally; only the cover has a forced page break.
+      { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', keepWithNext: true },
       {
         table: {
           headerRows: 1,
@@ -251,63 +252,79 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
           ],
         },
         layout: 'lightHorizontalLines',
+        margin: [0, 0, 0, 8],
       },
-      { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', pageBreak: 'before', keepWithNext: true, margin: [0, 10, 0, 6] },
-      {
-        table: {
-          headerRows: 1,
-          widths: [34, 120, 88, 150, '*'],
-          dontBreakRows: false,
-          keepWithHeaderRows: 1,
-          body: [
-            [
-              { text: 'ردیف', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
-              { text: 'نام برنامه', bold: true, color: '#FFFFFF', fillColor: brandGreen },
-              { text: 'دسته‌بندی', bold: true, color: '#FFFFFF', fillColor: brandGreen },
-              { text: 'مشخصات', bold: true, color: '#FFFFFF', fillColor: brandGreen },
-              { text: 'توضیحات', bold: true, color: '#FFFFFF', fillColor: brandGreen },
+      { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', keepWithNext: true, margin: [0, 10, 0, 6] },
+      ...shows.flatMap((show, index) => {
+        const metadata: Array<[string, string]> = [
+          ['کشور', normalizePersianDisplay(text(show.country, ''))],
+          ['منبع', text(show.source, '')],
+          ['اندازه', normalizePersianDisplay(text(show.size, ''))],
+          ['سبک', normalizePersianDisplay(text(show.style, ''))],
+          ['تماشاگر', normalizePersianDisplay(text(show.viewers, ''))],
+          ['جلوه‌ها', normalizePersianDisplay(text(show.effects, ''))],
+          ['چیدمان', normalizePersianDisplay(text(show.layout, ''))],
+          ['نور', normalizePersianDisplay(text(show.lighting, ''))],
+          ['عناصر', normalizePersianDisplay(text(show.elements, ''))],
+          ['مصالح', normalizePersianDisplay(text(show.materials, ''))],
+          ['رنگ', normalizePersianDisplay(text(show.colors, ''))],
+          ['ظرفیت بهره‌برداری', normalizePersianDisplay(text(show.operationalCapacity, ''))],
+          ['برچسب‌ها', text((show.tags || []).join('، '), '')],
+          ['ویدئوها', text((show.videos || []).join('، '), '')],
+          ['یوتیوب', text(show.youtube, '')],
+          ['IMDb', text(show.imdb, '')],
+          ['ویکی‌پدیا', text(show.wikipedia, '')],
+          ['فیلم', show.isFilm ? 'بله' : 'خیر'],
+          ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
+        ].filter(([, value]) => value.trim() !== '');
+        const summary = normalizePersianDisplay(show.summary || '').trim();
+        const description = normalizePersianDisplay(show.descriptionFa || '').trim();
+        const socialPost = normalizePersianDisplay(show.socialPost || '').trim();
+        return [
+          {
+            text: [
+              { text: faDigits(index + 1) + ' ـ ', color: brandGreen, bold: true },
+              { text: fixZwnj(text(show.name)), color: brandGreen, bold: true },
             ],
-            ...shows.map((show, index) => [
-              faDigits(index + 1),
-              fixZwnj(text(show.name)),
-              fixZwnj(cleanCategory(show.category)),
-              { text: [
-                `کشور: ${normalizePersianDisplay(text(show.country))}`,
-                `منبع: ${text(show.source)}`,
-                `اندازه: ${normalizePersianDisplay(text(show.size))}`,
-                `سبک: ${normalizePersianDisplay(text(show.style))}`,
-                `تماشاگر: ${normalizePersianDisplay(text(show.viewers))}`,
-                `جلوه‌ها: ${normalizePersianDisplay(text(show.effects))}`,
-                `چیدمان: ${normalizePersianDisplay(text(show.layout))}`,
-                `نور: ${normalizePersianDisplay(text(show.lighting))}`,
-                `عناصر: ${normalizePersianDisplay(text(show.elements))}`,
-                `مصالح: ${normalizePersianDisplay(text(show.materials))}`,
-                `رنگ: ${normalizePersianDisplay(text(show.colors))}`,
-                `ظرفیت بهره‌برداری: ${normalizePersianDisplay(text(show.operationalCapacity))}`,
-                `برچسب‌ها: ${text((show.tags || []).join('، '))}`,
-                `ویدئوها: ${text((show.videos || []).join('، '))}`,
-                `یوتیوب: ${text(show.youtube)}`,
-                `IMDb: ${text(show.imdb)}`,
-                `ویکی‌پدیا: ${text(show.wikipedia)}`,
-                `متن انتشار: ${normalizePersianDisplay(text(show.socialPost))}`,
-                `فیلم: ${show.isFilm ? 'بله' : 'خیر'}`,
-                `در ژانر دکور: ${show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'}`,
-              ].join('\n'), fontSize: 7.2, lineHeight: 1.05, margin: [1, 1, 1, 1] },
-              { text: [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n') || '—', fontSize: 7.2, lineHeight: 1.05, margin: [1, 1, 1, 1] },
-            ]),
-          ],
-        },
-        layout: {
-          fillColor: (rowIndex: number) => rowIndex > 0 && rowIndex % 2 === 0 ? '#F8FAFC' : null,
-          hLineColor: () => '#DCE5DF',
-          vLineColor: () => '#E8EEE9',
-          paddingLeft: () => 5,
-          paddingRight: () => 5,
-          paddingTop: () => 4,
-          paddingBottom: () => 4,
-        },
-      },
-      { text: 'یادداشت', style: 'section' },
+            fontSize: 12,
+            margin: [0, 12, 0, 2],
+            keepWithNext: true,
+          },
+          { text: fixZwnj(cleanCategory(show.category)), fontSize: 8, color: '#64748B', margin: [0, 0, 0, 6], keepWithNext: metadata.length > 0 || !!summary || !!description },
+          ...(metadata.length ? [{
+            table: {
+              widths: [88, '*'],
+              body: metadata.map(([label, value]) => [
+                { text: label, bold: true, color: '#475569', fillColor: '#F1F5F9', fontSize: 8 },
+                { text: value, color: '#334155', fontSize: 8 },
+              ]),
+            },
+            layout: {
+              hLineColor: () => '#E2E8F0',
+              vLineColor: () => '#E2E8F0',
+              paddingLeft: () => 5,
+              paddingRight: () => 5,
+              paddingTop: () => 3,
+              paddingBottom: () => 3,
+            },
+            margin: [0, 0, 0, 7],
+          }] : []),
+          ...(summary ? [
+            { text: 'خلاصه', bold: true, color: brandGreen, fontSize: 9, margin: [0, 3, 0, 2], keepWithNext: true },
+            { text: summary, fontSize: 9, color: '#334155', lineHeight: 1.2, margin: [0, 0, 0, 6] },
+          ] : []),
+          ...(description ? [
+            { text: 'توضیحات کامل', bold: true, color: brandGreen, fontSize: 9, margin: [0, 3, 0, 2], keepWithNext: true },
+            { text: description, fontSize: 9, color: '#334155', lineHeight: 1.25, margin: [0, 0, 0, 6] },
+          ] : []),
+          ...(socialPost ? [
+            { text: 'متن انتشار', bold: true, color: brandGreen, fontSize: 9, margin: [0, 3, 0, 2], keepWithNext: true },
+            { text: socialPost, fontSize: 8, color: '#475569', lineHeight: 1.2, margin: [0, 0, 0, 8] },
+          ] : []),
+          { canvas: [{ type: 'line', x1: 0, y1: 0, x2: 530, y2: 0, lineWidth: 0.5, lineColor: '#DCE5DF' }], margin: [0, 4, 0, 2] },
+        ];
+      }),
+      { text: 'یادداشت', style: 'section', keepWithNext: true },
       { text: p.reportText || 'این گزارش به‌صورت خودکار از داده‌های انتخاب‌شده در آرشیو بانک رسانه تهیه شده است. اطلاعات و دسته‌بندی‌ها مطابق داده‌های ثبت‌شده در زمان تهیه گزارش هستند.', fontSize: 8, color: '#475569' },
     ],
   };
