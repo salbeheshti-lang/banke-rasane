@@ -3,10 +3,9 @@
 /**
  * 16:9 social cover composer — بانک رسانه.
  *
- * The approved image treatment is retained: original programme artwork,
- * translucent glass highlights, the distinctive multilayer metallic-gold
- * frame, and the two official logos. Only the former banner and programme-name
- * overlay are removed. Legacy title/logo inputs are accepted but never drawn.
+ * Approved final treatment: original programme artwork, one thin gold outline,
+ * and exactly two official logos centred side-by-side at the bottom. No banner,
+ * decorative frame, plaque, or programme-name overlay.
  */
 
 type LogoSource = HTMLImageElement | HTMLCanvasElement;
@@ -55,9 +54,7 @@ function loadFloatingFrameTemplate(): Promise<HTMLImageElement | null> {
 }
 
 /**
- * Reuse the approved emerald/gold floating frame and film-strip architecture.
- * The central glass banner is punched out so the programme photograph remains
- * unobstructed; only its sculptural frame, diagonal layers and film strip stay.
+ * Draw only the approved thin gold outline around the programme artwork.
  */
 async function drawFloatingGlassFrame(ctx: CanvasRenderingContext2D, W: number, H: number): boolean {
   // The approved treatment is one simple, narrow gold outline only.
