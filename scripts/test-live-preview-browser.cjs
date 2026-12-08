@@ -296,7 +296,7 @@ let browser;
         const center = [...checkContext.getImageData(1229, 720, 1, 1).data].slice(0, 3);
         return { dataUrl, goldPixels, center };
       });
-      assert.match(socialCover.dataUrl, /^data:image\\/jpeg;base64,/i, 'Live social preview must produce a JPEG cover');
+      assert.match(socialCover.dataUrl, /^data:image\/jpeg;base64,/i, 'Live social preview must produce a JPEG cover');
       const socialBytes = Buffer.from(socialCover.dataUrl.split(',')[1], 'base64');
       assert.equal(socialBytes[0], 0xff, 'Live social cover must start with JPEG SOI');
       assert.equal(socialBytes[1], 0xd8, 'Live social cover must start with JPEG SOI');
