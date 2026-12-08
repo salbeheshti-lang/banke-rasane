@@ -41,6 +41,30 @@ function resolveApiBase(): string {
   return process.env.BANKRESANEH_API_BASE || 'http://127.0.0.1:3002';
 }
 
+/**
+ * Reconstruct the public origin when Next.js is behind Cloudflare or another
+ * reverse proxy. The browser's selected API origin can equal the public
+ * Worker URL even though req.nextUrl.origin is an internal origin.
+ */
+function getPublicRequestOrigin(req: NextRequest): string | null {
+  try {
+    const forwardedHost = (req.headers.get('x-forwarded-host') || '').split(',')[0].trim();
+    const host = forwardedHost || (req.headers.get('host') || '').trim();
+    if (!host || /[\\s,]/.test(host)) return null;
+    const proto = (req.headers.get('x-forwarded-proto') || req.nextUrl.protocol.replace(':', '') || 'http')
+      .split(',')[0].trim().toLowerCase();
+    if (!/^https?$/.test(proto)) return null;
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return null;
+  }
+}
+
+/** The configured API is the authoritative owner of sessions and tokens. */
+export function getConfiguredApiBase(): string {
+  return resolveApiBase();
+}
+
 function resolveAllowedOrigins(): string {
   try {
     const env = getCloudflareContext().env as { BANKRESANEH_ALLOWED_API_ORIGINS?: string };
@@ -75,6 +99,8 @@ export function getApiBaseForRequest(req: NextRequest): string | null {
   // A same-origin value means the client is using the site's reverse proxy.
   // Use the server's configured API target to avoid recursively calling Next.
   if (candidate.origin === req.nextUrl.origin) return configured.origin;
+  const publicOrigin = getPublicRequestOrigin(req);
+  if (publicOrigin && candidate.origin === publicOrigin) return configured.origin;
   if (candidate.origin === configured.origin) return configured.origin;
 
   // On Cloudflare, BANKRESANEH_ALLOWED_API_ORIGINS is also a runtime binding.
