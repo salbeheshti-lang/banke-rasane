@@ -27,6 +27,7 @@
     "cloudflare:preview": "bun run cloudflare:build && opennextjs-cloudflare preview",
     "cloudflare:deploy": "bun run cloudflare:build && opennextjs-cloudflare deploy",
     "test:export": "node scripts/test-export-formats.cjs",
+    "test:preview-output-contracts": "node scripts/test-preview-output-contracts.cjs",
     "test:social-post-client": "node scripts/test-social-post-client.mjs",
     "test:social-cover-client": "node scripts/test-social-cover-client.mjs",
     "test:social-publish-route": "node scripts/test-social-publish-route.mjs",
