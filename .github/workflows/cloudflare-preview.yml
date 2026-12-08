@@ -75,7 +75,7 @@ jobs:
       - name: Deploy isolated preview Worker
         if: steps.config.outputs.ready == 'true'
         run: |
-          bunx wrangler deploy --name bankresaneh-visual-preview \
+          bunx wrangler deploy --name bankresaneh-visual-preview-qa \
             --var "BANKRESANEH_API_BASE:${BANKRESANEH_API_BASE}" \
             --var "BANKRESANEH_ALLOWED_API_ORIGINS:${BANKRESANEH_ALLOWED_API_ORIGINS}"
         env:
