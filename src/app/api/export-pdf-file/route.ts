@@ -423,7 +423,7 @@ export async function POST(request: NextRequest) {
         // starts the body on a fresh page without leaving a blank page when
         // the info page happens to end exactly at a page boundary.
         // ────────────────────────────────────────────────────────────────
-        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section' },
+        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', pageBreak: 'before', keepWithNext: true },
         {
           table: {
             headerRows: 1,
