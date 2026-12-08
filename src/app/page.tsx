@@ -5079,13 +5079,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
         return;
       }
-      const res = await fetch('/api/translate', {
+      const res = await fetchWithSessionRecovery('/api/translate', {
         method: 'POST',
         // Permission-guarded route (add_shows/edit_shows).
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ fields: translationFields }),
       });
-      const data = await res.json();
+      if (await confirmSessionExpiry(res)) return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && !data.error) {
+        showToast(`خطای ترجمه: درخواست با کد ${res.status} ناموفق بود؛ متن اصلی حفظ شد.`);
+        return;
+      }
       if (data.error) {
         showToast(`خطای ترجمه: ${data.error}`);
       } else if (data.translations) {
