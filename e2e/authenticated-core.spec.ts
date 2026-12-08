@@ -185,5 +185,11 @@ test('authenticated app shell, edit persistence, real PDF preview, and video tri
   expect(persistedVideo.status()).toBe(200);
   const persistedVideoData = await persistedVideo.json();
   const videoShow = persistedVideoData.shows?.find((show: { num: number }) => Number(show.num) === FIXTURE_NUM);
-  expect(videoShow?.videos?.some((url: string) => url.startsWith('data:video/mp4;base64,'))).toBeTruthy();
+  // The transcoded clip is persisted either as a media-storage reference
+  // (/api/media/<uuid> — the preferred form when local media storage is
+  // enabled, streamed with byte-range support) or as an inline data URL.
+  // Both prove the clip survived the round-trip through the archive.
+  expect(videoShow?.videos?.some((url: string) =>
+    url.startsWith('data:video/mp4;base64,') || /^\/api\/media\/[0-9a-f-]{36}$/i.test(url)
+  )).toBeTruthy();
 });

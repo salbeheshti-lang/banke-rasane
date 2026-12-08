@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { gatePermission, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
+import { getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 
@@ -7,14 +7,14 @@ export const runtime = 'nodejs';
 // narrow proxy: credentials, destination IDs, captions and media are never
 // accepted from the browser. The API resolves the caller's saved credential
 // and builds the post from immutable archive records.
+//
+// Authorization is enforced by the API service per destination, where the
+// credential store lives: the OFFICIAL channel requires a designated
+// publisher (or an admin), while PERSONAL publishing is open to every
+// authenticated user and answers 404 until they configure their own bot.
+// Gating here with a single permission would break that split, so this route
+// only rejects anonymous callers and forwards the session token upstream.
 export async function POST(request: NextRequest) {
-  // Bot credentials and direct publishing are restricted to administrators.
-  // Editors may export reports, but must never be able to submit or verify
-  // a Bale/Telegram bot token through this endpoint.
-  const gate = await gatePermission(request, 'manage_settings');
-  if (!gate.ok) {
-    return NextResponse.json({ ok: false, error: gate.status === 401 ? 'احراز هویت لازم است' : gate.status === 503 ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید' : 'دسترسی غیرمجاز — مدیریت ربات انتشار فقط برای مدیران مجاز است' }, { status: gate.status });
-  }
   const authorization = request.headers.get('Authorization') || '';
   if (!authorization.startsWith('Bearer ')) {
     return NextResponse.json({ ok: false, error: 'احراز هویت لازم است' }, { status: 401 });
