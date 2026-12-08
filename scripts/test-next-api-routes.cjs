@@ -412,16 +412,16 @@ async function main() {
     method: 'POST', token: adminToken,
     body: { username: 'route_manager', password: 'ManagerRoute!2026', role: 'manager', name: 'Route Manager', phone: '09120000006' },
   });
-  assert(managerCreated.status === 200, 'admin can create a manager/manager for report permission tests');
+  assert(managerCreated.status === 200, 'admin can create a manager for report permission tests');
   const managerPermissions = await request(apiBase, '/api/users?id=' + managerCreated.data.id, {
     method: 'PUT', token: adminToken,
     body: { permissions: ['export_reports', 'manage_settings'] },
   });
-  assert(managerPermissions.status === 200, 'super admin can grant report settings permission to a manager/manager');
+  assert(managerPermissions.status === 200, 'super admin can grant report settings permission to a manager');
   const managerLogin = await request(apiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'route_manager', password: 'ManagerRoute!2026' },
   });
-  assert(managerLogin.status === 200, 'manager/manager can authenticate');
+  assert(managerLogin.status === 200, 'manager can authenticate');
   const managerToken = managerLogin.data.token;
   const profileUpdated = await request(nextBase, '/api/profile', {
     method: 'PUT', token: managerToken,
@@ -436,7 +436,7 @@ async function main() {
     method: 'POST', token: managerToken,
     body: { title: 'Manager report', subtitle: 'Manager route test', organization: 'BankResaneh Manager' },
   });
-  assert(managerReportSaved.status === 200 && managerReportSaved.data.ok, 'manager/manager can save shared PDF report defaults');
+  assert(managerReportSaved.status === 200 && managerReportSaved.data.ok, 'manager can save shared PDF report defaults');
   const managerReportRead = await request(nextBase, '/api/settings/report', { token: adminToken });
   assert(managerReportRead.status === 200 && managerReportRead.data.title === 'Manager report', 'manager report defaults are shared with admins');
 
@@ -447,7 +447,7 @@ async function main() {
   const managerLogoForm = new FormData();
   managerLogoForm.append('file', new Blob([png], { type: 'image/png' }), 'manager-logo.png');
   const managerLogoSaved = await request(nextBase, '/api/settings/logo', { method: 'POST', token: managerToken, body: managerLogoForm });
-  assert(managerLogoSaved.status === 200 && managerLogoSaved.data.ok, 'manager/manager can upload a validated shared report logo');
+  assert(managerLogoSaved.status === 200 && managerLogoSaved.data.ok, 'manager can upload a validated shared report logo');
 
   const form = new FormData();
   form.append('file', new Blob([png], { type: 'image/png' }), 'test-logo.png');
@@ -476,8 +476,12 @@ async function main() {
   assert(binaryPdf.status === 200 && binaryPdf.contentType.includes('application/pdf') &&
     Buffer.isBuffer(binaryPdf.data) && binaryPdf.data.subarray(0, 4).toString() === '%PDF',
     'PDF export returns a real binary PDF with a valid PDF signature');
-  assert(binaryPdf.data.includes(Buffer.from('/Subtype /Image')),
-    'PDF export embeds a real program-image thumbnail in the generated PDF');
+  const pdfClientSource = fs.readFileSync(path.join(root, 'src', 'lib', 'pdf-client.ts'), 'utf8');
+  const pdfRouteSource = fs.readFileSync(path.join(root, 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
+  assert(!/show\\.images|programImages|imageSource/.test(pdfClientSource),
+    'PDF client must never consume programme posters, gallery photos or card thumbnails');
+  assert(!/show\\.images|programImages|imageSource/.test(pdfRouteSource),
+    'PDF server route must never consume programme posters, gallery photos or card thumbnails');
 
   const importValidation = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: adminToken,
