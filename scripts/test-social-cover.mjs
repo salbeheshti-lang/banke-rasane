@@ -9,26 +9,31 @@ const metadata = await sharp(cover).metadata();
 assert.equal(metadata.format, 'jpeg', 'social cover must be delivered as JPEG');
 assert.equal(metadata.width, 1920, 'social cover width must be 1920');
 assert.equal(metadata.height, 1080, 'social cover height must be 1080');
-assert(cover.length > 50_000, 'social cover must contain the artwork, gold frame and both official logos');
-const framePixels = await sharp(cover).extract({ left: 530, top: 570, width: 1390, height: 420 }).removeAlpha().raw().toBuffer();
+assert(cover.length > 50_000, 'social cover must contain the artwork and both official logos');
+
+const topEdge = await sharp(cover).extract({ left: 0, top: 10, width: 1920, height: 10 }).removeAlpha().raw().toBuffer();
 let goldPixels = 0;
-for (let i = 0; i < framePixels.length; i += 3) {
-  const [red, green, blue] = framePixels.subarray(i, i + 3);
+for (let i = 0; i < topEdge.length; i += 3) {
+  const [red, green, blue] = topEdge.subarray(i, i + 3);
   if (red > green * 1.05 && green > blue * 1.1 && red > 100) goldPixels += 1;
 }
-assert(goldPixels > 100, 'the floating architecture must retain its metallic-gold frame and film-strip details');
-const photoHolePixel = await sharp(cover).extract({ left: 1229, top: 720, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
-assert(Math.abs(photoHolePixel[0] - 20) < 12 && Math.abs(photoHolePixel[1] - 100) < 12 && Math.abs(photoHolePixel[2] - 200) < 12,
-  'the central banner surface must be transparent so the original programme photo remains visible');
+assert(goldPixels > 1000, 'a thin gold outline must run around the image edge');
+
+const centrePixel = await sharp(cover).extract({ left: 960, top: 540, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+assert(Math.abs(centrePixel[0] - 20) < 12 && Math.abs(centrePixel[1] - 100) < 12 && Math.abs(centrePixel[2] - 200) < 12,
+  'the centre of the original programme photo must remain unobstructed');
+
 const lowerPhotoPixel = await sharp(cover).extract({ left: 200, top: 1000, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
 assert(Math.abs(lowerPhotoPixel[0] - 20) < 24 && Math.abs(lowerPhotoPixel[1] - 100) < 24 && Math.abs(lowerPhotoPixel[2] - 200) < 24,
-  'the lower programme photo must remain full-brightness without a dark footer band');
+  'the lower photo must remain full-brightness with no banner or footer band');
+
 const source = await readFile(new URL('../mini-services/api-service/social-cover.mjs', import.meta.url), 'utf8');
-assert.match(source, /asset\('banke-rasane-logo\.png'\)/, 'BankResaneh logo must be included');
-assert.match(source, /assetFirstAvailable\(\['client-logo-white\.png', 'client-logo\.png'\]\)/, 'organization logo must include white and color fallback variants');
-assert.match(source, /asset\('social-banner-template\.png'\)/, 'the approved floating frame/film-strip asset must be reused');
-assert.match(source, /blend: 'dest-out'/, 'the central banner surface must be transparent so the photo remains unobstructed');
-assert.doesNotMatch(source, /titleSvg|programName/, 'programme-name lettering must stay removed');
-assert.match(source, /plaqueSvg/, 'logo lockup uses a local light-gold plaque');
-assert.doesNotMatch(source, /fadeSvg|scrimSvg|linearGradient id="footer"/, 'social cover must not add a dark footer or logo scrim');
-console.log('PASS 16:9 gold-frame social cover with both official logos and no banner/programme title.');
+assert.match(source, /asset\\('banke-rasane-logo\\.png'\\)/, 'BankResaneh logo must be included');
+assert.match(source, /assetFirstAvailable\\(\\['client-logo-white\\.png', 'client-logo\\.png'\\]\\)/, 'organization logo must include white and color fallback variants');
+assert.match(source, /stroke=\\"#D6AE52\\" stroke-width=\\"5\\"/, 'the border must be a five-pixel gold outline');
+assert.match(source, /const centerX = Math\\.round\\(WIDTH \\/ 2\\)/, 'both logos must be centered as one bottom lockup');
+assert.match(source, /const logoTop = HEIGHT - 100/, 'the logo lockup must sit at the bottom edge');
+assert.doesNotMatch(source, /social-banner-template|plaqueSvg|film-strip|titleSvg|programName|scrimSvg|fadeSvg/,
+  'social cover must not include a banner, plaque, film strip, title, or scrim');
+
+console.log('PASS 16:9 minimal social cover: full artwork, thin gold border, two centered bottom logos, no banner.');
