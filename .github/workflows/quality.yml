@@ -83,6 +83,9 @@ jobs:
       - name: Test Persian translation provider fallback
         run: bun run test:translation-provider
 
+      - name: Test partial LLM and per-field Persian translation recovery
+        run: bun run test:translation-pipeline
+
       - name: Verify backend translation rate-limit concurrency and persistence
         run: bun run test:rate-limit
 
