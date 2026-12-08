@@ -33,26 +33,6 @@ export interface SocialCoverInput {
 const APP_LOGO_URL = '/banke-rasane-logo.png';
 let appLogoPromise: Promise<HTMLImageElement | null> | null = null;
 
-function loadFloatingFrameTemplate(): Promise<HTMLImageElement | null> {
-  if (!floatingFramePromise) {
-    floatingFramePromise = new Promise((resolve) => {
-      if (typeof window === 'undefined') return resolve(null);
-      const image = new window.Image();
-      image.onload = () => {
-        const loaded = image.naturalWidth > 0 ? image : null;
-        if (!loaded) floatingFramePromise = null;
-        resolve(loaded);
-      };
-      image.onerror = () => {
-        floatingFramePromise = null;
-        resolve(null);
-      };
-      image.src = FLOATING_FRAME_TEMPLATE_URL;
-    });
-  }
-  return floatingFramePromise;
-}
-
 /**
  * Draw only the approved thin gold outline around the programme artwork.
  */
