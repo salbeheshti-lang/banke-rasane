@@ -406,39 +406,39 @@ async function main() {
   assert(!(socialFallback.status === 403 && String(socialFallback.data?.error || '').includes('مجاز نیست')),
     'social publishing proxy never answers the phantom untrusted-origin 403 — it proceeds against the configured backend');
 
-  // The editor role is the app's manager role for day-to-day report work.
+  // The manager role is the app's manager role for day-to-day report work.
   // It has export_reports by default and must be able to save shared PDF defaults.
-  const editorCreated = await request(apiBase, '/api/users', {
+  const managerCreated = await request(apiBase, '/api/users', {
     method: 'POST', token: adminToken,
-    body: { username: 'route_manager', password: 'ManagerRoute!2026', role: 'editor', name: 'Route Manager', phone: '09120000006' },
+    body: { username: 'route_manager', password: 'ManagerRoute!2026', role: 'manager', name: 'Route Manager', phone: '09120000006' },
   });
-  assert(editorCreated.status === 200, 'admin can create a manager/editor for report permission tests');
-  const editorPermissions = await request(apiBase, '/api/users?id=' + editorCreated.data.id, {
+  assert(managerCreated.status === 200, 'admin can create a manager/manager for report permission tests');
+  const managerPermissions = await request(apiBase, '/api/users?id=' + managerCreated.data.id, {
     method: 'PUT', token: adminToken,
     body: { permissions: ['export_reports', 'manage_settings'] },
   });
-  assert(editorPermissions.status === 200, 'super admin can grant report settings permission to a manager/editor');
-  const editorLogin = await request(apiBase, '/api/auth/login', {
+  assert(managerPermissions.status === 200, 'super admin can grant report settings permission to a manager/manager');
+  const managerLogin = await request(apiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'route_manager', password: 'ManagerRoute!2026' },
   });
-  assert(editorLogin.status === 200, 'manager/editor can authenticate');
-  const editorToken = editorLogin.data.token;
+  assert(managerLogin.status === 200, 'manager/manager can authenticate');
+  const managerToken = managerLogin.data.token;
   const profileUpdated = await request(nextBase, '/api/profile', {
-    method: 'PUT', token: editorToken,
+    method: 'PUT', token: managerToken,
     body: { username: 'route_manager_renamed', name: 'Updated Route Manager' },
   });
   assert(profileUpdated.status === 200 && profileUpdated.data.username === 'route_manager_renamed',
     'authenticated manager can update their own username through the selected API backend');
-  const profileRead = await request(nextBase, '/api/profile', { token: editorToken });
+  const profileRead = await request(nextBase, '/api/profile', { token: managerToken });
   assert(profileRead.status === 200 && profileRead.data.username === 'route_manager_renamed',
     'updated profile username persists and is returned by the authenticated profile route');
-  const editorReportSaved = await request(nextBase, '/api/settings/report', {
-    method: 'POST', token: editorToken,
+  const managerReportSaved = await request(nextBase, '/api/settings/report', {
+    method: 'POST', token: managerToken,
     body: { title: 'Manager report', subtitle: 'Manager route test', organization: 'BankResaneh Manager' },
   });
-  assert(editorReportSaved.status === 200 && editorReportSaved.data.ok, 'manager/editor can save shared PDF report defaults');
-  const editorReportRead = await request(nextBase, '/api/settings/report', { token: adminToken });
-  assert(editorReportRead.status === 200 && editorReportRead.data.title === 'Manager report', 'manager report defaults are shared with admins');
+  assert(managerReportSaved.status === 200 && managerReportSaved.data.ok, 'manager/manager can save shared PDF report defaults');
+  const managerReportRead = await request(nextBase, '/api/settings/report', { token: adminToken });
+  assert(managerReportRead.status === 200 && managerReportRead.data.title === 'Manager report', 'manager report defaults are shared with admins');
 
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p2sAAAAASUVORK5CYII=',
@@ -446,8 +446,8 @@ async function main() {
   );
   const managerLogoForm = new FormData();
   managerLogoForm.append('file', new Blob([png], { type: 'image/png' }), 'manager-logo.png');
-  const managerLogoSaved = await request(nextBase, '/api/settings/logo', { method: 'POST', token: editorToken, body: managerLogoForm });
-  assert(managerLogoSaved.status === 200 && managerLogoSaved.data.ok, 'manager/editor can upload a validated shared report logo');
+  const managerLogoSaved = await request(nextBase, '/api/settings/logo', { method: 'POST', token: managerToken, body: managerLogoForm });
+  assert(managerLogoSaved.status === 200 && managerLogoSaved.data.ok, 'manager/manager can upload a validated shared report logo');
 
   const form = new FormData();
   form.append('file', new Blob([png], { type: 'image/png' }), 'test-logo.png');
