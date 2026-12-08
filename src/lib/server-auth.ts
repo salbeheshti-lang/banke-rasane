@@ -149,9 +149,14 @@ export function getApiBaseForRequest(req: NextRequest): string | null {
 }
 
 function hasRolePermission(user: AuthUser, permission: string): boolean {
-  // Admin and manager have broad operational access. The API normalizes any
-  // legacy editor account to a read-only viewer before it reaches this gate.
-  if (user.isSuperAdmin || user.role === 'admin' || user.role === 'manager') return true;
+  // Manager is the senior operational role and retains full access. A manager
+  // may restrict ordinary admin accounts through the API permissions array;
+  // super-admin protection is absolute. Viewers remain read-only except for
+  // explicitly granted report export.
+  if (user.isSuperAdmin || user.role === 'manager') return true;
+  if (user.role === 'admin') {
+    return !Array.isArray(user.permissions) || user.permissions.includes(permission);
+  }
   return user.role === 'viewer' && Array.isArray(user.permissions) && user.permissions.includes(permission);
 }
 
