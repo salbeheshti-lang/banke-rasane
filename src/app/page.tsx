@@ -7501,10 +7501,21 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       }
     }
     let organizationLogoImage: HTMLImageElement | null = null;
-    try {
-      organizationLogoImage = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoWhitePath);
-    } catch {
-      organizationLogoImage = null;
+    const organizationLogoCandidates = [
+      organizationLogoPreviewUrl,
+      CLIENT_BRANDING.logoWhitePath,
+      CLIENT_BRANDING.logoColorPath,
+    ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
+    for (const logoSource of organizationLogoCandidates) {
+      try {
+        organizationLogoImage = await loadImage(logoSource);
+        break;
+      } catch {
+        // Try the next official logo source; never publish an unbranded cover.
+      }
+    }
+    if (!organizationLogoImage) {
+      throw new Error('لوگوی رسمی سازمان بارگذاری نشد؛ انتشار تصویر بدون لوگوی سازمان متوقف شد.');
     }
 
     // ── Compose the cinematic 16:9 cover (1920×1080). ──
