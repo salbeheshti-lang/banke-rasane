@@ -68,6 +68,9 @@ jobs:
           BANKRESANEH_API_BASE: http://127.0.0.1:3002
           BANKRESANEH_ALLOWED_API_ORIGINS: http://127.0.0.1:3002
 
+      - name: Verify real browser PDF output and cross-feature contracts
+        run: bun run test:pdf-client && bun run test:preview-output-contracts
+
       - name: Deploy isolated preview Worker
         if: steps.config.outputs.ready == 'true'
         run: |
