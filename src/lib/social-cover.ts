@@ -59,45 +59,17 @@ function loadFloatingFrameTemplate(): Promise<HTMLImageElement | null> {
  * The central glass banner is punched out so the programme photograph remains
  * unobstructed; only its sculptural frame, diagonal layers and film strip stay.
  */
-async function drawFloatingGlassFrame(ctx: CanvasRenderingContext2D, W: number, H: number): Promise<boolean> {
-  const template = await loadFloatingFrameTemplate();
-  if (!template) return false;
-  const frameW = Math.round(W * 0.72);
-  const frameH = Math.round(frameW * template.naturalHeight / template.naturalWidth);
-  const layer = document.createElement('canvas');
-  layer.width = frameW;
-  layer.height = frameH;
-  const layerCtx = layer.getContext('2d');
-  if (!layerCtx) return false;
-  layerCtx.drawImage(template, 0, 0, frameW, frameH);
-  layerCtx.globalCompositeOperation = 'destination-out';
-  layerCtx.beginPath();
-  layerCtx.moveTo(frameW * (430 / 2474), frameH * (184 / 695));
-  layerCtx.lineTo(frameW * (2135 / 2474), frameH * (194 / 695));
-  layerCtx.lineTo(frameW * (1888 / 2474), frameH * (452 / 695));
-  layerCtx.lineTo(frameW * (286 / 2474), frameH * (444 / 695));
-  layerCtx.closePath();
-  layerCtx.fill();
-  layerCtx.globalCompositeOperation = 'source-over';
-
-  const left = W - frameW;
-  const top = H * 0.54;
+async function drawFloatingGlassFrame(ctx: CanvasRenderingContext2D, W: number, H: number): boolean {
+  // The approved treatment is one simple, narrow gold outline only.
+  // No floating frame, film strip, glass panel, banner, or decorative layers.
+  const inset = Math.max(8, Math.round(Math.min(W, H) * 0.012));
   ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.46)';
-  ctx.shadowBlur = H * 0.018;
-  ctx.shadowOffsetY = H * 0.012;
-  ctx.drawImage(layer, left, top, frameW, frameH);
+  ctx.strokeStyle = '#D6AE52';
+  ctx.lineWidth = Math.max(2, Math.round(Math.min(W, H) * 0.003));
+  ctx.strokeRect(inset, inset, W - inset * 2, H - inset * 2);
   ctx.restore();
   return true;
-}
-
-/** The app's own main logo (بانک رسانه) seated in the cover's footer lockup. */
-const APP_LOGO_URL = '/banke-rasane-logo.png';
-
-let appLogoPromise: Promise<HTMLImageElement | null> | null = null;
-
-/** Load (and cache) the بانک رسانه logo; resolves null on failure. */
-function loadAppLogo(): Promise<HTMLImageElement | null> {
+}function loadAppLogo(): Promise<HTMLImageElement | null> {
   if (!appLogoPromise) {
     appLogoPromise = new Promise((resolve) => {
       if (typeof window === 'undefined') {
@@ -445,73 +417,29 @@ function drawBottomBrandLockup(
   maxTotalW: number
 ) {
   const valid = marks.filter((m): m is PreparedLogo => m !== null && m.sw > 1 && m.sh > 1);
-  if (!valid.length || markH < 6) return;
-  const maxW = markH * 2.9;
+  if (valid.length !== 2 || markH < 6) return;
   const sizes = valid.map((m) => {
     const aspect = m.sw / m.sh;
     let h = markH;
     let w = aspect * h;
-    if (w > maxW) {
-      w = maxW;
-      h = w / aspect;
-    }
+    const maxW = markH * 2.9;
+    if (w > maxW) { w = maxW; h = w / aspect; }
     return { m, w, h };
   });
-  let diamond = markH * 0.17;
-  let gap = markH * 0.42;
-  let totalW =
-    sizes.reduce((sum, s) => sum + s.w, 0) + (sizes.length - 1) * (gap * 2 + diamond);
-  // Keep the two-logo row within the inner gold frame. Scaling everything
-  // as one keeps both official marks optically equal.
+  const gap = markH * 0.38;
+  let totalW = sizes.reduce((sum, item) => sum + item.w, 0) + gap;
   if (maxTotalW > 0 && totalW > maxTotalW) {
     const scale = maxTotalW / totalW;
-    markH *= scale;
-    diamond *= scale;
-    gap *= scale;
-    for (const s of sizes) {
-      s.w *= scale;
-      s.h *= scale;
-    }
-    totalW *= scale;
+    for (const item of sizes) { item.w *= scale; item.h *= scale; }
+    totalW = maxTotalW;
   }
-  const cy = bottomY - markH / 2;
-  // A small light-gold glass plaque keeps both official marks legible.
-  // It is local to the logo lockup: no dark gradient or full-width footer band.
-  const plaquePadX = markH * 0.28;
-  const plaquePadY = markH * 0.18;
-  const plaqueX = cx - totalW / 2 - plaquePadX;
-  const plaqueY = cy - markH / 2 - plaquePadY;
-  const plaqueW = totalW + plaquePadX * 2;
-  const plaqueH = markH + plaquePadY * 2;
-  ctx.save();
-  ctx.shadowColor = 'rgba(35, 25, 8, 0.12)';
-  ctx.shadowBlur = markH * 0.14;
-  ctx.fillStyle = 'rgba(255, 248, 226, 0.28)';
-  ctx.strokeStyle = 'rgba(218, 180, 91, 0.72)';
-  ctx.lineWidth = Math.max(1, markH * 0.018);
-  ctx.beginPath();
-  ctx.roundRect(plaqueX, plaqueY, plaqueW, plaqueH, markH * 0.18);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-  // Marks and separators, laid out left → right.
+  const cy = bottomY - Math.max(...sizes.map((item) => item.h)) / 2;
   let x = cx - totalW / 2;
-  sizes.forEach((s, i) => {
-    seatMark(ctx, s.m, x, cy - s.h / 2, s.w, s.h);
-    x += s.w;
-    if (i < sizes.length - 1) {
-      drawGoldDiamond(ctx, x + gap + diamond / 2, cy, diamond);
-      x += gap * 2 + diamond;
-    }
-  });
-}
-
-/**
- * Compose the approved 16:9 programme image: original artwork, multilayer
- * metallic-gold glass frame and the two official logos. No banner or
- * programme-name lettering is drawn on the image.
- */
-export async function composeSocialCover16x9(input: SocialCoverInput): Promise<HTMLCanvasElement> {
+  for (const item of sizes) {
+    seatMark(ctx, item.m, x, cy - item.h / 2, item.w, item.h);
+    x += item.w + gap;
+  }
+}export async function composeSocialCover16x9(input: SocialCoverInput): Promise<HTMLCanvasElement> {
   const W = input.width ?? 1920;
   const H = input.height ?? 1080;
   try {
