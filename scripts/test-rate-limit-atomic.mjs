@@ -106,23 +106,23 @@ async function main() {
   const persisted = await call('/api/rate-limit/translate', { method: 'POST', token: adminToken });
   assert(persisted.status === 429, 'rate-limit bucket and session persist across API restart');
 
-  // A different viewer account receives an independent quota.
+  // A different manager account receives an independent quota.
   const created = await call('/api/users', {
     method: 'POST',
     token: adminToken,
-    body: { username: 'rate_viewer', password: 'RateViewer!2026', role: 'viewer', name: 'Rate Viewer', phone: '09120000004' },
+    body: { username: 'rate_manager', password: 'RateManager!2026', role: 'manager', name: 'Rate Manager', phone: '09120000004' },
   });
-  assert(created.status === 200, 'admin can create a viewer for per-user quota test');
-  const viewerLogin = await call('/api/auth/login', {
+  assert(created.status === 200, 'admin can create a manager for per-user quota test');
+  const managerLogin = await call('/api/auth/login', {
     method: 'POST',
-    body: { username: 'rate_viewer', password: 'RateViewer!2026' },
+    body: { username: 'rate_manager', password: 'RateManager!2026' },
   });
-  assert(viewerLogin.status === 200, 'viewer can log in without a forced password-change step');
-  const viewerResults = await Promise.all(Array.from({ length: 12 }, () =>
-    call('/api/rate-limit/translate', { method: 'POST', token: viewerLogin.data.token })
+  assert(managerLogin.status === 200, 'manager can log in without a forced password-change step');
+  const managerResults = await Promise.all(Array.from({ length: 12 }, () =>
+    call('/api/rate-limit/translate', { method: 'POST', token: managerLogin.data.token })
   ));
-  assert(viewerResults.filter(result => result.status === 200).length === 10 &&
-    viewerResults.filter(result => result.status === 429).length === 2,
+  assert(managerResults.filter(result => result.status === 200).length === 10 &&
+    managerResults.filter(result => result.status === 429).length === 2,
     'each account receives an independent 10-request quota');
 
   // Reset the admin window directly in SQLite, then verify the next call is allowed.
