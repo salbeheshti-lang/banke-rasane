@@ -236,7 +236,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
       },
       { text: CLIENT_ORGANIZATION_FA, alignment: 'center', fontSize: 9, color: '#334155', margin: [0, 0, 0, 8] },
       // ── BODY.
-      { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section' },
+      { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', pageBreak: 'before', keepWithNext: true },
       {
         table: {
           headerRows: 1,
