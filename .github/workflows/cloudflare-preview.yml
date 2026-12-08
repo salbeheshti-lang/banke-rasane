@@ -71,6 +71,9 @@ jobs:
       - name: Verify translation fallback and per-field recovery
         run: bun run test:translation-provider && bun run test:translation-pipeline
 
+      - name: Verify social cover and complete single-post captions
+        run: bun run test:social-cover && bun run test:social-post
+
       - name: Deploy isolated preview Worker
         if: steps.config.outputs.ready == 'true'
         run: |
