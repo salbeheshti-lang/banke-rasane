@@ -27,4 +27,6 @@ assert.ok(translation.includes('translateFieldsWithFallback') && translation.inc
 assert.ok(sw.includes('bankresaneh-shell-v5'), 'Preview invalidates the previous service-worker shell');
 assert.ok(pdfClient.includes("pageBreak: 'after'"), 'Browser PDF retains its dedicated cover');
 assert.ok(pdfClient.includes('header: () =>') && pdfClient.includes('appLogoDataUrl') && pdfClient.includes('organizationLogoDataUrl'), 'Browser PDF header contains both official logos');
+assert.ok(pdfClient.includes('CLIENT_ORGANIZATION_FA') && pdfRoute.includes('CLIENT_BRANDING.organizationFa'), 'Browser and server PDF headers include the exact organization identity');
+assert.ok(page.includes("assetBlob.type.toLowerCase().startsWith('image/')"), 'PDF logo loader rejects HTML SPA fallbacks instead of embedding them as images');
 console.log('PASS preview output contracts: PDF cover/header, logo fallback, Persian category numbering, social caption, translation fallback, and cache invalidation.');
