@@ -30,15 +30,25 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 //
 // IMPORTANT: this must be called per-request (not at module load) because
 // getCloudflareContext() only works inside a request handler on Workers.
+function normalizeApiBase(value: string): string {
+  const clean = value.trim().replace(/\\/+$/, '');
+  if (!clean) return 'http://127.0.0.1:3002';
+  // Render Blueprint service references expose the service host without a
+  // scheme. Treat that public host as HTTPS; preserve explicit local/remote
+  // URLs exactly as configured.
+  return /^https?:\\/\\//i.test(clean) ? clean : `https://${clean}`;
+}
+
 function resolveApiBase(): string {
   try {
     const env = getCloudflareContext().env as { BANKRESANEH_API_BASE?: string };
     const v = env?.BANKRESANEH_API_BASE?.trim();
-    if (v) return v;
+    if (v) return normalizeApiBase(v);
   } catch {
     // Not in Cloudflare Workers runtime — fall through to process.env.
   }
-  return process.env.BANKRESANEH_API_BASE || 'http://127.0.0.1:3002';
+  const configured = process.env.BANKRESANEH_API_BASE?.trim();
+  return configured ? normalizeApiBase(configured) : 'http://127.0.0.1:3002';
 }
 
 function resolveAllowedOrigins(): string {
