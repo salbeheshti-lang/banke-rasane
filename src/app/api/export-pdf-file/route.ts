@@ -455,7 +455,7 @@ export async function POST(request: NextRequest) {
               ...shows.map((show, index) => [
                 faDigits(index + 1),
                 fixZwnj(text(show.name)),
-                fixZwnj(text(show.category)),
+                fixZwnj(text(show.category).replace(/^\\s*[0-9۰-۹٠-٩]+[.．٫]\\s*/u, '')),
                 [
                   `کشور: ${normalizePersianDisplay(text(show.country))}`,
                   `منبع: ${text(show.source)}`,
