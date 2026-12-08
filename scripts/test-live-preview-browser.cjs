@@ -317,7 +317,8 @@ let browser;
           if (red > green * 1.05 && green > blue * 1.1 && red > 100) goldPixels += 1;
         }
         const center = [...checkContext.getImageData(1229, 720, 1, 1).data].slice(0, 3);
-        return { dataUrl, goldPixels, center };
+        const lowerLeft = [...checkContext.getImageData(200, 1000, 1, 1).data].slice(0, 3);
+        return { dataUrl, goldPixels, center, lowerLeft };
       });
       assert.match(socialCover.dataUrl, /^data:image\/jpeg;base64,/i, 'Live social preview must produce a JPEG cover');
       const socialBytes = Buffer.from(socialCover.dataUrl.split(',')[1], 'base64');
@@ -327,6 +328,8 @@ let browser;
       assert.ok(socialCover.goldPixels > 100, 'Live social cover must visibly retain the approved metallic-gold frame');
       assert.ok(Math.abs(socialCover.center[0] - 20) < 20 && Math.abs(socialCover.center[1] - 100) < 20 && Math.abs(socialCover.center[2] - 200) < 20,
         'Live social cover must keep the central programme photograph unobstructed without the old banner');
+      assert.ok(Math.abs(socialCover.lowerLeft[0] - 20) < 24 && Math.abs(socialCover.lowerLeft[1] - 100) < 24 && Math.abs(socialCover.lowerLeft[2] - 200) < 24,
+        'Live social cover must not darken the lower programme photograph with a footer band');
       diagnostics.socialCover = { result: 'PASS', bytes: socialBytes.length, goldPixels: socialCover.goldPixels, realPublishAttempted: false };
     } else {
       diagnostics.authenticatedArchive = { result: 'NOT_RUN', reason: 'Set PREVIEW_ADMIN_USERNAME and PREVIEW_ADMIN_PASSWORD GitHub Actions secrets to verify the authenticated archive in the live preview.' };
