@@ -252,38 +252,49 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // --- 5. Primary engine: server-side LLM, one call for every field ---
-    let parsed: Record<string, string> | null = await translateWithLlm(toTranslate);
-
-    // --- 6. Fallback engine: free MyMemory, per field ---
+    // --- 5. Primary engine + per-field recovery ---
+    // A provider can return valid JSON while omitting fields or echoing the
+    // source language. Treat each field independently: accept only Persian
+    // output, then retry that field through MyMemory and Google GTX.
+    const primary = await translateWithLlm(toTranslate);
+    const parsed: Record<string, string> = primary && typeof primary === 'object' ? { ...primary } : {};
     let usedFallback = false;
     let usedGoogleFallback = false;
-    if (!parsed) {
-      usedFallback = true;
-      parsed = {};
-      for (const [key, value] of Object.entries(toTranslate)) {
-        let translated = await translateWithMyMemory(key, value);
-        if (translated === null) {
-          // A second independent provider prevents MyMemory quota/outage from
-          // making the Persian-translation action silently unusable.
-          translated = await translateWithGoogle(value);
-          if (translated !== null) usedGoogleFallback = true;
-        }
-        if (translated === null) {
-          warnings.push(`field "${key}": سرویس‌های ترجمه پاسخ ندادند؛ متن اصلی حفظ شد`);
-          continue;
-        }
-        parsed[key] = translated;
+    const failedKeys = new Set<string>();
+
+    for (const [key, value] of Object.entries(toTranslate)) {
+      const primaryValue = typeof parsed[key] === 'string' ? parsed[key].trim() : '';
+      if (primaryValue && PERSIAN_RE.test(primaryValue)) {
+        parsed[key] = fixZwnj(primaryValue);
+        continue;
       }
+
+      usedFallback = true;
+      let translated = await translateWithMyMemory(key, value);
+      if (!translated) {
+        translated = await translateWithGoogle(value);
+        if (translated) usedGoogleFallback = true;
+      }
+
+      if (!translated || !PERSIAN_RE.test(translated)) {
+        failedKeys.add(key);
+        warnings.push(`field "${key}": هیچ‌یک از سرویس‌های ترجمه خروجی فارسی معتبر ندادند؛ متن اصلی حفظ شد`);
+        continue;
+      }
+      parsed[key] = fixZwnj(translated.trim());
     }
 
     // --- 7. Merge + output sanity check + نیم‌فاصله repair ---
     let translatedAny = false;
     for (const [key, value] of Object.entries(toTranslate)) {
+      if (failedKeys.has(key)) {
+        translations[key] = value;
+        continue;
+      }
       const translated = parsed[key];
       if (typeof translated !== 'string' || !translated.trim()) {
         translations[key] = value;
-        if (!usedFallback) warnings.push(`field "${key}": ترجمه دریافت نشد؛ متن اصلی حفظ شد`);
+        warnings.push(`field "${key}": ترجمه دریافت نشد؛ متن اصلی حفظ شد`);
         continue;
       }
       // Reject translations that contain NO Persian/Arabic characters —
