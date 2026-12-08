@@ -156,7 +156,16 @@ let browser;
         body: JSON.stringify({ username: previewUsername, password: previewPassword }),
       });
       const loginData = await loginResponse.json().catch(() => ({}));
-      assert.equal(loginResponse.status, 200, 'Preview admin login must succeed before archive acceptance');
+      if (loginResponse.status !== 200) {
+        diagnostics.authenticatedArchive = {
+          result: 'FAIL',
+          status: loginResponse.status,
+          usernameMatchesSeedAdmin: previewUsername === 'admin',
+          serverError: typeof loginData.error === 'string' ? loginData.error : 'No server error message',
+          // Never include the submitted password or token in diagnostics.
+        };
+        throw new Error('Preview admin login failed: HTTP ' + loginResponse.status + '; usernameMatchesSeedAdmin=' + (previewUsername === 'admin') + '; serverError=' + (loginData.error || 'unknown'));
+      }
       assert.ok(loginData.token, 'Preview login must return a session token');
       const archiveHeaders = { authorization: 'Bearer ' + loginData.token };
       let totalShows = 0;
