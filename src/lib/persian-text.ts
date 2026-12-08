@@ -126,8 +126,8 @@ const COMPOUNDS = new Map<string, string>([
   ['جمعبندی', 'جمع\u200cبندی'],
   ['ویژهبرنامه', 'ویژه\u200cبرنامه'],
   ['دستکم', 'دست\u200cکم'],
-  // «گوشهای» is far more often گوشه‌ای (a corner) than the plural of گوش
-  ['گوشهای', 'گوشه\u200cای'],
+  // Do not guess «گوشهای»: it can mean both «گوش‌های» and «گوشه‌ای».
+  // Ambiguous spellings are intentionally preserved rather than corrupted.
   // MT-joined multi-word phrases (frequency audit of the real archive)
   ['ازجمله', 'از جمله'],
   ['قرارگرفته', 'قرار گرفته'],
@@ -334,6 +334,8 @@ function repairWord(token: string): string {
   if (misplaced) return misplaced;
 
   const bare = token.replace(/\u200c/g, '');
+  // «گوشهای» is genuinely ambiguous: preserve it instead of guessing.
+  if (bare === 'گوشهای') return token;
 
   // 1. Whole-word compound dictionary.
   const compound = COMPOUNDS.get(bare);

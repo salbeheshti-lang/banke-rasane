@@ -9,7 +9,7 @@ name: Security tests
 
 on:
   push:
-    branches: [main, 'fix/**', 'feat/**']
+    branches: [main, 'fix/**', 'feat/**', 'release/exe-ready-current-main-2026-11-27']
     paths:
       - 'mini-services/api-service/**'
       - 'scripts/security-test.sh'
@@ -27,7 +27,7 @@ on:
       - '.github/workflows/create-release-tag.yml'
       - '.github/workflows/security-tests.yml'
   pull_request:
-    branches: [main, 'fix/**', 'feat/**']
+    branches: [main, 'fix/**', 'feat/**', 'release/exe-ready-current-main-2026-11-27']
     paths:
       - 'mini-services/api-service/**'
       - 'scripts/security-test.sh'

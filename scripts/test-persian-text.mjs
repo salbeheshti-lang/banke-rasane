@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { fixZwnj, normalizePersianDisplay } from '../src/lib/persian-text.ts';
+assert.equal(fixZwnj('تختهسیاه دیده میشود'), 'تخته‌سیاه دیده می‌شود');
+assert.equal(fixZwnj('برنامهریزی'), 'برنامه‌ریزی');
+assert.equal(fixZwnj('نمی شود'), 'نمی‌شود');
+assert.equal(fixZwnj('گوشهای'), 'گوشهای');
+assert.equal(fixZwnj('گوش‌های'), 'گوش‌های');
+assert.equal(fixZwnj(fixZwnj('تختهسیاه دیده میشود')), 'تخته‌سیاه دیده می‌شود');
+assert.equal(normalizePersianDisplay('سال  2002تا'), 'سال 2002 تا');
+console.log('PASS Persian typography, ZWNJ ambiguity, and idempotence tests.');

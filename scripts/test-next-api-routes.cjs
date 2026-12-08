@@ -205,29 +205,23 @@ async function main() {
   const anonymousLogo = await request(nextBase, '/api/settings/logo');
   assert(anonymousLogo.status === 401, 'logo endpoint rejects anonymous requests');
 
-  // First-login admin must change the seeded password before using gated routes.
+  // The user's role is final for the session; no forced password-change gate is applied after login.
   const firstLogin = await request(apiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'admin', password: 'admin' },
   });
-  assert(firstLogin.status === 200 && firstLogin.data.user?.mustChangePassword, 'fresh admin login requires a password change');
+  assert(firstLogin.status === 200 && firstLogin.data.user?.mustChangePassword === false, 'fresh admin login has no forced password-change requirement');
   const firstToken = firstLogin.data.token;
-  const blockedFirstLogin = await request(nextBase, '/api/fetch-show-info', {
+  const invalidMetadata = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: firstToken, body: { url: 'not-a-url', isDecor: true },
   });
-  assert(blockedFirstLogin.status === 403, 'Next.js permission routes block first-login sessions until password change');
-  assert(blockedFirstLogin.data.error === 'برای افزودن یا ویرایش برنامه، ابتدا رمز عبور اولیه خود را تغییر دهید', 'metadata import explains the first-login password gate instead of misreporting missing permissions');
-
-  const changed = await request(apiBase, '/api/auth/change-password', {
-    method: 'PUT', token: firstToken,
-    body: { oldPassword: 'admin', newPassword: 'NextRouteTest!2026' },
-  });
-  assert(changed.status === 200 && !!changed.data.token, 'admin password change rotates the session token');
-  const adminToken = changed.data.token;
+  assert(invalidMetadata.status === 400, 'authenticated Next.js metadata route reaches normal input validation immediately after login');
+  assert(!String(invalidMetadata.data.error || '').includes('ابتدا رمز عبور'), 'metadata route does not show a forced password-change prompt');
+  const adminToken = firstToken;
 
   const invalidImageImport = await request(apiBase, '/api/import-image', {
-    method: 'POST', token: adminToken, body: { url: 'https://example.com/not-allowed.png' },
+    method: 'POST', token: adminToken, body: { url: 'https://127.0.0.1/private.png' },
   });
-  assert(invalidImageImport.status === 400, 'Bun image import rejects unapproved hosts before fetching');
+  assert(invalidImageImport.status === 400, 'Bun image import rejects private and loopback hosts before fetching');
   const imageUploadForm = new FormData();
   imageUploadForm.set('file', new Blob([
     '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#167a50"/></svg>',
@@ -245,14 +239,9 @@ async function main() {
   const customFirstLogin = await request(customApiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'admin', password: 'admin' },
   });
-  assert(customFirstLogin.status === 200 && customFirstLogin.data.user?.mustChangePassword, 'custom API starts with its own isolated admin account');
-  const customPasswordChanged = await request(customApiBase, '/api/auth/change-password', {
-    method: 'PUT', token: customFirstLogin.data.token,
-    body: { oldPassword: 'admin', newPassword: 'CustomBackend!2026' },
-  });
-  assert(customPasswordChanged.status === 200 && !!customPasswordChanged.data.token, 'custom API admin can establish an independent session');
+  assert(customFirstLogin.status === 200 && customFirstLogin.data.user?.mustChangePassword === false, 'custom API starts with an immediately usable admin session');
   const customBackendRead = await request(nextBase, '/api/settings/report', {
-    token: customPasswordChanged.data.token,
+    token: customFirstLogin.data.token,
     apiBase: customApiBase,
   });
   assert(customBackendRead.status === 200, 'Next.js routes authenticate against the selected custom API backend');
@@ -269,7 +258,7 @@ async function main() {
   assert(viewerLogin.status === 200, 'viewer can authenticate');
   const viewerToken = viewerLogin.data.token;
 
-  for (const route of ['/api/fetch-show-info', '/api/translate', '/api/publish-social', '/api/export-pdf', '/api/settings/logo']) {
+  for (const route of ['/api/fetch-show-info', '/api/translate', '/api/export-pdf', '/api/settings/logo']) {
     const response = await request(nextBase, route, {
       method: route === '/api/settings/logo' ? 'GET' : 'POST',
       token: viewerToken,
@@ -277,26 +266,103 @@ async function main() {
     });
     assert(response.status === 403, route + ' rejects a viewer without the required permission');
   }
+  const viewerOfficialPublish = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: viewerToken,
+    body: { platform: 'bale', destination: 'official', showNums: [1] },
+  });
+  assert(viewerOfficialPublish.status === 403, 'viewer cannot publish to the official organization channel');
+  const viewerPersonalPublish = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: viewerToken,
+    body: { platform: 'bale', destination: 'personal', showNums: [1] },
+  });
+  assert(viewerPersonalPublish.status === 404, 'viewer can reach personal publishing but cannot publish until their own bot is configured');
+  const viewerSocialConfig = await request(apiBase, '/api/social-bot/config', { token: viewerToken });
+  assert(viewerSocialConfig.status === 200 && Array.isArray(viewerSocialConfig.data.personal) &&
+    !JSON.stringify(viewerSocialConfig.data).includes('token_ciphertext'),
+    'viewer can read only non-secret metadata for their own bot configuration');
+  const viewerPrimaryAttempt = await request(apiBase, '/api/social-bot/config', {
+    method: 'POST', token: viewerToken,
+    body: { platform: 'telegram', token: '1234567890:abcdefghijklmnopqrstuvwxyz123456', chatId: '@viewer_test', isPrimary: true },
+  });
+  assert(viewerPrimaryAttempt.status === 403, 'viewer cannot set an organization primary bot token');
+
+  const socialManagerCreated = await request(apiBase, '/api/users', {
+    method: 'POST', token: adminToken,
+    body: { username: 'social_manager', password: 'SocialManager!2026', role: 'manager', name: 'Social Manager', phone: '09120000007' },
+  });
+  assert(socialManagerCreated.status === 200, 'super admin can create a manager for social publishing tests');
+  const socialAdminCreated = await request(apiBase, '/api/users', {
+    method: 'POST', token: adminToken,
+    body: { username: 'social_allowed', password: 'SocialAllowed!2026', role: 'admin', name: 'Social Allowed', phone: '09120000008' },
+  });
+  assert(socialAdminCreated.status === 200, 'admin can create an admin for manager designation tests');
+  const socialManagerLogin = await request(apiBase, '/api/auth/login', {
+    method: 'POST', body: { username: 'social_manager', password: 'SocialManager!2026' },
+  });
+  assert(socialManagerLogin.status === 200, 'manager can authenticate for social publisher designation');
+  const socialManagerToken = socialManagerLogin.data.token;
+  const designationSaved = await request(apiBase, '/api/social-bot/official-publishers', {
+    method: 'PUT', token: socialManagerToken,
+    body: { userIds: [socialAdminCreated.data.id] },
+  });
+  assert(designationSaved.status === 200, 'only the manager can designate an active admin for official publishing');
+  const managerSocialConfig = await request(apiBase, '/api/social-bot/config', { token: socialManagerToken });
+  assert(managerSocialConfig.status === 200 && managerSocialConfig.data.canPublishOfficial === true &&
+    managerSocialConfig.data.eligibleAdmins.some((item) => item.id === socialAdminCreated.data.id),
+    'manager receives the official-channel controls and active admin list');
+  const designatedAdminLogin = await request(apiBase, '/api/auth/login', {
+    method: 'POST', body: { username: 'social_allowed', password: 'SocialAllowed!2026' },
+  });
+  assert(designatedAdminLogin.status === 200, 'designated admin can authenticate');
+  const designatedAdminToken = designatedAdminLogin.data.token;
+  const nonDesignatedAdminPublish = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: adminToken,
+    body: { platform: 'bale', destination: 'official', showNums: [1] },
+  });
+  assert(nonDesignatedAdminPublish.status === 403, 'non-designated admin cannot publish to the official channel');
+  const designatedAdminPublish = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: designatedAdminToken,
+    body: { platform: 'bale', destination: 'official', showNums: [1] },
+  });
+  assert(designatedAdminPublish.status === 404, 'designated admin passes role authorization but requires a configured official bot');
+  const demoteDesignatedAdmin = await request(apiBase, '/api/users?id=' + socialAdminCreated.data.id, {
+    method: 'PUT', token: socialManagerToken, body: { role: 'viewer' },
+  });
+  assert(demoteDesignatedAdmin.status === 200, 'manager can demote a designated admin');
+  const demotedAdminPublish = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: designatedAdminToken,
+    body: { platform: 'bale', destination: 'official', showNums: [1] },
+  });
+  assert(demotedAdminPublish.status === 403, 'official publishing designation is revoked when an admin is demoted');
+  const managerOfficialPublish = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: socialManagerToken,
+    body: { platform: 'bale', destination: 'official', showNums: [1] },
+  });
+  assert(managerOfficialPublish.status === 404, 'manager may publish officially but requires the primary bot to be configured');
+  const adminDesignationAttempt = await request(apiBase, '/api/social-bot/official-publishers', {
+    method: 'PUT', token: adminToken, body: { userIds: [] },
+  });
+  assert(adminDesignationAttempt.status === 403, 'admin cannot change the manager-controlled official publisher list');
   const viewerReportSettings = await request(nextBase, '/api/settings/report', { token: viewerToken });
   assert(viewerReportSettings.status === 200, 'authenticated viewer can read non-sensitive report defaults');
 
   const fakeBotToken = '1234567890:abcdefghijklmnopqrstuvwxyz123456';
-  const invalidVideoUrl = await request(nextBase, '/api/publish-social', {
+  const legacyClientPublishPayload = await request(nextBase, '/api/publish-social', {
     method: 'POST', token: adminToken,
-    body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'video', videoUrl: 'https://cdn.example.com/video.mov' },
+    body: {
+      platform: 'bale', destination: 'personal', showNums: [1],
+      token: fakeBotToken, chatId: '@bankresane_test',
+      text: 'tampered client caption', imageUrl: 'https://cdn.example.com/edited.jpg',
+      videoUrl: 'https://cdn.example.com/video.mov',
+    },
   });
-  assert(invalidVideoUrl.status === 400, 'direct publishing rejects non-MP4 and non-direct video links before contacting the bot API');
-
-  const invalidVideoDataUrl = await request(nextBase, '/api/publish-social', {
+  assert(legacyClientPublishPayload.status === 400,
+    'publishing rejects browser-supplied credentials, channel IDs, captions and media; only archive IDs are accepted');
+  const legacyDirectApiPayload = await request(apiBase, '/api/social-bot/publish', {
     method: 'POST', token: adminToken,
-    body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'video', videoUrl: 'data:video/webm;base64,d2VibQ==' },
+    body: { platform: 'bale', destination: 'personal', showNums: [1], token: fakeBotToken, text: 'tampered' },
   });
-  assert(invalidVideoDataUrl.status === 400, 'direct publishing rejects edited WebM data URLs instead of mislabeling them as MP4');
-  const oversizedMediaCaption = await request(nextBase, '/api/publish-social', {
-    method: 'POST', token: adminToken,
-    body: { platform: 'bale', token: fakeBotToken, chatId: '@bankresane_test', text: 'x'.repeat(1025), videoUrl: 'https://cdn.example.com/video.mp4' },
-  });
-  assert(oversizedMediaCaption.status === 400, 'direct publishing rejects over-limit media captions instead of silently truncating program details');
+  assert(legacyDirectApiPayload.status === 400, 'the Bun API also rejects client-supplied credentials and editable content');
 
   // Admin success paths for local Next.js features; external services are not contacted.
   const unsafeImageSource = await request(nextBase, '/api/import-image', {
@@ -329,6 +395,16 @@ async function main() {
   // still got their own backend's response.
   assert(rejectedBackendAuth.status === 200 && rejectedBackendAuth.data?.title === 'Integration report',
     'untrusted API origins are ignored — the request is served by the configured backend, never the untrusted origin');
+  // The social publishing proxy follows the same policy: it never contacts
+  // the untrusted origin. Publishing then proceeds against the configured
+  // backend, whose response (here: a stubbed publish outcome) is relayed
+  // verbatim — no phantom 403 behind preview gateways.
+  const socialFallback = await request(nextBase, '/api/publish-social', {
+    method: 'POST', token: adminToken, apiBase: 'https://untrusted.invalid',
+    body: { platform: 'bale', destination: 'personal', showNums: [1] },
+  });
+  assert(!(socialFallback.status === 403 && String(socialFallback.data?.error || '').includes('مجاز نیست')),
+    'social publishing proxy never answers the phantom untrusted-origin 403 — it proceeds against the configured backend');
 
   // The editor role is the app's manager role for day-to-day report work.
   // It has export_reports by default and must be able to save shared PDF defaults.

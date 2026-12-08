@@ -10,13 +10,16 @@
 //  All endpoints under /api/*
 // ============================================================================
 import { Database } from 'bun:sqlite';
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { promisify } from 'node:util';
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, copyFileSync, unlinkSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { validateShowVideos } from './video-validation.mjs';
 import { transcodeVideoToMp4, VIDEO_TRANSCODE_LIMITS } from './video-transcode.mjs';
 import { importImageFromUrl, optimizeImageBuffer } from './image-import.mjs';
+import { composeBrandedSocialCover } from './social-cover.mjs';
+import { buildArchiveSocialCaption } from './social-post-text.mjs';
+import { mediaStorage } from './media-storage.mjs';
 
 const PORT = parseInt(process.env.PORT || '3002', 10);
 // Bind to loopback by default. Public/server deployments must opt in explicitly.
@@ -141,6 +144,7 @@ db.exec(`
     wikipedia    TEXT NOT NULL DEFAULT '',
     socialPost   TEXT NOT NULL DEFAULT '',
     images       TEXT NOT NULL DEFAULT '[]',
+    program_images TEXT NOT NULL DEFAULT '[]',
     videos       TEXT NOT NULL DEFAULT '[]',
     program_logo_index INTEGER NOT NULL DEFAULT -1
   );
@@ -196,6 +200,7 @@ addColumnIfMissing('users', 'deputy', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'phone', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
+// Legacy column remains for database compatibility but is no longer an authorization gate.
 addColumnIfMissing('users', 'is_active', 'INTEGER NOT NULL DEFAULT 1');
 addColumnIfMissing('users', 'is_super_admin', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'permissions', "TEXT NOT NULL DEFAULT ''");
@@ -230,6 +235,36 @@ db.exec(`
     created_at    INTEGER NOT NULL DEFAULT 0
   );
 `);
+// Social bot credentials are encrypted at rest and isolated per account.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS social_bot_credentials (
+    user_id INTEGER NOT NULL,
+    platform TEXT NOT NULL CHECK(platform IN ('telegram','bale')),
+    chat_id TEXT NOT NULL,
+    token_ciphertext TEXT NOT NULL,
+    token_iv TEXT NOT NULL,
+    token_auth_tag TEXT NOT NULL,
+    token_fingerprint TEXT NOT NULL DEFAULT '',
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(user_id, platform)
+  );
+  DROP INDEX IF EXISTS idx_social_one_primary;
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_social_one_primary_by_platform ON social_bot_credentials(platform) WHERE is_primary = 1;
+  CREATE TABLE IF NOT EXISTS social_official_publishers (
+    user_id INTEGER PRIMARY KEY,
+    designated_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS social_publish_rate_limits (
+    user_id INTEGER PRIMARY KEY,
+    window_start INTEGER NOT NULL DEFAULT 0,
+    window_count INTEGER NOT NULL DEFAULT 0,
+    day_start INTEGER NOT NULL DEFAULT 0,
+    day_count INTEGER NOT NULL DEFAULT 0
+  );
+`);
+
 // Shared custom genres — stored server-side so every authorized account/device sees the same list.
 db.exec(`
   CREATE TABLE IF NOT EXISTS custom_genres (
@@ -260,6 +295,7 @@ db.exec(`
     updated_at INTEGER NOT NULL DEFAULT 0
   );
 `);
+addColumnIfMissing('genre_files', 'media_id', "TEXT NOT NULL DEFAULT ''");
 
 // Track one-time data migrations so intentionally cleared fields are never
 // repopulated from the bundled seed on every application launch.
@@ -278,6 +314,13 @@ addColumnIfMissing('shows', 'country', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shows', 'decor_included', 'INTEGER');
 addColumnIfMissing('shows', 'operational_capacity', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shows', 'program_logo_index', 'INTEGER NOT NULL DEFAULT -1');
+// Programme posters / promotional artwork (kept separate from the decor
+// gallery). Without this column the client's imported poster data URLs were
+// silently dropped on save, so freshly imported artwork never appeared on
+// program cards after a reload.
+addColumnIfMissing('shows', 'program_images', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('social_bot_credentials', 'token_fingerprint', "TEXT NOT NULL DEFAULT ''");
+try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_social_token_fingerprint ON social_bot_credentials(token_fingerprint) WHERE token_fingerprint <> ''"); } catch (e) { console.warn('[migration] social token fingerprint index:', e.message); }
 
 // Full-text search index for the archive. Triggers keep it in sync with show edits.
 let showsFtsAvailable = false;
@@ -406,7 +449,7 @@ function publicUser(u, viewer) {
     createdAt: u.created_at, lastSeen: u.last_seen,
     online: u.last_seen && (nowSec() - u.last_seen) < 120,
     jobTitle: u.job_title || '', deputy: u.deputy || '', avatar: u.avatar || '',
-    mustChangePassword: !!u.must_change_password,
+    mustChangePassword: false,
     isActive: !u.is_active ? false : true,
     isSuperAdmin: !!u.is_super_admin,
     permissions: Array.from(perms),
@@ -414,7 +457,7 @@ function publicUser(u, viewer) {
   // Users can always see their own phone. Other users' phone numbers are
   // visible only to admins explicitly granted this permission by super admin.
   if (viewer && (viewer.id === u.id ||
-      (viewer.role === 'admin' && hasPermission(viewer, 'view_user_phone')))) {
+      (['admin', 'manager'].includes(viewer.role) && hasPermission(viewer, 'view_user_phone')))) {
     base.phone = u.phone || '';
   }
   return base;
@@ -429,8 +472,9 @@ function normalizePersianPluralSpacing(value) {
 
 function rowToShow(r) {
   if (!r) return null;
-  let images = [], videos = [];
+  let images = [], videos = [], programImages = [];
   try { images = JSON.parse(r.images || '[]'); } catch {}
+  try { programImages = JSON.parse(r.program_images || '[]'); } catch {}
   try { videos = JSON.parse(r.videos || '[]'); } catch {}
   let tags = [];
   try { tags = JSON.parse(r.tags || '[]'); } catch {}
@@ -443,7 +487,7 @@ function rowToShow(r) {
     colors: fa(r.colors), lighting: fa(r.lighting), summary: fa(r.summary),
     descriptionFa: fa(r.descriptionFa), operationalCapacity: fa(r.operational_capacity || ''), youtube: r.youtube, imdb: r.imdb,
     wikipedia: r.wikipedia, socialPost: fa(r.socialPost), country: fa(r.country || ''),
-    images, videos, tags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
+    images, programImages, videos, tags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
     isFilm: !!(r.is_film),
     // Expose the image source so the frontend can:
     //   1. know whether a BLOB image exists (non-empty string)
@@ -455,7 +499,7 @@ function rowToShow(r) {
 const SHOW_COLUMNS = [
   'num', 'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
   'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa', 'operational_capacity',
-  'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'videos', 'tags',
+  'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'program_images', 'videos', 'tags',
   'is_film', 'country', 'decor_included', 'program_logo_index',
 ];
 function showToValues(s) {
@@ -465,6 +509,7 @@ function showToValues(s) {
     s.colors || '', s.lighting || '', s.summary || '', s.descriptionFa || '', s.operationalCapacity || '',
     s.youtube || '', s.imdb || '', s.wikipedia || '', s.socialPost || '',
     JSON.stringify(Array.isArray(s.images) ? s.images : []),
+    JSON.stringify(Array.isArray(s.programImages) ? s.programImages : []),
     JSON.stringify(Array.isArray(s.videos) ? s.videos : []),
     JSON.stringify(Array.isArray(s.tags) ? s.tags : []),
     s.isFilm ? 1 : 0, s.country || '',
@@ -527,18 +572,18 @@ function rewriteGenreCategory(category, oldName, newName) {
 function getUserById(id) { return db.prepare('SELECT * FROM users WHERE id = ?').get(id); }
 
 // Sync the DB-backed card image BLOB (image_data/image_mime/image_source)
-// from the first inline data: URL in the show's images[] gallery.
+// from the first inline data: URL in the show's programme gallery
+// (programImages — posters/promotional artwork) or, as a fallback, the decor
+// images[] gallery.
 //
 // WHY: card thumbnails and the PDF exporter fall back to /api/image/<num>,
-// which serves image_data. Before this sync, that BLOB was ONLY ever
-// written by /api/fetch-image — so images uploaded from disk or imported
-// by link (stored as data: URLs in images[]) never appeared on program
-// cards: the card skipped data: URLs and /api/image returned 404.
-function syncShowImageBlob(num, images) {
+// which serves image_data. Programme artwork is the strongest card-image
+// signal (the card renderer prefers programImages), so it must win here too.
+function syncShowImageBlob(num, images, programImages, decorIncluded) {
   try {
-    const dataUrl = Array.isArray(images)
-      ? images.find(u => typeof u === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/i.test(u))
-      : null;
+    const inlinePattern = /^data:image\/[a-z0-9.+-]+;base64,/i;
+    const dataUrl = (Array.isArray(programImages) ? programImages.find(u => typeof u === 'string' && inlinePattern.test(u)) : null)
+      || (decorIncluded !== true && Array.isArray(images) ? images.find(u => typeof u === 'string' && inlinePattern.test(u)) : null);
     if (dataUrl) {
       const match = dataUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
       if (match) {
@@ -552,9 +597,9 @@ function syncShowImageBlob(num, images) {
         }
       }
     }
-    // No inline image left in the gallery → clear a stale BLOB so cards
+    // No inline image left in either gallery → clear a stale BLOB so cards
     // don't keep showing a removed image. External URLs don't need the BLOB.
-    if (Array.isArray(images) && images.length === 0) {
+    if (!dataUrl) {
       db.prepare("UPDATE shows SET image_data = NULL, image_source = '' WHERE num = ?").run(num);
     }
   } catch (e) {
@@ -578,6 +623,63 @@ function getTokenFromRequest(req) {
 }
 
 // === Activity Log — records who did what, when ===
+function getSocialEncryptionKey() {
+  const configured = String(process.env.BANKRESANEH_SOCIAL_ENCRYPTION_KEY || '').trim();
+  if (configured) {
+    try {
+      const key = /^[a-f0-9]{64}$/i.test(configured) ? Buffer.from(configured, 'hex') : Buffer.from(configured, 'base64');
+      return key.length === 32 ? key : null;
+    } catch { return null; }
+  }
+  // Hosted services must use a stable secret environment variable. A local
+  // desktop API may create a persistent per-install key beside its user DB.
+  if (!IS_LOOPBACK_HOST) return null;
+  const keyPath = join(APP_DATA_DIR, 'social-bot.key');
+  try {
+    if (existsSync(keyPath)) {
+      const saved = readFileSync(keyPath);
+      return saved.length === 32 ? saved : null;
+    }
+    const generated = randomBytes(32);
+    try {
+      writeFileSync(keyPath, generated, { flag: 'wx', mode: 0o600 });
+      return generated;
+    } catch {
+      if (existsSync(keyPath)) {
+        const saved = readFileSync(keyPath);
+        return saved.length === 32 ? saved : null;
+      }
+      return null;
+    }
+  } catch { return null; }
+}
+
+function backfillSocialTokenFingerprints() {
+  const legacyRows = db.prepare("SELECT user_id, platform, token_ciphertext, token_iv, token_auth_tag FROM social_bot_credentials WHERE token_fingerprint = ''").all();
+  if (!legacyRows.length) return;
+  const key = getSocialEncryptionKey();
+  if (!key) {
+    console.warn('[social] legacy credential fingerprints need the stable encryption key before new bot configs can be saved');
+    return;
+  }
+  const update = db.prepare('UPDATE social_bot_credentials SET token_fingerprint = ? WHERE user_id = ? AND platform = ?');
+  for (const row of legacyRows) {
+    try {
+      const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(row.token_iv, 'base64'));
+      decipher.setAuthTag(Buffer.from(row.token_auth_tag, 'base64'));
+      const token = Buffer.concat([
+        decipher.update(Buffer.from(row.token_ciphertext, 'base64')),
+        decipher.final(),
+      ]).toString('utf8');
+      const fingerprint = createHash('sha256').update(token, 'utf8').digest('hex');
+      update.run(fingerprint, row.user_id, row.platform);
+    } catch {
+      console.warn('[social] unable to backfill a legacy bot-token fingerprint; credential changes remain blocked until the original key is restored');
+    }
+  }
+}
+backfillSocialTokenFingerprints();
+
 function logActivity(user, action, targetType, targetId, details) {
   try {
     db.prepare('INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -590,46 +692,31 @@ function isSuperAdmin(user) {
   return user && !!user.is_super_admin;
 }
 
-// All permission keys and their default roles (what each role CAN do by default).
+// Manager is the senior operational role; admin has broad access but cannot administer manager accounts.
 const ALL_PERMISSIONS = {
-  manage_users:     ['admin'],           // create/list/update/delete users
-  create_admins:    ['admin'],           // create new admin-role users
-  suspend_users:    ['admin'],           // suspend/activate users
-  add_shows:        ['admin', 'editor'], // add new programs
-  edit_shows:       ['admin', 'editor'], // edit existing programs
-  delete_shows:     ['admin'],           // delete programs
-  manage_genres:    ['admin'],           // add/edit/delete custom genres
-  manage_settings:  ['admin'],           // change server URL, report settings
-  view_activity:    ['admin'],           // view activity log
-  view_user_phone:  ['admin'],           // view users' phone numbers (explicitly granted by super admin)
-  export_reports:   ['admin', 'editor'], // export PDF/Excel
+  manage_users: ['admin', 'manager'], create_admins: ['admin', 'manager'], suspend_users: ['admin', 'manager'],
+  add_shows: ['admin', 'manager'], edit_shows: ['admin', 'manager'], delete_shows: ['admin', 'manager'],
+  manage_genres: ['admin', 'manager'], manage_settings: ['admin', 'manager'], view_activity: ['admin', 'manager'],
+  view_user_phone: ['admin', 'manager'], export_reports: ['admin', 'manager'],
 };
-
-// Parse a user's permissions string into a Set of granted permissions.
-// Super admins have ALL permissions.
-// Regular admins have ALL permissions by default UNLESS the super admin has
-// explicitly set a custom permissions string (non-empty) — in which case
-// only the stored permissions are granted.
-// Editors have: add_shows, edit_shows, export_reports.
-// Viewers have: none.
 function getUserPermissions(user) {
   if (!user) return new Set();
-  if (isSuperAdmin(user)) return new Set(Object.keys(ALL_PERMISSIONS));
-  
-  // If user has a custom permissions string stored, use ONLY those.
-  const storedPerms = (user.permissions || '').trim();
-  if (storedPerms === 'NONE') {
-    // Explicitly revoked all permissions
-    return new Set();
+  if (isSuperAdmin(user) || user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS));
+  if (user.role === 'editor') {
+    const stored = String(user.permissions || '').trim();
+    if (stored === 'NONE') return new Set();
+    if (stored) return new Set(stored.split(',').filter(permission => ALL_PERMISSIONS[permission]));
+    return new Set(['add_shows', 'edit_shows', 'export_reports']);
   }
-  if (storedPerms) {
-    return new Set(storedPerms.split(',').filter(p => ALL_PERMISSIONS[p]));
+  if (user.role === 'admin') {
+    const stored = String(user.permissions || '').trim();
+    if (stored === 'NONE') return new Set();
+    if (stored) return new Set(stored.split(',').filter(permission => ALL_PERMISSIONS[permission]));
+    return new Set(Object.keys(ALL_PERMISSIONS).filter(permission => permission !== 'view_user_phone'));
   }
-  
-  // No custom permissions — use role-based defaults.
-  if (user.role === 'admin') return new Set(Object.keys(ALL_PERMISSIONS).filter(p => p !== 'view_user_phone'));
-  if (user.role === 'editor') return new Set(['add_shows', 'edit_shows', 'export_reports']);
-  return new Set();
+  const stored = String(user.permissions || '').trim();
+  if (!stored || stored === 'NONE') return new Set();
+  return new Set(stored.split(',').filter(permission => permission === 'export_reports'));
 }
 
 // Check if a user has a specific permission.
@@ -640,7 +727,7 @@ function hasPermission(user, perm) {
 // Require a specific permission (not just a role).
 function requirePermission(req, perm) {
   const user = requireUser(req);
-  if (!user || user.must_change_password) return null;
+  if (!user) return null;
   if (!hasPermission(user, perm)) return null;
   return user;
 }
@@ -649,7 +736,6 @@ function requirePermission(req, perm) {
 function permissionFailure(req, message = 'Forbidden') {
   const user = requireUser(req);
   if (!user) return json({ error: 'Unauthorized' }, 401, req);
-  if (user.must_change_password) return json({ error: 'Password change required' }, 403, req);
   return json({ error: message }, 403, req);
 }
 
@@ -920,17 +1006,14 @@ async function seedDefaultAdmin() {
 
   if (existing.c === 0) {
     const initialHash = IS_LOOPBACK_HOST ? sha256('admin') : await hashPassword(INITIAL_ADMIN_PASSWORD);
-    db.prepare('INSERT INTO users (username, password_hash, role, name, must_change_password) VALUES (?, ?, ?, ?, 1)')
+    db.prepare('INSERT INTO users (username, password_hash, role, name, must_change_password) VALUES (?, ?, ?, ?, 0)')
       .run('admin', initialHash, 'admin', 'مدیر سیستم');
-    console.log('[seed] created default admin; password change is required at first login');
-  } else if (stillUsingPublicDefault) {
-    if (!IS_LOOPBACK_HOST) {
-      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?')
-        .run(await hashPassword(INITIAL_ADMIN_PASSWORD), defaultAdmin.id);
-      console.log('[security] replaced public default admin credential using BANKRESANEH_ADMIN_PASSWORD');
-    } else {
-      db.prepare('UPDATE users SET must_change_password = 1 WHERE id = ?').run(defaultAdmin.id);
-    }
+    console.log('[seed] created default admin using the configured initial credential');
+  } else if (stillUsingPublicDefault && !IS_LOOPBACK_HOST) {
+    // Replace the public credential on remote hosts without rewriting unrelated legacy flags.
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+      .run(await hashPassword(INITIAL_ADMIN_PASSWORD), defaultAdmin.id);
+    console.log('[security] replaced public default admin credential using BANKRESANEH_ADMIN_PASSWORD');
   }
 }
 function seedShows() {
@@ -1066,6 +1149,15 @@ const databaseHadUsersBeforeStartup = (db.prepare('SELECT COUNT(*) AS c FROM use
 await seedDefaultAdmin();
 seedShows();
 
+let mediaStorageReady = false;
+try {
+  const storageInfo = await mediaStorage.init();
+  mediaStorageReady = true;
+  console.log('[media-storage] ready at ' + storageInfo.root + ' (100 GiB hard quota)');
+} catch (error) {
+  console.error('[media-storage] unavailable; legacy DB-backed media remains active:', error.message);
+}
+
 // Mark the first user (id=1) as super admin — cannot be deleted or demoted.
 // Runs AFTER seeding so the row exists. Safe to call on every startup (idempotent).
 try {
@@ -1101,10 +1193,611 @@ const server = Bun.serve({
       return json({ status: 'ready' }, req);
     }
 
+    // ----- Local media storage: quota-limited filesystem with stable IDs -----
+    if (pathname === '/api/media/manifest' && method === 'GET') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
+        return permissionFailure(req, 'فقط مدیر می‌تواند فهرست و checksum رسانه‌ها را دریافت کند');
+      }
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      try {
+        const entries = await mediaStorage.manifest();
+        const stats = await mediaStorage.stats();
+        return json({ entries, stats, generatedAt: nowSec() }, req);
+      } catch (error) {
+        return json({ error: 'ساخت فهرست مهاجرت رسانه ناموفق بود: ' + error.message }, 500, req);
+      }
+    }
+
+    if (pathname === '/api/media/storage' && method === 'GET') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
+        return permissionFailure(req, 'فقط مدیر می‌تواند وضعیت فضای ذخیره‌سازی را ببیند');
+      }
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      try { return json(await mediaStorage.stats(), req); }
+      catch (error) { return json({ error: 'خواندن وضعیت فضای ذخیره‌سازی ناموفق بود: ' + error.message }, 500, req); }
+    }
+
+    if (pathname === '/api/media/backup-database' && method === 'POST') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
+        return permissionFailure(req, 'فقط مدیر می‌تواند از پایگاه داده نسخه پشتیبان بگیرد');
+      }
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      const backupId = randomBytes(16).toString('hex');
+      const temporaryBackupPath = join(mediaStorage.root, 'temp', backupId + '.sqlite');
+      try {
+        // VACUUM INTO creates a consistent SQLite snapshot, including committed WAL data.
+        db.exec("VACUUM INTO '" + temporaryBackupPath.replace(/'/g, "''") + "'");
+        const backupBytes = readFileSync(temporaryBackupPath);
+        unlinkSync(temporaryBackupPath);
+        const stored = await mediaStorage.store('backups', backupBytes, 'application/x-sqlite3');
+        if (!stored.ok) return json({ error: stored.error || 'ذخیره نسخه پشتیبان ناموفق بود' }, stored.status || 413, req);
+        logActivity(user, 'backup_database', 'backup', stored.id, 'SQLite snapshot; bytes=' + stored.size);
+        return json({ ...stored, fileName: 'bankresaneh-' + new Date().toISOString().replace(/[:.]/g, '-') + '.sqlite' }, 201, req);
+      } catch (error) {
+        try { unlinkSync(temporaryBackupPath); } catch {}
+        return json({ error: 'تهیه نسخه پشتیبان ناموفق بود: ' + error.message }, 500, req);
+      }
+    }
+
+    if (pathname === '/api/media/upload' && method === 'POST') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست؛ فایل در DB جایگزین ذخیره نشد' }, 503, req);
+      let form;
+      try { form = await req.formData(); }
+      catch { return json({ error: 'فرم بارگذاری فایل معتبر نیست' }, 400, req); }
+      const category = String(form.get('category') || '');
+      const file = form.get('file');
+      if (!file || typeof file.arrayBuffer !== 'function' || typeof file.size !== 'number') {
+        return json({ error: 'فایلی برای بارگذاری انتخاب نشده است' }, 400, req);
+      }
+      const archiveMedia = category === 'images' || category === 'videos';
+      if (archiveMedia) {
+        if (!hasPermission(user, 'add_shows') && !hasPermission(user, 'edit_shows')) {
+          return permissionFailure(req, 'شما اجازه بارگذاری رسانه برنامه را ندارید');
+        }
+      } else if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
+        return permissionFailure(req, 'فقط مدیر می‌تواند PDF، اسناد و نسخه‌های پشتیبان را بارگذاری کند');
+      }
+      const extension = String(file.name || '').split('.').pop().toLowerCase();
+      const mimeByExtension = {
+        jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif',
+        mp4: 'video/mp4', webm: 'video/webm', pdf: 'application/pdf',
+        doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        txt: 'text/plain', csv: 'text/csv', zip: 'application/zip', sqlite: 'application/x-sqlite3', db: 'application/x-sqlite3',
+      };
+      const uploadMime = file.type || mimeByExtension[extension] || 'application/octet-stream';
+      const stored = await mediaStorage.store(category, Buffer.from(await file.arrayBuffer()), uploadMime);
+      if (!stored.ok) return json({ error: stored.error, usage: stored.usage || undefined }, stored.status, req);
+      logActivity(user, 'upload_media', 'media', stored.id, 'category=' + category + '; bytes=' + stored.size);
+      return json(stored, 201, req);
+    }
+
+    const mediaMatch = pathname.match(/^\/api\/media\/([0-9a-f-]{36})$/i);
+    if (mediaMatch && method === 'GET') {
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      const info = await mediaStorage.getInfo(mediaMatch[1]);
+      if (!info) return json({ error: 'فایل پیدا نشد' }, 404, req);
+      // Random UUID media IDs let browser <img>/<video> tags fetch archive
+      // artwork without bearer tokens. Private documents, PDFs and backups
+      // remain manager-only. Byte ranges are required for reliable MP4 seeking.
+      if (['documents', 'pdf', 'backups'].includes(info.category)) {
+        const user = requireUser(req);
+        if (!user) return json({ error: 'Unauthorized' }, 401, req);
+        if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
+          return permissionFailure(req, 'دسترسی به اسناد و نسخه‌های پشتیبان فقط برای مدیر مجاز است');
+        }
+      }
+      const disposition = ['documents', 'backups', 'pdf'].includes(info.category) ? 'attachment' : 'inline';
+      const rangeHeader = req.headers.get('range') || '';
+      let bytes;
+      let status = 200;
+      let rangeHeaders = {};
+      if (rangeHeader) {
+        const match = rangeHeader.match(/^bytes=(\d*)-(\d*)$/i);
+        if (!match || (!match[1] && !match[2])) {
+          return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + info.size, 'Access-Control-Allow-Origin': getCorsHeader(req) } });
+        }
+        let start = match[1] ? Number(match[1]) : Math.max(0, info.size - Number(match[2]));
+        let end = match[1] ? (match[2] ? Number(match[2]) : info.size - 1) : info.size - 1;
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || start >= info.size) {
+          return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + info.size, 'Access-Control-Allow-Origin': getCorsHeader(req) } });
+        }
+        end = Math.min(end, info.size - 1);
+        const partial = await mediaStorage.readRange(mediaMatch[1], start, end);
+        if (!partial) return json({ error: 'فایل پیدا نشد' }, 404, req);
+        bytes = partial.bytes;
+        status = 206;
+        rangeHeaders = { 'Content-Range': 'bytes ' + start + '-' + end + '/' + info.size };
+      } else {
+        const full = await mediaStorage.get(mediaMatch[1]);
+        if (!full) return json({ error: 'فایل پیدا نشد' }, 404, req);
+        bytes = full.bytes;
+      }
+      return new Response(bytes, {
+        status,
+        headers: {
+          'Content-Type': info.mime,
+          'Content-Length': String(bytes.length),
+          'Content-Disposition': disposition + '; filename="' + (info.fileName || info.id) + '"',
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'private, max-age=3600',
+          'Access-Control-Allow-Origin': getCorsHeader(req),
+          'Access-Control-Allow-Credentials': 'true',
+          'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges, Content-Length',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Frame-Options': 'DENY',
+          ...rangeHeaders,
+        },
+      });
+    }
+
+    if (mediaMatch && method === 'DELETE') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
+        return permissionFailure(req, 'فقط مدیر می‌تواند فایل ذخیره‌شده را حذف کند');
+      }
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      const removed = await mediaStorage.remove(mediaMatch[1]);
+      if (!removed) return json({ error: 'فایل پیدا نشد' }, 404, req);
+      logActivity(user, 'delete_media', 'media', mediaMatch[1], 'deleted stored media');
+      return json({ success: true }, req);
+    }
+
+    // ----- Social bot credentials: per-user encrypted storage -----
+    if (pathname === '/api/social-bot/config' && method === 'GET') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      const own = db.prepare('SELECT platform, chat_id, is_primary, updated_at FROM social_bot_credentials WHERE user_id = ? ORDER BY platform').all(user.id);
+      const isDesignatedAdmin = user.role === 'admin' && !!db.prepare('SELECT 1 FROM social_official_publishers WHERE user_id = ?').get(user.id);
+      const canPublishOfficial = user.role === 'manager' || isDesignatedAdmin;
+      const result = { personal: own.map(row => ({ platform: row.platform, chatId: row.chat_id, isPrimary: !!row.is_primary, updatedAt: row.updated_at })), canDesignatePrimary: user.role === 'manager', canPublishOfficial };
+      if (user.role === 'manager') {
+        result.officialPublishers = db.prepare(`SELECT u.id, u.username, u.name FROM social_official_publishers p JOIN users u ON u.id = p.user_id WHERE u.role = 'admin' ORDER BY u.id`).all();
+        result.eligibleAdmins = db.prepare(`SELECT id, username, name FROM users WHERE role = 'admin' AND is_active = 1 ORDER BY id`).all();
+      }
+      if (canPublishOfficial) {
+        const primary = db.prepare('SELECT platform, chat_id, user_id FROM social_bot_credentials WHERE is_primary = 1 ORDER BY platform').all();
+        result.primary = primary.map(row => ({ platform: row.platform, chatId: row.chat_id, ownerUserId: row.user_id }));
+      }
+      return json(result, req);
+    }
+
+    if (pathname === '/api/social-bot/config' && method === 'POST') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      let body;
+      try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
+      if (!body || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some(key => !['platform', 'token', 'chatId', 'isPrimary'].includes(key))) {
+        return json({ error: 'فقط پلتفرم، توکن ربات، شناسه کانال و وضعیت توکن اصلی پذیرفته می‌شود' }, 400, req);
+      }
+      const platform = String(body?.platform || '');
+      const token = String(body?.token || '').trim();
+      const chatId = String(body?.chatId || '').trim();
+      const requestPrimary = body?.isPrimary === true;
+      if (!['telegram', 'bale'].includes(platform) || !/^[0-9]+:[A-Za-z0-9_-]{20,}$/.test(token) || !chatId || chatId.length > 200) {
+        return json({ error: 'پلتفرم، توکن یا شناسه مقصد معتبر نیست' }, 400, req);
+      }
+      if (requestPrimary && user.role !== 'manager') return json({ error: 'فقط مدیر می‌تواند ربات اصلی سازمان را تعیین کند' }, 403, req);
+      const key = getSocialEncryptionKey();
+      if (!key) return json({ error: 'کلید رمزگذاری پایدار توکن‌های انتشار روی سرور تنظیم نشده است' }, 503, req);
+      const legacyFingerprintCount = db.prepare("SELECT COUNT(*) AS count FROM social_bot_credentials WHERE token_fingerprint = ''").get().count;
+      if (legacyFingerprintCount > 0) return json({ error: 'تنظیمات ربات قدیمی هنوز با کلید قبلی تطبیق داده نشده‌اند؛ ابتدا کلید رمزگذاری اصلی را روی سرور بازیابی کنید' }, 503, req);
+      const tokenFingerprint = createHash('sha256').update(token, 'utf8').digest('hex');
+      const duplicateToken = db.prepare('SELECT user_id, platform, is_primary FROM social_bot_credentials WHERE token_fingerprint = ? AND NOT (user_id = ? AND platform = ?) LIMIT 1')
+        .get(tokenFingerprint, user.id, platform);
+      if (duplicateToken) return json({ error: 'این توکن قبلاً به حساب دیگری اختصاص یافته و قابل استفاده به‌عنوان ربات شخصی نیست' }, 403, req);
+      const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
+      let verifiedChatId = chatId;
+      try {
+        const meRes = await fetch(`${apiBase}/bot${token}/getMe`, { signal: AbortSignal.timeout(15000) });
+        const me = await meRes.json();
+        if (!me?.ok) return json({ error: 'توکن ربات معتبر نیست' }, 400, req);
+        const chatRes = await fetch(`${apiBase}/bot${token}/getChat?chat_id=${encodeURIComponent(chatId)}`, { signal: AbortSignal.timeout(15000) });
+        const chat = await chatRes.json();
+        if (!chat?.ok || chat.result?.type !== 'channel') return json({ error: 'مقصد باید کانال باشد و ربات به آن دسترسی داشته باشد' }, 400, req);
+        verifiedChatId = String(chat.result.id || chatId);
+        const memberRes = await fetch(`${apiBase}/bot${token}/getChatMember?chat_id=${encodeURIComponent(chatId)}&user_id=${encodeURIComponent(me.result.id)}`, { signal: AbortSignal.timeout(15000) });
+        const member = await memberRes.json();
+        if (!member?.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
+          return json({ error: 'ربات باید در کانال مقصد مدیر و دارای مجوز انتشار باشد' }, 400, req);
+        }
+      } catch {
+        return json({ error: 'بررسی دسترسی ربات به مقصد ناموفق بود' }, 502, req);
+      }
+      if (requestPrimary) {
+        const personalCollision = db.prepare('SELECT user_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 0 AND chat_id = ? AND user_id != ? LIMIT 1').get(platform, verifiedChatId, user.id);
+        if (personalCollision) return json({ error: 'این کانال به‌عنوان مقصد شخصی یک کاربر ثبت شده است؛ ابتدا آن تنظیم شخصی باید حذف شود' }, 409, req);
+      } else {
+        const official = db.prepare('SELECT chat_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 1').get(platform);
+        if (official && String(official.chat_id) === verifiedChatId) {
+          return json({ error: 'کانال رسمی سازمان را نمی‌توان به‌عنوان مقصد ربات شخصی ثبت کرد' }, 403, req);
+        }
+      }
+      const iv = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', key, iv);
+      const ciphertext = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+      const authTag = cipher.getAuthTag();
+      db.transaction(() => {
+        if (requestPrimary) db.prepare('UPDATE social_bot_credentials SET is_primary = 0 WHERE platform = ? AND is_primary = 1').run(platform);
+        db.prepare(`INSERT INTO social_bot_credentials (user_id, platform, chat_id, token_ciphertext, token_iv, token_auth_tag, token_fingerprint, is_primary, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id, platform) DO UPDATE SET chat_id=excluded.chat_id, token_ciphertext=excluded.token_ciphertext, token_iv=excluded.token_iv, token_auth_tag=excluded.token_auth_tag, token_fingerprint=excluded.token_fingerprint, is_primary=excluded.is_primary, updated_at=excluded.updated_at`)
+          .run(user.id, platform, verifiedChatId, ciphertext.toString('base64'), iv.toString('base64'), authTag.toString('base64'), tokenFingerprint, requestPrimary ? 1 : 0, nowSec());
+      })();
+      logActivity(user, requestPrimary ? 'set_official_social_bot' : 'save_personal_social_bot', 'social_bot', platform, `platform=${platform}; destination=${verifiedChatId}`);
+      return json({ success: true, platform, chatId: verifiedChatId, isPrimary: requestPrimary, tokenStoredEncrypted: true }, req);
+    }
+
+    if (pathname === '/api/social-bot/config' && method === 'DELETE') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      const platform = String(url.searchParams.get('platform') || '');
+      if (!['telegram', 'bale'].includes(platform)) return json({ error: 'پلتفرم نامعتبر است' }, 400, req);
+      const existing = db.prepare('SELECT is_primary FROM social_bot_credentials WHERE user_id = ? AND platform = ?').get(user.id, platform);
+      if (existing?.is_primary && user.role !== 'manager') return json({ error: 'فقط مدیر می‌تواند ربات اصلی سازمان را حذف کند' }, 403, req);
+      db.prepare('DELETE FROM social_bot_credentials WHERE user_id = ? AND platform = ?').run(user.id, platform);
+      logActivity(user, 'delete_social_bot', 'social_bot', platform, 'Removed own bot configuration');
+      return json({ success: true }, req);
+    }
+
+    if (pathname === '/api/social-bot/official-publishers' && method === 'PUT') {
+      const actor = requireRole(req, ['manager']);
+      if (!actor) return permissionFailure(req, 'فقط مدیر می‌تواند ادمین‌های مجاز انتشار در کانال اصلی را تعیین کند');
+      let body;
+      try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
+      const ids = Array.isArray(body?.userIds) ? [...new Set(body.userIds.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))] : null;
+      if (!ids || ids.length > 100) return json({ error: 'فهرست ادمین‌های مجاز معتبر نیست' }, 400, req);
+      const admins = ids.length ? db.prepare(`SELECT id FROM users WHERE role = 'admin' AND is_active = 1 AND id IN (${ids.map(() => '?').join(',')})`).all(...ids) : [];
+      if (admins.length !== ids.length) return json({ error: 'فقط حساب‌های ادمین فعال قابل انتخاب هستند' }, 400, req);
+      db.transaction(() => {
+        db.prepare('DELETE FROM social_official_publishers').run();
+        const insert = db.prepare('INSERT INTO social_official_publishers (user_id, designated_by, created_at) VALUES (?, ?, ?)');
+        for (const id of ids) insert.run(id, actor.id, nowSec());
+      })();
+      logActivity(actor, 'designate_official_publishers', 'social_bot', 'official', `adminIds=${ids.join(',')}`);
+      return json({ success: true, userIds: ids }, req);
+    }
+
+    // ----- Secure social publishing: server-selected credentials + archive-only content -----
+    if (pathname === '/api/social-bot/publish' && method === 'POST') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      let body;
+      try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
+      if (!body || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some(key => !['platform', 'destination', 'showNums'].includes(key))) {
+        return json({ error: 'فقط پلتفرم، نوع مقصد و شناسه برنامه‌های آرشیو پذیرفته می‌شود' }, 400, req);
+      }
+      const platform = String(body?.platform || '');
+      const destination = String(body?.destination || '');
+      if (!['telegram', 'bale'].includes(platform) || !['official', 'personal'].includes(destination)) {
+        return json({ error: 'پلتفرم یا مقصد انتشار نامعتبر است' }, 400, req);
+      }
+      const showNums = Array.isArray(body?.showNums)
+        ? [...new Set(body.showNums.map(Number).filter(n => Number.isSafeInteger(n) && n > 0))].slice(0, 10)
+        : [];
+      if (!showNums.length || showNums.length !== body.showNums.length) {
+        return json({ error: 'حداقل یک برنامه معتبر از آرشیو انتخاب کنید' }, 400, req);
+      }
+
+      let credential;
+      if (destination === 'official') {
+        const isManager = user.role === 'manager';
+        const isDesignatedAdmin = user.role === 'admin' && !!db.prepare(
+          'SELECT 1 FROM social_official_publishers WHERE user_id = ?'
+        ).get(user.id);
+        if (!isManager && !isDesignatedAdmin) {
+          return json({ error: 'اجازه انتشار در کانال رسمی سازمان برای این حساب ثبت نشده است' }, 403, req);
+        }
+        credential = db.prepare(
+          'SELECT * FROM social_bot_credentials WHERE platform = ? AND is_primary = 1'
+        ).get(platform);
+      } else {
+        credential = db.prepare(
+          'SELECT * FROM social_bot_credentials WHERE user_id = ? AND platform = ? AND is_primary = 0'
+        ).get(user.id, platform);
+        if (credential) {
+          const official = db.prepare('SELECT chat_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 1').get(platform);
+          if (official && String(official.chat_id) === String(credential.chat_id)) {
+            return json({ error: 'کانال رسمی سازمان فقط از مسیر انتشار رسمی قابل استفاده است' }, 403, req);
+          }
+        }
+      }
+      if (!credential) return json({ error: destination === 'official'
+        ? 'توکن اصلی سازمان برای این پلتفرم تنظیم نشده است'
+        : 'ابتدا ربات شخصی خود را تنظیم کنید' }, 404, req);
+
+      // Per-user abuse protection: five attempts per minute and fifty per UTC day.
+      // The single-row transaction makes concurrent requests consume the same bucket.
+      const rateNow = nowSec();
+      const minuteStart = Math.floor(rateNow / 60) * 60;
+      const dayStart = Math.floor(rateNow / 86400) * 86400;
+      let rateLimitRetryAfter = 0;
+      db.transaction(() => {
+        const current = db.prepare('SELECT window_start, window_count, day_start, day_count FROM social_publish_rate_limits WHERE user_id = ?').get(user.id);
+        const windowCount = current?.window_start === minuteStart ? Number(current.window_count) : 0;
+        const dayCount = current?.day_start === dayStart ? Number(current.day_count) : 0;
+        if (windowCount >= 5) {
+          rateLimitRetryAfter = Math.max(1, minuteStart + 60 - rateNow);
+          return;
+        }
+        if (dayCount >= 50) {
+          rateLimitRetryAfter = Math.max(1, dayStart + 86400 - rateNow);
+          return;
+        }
+        db.prepare(`INSERT INTO social_publish_rate_limits (user_id, window_start, window_count, day_start, day_count)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET
+            window_start=excluded.window_start,
+            window_count=excluded.window_count,
+            day_start=excluded.day_start,
+            day_count=excluded.day_count`)
+          .run(user.id, minuteStart, windowCount + 1, dayStart, dayCount + 1);
+      })();
+      if (rateLimitRetryAfter > 0) {
+        logActivity(user, 'rate_limit_social_publish', 'social_bot', platform, 'destination=' + destination + '; retry_after=' + rateLimitRetryAfter);
+        return json({ error: 'سقف دفعات انتشار موقتاً پر شده است؛ کمی بعد دوباره تلاش کنید', retryAfterSeconds: rateLimitRetryAfter }, 429, req);
+      }
+
+      const key = getSocialEncryptionKey();
+      if (!key) return json({ error: 'کلید رمزگذاری پایدار توکن‌های انتشار روی سرور تنظیم نشده است' }, 503, req);
+
+      let token = '';
+      try {
+        const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(credential.token_iv, 'base64'));
+        decipher.setAuthTag(Buffer.from(credential.token_auth_tag, 'base64'));
+        token = Buffer.concat([
+          decipher.update(Buffer.from(credential.token_ciphertext, 'base64')),
+          decipher.final(),
+        ]).toString('utf8');
+      } catch {
+        return json({ error: 'بازیابی امن توکن ربات ناموفق بود؛ تنظیمات ربات را دوباره ذخیره کنید' }, 500, req);
+      }
+
+      const rows = db.prepare(
+        'SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (' +
+        showNums.map(() => '?').join(',') + ') ORDER BY num'
+      ).all(...showNums);
+      if (rows.length !== showNums.length) return json({ error: 'یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد' }, 404, req);
+
+      // Caption is composed only from persisted archive fields. The browser
+      // cannot replace titles, descriptions, media, or the publication text.
+      const caption = rows.map(buildArchiveSocialCaption).filter(Boolean).join('\n\n').trim();
+      if (!caption) return json({ error: 'برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد' }, 400, req);
+
+      let auditId = null;
+      try {
+        const audit = db.prepare('INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(user.id, user.username, 'publish_social_post_attempt', destination, showNums.join(','), 'platform=' + platform + '; destination=' + credential.chat_id + '; status=attempt', nowSec());
+        auditId = Number(audit.lastInsertRowid);
+      } catch {
+        return json({ error: 'ثبت رویداد انتشار در گزارش امنیتی ناموفق بود؛ ارسال انجام نشد' }, 500, req);
+      }
+
+      const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
+      const markAuditFailure = message => {
+        try {
+          db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
+            .run('publish_social_post_failed', 'platform=' + platform + '; destination=' + credential.chat_id + '; error=' + String(message).slice(0, 300), auditId);
+        } catch {}
+      };
+      try {
+        const meRes = await fetch(apiBase + '/bot' + token + '/getMe', { signal: AbortSignal.timeout(15000) });
+        const me = await meRes.json();
+        if (!me?.ok) {
+          markAuditFailure('bot token invalid');
+          return json({ error: 'توکن ربات دیگر معتبر نیست' }, 400, req);
+        }
+        const chatRes = await fetch(apiBase + '/bot' + token + '/getChat?chat_id=' + encodeURIComponent(credential.chat_id), { signal: AbortSignal.timeout(15000) });
+        const chat = await chatRes.json();
+        if (!chat?.ok || chat.result?.type !== 'channel') {
+          markAuditFailure('destination is not an accessible channel');
+          return json({ error: 'دسترسی ربات به کانال مقصد تأیید نشد' }, 403, req);
+        }
+        const memberRes = await fetch(apiBase + '/bot' + token + '/getChatMember?chat_id=' + encodeURIComponent(credential.chat_id) + '&user_id=' + encodeURIComponent(me.result.id), { signal: AbortSignal.timeout(15000) });
+        const member = await memberRes.json();
+        if (!member?.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
+          markAuditFailure('bot lacks channel posting permission');
+          return json({ error: 'ربات در کانال مقصد مجوز انتشار ندارد' }, 403, req);
+        }
+
+        let imageBytes = null;
+        let imageMime = 'image/jpeg';
+        let imageUrl = '';
+        let videoBytes = null;
+        let videoUrl = '';
+        if (rows.length === 1) {
+          const show = rows[0];
+          let programImages = [];
+          let legacyImages = [];
+          try { programImages = JSON.parse(show.program_images || '[]'); } catch {}
+          try { legacyImages = JSON.parse(show.images || '[]'); } catch {}
+          const isImageSource = value => typeof value === 'string' && (/^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value) || (() => {
+            try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
+          })());
+          const selectedImage = (Array.isArray(programImages) ? [...programImages].reverse().find(isImageSource) : null)
+            || (show.decor_included !== 1 && Array.isArray(legacyImages) ? [...legacyImages].reverse().find(isImageSource) : null);
+          const decodeImageDataUrl = value => {
+            const match = typeof value === 'string' ? value.match(/^data:(image\/(?:jpeg|png|webp|gif|avif));base64,([A-Za-z0-9+/=\r\n]+)$/i) : null;
+            if (!match) return null;
+            const bytes = Buffer.from(match[2], 'base64');
+            return bytes.length > 0 && bytes.length <= 5 * 1024 * 1024 ? { bytes, mime: match[1].toLowerCase() } : null;
+          };
+          if (selectedImage && selectedImage.startsWith('data:')) {
+            const decoded = decodeImageDataUrl(selectedImage);
+            if (decoded) {
+              imageBytes = decoded.bytes;
+              imageMime = decoded.mime;
+            }
+          } else if (selectedImage && /^\/api\/media\/[0-9a-f-]{36}$/i.test(selectedImage)) {
+            const storedImage = await mediaStorage.get(selectedImage.split('/').pop());
+            if (storedImage?.category === 'images') {
+              imageBytes = storedImage.bytes;
+              imageMime = storedImage.mime;
+            }
+          } else if (selectedImage) {
+            // Download only through the SSRF-guarded image importer.
+            const imported = await importImageFromUrl(selectedImage);
+            const decoded = imported.status === 200 ? decodeImageDataUrl(imported.body?.dataUrl) : null;
+            if (!decoded) {
+              markAuditFailure('programme poster could not be safely imported for branded cover');
+              return json({ error: 'برای ساخت کاور رسمی، تصویر باید از منبع عمومی امن وارد آرشیو شود؛ لینک تصویر را در فرم افزودن یا ویرایش ذخیره کنید' }, 400, req);
+            }
+            imageBytes = decoded.bytes;
+            imageMime = decoded.mime;
+          } else if (show.image_data) {
+            imageBytes = Buffer.from(show.image_data);
+            imageMime = String(show.image_mime || 'image/jpeg');
+            if (imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
+          }
+
+          if (imageBytes) {
+            try {
+              imageBytes = await composeBrandedSocialCover({ artwork: imageBytes });
+              imageMime = 'image/jpeg';
+              imageUrl = '';
+            } catch (error) {
+              markAuditFailure('official social cover composition failed');
+              console.error('[social-cover] composition failed:', error?.name || 'Error');
+              return json({ error: 'ساخت کاور رسمی برنامه ناموفق بود؛ تصویر و لوگوهای رسمی را بررسی کنید' }, 500, req);
+            }
+          }
+
+          let videos = [];
+          try { videos = JSON.parse(show.videos || '[]'); } catch {}
+          const candidate = Array.isArray(videos) ? videos.find(v => typeof v === 'string' && (
+            /^data:video\/mp4;base64,/i.test(v) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(v) || (() => { try { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password && /\.mp4$/i.test(u.pathname); } catch { return false; } })()
+          )) : '';
+          if (candidate) {
+            if (candidate.startsWith('data:video/mp4;base64,')) {
+              const match = candidate.match(/^data:video\/mp4;base64,([A-Za-z0-9+/=\r\n]+)$/i);
+              if (match) {
+                const bytes = Buffer.from(match[1], 'base64');
+                if (bytes.length >= 12 && bytes.length <= 48 * 1024 * 1024 && bytes.subarray(4, 8).toString('ascii') === 'ftyp') videoBytes = bytes;
+              }
+            } else if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(candidate)) {
+              const storedVideo = await mediaStorage.get(candidate.split('/').pop());
+              if (storedVideo?.category === 'videos' && storedVideo.mime === 'video/mp4' && storedVideo.size <= 48 * 1024 * 1024) {
+                videoBytes = storedVideo.bytes;
+              } else {
+                markAuditFailure('stored MP4 media could not be read');
+                return json({ error: 'فایل ویدیوی ذخیره‌شده در فضای محلی پیدا نشد یا معتبر نیست' }, 404, req);
+              }
+            } else videoUrl = candidate;
+          }
+        }
+
+        let response;
+        let methodName;
+        const hasVideo = !!(videoBytes || videoUrl);
+        const hasImage = !!(imageBytes || imageUrl);
+        // Keep every section in a single post. Bale supports long captions;
+        // Telegram media captions retain their shorter platform limit.
+        const maxCaption = platform === 'bale' ? 4096 : (hasVideo || hasImage ? 1024 : 4096);
+        if (caption.length > maxCaption) {
+          markAuditFailure('complete caption exceeds the single-post platform limit');
+          return json({ error: 'متن کامل برنامه ' + caption.length + ' نویسه است و از سقف یک پست (' + maxCaption + ') بیشتر است؛ هیچ بخشی حذف یا به پیام جداگانه تبدیل نشد' }, 400, req);
+        }
+        if (hasVideo && hasImage) {
+          const media = [
+            { type: 'video', media: videoBytes ? 'attach://program_video' : videoUrl, caption },
+            { type: 'photo', media: imageBytes ? 'attach://program_image' : imageUrl },
+          ];
+          if (videoBytes || imageBytes) {
+            const form = new FormData();
+            form.set('chat_id', credential.chat_id);
+            form.set('media', JSON.stringify(media));
+            if (videoBytes) form.set('program_video', new Blob([videoBytes], { type: 'video/mp4' }), 'program.mp4');
+            if (imageBytes) form.set('program_image', new Blob([imageBytes], { type: imageMime }), 'program.jpg');
+            response = await fetch(apiBase + '/bot' + token + '/sendMediaGroup', { method: 'POST', body: form, signal: AbortSignal.timeout(120000) });
+          } else {
+            response = await fetch(apiBase + '/bot' + token + '/sendMediaGroup', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chat_id: credential.chat_id, media }),
+              signal: AbortSignal.timeout(120000),
+            });
+          }
+          methodName = 'sendMediaGroup';
+        } else if (videoBytes || videoUrl) {
+          if (videoBytes) {
+            const form = new FormData();
+            form.set('chat_id', credential.chat_id);
+            form.set('video', new Blob([videoBytes], { type: 'video/mp4' }), 'program.mp4');
+            form.set('caption', caption);
+            response = await fetch(apiBase + '/bot' + token + '/sendVideo', { method: 'POST', body: form, signal: AbortSignal.timeout(120000) });
+          } else {
+            response = await fetch(apiBase + '/bot' + token + '/sendVideo', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chat_id: credential.chat_id, video: videoUrl, caption }),
+              signal: AbortSignal.timeout(120000),
+            });
+          }
+          methodName = 'sendVideo';
+        } else if (imageBytes || imageUrl) {
+          if (imageBytes) {
+            const form = new FormData();
+            form.set('chat_id', credential.chat_id);
+            form.set('photo', new Blob([imageBytes], { type: imageMime }), 'program.jpg');
+            form.set('caption', caption);
+            response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(60000) });
+          } else {
+            response = await fetch(apiBase + '/bot' + token + '/sendPhoto', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chat_id: credential.chat_id, photo: imageUrl, caption }),
+              signal: AbortSignal.timeout(60000),
+            });
+          }
+          methodName = 'sendPhoto';
+        } else {
+          response = await fetch(apiBase + '/bot' + token + '/sendMessage', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: credential.chat_id, text: caption }),
+            signal: AbortSignal.timeout(20000),
+          });
+          methodName = 'sendMessage';
+        }
+        const result = await response.json().catch(() => ({}));
+        if (!result?.ok) {
+          const failure = String(result?.description || 'ارسال به کانال ناموفق بود').slice(0, 300);
+          try {
+            db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
+              .run('publish_social_post_failed', 'platform=' + platform + '; destination=' + credential.chat_id + '; error=' + failure, auditId);
+          } catch {}
+          return json({ error: failure }, 502, req);
+        }
+        const messageIds = Array.isArray(result.result)
+          ? result.result.map(item => item.message_id).filter(Number.isSafeInteger)
+          : [result.result?.message_id].filter(Number.isSafeInteger);
+        try {
+          db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
+            .run('publish_social_post', 'platform=' + platform + '; destination=' + credential.chat_id + '; shows=' + showNums.join(',') + '; messageIds=' + messageIds.join(','), auditId);
+        } catch { /* the pre-send audit entry still records the action */ }
+        return json({ ok: true, method: methodName, messageIds, destination, platform }, req);
+      } catch (error) {
+        try {
+          db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
+            .run('publish_social_post_failed', 'platform=' + platform + '; destination=' + credential.chat_id + '; error=' + (error?.name || 'network'), auditId);
+        } catch {}
+        console.warn('[social-publish] failed:', error?.name || 'Error');
+        return json({ error: 'ارتباط با سرویس انتشار یا بررسی مجوز کانال ناموفق بود' }, 502, req);
+      }
+    }
+
     // ----- Health -----
     if (pathname === '/api/health' && method === 'GET') {
       const showsCount = db.prepare('SELECT COUNT(*) AS count FROM shows').get()?.count || 0;
-      return json({ status: 'ok', time: nowSec(), showsCount }, req);
+      return json({ status: 'ok', time: nowSec(), showsCount, mediaStorage: { ready: mediaStorageReady, limitBytes: mediaStorage.limitBytes } }, req);
     }
 
     if (pathname === '/api/rate-limit/translate' && method === 'POST') {
@@ -1147,14 +1840,13 @@ const server = Bun.serve({
     if (pathname === '/api/settings/report' && method === 'GET') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
-      if (user.must_change_password) return json({ error: 'Password change required' }, 403, req);
       let saved = {};
       try { if (existsSync(REPORT_SETTINGS_FILE)) saved = JSON.parse(readFileSync(REPORT_SETTINGS_FILE, 'utf8')); } catch {}
       return json({ ...DEFAULT_REPORT_SETTINGS, ...saved }, req);
     }
 
     if (pathname === '/api/settings/report' && method === 'POST') {
-      const user = requireRole(req, ['admin']) || requirePermission(req, 'manage_settings');
+      const user = requireRole(req, ['admin', 'manager']) || requirePermission(req, 'manage_settings');
       if (!user) return permissionFailure(req, 'فقط مدیر سیستم یا مدیر دارای مجوز مدیریت تنظیمات می‌تواند متن و تنظیمات پیش‌فرض گزارش را تغییر دهد');
       let body;
       try { body = await req.json(); } catch { return json({ ok: false, error: 'بدنه درخواست معتبر نیست' }, 400, req); }
@@ -1200,7 +1892,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/settings/logo' && method === 'POST') {
-      const user = requireRole(req, ['admin']) || requirePermission(req, 'manage_settings');
+      const user = requireRole(req, ['admin', 'manager']) || requirePermission(req, 'manage_settings');
       if (!user) return permissionFailure(req, 'فقط مدیر سیستم یا مدیر دارای مجوز مدیریت تنظیمات می‌تواند لوگوی گزارش را تغییر دهد');
       try {
         const form = await req.formData();
@@ -1266,7 +1958,7 @@ const server = Bun.serve({
 
     // ----- Shared custom genres -----
     if (pathname === '/api/genres' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const rows = db.prepare('SELECT id, name_fa, name, color, description, aliases, is_active FROM custom_genres ORDER BY created_at, name_fa').all();
       return json({ genres: rows.map(g => ({
@@ -1277,7 +1969,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/genres' && method === 'POST') {
-      const admin = requireRole(req, ['admin']);
+      const admin = requireRole(req, ['admin', 'manager']);
       if (!admin) return permissionFailure(req, 'فقط مدیران می‌توانند ژانر بسازند');
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
@@ -1303,7 +1995,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/genres' && method === 'PUT') {
-      const admin = requireRole(req, ['admin']);
+      const admin = requireRole(req, ['admin', 'manager']);
       if (!admin) return permissionFailure(req, 'فقط مدیران می‌توانند ژانر ویرایش کنند');
       const id = String(url.searchParams.get('id') || '').trim();
       if (!id) return json({ error: 'شناسه ژانر نامعتبر است' }, 400, req);
@@ -1351,7 +2043,7 @@ const server = Bun.serve({
     }
 
     if (pathname === '/api/genres' && method === 'DELETE') {
-      const admin = requireRole(req, ['admin']);
+      const admin = requireRole(req, ['admin', 'manager']);
       if (!admin) return permissionFailure(req, 'فقط مدیران می‌توانند ژانر حذف کنند');
       const id = String(url.searchParams.get('id') || '').trim();
       if (!id) return json({ error: 'شناسه ژانر نامعتبر است' }, 400, req);
@@ -1394,10 +2086,10 @@ const server = Bun.serve({
     // ----- Shared genre file attachments (admin/editor upload, all users download) -----
     const genreFileMatch = pathname.match(/^\/api\/genres\/([a-zA-Z0-9_-]{1,64})\/file$/);
     if (genreFileMatch && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
       if (!user) return permissionFailure(req, 'برای دریافت فایل وارد شوید');
       const genreId = genreFileMatch[1];
-      const file = db.prepare('SELECT file_name, mime_type, data, size, updated_at FROM genre_files WHERE genre_id = ?').get(genreId);
+      const file = db.prepare('SELECT file_name, mime_type, data, media_id, size, updated_at FROM genre_files WHERE genre_id = ?').get(genreId);
       if (!file) return json({ error: 'فایلی برای این ژانر ثبت نشده است' }, 404, req);
 
       if (url.searchParams.get('download') !== '1') {
@@ -1409,7 +2101,14 @@ const server = Bun.serve({
         }, req);
       }
 
-      const bytes = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data);
+      let bytes;
+      if (file.media_id) {
+        const stored = mediaStorageReady ? await mediaStorage.get(file.media_id) : null;
+        if (!stored || !['documents', 'pdf'].includes(stored.category)) return json({ error: 'فایل پیوست در فضای ذخیره‌سازی پیدا نشد' }, 503, req);
+        bytes = stored.bytes;
+      } else {
+        bytes = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data);
+      }
       const origin = getCorsHeader(req);
       return new Response(bytes, {
         status: 200,
@@ -1429,7 +2128,7 @@ const server = Bun.serve({
     }
 
     if (genreFileMatch && method === 'POST') {
-      const user = requireRole(req, ['admin', 'editor']);
+      const user = requireRole(req, ['admin', 'manager', 'editor']);
       if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر بارگذاری کند');
       let form;
       try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری نامعتبر است' }, 400, req); }
@@ -1456,26 +2155,36 @@ const server = Bun.serve({
       if (!mimeType) return json({ error: 'فقط فایل‌های PDF، Excel و CSV مجاز هستند' }, 415, req);
       const bytes = new Uint8Array(await file.arrayBuffer());
       const genreId = genreFileMatch[1];
+      const previous = db.prepare('SELECT media_id FROM genre_files WHERE genre_id = ?').get(genreId);
+      const mediaCategory = mimeType === 'application/pdf' ? 'pdf' : 'documents';
+      const stored = mediaStorageReady ? await mediaStorage.store(mediaCategory, Buffer.from(bytes), mimeType) : null;
+      if (stored && !stored.ok) return json({ error: stored.error || 'فضای ذخیره‌سازی اسناد کافی نیست' }, stored.status || 413, req);
+      const mediaId = stored?.ok ? stored.id : '';
+      const legacyBytes = stored?.ok ? new Uint8Array(0) : bytes;
       db.prepare(`
-        INSERT INTO genre_files (genre_id, file_name, mime_type, data, size, updated_by, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO genre_files (genre_id, file_name, mime_type, data, media_id, size, updated_by, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(genre_id) DO UPDATE SET
           file_name = excluded.file_name,
           mime_type = excluded.mime_type,
           data = excluded.data,
+          media_id = excluded.media_id,
           size = excluded.size,
           updated_by = excluded.updated_by,
           updated_at = excluded.updated_at
-      `).run(genreId, fileName, mimeType, bytes, bytes.byteLength, user.id, nowSec());
-      logActivity(user, 'upload_genre_file', 'genre', genreId, 'Uploaded ' + fileName);
-      return json({ success: true, name: fileName, type: mimeType, size: bytes.byteLength }, req);
+      `).run(genreId, fileName, mimeType, legacyBytes, mediaId, bytes.byteLength, user.id, nowSec());
+      if (previous?.media_id && previous.media_id !== mediaId) await mediaStorage.remove(previous.media_id).catch(() => {});
+      logActivity(user, 'upload_genre_file', 'genre', genreId, 'Uploaded ' + fileName + (mediaId ? '; media_id=' + mediaId : '; legacy DB BLOB'));
+      return json({ success: true, name: fileName, type: mimeType, size: bytes.byteLength, mediaId: mediaId || null }, req);
     }
 
     if (genreFileMatch && method === 'DELETE') {
-      const user = requireRole(req, ['admin', 'editor']);
+      const user = requireRole(req, ['admin', 'manager', 'editor']);
       if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر را حذف کند');
+      const previous = db.prepare('SELECT media_id FROM genre_files WHERE genre_id = ?').get(genreFileMatch[1]);
       const result = db.prepare('DELETE FROM genre_files WHERE genre_id = ?').run(genreFileMatch[1]);
       if (!result.changes) return json({ error: 'فایلی برای این ژانر ثبت نشده است' }, 404, req);
+      if (previous?.media_id) await mediaStorage.remove(previous.media_id).catch(() => {});
       logActivity(user, 'delete_genre_file', 'genre', genreFileMatch[1], 'Deleted genre attachment');
       return json({ success: true }, req);
     }
@@ -1507,7 +2216,7 @@ const server = Bun.serve({
       const contentType = (req.headers.get('content-type') || '').toLowerCase();
       if (contentType.includes('multipart/form-data')) {
         const declaredUploadBytes = Number(req.headers.get('content-length') || 0);
-        if (declaredUploadBytes > 26 * 1024 * 1024) return json({ error: 'حجم درخواست تصویر بیشتر از حد مجاز است' }, 413, req);
+        if (declaredUploadBytes > 52 * 1024 * 1024) return json({ error: 'حجم درخواست تصویر بیشتر از حد مجاز است' }, 413, req);
         let form;
         try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری تصویر نامعتبر است' }, 400, req); }
         const file = form.get('file');
@@ -1519,14 +2228,21 @@ const server = Bun.serve({
         if (!(String(file.type || '').toLowerCase().startsWith('image/') || supportedExtensions.has(extension))) {
           return json({ error: 'نوع فایل تصویر پشتیبانی نمی‌شود' }, 415, req);
         }
-        if (file.size < 1 || file.size > 25 * 1024 * 1024) {
-          return json({ error: 'حجم تصویر اولیه باید حداکثر ۲۵ مگابایت باشد' }, 413, req);
+        if (file.size < 1 || file.size > 50 * 1024 * 1024) {
+          return json({ error: 'حجم تصویر اولیه باید حداکثر ۵۰ مگابایت باشد' }, 413, req);
         }
         try {
           const output = await optimizeImageBuffer(Buffer.from(await file.arrayBuffer()));
+          const stored = mediaStorageReady ? await mediaStorage.store('images', output, 'image/webp') : null;
+          if (stored && !stored.ok) return json({ error: stored.error || 'فضای ذخیره‌سازی تصویر کافی نیست' }, stored.status || 413, req);
           logActivity(user, 'import_image_upload', 'image', String(file.name || 'uploaded image').slice(0, 120),
-            'Optimized to WebP (' + output.length + ' bytes)');
-          return json({ dataUrl: 'data:image/webp;base64,' + output.toString('base64'), size: output.length }, 200, req);
+            'Optimized to WebP (' + output.length + ' bytes)' + (stored?.ok ? '; media_id=' + stored.id : '; legacy_data_url'));
+          return json({
+            dataUrl: 'data:image/webp;base64,' + output.toString('base64'),
+            mediaUrl: stored?.url || null,
+            mediaId: stored?.id || null,
+            size: output.length,
+          }, 200, req);
         } catch (error) {
           const message = error instanceof Error ? error.message : '';
           if (message.includes('2 MiB')) return json({ error: 'حجم تصویر پس از بهینه‌سازی هنوز زیاد است' }, 413, req);
@@ -1536,7 +2252,13 @@ const server = Bun.serve({
       let body;
       try { body = await req.json(); } catch { return json({ error: 'درخواست تصویر نامعتبر است' }, 400, req); }
       const result = await importImageFromUrl(body?.url);
-      return json(result.body, result.status, req);
+      if (result.status !== 200 || !result.body?.dataUrl) return json(result.body, result.status, req);
+      if (!mediaStorageReady) return json(result.body, result.status, req);
+      const match = String(result.body.dataUrl).match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
+      if (!match) return json({ error: 'خروجی بهینه‌سازی تصویر معتبر نیست' }, 415, req);
+      const stored = await mediaStorage.store('images', Buffer.from(match[2], 'base64'), match[1].toLowerCase());
+      if (!stored.ok) return json({ error: stored.error || 'ذخیره تصویر در فضای محلی ناموفق بود' }, stored.status || 413, req);
+      return json({ ...result.body, mediaUrl: stored.url, mediaId: stored.id }, 200, req);
     }
 
     // ----- Authenticated server-side video trim and MP4 transcode -----
@@ -1568,9 +2290,18 @@ const server = Bun.serve({
       }
       try {
         const output = await transcodeVideoToMp4(file, startSeconds, endSeconds);
+        const storedMedia = mediaStorageReady ? await mediaStorage.store('videos', output, 'video/mp4') : null;
+        if (storedMedia && !storedMedia.ok) {
+          return json({ error: storedMedia.error || 'فضای ذخیره‌سازی ویدئو کافی نیست' }, storedMedia.status || 413, req);
+        }
         logActivity(user, 'transcode_video', 'video', String(file.name || 'uploaded video').slice(0, 120),
-          'Created H.264/AAC MP4 clip (' + (endSeconds - startSeconds).toFixed(1) + ' seconds)');
+          'Created H.264/AAC MP4 clip (' + (endSeconds - startSeconds).toFixed(1) + ' seconds)' +
+          (storedMedia?.ok ? '; media_id=' + storedMedia.id : '; legacy_data_url'));
         return json({
+          // New clients save this stable relative API path; old clients retain
+          // the data URL fallback until their next edit/save.
+          mediaUrl: storedMedia?.url || null,
+          mediaId: storedMedia?.id || null,
           dataUrl: 'data:video/mp4;base64,' + output.toString('base64'),
           mime: 'video/mp4',
           size: output.length,
@@ -1853,7 +2584,7 @@ const server = Bun.serve({
 
     // ----- Persian full-text archive search with bounded pagination -----
     if (pathname === '/api/shows/search' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
 
       const normalize = (value) => String(value || '').normalize('NFKC').toLowerCase()
@@ -1925,7 +2656,7 @@ const server = Bun.serve({
     // The default (no params) returns page 1 limit 100 so existing callers
     // that ignore pagination still get a useful first page.
     if (pathname === '/api/shows' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const page = Math.max(1, Math.min(1000000, parseInt(url.searchParams.get('page') || '1', 10) || 1));
       const limit = Math.max(1, Math.min(500, parseInt(url.searchParams.get('limit') || '100', 10) || 100));
@@ -1946,7 +2677,7 @@ const server = Bun.serve({
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       const videoValidation = validateShowVideos(body?.videos);
       if (!videoValidation.valid) return json({ error: videoValidation.error }, 400, req);
-      if (String(body?.operationalCapacity || '').trim() && user.role !== 'admin' && !isSuperAdmin(user)) {
+      if (String(body?.operationalCapacity || '').trim() && !['admin', 'manager'].includes(user.role) && !isSuperAdmin(user)) {
         return json({ error: 'تکمیل ظرفیت بهره‌برداری فقط با دسترسی مدیر امکان‌پذیر است' }, 403, req);
       }
       const duplicate = findDuplicateShow(body);
@@ -1965,7 +2696,7 @@ const server = Bun.serve({
       db.prepare(`INSERT INTO shows (${SHOW_COLUMNS.join(', ')}) VALUES (${SHOW_COLUMNS.map(() => '?').join(', ')})`).run(...showToValues(body));
       // Persist the first inline image as the DB BLOB so /api/image/<num>
       // (cards, PDF export) can serve it.
-      syncShowImageBlob(body.num, body.images);
+      syncShowImageBlob(body.num, body.images, body.programImages, body.decorIncluded);
       // User-created records are also protected from future seed resurrection.
       db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').run(body.num);
       logActivity(user, 'create_show', 'show', body.num, `Created show "${body.name}"`);
@@ -1990,7 +2721,7 @@ const server = Bun.serve({
       const merged = existing ? { ...rowToShow(existing), ...body, num } : { ...body, num };
       const previousCapacity = existing ? String(rowToShow(existing).operationalCapacity || '') : '';
       const nextCapacity = String(merged.operationalCapacity || '');
-      if (nextCapacity !== previousCapacity && user.role !== 'admin' && !isSuperAdmin(user)) {
+      if (nextCapacity !== previousCapacity && !['admin', 'manager'].includes(user.role) && !isSuperAdmin(user)) {
         return json({ error: 'تکمیل ظرفیت بهره‌برداری فقط با دسترسی مدیر امکان‌پذیر است' }, 403, req);
       }
       if (!existing && (typeof merged.name !== 'string' || !merged.name.trim())) {
@@ -2022,7 +2753,7 @@ const server = Bun.serve({
         logActivity(user, 'restore_show', 'show', num, `Restored missing show "${merged.name}" during edit`);
       }
       // Keep the DB card-image BLOB in sync with the gallery's inline images.
-      syncShowImageBlob(num, merged.images);
+      syncShowImageBlob(num, merged.images, merged.programImages, merged.decorIncluded);
       logActivity(user, 'update_show', 'show', num, `Updated show "${merged.name}"`);
       return json(rowToShow(db.prepare('SELECT * FROM shows WHERE num = ?').get(num)), req);
     }
@@ -2054,9 +2785,12 @@ const server = Bun.serve({
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       // Creating an admin requires the create_admins permission
-      const role = ['admin', 'editor', 'viewer'].includes(body.role) ? body.role : 'viewer';
+      const role = ['admin', 'manager', 'editor', 'viewer'].includes(body.role) ? body.role : 'viewer';
       if (role === 'admin' && !hasPermission(admin, 'create_admins')) {
         return json({ error: 'شما اجازه ساخت مدیر جدید ندارید' }, 403, req);
+      }
+      if (role === 'manager' && admin.role !== 'admin' && !isSuperAdmin(admin)) {
+        return json({ error: 'فقط ادمین مجاز به ایجاد حساب مدیر است' }, 403, req);
       }
       const username = String(body?.username || '').trim();
       const password = String(body?.password || '');
@@ -2092,6 +2826,19 @@ const server = Bun.serve({
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       const target = getUserById(id);
       if (!target) return json({ error: 'user not found' }, 404, req);
+      if (id === admin.id && (body.role || body.isActive !== undefined || body.newPassword)) return json({ error: 'تغییر نقش، تعلیق یا بازنشانی رمز حساب خودتان از این بخش مجاز نیست' }, 403, req);
+      if (admin.role === 'admin' && target.role === 'manager' && !isSuperAdmin(admin) && (body.role !== undefined || body.isActive !== undefined || body.permissions !== undefined || body.newPassword !== undefined)) return json({ error: 'ادمین اجازه تغییر سطح دسترسی یا وضعیت حساب مدیر را ندارد' }, 403, req);
+      if (admin.role === 'manager' && target.role === 'manager' && target.id !== admin.id && !isSuperAdmin(admin)) return json({ error: 'مدیر نمی‌تواند حساب مدیر هم‌سطح را تغییر دهد' }, 403, req);
+      if (body.newPassword !== undefined) {
+        const nextPassword = String(body.newPassword || '');
+        if (nextPassword.length < 8) return json({ error: 'رمز عبور باید حداقل ۸ کاراکتر باشد' }, 400, req);
+        if (isSuperAdmin(target) && !isSuperAdmin(admin)) return json({ error: 'بازنشانی رمز مدیر اصلی مجاز نیست' }, 403, req);
+        const passwordHash = await hashPassword(nextPassword);
+        db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(passwordHash, id);
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+        logActivity(admin, 'reset_user_password', 'user', id, `Reset password for "${target.username}"`);
+        return json({ success: true, message: 'رمز عبور بازنشانی شد؛ کاربر باید با رمز جدید وارد شود' }, req);
+      }
 
       // Super admin protection: cannot demote or suspend super admin
       if (isSuperAdmin(target) && body.role && body.role !== 'admin') {
@@ -2128,34 +2875,47 @@ const server = Bun.serve({
         }
       }
 
-      // SECURITY: Only super admin can change permissions
-      // Regular admins CANNOT modify permissions (theirs or anyone else's)
+      // Managers may restrict admin accounts; admins and managers may grant viewers PDF export.
       let newPerms = target.permissions || '';
       if (Array.isArray(body.permissions)) {
-        if (!isSuperAdmin(admin)) {
-          return json({ error: 'تنها مدیر اصلی می‌تواند اختیارات را تغییر دهد' }, 403, req);
-        }
-        // Super admin can set any permissions (including empty = revoke all)
-        newPerms = body.permissions.filter(p => ALL_PERMISSIONS[p]).join(',');
-        if (newPerms === '') {
-          newPerms = 'NONE'; // Special marker: explicitly no permissions
-        }
-        logActivity(admin, 'update_permissions', 'user', id, `Changed permissions for "${target.username}" to: ${newPerms}`);
+        const canEditTargetPermissions =
+          target.role === 'admin'
+            ? (admin.role === 'manager' || isSuperAdmin(admin))
+            : ['viewer', 'editor'].includes(target.role)
+              ? (admin.role === 'admin' || admin.role === 'manager' || isSuperAdmin(admin))
+              : false;
+        if (!canEditTargetPermissions) return json({ error: 'اجازه تغییر اختیارات این نقش را ندارید' }, 403, req);
+        const allowedPermissions = target.role === 'viewer' ? ['export_reports'] : Object.keys(ALL_PERMISSIONS);
+        newPerms = body.permissions.filter(permission => allowedPermissions.includes(permission)).join(',');
+        if (['admin', 'editor'].includes(target.role) && newPerms === '') newPerms = 'NONE';
+        logActivity(admin, 'update_permissions', 'user', id, `Changed permissions for "${target.username}" to: ${newPerms || 'NONE'}`);
       }
 
-      // SECURITY: Only super admin can change another admin's role
-      // Regular admins can only change role for non-admin users (e.g. viewer→editor)
-      if (body.role && body.role !== target.role) {
-        if (target.role === 'admin' && !isSuperAdmin(admin)) {
-          return json({ error: 'تنها مدیر اصلی می‌تواند نقش مدیران را تغییر دهد' }, 403, req);
-        }
-      }
+      if (body.role && !['admin', 'manager', 'editor', 'viewer'].includes(body.role)) return json({ error: 'نقش انتخاب‌شده معتبر نیست' }, 400, req);
+      if (body.role && body.role !== target.role && target.role === 'admin' && admin.role !== 'manager' && !isSuperAdmin(admin)) return json({ error: 'فقط مدیر می‌تواند نقش ادمین را تغییر دهد' }, 403, req);
 
       // Update name, role, isActive, and permissions
       const newRole = body.role || target.role;
       const newName = body.name ?? target.name;
       const newActive = body.isActive !== undefined ? (body.isActive ? 1 : 0) : target.is_active;
       db.prepare('UPDATE users SET name = ?, role = ?, is_active = ?, permissions = ? WHERE id = ?').run(newName, newRole, newActive, newPerms, id);
+      // Revoke organization publishing authority immediately when a designated
+      // admin loses the admin role or is suspended. A demoted manager's primary
+      // token and publisher designations must not survive the role change.
+      if (target.role === 'admin' && newRole !== 'admin') {
+        db.prepare('DELETE FROM social_official_publishers WHERE user_id = ?').run(id);
+      }
+      if (target.role === 'manager' && newRole !== 'manager') {
+        db.prepare('DELETE FROM social_bot_credentials WHERE user_id = ? AND is_primary = 1').run(id);
+        db.prepare('DELETE FROM social_official_publishers WHERE designated_by = ?').run(id);
+      }
+      if (newActive === 0 && target.is_active === 1) {
+        db.prepare('DELETE FROM social_official_publishers WHERE user_id = ?').run(id);
+        if (target.role === 'manager') {
+          db.prepare('DELETE FROM social_bot_credentials WHERE user_id = ? AND is_primary = 1').run(id);
+          db.prepare('DELETE FROM social_official_publishers WHERE designated_by = ?').run(id);
+        }
+      }
       // SECURITY: if the user was just suspended, immediately destroy all
       // their sessions. Their tokens would otherwise linger in the DB for
       // up to 7 days (requireUser already blocks them at the auth gate, but
@@ -2179,6 +2939,12 @@ const server = Bun.serve({
       const target = getUserById(id);
       if (!target) return json({ error: 'کاربر یافت نشد' }, 404, req);
       if (isSuperAdmin(target)) return json({ error: 'مدیر اصلی قابل حذف نیست' }, 403, req);
+      if (admin.role === 'admin' && target.role === 'manager' && !isSuperAdmin(admin)) return json({ error: 'ادمین اجازه حذف حساب مدیر را ندارد' }, 403, req);
+      if (admin.role === 'manager' && target.role === 'manager' && !isSuperAdmin(admin)) return json({ error: 'مدیر نمی‌تواند حساب مدیر هم‌سطح را حذف کند' }, 403, req);
+      // Revoke personal and official social credentials and any designations
+      // created by this manager before removing the user account.
+      db.prepare('DELETE FROM social_bot_credentials WHERE user_id = ?').run(id);
+      db.prepare('DELETE FROM social_official_publishers WHERE user_id = ? OR designated_by = ?').run(id, id);
       // Destroy all sessions of the deleted user
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
       db.prepare('DELETE FROM users WHERE id = ?').run(id);

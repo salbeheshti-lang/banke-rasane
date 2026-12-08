@@ -53,6 +53,11 @@ function getStoredApiBase(): string | null {
 }
 
 export function getApiBase(): string {
+  // Hosted previews must always use the same-origin Worker/Next proxy. An old
+  // server_url saved by a previous build must never send auth probes or feature
+  // requests directly to Render, where they could validate against a different
+  // backend/session than the request routed through the preview Worker.
+  if (isHostedPreview()) return defaultApiBase();
   return getStoredApiBase() || defaultApiBase();
 }
 
@@ -84,13 +89,30 @@ export function setApiBase(url: string): void {
   else localStorage.removeItem('server_url');
 }
 
+/** Last authenticated identity, used only to restore the UI during temporary
+ * API outages. Protected API routes still validate the Bearer token and role. */
+export function getCachedCurrentUser(): User | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const value = JSON.parse(localStorage.getItem(USER_CACHE_KEY) || 'null');
+    if (!value || typeof value.id !== 'number' || !['admin', 'manager', 'editor', 'viewer'].includes(value.role)) return null;
+    return value as User;
+  } catch {
+    return null;
+  }
+}
+
 export function getApiBaseUrl(): string { return getApiBase(); }
-export function getShowImageUrl(showNum: number): string { return getApiUrl('api/image/' + showNum); }
+export function getShowImageUrl(showNum: number, imageRevision?: string | number): string {
+  const base = getApiUrl('api/image/' + showNum);
+  if (imageRevision === undefined || imageRevision === null || imageRevision === '') return base;
+  return base + (base.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(String(imageRevision));
+}
 
 export interface User {
   id: number;
   username: string;
-  role: 'admin' | 'editor' | 'viewer';
+  role: 'admin' | 'manager' | 'editor' | 'viewer';
   name: string;
   jobTitle?: string;
   deputy?: string;
@@ -122,19 +144,6 @@ export function authHeaders(): Record<string, string> {
     // Invalid server URLs are rejected by getApiUrl before the request.
   }
   return headers;
-}
-
-/** Last authenticated identity, used only to restore the UI during temporary
- * API outages. Protected API routes still validate the Bearer token and role. */
-export function getCachedCurrentUser(): User | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const value = JSON.parse(localStorage.getItem(USER_CACHE_KEY) || 'null');
-    if (!value || typeof value.id !== 'number' || !['admin', 'editor', 'viewer'].includes(value.role)) return null;
-    return value as User;
-  } catch {
-    return null;
-  }
 }
 
 // Centralized session-expiry handling. When any authenticated request
@@ -200,6 +209,7 @@ export async function confirmSessionExpiry(res: Response): Promise<boolean> {
     return false;
   }
 }
+
 
 /**
  * Retry one feature request when its route returns an isolated 401 but the
@@ -392,13 +402,19 @@ export const api = {
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         signal,
       });
-      if (!response.ok) return null;
+      if (!response.ok) {
+        // Only a canonical /auth/me 401 invalidates the session. A 5xx,
+        // timeout, sleeping API, or network error must not log the user out.
+        if (response.status === 401) handleAuthFailure(response);
+        return null;
+      }
       const user = await response.json() as User;
       if (typeof window !== 'undefined' && user) {
         localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
       }
       return user;
     } catch {
+      // Preserve the token and cached identity through temporary outages.
       return null;
     }
   },
@@ -415,7 +431,7 @@ export const api = {
     return request<{ success: boolean }>(getApiUrl('api/suggestions?id=' + encodeURIComponent(id)), { method: 'PUT', body: JSON.stringify(data) });
   },
   async getSuggestionsSettings() {
-    return request<{ enabled: boolean; adminViewAllowed?: boolean; updatedAt?: string }>(getApiUrl('api/settings/suggestions'));
+    return request<{ enabled: boolean; adminViewAllowed?: boolean; canViewInbox?: boolean; updatedAt?: string }>(getApiUrl('api/settings/suggestions'));
   },
   async updateSuggestionsSettings(data: { enabled?: boolean; adminViewAllowed?: boolean }) {
     return request<{ ok: boolean; settings: { enabled: boolean; adminViewAllowed: boolean; updatedAt: string } }>(

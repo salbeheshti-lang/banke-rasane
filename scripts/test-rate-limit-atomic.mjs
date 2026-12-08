@@ -85,15 +85,9 @@ async function main() {
   await waitForApi();
 
   const first = await call('/api/auth/login', { method: 'POST', body: { username: 'admin', password: 'admin' } });
-  assert(first.status === 200 && first.data.user?.mustChangePassword, 'fresh admin can authenticate before forced password change');
-  const changed = await call('/api/auth/change-password', {
-    method: 'PUT',
-    token: first.data.token,
-    body: { oldPassword: 'admin', newPassword: 'RateLimitAdmin!2026' },
-  });
-  assert(changed.status === 200 && !!changed.data.token, 'admin password change succeeds');
-  const adminToken = changed.data.token;
-  const adminId = Number(changed.data.user?.id || first.data.user.id);
+  assert(first.status === 200 && first.data.user?.mustChangePassword === false, 'fresh admin can authenticate without a forced password-change prompt');
+  const adminToken = first.data.token;
+  const adminId = Number(first.data.user?.id);
 
   // 20 parallel calls must produce exactly 10 successes and 10 rejections.
   const parallel = await Promise.all(Array.from({ length: 20 }, () =>

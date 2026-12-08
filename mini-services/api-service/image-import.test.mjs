@@ -32,7 +32,7 @@ test('imports a direct Wikimedia image and optimizes it to WebP', async () => {
   );
   assert.equal(result.status, 200);
   assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
-  assert.ok(result.body.size > 0 && result.body.size <= 2 * 1024 * 1024);
+  assert.ok(result.body.size > 0 && result.body.size <= 4 * 1024 * 1024);
 });
 
 test('resolves a Wikipedia article through its fixed summary API', async () => {
@@ -82,8 +82,8 @@ test('resolves an IMDb title page through the OMDb API poster', async () => {
   const calls = [];
   const result = await importImageFromUrl('https://www.imdb.com/title/tt1234567/', async (url) => {
     calls.push(String(url));
-    // The resolver now calls OMDb (not IMDb HTML) because IMDb pages are behind
-    // Cloudflare bot protection. Mock the OMDb JSON response.
+    // The resolver calls OMDb (not IMDb HTML) first because IMDb pages are
+    // behind Cloudflare bot protection. Mock the OMDb JSON response.
     if (String(url).includes('omdbapi.com')) {
       return new Response(JSON.stringify({ Response: 'True', Poster: 'https://m.media-amazon.com/images/test-poster.jpg' }), {
         status: 200, headers: { 'content-type': 'application/json' },
@@ -104,20 +104,71 @@ test('resolves an IMDb title page through the OMDb API poster', async () => {
   assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
 });
 
-test('rejects redirect to an unapproved image host', async () => {
+test('resolves a blocked IMDb title page through its Open Graph poster', async () => {
+  const calls = [];
+  const result = await importImageFromUrl('https://www.imdb.com/title/tt1234567/', async (url) => {
+    calls.push(String(url));
+    if (String(url).includes('imdb.com/title/tt1234567')) {
+      return new Response('<html><meta property="og:image" content="https://m.media-amazon.com/images/test-poster.jpg"></html>', {
+        status: 200, headers: { 'content-type': 'text/html' },
+      });
+    }
+    return imageResponse();
+  });
+  assert.equal(result.status, 200);
+  // Four calls: OMDb (non-JSON) → suggestion (non-JSON) → page scrape → image.
+  assert.equal(calls.length, 4);
+  assert.ok(calls.some(c => c.includes('omdbapi.com')));
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+});
+
+test('falls back from a blocked IMDb page to the exact P3383/P18 Wikidata artwork', async () => {
+  const calls = [];
+  const result = await importImageFromUrl('https://www.imdb.com/title/tt1083863/', async (url) => {
+    const parsed = new URL(String(url));
+    calls.push(parsed.href);
+    if (parsed.hostname === 'www.imdb.com') return new Response(null, { status: 403 });
+    if (parsed.hostname === 'query.wikidata.org') {
+      const query = decodeURIComponent(parsed.searchParams.get('query') || '');
+      assert.match(query, /P345 "tt1083863"/);
+      assert.match(query, /P3383/);
+      assert.match(query, /P18/);
+      return new Response(JSON.stringify({
+        results: { bindings: [{ image: { value: 'https://upload.wikimedia.org/wikipedia/commons/test-poster.jpg' } }] },
+      }), { status: 200, headers: { 'content-type': 'application/sparql-results+json' } });
+    }
+    return imageResponse();
+  });
+  assert.equal(result.status, 200);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  // Five calls: OMDb → suggestion → blocked page scrape → Wikidata → image.
+  assert.equal(calls.length, 5);
+});
+
+test('rejects redirects to private or reserved hosts', async () => {
   const result = await importImageFromUrl(
     'https://upload.wikimedia.org/wikipedia/commons/test-image.png',
     async () => new Response(null, {
       status: 302,
-      headers: { location: 'https://evil.example/private.png' },
+      headers: { location: 'https://127.0.0.1/private.png' },
     }),
   );
   assert.equal(result.status, 400);
 });
 
-test('rejects arbitrary source hosts before making a network request', async () => {
+test('imports direct images from any public HTTPS host', async () => {
   let called = false;
-  const result = await importImageFromUrl('https://evil.example/image.png', async () => {
+  const result = await importImageFromUrl('https://images.example/image.png', async () => {
+    called = true;
+    return imageResponse();
+  });
+  assert.equal(result.status, 200);
+  assert.equal(called, true);
+});
+
+test('rejects private source hosts before making a network request', async () => {
+  let called = false;
+  const result = await importImageFromUrl('https://127.0.0.1/image.png', async () => {
     called = true;
     return imageResponse();
   });
@@ -129,7 +180,7 @@ test('rejects oversized streamed images even when Content-Length is absent', asy
   const body = new ReadableStream({
     start(controller) {
       const chunk = new Uint8Array(5 * 1024 * 1024);
-      for (let index = 0; index < 6; index++) controller.enqueue(chunk);
+      for (let index = 0; index < 11; index++) controller.enqueue(chunk);
       controller.close();
     },
   });
@@ -138,6 +189,22 @@ test('rejects oversized streamed images even when Content-Length is absent', asy
     async () => new Response(body, { status: 200, headers: { 'content-type': 'image/png' } }),
   );
   assert.equal(result.status, 413);
+});
+
+test('resolves a generic public page through its Open Graph image', async () => {
+  const calls = [];
+  const result = await importImageFromUrl('https://network.example/program/ayuready', async (url) => {
+    calls.push(String(url));
+    if (String(url) === 'https://network.example/program/ayuready') {
+      return new Response('<html><meta property="og:image" content="https://cdn.example/ayuready-poster.jpg"></html>', {
+        status: 200, headers: { 'content-type': 'text/html' },
+      });
+    }
+    return imageResponse();
+  });
+  assert.equal(result.status, 200);
+  assert.equal(calls.length, 2);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
 });
 
 test('resolves a Wikimedia Commons file page through the Commons imageinfo API', async () => {
@@ -162,6 +229,30 @@ test('sniffs valid image bytes when the source server sends application/octet-st
     'https://upload.wikimedia.org/wikipedia/commons/octet-stream.png',
     async () => new Response(png, { status: 200, headers: { 'content-type': 'application/octet-stream' } }),
   );
+  assert.equal(result.status, 200);
+  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+});
+
+test('tries the next candidate when a resolved poster URL was deleted from the CDN', async () => {
+  // OMDb's poster URL serves 404 (deleted artwork); the suggestion API's
+  // entry still serves bytes — the import must succeed via the second
+  // candidate instead of failing the whole request.
+  const result = await importImageFromUrl('https://www.imdb.com/title/tt1234567/', async (url) => {
+    if (String(url).includes('omdbapi.com')) {
+      return new Response(JSON.stringify({ Response: 'True', Poster: 'https://m.media-amazon.com/images/deleted-poster.jpg' }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (String(url).includes('media-imdb.com/suggestion/')) {
+      return new Response(JSON.stringify({
+        d: [{ id: 'tt1234567', i: { imageUrl: 'https://m.media-amazon.com/images/live-poster.jpg' } }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (String(url).includes('deleted-poster.jpg')) {
+      return new Response(null, { status: 404 });
+    }
+    return imageResponse();
+  });
   assert.equal(result.status, 200);
   assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
 });
