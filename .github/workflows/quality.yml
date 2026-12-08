@@ -53,6 +53,9 @@ jobs:
       - name: Verify native XLSX and Persian PDF generation
         run: bun run test:export
 
+      - name: Verify Render preview output contracts
+        run: bun run test:render-preview-contracts
+
       - name: Verify complete social captions and no truncation
         run: bun run test:social-post-client
 
