@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 async function fetchStaticAssetAsDataUrl(request: NextRequest, assetPath: string): Promise<string> {
-  const normalizedPath = assetPath.replace(/^\\/+/, '');
+  const normalizedPath = assetPath.replace(/^\/+/, '');
   try {
     const candidate = path.join(process.cwd(), 'public', normalizedPath);
     if (fs.existsSync(candidate)) {
