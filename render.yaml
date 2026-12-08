@@ -24,7 +24,7 @@ services:
       - key: BANKRESANEH_SEED_PATH
         value: /app/talk-shows-data.json
       - key: CORS_ORIGINS
-        value: https://bankresaneh-visual-preview-qa.bankresaneh.workers.dev
+        value: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
       - key: BANKRESANEH_SOCIAL_ENCRYPTION_KEY
         generateValue: true
       # Free Render storage is ephemeral: QA-only edits may reset on restart/redeploy.
