@@ -32,6 +32,7 @@
     "test:pdf-client": "bun run scripts/test-pdf-client-real.mjs",
     "test:preview-output-contracts": "node scripts/test-preview-output-contracts.cjs",
     "test:translation-provider": "bun run scripts/test-translation-provider.mjs",
+    "test:translation-pipeline": "bun run scripts/test-translation-pipeline.mjs",
     "test:rate-limit": "bun scripts/test-rate-limit-atomic.mjs",
     "test:cloudflare-preview": "node scripts/test-cloudflare-preview.cjs",
     "test:electron-navigation": "node scripts/test-electron-navigation.cjs",
