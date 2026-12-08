@@ -31,6 +31,7 @@ const coverStack = doc.content[0].stack;
 assert.ok(coverStack.filter((item) => item && item.image).length >= 2, 'The cover must contain both official logos');
 const header = doc.header();
 assert.ok(header.columns.filter((item) => item && item.image).length >= 2, 'Every running page header must contain both official logos');
+assert.ok(JSON.stringify(header).includes('مانیتورینگ مرکز طرح و برنامه سیما'), 'Every running page header must identify the organization by its exact official name');
 const serialized = JSON.stringify(doc);
 assert.ok(serialized.includes('تاک‌شوی تخصصی و سبک زندگی'), 'The category must remain readable after number cleanup');
 assert.ok(!serialized.includes('۱۳. تاک‌شوی تخصصی و سبک زندگی'), 'Persian category number must be removed');
