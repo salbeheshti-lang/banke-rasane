@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 const originalFetch = globalThis.fetch;
 try {
-  const { translateWithGoogle } = await import('../src/app/api/translate/route.ts');
+  const { translateWithGoogle } = await import('../src/lib/translation-fallback.ts');
   globalThis.fetch = async (input) => {
     assert.match(String(input), /translate\.googleapis\.com/);
     return new Response(JSON.stringify([[['این یک ترجمه فارسی است', 'This is a Persian translation']]]), {
