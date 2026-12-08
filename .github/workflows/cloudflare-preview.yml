@@ -87,7 +87,7 @@ jobs:
       - name: Verify live Cloudflare Preview, static asset transfer, and connected test API
         shell: bash
         env:
-          WORKER_URL: https://bankresaneh-visual-preview-qa.bankresaneh.workers.dev
+          WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
           API_BASE: https://bankresaneh-preview-api-qa-elit.onrender.com
         run: |
           set -euo pipefail
@@ -134,7 +134,7 @@ jobs:
       - name: Verify live preview in a real Chromium browser
         run: node scripts/test-live-preview-browser.cjs
         env:
-          WORKER_URL: https://bankresaneh-visual-preview-qa.bankresaneh.workers.dev
+          WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
           PREVIEW_ADMIN_USERNAME: ${{ secrets.PREVIEW_ADMIN_USERNAME }}
           PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
           PREVIEW_EXPECTED_SHOWS: ${{ vars.PREVIEW_EXPECTED_SHOWS || '1302' }}
