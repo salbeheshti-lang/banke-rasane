@@ -22,7 +22,7 @@ assert(Math.abs(photoHolePixel[0] - 20) < 12 && Math.abs(photoHolePixel[1] - 100
   'the central banner surface must be transparent so the original programme photo remains visible');
 const source = await readFile(new URL('../mini-services/api-service/social-cover.mjs', import.meta.url), 'utf8');
 assert.match(source, /asset\('banke-rasane-logo\.png'\)/, 'BankResaneh logo must be included');
-assert.match(source, /asset\('client-logo-white\.png'\)/, 'organization logo must be included');
+assert.match(source, /assetFirstAvailable\(\['client-logo-white\.png', 'client-logo\.png'\]\)/, 'organization logo must include white and color fallback variants');
 assert.match(source, /asset\('social-banner-template\.png'\)/, 'the approved floating frame/film-strip asset must be reused');
 assert.match(source, /blend: 'dest-out'/, 'the central banner surface must be transparent so the photo remains unobstructed');
 assert.doesNotMatch(source, /titleSvg|programName/, 'programme-name lettering must stay removed');
