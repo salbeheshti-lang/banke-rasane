@@ -3,6 +3,7 @@ import ZAI from 'z-ai-web-dev-sdk';
 import { gatePermissionAny, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 import { fixZwnj } from '@/lib/persian-text';
 import { translateWithGoogle } from '@/lib/translation-fallback';
+import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 export const runtime = 'nodejs';
 
 // Translation endpoint for the BankResaneh show editor.
@@ -252,74 +253,22 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // --- 5. Primary engine + per-field recovery ---
-    // A provider can return valid JSON while omitting fields or echoing the
-    // source language. Treat each field independently: accept only Persian
-    // output, then retry that field through MyMemory and Google GTX.
-    const primary = await translateWithLlm(toTranslate);
-    const parsed: Record<string, string> = primary && typeof primary === 'object' ? { ...primary } : {};
-    let usedFallback = false;
-    let usedGoogleFallback = false;
-    const failedKeys = new Set<string>();
-
-    for (const [key, value] of Object.entries(toTranslate)) {
-      const primaryValue = typeof parsed[key] === 'string' ? parsed[key].trim() : '';
-      if (primaryValue && PERSIAN_RE.test(primaryValue)) {
-        parsed[key] = fixZwnj(primaryValue);
-        continue;
-      }
-
-      usedFallback = true;
-      let translated = await translateWithMyMemory(key, value);
-      if (!translated) {
-        translated = await translateWithGoogle(value);
-        if (translated) usedGoogleFallback = true;
-      }
-
-      if (!translated || !PERSIAN_RE.test(translated)) {
-        failedKeys.add(key);
-        warnings.push(`field "${key}": هیچ‌یک از سرویس‌های ترجمه خروجی فارسی معتبر ندادند؛ متن اصلی حفظ شد`);
-        continue;
-      }
-      parsed[key] = fixZwnj(translated.trim());
-    }
-
-    // --- 7. Merge + output sanity check + نیم‌فاصله repair ---
-    let translatedAny = false;
-    for (const [key, value] of Object.entries(toTranslate)) {
-      if (failedKeys.has(key)) {
-        translations[key] = value;
-        continue;
-      }
-      const translated = parsed[key];
-      if (typeof translated !== 'string' || !translated.trim()) {
-        translations[key] = value;
-        warnings.push(`field "${key}": ترجمه دریافت نشد؛ متن اصلی حفظ شد`);
-        continue;
-      }
-      // Reject translations that contain NO Persian/Arabic characters —
-      // this catches cases where the model returned English, echoed the
-      // system prompt, or returned garbage. Keep the original instead.
-      if (!PERSIAN_RE.test(translated)) {
-        translations[key] = value;
-        warnings.push(`field "${key}": خروجی ترجمه فارسی نبود؛ متن اصلی حفظ شد`);
-        continue;
-      }
-      translations[key] = fixZwnj(translated.trim());
-      translatedAny = true;
-    }
-
-    // Honest failure flag: nothing translated at all AND at least one field
-    // was sent. The UI shows the warnings instead of the misleading
-    // «متن از قبل فارسی است» toast.
-    const serviceError = !translatedAny && Object.keys(toTranslate).length > 0;
+    // --- 5. Primary engine + per-field provider recovery ---
+    const pipeline = await translateFieldsWithFallback(
+      toTranslate,
+      translateWithLlm,
+      translateWithMyMemory,
+      translateWithGoogle,
+    );
+    Object.assign(translations, pipeline.translations);
+    warnings.push(...pipeline.warnings);
 
     return NextResponse.json({
       translations,
       warnings,
-      serviceError,
-      engine: usedGoogleFallback ? 'google-gtx' : usedFallback ? 'mymemory' : 'llm',
-      translatedCount: Object.keys(translations).length,
+      serviceError: pipeline.serviceError,
+      engine: pipeline.engine,
+      translatedCount: pipeline.translatedCount,
       preservedFields: Array.from(PRESERVED_FIELDS),
       originalTitlePreserved: PRESERVE_ORIGINAL_TITLE,
     });
