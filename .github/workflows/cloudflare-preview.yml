@@ -138,6 +138,7 @@ jobs:
           # The isolated API bootstrap always creates this exact account.
           PREVIEW_ADMIN_USERNAME: admin
           PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
+          BANKRESANEH_ADMIN_PASSWORD: ${{ secrets.BANKRESANEH_ADMIN_PASSWORD }}
           PREVIEW_EXPECTED_SHOWS: ${{ vars.PREVIEW_EXPECTED_SHOWS || '1302' }}
 
       - name: Upload live browser diagnostics and screenshots
