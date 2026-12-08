@@ -69,7 +69,9 @@ async function drawFloatingGlassFrame(ctx: CanvasRenderingContext2D, W: number, 
   ctx.strokeRect(inset, inset, W - inset * 2, H - inset * 2);
   ctx.restore();
   return true;
-}function loadAppLogo(): Promise<HTMLImageElement | null> {
+}
+
+function loadAppLogo(): Promise<HTMLImageElement | null> {
   if (!appLogoPromise) {
     appLogoPromise = new Promise((resolve) => {
       if (typeof window === 'undefined') {
@@ -439,7 +441,9 @@ function drawBottomBrandLockup(
     seatMark(ctx, item.m, x, cy - item.h / 2, item.w, item.h);
     x += item.w + gap;
   }
-}export async function composeSocialCover16x9(input: SocialCoverInput): Promise<HTMLCanvasElement> {
+}
+
+export async function composeSocialCover16x9(input: SocialCoverInput): Promise<HTMLCanvasElement> {
   const W = input.width ?? 1920;
   const H = input.height ?? 1080;
   try {
@@ -460,13 +464,11 @@ function drawBottomBrandLockup(
 
   // Keep the programme photograph at full brightness across the entire frame.
 
-  // Preserve the approved floating emerald-glass / gold-frame / film-strip
-  // structure while removing only its central banner panel and title.
+  // Apply only the approved thin gold border.
   const frameDrawn = await drawFloatingGlassFrame(ctx, W, H);
   if (!frameDrawn) throw new Error('قاب رسمی انتشار بارگذاری نشد؛ خروجی بدون قاب مجاز نیست.');
 
-  // Exactly two official logos, equal-height and side-by-side beneath the
-  // floating frame on the lower-right; no programme logo or programme name.
+  // Exactly two official logos, side-by-side and centred at the bottom.
   let appMark: PreparedLogo | null = null;
   try {
     const appLogo = await loadAppLogo();
@@ -477,10 +479,10 @@ function drawBottomBrandLockup(
   drawBottomBrandLockup(
     ctx,
     [appMark, organizationMark],
-    W * 0.78,
+    W * 0.5,
     H * 0.975,
-    H * 0.068,
-    W * 0.28,
+    H * 0.055,
+    W * 0.32,
   );
 
   return canvas;
