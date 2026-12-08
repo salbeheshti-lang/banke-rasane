@@ -134,7 +134,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
     pageMargins: [32, 58, 32, 48],
     rtl: true,
     info: { title, subject: subtitle, author: organization, creator: 'بانک رسانه' },
-    defaultStyle: { fontSize: 9, alignment: 'right', lineHeight: 1.35 },
+    defaultStyle: { fontSize: 9, alignment: 'right', lineHeight: 1.18 },
     styles: {
       section: { fontSize: 14, bold: true, color: brandGreen, margin: [0, 16, 0, 8] },
       small: { fontSize: 8, color: '#64748B' },
@@ -292,7 +292,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
                 `فیلم: ${show.isFilm ? 'بله' : 'خیر'}`,
                 `در ژانر دکور: ${show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'}`,
               ].join('\n'),
-              [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n\n') || '—',
+              [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n') || '—',
             ]),
           ],
         },
