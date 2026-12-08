@@ -254,9 +254,8 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
       },
       
       {
+        pageBreak: 'before',
         table: {
-          pageBreak: 'before',
-          table: {
             headerRows: 2,
             widths: [34, 120, 88, 150, '*'],
             dontBreakRows: false,
