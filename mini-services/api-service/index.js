@@ -1372,6 +1372,48 @@ const server = Bun.serve({
       return json(result, req);
     }
 
+    if (pathname === '/api/social-bot/discover' && method === 'POST') {
+      const user = requireUser(req);
+      if (!user) return json({ error: 'Unauthorized' }, 401, req);
+      let body;
+      try { body = await req.json(); } catch { return json({ error: 'درخواست نامعتبر است' }, 400, req); }
+      const platform = String(body?.platform || '');
+      const token = String(body?.token || '').trim();
+      if (!['telegram', 'bale'].includes(platform) || !/^[0-9]+:[A-Za-z0-9_-]{20,}$/.test(token)) {
+        return json({ error: 'ابتدا پلتفرم و توکن معتبر ربات را وارد کنید' }, 400, req);
+      }
+      const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
+      try {
+        const meRes = await fetch(`${apiBase}/bot${token}/getMe`, { signal: AbortSignal.timeout(15000) });
+        const me = await meRes.json();
+        if (!me?.ok) return json({ error: 'توکن ربات معتبر نیست' }, 400, req);
+        const hookRes = await fetch(`${apiBase}/bot${token}/getWebhookInfo`, { signal: AbortSignal.timeout(15000) });
+        const hook = await hookRes.json();
+        if (hook?.ok && hook.result?.url) {
+          return json({ error: 'برای شناسایی خودکار، ربات وب‌هوک فعال دارد. وب‌هوک را خودکار حذف نکردیم تا اتصال فعلی مختل نشود.' }, 409, req);
+        }
+        const allowed = encodeURIComponent(JSON.stringify(['channel_post', 'my_chat_member', 'message']));
+        const updatesRes = await fetch(`${apiBase}/bot${token}/getUpdates?limit=100&timeout=0&allowed_updates=${allowed}`, { signal: AbortSignal.timeout(15000) });
+        const updates = await updatesRes.json();
+        if (!updates?.ok) {
+          const reason = String(updates?.description || '').slice(0, 180);
+          return json({ error: 'دریافت فهرست مقصدها ناموفق بود.' + (reason ? ' جزئیات: ' + reason : '') + ' در کانال یک پیام تازه منتشر کنید و دوباره شناسایی را اجرا کنید.' }, 400, req);
+        }
+        const found = new Map();
+        for (const update of (Array.isArray(updates.result) ? updates.result : [])) {
+          for (const chat of [update.channel_post?.chat, update.my_chat_member?.chat, update.message?.chat]) {
+            if (!chat?.id || !['channel', 'group', 'supergroup'].includes(chat.type)) continue;
+            const key = String(chat.id);
+            found.set(key, { id: key, title: String(chat.title || chat.username || key), type: chat.type });
+          }
+        }
+        const chats = [...found.values()].filter(chat => chat.type === 'channel');
+        return json({ success: true, bot: { id: me.result.id, username: me.result.username || '' }, chats, scannedUpdates: updates.result.length, needsNewPost: chats.length === 0 }, req);
+      } catch {
+        return json({ error: 'ارتباط با سرویس بله/تلگرام برای شناسایی مقصد برقرار نشد' }, 502, req);
+      }
+    }
+
     if (pathname === '/api/social-bot/config' && method === 'POST') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
