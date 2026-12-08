@@ -423,7 +423,7 @@ export async function POST(request: NextRequest) {
         // starts the body on a fresh page without leaving a blank page when
         // the info page happens to end exactly at a page boundary.
         // ────────────────────────────────────────────────────────────────
-        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', pageBreak: 'before', keepWithNext: true },
+        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', keepWithNext: true },
         {
           table: {
             headerRows: 1,
@@ -439,7 +439,7 @@ export async function POST(request: NextRequest) {
           },
           layout: 'lightHorizontalLines',
         },
-        { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', pageBreak: 'before', keepWithNext: true, margin: [0, 10, 0, 6] },
+        
         {
           table: {
             headerRows: 1,
@@ -480,7 +480,7 @@ export async function POST(request: NextRequest) {
                   `فیلم: ${show.isFilm ? 'بله' : 'خیر'}`,
                   `در ژانر دکور: ${show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'}`,
                 ].join('\n'), fontSize: 7.2, lineHeight: 1.05, margin: [1, 1, 1, 1] },
-                { text: [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n') || '—', fontSize: 7.2, lineHeight: 1.05, margin: [1, 1, 1, 1] },
+                { text: [...new Set([show.summary || '', show.descriptionFa || ''].map((value) => normalizePersianDisplay(value).trim()).filter(Boolean))].join('\n\n') || '—', fontSize: 7.8, lineHeight: 1.15, margin: [2, 2, 2, 2] },
               ]),
             ],
           },
