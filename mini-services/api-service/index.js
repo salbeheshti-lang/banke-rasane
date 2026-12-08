@@ -1405,7 +1405,16 @@ const server = Bun.serve({
         if (!me?.ok) return json({ error: 'توکن ربات معتبر نیست' }, 400, req);
         const chatRes = await fetch(`${apiBase}/bot${token}/getChat?chat_id=${encodeURIComponent(chatId)}`, { signal: AbortSignal.timeout(15000) });
         const chat = await chatRes.json();
-        if (!chat?.ok || chat.result?.type !== 'channel') return json({ error: 'مقصد باید کانال باشد و ربات به آن دسترسی داشته باشد' }, 400, req);
+        if (!chat?.ok) {
+          const reason = String(chat?.description || chat?.error || '').slice(0, 180);
+          const hint = platform === 'bale'
+            ? ' شناسه را به‌شکل @نام‌کاربری‌کانال یا شناسه عددی کانال وارد کنید و مطمئن شوید ربات به کانال افزوده شده است.'
+            : ' شناسه را به‌شکل @نام‌کاربری‌کانال یا شناسه عددی کانال وارد کنید.';
+          return json({ error: 'بله/تلگرام نتوانست کانال را پیدا کند یا ربات به آن دسترسی ندارد.' + (reason ? ' جزئیات سرویس: ' + reason : '') + hint }, 400, req);
+        }
+        if (chat.result?.type !== 'channel') {
+          return json({ error: 'شناسه واردشده به یک کانال اشاره نمی‌کند (نوع مقصد: ' + String(chat.result?.type || 'نامشخص') + '). شناسه کانال را وارد کنید، نه لینک دعوت یا شناسه گروه.' }, 400, req);
+        }
         verifiedChatId = String(chat.result.id || chatId);
         const memberRes = await fetch(`${apiBase}/bot${token}/getChatMember?chat_id=${encodeURIComponent(chatId)}&user_id=${encodeURIComponent(me.result.id)}`, { signal: AbortSignal.timeout(15000) });
         const member = await memberRes.json();
