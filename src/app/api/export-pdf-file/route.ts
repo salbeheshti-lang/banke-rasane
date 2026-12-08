@@ -423,7 +423,7 @@ export async function POST(request: NextRequest) {
         // starts the body on a fresh page without leaving a blank page when
         // the info page happens to end exactly at a page boundary.
         // ────────────────────────────────────────────────────────────────
-        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', keepWithNext: true },
+        { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', pageBreak: 'before', keepWithNext: true },
         {
           table: {
             headerRows: 1,
@@ -439,16 +439,14 @@ export async function POST(request: NextRequest) {
           },
           layout: 'lightHorizontalLines',
         },
-        
+        { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', pageBreak: 'before', keepWithNext: true, margin: [0, 10, 0, 6] },
         {
-          pageBreak: 'before',
           table: {
-            headerRows: 2,
+            headerRows: 1,
             widths: [34, 120, 88, 150, '*'],
             dontBreakRows: false,
-            keepWithHeaderRows: 2,
+            keepWithHeaderRows: 1,
             body: [
-              [{ text: 'فهرست تفصیلی برنامه‌ها', colSpan: 5, bold: true, fontSize: 13, color: brandGreen, fillColor: '#E8F5EE', margin: [8, 7, 8, 7] }, {}, {}, {}, {}],
               [
                 { text: 'ردیف', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
                 { text: 'نام برنامه', bold: true, color: '#FFFFFF', fillColor: brandGreen },
@@ -482,7 +480,7 @@ export async function POST(request: NextRequest) {
                   `فیلم: ${show.isFilm ? 'بله' : 'خیر'}`,
                   `در ژانر دکور: ${show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'}`,
                 ].join('\n'), fontSize: 7.2, lineHeight: 1.05, margin: [1, 1, 1, 1] },
-                { text: [...new Set([show.summary || '', show.descriptionFa || ''].map((value) => normalizePersianDisplay(value).trim()).filter(Boolean))].join('\n') || '—', fontSize: 7.8, lineHeight: 1.15, margin: [2, 2, 2, 2] },
+                { text: [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n') || '—', fontSize: 7.2, lineHeight: 1.05, margin: [1, 1, 1, 1] },
               ]),
             ],
           },
@@ -492,8 +490,8 @@ export async function POST(request: NextRequest) {
             vLineColor: () => '#E8EEE9',
             paddingLeft: () => 5,
             paddingRight: () => 5,
-            paddingTop: () => 6,
-            paddingBottom: () => 6,
+            paddingTop: () => 4,
+            paddingBottom: () => 4,
           },
         },
         // Closing note — the editable default report text.
