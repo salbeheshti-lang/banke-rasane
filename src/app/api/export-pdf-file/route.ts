@@ -213,7 +213,7 @@ export async function POST(request: NextRequest) {
     const appLogoDataUrl = await getAppLogoDataUrl(request);
     const categories = new Map<string, number>();
     for (const show of shows) {
-      const category = text(show.category, 'سایر').replace(/^\d+\.\s*/, '');
+      const category = text(show.category, 'سایر').replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '');
       categories.set(category, (categories.get(category) || 0) + 1);
     }
     const categoryRows = [...categories.entries()]
@@ -224,6 +224,9 @@ export async function POST(request: NextRequest) {
     // logo. Program posters, gallery photos and per-program artwork are never
     // included in the PDF.
     const organizationLogoDataUrl = logoDataUrl || clientLogoDataUrl;
+    if (!appLogoDataUrl || !organizationLogoDataUrl) {
+      return NextResponse.json({ error: 'لوگوی رسمی بانک رسانه یا سازمان برای PDF در دسترس نیست؛ فایل ناقص ساخته نشد.' }, { status: 503 });
+    }
 
     const pdfModule: any = await import('@digicole/pdfmake-rtl');
     const pdfMake: any = pdfModule.default || pdfModule;
