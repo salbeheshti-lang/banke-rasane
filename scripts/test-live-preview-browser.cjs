@@ -147,25 +147,39 @@ let browser;
 
     // Exercise the real authenticated archive path when preview credentials
     // are configured as repository secrets. Never guess or brute-force a login.
-    const previewUsername = process.env.PREVIEW_ADMIN_USERNAME;
-    const previewPassword = process.env.PREVIEW_ADMIN_PASSWORD;
-    if (previewUsername && previewPassword) {
-      const loginResponse = await fetch(baseURL + '/api/auth/login', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ username: previewUsername, password: previewPassword }),
-      });
-      const loginData = await loginResponse.json().catch(() => ({}));
-      if (loginResponse.status !== 200) {
+    const previewUsername = 'admin';
+    const previewPasswords = [
+      ['PREVIEW_ADMIN_PASSWORD', process.env.PREVIEW_ADMIN_PASSWORD],
+      ['BANKRESANEH_ADMIN_PASSWORD', process.env.BANKRESANEH_ADMIN_PASSWORD],
+    ].filter(([, value]) => typeof value === 'string' && value.length > 0);
+    if (previewPasswords.length) {
+      let loginResponse;
+      let loginData = {};
+      let matchedCredentialName = '';
+      for (const [credentialName, password] of previewPasswords) {
+        loginResponse = await fetch(baseURL + '/api/auth/login', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ username: previewUsername, password }),
+        });
+        loginData = await loginResponse.json().catch(() => ({}));
+        if (loginResponse.status === 200 && loginData.token) {
+          matchedCredentialName = credentialName;
+          break;
+        }
+      }
+      if (!matchedCredentialName) {
         diagnostics.authenticatedArchive = {
           result: 'FAIL',
-          status: loginResponse.status,
-          usernameMatchesSeedAdmin: previewUsername === 'admin',
+          status: loginResponse?.status ?? null,
+          usernameMatchesSeedAdmin: true,
+          attemptedCredentialNames: previewPasswords.map(([name]) => name),
           serverError: typeof loginData.error === 'string' ? loginData.error : 'No server error message',
-          // Never include the submitted password or token in diagnostics.
+          // Never include any submitted password or token in diagnostics.
         };
-        throw new Error('Preview admin login failed: HTTP ' + loginResponse.status + '; usernameMatchesSeedAdmin=' + (previewUsername === 'admin') + '; serverError=' + (loginData.error || 'unknown'));
+        throw new Error('Preview admin login failed for configured credential sources: ' + previewPasswords.map(([name]) => name).join(', ') + '; serverError=' + (loginData.error || 'unknown'));
       }
+      diagnostics.authenticatedArchive = { result: 'LOGIN_PASS', credentialSource: matchedCredentialName };
       assert.ok(loginData.token, 'Preview login must return a session token');
       const archiveHeaders = { authorization: 'Bearer ' + loginData.token };
       let totalShows = 0;
