@@ -461,21 +461,24 @@ function drawBottomBrandLockup(
     totalW *= scale;
   }
   const cy = bottomY - markH / 2;
-  // Soft elliptical scrim under the whole row — guaranteed contrast without
-  // ever drawing a visible plate. Flat enough that its faint upper fringe
-  // never muddies the gold frame just above the row.
-  const rx = totalW / 2 + markH * 0.55;
+  // A small light-gold glass plaque keeps both official marks legible.
+  // It is local to the logo lockup: no dark gradient or full-width footer band.
+  const plaquePadX = markH * 0.28;
+  const plaquePadY = markH * 0.18;
+  const plaqueX = cx - totalW / 2 - plaquePadX;
+  const plaqueY = cy - markH / 2 - plaquePadY;
+  const plaqueW = totalW + plaquePadX * 2;
+  const plaqueH = markH + plaquePadY * 2;
   ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(1, (markH * 0.77) / rx);
-  const scrim = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-  scrim.addColorStop(0, 'rgba(2, 12, 8, 0.46)');
-  scrim.addColorStop(0.6, 'rgba(2, 12, 8, 0.24)');
-  scrim.addColorStop(1, 'rgba(2, 12, 8, 0)');
-  ctx.fillStyle = scrim;
+  ctx.shadowColor = 'rgba(35, 25, 8, 0.12)';
+  ctx.shadowBlur = markH * 0.14;
+  ctx.fillStyle = 'rgba(255, 248, 226, 0.28)';
+  ctx.strokeStyle = 'rgba(218, 180, 91, 0.72)';
+  ctx.lineWidth = Math.max(1, markH * 0.018);
   ctx.beginPath();
-  ctx.arc(0, 0, rx, 0, Math.PI * 2);
+  ctx.roundRect(plaqueX, plaqueY, plaqueW, plaqueH, markH * 0.18);
   ctx.fill();
+  ctx.stroke();
   ctx.restore();
   // Marks and separators, laid out left → right.
   let x = cx - totalW / 2;
@@ -513,13 +516,7 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   }
   if (!coverDrawn) drawBrandBackground(ctx, W, H);
 
-  // A restrained lower glass shadow keeps both official logos legible without
-  // covering the programme artwork or introducing a banner/title.
-  const footerFade = ctx.createLinearGradient(0, H * 0.72, 0, H);
-  footerFade.addColorStop(0, 'rgba(2, 14, 10, 0)');
-  footerFade.addColorStop(1, 'rgba(2, 14, 10, 0.64)');
-  ctx.fillStyle = footerFade;
-  ctx.fillRect(0, H * 0.72, W, H * 0.28);
+  // Keep the programme photograph at full brightness across the entire frame.
 
   // Preserve the approved floating emerald-glass / gold-frame / film-strip
   // structure while removing only its central banner panel and title.
