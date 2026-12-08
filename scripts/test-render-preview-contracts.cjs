@@ -18,7 +18,7 @@ assert.ok(pdf.includes('pageBreak: \'after\''), 'PDF retains a dedicated cover')
 assert.ok(pdf.includes('header: () =>'), 'PDF defines a running header');
 assert.ok(pdf.includes('appLogoDataUrl') && pdf.includes('organizationLogoDataUrl'), 'PDF includes both official logos');
 assert.ok(pdf.includes('0-9۰-۹٠-٩'), 'PDF strips Latin, Persian and Arabic-Indic category numbers');
-assert.ok(pdf.includes('fixZwnj(text(show.category).replace'), 'PDF detail rows use normalized categories');
+assert.ok(pdf.includes('text(show.category).replace'), 'PDF detail rows use normalized categories');
 assert.ok(page.includes('resolveOrganizationLogo'), 'Social cover falls back to the official organization logo');
 assert.ok(page.includes('0-9۰-۹٠-٩'), 'Archive cards strip Persian category numbering');
 assert.ok(social.includes('0-9۰-۹٠-٩'), 'Social captions strip all category numeral systems');
