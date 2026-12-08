@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import ZAI from 'z-ai-web-dev-sdk';
-import { gatePermissionAny, getApiBaseForRequest } from '@/lib/server-auth';
+import { gatePermissionAny, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 import { fixZwnj } from '@/lib/persian-text';
+import { translateWithGoogle } from '@/lib/translation-fallback';
+import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 export const runtime = 'nodejs';
 
 // Translation endpoint for the BankResaneh show editor.
@@ -160,11 +162,11 @@ export async function POST(request: NextRequest) {
   // Only users who can edit/add shows should be able to translate them.
   const gate = await gatePermissionAny(request, 'add_shows', 'edit_shows');
   if (!gate.ok) {
-    return NextResponse.json({ error: gate.status === 401 ? 'احراز هویت لازم است' : 'دسترسی غیرمجاز — نیاز به مجوز ویرایش برنامه' }, { status: gate.status });
+    return NextResponse.json({ error: gate.status === 401 ? 'احراز هویت لازم است' : gate.status === 503 ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید' : 'دسترسی غیرمجاز — نیاز به مجوز ویرایش برنامه' }, { status: gate.status });
   }
-  // Rate limiting lives on the backend that owns the session. Fall back to
+  // Rate limiting lives on the backend that owns the session; fall back to
   // the configured backend on an allow-list mismatch instead of a phantom 403.
-  const apiBase = getApiBaseForRequest(request);
+  const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
   if (!apiBase) return NextResponse.json({ error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });
 
   const authorization = request.headers.get('Authorization') || '';
@@ -251,56 +253,22 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // --- 5. Primary engine: server-side LLM, one call for every field ---
-    let parsed: Record<string, string> | null = await translateWithLlm(toTranslate);
-
-    // --- 6. Fallback engine: free MyMemory, per field ---
-    let usedFallback = false;
-    if (!parsed) {
-      usedFallback = true;
-      parsed = {};
-      for (const [key, value] of Object.entries(toTranslate)) {
-        const translated = await translateWithMyMemory(key, value);
-        if (translated === null) {
-          warnings.push(`field "${key}": سرویس ترجمه پاسخ نداد؛ متن اصلی حفظ شد`);
-          continue;
-        }
-        parsed[key] = translated;
-      }
-    }
-
-    // --- 7. Merge + output sanity check + نیم‌فاصله repair ---
-    let translatedAny = false;
-    for (const [key, value] of Object.entries(toTranslate)) {
-      const translated = parsed[key];
-      if (typeof translated !== 'string' || !translated.trim()) {
-        translations[key] = value;
-        if (!usedFallback) warnings.push(`field "${key}": ترجمه دریافت نشد؛ متن اصلی حفظ شد`);
-        continue;
-      }
-      // Reject translations that contain NO Persian/Arabic characters —
-      // this catches cases where the model returned English, echoed the
-      // system prompt, or returned garbage. Keep the original instead.
-      if (!PERSIAN_RE.test(translated)) {
-        translations[key] = value;
-        warnings.push(`field "${key}": خروجی ترجمه فارسی نبود؛ متن اصلی حفظ شد`);
-        continue;
-      }
-      translations[key] = fixZwnj(translated.trim());
-      translatedAny = true;
-    }
-
-    // Honest failure flag: nothing translated at all AND at least one field
-    // was sent. The UI shows the warnings instead of the misleading
-    // «متن از قبل فارسی است» toast.
-    const serviceError = !translatedAny && Object.keys(toTranslate).length > 0;
+    // --- 5. Primary engine + per-field provider recovery ---
+    const pipeline = await translateFieldsWithFallback(
+      toTranslate,
+      translateWithLlm,
+      translateWithMyMemory,
+      translateWithGoogle,
+    );
+    Object.assign(translations, pipeline.translations);
+    warnings.push(...pipeline.warnings);
 
     return NextResponse.json({
       translations,
       warnings,
-      serviceError,
-      engine: usedFallback ? 'mymemory' : 'llm',
-      translatedCount: Object.keys(translations).length,
+      serviceError: pipeline.serviceError,
+      engine: pipeline.engine,
+      translatedCount: pipeline.translatedCount,
       preservedFields: Array.from(PRESERVED_FIELDS),
       originalTitlePreserved: PRESERVE_ORIGINAL_TITLE,
     });
