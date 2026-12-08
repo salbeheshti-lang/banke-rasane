@@ -222,7 +222,7 @@ test('authenticated app shell, edit persistence, real PDF preview, and video tri
     readyState: (video as HTMLVideoElement).readyState,
     duration: (video as HTMLVideoElement).duration,
     error: (video as HTMLVideoElement).error?.code || 0,
-  })), { timeout: 30_000 }).toMatchObject({ readyState: 2, error: 0 });
+  })), { timeout: 30_000 }).toMatchObject({ readyState: 4, error: 0 });
   const playbackStarted = await savedVideoElement.evaluate(async video => {
     const element = video as HTMLVideoElement;
     try {
