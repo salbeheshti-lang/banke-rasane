@@ -193,11 +193,12 @@ test('authenticated app shell, edit persistence, real PDF preview, and video tri
     url.startsWith('data:video/mp4;base64,') || /^\/api\/media\/[0-9a-f-]{36}$/i.test(url)
   )).toBeTruthy();
 
-  const savedVideoReference = videoShow.videos.find((url: string) =>
+  const savedVideoReference = (videoShow?.videos || []).find((url: string) =>
     url.startsWith('data:video/mp4;base64,') || /^\/api\/media\/[0-9a-f-]{36}$/i.test(url)
   );
-  expect(savedVideoReference).toBeTruthy();
-  if (savedVideoReference.startsWith('/api/media/')) {
+  expect(savedVideoReference).not.toBe('');
+  const playableVideoReference = savedVideoReference || '';
+  if (playableVideoReference.startsWith('/api/media/')) {
     const rangedVideo = await request.get(API + savedVideoReference, {
       headers: { Range: 'bytes=0-1023' },
     });
