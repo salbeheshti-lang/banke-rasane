@@ -8248,10 +8248,15 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             const assetResponse = await fetch(assetPath, { signal: controller.signal, cache: 'force-cache' });
             if (!assetResponse.ok) return '';
             const assetBlob = await assetResponse.blob();
-            if (assetBlob.size < 100) return '';
+            // SPA fallbacks can return index.html with HTTP 200 for a missing
+            // logo path. Never hand HTML/JSON to pdfmake as an image.
+            if (!assetBlob.type.toLowerCase().startsWith('image/') || assetBlob.size < 100) return '';
             return await new Promise<string>((resolve) => {
               const reader = new FileReader();
-              reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+              reader.onloadend = () => {
+                const value = typeof reader.result === 'string' ? reader.result : '';
+                resolve(/^data:image\\/(?:png|jpeg|webp|gif);base64,/i.test(value) ? value : '');
+              };
               reader.onerror = () => resolve('');
               reader.readAsDataURL(assetBlob);
             });
@@ -8268,10 +8273,13 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             });
             if (logoResponse.ok) {
               const logoBlob = await logoResponse.blob();
-              if (logoBlob.size >= 100) {
+              if (logoBlob.type.toLowerCase().startsWith('image/') && logoBlob.size >= 100) {
                 return await new Promise<string>((resolve) => {
                   const reader = new FileReader();
-                  reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+                  reader.onloadend = () => {
+                    const value = typeof reader.result === 'string' ? reader.result : '';
+                    resolve(/^data:image\\/(?:png|jpeg|webp|gif);base64,/i.test(value) ? value : '');
+                  };
                   reader.onerror = () => resolve('');
                   reader.readAsDataURL(logoBlob);
                 });
