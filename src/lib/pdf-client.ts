@@ -266,7 +266,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
             ...shows.map((show, index) => [
               faDigits(index + 1),
               fixZwnj(text(show.name)),
-              fixZwnj(text(show.category)),
+              fixZwnj(cleanCategory(show.category)),
               [
                 `کشور: ${normalizePersianDisplay(text(show.country))}`,
                 `منبع: ${text(show.source)}`,
