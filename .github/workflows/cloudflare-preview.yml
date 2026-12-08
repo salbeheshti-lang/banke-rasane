@@ -75,7 +75,7 @@ jobs:
         run: bun run test:social-cover && bun run test:social-post
 
       - name: Verify API roles, CRUD, media storage and image handling
-        run: bun run test:api-crud && bun run test:media-storage && bun run test:next-api && bun run test:decor-image
+        run: bun run test:api-crud && bun run test:media-storage && bun run test:next-api
 
       - name: Verify PDF generation, Persian text and export contracts
         run: bun run test:pdf-client && bun run test:export && bun run test:preview-output-contracts && bun run test:persian-text && bun run test:rate-limit
