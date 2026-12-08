@@ -56,7 +56,7 @@ function loadFloatingFrameTemplate(): Promise<HTMLImageElement | null> {
 /**
  * Draw only the approved thin gold outline around the programme artwork.
  */
-async function drawFloatingGlassFrame(ctx: CanvasRenderingContext2D, W: number, H: number): boolean {
+function drawFloatingGlassFrame(ctx: CanvasRenderingContext2D, W: number, H: number): boolean {
   // The approved treatment is one simple, narrow gold outline only.
   // No floating frame, film strip, glass panel, banner, or decorative layers.
   const inset = Math.max(8, Math.round(Math.min(W, H) * 0.012));
