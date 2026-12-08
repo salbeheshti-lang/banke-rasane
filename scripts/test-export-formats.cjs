@@ -34,14 +34,6 @@ async function main() {
   assert.match(htmlPdfRoute, /@media print[\s\S]*?\.print-footer\s*\{\s*display:\s*flex/, 'HTML report footer is visible only when printing');
   assert.match(htmlPdfRoute, /CLIENT_BRANDING\.organizationFa/, 'HTML report uses the official organization identity');
   assert.doesNotMatch(htmlPdfRoute, /commissionedLabelFa|تهیه[‌ ]شده برای|Made for/, 'HTML report omits commissioning labels');
-
-  const binaryPdfRoute = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
-  assert.match(binaryPdfRoute, /appLogoDataUrl/, 'Binary PDF includes the official BankResaneh logo');
-  assert.match(binaryPdfRoute, /organizationLogoDataUrl/, 'Binary PDF includes the official organization logo');
-  assert.doesNotMatch(binaryPdfRoute, /programImages|programLogo|showImageMap|imageLimitNote|show\.images|show\.imageSource/, 'PDF must never import programme posters or gallery photos');
-  assert.doesNotMatch(binaryPdfRoute, /text: 'تصویر'/, 'Detailed PDF table contains no programme-image column');
-  console.log('PASS binary PDF uses official logos only and excludes programme photos');
-
   console.log('PASS co-branding PNG asset and print-only HTML footer guards');
 
   const pdfModule = require('@digicole/pdfmake-rtl');
@@ -75,6 +67,30 @@ async function main() {
   assert.equal(pdfBuffer.subarray(0, 4).toString(), '%PDF', 'PDF output has a valid binary signature');
   assert.ok(pdfBuffer.length > 1000, 'PDF output contains a non-empty document');
   console.log('PASS binary PDF generation with Persian RTL text');
+
+  // The actual server and Cloudflare/browser PDF generators must keep the
+  // same two official logos on the cover and in every running page header.
+  const pdfFileRoute = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
+  const pdfClient = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'pdf-client.ts'), 'utf8');
+  for (const [label, source] of [['server PDF', pdfFileRoute], ['browser/Cloudflare PDF', pdfClient]]) {
+    assert.match(source, /header: \(\) =>|header: \(page: number\) =>/, label + ' must define a running header');
+    const headerStart = source.indexOf('header: () =>') >= 0
+      ? source.indexOf('header: () =>')
+      : source.indexOf('header: (page: number) =>');
+    assert(headerStart >= 0, label + ' must define a running header');
+    const footerStart = source.indexOf('footer:', headerStart);
+    const headerBlock = source.slice(headerStart, footerStart > headerStart ? footerStart : headerStart + 1800);
+    assert.doesNotMatch(headerBlock, /if \(page === 1\) return null/, label + ' must not omit the header on the cover');
+    assert.match(source, /appLogoDataUrl/, label + ' must include the BankResaneh logo');
+    assert.match(source, /organizationLogoDataUrl/, label + ' must include the organization logo');
+    assert.match(source, /pageBreak: 'after'/, label + ' must retain the dedicated cover page');
+    assert.doesNotMatch(source, /showImageMap|firstProgramArtwork|programImages|show\.images/, label + ' must not insert programme photos into the report');
+  }
+  assert.match(pdfFileRoute, /getAppLogoDataUrl\(request\)/, 'server PDF must load the official app logo asset');
+  assert.match(pdfFileRoute, /getClientLogoDataUrl\(request\)/, 'server PDF must load the bundled organization logo fallback');
+  assert.match(pdfFileRoute, /logoBytes\.byteLength >= 100/, 'empty custom logo responses must not mask the official organization logo');
+  assert.match(pdfFileRoute, /organizationLogoDataUrl = logoDataUrl \|\| clientLogoDataUrl/, 'server PDF must fall back to the official organization logo');
+  console.log('PASS server and browser PDF branding: both official logos on cover and every page header; no programme photos');
 }
 
 main().catch(error => {
