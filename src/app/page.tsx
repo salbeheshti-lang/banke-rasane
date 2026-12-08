@@ -33,6 +33,26 @@ if (typeof window !== 'undefined') {
     };
 }
 
+// Browser-side cover hook shared by the live acceptance test and the publish
+// preview. It exercises the exact same canvas composer as the social modal.
+if (typeof window !== 'undefined') {
+  (window as unknown as { __bankresanehComposeSocialCover?: unknown }).__bankresanehComposeSocialCover =
+    async (input: { coverDataUrl: string; organizationLogoUrl?: string }) => {
+      const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new window.Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('تصویر کاور یا لوگوی سازمان بارگذاری نشد'));
+        image.src = src;
+      });
+      const [cover, organizationLogo] = await Promise.all([
+        loadImage(input.coverDataUrl),
+        loadImage(input.organizationLogoUrl || CLIENT_BRANDING.logoWhitePath).catch(() =>
+          loadImage(CLIENT_BRANDING.logoColorPath)),
+      ]);
+      return composeSocialCoverDataUrl({ cover, organizationLogo });
+    };
+}
+
 // ============================================
 // TYPES
 // ============================================
@@ -7318,9 +7338,8 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     ? resolveMediaReference(shows[0].programLogo)
     : undefined;
 
-  // Live-composed 16:9 cover preview — pixel-exact preview of the slide that
-  // will be published: full-bleed artwork + cinematic gold-frame glass banner
-  // + film reel + program name + both logos.
+  // Live-composed 16:9 cover preview — full-bleed artwork, approved floating
+  // emerald/gold frame and exactly two official logos. No banner or programme title.
   const [coverPreviewUrl, setCoverPreviewUrl] = useState('');
   useEffect(() => {
     let cancelled = false;
