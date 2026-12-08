@@ -10,6 +10,9 @@ on:
       - fix/preview-iran-desktop-ui-2026-11-27
       - fix/preview-qa-cloudflare-2026-12-08
       - fix/preview-real-acceptance-2026-12-08
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -21,6 +24,7 @@ concurrency:
 
 jobs:
   validate-and-deploy-preview:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.ref == 'fix/preview-real-acceptance-2026-12-08' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
