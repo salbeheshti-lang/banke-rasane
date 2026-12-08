@@ -1,6 +1,6 @@
 {
   "name": "banke-rasane",
-  "version": "5.4.5",
+  "version": "5.4.7",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
@@ -16,6 +16,8 @@
     "desktop:win": "npm run electron:build",
     "smoke:desktop": "node scripts/smoke-electron.cjs",
     "test:api-crud": "node scripts/test-api-crud.cjs",
+    "test:social-cover": "node scripts/test-social-cover.mjs",
+    "test:social-post": "node scripts/test-social-post.mjs",
     "test:decor-image": "node scripts/test-decor-image-fallback.cjs",
     "test:next-api": "node scripts/test-next-api-routes.cjs",
     "test:seed-data": "node scripts/audit-seed-data.cjs",
@@ -27,13 +29,17 @@
     "cloudflare:preview": "bun run cloudflare:build && opennextjs-cloudflare preview",
     "cloudflare:deploy": "bun run cloudflare:build && opennextjs-cloudflare deploy",
     "test:export": "node scripts/test-export-formats.cjs",
-    "test:social-cover": "node scripts/test-social-cover.mjs",
-    "test:social-post": "node scripts/test-social-post.mjs",
+    "test:pdf-client": "bun run scripts/test-pdf-client-real.mjs",
+    "test:preview-output-contracts": "node scripts/test-preview-output-contracts.cjs",
     "test:translation-provider": "bun run scripts/test-translation-provider.mjs",
     "test:translation-pipeline": "bun run scripts/test-translation-pipeline.mjs",
     "test:rate-limit": "bun scripts/test-rate-limit-atomic.mjs",
     "test:cloudflare-preview": "node scripts/test-cloudflare-preview.cjs",
-    "test:electron-navigation": "node scripts/test-electron-navigation.cjs"
+    "test:electron-navigation": "node scripts/test-electron-navigation.cjs",
+    "test:central-server": "node scripts/test-central-server.cjs",
+    "test:media-storage": "node --test mini-services/api-service/media-storage.test.mjs",
+    "test:persian-text": "bun scripts/test-persian-text.mjs",
+    "test:release-policy": "node scripts/test-release-policy.cjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -149,7 +155,10 @@
           "download-all-images.bat",
           "video-validation.mjs",
           "video-transcode.mjs",
-          "image-import.mjs"
+          "image-import.mjs",
+          "media-storage.mjs",
+          "social-cover.mjs",
+          "social-post-text.mjs"
         ]
       },
       {
