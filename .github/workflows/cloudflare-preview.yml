@@ -141,7 +141,7 @@ jobs:
           WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
           # The isolated API bootstrap always creates this exact account.
           PREVIEW_ADMIN_USERNAME: admin
-          BANKRESANEH_ADMIN_PASSWORD: ${{ secrets.BANKRESANEH_ADMIN_PASSWORD }}
+          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
           PREVIEW_EXPECTED_SHOWS: ${{ vars.PREVIEW_EXPECTED_SHOWS || '1302' }}
 
       - name: Upload live browser diagnostics and screenshots
