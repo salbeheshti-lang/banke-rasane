@@ -295,7 +295,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
                 `فیلم: ${show.isFilm ? 'بله' : 'خیر'}`,
                 `در ژانر دکور: ${show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'}`,
               ].join('\n'), fontSize: 7.2, lineHeight: 1.05, margin: [1, 1, 1, 1] },
-              { text: [...new Set([show.summary || '', show.descriptionFa || ''].map((value) => normalizePersianDisplay(value).trim()).filter(Boolean))].join('\n\n') || '—', fontSize: 7.8, lineHeight: 1.15, margin: [2, 2, 2, 2] },
+              { text: [...new Set([show.summary || '', show.descriptionFa || ''].map((value) => normalizePersianDisplay(value).trim()).filter(Boolean))].join('\n') || '—', fontSize: 7.8, lineHeight: 1.15, margin: [2, 2, 2, 2] },
             ]),
           ],
         },
