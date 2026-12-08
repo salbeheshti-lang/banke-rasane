@@ -445,7 +445,7 @@ function publicUser(u, viewer) {
   if (!u) return null;
   const perms = getUserPermissions(u);
   const base = {
-    id: u.id, username: u.username, role: u.role, name: u.name,
+    id: u.id, username: u.username, role: u.role === 'editor' ? 'viewer' : u.role, name: u.name,
     createdAt: u.created_at, lastSeen: u.last_seen,
     online: u.last_seen && (nowSec() - u.last_seen) < 120,
     jobTitle: u.job_title || '', deputy: u.deputy || '', avatar: u.avatar || '',
@@ -702,11 +702,13 @@ const ALL_PERMISSIONS = {
 function getUserPermissions(user) {
   if (!user) return new Set();
   if (isSuperAdmin(user) || user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS));
+  // Legacy editor records are treated as read-only viewers. The only roles
+  // assignable in the current system are manager, admin and viewer.
   if (user.role === 'editor') {
     const stored = String(user.permissions || '').trim();
-    if (stored === 'NONE') return new Set();
-    if (stored) return new Set(stored.split(',').filter(permission => ALL_PERMISSIONS[permission]));
-    return new Set(['add_shows', 'edit_shows', 'export_reports']);
+    return stored !== 'NONE' && stored.split(',').includes('export_reports')
+      ? new Set(['export_reports'])
+      : new Set();
   }
   if (user.role === 'admin') {
     const stored = String(user.permissions || '').trim();
@@ -2083,7 +2085,7 @@ const server = Bun.serve({
     }
 
     // ----- Image serving -----
-    // ----- Shared genre file attachments (admin/editor upload, all users download) -----
+    // ----- Shared genre file attachments (admin/manager upload, all users download) -----
     const genreFileMatch = pathname.match(/^\/api\/genres\/([a-zA-Z0-9_-]{1,64})\/file$/);
     if (genreFileMatch && method === 'GET') {
       const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
@@ -2128,8 +2130,8 @@ const server = Bun.serve({
     }
 
     if (genreFileMatch && method === 'POST') {
-      const user = requireRole(req, ['admin', 'manager', 'editor']);
-      if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر بارگذاری کند');
+      const user = requireRole(req, ['admin', 'manager']);
+      if (!user) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند فایل ژانر بارگذاری کند');
       let form;
       try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری نامعتبر است' }, 400, req); }
       const file = form.get('file');
@@ -2180,7 +2182,7 @@ const server = Bun.serve({
 
     if (genreFileMatch && method === 'DELETE') {
       const user = requireRole(req, ['admin', 'manager', 'editor']);
-      if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر را حذف کند');
+      if (!user) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند فایل ژانر را حذف کند');
       const previous = db.prepare('SELECT media_id FROM genre_files WHERE genre_id = ?').get(genreFileMatch[1]);
       const result = db.prepare('DELETE FROM genre_files WHERE genre_id = ?').run(genreFileMatch[1]);
       if (!result.changes) return json({ error: 'فایلی برای این ژانر ثبت نشده است' }, 404, req);
@@ -2785,7 +2787,7 @@ const server = Bun.serve({
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       // Creating an admin requires the create_admins permission
-      const role = ['admin', 'manager', 'editor', 'viewer'].includes(body.role) ? body.role : 'viewer';
+      const role = ['admin', 'manager', 'viewer'].includes(body.role) ? body.role : 'viewer';
       if (role === 'admin' && !hasPermission(admin, 'create_admins')) {
         return json({ error: 'شما اجازه ساخت مدیر جدید ندارید' }, 403, req);
       }
@@ -2887,11 +2889,11 @@ const server = Bun.serve({
         if (!canEditTargetPermissions) return json({ error: 'اجازه تغییر اختیارات این نقش را ندارید' }, 403, req);
         const allowedPermissions = target.role === 'viewer' ? ['export_reports'] : Object.keys(ALL_PERMISSIONS);
         newPerms = body.permissions.filter(permission => allowedPermissions.includes(permission)).join(',');
-        if (['admin', 'editor'].includes(target.role) && newPerms === '') newPerms = 'NONE';
+        if (target.role === 'admin' && newPerms === '') newPerms = 'NONE';
         logActivity(admin, 'update_permissions', 'user', id, `Changed permissions for "${target.username}" to: ${newPerms || 'NONE'}`);
       }
 
-      if (body.role && !['admin', 'manager', 'editor', 'viewer'].includes(body.role)) return json({ error: 'نقش انتخاب‌شده معتبر نیست' }, 400, req);
+      if (body.role && !['admin', 'manager', 'viewer'].includes(body.role)) return json({ error: 'نقش انتخاب‌شده معتبر نیست' }, 400, req);
       if (body.role && body.role !== target.role && target.role === 'admin' && admin.role !== 'manager' && !isSuperAdmin(admin)) return json({ error: 'فقط مدیر می‌تواند نقش ادمین را تغییر دهد' }, 403, req);
 
       // Update name, role, isActive, and permissions
