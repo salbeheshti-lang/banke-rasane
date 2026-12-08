@@ -236,7 +236,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
       },
       { text: CLIENT_ORGANIZATION_FA, alignment: 'center', fontSize: 9, color: '#334155', margin: [0, 0, 0, 8] },
       // ── BODY.
-      { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', pageBreak: 'before', keepWithNext: true },
+      { text: 'توزیع برنامه‌ها بر اساس ژانر', style: 'section', keepWithNext: true },
       {
         table: {
           headerRows: 1,
@@ -252,15 +252,18 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
         },
         layout: 'lightHorizontalLines',
       },
-      { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', pageBreak: 'before', keepWithNext: true, margin: [0, 10, 0, 6] },
+      
       {
         table: {
-          headerRows: 1,
-          widths: [34, 120, 88, 150, '*'],
-          dontBreakRows: false,
-          keepWithHeaderRows: 1,
-          body: [
-            [
+          pageBreak: 'before',
+          table: {
+            headerRows: 2,
+            widths: [34, 120, 88, 150, '*'],
+            dontBreakRows: false,
+            keepWithHeaderRows: 2,
+            body: [
+              [{ text: 'فهرست تفصیلی برنامه‌ها', colSpan: 5, bold: true, fontSize: 13, color: brandGreen, fillColor: '#E8F5EE', margin: [8, 7, 8, 7] }, {}, {}, {}, {}],
+              [
               { text: 'ردیف', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
               { text: 'نام برنامه', bold: true, color: '#FFFFFF', fillColor: brandGreen },
               { text: 'دسته‌بندی', bold: true, color: '#FFFFFF', fillColor: brandGreen },
@@ -293,7 +296,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
                 `فیلم: ${show.isFilm ? 'بله' : 'خیر'}`,
                 `در ژانر دکور: ${show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'}`,
               ].join('\n'), fontSize: 7.2, lineHeight: 1.05, margin: [1, 1, 1, 1] },
-              { text: [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n') || '—', fontSize: 7.2, lineHeight: 1.05, margin: [1, 1, 1, 1] },
+              { text: [...new Set([show.summary || '', show.descriptionFa || ''].map((value) => normalizePersianDisplay(value).trim()).filter(Boolean))].join('\n\n') || '—', fontSize: 7.8, lineHeight: 1.15, margin: [2, 2, 2, 2] },
             ]),
           ],
         },
@@ -303,8 +306,8 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
           vLineColor: () => '#E8EEE9',
           paddingLeft: () => 5,
           paddingRight: () => 5,
-          paddingTop: () => 4,
-          paddingBottom: () => 4,
+          paddingTop: () => 6,
+          paddingBottom: () => 6,
         },
       },
       { text: 'یادداشت', style: 'section' },
