@@ -252,7 +252,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
         },
         layout: 'lightHorizontalLines',
       },
-      { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', keepWithNext: true, margin: [0, 10, 0, 6] },
+      { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', pageBreak: 'before', keepWithNext: true, margin: [0, 10, 0, 6] },
       {
         table: {
           headerRows: 1,
