@@ -442,6 +442,7 @@ function corsOptions(req) {
 }
 
 function publicUser(u, viewer) {
+  u = normalizeLegacyRole(u);
   if (!u) return null;
   const perms = getUserPermissions(u);
   const base = {
@@ -569,7 +570,13 @@ function rewriteGenreCategory(category, oldName, newName) {
   return next.join(' | ');
 }
 
-function getUserById(id) { return db.prepare('SELECT * FROM users WHERE id = ?').get(id); }
+function normalizeLegacyRole(user) {
+  if (!user || user.role !== 'editor') return user;
+  const stored = String(user.permissions || '').trim();
+  const reportOnly = stored && stored !== 'NONE' && stored.split(',').includes('export_reports') ? 'export_reports' : 'NONE';
+  return { ...user, role: 'viewer', permissions: reportOnly };
+}
+function getUserById(id) { return normalizeLegacyRole(db.prepare('SELECT * FROM users WHERE id = ?').get(id)); }
 
 // Sync the DB-backed card image BLOB (image_data/image_mime/image_source)
 // from the first inline data: URL in the show's programme gallery
@@ -606,7 +613,7 @@ function syncShowImageBlob(num, images, programImages, decorIncluded) {
     console.warn('[image-sync] failed for show ' + num + ':', e.message);
   }
 }
-function getUserByUsername(username) { return db.prepare('SELECT * FROM users WHERE username = ?').get(username); }
+function getUserByUsername(username) { return normalizeLegacyRole(db.prepare('SELECT * FROM users WHERE username = ?').get(username)); }
 function getUserByToken(token) {
   const row = db.prepare('SELECT user_id FROM sessions WHERE token = ? AND expires > ?').get(token, nowSec());
   return row ? getUserById(row.user_id) : null;
@@ -702,12 +709,6 @@ const ALL_PERMISSIONS = {
 function getUserPermissions(user) {
   if (!user) return new Set();
   if (isSuperAdmin(user) || user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS));
-  if (user.role === 'editor') {
-    const stored = String(user.permissions || '').trim();
-    if (stored === 'NONE') return new Set();
-    if (stored) return new Set(stored.split(',').filter(permission => ALL_PERMISSIONS[permission]));
-    return new Set(['add_shows', 'edit_shows', 'export_reports']);
-  }
   if (user.role === 'admin') {
     const stored = String(user.permissions || '').trim();
     if (stored === 'NONE') return new Set();
@@ -749,9 +750,8 @@ function requireUser(req) {
 }
 function requireRole(req, roles) {
   const user = requireUser(req);
-  // A forced password rotation must not lock users out of read-only archive
-  // access. All write/administrative endpoints use requirePermission(), which
-  // continues to enforce must_change_password until the password is changed.
+  // The authenticated role is final for this session; no password-rotation
+  // flag may silently change the caller's access after login.
   if (!user || !roles.includes(user.role)) return null;
   return user;
 }
@@ -1958,7 +1958,7 @@ const server = Bun.serve({
 
     // ----- Shared custom genres -----
     if (pathname === '/api/genres' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const rows = db.prepare('SELECT id, name_fa, name, color, description, aliases, is_active FROM custom_genres ORDER BY created_at, name_fa').all();
       return json({ genres: rows.map(g => ({
@@ -2083,7 +2083,7 @@ const server = Bun.serve({
     }
 
     // ----- Image serving -----
-    // ----- Shared genre file attachments (admin/editor upload, all users download) -----
+    // ----- Shared genre file attachments (admin/manager upload, all users download) -----
     const genreFileMatch = pathname.match(/^\/api\/genres\/([a-zA-Z0-9_-]{1,64})\/file$/);
     if (genreFileMatch && method === 'GET') {
       const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
@@ -2128,8 +2128,8 @@ const server = Bun.serve({
     }
 
     if (genreFileMatch && method === 'POST') {
-      const user = requireRole(req, ['admin', 'manager', 'editor']);
-      if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر بارگذاری کند');
+      const user = requireRole(req, ['admin', 'manager']);
+      if (!user) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند فایل ژانر بارگذاری کند');
       let form;
       try { form = await req.formData(); } catch { return json({ error: 'فرم بارگذاری نامعتبر است' }, 400, req); }
       const file = form.get('file');
@@ -2180,7 +2180,7 @@ const server = Bun.serve({
 
     if (genreFileMatch && method === 'DELETE') {
       const user = requireRole(req, ['admin', 'manager', 'editor']);
-      if (!user) return permissionFailure(req, 'فقط مدیر یا ویراستار می‌تواند فایل ژانر را حذف کند');
+      if (!user) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند فایل ژانر را حذف کند');
       const previous = db.prepare('SELECT media_id FROM genre_files WHERE genre_id = ?').get(genreFileMatch[1]);
       const result = db.prepare('DELETE FROM genre_files WHERE genre_id = ?').run(genreFileMatch[1]);
       if (!result.changes) return json({ error: 'فایلی برای این ژانر ثبت نشده است' }, 404, req);
@@ -2785,7 +2785,8 @@ const server = Bun.serve({
       let body;
       try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
       // Creating an admin requires the create_admins permission
-      const role = ['admin', 'manager', 'editor', 'viewer'].includes(body.role) ? body.role : 'viewer';
+      if (body.role !== undefined && !['admin', 'manager', 'viewer'].includes(body.role)) return json({ error: 'نقش انتخاب‌شده معتبر نیست' }, 400, req);
+      const role = body.role || 'viewer';
       if (role === 'admin' && !hasPermission(admin, 'create_admins')) {
         return json({ error: 'شما اجازه ساخت مدیر جدید ندارید' }, 403, req);
       }
@@ -2881,17 +2882,17 @@ const server = Bun.serve({
         const canEditTargetPermissions =
           target.role === 'admin'
             ? (admin.role === 'manager' || isSuperAdmin(admin))
-            : ['viewer', 'editor'].includes(target.role)
+            : target.role === 'viewer'
               ? (admin.role === 'admin' || admin.role === 'manager' || isSuperAdmin(admin))
               : false;
         if (!canEditTargetPermissions) return json({ error: 'اجازه تغییر اختیارات این نقش را ندارید' }, 403, req);
         const allowedPermissions = target.role === 'viewer' ? ['export_reports'] : Object.keys(ALL_PERMISSIONS);
         newPerms = body.permissions.filter(permission => allowedPermissions.includes(permission)).join(',');
-        if (['admin', 'editor'].includes(target.role) && newPerms === '') newPerms = 'NONE';
+        if (target.role === 'admin' && newPerms === '') newPerms = 'NONE';
         logActivity(admin, 'update_permissions', 'user', id, `Changed permissions for "${target.username}" to: ${newPerms || 'NONE'}`);
       }
 
-      if (body.role && !['admin', 'manager', 'editor', 'viewer'].includes(body.role)) return json({ error: 'نقش انتخاب‌شده معتبر نیست' }, 400, req);
+      if (body.role && !['admin', 'manager', 'viewer'].includes(body.role)) return json({ error: 'نقش انتخاب‌شده معتبر نیست' }, 400, req);
       if (body.role && body.role !== target.role && target.role === 'admin' && admin.role !== 'manager' && !isSuperAdmin(admin)) return json({ error: 'فقط مدیر می‌تواند نقش ادمین را تغییر دهد' }, 403, req);
 
       // Update name, role, isActive, and permissions
