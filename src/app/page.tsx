@@ -7341,11 +7341,13 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // Live-composed 16:9 cover preview — full-bleed artwork, approved floating
   // emerald/gold frame and exactly two official logos. No banner or programme title.
   const [coverPreviewUrl, setCoverPreviewUrl] = useState('');
+  const [coverPreviewError, setCoverPreviewError] = useState('');
   useEffect(() => {
     let cancelled = false;
     let objectUrl = '';
     (async () => {
       try {
+        setCoverPreviewError('');
         const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
           const image = document.createElement('img');
           image.crossOrigin = 'anonymous';
@@ -7387,6 +7389,8 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           resolveImageSource(directProgramLogoUrl),
           resolveOrganizationLogo(),
         ]);
+        if (!cover) throw new Error('تصویر اصلی برنامه بارگذاری نشد؛ کاور بدون تصویر ساخته نمی‌شود.');
+        if (!organizationLogo) throw new Error('لوگوی سازمان بارگذاری نشد؛ کاور بدون نشان رسمی ساخته نمی‌شود.');
         const canvas = await composeSocialCover16x9({
           cover,
           programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
@@ -7397,8 +7401,11 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
         if (!blob) throw new Error('cover compose failed');
         objectUrl = URL.createObjectURL(blob);
         if (!cancelled) setCoverPreviewUrl(objectUrl);
-      } catch {
-        if (!cancelled) setCoverPreviewUrl('');
+      } catch (error) {
+        if (!cancelled) {
+          setCoverPreviewUrl('');
+          setCoverPreviewError(error instanceof Error ? error.message : 'ساخت تصویر قاب‌دار و لوگودار ناموفق بود.');
+        }
       }
     })();
     return () => {
@@ -7646,10 +7653,10 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
               {/* Slide 2 — the designed 16:9 cover (always the second slide) */}
               <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
                 <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر برنامه از آرشیو</div>
-                {(coverPreviewUrl || directImageUrl) ? (
+                {coverPreviewUrl ? (
                   <img
                     data-testid="social-post-preview-cover"
-                    src={coverPreviewUrl || directImageUrl}
+                    src={coverPreviewUrl}
                     alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه با قاب و نشان رسمی') : 'پوستر برنامه‌های منتخب'}
                     style={{ width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover', background: '#000' }}
                   />
@@ -7659,7 +7666,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                     className="flex items-center justify-center"
                     style={{ width: '100%', aspectRatio: '16/9', color: 'rgba(244,255,255,0.65)', fontSize: 13, background: 'linear-gradient(135deg, #0b3d2e 0%, #14532d 55%, #061a17 100%)' }}
                   >
-                    تصویر برنامه در آرشیو ثبت نشده است
+                    {coverPreviewError || (directProgramImageUrl ? 'در حال آماده‌سازی تصویر با قاب و لوگوهای رسمی…' : 'تصویر برنامه در آرشیو ثبت نشده است')}
                   </div>
                 )}
               </div>
