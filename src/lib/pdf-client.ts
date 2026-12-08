@@ -257,7 +257,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
         table: {
           headerRows: 1,
           widths: [34, 120, 88, 150, '*'],
-          dontBreakRows: false,
+          dontBreakRows: true,
           body: [
             [
               { text: 'ردیف', bold: true, color: '#FFFFFF', fillColor: brandGreen, alignment: 'center' },
@@ -270,7 +270,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
               faDigits(index + 1),
               fixZwnj(text(show.name)),
               fixZwnj(cleanCategory(show.category)),
-              [
+              { text: [
                 `کشور: ${normalizePersianDisplay(text(show.country))}`,
                 `منبع: ${text(show.source)}`,
                 `اندازه: ${normalizePersianDisplay(text(show.size))}`,
@@ -291,8 +291,8 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
                 `متن انتشار: ${normalizePersianDisplay(text(show.socialPost))}`,
                 `فیلم: ${show.isFilm ? 'بله' : 'خیر'}`,
                 `در ژانر دکور: ${show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'}`,
-              ].join('\n'),
-              [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n') || '—',
+              ].join('\n'), fontSize: 7.2, lineHeight: 1.05, margin: [1, 1, 1, 1] },
+              { text: [normalizePersianDisplay(show.summary || ''), normalizePersianDisplay(show.descriptionFa || '')].filter((value) => value.trim()).join('\n') || '—', fontSize: 7.2, lineHeight: 1.05, margin: [1, 1, 1, 1] },
             ]),
           ],
         },
