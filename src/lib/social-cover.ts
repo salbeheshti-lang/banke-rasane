@@ -521,22 +521,7 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   // Preserve the approved floating emerald-glass / gold-frame / film-strip
   // structure while removing only its central banner panel and title.
   const frameDrawn = await drawFloatingGlassFrame(ctx, W, H);
-  if (!frameDrawn) {
-    // Minimal gold-glass fallback if the official transparent frame asset fails.
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(W * 0.36, H * 0.60);
-    ctx.lineTo(W * 0.99, H * 0.62);
-    ctx.lineTo(W * 0.90, H * 0.91);
-    ctx.lineTo(W * 0.30, H * 0.88);
-    ctx.closePath();
-    ctx.lineWidth = H * 0.012;
-    ctx.strokeStyle = goldLinearGradient(ctx, W * 0.3, H * 0.6, W, H * 0.92);
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
-    ctx.shadowBlur = H * 0.02;
-    ctx.stroke();
-    ctx.restore();
-  }
+  if (!frameDrawn) throw new Error('قاب رسمی انتشار بارگذاری نشد؛ خروجی بدون قاب مجاز نیست.');
 
   // Exactly two official logos, equal-height and side-by-side beneath the
   // floating frame on the lower-right; no programme logo or programme name.
@@ -546,6 +531,7 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
     if (appLogo) appMark = prepareLogo(appLogo);
   } catch { /* keep the post available if an optional asset cannot load */ }
   const organizationMark = input.organizationLogo ? prepareLogo(input.organizationLogo) : null;
+  if (!appMark || !organizationMark) throw new Error('هر دو لوگوی رسمی برای انتشار باید بارگذاری شوند.');
   drawBottomBrandLockup(
     ctx,
     [appMark, organizationMark],
