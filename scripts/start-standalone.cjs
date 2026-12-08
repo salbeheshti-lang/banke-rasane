@@ -10,7 +10,8 @@ const child = spawn(process.execPath, [serverPath], {
     ...process.env,
     NODE_ENV: 'production',
     PORT: process.env.PORT || '3000',
-    HOSTNAME: process.env.HOSTNAME || '127.0.0.1',
+    // Render must bind to the container interface, not localhost or its internal hostname.
+    HOSTNAME: '0.0.0.0',
   },
   stdio: 'inherit',
   windowsHide: true,
