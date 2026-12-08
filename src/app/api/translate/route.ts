@@ -134,6 +134,25 @@ async function translateWithLlm(toTranslate: Record<string, string>): Promise<Re
  * Free per-field fallback (MyMemory). Its anonymous quota is per-IP and
  * limited — treat every failure as a real failure (the caller reports it).
  */
+async function translateWithGoogle(value: string): Promise<string | null> {
+  try {
+    const url = new URL('https://translate.googleapis.com/translate_a/single');
+    url.searchParams.set('client', 'gtx');
+    url.searchParams.set('sl', 'auto');
+    url.searchParams.set('tl', 'fa');
+    url.searchParams.set('dt', 't');
+    url.searchParams.set('q', value);
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12_000) });
+    if (!response.ok) return null;
+    const payload = await response.json() as unknown;
+    if (!Array.isArray(payload) || !Array.isArray(payload[0])) return null;
+    const translated = payload[0].filter((part): part is unknown[] => Array.isArray(part))
+      .map((part) => typeof part[0] === 'string' ? part[0] : '').join('').trim();
+    if (!translated || !PERSIAN_RE.test(translated)) return null;
+    return fixZwnj(translated);
+  } catch { return null; }
+}
+
 async function translateWithMyMemory(key: string, value: string): Promise<string | null> {
   try {
     const params = new URLSearchParams({ q: value, langpair: 'autodetect|fa' });
@@ -256,13 +275,18 @@ export async function POST(request: NextRequest) {
 
     // --- 6. Fallback engine: free MyMemory, per field ---
     let usedFallback = false;
+    let usedGoogleFallback = false;
     if (!parsed) {
       usedFallback = true;
       parsed = {};
       for (const [key, value] of Object.entries(toTranslate)) {
-        const translated = await translateWithMyMemory(key, value);
+        let translated = await translateWithMyMemory(key, value);
         if (translated === null) {
-          warnings.push(`field "${key}": سرویس ترجمه پاسخ نداد؛ متن اصلی حفظ شد`);
+          translated = await translateWithGoogle(value);
+          if (translated !== null) usedGoogleFallback = true;
+        }
+        if (translated === null) {
+          warnings.push(`field "${key}": سرویس‌های ترجمه پاسخ ندادند؛ متن اصلی حفظ شد`);
           continue;
         }
         parsed[key] = translated;
@@ -299,7 +323,7 @@ export async function POST(request: NextRequest) {
       translations,
       warnings,
       serviceError,
-      engine: usedFallback ? 'mymemory' : 'llm',
+      engine: usedGoogleFallback ? 'google-gtx' : usedFallback ? 'mymemory' : 'llm',
       translatedCount: Object.keys(translations).length,
       preservedFields: Array.from(PRESERVED_FIELDS),
       originalTitlePreserved: PRESERVE_ORIGINAL_TITLE,
