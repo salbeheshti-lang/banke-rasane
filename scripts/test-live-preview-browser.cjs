@@ -73,9 +73,9 @@ let browser;
     assert.equal(await username.inputValue(), 'preview-interaction-check', 'Username input must accept controlled React updates');
     await password.fill('preview-password-check');
     const showPassword = page.getByRole('button', { name: /نمایش رمز/ });
-    await showPassword.click();
-    assert.equal(await password.getAttribute('type'), 'text', 'Show-password control must update React state');
-    await page.getByRole('button', { name: /پنهان کردن رمز/ }).click();
+    await showPassword.tap();
+    assert.equal(await password.getAttribute('type'), 'text', 'Mobile touch must activate the show-password control');
+    await page.getByRole('button', { name: /پنهان کردن رمز/ }).tap();
     assert.equal(await password.getAttribute('type'), 'password', 'Hide-password control must update React state');
 
     // Desktop is a separate required target, not inferred from the mobile test.
@@ -105,6 +105,22 @@ let browser;
     await desktopPage.getByText('در حال بارگذاری...', { exact: true }).waitFor({ state: 'detached', timeout: 25_000 });
     await desktopPage.locator('#login-username').waitFor({ state: 'visible', timeout: 10_000 });
     await desktopPage.locator('#login-password').waitFor({ state: 'visible', timeout: 10_000 });
+
+    // Verify real mouse focus, native clipboard copy and keyboard paste on the
+    // deployed desktop browser. These checks use disposable values only.
+    await desktopContext.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL });
+    const desktopUsername = desktopPage.locator('#login-username');
+    await desktopUsername.click();
+    await desktopPage.keyboard.type('mouse-click-check');
+    assert.equal(await desktopUsername.inputValue(), 'mouse-click-check', 'Mouse click must focus and accept keyboard input');
+    await desktopUsername.selectText();
+    await desktopPage.keyboard.press('Control+C');
+    assert.equal(await desktopPage.evaluate(() => navigator.clipboard.readText()), 'mouse-click-check', 'Text selection and copy must work');
+    await desktopPage.evaluate(() => navigator.clipboard.writeText('native-paste-check'));
+    const desktopPassword = desktopPage.locator('#login-password');
+    await desktopPassword.click();
+    await desktopPage.keyboard.press('Control+V');
+    assert.equal(await desktopPassword.inputValue(), 'native-paste-check', 'Native clipboard paste must work in the password field');
     const desktopLayout = await desktopPage.evaluate(() => {
       const logo = document.querySelector('footer img[alt="مانیتورینگ مرکز طرح و برنامه سیما"]');
       const text = [...document.querySelectorAll('footer span')].find(el => el.textContent?.includes('مانیتورینگ مرکز طرح و برنامه سیما'));
