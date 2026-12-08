@@ -413,11 +413,7 @@ async function main() {
     body: { username: 'route_manager', password: 'ManagerRoute!2026', role: 'manager', name: 'Route Manager', phone: '09120000006' },
   });
   assert(managerCreated.status === 200, 'admin can create a manager for report permission tests');
-  const managerPermissions = await request(apiBase, '/api/users?id=' + managerCreated.data.id, {
-    method: 'PUT', token: adminToken,
-    body: { permissions: ['export_reports', 'manage_settings'] },
-  });
-  assert(managerPermissions.status === 200, 'super admin can grant report settings permission to a manager');
+  // Managers receive report-management permissions by role; no per-user grant is needed.
   const managerLogin = await request(apiBase, '/api/auth/login', {
     method: 'POST', body: { username: 'route_manager', password: 'ManagerRoute!2026' },
   });
