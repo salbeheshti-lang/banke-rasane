@@ -6,6 +6,7 @@ const path = require('node:path');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const api = read('mini-services/api-service/index.js');
 const pdfFile = read('src/app/api/export-pdf-file/route.ts');
+const pdfClient = read('src/lib/pdf-client.ts');
 const pdfHtml = read('src/app/api/export-pdf/route.ts');
 const page = read('src/app/page.tsx');
 const cover = read('src/lib/social-cover.ts');
@@ -40,7 +41,8 @@ assert(clientComposer.includes('drawFloatingGlassFrame') && clientComposer.inclu
 assert(cover.includes("if (!appMark || !organizationMark) throw new Error('هر دو لوگوی رسمی برای انتشار باید بارگذاری شوند.')"), 'client cover must fail closed unless both official logos are loaded');
 assert(page.includes('src={coverPreviewUrl}') && !page.includes('src={coverPreviewUrl || directImageUrl}'), 'social preview must never silently show raw artwork as the final branded cover');
 assert(page.includes('coverPreviewError'), 'social preview must report branded-cover composition failures');
-assert(page.includes("join('\\n') || '—'") && !page.includes("join('\\n\\n') || '—'"), 'PDF rows must not insert an accidental blank paragraph between summary and description');
+assert(pdfClient.includes("join('\\n') || '—'") && !pdfClient.includes("join('\\n\\n') || '—'"), 'client PDF rows must not insert an accidental blank paragraph between summary and description');
+assert(pdfFile.includes("join('\\n') || '—'") && !pdfFile.includes("join('\\n\\n') || '—'"), 'server PDF rows must not insert an accidental blank paragraph between summary and description');
 assert(pdfFile.includes('lineHeight: 1.18'), 'server PDF line spacing must remain compact and consistent with the client PDF');
 assert(api.includes("import { composeBrandedSocialCover } from './social-cover.mjs'") && api.includes('composeBrandedSocialCover({'), 'direct Bale/Telegram publishing must use the server-composed branded cover');
 assert(serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes("asset('banke-rasane-logo.png')"), 'server cover must use both official logos with a color-logo fallback');
