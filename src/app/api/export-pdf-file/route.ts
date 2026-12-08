@@ -171,8 +171,8 @@ export async function POST(request: NextRequest) {
     const brandGreen = '#075B3B';
     const lightGreen = '#E8F5EE';
 
-    // Repeat the first selected programme's artwork and the organization logo
-    // in the running header on every content page. The app logo remains on cover.
+    // Keep both official brand logos in every running header. Programme artwork
+    // is deliberately excluded from all PDF pages.
     const organizationLogoDataUrl = logoDataUrl || clientLogoDataUrl;
     if (!appLogoDataUrl || !organizationLogoDataUrl) {
       return NextResponse.json({ error: 'لوگوی رسمی بانک رسانه یا سازمان برای PDF در دسترس نیست؛ فایل ناقص ساخته نشد.' }, { status: 503 });
