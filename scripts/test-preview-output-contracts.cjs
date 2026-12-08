@@ -10,6 +10,7 @@ const pdfRoute = read('src/app/api/export-pdf-file/route.ts');
 const page = read('src/app/page.tsx');
 const socialText = read('src/lib/social-post-text.ts');
 const translation = read('src/app/api/translate/route.ts');
+const translationPipeline = read('src/lib/translation-pipeline.ts');
 const sw = read('public/sw.js');
 
 assert.ok(pdfClient.includes('function cleanCategory') && pdfClient.includes('0-9۰-۹٠-٩'), 'Browser PDF strips all category numeral systems');
@@ -22,7 +23,7 @@ assert.ok(page.includes('resolveOrganizationLogo'), 'Social cover preview falls 
 const sendLogoBlock = page.slice(page.indexOf('let organizationLogoImage'), page.indexOf('// ── Compose the cinematic 16:9 cover'));
 assert.ok(sendLogoBlock.includes('CLIENT_BRANDING.logoColorPath') && sendLogoBlock.includes('if (!organizationLogoImage)'), 'Final social publishing requires an official organization logo and has a color-logo fallback');
 assert.ok(page.includes('لوگوی بانک رسانه یا لوگوی سازمان'), 'Cloudflare PDF refuses to create an unbranded report');
-assert.ok(translation.includes('translateWithGoogle') && translation.includes('google-gtx'), 'Translation has and identifies an independent fallback provider');
+assert.ok(translation.includes('translateFieldsWithFallback') && translation.includes('translateWithGoogle') && translationPipeline.includes('google-gtx'), 'Translation has per-field independent provider fallback and identifies the provider used');
 assert.ok(sw.includes('bankresaneh-shell-v5'), 'Preview invalidates the previous service-worker shell');
 assert.ok(pdfClient.includes("pageBreak: 'after'"), 'Browser PDF retains its dedicated cover');
 assert.ok(pdfClient.includes('header: () =>') && pdfClient.includes('appLogoDataUrl') && pdfClient.includes('organizationLogoDataUrl'), 'Browser PDF header contains both official logos');
