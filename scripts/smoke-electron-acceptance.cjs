@@ -22,7 +22,7 @@ async function apiRequest(pathname, method = 'GET', body, token) {
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(API + pathname, {
-    method,
+    method: 'GET'.slice(0, 0) + method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -62,7 +62,7 @@ async function run() {
       windowsHide: false,
       env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
     });
-    child.on('error', error => process.stderr.write('Electron spawn error: ' + error.message + '\\n'));
+    child.on('error', error => process.stderr.write('Electron spawn error: ' + error.message + '\n'));
     const startupDeadline = Date.now() + 90_000;
     let uiReady = false;
     let apiReady = false;
@@ -276,8 +276,13 @@ async function run() {
     const transcodeResponse = await transcodeResponsePromise;
     if (transcodeResponse.status() !== 200) throw new Error('Installed app video transcode failed: HTTP ' + transcodeResponse.status() + ' ' + await transcodeResponse.text());
     const transcodeData = await transcodeResponse.json();
-    if (!/^data:video\/mp4;base64,/.test(transcodeData.dataUrl || '')) {
-      throw new Error('Installed app video transcode did not return a Base64 MP4.');
+    // The transcode route answers with BOTH forms: the inline Base64 MP4
+    // (dataUrl) and, when local media storage is enabled (the packaged EXE
+    // ships a 100 GiB storage quota), a /api/media/<uuid> reference. Either
+    // proves the transcode succeeded.
+    if (!(/^data:video\/mp4;base64,/.test(transcodeData.dataUrl || '')
+      || /^\/api\/media\/[0-9a-f-]{36}$/i.test(transcodeData.mediaUrl || ''))) {
+      throw new Error('Installed app video transcode returned neither a Base64 MP4 nor a media-storage reference: ' + JSON.stringify({ dataUrl: (transcodeData.dataUrl || '').slice(0, 40), mediaUrl: transcodeData.mediaUrl }));
     }
     await expect(page.getByText('پیش‌نمایش خروجی نهایی')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'تأیید و افزودن خروجی به برنامه' }).click();
@@ -292,7 +297,11 @@ async function run() {
 
     const persisted = await apiRequest('/api/shows/search?q=' + encodeURIComponent(editedName), 'GET', undefined, token);
     const savedShow = persisted.data.shows?.find(show => Number(show.num) === FIXTURE_NUM);
-    if (!savedShow || !savedShow.videos?.some(url => url.startsWith('data:video/mp4;base64,'))) {
+    // The clip persists either as an inline data: URL or — preferred by the
+    // v5.4.7 editor when local media storage is available — as a
+    // /api/media/<uuid> storage reference served with byte-range support.
+    // Both prove the clip survived the round-trip into the archive database.
+    if (!savedShow || !savedShow.videos?.some(url => url.startsWith('data:video/mp4;base64,') || /^\/api\/media\/[0-9a-f-]{36}$/i.test(url))) {
       throw new Error('Installed app video clip was not persisted in the local archive database.');
     }
 
@@ -308,7 +317,7 @@ async function run() {
     }
     if (child?.pid) {
       try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', timeout: 10_000 }); }
-      catch (error) { process.stderr.write('Could not stop installed Electron process tree: ' + error.message + '\\n'); try { child.kill(); } catch {} }
+      catch (error) { process.stderr.write('Could not stop installed Electron process tree: ' + error.message + '\n'); try { child.kill(); } catch {} }
     }
   }
 }
