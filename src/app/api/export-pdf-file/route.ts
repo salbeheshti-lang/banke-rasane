@@ -260,19 +260,18 @@ export async function POST(request: NextRequest) {
     if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 26, alignment: 'right', margin: [0, 0, 0, 0] });
     headerColumns.push({
       width: '*',
-      text: title,
-      alignment: 'center',
-      fontSize: 8,
-      color: '#64748B',
-      bold: true,
-      margin: [0, 4, 0, 0],
+      stack: [
+        { text: title, alignment: 'center', fontSize: 8, color: brandGreen, bold: true },
+        { text: CLIENT_BRANDING.organizationFa, alignment: 'center', fontSize: 6.5, color: '#64748B', margin: [0, 2, 0, 0] },
+      ],
+      margin: [0, 1, 0, 0],
     });
     if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, width: 26, alignment: 'left', margin: [0, 0, 0, 0] });
 
     const docDefinition: any = {
       pageSize: 'A4',
       pageOrientation: 'portrait',
-      pageMargins: [32, 52, 32, 48],
+      pageMargins: [32, 58, 32, 48],
       rtl: true,
       info: {
         title,
