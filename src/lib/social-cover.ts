@@ -30,8 +30,8 @@ export interface SocialCoverInput {
   height?: number;
 }
 
-const FLOATING_FRAME_TEMPLATE_URL = '/social-banner-template.png';
-let floatingFramePromise: Promise<HTMLImageElement | null> | null = null;
+const APP_LOGO_URL = '/banke-rasane-logo.png';
+let appLogoPromise: Promise<HTMLImageElement | null> | null = null;
 
 function loadFloatingFrameTemplate(): Promise<HTMLImageElement | null> {
   if (!floatingFramePromise) {
@@ -57,8 +57,7 @@ function loadFloatingFrameTemplate(): Promise<HTMLImageElement | null> {
  * Draw only the approved thin gold outline around the programme artwork.
  */
 function drawFloatingGlassFrame(ctx: CanvasRenderingContext2D, W: number, H: number): boolean {
-  // The approved treatment is one simple, narrow gold outline only.
-  // No floating frame, film strip, glass panel, banner, or decorative layers.
+  // One thin gold outline only; no banner, film strip, glass panel, or extra decoration.
   const inset = Math.max(8, Math.round(Math.min(W, H) * 0.012));
   ctx.save();
   ctx.strokeStyle = '#D6AE52';
@@ -462,7 +461,7 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   // Keep the programme photograph at full brightness across the entire frame.
 
   // Apply only the approved thin gold border.
-  const frameDrawn = await drawFloatingGlassFrame(ctx, W, H);
+  const frameDrawn = drawFloatingGlassFrame(ctx, W, H);
   if (!frameDrawn) throw new Error('قاب رسمی انتشار بارگذاری نشد؛ خروجی بدون قاب مجاز نیست.');
 
   // Exactly two official logos, side-by-side and centred at the bottom.
