@@ -242,18 +242,15 @@ export async function requireUser(req: NextRequest): Promise<AuthUser | null> {
 
 /**
  * Validate the caller's session AND require a specific permission.
- * Returns the user object if they have the permission, or null otherwise.
- *
- * A user flagged with mustChangePassword may still authenticate (so they can
- * read the archive and reach the password-change screen) but is blocked from
- * every permission-gated action until the rotation completes.
+ * Session role/permissions are final for the authenticated session; a legacy
+ * mustChangePassword flag must never interrupt archive operations.
  */
 export async function requirePermission(
   req: NextRequest,
   permission: string
 ): Promise<AuthUser | null> {
   const user = await requireUser(req);
-  if (!user || user.mustChangePassword) return null;
+  if (!user) return null;
   // Admin and manager have broad operational access; editor and viewer
   // access remains permission-scoped via the permissions array.
   if (hasRolePermission(user, permission)) return user;
@@ -273,7 +270,7 @@ export async function requirePermissionAny(
   ...permissions: string[]
 ): Promise<AuthUser | null> {
   const user = await requireUser(req);
-  if (!user || user.mustChangePassword) return null;
+  if (!user) return null;
   if (permissions.some(permission => hasRolePermission(user, permission))) return user;
   return null;
 }
@@ -291,7 +288,7 @@ export async function requirePermissionAny(
 export type AuthGate =
   | { ok: true; user: AuthUser }
   | { ok: false; status: 401; reason: 'unauthenticated'; debug?: string }
-  | { ok: false; status: 403; reason: 'password-change-required' | 'permission-denied'; debug?: string }
+  | { ok: false; status: 403; reason: 'permission-denied'; debug?: string }
   | { ok: false; status: 503; reason: 'auth-service-unavailable'; debug?: string };
 
 /**
@@ -306,7 +303,6 @@ export async function gatePermission(
   if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   const user = resolution.user;
-  if (user.mustChangePassword) return { ok: false, status: 403, reason: 'password-change-required' };
   if (hasRolePermission(user, permission)) return { ok: true, user };
   return { ok: false, status: 403, reason: 'permission-denied' };
 }
@@ -324,7 +320,6 @@ export async function gatePermissionAny(
   if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   const user = resolution.user;
-  if (user.mustChangePassword) return { ok: false, status: 403, reason: 'password-change-required' };
   if (permissions.some(permission => hasRolePermission(user, permission))) return { ok: true, user };
   return { ok: false, status: 403, reason: 'permission-denied' };
 }
