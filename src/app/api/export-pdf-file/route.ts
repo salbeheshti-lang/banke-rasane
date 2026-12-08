@@ -70,8 +70,10 @@ async function fetchStaticAssetAsDataUrl(request: NextRequest, assetPath: string
   return '';
 }
 
-function getClientLogoDataUrl(request: NextRequest): Promise<string> {
-  return fetchStaticAssetAsDataUrl(request, path.basename(CLIENT_BRANDING.logoColorPath));
+async function getClientLogoDataUrl(request: NextRequest): Promise<string> {
+  const colorLogo = await fetchStaticAssetAsDataUrl(request, path.basename(CLIENT_BRANDING.logoColorPath));
+  if (colorLogo) return colorLogo;
+  return fetchStaticAssetAsDataUrl(request, path.basename(CLIENT_BRANDING.logoWhitePath));
 }
 
 function getAppLogoDataUrl(request: NextRequest): Promise<string> {
