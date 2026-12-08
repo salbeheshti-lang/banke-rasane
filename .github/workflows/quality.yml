@@ -56,6 +56,9 @@ jobs:
       - name: Verify Render preview output contracts
         run: bun run test:render-preview-contracts
 
+      - name: Test Persian translation provider fallback
+        run: bun run test:translation-provider
+
       - name: Verify complete social captions and no truncation
         run: bun run test:social-post-client
 
