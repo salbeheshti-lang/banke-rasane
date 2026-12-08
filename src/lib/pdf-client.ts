@@ -92,7 +92,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
   const appLogoDataUrl = p.appLogoDataUrl;
   const organizationLogoDataUrl = p.organizationLogoDataUrl;
   const clientLogoDataUrl = organizationLogoDataUrl;
-  const validLogo = (value: string) => /^data:image\\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(value);
+  const validLogo = (value: string) => /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(value);
   if (!validLogo(appLogoDataUrl) || !validLogo(organizationLogoDataUrl)) {
     throw new Error('هر دو لوگوی رسمی بانک رسانه و سازمان برای تولید PDF لازم هستند.');
   }
