@@ -45,12 +45,7 @@ services:
         fromService:
           type: web
           name: bankresaneh-preview-api-qa
-          property: connectionString
-      - key: BANKRESANEH_ALLOWED_API_ORIGINS
-        fromService:
-          type: web
-          name: bankresaneh-preview-api-qa
-          property: connectionString
+          property: host
       - key: NODE_ENV
         value: production
       - key: NEXT_TELEMETRY_DISABLED
