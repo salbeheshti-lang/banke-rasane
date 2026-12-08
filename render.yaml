@@ -25,6 +25,7 @@ services:
         value: /app/talk-shows-data.json
       - key: BANKRESANEH_SOCIAL_ENCRYPTION_KEY
         generateValue: true
+      # Free Render storage is ephemeral: QA-only edits may reset on restart/redeploy.
       - key: DB_PATH
         value: /tmp/bankresaneh-preview-data/bankresaneh.sqlite
       - key: PORT
