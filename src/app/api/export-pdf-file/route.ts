@@ -439,7 +439,7 @@ export async function POST(request: NextRequest) {
           },
           layout: 'lightHorizontalLines',
         },
-        { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', pageBreak: 'before' },
+        { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', keepWithNext: true, margin: [0, 10, 0, 6] },
         {
           table: {
             headerRows: 1,
