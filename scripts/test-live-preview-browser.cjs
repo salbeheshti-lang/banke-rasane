@@ -189,6 +189,95 @@ let browser;
       assert.deepEqual(uiResponses.map(response => response.status()), Array(totalPages).fill(200), 'Authenticated UI archive requests must all succeed');
       await page.getByRole('alert').waitFor({ state: 'detached', timeout: 30_000 });
       diagnostics.authenticatedArchive = { result: 'PASS', totalShows, totalPages, uniqueProgramNumbers: loadedNumbers.size, uiPageResponses: uiResponses.map(response => response.status()) };
+
+      // Real authenticated translation request through the deployed Next route.
+      const translationResponse = await fetch(baseURL + '/api/translate', {
+        method: 'POST',
+        headers: { ...archiveHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({ fields: { summary: 'A new way of living with creativity and culture' } }),
+      });
+      const translationData = await translationResponse.json().catch(() => ({}));
+      assert.equal(translationResponse.status, 200, 'Authenticated Persian translation route must return HTTP 200');
+      assert.ok(typeof translationData.translations?.summary === 'string', 'Translation route must return the requested field');
+      assert.notEqual(translationData.translations.summary, 'A new way of living with creativity and culture',
+        'Translation route must not silently echo the original English value');
+      assert.ok(/[آ-ی]/.test(translationData.translations.summary), 'Translation result must contain Persian characters');
+      assert.equal(translationData.serviceError, false, 'Translation route must report a successful provider result');
+      diagnostics.translation = { result: 'PASS', engine: translationData.engine, translatedCount: translationData.translatedCount };
+
+      // Verify the actual PDF route chooses the supported browser generator on
+      // Cloudflare, then generate the same branded PDF from the live app hook.
+      const pdfRouteResponse = await fetch(baseURL + '/api/export-pdf-file', {
+        method: 'POST',
+        headers: { ...archiveHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          shows: [{ num: 13, name: 'برنامه آزمایشی', category: '۱۳. تاک‌شوی تخصصی و سبک زندگی',
+            summary: 'خلاصه آزمایشی', descriptionFa: 'شرح آزمایشی', operationalCapacity: 'ظرفیت بهره‌برداری آزمایشی' }],
+          title: 'گزارش آزمایشی بانک رسانه',
+          subtitle: 'بررسی جلد و سربرگ',
+          organization: 'مانیتورینگ مرکز طرح و برنامه سیما',
+          reportText: 'متن آزمایشی گزارش',
+        }),
+      });
+      const pdfRouteData = await pdfRouteResponse.json().catch(() => ({}));
+      assert.equal(pdfRouteResponse.status, 503, 'Cloudflare PDF route must select the browser PDF mode');
+      assert.equal(pdfRouteData.pdfMode, 'client', 'Cloudflare PDF route must explicitly request client generation');
+      const livePdf = await page.evaluate(async () => {
+        const toDataUrl = async (assetPath) => {
+          const response = await fetch(assetPath, { cache: 'no-store' });
+          if (!response.ok) throw new Error('Logo asset failed: ' + assetPath);
+          const blob = await response.blob();
+          if (!blob.type.toLowerCase().startsWith('image/') || blob.size < 100) throw new Error('Logo asset is not an image: ' + assetPath);
+          return await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Logo conversion failed'));
+            reader.onerror = () => reject(new Error('Logo conversion failed'));
+            reader.readAsDataURL(blob);
+          });
+        };
+        const [appLogoDataUrl, organizationLogoDataUrl] = await Promise.all([
+          toDataUrl('/banke-rasane-logo.png'),
+          toDataUrl('/client-logo.png'),
+        ]);
+        const generate = window.__bankresanehGeneratePdfReport;
+        if (typeof generate !== 'function') throw new Error('The live PDF generator hook is unavailable');
+        const blob = await generate({
+          shows: [{ num: 13, name: 'برنامه آزمایشی', category: '۱۳. تاک‌شوی تخصصی و سبک زندگی',
+            summary: 'خلاصه آزمایشی', descriptionFa: 'شرح آزمایشی', operationalCapacity: 'ظرفیت بهره‌برداری آزمایشی' }],
+          title: 'گزارش آزمایشی بانک رسانه',
+          subtitle: 'بررسی جلد و سربرگ',
+          organization: 'مانیتورینگ مرکز طرح و برنامه سیما',
+          reportText: 'متن آزمایشی گزارش',
+          appLogoDataUrl,
+          organizationLogoDataUrl,
+        });
+        return { type: blob.type, size: blob.size, magic: new TextDecoder().decode(await blob.slice(0, 4).arrayBuffer()) };
+      });
+      assert.equal(livePdf.type, 'application/pdf', 'Live client PDF must be an actual PDF blob');
+      assert.equal(livePdf.magic, '%PDF', 'Live PDF must have the PDF file signature');
+      assert.ok(livePdf.size > 10_000, 'Live PDF must include the branded cover and report pages');
+      diagnostics.pdf = { result: 'PASS', type: livePdf.type, size: livePdf.size, routeMode: pdfRouteData.pdfMode };
+
+      // Exercise the same browser canvas composer used by the social publish
+      // preview. No post is sent to Bale/Telegram during acceptance.
+      const socialCover = await page.evaluate(async () => {
+        const sample = document.createElement('canvas');
+        sample.width = 1920;
+        sample.height = 1080;
+        const context = sample.getContext('2d');
+        if (!context) throw new Error('Cannot create social-cover test artwork');
+        context.fillStyle = '#1464c8';
+        context.fillRect(0, 0, sample.width, sample.height);
+        const compose = window.__bankresanehComposeSocialCover;
+        if (typeof compose !== 'function') throw new Error('The live social-cover composer is unavailable');
+        return await compose({ coverDataUrl: sample.toDataURL('image/png'), organizationLogoUrl: '/client-logo-white.png' });
+      });
+      assert.match(socialCover, /^data:image\\/jpeg;base64,/i, 'Live social preview must produce a JPEG cover');
+      const socialBytes = Buffer.from(socialCover.split(',')[1], 'base64');
+      assert.equal(socialBytes[0], 0xff, 'Live social cover must start with JPEG SOI');
+      assert.equal(socialBytes[1], 0xd8, 'Live social cover must start with JPEG SOI');
+      assert.ok(socialBytes.length > 50_000, 'Live social cover must include artwork, floating frame and logos');
+      diagnostics.socialCover = { result: 'PASS', bytes: socialBytes.length, realPublishAttempted: false };
     } else {
       diagnostics.authenticatedArchive = { result: 'NOT_RUN', reason: 'Set PREVIEW_ADMIN_USERNAME and PREVIEW_ADMIN_PASSWORD GitHub Actions secrets to verify the authenticated archive in the live preview.' };
       console.warn('Authenticated archive acceptance NOT RUN: preview admin secrets are not configured.');
