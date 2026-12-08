@@ -458,10 +458,11 @@ async function main() {
 
   const exportHtml = await request(nextBase, '/api/export-pdf', {
     method: 'POST', token: adminToken,
-    body: { shows: [{ num: 1, name: 'Integration Show', category: 'مصاحبه', summary: 'Test', descriptionFa: 'تست', images: [] }] },
+    body: { shows: [{ num: 1, name: 'Integration Show', category: 'مصاحبه', summary: 'Test', descriptionFa: 'تست', images: ['data:image/png;base64,PROGRAM_IMAGE_SENTINEL'] }] },
   });
   assert(exportHtml.status === 200 && exportHtml.contentType.includes('text/html') && String(exportHtml.data).includes('Manager report'),
     'PDF export route generates printable report HTML using saved settings');
+  assert(!String(exportHtml.data).includes('PROGRAM_IMAGE_SENTINEL'), 'Printable report HTML must not include programme artwork images');
 
   const binaryPdf = await request(nextBase, '/api/export-pdf-file', {
     method: 'POST', token: adminToken,
@@ -469,7 +470,7 @@ async function main() {
       num: 990001, name: 'برنامه آزمایشی', category: 'گفتگو', source: 'آزمون CI',
       descriptionFa: 'متن فارسی برای آزمون PDF', summary: 'خلاصه آزمون',
       country: 'ایران', operationalCapacity: 'ظرفیت آزمون',
-      tags: ['آزمون'], videos: [], images: ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8xkAAAAASUVORK5CYII='],
+      tags: ['آزمون'], videos: [], images: ['data:image/png;base64,PROGRAM_IMAGE_SENTINEL'], programImages: ['data:image/png;base64,PROGRAM_IMAGE_SENTINEL'], imageSource: 'PROGRAM_IMAGE_SENTINEL',
       isFilm: false, decorIncluded: true,
     }] },
   });
@@ -482,6 +483,7 @@ async function main() {
     'PDF client must never consume programme posters, gallery photos or card thumbnails');
   assert(!/show\\.images|programImages|imageSource/.test(pdfRouteSource),
     'PDF server route must never consume programme posters, gallery photos or card thumbnails');
+  assert(!binaryPdf.data.toString('latin1').includes('PROGRAM_IMAGE_SENTINEL'), 'Binary PDF must not contain programme artwork data');
 
   const importValidation = await request(nextBase, '/api/fetch-show-info', {
     method: 'POST', token: adminToken,
