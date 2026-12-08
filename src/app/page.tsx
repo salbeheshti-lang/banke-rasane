@@ -4336,7 +4336,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
 
         <div className="flex items-center justify-between text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
           <span className="truncate" title={show.category}>
-            {show.category.replace(/^\d+\.\s*/, '').substring(0, 18)}
+            {show.category.replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').substring(0, 18)}
           </span>
           <span className="font-bold" style={{ color: '#54D9C0' }}>#{show.num.toLocaleString('fa-IR')}</span>
         </div>
