@@ -7003,7 +7003,8 @@ async function createBrandedSocialCoverDataUrl(source: string, show?: TalkShow):
   const resolved = await resolveSocialArtwork(source, show);
   const [artwork, organizationLogo] = await Promise.all([
     loadSocialImage(resolved),
-    loadSocialImage(CLIENT_BRANDING.logoWhitePath),
+    loadSocialImage(CLIENT_BRANDING.logoWhitePath).catch(() =>
+      loadSocialImage(CLIENT_BRANDING.logoColorPath)),
   ]);
   const canvas = await composeSocialCover16x9({ cover: artwork, organizationLogo });
   return canvas.toDataURL('image/jpeg', 0.92);
