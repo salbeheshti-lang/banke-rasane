@@ -28,8 +28,8 @@ jobs:
         shell: bash
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          API_BASE: ${{ vars.BANKRESANEH_API_BASE || 'https://bankresaneh-preview-api.onrender.com' }}
-          API_ALLOWLIST: ${{ vars.BANKRESANEH_ALLOWED_API_ORIGINS || 'https://bankresaneh-preview-api.onrender.com' }}
+          API_BASE: https://bankresaneh-preview-api-qa-elit.onrender.com
+          API_ALLOWLIST: https://bankresaneh-preview-api-qa-elit.onrender.com
         run: |
           missing=()
           [[ -n "$CF_TOKEN" ]] || missing+=("CLOUDFLARE_API_TOKEN (GitHub Secret)")
@@ -57,7 +57,7 @@ jobs:
         run: bun run cloudflare:build
         env:
           DATABASE_URL: file:./db/custom.db
-          NEXT_PUBLIC_BANKRESANEH_API_BASE: ${{ vars.BANKRESANEH_API_BASE || 'https://bankresaneh-preview-api.onrender.com' }}
+          NEXT_PUBLIC_BANKRESANEH_API_BASE: https://bankresaneh-preview-api-qa-elit.onrender.com
 
       - name: Verify exact organization branding and required UI features in the build
         run: node scripts/test-preview-branding.cjs
@@ -80,14 +80,14 @@ jobs:
             --var "BANKRESANEH_ALLOWED_API_ORIGINS:${BANKRESANEH_ALLOWED_API_ORIGINS}"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          BANKRESANEH_API_BASE: ${{ vars.BANKRESANEH_API_BASE || 'https://bankresaneh-preview-api.onrender.com' }}
-          BANKRESANEH_ALLOWED_API_ORIGINS: ${{ vars.BANKRESANEH_ALLOWED_API_ORIGINS || 'https://bankresaneh-preview-api.onrender.com' }}
+          BANKRESANEH_API_BASE: https://bankresaneh-preview-api-qa-elit.onrender.com
+          BANKRESANEH_ALLOWED_API_ORIGINS: https://bankresaneh-preview-api-qa-elit.onrender.com
 
       - name: Verify live Cloudflare Preview, static asset transfer, and connected test API
         shell: bash
         env:
-          WORKER_URL: https://bankresaneh-visual-preview.bankresaneh.workers.dev
-          API_BASE: ${{ vars.BANKRESANEH_API_BASE || 'https://bankresaneh-preview-api.onrender.com' }}
+          WORKER_URL: https://bankresaneh-visual-preview-qa.bankresaneh.workers.dev
+          API_BASE: https://bankresaneh-preview-api-qa-elit.onrender.com
         run: |
           set -euo pipefail
           API_BASE="${API_BASE%/}"
@@ -133,7 +133,7 @@ jobs:
       - name: Verify live preview in a real Chromium browser
         run: node scripts/test-live-preview-browser.cjs
         env:
-          WORKER_URL: https://bankresaneh-visual-preview.bankresaneh.workers.dev
+          WORKER_URL: https://bankresaneh-visual-preview-qa.bankresaneh.workers.dev
           PREVIEW_ADMIN_USERNAME: ${{ secrets.PREVIEW_ADMIN_USERNAME }}
           PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
           PREVIEW_EXPECTED_SHOWS: ${{ vars.PREVIEW_EXPECTED_SHOWS || '1302' }}
