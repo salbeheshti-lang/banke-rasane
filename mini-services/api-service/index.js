@@ -18,6 +18,7 @@ import { validateShowVideos } from './video-validation.mjs';
 import { transcodeVideoToMp4, VIDEO_TRANSCODE_LIMITS } from './video-transcode.mjs';
 import { importImageFromUrl, optimizeImageBuffer } from './image-import.mjs';
 import { composeBrandedSocialCover } from './social-cover.mjs';
+import { buildArchiveSocialCaption } from './social-post-text.mjs';
 import { mediaStorage } from './media-storage.mjs';
 
 const PORT = parseInt(process.env.PORT || '3002', 10);
@@ -1563,24 +1564,15 @@ const server = Bun.serve({
       }
 
       const rows = db.prepare(
-        'SELECT num, name, category, summary, descriptionFa, socialPost, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (' +
+        'SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (' +
         showNums.map(() => '?').join(',') + ') ORDER BY num'
       ).all(...showNums);
       if (rows.length !== showNums.length) return json({ error: 'یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد' }, 404, req);
 
       // Caption is composed only from persisted archive fields. The browser
       // cannot replace titles, descriptions, media, or the publication text.
-      const caption = rows.map(show => {
-        const title = String(show.name || '').trim();
-        const category = String(show.category || '').split('|').map(v => v.trim()).filter(Boolean)[0] || '';
-        const prepared = String(show.socialPost || show.summary || show.descriptionFa || '').trim();
-        return [title ? '🎬 ' + title : '', category ? 'دسته‌بندی: ' + category : '', prepared].filter(Boolean).join('\n');
-      }).filter(Boolean).join('\n\n').trim();
+      const caption = rows.map(buildArchiveSocialCaption).filter(Boolean).join('\n\n').trim();
       if (!caption) return json({ error: 'برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد' }, 400, req);
-
-      const hasMedia = rows.length === 1 && (!!rows[0].image_data || String(rows[0].program_images || '[]') !== '[]' || String(rows[0].videos || '[]') !== '[]');
-      const maxCaption = hasMedia ? 1024 : 4096;
-      if (caption.length > maxCaption) return json({ error: 'متن آماده ' + caption.length + ' نویسه است و از سقف ' + maxCaption + ' بیشتر است' }, 400, req);
 
       let auditId = null;
       try {
@@ -1668,29 +1660,9 @@ const server = Bun.serve({
             if (imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
           }
 
-          let programLogoBytes = null;
-          const logoIndex = Number(show.program_logo_index);
-          if (Number.isSafeInteger(logoIndex) && logoIndex >= 0 && Array.isArray(legacyImages)) {
-            const logoValue = legacyImages[logoIndex];
-            const logoData = decodeImageDataUrl(logoValue);
-            if (logoData) programLogoBytes = logoData.bytes;
-            else if (typeof logoValue === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(logoValue)) {
-              const storedLogo = await mediaStorage.get(logoValue.split('/').pop());
-              if (storedLogo?.category === 'images') programLogoBytes = storedLogo.bytes;
-            } else if (typeof logoValue === 'string' && /^https:\/\//i.test(logoValue)) {
-              const importedLogo = await importImageFromUrl(logoValue);
-              const decodedLogo = importedLogo.status === 200 ? decodeImageDataUrl(importedLogo.body?.dataUrl) : null;
-              if (decodedLogo) programLogoBytes = decodedLogo.bytes;
-            }
-          }
-
           if (imageBytes) {
             try {
-              imageBytes = await composeBrandedSocialCover({
-                artwork: imageBytes,
-                title: show.name,
-                programLogo: programLogoBytes,
-              });
+              imageBytes = await composeBrandedSocialCover({ artwork: imageBytes });
               imageMime = 'image/jpeg';
               imageUrl = '';
             } catch (error) {
@@ -1728,6 +1700,13 @@ const server = Bun.serve({
         let methodName;
         const hasVideo = !!(videoBytes || videoUrl);
         const hasImage = !!(imageBytes || imageUrl);
+        // Keep every section in a single post. Bale supports long captions;
+        // Telegram media captions retain their shorter platform limit.
+        const maxCaption = platform === 'bale' ? 4096 : (hasVideo || hasImage ? 1024 : 4096);
+        if (caption.length > maxCaption) {
+          markAuditFailure('complete caption exceeds the single-post platform limit');
+          return json({ error: 'متن کامل برنامه ' + caption.length + ' نویسه است و از سقف یک پست (' + maxCaption + ') بیشتر است؛ هیچ بخشی حذف یا به پیام جداگانه تبدیل نشد' }, 400, req);
+        }
         if (hasVideo && hasImage) {
           const media = [
             { type: 'video', media: videoBytes ? 'attach://program_video' : videoUrl, caption },

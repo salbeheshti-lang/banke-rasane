@@ -201,9 +201,13 @@ export async function POST(request: NextRequest) {
       signal: AbortSignal.timeout(10_000),
     });
     if (logoResponse.ok) {
-      const mime = logoResponse.headers.get('content-type') || 'image/png';
-      const encoded = Buffer.from(await logoResponse.arrayBuffer()).toString('base64');
-      logoDataUrl = `data:${mime};base64,${encoded}`;
+      const logoBytes = Buffer.from(await logoResponse.arrayBuffer());
+      // Ignore an empty settings-logo response so the official bundled logo
+      // remains visible on the cover and every running header.
+      if (logoBytes.byteLength >= 100) {
+        const mime = logoResponse.headers.get('content-type') || 'image/png';
+        logoDataUrl = `data:${mime};base64,${logoBytes.toString('base64')}`;
+      }
     }
     const clientLogoDataUrl = await getClientLogoDataUrl(request);
     const appLogoDataUrl = await getAppLogoDataUrl(request);
@@ -282,16 +286,13 @@ export async function POST(request: NextRequest) {
         section: { fontSize: 14, bold: true, color: brandGreen, margin: [0, 16, 0, 8] },
         small: { fontSize: 8, color: '#64748B' },
       },
-      header: (page: number) => {
-        // The dedicated cover (page 1) carries its own prominent logo block;
-        // skip the running header there to keep the jacket clean.
-        if (page === 1) return null;
-        return {
-          margin: [32, 14, 32, 4],
-          columns: headerColumns,
-          columnGap: 8,
-        };
-      },
+      // Both official logos are required in the running header on EVERY
+      // page, including the cover (which also carries the larger logo lockup).
+      header: () => ({
+        margin: [32, 8, 32, 4],
+        columns: headerColumns,
+        columnGap: 8,
+      }),
       footer: (page: number, pages: number) => {
         if (page === 1) return null;
         return {

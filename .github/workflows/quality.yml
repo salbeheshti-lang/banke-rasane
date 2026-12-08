@@ -62,6 +62,9 @@ jobs:
         env:
           BUN_BINARY: bun
 
+      - name: Test complete Persian social caption and no truncation
+        run: bun run test:social-post
+
       - name: Verify server-side branded social cover composition
         run: bun run test:social-cover
 
