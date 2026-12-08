@@ -26,7 +26,7 @@ async function fetchStaticAssetAsDataUrl(request: NextRequest, assetPath: string
     if (response.ok) {
       const mime = (response.headers.get('content-type') || 'image/png').split(';')[0].trim();
       const bytes = Buffer.from(await response.arrayBuffer());
-      if (bytes.byteLength >= 100 && /^image\\//i.test(mime)) {
+      if (bytes.byteLength >= 100 && /^image\//i.test(mime)) {
         return `data:${mime};base64,${bytes.toString('base64')}`;
       }
     }
