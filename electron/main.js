@@ -19,6 +19,14 @@ const {
 const { buildContextMenuTemplate } = require('./context-menu.cjs');
 const { randomBytes } = require('crypto');
 
+// Allow acceptance tests to isolate Electron's profile without touching the
+// developer's or installed user's real APPDATA database and session.
+if (process.env.BANKRESANEH_SMOKE_TEST === '1' && process.env.BANKRESANEH_SMOKE_USER_DATA_DIR) {
+  const smokeDataDir = path.resolve(process.env.BANKRESANEH_SMOKE_USER_DATA_DIR);
+  fs.mkdirSync(smokeDataDir, { recursive: true });
+  app.setPath('userData', smokeDataDir);
+}
+
 function toPrismaSqliteUrl(filePath) {
   const normalized = path.resolve(filePath).replace(/\\/g, '/');
   return `file:${normalized}`;
