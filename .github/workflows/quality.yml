@@ -74,6 +74,12 @@ jobs:
       - name: Verify native XLSX and Persian PDF generation
         run: bun run test:export
 
+      - name: Verify browser PDF with real embedded logos and cover
+        run: bun run test:pdf-client
+
+      - name: Verify preview output contracts
+        run: bun run test:preview-output-contracts
+
       - name: Verify backend translation rate-limit concurrency and persistence
         run: bun run test:rate-limit
 
