@@ -148,23 +148,17 @@ export function getApiBaseForRequest(req: NextRequest): string | null {
   return candidate.origin;
 }
 
-const MANAGER_OPERATIONAL_PERMISSIONS = new Set([
-  'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'view_activity', 'export_reports',
-]);
-
 function hasRolePermission(user: AuthUser, permission: string): boolean {
-  if (user.isSuperAdmin || user.role === 'admin') return true;
-  if (user.role === 'manager') return MANAGER_OPERATIONAL_PERMISSIONS.has(permission);
-  // editor and viewer access stays permission-scoped: editors carry their
-  // grants in the permissions array, viewer grants are explicitly assigned
-  // by an administrator.
-  return Array.isArray(user.permissions) && user.permissions.includes(permission);
+  // Admin and manager have broad operational access. The API normalizes any
+  // legacy editor account to a read-only viewer before it reaches this gate.
+  if (user.isSuperAdmin || user.role === 'admin' || user.role === 'manager') return true;
+  return user.role === 'viewer' && Array.isArray(user.permissions) && user.permissions.includes(permission);
 }
 
 export interface AuthUser {
   id: number;
   username: string;
-  role: 'admin' | 'manager' | 'editor' | 'viewer';
+  role: 'admin' | 'manager' | 'viewer';
   name: string;
   isSuperAdmin?: boolean;
   isActive?: boolean;
@@ -261,8 +255,8 @@ export async function requirePermission(
 ): Promise<AuthUser | null> {
   const user = await requireUser(req);
   if (!user) return null;
-  // Admin and manager have broad operational access; editor and viewer
-  // access remains permission-scoped via the permissions array.
+  // Admin and manager have broad operational access; viewers remain
+  // permission-scoped via the permissions array.
   if (hasRolePermission(user, permission)) return user;
   return null;
 }
