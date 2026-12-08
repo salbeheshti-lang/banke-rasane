@@ -134,7 +134,7 @@ async function translateWithLlm(toTranslate: Record<string, string>): Promise<Re
  * Free per-field fallback (MyMemory). Its anonymous quota is per-IP and
  * limited — treat every failure as a real failure (the caller reports it).
  */
-async function translateWithGoogle(value: string): Promise<string | null> {
+export async function translateWithGoogle(value: string): Promise<string | null> {
   try {
     const url = new URL('https://translate.googleapis.com/translate_a/single');
     url.searchParams.set('client', 'gtx');
