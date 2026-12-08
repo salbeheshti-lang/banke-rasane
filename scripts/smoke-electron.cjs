@@ -183,5 +183,6 @@ async function waitFor(url, label, timeoutMs = 90000) {
         try { child.kill(); } catch {}
       }
     }
+    try { fs.rmSync(smokeUserDataDir, { recursive: true, force: true }); } catch {}
   }
 })();
