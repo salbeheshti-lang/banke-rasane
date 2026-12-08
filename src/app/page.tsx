@@ -7550,12 +7550,23 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     }
 
     // ── Compose the cinematic 16:9 cover (1920×1080). ──
-    const canvas = await composeSocialCover16x9({
-      cover,
-      programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
-      programLogo: programLogoImage,
-      organizationLogo: organizationLogoImage,
-    });
+    let canvas: HTMLCanvasElement;
+    try {
+      if (!cover) throw new Error('تصویر اصلی برنامه بارگذاری نشد.');
+      if (!organizationLogoImage) throw new Error('لوگوی سازمان بارگذاری نشد.');
+      canvas = await composeSocialCover16x9({
+        cover,
+        programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
+        programLogo: programLogoImage,
+        organizationLogo: organizationLogoImage,
+      });
+    } catch (error) {
+      setSendResult({
+        ok: false,
+        msg: 'ساخت کاور رسمی با قاب و دو لوگو ناموفق بود: ' + (error instanceof Error ? error.message : 'خطای نامشخص'),
+      });
+      return;
+    }
 
     canvas.toBlob(async (blob) => {
       if (!blob) {
