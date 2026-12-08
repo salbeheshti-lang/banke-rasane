@@ -344,7 +344,7 @@ export async function POST(request: NextRequest) {
               ...shows.map((show, index) => [
                 (index + 1).toLocaleString('fa-IR'),
                 text(show.name),
-                text(show.category).replace(/^\\s*[0-9۰-۹٠-٩]+[.．٫]\\s*/u, ''),
+                text(show.category).replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, ''),
                 [
                   `کشور: ${text(show.country)}`,
                   `منبع: ${text(show.source)}`,
