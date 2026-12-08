@@ -29,6 +29,7 @@ const payload = {
 
 const doc = buildReportDocDefinition(payload);
 assert.equal(doc.pageSize, 'A4');
+assert.equal(doc.pageOrientation, 'portrait', 'The PDF must be A4 portrait, never landscape');
 assert.equal(doc.content[0].pageBreak, 'after', 'The dedicated cover must end with a page break');
 const coverStack = doc.content[0].stack;
 assert.ok(coverStack.filter((item) => item && item.image).length >= 2, 'The cover must contain both official logos');
