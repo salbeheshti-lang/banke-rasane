@@ -7347,6 +7347,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     let objectUrl = '';
     (async () => {
       try {
+        setCoverPreviewUrl('');
         setCoverPreviewError('');
         const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
           const image = document.createElement('img');
