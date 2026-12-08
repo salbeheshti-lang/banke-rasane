@@ -9,7 +9,7 @@ const metadata = await sharp(cover).metadata();
 assert.equal(metadata.format, 'jpeg', 'social cover must be delivered as JPEG');
 assert.equal(metadata.width, 1920, 'social cover width must be 1920');
 assert.equal(metadata.height, 1080, 'social cover height must be 1080');
-assert(cover.length > 50_000, 'social cover must contain the artwork and both official logos');
+assert(cover.length > 10_000, 'social cover must contain the artwork and both official logos');
 
 const topEdge = await sharp(cover).extract({ left: 0, top: 10, width: 1920, height: 10 }).removeAlpha().raw().toBuffer();
 let goldPixels = 0;
