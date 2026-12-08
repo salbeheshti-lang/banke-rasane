@@ -84,6 +84,7 @@ let browser;
       viewport: { width: 1440, height: 900 },
       deviceScaleFactor: 1,
     });
+    await desktopContext.grantPermissions(['clipboard-read', 'clipboard-write']);
     await desktopContext.addInitScript(() => {
       localStorage.removeItem('bankresaneh_token');
       localStorage.removeItem('server_url');
@@ -118,6 +119,29 @@ let browser;
     assert.equal(desktopLayout.documentWidth, desktopLayout.viewportWidth, 'Desktop login must not overflow horizontally');
     assert.equal(desktopLayout.logoVisible, true, 'Organization logo must be visible on desktop');
     assert.equal(desktopLayout.organizationNameBelowLogo, true, 'Official organization name must be below the logo on desktop');
+
+    // Exercise actual desktop mouse clicks and OS-style clipboard copy/paste.
+    const desktopUsername = desktopPage.locator('#login-username');
+    const desktopPassword = desktopPage.locator('#login-password');
+    const pasteValue = 'bankresaneh-desktop-paste-check';
+    await desktopPage.evaluate(async value => navigator.clipboard.writeText(value), pasteValue);
+    await desktopUsername.click();
+    await desktopPage.keyboard.press('Control+V');
+    assert.equal(await desktopUsername.inputValue(), pasteValue, 'Desktop mouse focus and clipboard paste must work in the username field');
+    const copyValue = 'bankresaneh-desktop-copy-check';
+    await desktopUsername.fill(copyValue);
+    await desktopUsername.selectText();
+    await desktopPage.keyboard.press('Control+C');
+    const copiedValue = await desktopPage.evaluate(() => navigator.clipboard.readText());
+    assert.equal(copiedValue, copyValue, 'Desktop clipboard copy must preserve selected text');
+    await desktopUsername.fill('');
+    await desktopPassword.fill('desktop-password-toggle-check');
+    await desktopPage.getByRole('button', { name: /نمایش رمز/ }).click();
+    assert.equal(await desktopPassword.getAttribute('type'), 'text', 'Desktop mouse click must reveal password');
+    await desktopPage.getByRole('button', { name: /پنهان کردن رمز/ }).click();
+    assert.equal(await desktopPassword.getAttribute('type'), 'password', 'Desktop mouse click must hide password');
+    diagnostics.desktopClipboardAndMouse = { result: 'PASS', paste: true, copy: true, mouseClick: true };
+
     await desktopPage.screenshot({ path: path.join(artifactDir, 'preview-browser-desktop.png'), fullPage: true });
     await desktopContext.close();
 
