@@ -7033,7 +7033,7 @@ function AddGenreModal({ onClose, onSave, editingGenre }: {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-content animate-modal-enter" style={{ maxWidth: '540px' }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal-content animate-modal-enter" style={{ width: 'min(540px, calc(100vw - 20px))', maxWidth: '540px', maxHeight: 'calc(100dvh - 20px)', overflowY: 'auto', WebkitOverflowScrolling: 'touch', boxSizing: 'border-box' }} onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="p-5 flex items-center justify-between" style={{ borderBottom: '1px solid rgba(13, 124, 74,0.1)' }}>
           <h2 className="text-xl font-bold" style={{ color: '#f0fdf4' }}>{isEditing ? '✏️ ویرایش ژانر' : '+ افزودن ژانر جدید'}</h2>
@@ -7621,7 +7621,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-4 sm:p-6 space-y-4 sm:space-y-5">
           {/* Platform selection */}
           <div>
             <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>انتخاب پلتفرم</h4>
@@ -7825,6 +7825,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const [hasSavedConfig, setHasSavedConfig] = useState(false);
   const [eligibleAdmins, setEligibleAdmins] = useState<any[]>([]);
   const [publisherIds, setPublisherIds] = useState<number[]>([]);
+  const [foundChats, setFoundChats] = useState<Array<{id:string;title:string;type:string}>>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -7841,6 +7842,30 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
       }).catch(() => {});
     return () => { cancelled = true; };
   }, [platform]);
+
+
+  const handleDiscoverChats = async () => {
+    if (!token || testing) return;
+    setTesting(true);
+    setTestResult(null);
+    setFoundChats([]);
+    try {
+      const response = await fetch(getApiUrl('api/social-bot/discover'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ platform, token }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'شناسایی کانال‌ها ناموفق بود');
+      const channels = Array.isArray(data.chats) ? data.chats : [];
+      setFoundChats(channels);
+      setTestResult({ ok: channels.length > 0, msg: channels.length ? 'کانال‌های شناسایی‌شده را انتخاب کن.' : 'هنوز کانالی در پیام‌های دریافتی ربات پیدا نشد. یک پیام تازه در کانال بفرست و دوباره تلاش کن.' });
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه در شناسایی کانال' });
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const handleSavePublishers = async () => {
     setTesting(true);
@@ -7923,7 +7948,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
             برای انتشار در کانال، یک ربات بسازید و آن را با مجوز ارسال پیام به کانال اضافه کنید:
             <ul className="mt-2 space-y-1 text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
               <li>• تلگرام: ربات <code style={{ direction: 'ltr' }}>@BotFather</code> → /newbot</li>
-              <li>• بله: ربات <code style={{ direction: 'ltr' }}>@BotFather@</code> → ساخت ربات جدید</li>
+              <li>• بله: از سازندهٔ ربات بله، ربات جدید بسازید و توکن را دریافت کنید</li>
               <li>• سپس ربات را در کانال ادمین کنید و مجوز ارسال پیام بدهید</li>
             </ul>
           </div>
@@ -8005,8 +8030,22 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
               }}
             />
             <p className="text-xs mt-1" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-              فقط شناسه یا نام کاربری کانال (مثل @mychannel) پذیرفته می‌شود؛ ربات باید در کانال مجوز انتشار داشته باشد.
+              برای کانال خصوصی هم نیازی به یوزرنیم نیست؛ با دکمهٔ شناسایی، Chat ID کانال‌هایی که ربات از آن‌ها به‌روزرسانی دریافت کرده پیدا می‌شود.
             </p>
+            <button type="button" onClick={handleDiscoverChats} disabled={!token || testing} className="w-full mt-3 rounded-xl px-4 py-3 text-sm font-bold" style={{ background: 'rgba(13,124,74,0.2)', color: '#a7f3d0', border: '1px solid rgba(13,124,74,0.35)', opacity: !token || testing ? 0.55 : 1 }}>
+              {testing ? 'در حال بررسی…' : '⌕ شناسایی کانال‌های متصل به ربات'}
+            </button>
+            {foundChats.length > 0 && (
+              <div className="mt-3 space-y-2">
+                <div className="text-xs font-bold" style={{ color: '#f0fdf4' }}>کانال‌های شناسایی‌شده</div>
+                {foundChats.map((chat) => (
+                  <button key={chat.id} type="button" onClick={() => setChatId(chat.id)} className="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-3 text-right" style={{ background: chatId === chat.id ? 'rgba(13,124,74,0.28)' : 'rgba(255,255,255,0.06)', border: chatId === chat.id ? '1px solid #34d399' : '1px solid rgba(255,255,255,0.12)', color: '#f0fdf4' }}>
+                    <span className="min-w-0"><span className="block text-sm font-bold truncate">{chat.title}</span><span className="block text-xs opacity-70" dir="ltr">{chat.id}</span></span>
+                    <span className="text-xs flex-shrink-0">{chatId === chat.id ? '✓ انتخاب شد' : 'انتخاب'}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {currentUser.role === 'manager' && (
