@@ -2,12 +2,56 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, confirmSessionExpiry, fetchWithSessionRecovery, isAuthError, getCachedCurrentUser } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
 import { BrandFooter } from '@/components/brand/BrandFooter';
 import { CLIENT_BRANDING } from '@/lib/branding';
+import { composeSocialCover16x9, composeSocialCoverDataUrl } from '@/lib/social-cover';
+import {
+  buildProgramPostText,
+  buildSelectionPostText,
+  TELEGRAM_CAPTION_LIMIT,
+  TELEGRAM_MESSAGE_LIMIT,
+} from '@/lib/social-post-text';
+import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from '@/lib/jalali-date';
+import type { JalaliDate } from '@/lib/jalali-date';
+import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
+
+// Stored media references are relative to the selected API, not the current frontend host.
+const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
+
+// Lazy client-side PDF generator hook (registered from app start so the
+// live acceptance tests and power users can always produce the exact report
+// the export modal produces — the heavy pdfmake bundle loads on first call).
+if (typeof window !== 'undefined') {
+  (window as unknown as { __bankresanehGeneratePdfReport?: unknown }).__bankresanehGeneratePdfReport =
+    async (payload: import('@/lib/pdf-client').ReportPdfPayload) => {
+      const { generateReportPdfBlob } = await import('@/lib/pdf-client');
+      return generateReportPdfBlob(payload);
+    };
+}
+
+// Browser-side cover hook shared by the live acceptance test and the publish
+// preview. It exercises the exact same canvas composer as the social modal.
+if (typeof window !== 'undefined') {
+  (window as unknown as { __bankresanehComposeSocialCover?: unknown }).__bankresanehComposeSocialCover =
+    async (input: { coverDataUrl: string; organizationLogoUrl?: string }) => {
+      const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new window.Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('تصویر کاور یا لوگوی سازمان بارگذاری نشد'));
+        image.src = src;
+      });
+      const [cover, organizationLogo] = await Promise.all([
+        loadImage(input.coverDataUrl),
+        loadImage(input.organizationLogoUrl || CLIENT_BRANDING.logoWhitePath).catch(() =>
+          loadImage(CLIENT_BRANDING.logoColorPath)),
+      ]);
+      return composeSocialCoverDataUrl({ cover, organizationLogo });
+    };
+}
 
 // ============================================
 // TYPES
@@ -39,14 +83,15 @@ interface TalkShow {
   images?: string[]; // Decor / studio photos (legacy field retained).
   programImages?: string[]; // Programme posters and promotional artwork.
   programLogo?: string;
-  imageUpdatedAt?: number;
-  hasImage?: boolean;
   videos?: string[];
   // Explicit user choice; undefined preserves legacy decor classification.
   decorIncluded?: boolean;
   // Source of the DB-stored image BLOB ('wikipedia', 'imdb', or '' if none).
   // Used as a cache-buster for /api/image/<num> so cards re-fetch after update.
   imageSource?: string;
+  imageUpdatedAt?: number;
+  // True only when the API confirms a non-empty image_data BLOB exists.
+  hasImage?: boolean;
 }
 
 // A "section-specific tag" — derives a small badge label from a TalkShow field
@@ -644,21 +689,10 @@ function adjustColor(hex: string, amount: number): string {
   return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
 }
 
-// Get show's real image if available, otherwise generate thumbnail from decor properties.
-//
-// Image source priority (first match wins):
-//   1. First EXTERNAL URL in show.images[] (https://...) — these are real
-//      images the user fetched from Wikipedia/IMDb via the auto-fetch feature.
-//   2. /api/image/<num> BLOB endpoint — images stored in the DB by an admin
-//      via the fetch-image endpoint.
-//   3. Gradient placeholder (no image).
-//
-// Note: show.images[] may also contain LOCAL file paths (e.g. /program-images/
-// p4_img1.png) from the original seed data. The user has stated these are
-// "incorrect movie posters, not actual decor photos", so we deliberately
-// SKIP any image that doesn't start with http(s)://.
-//
-// When the user is NOT logged in, we show only the gradient placeholder.
+// Resolve the newest usable programme image for every archive card.
+// Gallery images (URL, data URL, or uploaded /program-images path) take priority,
+// then dedicated programme artwork, then the database-backed image endpoint.
+// Decor classification and login state must never suppress an existing image.
 function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
 
@@ -666,6 +700,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     typeof value === 'string' && (
       /^https?:\/\//i.test(value) ||
       /^data:image\//i.test(value) ||
+      /^\/api\/media\/[0-9a-f-]{36}$/i.test(value) ||
       /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
     );
 
@@ -678,12 +713,12 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     const image = revision && !/^data:image\//i.test(latestProgramImage)
       ? latestProgramImage + (latestProgramImage.includes('?') ? '&' : '?') + 'v=' + revision
       : latestProgramImage;
-    return { ...thumb, image };
+    return { ...thumb, image: resolveMediaReference(image) };
   }
 
   // The database-backed programme image is also programme artwork.
   // Login controls editing, not whether visitors can see catalogue covers.
-  if (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource)) {
+  if (show.decorIncluded !== true && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
     const cacheBuster = encodeURIComponent(String(show.imageUpdatedAt || show.imageSource || '0'));
     // NOTE: the query string must be part of the path passed to getApiUrl —
     // appending '?v=' after the call produced URLs like
@@ -694,9 +729,9 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
   }
 
   // Decor/studio gallery images are fallback only when no programme artwork exists.
-  const galleryImages = Array.isArray(show.images) ? show.images : [];
+  const galleryImages = show.decorIncluded !== true && Array.isArray(show.images) ? show.images : [];
   const latestGalleryImage = [...galleryImages].reverse().find(isRenderableImage);
-  if (latestGalleryImage) return { ...thumb, image: latestGalleryImage };
+  if (latestGalleryImage) return { ...thumb, image: resolveMediaReference(latestGalleryImage) };
 
   return { ...thumb, image: null };
 }
@@ -758,14 +793,14 @@ function getVideoPlatformInfo(url: string): { name: string; icon: string; color:
 // ============================================
 // SHOW IMAGE GALLERY — displays all images for a show in modal
 // ============================================
-function ShowImageGallery({ images, showName }: { images: string[]; showName: string }) {
+function ShowImageGallery({ images, showName, title = 'تصاویر برنامه' }: { images: string[]; showName: string; title?: string }) {
   const [activeIdx, setActiveIdx] = useState(0);
   const [lightbox, setLightbox] = useState<string | null>(null);
 
   return (
     <div className="mb-6">
       <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>
-        🖼 تصاویر برنامه
+        🖼 {title}
         <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
           ({images.length.toLocaleString('fa-IR')} تصویر)
         </span>
@@ -775,10 +810,10 @@ function ShowImageGallery({ images, showName }: { images: string[]; showName: st
       <div
         className="rounded-xl overflow-hidden mb-3 relative cursor-pointer"
         style={{ aspectRatio: '16/9', background: 'rgba(232, 228, 216, 0.5)', border: '1px solid rgba(13, 124, 74, 0.3)' }}
-        onClick={() => images[activeIdx] && setLightbox(images[activeIdx])}
+        onClick={() => images[activeIdx] && setLightbox(resolveMediaReference(images[activeIdx]))}
       >
         <img
-          src={images[activeIdx]}
+          src={resolveMediaReference(images[activeIdx] || '')}
           alt={`${showName} - تصویر ${(activeIdx + 1).toLocaleString('fa-IR')}`}
           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           onError={(e) => { (e.target as HTMLImageElement).style.opacity = '0.3'; }}
@@ -829,7 +864,7 @@ function ShowImageGallery({ images, showName }: { images: string[]; showName: st
               }}
             >
               <img
-                src={img}
+                src={resolveMediaReference(img)}
                 alt={`تصویر ${(idx + 1).toLocaleString('fa-IR')}`}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 onError={(e) => { (e.target as HTMLImageElement).style.opacity = '0.3'; }}
@@ -969,7 +1004,13 @@ function HomeInner() {
 
   const [editingShow, setEditingShow] = useState<TalkShow | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // When the session expires (401), the centralized handler in api.ts fires a
+  // single "session-expired" event. We set this ref so every per-action
+  // showToast(error…) that follows is silently suppressed — the user already
+  // saw ONE "نشست منقضی شد" toast and was returned to the login screen.
+  const sessionExpiredRef = useRef(false);
   const showToast = useCallback((msg: string) => {
+    if (sessionExpiredRef.current) return;
     setToast(msg);
     setTimeout(() => setToast(null), 3000);
   }, []);
@@ -1025,12 +1066,13 @@ function HomeInner() {
 
   // Role helpers — enforce the effective server-issued permission set in the UI.
   const role = currentUser?.role || null;
-  const hasPermission = (permission: string) => currentUser?.isSuperAdmin === true ||
-    (Array.isArray(currentUser?.permissions)
-      ? currentUser.permissions.includes(permission)
-      : role === 'admin' || (role === 'editor' && ['add_shows', 'edit_shows', 'export_reports'].includes(permission)));
+  const hasPermission = (permission: string) =>
+    currentUser?.isSuperAdmin === true ||
+    role === 'admin' ||
+    (role === 'manager' && ['add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'view_activity', 'export_reports'].includes(permission)) ||
+    (role === 'viewer' && Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission));
   const canEdit = hasPermission('add_shows') || hasPermission('edit_shows');
-  const isAdmin = role === 'admin';
+  const isAdmin = role === 'admin' || role === 'manager';
 
   // Shared genre catalog: every authenticated role can read; only admins can mutate.
   useEffect(() => {
@@ -1046,7 +1088,7 @@ function HomeInner() {
 
       // One-time, loss-aware migration of old browser-only edits into the
       // shared database. Each failed item remains in the local recovery layer.
-      if (hasLegacyChanges && (currentUser.role === 'admin' || currentUser.role === 'editor')) {
+      if (hasLegacyChanges && (currentUser.role === 'admin' || currentUser.role === 'manager')) {
         for (const [key, show] of Object.entries(saved.edited)) {
           try { await api.updateShow(show); }
           catch (error) { remaining.edited[Number(key)] = show; console.warn('[migration] edited show retained locally:', key, error); }
@@ -1055,7 +1097,7 @@ function HomeInner() {
           try { await api.saveShow(show); }
           catch (error) { remaining.added.push(show); console.warn('[migration] added show retained locally:', show.name, error); }
         }
-        if (currentUser.role === 'admin') {
+        if (currentUser.role === 'admin' || currentUser.role === 'manager') {
           for (const num of saved.deleted) {
             try { await api.deleteShow(num); }
             catch (error) { remaining.deleted.push(num); console.warn('[migration] deleted show retained locally:', num, error); }
@@ -1102,31 +1144,26 @@ function HomeInner() {
 
   // On Electron desktop, require a fresh sign-in once per application launch.
   // sessionStorage survives in-app reloads but is cleared when the app process exits.
-  // Browser/PWA sessions retain their existing persistent-login behavior.
+  // A successful first login remains active across browser reloads and
+  // Electron launches. Never clear a token because the API is asleep,
+  // unreachable, or temporarily returns a server error.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const isDesktopLaunch = params.get('desktop') === '1';
-    const launchMarker = 'bankresaneh_desktop_login_checked';
-    if (isDesktopLaunch && !sessionStorage.getItem(launchMarker)) {
-      localStorage.removeItem('bankresaneh_token');
-      sessionStorage.setItem(launchMarker, '1');
-    }
-
     const stored = localStorage.getItem('bankresaneh_token');
     if (!stored) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Resolve the initial auth gate when no persisted session exists.
       setAuthLoading(false);
       return;
     }
-    // A sleeping/free preview API or a stalled network must never leave the
-    // entire application behind the auth splash forever. Bound this bootstrap
-    // request; on timeout, fall back to the normal login screen.
     const controller = new AbortController();
     const authTimeout = window.setTimeout(() => controller.abort(), 15000);
     api.getCurrentUser(controller.signal)
-      .then((user) => setCurrentUser(user))
+      .then((user) => {
+        const restoredUser = localStorage.getItem('bankresaneh_token') ? (user || getCachedCurrentUser()) : null;
+        if (restoredUser) setCurrentUser(restoredUser);
+      })
       .catch(() => {
-        localStorage.removeItem('bankresaneh_token');
+        const cachedUser = localStorage.getItem('bankresaneh_token') ? getCachedCurrentUser() : null;
+        if (cachedUser) setCurrentUser(cachedUser);
       })
       .finally(() => {
         window.clearTimeout(authTimeout);
@@ -1301,9 +1338,29 @@ function HomeInner() {
     setPresetGenre(null);
   };
 
+  // Keep a ref to the latest logout so the session-expiry listener (which has
+  // empty deps) can call it without capturing a stale closure.
+  const logoutRef = useRef(handleLogout);
+  useEffect(() => { logoutRef.current = handleLogout; });
+  useEffect(() => {
+    const onSessionExpired = () => {
+      sessionExpiredRef.current = true;
+      setToast('نشست شما منقضی شد؛ لطفاً دوباره وارد شوید');
+      window.setTimeout(() => {
+        setToast(null);
+        sessionExpiredRef.current = false;
+      }, 2500);
+      // Return the user to the login screen. api.ts already cleared the token.
+      void logoutRef.current();
+    };
+    window.addEventListener('bankresaneh:session-expired', onSessionExpired);
+    return () => window.removeEventListener('bankresaneh:session-expired', onSessionExpired);
+  }, []);
+
   const handleLoginSuccess = (user: User) => {
     // Authentication unlocks the shared API bootstrap effect above. Never
     // reload the static JSON here: it would overwrite server-side edits.
+    sessionExpiredRef.current = false;
     setCurrentUser(user);
     setAuthLoading(false);
   };
@@ -1352,12 +1409,12 @@ function HomeInner() {
         onOpenSettings={() => { setShowSettings(true); setDrawerOpen(false); }}
         onOpenProfile={() => { setShowUserProfile(true); setDrawerOpen(false); }}
         currentUser={currentUser}
-        isAdmin={isAdmin}
+        isAdmin={currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin === true}
         talkShows={talkShows}
         genres={genres}
       />
 
-      <main key={currentView} className={`app-content animate-view-enter ${isMobile ? 'p-4 pt-24 pb-52' : 'p-8 pt-28'}`}>
+      <main key={currentView} className={`app-content animate-view-enter ${isMobile ? 'p-4 pt-24 pb-28' : 'p-8 pt-28'}`}>
         {archiveLoading && talkShows.length === 0 && <div role="status" className="max-w-3xl mx-auto mb-5 rounded-xl p-4 text-center" style={{ color: '#f0fdf4', background: 'rgba(0,65,48,.78)', border: '1px solid rgba(167,243,208,.35)' }}>در حال اتصال به سرور و دریافت آرشیو برنامه‌ها…</div>}
         {!!archiveError && <div role="alert" className="max-w-3xl mx-auto mb-5 rounded-xl p-4" style={{ color: '#fff', background: 'rgba(127,29,29,.78)', border: '1px solid rgba(252,165,165,.55)' }}><p className="font-bold mb-2">بارگذاری آرشیو با مشکل روبه‌رو شد</p><p className="text-sm mb-3" dir="auto">{archiveError}</p><button type="button" disabled={archiveLoading} onClick={() => setArchiveReloadKey(value => value + 1)} className="rounded-lg px-5 py-2 font-bold" style={{ color: '#052e24', background: '#a7f3d0', minHeight: 48 }}>{archiveLoading ? 'در حال تلاش…' : 'تلاش مجدد برای دریافت برنامه‌ها'}</button></div>}
         {currentView === 'dashboard' && <Dashboard onGenreClick={(g) => navigate('genre', g)} talkShows={talkShows} uploadedCount={uploadedShows.length} onAdd={() => { setPresetCategory(undefined); setPresetGenre(null); setEditingShow(null); navigate('add'); }} canEdit={canEdit} isAdmin={isAdmin} genres={genres} onAddGenre={handleAddGenre} onEditGenre={handleEditGenre} onDeleteGenre={handleDeleteGenre} onShowClick={setSelectedShow} />}
@@ -1373,8 +1430,6 @@ function HomeInner() {
           </div>
         )}
       </main>
-
-      <BrandFooter withBottomNav={isMobile} />
 
       {isMobile && (
         <MobileBottomNav
@@ -1414,7 +1469,7 @@ function HomeInner() {
       {publishShows && (
         <PublishModal
           shows={publishShows}
-          canManageBotConfig={isAdmin}
+          currentUser={currentUser}
           onClose={() => setPublishShows(null)}
           onConfirm={(platform) => {
             showToast(`${publishShows.length.toLocaleString('fa-IR')} برنامه به ${platform} منتشر شد`);
@@ -1424,16 +1479,17 @@ function HomeInner() {
         />
       )}
 
-      {/* Bot config modal (Telegram / Bale token + chat ID) */}
-      {showBotConfig && isAdmin && (
+      {/* Personal bot settings are available to every signed-in account. */}
+      {showBotConfig && (
         <BotConfigModal
+          currentUser={currentUser}
           onClose={() => setShowBotConfig(false)}
           onSaved={() => { setShowBotConfig(false); showToast(t('publish.saved')); }}
         />
       )}
 
       {/* Settings modal (admin only) — server URL, users, change password */}
-      {showSettings && isAdmin && (
+      {showSettings && (currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin === true) && (
         <SettingsModal
           currentUser={currentUser}
           onClose={() => setShowSettings(false)}
@@ -1460,6 +1516,7 @@ function HomeInner() {
           title={exportPreview.title}
           subtitle={exportPreview.subtitle}
           organization={exportPreview.organization}
+          canEditReport={isAdmin || hasPermission('manage_settings')}
           onClose={() => setExportPreview(null)}
           onDownload={() => {
             showToast(t('export.downloaded'));
@@ -1490,6 +1547,7 @@ function HomeInner() {
           {toast}
         </div>
       )}
+      <BrandFooter withBottomNav={isMobile} />
     </div>
   );
 }
@@ -1759,13 +1817,15 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
       <div
         className="flex items-center justify-between"
         style={{
-          padding: isMobile ? '10px 12px' : '14px 28px',
+          padding: isMobile ? '12px 16px' : '14px 28px',
           minHeight: '64px',
-          gap: isMobile ? '6px' : '12px',
+          gap: '12px',
         }}
       >
         {/* Hamburger button — 3 lines — opens the drawer from the right */}
         <button
+          type="button"
+          data-testid="top-hamburger"
           onClick={onMenuClick}
           aria-label={t('nav.openMenu')}
           className="flex flex-col justify-center items-center p-2.5 transition-all"
@@ -1776,10 +1836,8 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
             color: '#5eead4',
             borderRadius: '14px',
             boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.12), 0 2px 10px rgba(0, 30, 25, 0.15)',
-            minWidth: isMobile ? '38px' : '44px',
-            minHeight: isMobile ? '38px' : '44px',
-            padding: isMobile ? '8px' : '10px',
-            flexShrink: 0,
+            minWidth: '44px',
+            minHeight: '44px',
           }}
           onMouseEnter={(e) => {
             e.currentTarget.style.background = 'rgba(45, 212, 191, 0.2)';
@@ -1795,19 +1853,19 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
           </svg>
         </button>
 
-        {/* Logo + title block. On mobile the logo sits right next to the
-            hamburger (flex-start in RTL = right side) instead of being
-            centered, so the brand mark and menu read as one grouped unit.
-            The organization badge returns with a compact layout. */}
+        {/* Center: logo + title */}
         <div
-          className="flex items-center flex-1 min-w-0"
-          style={{ gap: isMobile ? '6px' : '12px', justifyContent: isMobile ? 'flex-start' : 'center' }}
+          className="flex items-center gap-3 flex-1 min-w-0"
+          style={{ justifyContent: 'center' }}
         >
           <Image
             src="/banke-rasane-logo.png"
             alt={t('app.title')}
-            width={isMobile ? 84 : 160}
-            height={isMobile ? 23 : 42}
+            /* Mobile: 88px keeps the squarish visual ratio while leaving enough
+               room for the org identity pill and the toggles — the logo NEVER
+               overlaps the hamburger button. */
+            width={isMobile ? 88 : 160}
+            height={isMobile ? 24 : 42}
             priority
             style={{
               /* Brighter, clearer logo — brighter shadow + slight brightness boost */
@@ -1827,38 +1885,67 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
               <span style={{ color: '#54D9C0', fontSize: '11px', marginTop: '2px' }}>
                 {t('app.title')} — {totalShows?.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') || '0'} {t('dashboard.programs')} {t('dashboard.stripTitle').includes('ژانر') ? 'در' : 'in'} {totalGenres?.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') || '0'} {t('drawer.genres')}
               </span>
-              <span className="flex items-center gap-1.5" style={{ marginTop: '4px', opacity: 0.95 }} title={CLIENT_BRANDING.organizationFa}>
-                <span style={{ color: 'rgba(167, 243, 208, 0.9)', fontSize: '10px', fontWeight: 700, lineHeight: 1.2 }}>{CLIENT_BRANDING.organizationFa}</span>
-                <img src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={32} height={32} style={{ opacity: 0.95, objectFit: 'contain' }} />
-              </span>
+              <div title={CLIENT_BRANDING.organizationFa} data-testid="header-organization-brand" dir="rtl" style={{ marginTop: '4px', display: 'flex', flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'flex-start', gap: '6px', opacity: 0.98, maxWidth: '260px' }}>
+                <img data-testid="header-organization-logo" src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={30} height={30} style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
+                <span dir="rtl" style={{ color: 'rgba(167, 243, 208, 0.96)', fontSize: '10px', fontWeight: 700, lineHeight: 1.35, textAlign: 'right', whiteSpace: 'normal' }}>{CLIENT_BRANDING.organizationFa}</span>
+              </div>
             </div>
           )}
-          {/* Mobile: organization logo was here — moved to the toggle group
-              on the left so it sits next to EN/moon at the same size. */}
+          {/* Mobile: the center holds ONLY the app logo — the organization
+              logo moved into the controls group next to the language and
+              day/night toggles (same 36px size) so nothing crowds or
+              overlaps the hamburger button. */}
         </div>
 
-        {/* Left: theme + language toggles + org logo (mobile), then back button (when there is history), else status badge */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '4px' : '8px', minWidth: '44px', justifyContent: 'flex-end' }}>
-          {/* Mobile: organization logo chip — same height/style as EN/moon toggles */}
+        {/* Left: organization identity pill (mobile, toggle-sized, beside the
+            language and day/night toggles) + toggles, then back button (when
+            there is history), else status badge */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '6px' : '8px', minWidth: '44px', justifyContent: 'flex-end' }}>
+          {/* Mobile: organization logo + compact name as a 36px pill beside the
+              toggles — same height as the language/day-night buttons. Desktop
+              keeps its richer inline identity block in the center. */}
           {isMobile && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-                width: '32px',
-                height: '32px',
-                borderRadius: '10px',
-                background: 'rgba(255, 255, 255, 0.12)',
-                backdropFilter: 'blur(8px)',
-                WebkitBackdropFilter: 'blur(8px)',
-                border: '1px solid rgba(255, 255, 255, 0.18)',
-              }}
+            <button
+              type="button"
+              data-testid="header-organization-brand"
               title={CLIENT_BRANDING.organizationFa}
+              aria-label={CLIENT_BRANDING.organizationFa}
+              className="flex items-center justify-center transition-all"
+              style={{
+                background: 'rgba(45, 212, 191, 0.1)',
+                border: '1px solid rgba(45, 212, 191, 0.25)',
+                borderRadius: '10px',
+                minWidth: '36px',
+                minHeight: '36px',
+                padding: '2px 6px',
+                gap: '4px',
+              }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(45, 212, 191, 0.2)'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(45, 212, 191, 0.1)'; }}
             >
-              <img src={CLIENT_BRANDING.logoWhitePath} alt={CLIENT_BRANDING.organizationFa} width={20} height={20} style={{ opacity: 0.95, objectFit: 'contain' }} />
-            </div>
+              <img
+                data-testid="header-organization-logo"
+                src={CLIENT_BRANDING.logoWhitePath}
+                alt={CLIENT_BRANDING.organizationFa}
+                width={26}
+                height={26}
+                style={{ opacity: 1, objectFit: 'contain', display: 'block', flexShrink: 0 }}
+              />
+              <span
+                dir="rtl"
+                style={{
+                  color: 'rgba(167, 243, 208, 0.95)',
+                  fontSize: '7.5px',
+                  fontWeight: 700,
+                  lineHeight: 1.15,
+                  maxWidth: '58px',
+                  whiteSpace: 'normal',
+                  textAlign: 'right',
+                }}
+              >
+                {CLIENT_BRANDING.organizationFa}
+              </span>
+            </button>
           )}
           {/* Language toggle — FA/EN */}
           <button
@@ -1871,10 +1958,10 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
               border: '1px solid rgba(45, 212, 191, 0.25)',
               color: '#5eead4',
               borderRadius: '10px',
-              minWidth: isMobile ? '32px' : '36px',
-              minHeight: isMobile ? '32px' : '36px',
+              minWidth: '36px',
+              minHeight: '36px',
               fontWeight: 800,
-              fontSize: isMobile ? '11px' : '12px',
+              fontSize: '12px',
               padding: '0 8px',
             }}
             onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(45, 212, 191, 0.2)'; }}
@@ -1894,8 +1981,8 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
               border: '1px solid rgba(45, 212, 191, 0.25)',
               color: '#5eead4',
               borderRadius: '10px',
-              minWidth: isMobile ? '32px' : '36px',
-              minHeight: isMobile ? '32px' : '36px',
+              minWidth: '36px',
+              minHeight: '36px',
             }}
             onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(45, 212, 191, 0.2)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(45, 212, 191, 0.1)'; }}
@@ -1935,10 +2022,28 @@ function TopAppBar({ onMenuClick, isMobile, currentView, onBack, canGoBack, tota
               {!isMobile && <span>{t('nav.backShort')}</span>}
             </button>
           ) : isMobile ? (
-            /* Mobile: connection status is implicit (the app loaded = connected).
-               The old 36px dot container wasted space and looked like a stray
-               "big dot". Removed in favor of a cleaner header. */
-            null
+            /* Mobile: small connection-status dot only (the old app.title badge
+               box was redundant next to the main logo and crowded the header). */
+            <span
+              className="flex items-center justify-center"
+              style={{
+                minWidth: '30px',
+                minHeight: '30px',
+              }}
+              title={t('app.connected')}
+              aria-label={t('app.connected')}
+            >
+              <span
+                className="rounded-full"
+                style={{
+                  width: '8px',
+                  height: '8px',
+                  backgroundColor: '#10b981',
+                  boxShadow: '0 0 8px #10b981',
+                  animation: 'pulse 2s ease-in-out infinite',
+                }}
+              />
+            </span>
           ) : (
             <div
               className="flex items-center gap-2 px-3 py-1.5 rounded-xl"
@@ -2013,9 +2118,9 @@ function DrawerMenu({
   if (!open) return null;
 
   const roleLabel: Record<string, string> = {
-    admin: t('settings.role.admin'),
-    editor: t('settings.role.editor'),
-    viewer: t('settings.role.viewer'),
+    admin: 'ادمین',
+    manager: 'مدیر',
+    viewer: 'کاربر مشاهده‌گر',
   };
 
   return (
@@ -2209,8 +2314,8 @@ function DrawerMenu({
                     <span
                       className="text-xs px-1.5 py-0.5 rounded-md font-bold"
                       style={{
-                        background: currentUser.role === 'admin' ? 'rgba(220, 38, 38, 0.3)' : currentUser.role === 'editor' ? 'rgba(245, 158, 11, 0.3)' : 'rgba(34, 185, 154, 0.3)',
-                        color: currentUser.role === 'admin' ? '#fca5a5' : currentUser.role === 'editor' ? '#fcd34d' : '#54D9C0',
+                        background: currentUser.role === 'admin' ? 'rgba(220, 38, 38, 0.3)' : currentUser.role === 'manager' ? 'rgba(245, 158, 11, 0.3)' : 'rgba(34, 185, 154, 0.3)',
+                        color: currentUser.role === 'admin' ? '#fca5a5' : currentUser.role === 'manager' ? '#fcd34d' : '#54D9C0',
                         border: '1px solid rgba(255, 255, 255, 0.15)',
                       }}
                     >
@@ -2399,7 +2504,7 @@ function MobileBottomNav({
         </div>
       )}
 
-      <nav data-testid="mobile-bottom-nav" aria-label="پیمایش اصلی موبایل" className="fixed bottom-0 left-0 right-0 z-50 px-3 pb-3" style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}>
+      <nav data-testid="mobile-bottom-nav" aria-label="پیمایش اصلی موبایل" className="fixed bottom-0 left-0 right-0 z-30 px-3 pb-3" style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}>
         <div
           className="flex items-center justify-around no-scrollbar"
           style={{
@@ -2500,7 +2605,7 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
 
   useEffect(() => {
     if (featuredNums.length === 0 && talkShows.length > 0) {
-      const defaults = talkShows.filter(s => s.images && s.images.length > 0).slice(0, 12).map(s => s.num);
+      const defaults = talkShows.filter(s => s.programImages && s.programImages.length > 0).slice(0, 12).map(s => s.num);
       // Seed defaults only once when no user selection exists yet.
       // eslint-disable-next-line react-hooks/set-state-in-effect -- guarded by `featuredNums.length === 0`, stops re-running after first set.
       if (defaults.length > 0) saveFeatured(defaults);
@@ -2591,7 +2696,7 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
           </div>
           {featuredShows.length > 1 && (
             <div className="featured-dots">
-              {featuredShows.map((_, i) => (<button key={i} data-compact="true" className={`featured-dot ${i === currentIdx ? 'active' : ''}`} onClick={() => scrollToCard(i)} aria-label={`برنامه ${i + 1}`} />))}
+              {featuredShows.map((_, i) => (<button key={i} className={`featured-dot ${i === currentIdx ? 'active' : ''}`} onClick={() => scrollToCard(i)} aria-label={`برنامه ${i + 1}`} />))}
             </div>
           )}
         </>
@@ -2633,7 +2738,7 @@ function UserProfileModal({ user, onClose, showToast }: {
   const [avatar, setAvatar] = useState(user.avatar || '');
   const [saving, setSaving] = useState(false);
 
-  const roleLabels: Record<string, string> = { admin: 'مدیر سیستم', editor: 'ویراستار', viewer: 'بیننده' };
+  const roleLabels: Record<string, string> = { admin: 'مدیر سیستم', manager: 'مدیر', viewer: 'بیننده' };
 
   const handleSave = async () => {
     setSaving(true);
@@ -2780,7 +2885,7 @@ function UserProfileModal({ user, onClose, showToast }: {
             </div>
             <span style={{
               fontSize: '12px', fontWeight: 700, padding: '5px 16px', borderRadius: '999px',
-              background: user.role === 'admin' ? 'rgba(220, 38, 38, 0.85)' : user.role === 'editor' ? 'rgba(245, 158, 11, 0.85)' : 'rgba(34, 185, 154, 0.85)',
+              background: user.role === 'admin' ? 'rgba(220, 38, 38, 0.85)' : user.role === 'manager' ? 'rgba(245, 158, 11, 0.85)' : 'rgba(34, 185, 154, 0.85)',
               color: '#fff',
               border: '1px solid rgba(255, 255, 255, 0.3)',
               marginTop: '4px',
@@ -2897,7 +3002,7 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
 
   const totalShows = talkShows.length;
   const totalGenres = genres.length;
-  const withImages = talkShows.filter(s => s.images && s.images.length > 0).length;
+  const withImages = talkShows.filter(s => (s.programImages && s.programImages.length > 0) || (s.images && s.images.length > 0)).length;
   const uploadedPct = totalShows > 0 ? Math.round((uploadedCount / totalShows) * 100) : 0;
 
   // Donut chart geometry — 200×200 SVG, 16 segments max for readability
@@ -3725,6 +3830,7 @@ function ProgramsView({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
           <input
+            data-testid="archive-search-input"
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -4195,12 +4301,12 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
         )}
 
         {/* Multi-image badge — shows count when more than 1 image */}
-        {show.images && show.images.length > 1 && (
+        {((show.programImages?.length || 0) + (show.images?.length || 0)) > 1 && (
           <span
             className="absolute top-2 right-2 text-xs px-2 py-0.5 rounded-md backdrop-blur font-bold flex items-center gap-1"
             style={{ background: 'rgba(0, 0, 0, 0.75)', color: 'white' }}
           >
-            🖼 {show.images.length.toLocaleString('fa-IR')}
+            🖼 {((show.programImages?.length || 0) + (show.images?.length || 0)).toLocaleString('fa-IR')}
           </span>
         )}
 
@@ -4211,7 +4317,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
             style={{
               background: 'rgba(220, 38, 38, 0.85)',
               color: 'white',
-              top: show.images && show.images.length > 1 ? '36px' : '8px',
+              top: ((show.programImages?.length || 0) + (show.images?.length || 0)) > 1 ? '36px' : '8px',
               right: '8px',
             }}
           >
@@ -4276,7 +4382,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
         </h3>
 
         <p className="text-xs line-clamp-2 mb-3" style={{ color: '#99f6e4' }}>
-          {show.summary && show.summary !== '—' ? show.summary : show.category}
+          {show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : show.category}
         </p>
 
         {/* Section-specific genre tags (emerald badges) */}
@@ -4311,7 +4417,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
 
         <div className="flex items-center justify-between text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
           <span className="truncate" title={show.category}>
-            {show.category.replace(/^\d+\.\s*/, '').substring(0, 18)}
+            {show.category.replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').substring(0, 18)}
           </span>
           <span className="font-bold" style={{ color: '#54D9C0' }}>#{show.num.toLocaleString('fa-IR')}</span>
         </div>
@@ -4371,7 +4477,17 @@ function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, o
         style={{ background: thumb.gradient }}
       >
         <div className="absolute inset-0" style={{ background: thumb.pattern }}></div>
-        <div className="absolute inset-0 flex items-center justify-center">
+        {thumb.image && (
+          <img
+            src={thumb.image}
+            alt={show.name}
+            loading="lazy"
+            decoding="async"
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
+            onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+          />
+        )}
+        <div className="absolute inset-0 flex items-center justify-center" style={{ display: thumb.image ? 'none' : 'flex' }}>
           <span className="text-lg font-black" style={{ color: 'white', textShadow: '0 1px 4px rgba(0,0,0,0.4)' }}>
             {show.name.charAt(0).toUpperCase()}
           </span>
@@ -4401,7 +4517,7 @@ function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, o
           )}
         </div>
         <h3 className="font-bold text-sm mb-1 truncate" style={{ direction: 'rtl', textAlign: 'right', color: '#f0fdf4' }}>{show.name}</h3>
-        <p className="text-xs truncate" style={{ color: '#99f6e4' }}>{show.summary && show.summary !== '—' ? show.summary : show.category}</p>
+        <p className="text-xs truncate" style={{ color: '#99f6e4' }}>{show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : show.category}</p>
         {(genreTags.length > 0 || userTags.length > 0) && (
           <div className="flex items-center gap-1 flex-wrap mt-1.5">
             {genreTags.map(t => (
@@ -4529,20 +4645,23 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
         {/* Content */}
         <div className="p-6">
           {/* Image gallery — all images, not just the cover */}
+          {show.programImages && show.programImages.length > 0 && (
+            <ShowImageGallery images={show.programImages} showName={show.name} title="تصاویر معرفی برنامه" />
+          )}
           {show.images && show.images.length > 0 && (
-            <ShowImageGallery images={show.images} showName={show.name} />
+            <ShowImageGallery images={show.images} showName={show.name} title="تصاویر دکور و استودیو" />
           )}
 
           {/* Persian description */}
           <div className="mb-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
             <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه</h4>
-            <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.8 }}>{show.descriptionFa}</p>
+            <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.8 }}>{normalizePersianDisplay(show.descriptionFa || '')}</p>
           </div>
 
           <section className="mb-6 p-4 rounded-xl" style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.24)' }}>
             <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>ظرفیت بهره‌برداری</h4>
             {show.operationalCapacity?.trim() ? (
-              <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap' }}>{show.operationalCapacity}</p>
+              <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap' }}>{normalizePersianDisplay(show.operationalCapacity || '')}</p>
             ) : (
               <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.62)' }}>این بخش هنوز توسط مدیر تکمیل نشده است.</p>
             )}
@@ -4561,6 +4680,50 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
                 {show.videos.map((url, idx) => {
                   const platform = getVideoPlatformInfo(url);
                   const thumbUrl = getYoutubeThumbnail(url);
+                  const playableMp4 = /^data:video\/mp4;base64,/i.test(url)
+                    || /^\/api\/media\/[0-9a-f-]{36}$/i.test(url)
+                    || (() => {
+                      try {
+                        const parsed = new URL(url);
+                        return parsed.protocol === 'https:' && !parsed.username && !parsed.password && /\.mp4$/i.test(parsed.pathname);
+                      } catch {
+                        return false;
+                      }
+                    })();
+                  if (playableMp4) {
+                    return (
+                      <div
+                        key={idx}
+                        className="p-3 rounded-xl space-y-2"
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.12)',
+                          backdropFilter: 'blur(12px)',
+                          WebkitBackdropFilter: 'blur(12px)',
+                          border: `1px solid ${platform.color}30`,
+                        }}
+                      >
+                        <video
+                          data-testid="saved-program-video"
+                          src={resolveMediaReference(url)}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          style={{ width: '100%', maxHeight: 360, borderRadius: 10, background: '#000', objectFit: 'contain' }}
+                          onError={(event) => {
+                            const video = event.currentTarget;
+                            console.error('[show-video] playback failed', {
+                              code: video.error?.code || 0,
+                              networkState: video.networkState,
+                              readyState: video.readyState,
+                            });
+                          }}
+                        />
+                        <div className="text-xs" style={{ color: 'rgba(255,255,255,.82)' }}>
+                          {platform.icon} ویدئوی ذخیره‌شدهٔ برنامه
+                        </div>
+                      </div>
+                    );
+                  }
                   return (
                     <a
                       key={idx}
@@ -4743,7 +4906,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           {show.summary && show.summary !== '—' && (
             <div className="mt-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
               <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصهٔ دکور</h4>
-              <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.7 }}>{show.summary}</p>
+              <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.7 }}>{normalizePersianDisplay(show.summary || '')}</p>
             </div>
           )}
 
@@ -4835,7 +4998,7 @@ function DetailField({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <div className="text-xs font-bold mb-1" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>{label}</div>
-      <div className="text-sm" style={{ color: '#f0fdf4' }}>{value || '—'}</div>
+      <div className="text-sm" style={{ color: '#f0fdf4' }}>{value ? normalizePersianDisplay(value) : '—'}</div>
     </div>
   );
 }
@@ -4881,8 +5044,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       wikipedia: '',
       country: '',
       decorIncluded: presetGenre?.id === 'decor',
-      images: [],
-      programImages: [],
       tags: [],
     }
   );
@@ -4920,7 +5081,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const translationKeys = [
         'summary', 'descriptionFa', 'elements', 'materials', 'colors',
         'lighting', 'layout', 'style', 'effects', 'viewers', 'size',
-        'category', 'country',
+        'category', 'country', 'operationalCapacity',
       ] as const;
       const translationFields: Record<string, string> = {};
       for (const key of translationKeys) {
@@ -4938,13 +5099,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
         return;
       }
-      const res = await fetch('/api/translate', {
+      const res = await fetchWithSessionRecovery('/api/translate', {
         method: 'POST',
         // Permission-guarded route (add_shows/edit_shows).
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ fields: translationFields }),
       });
-      const data = await res.json();
+      if (await confirmSessionExpiry(res)) return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && !data.error) {
+        showToast(`خطای ترجمه: درخواست با کد ${res.status} ناموفق بود؛ متن اصلی حفظ شد.`);
+        return;
+      }
       if (data.error) {
         showToast(`خطای ترجمه: ${data.error}`);
       } else if (data.translations) {
@@ -5001,69 +5167,54 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       return;
     }
     setFetching(true);
+    let imageFailure = '';
+    console.info('[show-import] auto-fetch clicked ' + JSON.stringify({
+      sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
+      isDecor: hasDecor(form),
+      existingImageCount: (hasDecor(form) ? form.images : form.programImages)?.length || 0,
+    }));
     try {
-      const res = await fetch('/api/fetch-show-info', {
+      const metadataStartedAt = Date.now();
+      const res = await fetchWithSessionRecovery('/api/fetch-show-info', {
         method: 'POST',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
       });
-      const data = await res.json();
+      const metadataDurationMs = Date.now() - metadataStartedAt;
+      const data = await res.json().catch(() => ({}));
+      console.info('[show-import] metadata request completed ' + JSON.stringify({
+        status: res.status,
+        ok: res.ok,
+        durationMs: metadataDurationMs,
+        responseBytes: new TextEncoder().encode(JSON.stringify(data)).byteLength,
+        sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
+      }));
+      if (await confirmSessionExpiry(res)) return;
       if (!res.ok || data.error) {
-        showToast(`خطا: ${data.error || 'دریافت اطلاعات ناموفق بود'}`);
+        const message = res.status === 401
+          ? 'نشست برنامه معتبر است، اما سرویس دریافت اطلاعات این درخواست را نپذیرفت؛ فرم و اطلاعات قبلی حفظ شدند.'
+          : (data.error || 'دریافت اطلاعات ناموفق بود');
+        showToast(`خطا: ${message}`);
         return;
       }
 
       const info = data.info || {};
-      let importedImage = info.image;
-      if (typeof importedImage === 'string' && /^https:\/\//i.test(importedImage)) {
-        const imageResponse = await fetch(getApiUrl('api/import-image'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ url: importedImage }),
-        });
-        const imageResult = await imageResponse.json().catch(() => ({}));
-        if (!imageResponse.ok || typeof imageResult.dataUrl !== 'string') {
-          showToast(imageResult.error || 'تصویر دریافت شد اما ذخیره‌سازی آن ناموفق بود؛ لینک صفحهٔ برنامه یا تصویر را بررسی کنید.');
-          return;
-        }
-        importedImage = imageResult.dataUrl;
-      }
-      if (editingShow) {
-        // Editing an existing program from an external page is image-only.
-        // Existing curated metadata must never be replaced by imported text.
-        if (!importedImage || typeof importedImage !== 'string') {
-          showToast('از این لینک تصویر قابل دریافت نبود؛ اطلاعات فعلی برنامه بدون تغییر ماند.');
-          return;
-        }
-        const existingImages = Array.isArray(form.programImages) ? form.programImages : [];
-        if (existingImages.includes(importedImage)) {
-          showToast('این تصویر قبلاً به گالری تصاویر معرفی برنامه اضافه شده است.');
-          return;
-        }
-        if (existingImages.length >= 8) {
-          showToast('حداکثر ۸ تصویر معرفی برای هر برنامه قابل ثبت است.');
-          return;
-        }
-        setForm((prev) => ({ ...prev, programImages: [...existingImages, importedImage] }));
-        showToast('تصویر معرفی برنامه اضافه شد؛ سایر اطلاعات برنامه بدون تغییر ماند.');
-        return;
-      }
-
-      // On creation, fill available fields without overwriting user-entered data.
+      // Apply text metadata first. A later image-host failure must never discard
+      // already received information or replace the existing curated artwork.
       const updated = { ...form };
       if (info.title && !updated.name) updated.name = info.title;
       if (info.description && !updated.descriptionFa) {
-        updated.descriptionFa = info.description;
-        if (!updated.summary) updated.summary = info.description.substring(0, 200);
-      }
-      if (importedImage) {
-        const existingImages = updated.programImages || [];
-        if (!existingImages.includes(importedImage) && existingImages.length < 8) {
-          updated.programImages = [...existingImages, importedImage];
-        }
+        // Machine-translated descriptions arrive with the نیم‌فاصله stripped
+        // ("تختهسیاه… میشود") — normalise once, at the entry point, so the
+        // stored text and every export start clean.
+        const cleanDescription = normalizePersianDisplay(info.description);
+        updated.descriptionFa = cleanDescription;
+        if (!updated.summary) updated.summary = cleanDescription.substring(0, 200);
       }
       if (info.country && !updated.country) updated.country = info.country;
-      if (info.imdbUrl && !updated.imdb) updated.imdb = info.imdbUrl;
+      if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
+      if (info.titleMismatch && updated.imdb && fetchUrl && updated.imdb === fetchUrl) updated.imdb = '';
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
       try {
         const sourceUrl = new URL(fetchUrl);
@@ -5071,18 +5222,126 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (!updated.imdb && (sourceHost === 'imdb.com' || sourceHost.endsWith('.imdb.com'))) updated.imdb = sourceUrl.href;
         if (!updated.wikipedia && (sourceHost === 'wikipedia.org' || sourceHost.endsWith('.wikipedia.org'))) updated.wikipedia = sourceUrl.href;
       } catch {
-        // The API validates source URLs; do not persist malformed fallback values.
+        // Name-only lookups have no source URL.
       }
       if (updated.name && !updated.youtube) {
         updated.youtube = `https://www.youtube.com/results?search_query=${encodeURIComponent(updated.name)}`;
       }
       if (updated.name && !updated.socialPost) {
-        updated.socialPost = `🎬 ${updated.name}\n\n📝 ${updated.descriptionFa || ''}\n\n#بانک_رسانه #تاک_شو`;
+        updated.socialPost = `🎬 ${updated.name}\n\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\n\n#بانک_رسانه #تاک_شو`;
       }
       setForm(updated);
-      showToast(t('add.autoFetchSuccess'));
+
+      // Select artwork by intent: decor imports populate the decor gallery;
+      // programme imports populate the independent poster gallery.
+      // A poster returned by IMDb/Wikipedia is programme artwork even when
+      // the show is eligible for decor analysis. Only an explicitly identified
+      // decorImage belongs in the decor gallery; otherwise keep it visible on
+      // archive cards by storing it in programImages.
+      const isDecorArtwork = !info.programImage && !!info.decorImage && hasDecor(form);
+      // If the metadata parser did not expose an image, pass the original page URL
+      // to the image resolver. It can extract og:image/twitter:image or use the
+      // provider-specific Wikipedia/Commons/IMDb resolver. Never do this for a
+      // mismatched IMDb title, to avoid attaching another programme's artwork.
+      const pageImageFallback = !info.titleMismatch && /^https?:\/\//i.test(String(fetchUrl || '').trim())
+        ? String(fetchUrl).trim()
+        : undefined;
+      const importedImage = isDecorArtwork
+        ? info.decorImage
+        : (info.programImage || info.image || info.decorImage || pageImageFallback);
+      if (typeof importedImage === 'string' && importedImage) {
+        let optimizedImage: string | undefined;
+        if (/^https?:\/\//i.test(importedImage)) {
+          const imageStartedAt = Date.now();
+          try {
+            const imageResponse = await fetchWithSessionRecovery('/api/import-image', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...authHeaders() },
+              body: JSON.stringify({ url: importedImage }),
+            });
+            const imageDurationMs = Date.now() - imageStartedAt;
+            const imageResult = await imageResponse.json().catch(() => ({}));
+            const dataUrl = typeof imageResult.dataUrl === 'string' ? imageResult.dataUrl : '';
+            const mediaUrl = typeof imageResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(imageResult.mediaUrl)
+              ? imageResult.mediaUrl : '';
+            const imageReference = mediaUrl || dataUrl;
+            const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
+            const imageBytes = base64 ? Math.floor(base64.length * 3 / 4) : 0;
+            console.info('[show-import] image request completed ' + JSON.stringify({
+              status: imageResponse.status,
+              ok: imageResponse.ok,
+              durationMs: imageDurationMs,
+              outputBytes: imageBytes,
+              sourceHost: (() => { try { return new URL(importedImage).hostname; } catch { return 'invalid-url'; } })(),
+              contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
+            }));
+            if (await confirmSessionExpiry(imageResponse)) return;
+            if (!imageResponse.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
+              // Metadata resolvers regularly hand out artwork URLs that were
+              // later deleted from the CDN (an OMDb poster URL 404s on
+              // m.media-amazon.com while IMDb's suggestion feed still serves
+              // the artwork). Retry once with the ORIGINAL page link so the
+              // server-side candidate chain can pick artwork that exists.
+              if (pageImageFallback && pageImageFallback !== importedImage) {
+                try {
+                  const retryResponse = await fetchWithSessionRecovery('/api/import-image', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                    body: JSON.stringify({ url: pageImageFallback }),
+                  });
+                  if (await confirmSessionExpiry(retryResponse)) return;
+                  const retryResult = await retryResponse.json().catch(() => ({}));
+                  const retryDataUrl = typeof retryResult?.dataUrl === 'string' ? retryResult.dataUrl : '';
+                  const retryMediaUrl = typeof retryResult?.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(retryResult.mediaUrl)
+                    ? retryResult.mediaUrl : '';
+                  if (retryResponse.ok && (retryDataUrl.startsWith('data:image/') || retryMediaUrl)) {
+                    optimizedImage = retryMediaUrl || retryDataUrl;
+                  }
+                } catch {
+                  // Fall through to the failure message below.
+                }
+              }
+              if (!optimizedImage) {
+                imageFailure = imageResponse.status === 401
+                  ? 'نشست برنامه معتبر است، اما سرویس دریافت تصویر این درخواست را نپذیرفت؛ فرم و تصاویر قبلی حفظ شدند.'
+                  : (imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.');
+              }
+            } else {
+              optimizedImage = imageReference;
+            }
+          } catch (error) {
+            console.error('[show-import] image request failed', {
+              durationMs: Date.now() - imageStartedAt,
+              errorName: error instanceof Error ? error.name : 'UnknownError',
+            });
+            imageFailure = 'دریافت تصویر ناموفق بود؛ اطلاعات قبلی ویرایش حفظ شدند.';
+          }
+        } else if (/^data:image\//i.test(importedImage) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(importedImage)) {
+          optimizedImage = importedImage;
+        }
+
+        if (optimizedImage) {
+          const targetKey = isDecorArtwork ? 'images' : 'programImages';
+          const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
+          if (existingImages.includes(optimizedImage)) {
+            showToast('این تصویر قبلاً در همین بخش ثبت شده است.');
+          } else if (existingImages.length >= 8) {
+            imageFailure = 'حداکثر ۸ تصویر در این بخش قابل ثبت است؛ اطلاعات قبلی حفظ شدند.';
+          } else {
+            setForm({ ...updated, [targetKey]: [...existingImages, optimizedImage] });
+          }
+        }
+      }
+
+      if (imageFailure) {
+        showToast(imageFailure);
+      } else if (info.titleMismatch) {
+        showToast(`لینک IMDb مربوط به «${info.detectedTitle}» است؛ عنوان «${info.title}» حفظ شد و تصویر از منبع رسمی دریافت شد.`);
+      } else {
+        showToast(t('add.autoFetchSuccess'));
+      }
     } catch (error) {
-      console.error('[show-import] failed:', error);
+      console.error('[show-import] metadata request failed:', error);
       showToast(t('add.autoFetchError'));
     } finally {
       setFetching(false);
@@ -5149,7 +5408,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     if (!finalForm.socialPost) {
       finalForm.socialPost = `🎬 ${finalForm.name}
 
-📝 ${finalForm.descriptionFa}
+📝 ${fixZwnj(finalForm.descriptionFa)}
 
 #بانک_رسانه #تاک‌شو`;
     }
@@ -5421,24 +5680,47 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           />
         </div>
 
-        {/* Programme artwork is stored separately so it always drives the archive-card cover. */}
+        {/* Multi-image upload section — up to 8 images per show */}
+        <ImageGalleryEditor
+          title="تصاویر دکور و استودیو"
+          imageKind="decor"
+          images={form.images || []}
+          onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
+          programLogo={form.programLogo || ''}
+          onProgramLogoChange={(logo) => setForm({ ...form, programLogo: logo })}
+          showToast={showToast}
+          showName={form.name || ''}
+          category={form.category || ''}
+          onMetadata={(info) => setForm((prev) => ({
+            ...prev,
+            name: prev.name || info.title || '',
+            descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
+            summary: prev.summary || normalizePersianDisplay((info.description || '').slice(0, 200)),
+            country: prev.country || info.country || '',
+            imdb: prev.imdb || info.imdbUrl || '',
+            wikipedia: prev.wikipedia || info.wikiUrl || '',
+          }))}
+        />
         <ImageGalleryEditor
           title="تصاویر معرفی و پوستر برنامه"
-          showLogoPicker={false}
+          imageKind="program"
           images={form.programImages || []}
           onChange={(imgs) => setForm((prev) => ({ ...prev, programImages: imgs }))}
           programLogo=""
           onProgramLogoChange={() => {}}
           showToast={showToast}
-        />
-        {/* Decor/studio photographs remain a separate gallery. */}
-        <ImageGalleryEditor
-          title="تصاویر دکور و استودیو"
-          images={form.images || []}
-          onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
-          programLogo={form.programLogo || ''}
-          onProgramLogoChange={(logo) => setForm((prev) => ({ ...prev, programLogo: logo }))}
-          showToast={showToast}
+          showLogoPicker={false}
+          showName={form.name || ''}
+          category={form.category || ''}
+          onMetadata={(info) => setForm((prev) => ({
+            ...prev,
+            name: prev.name || info.title || '',
+            descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
+            summary: prev.summary || normalizePersianDisplay((info.description || '').slice(0, 200)),
+            country: prev.country || info.country || '',
+            imdb: prev.imdb || info.imdbUrl || '',
+            wikipedia: prev.wikipedia || info.wikiUrl || '',
+          }))}
         />
 
         {/* Tags editor — comma-separated input + quick-add preset buttons */}
@@ -5542,14 +5824,18 @@ function FormSelect({ label, value, onChange, options }: {
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر برنامه', showLogoPicker = true }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
   onProgramLogoChange: (logo: string) => void;
   showToast: (msg: string) => void;
   title?: string;
+  imageKind?: 'decor' | 'program';
   showLogoPicker?: boolean;
+  showName?: string;
+  category?: string;
+  onMetadata?: (info: Record<string, string>) => void;
 }) {
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
@@ -5581,21 +5867,92 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
 
     setImportingUrl(true);
     try {
-      const response = await fetch(getApiUrl('api/import-image'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ url: trimmed }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || typeof result.dataUrl !== 'string') {
-        showToast(result.error || 'دریافت تصویر از لینک ناموفق بود');
+      let sourceUrl = trimmed;
+      // Page URLs can also enrich programme metadata. Merge only empty fields,
+      // then import artwork into the gallery selected by the user.
+      if (!trimmed.startsWith('data:image/')) {
+        try {
+          const infoResponse = await fetchWithSessionRecovery('/api/fetch-show-info', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({ url: trimmed, category, showName, isDecor: imageKind === 'decor' }),
+          });
+          if (await confirmSessionExpiry(infoResponse)) return;
+          const infoPayload = await infoResponse.json().catch(() => ({}));
+          if (infoResponse.ok && infoPayload.info) {
+            const info = infoPayload.info as Record<string, string>;
+            onMetadata?.(info);
+            const preferredImage = imageKind === 'decor'
+              ? (info.decorImage || info.image)
+              : (info.programImage || info.image || info.decorImage);
+            if (typeof preferredImage === 'string' && /^https:\/\//i.test(preferredImage)) {
+              sourceUrl = preferredImage;
+            } else {
+              showToast('اطلاعات برنامه خوانده شد، اما تصویر مناسب برای این بخش پیدا نشد.');
+              return;
+            }
+          } else {
+            // Never pass a failed IMDb/Wikipedia page to the generic image
+            // resolver: in decor mode that could accidentally import an IMDb poster.
+            try {
+              const pageHost = new URL(trimmed).hostname.toLowerCase();
+              if (pageHost === 'imdb.com' || pageHost.endsWith('.imdb.com')
+                || pageHost === 'wikipedia.org' || pageHost.endsWith('.wikipedia.org')
+                || pageHost === 'commons.wikimedia.org') {
+                showToast(infoPayload.error || 'خواندن اطلاعات از این صفحه ناموفق بود؛ تصویر نامرتبط وارد نشد.');
+                return;
+              }
+            } catch {
+              // Invalid URL will be rejected by the image importer below.
+            }
+          }
+        } catch {
+          // Direct image URLs are not metadata pages; continue with image import.
+        }
+      }
+      const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; imageReference?: undefined; error?: undefined } | { stopped?: false; imageReference?: string; error?: string }> => {
+        const attemptResponse = await fetchWithSessionRecovery('/api/import-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ url: candidateUrl }),
+        });
+        if (await confirmSessionExpiry(attemptResponse)) return { stopped: true };
+        const attemptPayload = await attemptResponse.json().catch(() => ({}));
+        const dataUrl = typeof attemptPayload?.dataUrl === 'string' ? attemptPayload.dataUrl : '';
+        const mediaUrl = typeof attemptPayload?.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(attemptPayload.mediaUrl)
+          ? attemptPayload.mediaUrl : '';
+        if (!attemptResponse.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
+          return { error: typeof attemptPayload?.error === 'string' ? attemptPayload.error : 'دریافت تصویر از لینک ناموفق بود' };
+        }
+        return { imageReference: mediaUrl || dataUrl };
+      };
+      let importOutcome = await importViaUrl(sourceUrl);
+      // Metadata resolvers regularly hand out artwork URLs that were later
+      // deleted from the CDN (an OMDb poster URL 404s on m.media-amazon.com
+      // while IMDb's suggestion feed still serves the artwork). When the
+      // resolved direct URL fails and the ORIGINAL page link is still known,
+      // retry once with the page URL so the server-side candidate chain
+      // (OMDb poster → IMDb suggestion → og:image → Wikidata) can pick
+      // artwork that actually exists.
+      if (!importOutcome.stopped && !importOutcome.imageReference && sourceUrl !== trimmed) {
+        importOutcome = await importViaUrl(trimmed);
+      }
+      if (importOutcome.stopped) return;
+      if (typeof importOutcome.imageReference !== 'string') {
+        showToast(importOutcome.error || 'دریافت تصویر از لینک ناموفق بود');
         return;
       }
+      const result = { imageReference: importOutcome.imageReference };
       if (images.length >= MAX_IMAGES) {
         showToast(`حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')} تصویر مجاز است`);
         return;
       }
-      onChange([...images, result.dataUrl]);
+      if (images.includes(result.imageReference)) {
+        showToast('این تصویر قبلاً در این بخش ثبت شده است.');
+        return;
+      }
+      onChange([...images, result.imageReference]);
       setUrlInput('');
       showToast(`✓ تصویر دریافت و بهینه شد (${(images.length + 1).toLocaleString('fa-IR')} از ${MAX_IMAGES.toLocaleString('fa-IR')})`);
     } catch {
@@ -5621,18 +5978,23 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       try {
         const formData = new FormData();
         formData.set('file', file, file.name);
-        const response = await fetch(getApiUrl('api/import-image'), {
+        const response = await fetchWithSessionRecovery('/api/import-image', {
           method: 'POST',
           headers: authHeaders(),
           body: formData,
         });
+        if (await confirmSessionExpiry(response)) break;
         const result = await response.json().catch(() => ({}));
-        if (!response.ok || typeof result.dataUrl !== 'string') {
+        const dataUrl = typeof result.dataUrl === 'string' ? result.dataUrl : '';
+        const mediaUrl = typeof result.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
+          ? result.mediaUrl : '';
+        const imageReference = mediaUrl || dataUrl;
+        if (!response.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
           throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
         }
         const current = imagesRef.current;
-        if (current.length < MAX_IMAGES && !current.includes(result.dataUrl)) {
-          onChange([...current, result.dataUrl]);
+        if (current.length < MAX_IMAGES && !current.includes(imageReference)) {
+          onChange([...current, imageReference]);
         }
       } catch (error) {
         showToast(error instanceof Error ? error.message : `خطا در پردازش تصویر: ${file.name}`);
@@ -5809,7 +6171,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                   کاور
                 </span>
               )}
-              {showLogoPicker && programLogo === img && (
+              {programLogo === img && (
                 <span
                   className="absolute bottom-1 right-1 text-[10px] px-2 py-1 rounded-md font-bold"
                   style={{ background: '#f59e0b', color: '#1f2937' }}
@@ -5844,7 +6206,6 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
                   </svg>
                 </button>
-                {showLogoPicker && (
                 <button
                   onClick={() => onProgramLogoChange(programLogo === img ? '' : img)}
                   className="px-2 py-1.5 rounded-lg text-[10px] font-bold"
@@ -5853,7 +6214,6 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                 >
                   {programLogo === img ? '★ انتخاب شد' : '★ لوگو'}
                 </button>
-                )}
                 <button
                   onClick={() => removeImage(idx)}
                   className="p-1.5 rounded-lg"
@@ -5918,6 +6278,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [exportedUrl, setExportedUrl] = useState('');
+  const [exportedReference, setExportedReference] = useState('');
   const [filmstrip, setFilmstrip] = useState<Array<{ time: number; src: string }>>([]);
   const [filmstripLoading, setFilmstripLoading] = useState(false);
   const [activeFilmstripHandle, setActiveFilmstripHandle] = useState<'start' | 'end' | null>(null);
@@ -5933,6 +6294,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const chooseFile = (next: File | null) => {
     setError('');
     setExportedUrl('');
+    setExportedReference('');
     setFilmstrip([]);
     setFilmstripLoading(false);
     if (!next) return;
@@ -5977,6 +6339,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     setEnd(0);
     setError('');
     setExportedUrl('');
+    setExportedReference('');
     setFilmstrip([]);
     setFilmstripLoading(false);
     if (inputRef.current) inputRef.current.value = '';
@@ -6128,10 +6491,15 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
         body: form,
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || typeof result.dataUrl !== 'string' || !result.dataUrl.startsWith('data:video/mp4;base64,')) {
+      const reference = typeof result.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
+        ? result.mediaUrl
+        : result.dataUrl;
+      if (!response.ok || typeof reference !== 'string' ||
+          (!reference.startsWith('data:video/mp4;base64,') && !/^\/api\/media\/[0-9a-f-]{36}$/i.test(reference))) {
         throw new Error(result.error || 'تبدیل ویدیو به MP4 ناموفق بود.');
       }
-      setExportedUrl(result.dataUrl);
+      setExportedReference(reference);
+      setExportedUrl(reference.startsWith('/api/media/') ? getApiUrl(reference.slice(1)) : reference);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'پردازش ویدیو ناموفق بود.');
     } finally {
@@ -6275,9 +6643,9 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
           </div>
           <video src={exportedUrl} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: 260, borderRadius: 10, background: '#000', objectFit: 'contain' }} />
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => { onAdd(exportedUrl); resetEditor(); }} className="px-4 py-2 rounded-lg text-sm font-bold" style={{ background: '#0d7c4a', color: 'white' }}>تأیید و افزودن خروجی به برنامه</button>
+            <button type="button" onClick={() => { onAdd(exportedReference || exportedUrl); resetEditor(); }} className="px-4 py-2 rounded-lg text-sm font-bold" style={{ background: '#0d7c4a', color: 'white' }}>تأیید و افزودن خروجی به برنامه</button>
             <a href={exportedUrl} download="bankresaneh-edited-clip.mp4" className="px-4 py-2 rounded-lg text-sm" style={{ background: 'rgba(255,255,255,.12)', color: '#d1fae5' }}>دانلود فایل خروجی</a>
-            <button type="button" onClick={() => setExportedUrl('')} className="px-4 py-2 rounded-lg text-sm" style={{ color: '#fca5a5' }}>حذف پیش‌نمایش</button>
+            <button type="button" onClick={() => { setExportedUrl(''); setExportedReference(''); }} className="px-4 py-2 rounded-lg text-sm" style={{ color: '#fca5a5' }}>حذف پیش‌نمایش</button>
           </div>
         </div>
       )}
@@ -6396,8 +6764,8 @@ function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange }: 
                   className="w-16 h-12 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden"
                   style={{ background: thumb ? '#000' : `${platform.color}20` }}
                 >
-                  {url.startsWith('data:video/') ? (
-                    <video src={url} muted playsInline preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  {url.startsWith('data:video/') || /^\/api\/media\/[0-9a-f-]{36}$/i.test(url) ? (
+                    <video src={resolveMediaReference(url)} muted playsInline preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : thumb ? (
                     <img src={thumb} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                   ) : (
@@ -6458,39 +6826,15 @@ function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange }: 
 // ============================================
 
 // ----- Social bot configuration (Telegram / Bale) -----
-// Persisted in localStorage so the user enters their bot token + chat ID once.
+// Bot credentials are stored encrypted by the selected API backend; the browser keeps metadata only.
 type SocialBotConfig = {
   platform: 'telegram' | 'bale';
-  token: string;
   chatId: string;
+  isPrimary: boolean;
 };
 
-const BOT_CONFIG_KEY = 'bankresaneh_bot_config_v1';
-
-function loadBotConfig(): SocialBotConfig | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(BOT_CONFIG_KEY);
-    if (!raw) return null;
-    const c = JSON.parse(raw);
-    if ((c.platform === 'telegram' || c.platform === 'bale') && typeof c.token === 'string' && typeof c.chatId === 'string') {
-      return c;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function saveBotConfig(cfg: SocialBotConfig | null) {
-  if (typeof window === 'undefined') return;
-  try {
-    if (cfg) window.localStorage.setItem(BOT_CONFIG_KEY, JSON.stringify(cfg));
-    else window.localStorage.removeItem(BOT_CONFIG_KEY);
-  } catch {
-    // ignore storage errors
-  }
-}
+// Purge the legacy browser token key once on module initialization.
+if (typeof window !== 'undefined') { try { window.localStorage.removeItem('bankresaneh_bot_config_v1'); } catch { /* browser storage may be disabled */ } }
 
 // ============================================
 // TAGS EDITOR — comma-separated input + removable pills + preset quick-adds
@@ -6869,9 +7213,9 @@ const SOCIAL_PLATFORMS = [
   { id: 'instagram', name: 'اینستاگرام', color: '#e1306c', icon: '📷' },
 ];
 
-function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBotConfig }: {
+function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig }: {
   shows: TalkShow[];
-  canManageBotConfig: boolean;
+  currentUser: User;
   onClose: () => void;
   onConfirm: (platform: string) => void;
   onOpenBotConfig: () => void;
@@ -6879,27 +7223,97 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   const { t, lang } = useLang();
   useEscapeKey(onClose);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
-  const [postText, setPostText] = useState(
-    shows.length === 1
-      ? `🎬 ${shows[0].name}\n\n📝 ${shows[0].descriptionFa}\n\n🏷 ${shows[0].category.replace(/^\d+\.\s*/, '')}\n\n🔗 تماشا: ${shows[0].youtube}\n\n#بانک_رسانه #تاک_شو #برنامه_تلویزیونی`
-      : `🎬 ${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب بانک رسانه\n\n${shows.map(s => `• ${s.name} — ${s.descriptionFa.substring(0, 60)}...`).join('\n\n')}\n\n#بانک_رسانه #تاک_شو`
-  );
-  // Direct-send state (Telegram / Bale only)
-  const [botConfig, setBotConfig] = useState<SocialBotConfig | null>(() => loadBotConfig());
+  // Preview the complete archive description, including operational capacity
+  // and all recorded programme characteristics. Never silently omit sections.
+  const initialPost = useMemo(() => ({
+    text: [...shows].sort((a, b) => a.num - b.num)
+      .map((show) => buildProgramPostText(show, TELEGRAM_MESSAGE_LIMIT).text)
+      .filter(Boolean)
+      .join('\n\n')
+      .trim(),
+  }), [shows]);
+  const [postText, setPostText] = useState(initialPost.text);
+  const postNotes = { droppedSections: [] as string[], aboutTruncated: false };
+
+  // Server-backed metadata only. Bot tokens never enter browser state.
+  const [botConfigs, setBotConfigs] = useState<SocialBotConfig[]>([]);
+  const [canPublishOfficial, setCanPublishOfficial] = useState(false);
+  const [destination, setDestination] = useState<'personal' | 'official'>('personal');
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
+  const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
+  const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (destination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadSocialConfig = async () => {
+      try {
+        const response = await fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders(), cache: 'no-store' });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!cancelled) {
+          const personal = Array.isArray(data.personal) ? data.personal : [];
+          const primary = Array.isArray(data.primary) ? data.primary : [];
+          setBotConfigs([...personal.filter((item: any) => !item.isPrimary), ...primary.map((item: any) => ({ platform: item.platform, chatId: item.chatId, isPrimary: true }))]);
+          setCanPublishOfficial(data.canPublishOfficial === true);
+        }
+      } catch { /* user can configure a bot later */ }
+    };
+    void loadSocialConfig();
+    const refresh = () => { void loadSocialConfig(); };
+    window.addEventListener('bankresaneh:social-config-updated', refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('bankresaneh:social-config-updated', refresh);
+    };
+  }, []);
+
+  // Use the same organization logo as the final composed post, not a placeholder.
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl = '';
+    (async () => {
+      try {
+        const response = await fetch('/api/settings/logo', {
+          headers: authHeaders(),
+          cache: 'no-store',
+        });
+        if (!response.ok) throw new Error('Organization logo is unavailable');
+        const blob = await response.blob();
+        objectUrl = URL.createObjectURL(blob);
+        if (cancelled) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        setOrganizationLogoPreviewUrl(objectUrl);
+      } catch {
+        // The banner's glass is dark — the white organisation mark is the
+        // right static fallback there (the uploaded logo is used when set).
+        if (!cancelled) setOrganizationLogoPreviewUrl(CLIENT_BRANDING.logoWhitePath);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, []);
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
-  const directImageUrl = shows.length === 1
-    ? ((shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image)))
-        || (shows[0].imageSource
-          ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource)}`)
+  const directImageReference = shows.length === 1
+    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
+        || (shows[0].decorIncluded !== true
+          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
+          : undefined)
+        || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
+          ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource || '0')}`)
           : undefined))
     : undefined;
-  const directVideoUrl = shows.length === 1
+  const directImageUrl = directImageReference ? resolveMediaReference(directImageReference) : undefined;
+  const directVideoReference = shows.length === 1
     ? (shows[0].videos || []).find((value) => {
-        // Only FFmpeg-transcoded MP4 clips and direct HTTPS MP4 files can be published.
-        if (typeof value === 'string' && /^data:video\/mp4;base64,/i.test(value)) return true;
+        // Only transcoded MP4 media IDs, data URLs and direct HTTPS MP4 files can be published.
+        if (typeof value === 'string' && (/^data:video\/mp4;base64,/i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value))) return true;
         try {
           const parsed = new URL(value);
           return parsed.protocol === 'https:' && !parsed.username && !parsed.password && /\.mp4$/i.test(parsed.pathname);
@@ -6908,278 +7322,122 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
         }
       })
     : undefined;
-  const mediaCaptionLimit = directImageUrl || directVideoUrl ? 1024 : 4096;
-  const directCaptionTooLong = postText.length > mediaCaptionLimit;
+  const directVideoUrl = directVideoReference ? resolveMediaReference(directVideoReference) : undefined;
+  const directProgramImageReference = shows.length === 1
+    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
+        || (shows[0].decorIncluded !== true
+          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
+          : undefined)
+        || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
+          ? getApiUrl('api/image/' + shows[0].num + '?v=' + encodeURIComponent(shows[0].imageSource || '0'))
+          : undefined))
+    : undefined;
+  const directProgramImageUrl = directProgramImageReference ? resolveMediaReference(directProgramImageReference) : undefined;
+  const directProgramLogoUrl = shows.length === 1 && typeof shows[0].programLogo === 'string'
+    && (/^data:image\//i.test(shows[0].programLogo) || /^https:\/\//i.test(shows[0].programLogo) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(shows[0].programLogo))
+    ? resolveMediaReference(shows[0].programLogo)
+    : undefined;
+
+  // Live-composed 16:9 cover preview — full-bleed artwork, approved floating
+  // emerald/gold frame and exactly two official logos. No banner or programme title.
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl = '';
+    (async () => {
+      try {
+        const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+          const image = document.createElement('img');
+          image.crossOrigin = 'anonymous';
+          image.onload = () => resolve(image);
+          image.onerror = () => reject(new Error('image load failed'));
+          image.src = src;
+        });
+        // Remote images are normalized through the backend so the canvas
+        // stays untainted and the preview matches the published slide.
+        const resolveImageSource = async (src?: string): Promise<HTMLImageElement | null> => {
+          if (!src) return null;
+          if (/^https:\/\//i.test(src)) {
+            try {
+              const normalizedResponse = await fetchWithSessionRecovery('/api/import-image', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                body: JSON.stringify({ url: src }),
+              });
+              const normalized = await normalizedResponse.json().catch(() => ({}));
+              if (normalizedResponse.ok && typeof normalized.dataUrl === 'string') {
+                return loadImage(normalized.dataUrl).catch(() => null);
+              }
+            } catch {
+              /* fall through to a direct attempt */
+            }
+          }
+          return loadImage(src).catch(() => null);
+        };
+        const resolveOrganizationLogo = async (): Promise<HTMLImageElement | null> => {
+          if (organizationLogoPreviewUrl) {
+            const custom = await loadImage(organizationLogoPreviewUrl).catch(() => null);
+            if (custom) return custom;
+          }
+          return await loadImage(CLIENT_BRANDING.logoWhitePath).catch(async () =>
+            loadImage(CLIENT_BRANDING.logoColorPath).catch(() => null));
+        };
+        const [cover, programLogo, organizationLogo] = await Promise.all([
+          resolveImageSource(directProgramImageUrl),
+          resolveImageSource(directProgramLogoUrl),
+          resolveOrganizationLogo(),
+        ]);
+        const canvas = await composeSocialCover16x9({
+          cover,
+          programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
+          programLogo,
+          organizationLogo,
+        });
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+        if (!blob) throw new Error('cover compose failed');
+        objectUrl = URL.createObjectURL(blob);
+        if (!cancelled) setCoverPreviewUrl(objectUrl);
+      } catch {
+        if (!cancelled) setCoverPreviewUrl('');
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [directProgramImageUrl, directProgramLogoUrl, organizationLogoPreviewUrl]);
+
+  // One post = one caption. The counter warns the operator when an edited
+  // caption exceeds the platform limit: at send time the route shortens it
+  // at the last complete sentence (never mid-word) so the channel always
+  // receives exactly ONE clean post.
+  const directSendCaptionLimit = selectedPlatformId === 'telegram' && shows.length === 1 && (directImageUrl || directVideoUrl) ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
+  const postTextOverLimit = postText.trim().length > directSendCaptionLimit;
   const hasVideoLinksWithoutDirectMp4 = shows.length === 1 &&
     ((shows[0].videos || []).length > 0 || !!shows[0].youtube) && !directVideoUrl;
 
-  // Send the post directly to the selected channel via the /api/publish-social route.
+  // Send only archive record IDs. The API resolves credentials and rebuilds
+  // the read-only caption/media from the database.
   const handleDirectSend = async () => {
-    if (!canManageBotConfig) {
-      setSendResult({ ok: false, msg: 'مدیریت توکن انتشار فقط برای مدیران مجاز است' });
-      return;
-    }
-    if (!botConfig || !botConfig.token || !botConfig.chatId) {
-      setSendResult({ ok: false, msg: 'ابتدا تنظیمات ربات را وارد کنید' });
-      return;
-    }
-    if (directCaptionTooLong) {
-      setSendResult({ ok: false, msg: `کپشن رسانه باید حداکثر ${mediaCaptionLimit.toLocaleString('fa-IR')} نویسه باشد؛ متن را کوتاه کنید تا چیزی حذف نشود` });
+    if (!selectedPlatformId) return;
+    if (!botConfig) {
+      setSendResult({ ok: false, msg: 'برای این مقصد ابتدا ربات را در تنظیمات ذخیره کنید' });
       return;
     }
     setSending(true);
     setSendResult(null);
     try {
-      let publishImageUrl = directImageUrl;
-      // Database-backed cover images are served by the selected API (often
-      // localhost in the Windows EXE). Convert them to a data URL so Bale or
-      // Telegram receives the actual image bytes rather than an unreachable
-      // localhost URL.
-      if (publishImageUrl && !publishImageUrl.startsWith('data:') &&
-          (!/^https:\/\//i.test(publishImageUrl) || (shows.length === 1 && shows[0].imageSource && !(shows[0].images || []).length))) {
-        const imageResponse = await fetch(publishImageUrl, { headers: authHeaders() });
-        if (!imageResponse.ok) throw new Error('تصویر اصلی برنامه از پایگاه داده دریافت نشد');
-        const imageBlob = await imageResponse.blob();
-        publishImageUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('تصویر قابل تبدیل نیست'));
-          reader.onerror = () => reject(new Error('خواندن تصویر ناموفق بود'));
-          reader.readAsDataURL(imageBlob);
-        });
-      }
-      // Normalize approved external image URLs through the selected API backend.
-      // This avoids asking Bale to fetch a temporary or unsupported image format.
-      if (publishImageUrl && /^https:\/\//i.test(publishImageUrl)) {
-        try {
-          const normalizedResponse = await fetch(getApiUrl('api/import-image'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeaders() },
-            body: JSON.stringify({ url: publishImageUrl }),
-          });
-          const normalized = await normalizedResponse.json().catch(() => ({}));
-          if (normalizedResponse.ok && typeof normalized.dataUrl === 'string') {
-            publishImageUrl = normalized.dataUrl;
-          }
-        } catch {
-          // If a legacy external host is not in the safe image allowlist,
-          // retain its HTTPS URL and let Bale fetch it directly.
-        }
-      }
-      // Compose a real vertical 9:16 cover for the video/photo album.
-      // The program image is preferred; if it is missing, use the first MP4 frame.
-      let coverMedia: HTMLImageElement | HTMLVideoElement | null = null;
-      if (publishImageUrl) {
-        try {
-          coverMedia = await new Promise<HTMLImageElement>((resolve, reject) => {
-            const image = document.createElement('img');
-            image.crossOrigin = 'anonymous';
-            image.onload = () => resolve(image);
-            image.onerror = () => reject(new Error('تصویر برای آماده‌سازی انتشار قابل خواندن نیست'));
-            image.src = publishImageUrl!;
-          });
-        } catch {
-          coverMedia = null;
-        }
-      }
-
-      let coverVideo: HTMLVideoElement | null = null;
-      if (!coverMedia && directVideoUrl) {
-        coverVideo = document.createElement('video');
-        coverVideo.muted = true;
-        coverVideo.playsInline = true;
-        coverVideo.preload = 'auto';
-        coverVideo.crossOrigin = 'anonymous';
-        try {
-          await new Promise<void>((resolve, reject) => {
-            const timer = window.setTimeout(() => reject(new Error('video cover timeout')), 9000);
-            coverVideo!.onloadeddata = () => { window.clearTimeout(timer); resolve(); };
-            coverVideo!.onerror = () => { window.clearTimeout(timer); reject(new Error('video cover decode failed')); };
-            coverVideo!.src = directVideoUrl!;
-            coverVideo!.load();
-          });
-          if (coverVideo.videoWidth > 0 && coverVideo.videoHeight > 0) coverMedia = coverVideo;
-        } catch {
-          coverMedia = null;
-        }
-      }
-
-      let programLogoImage: HTMLImageElement | null = null;
-      const selectedProgramLogo = typeof shows[0]?.programLogo === 'string' ? shows[0].programLogo : '';
-      if (selectedProgramLogo) {
-        try {
-          let logoSource = selectedProgramLogo;
-          if (/^https:\/\//i.test(logoSource)) {
-            const logoResponse = await fetch(getApiUrl('api/import-image'), {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...authHeaders() },
-              body: JSON.stringify({ url: logoSource }),
-            });
-            const logoResult = await logoResponse.json().catch(() => ({}));
-            if (logoResponse.ok && typeof logoResult.dataUrl === 'string') logoSource = logoResult.dataUrl;
-          }
-          if (logoSource.startsWith('data:image/')) {
-            programLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
-              const image = document.createElement('img');
-              image.crossOrigin = 'anonymous';
-              image.onload = () => resolve(image);
-              image.onerror = () => reject(new Error('program logo decode failed'));
-              image.src = logoSource;
-            });
-          }
-        } catch {
-          programLogoImage = null;
-        }
-      }
-      let organizationLogoImage: HTMLImageElement | null = null;
-      try {
-        organizationLogoImage = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const image = document.createElement('img');
-          image.onload = () => resolve(image);
-          image.onerror = () => reject(new Error('organization logo decode failed'));
-          image.src = CLIENT_BRANDING.logoColorPath;
-        });
-      } catch {
-        organizationLogoImage = null;
-      }
-
-      const canvas = document.createElement('canvas');
-      canvas.width = 1080;
-      canvas.height = 1920;
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('امکان آماده‌سازی تصویر عمودی برای انتشار وجود ندارد');
-      context.direction = 'rtl';
-      context.textAlign = 'center';
-
-      const background = context.createLinearGradient(0, 0, 1080, 1920);
-      background.addColorStop(0, '#08291e');
-      background.addColorStop(0.5, '#0d7c4a');
-      background.addColorStop(1, '#061a17');
-      context.fillStyle = background;
-      context.fillRect(0, 0, 1080, 1920);
-
-      // Cover image / first video frame.
-      context.save();
-      context.beginPath();
-      context.roundRect(64, 260, 952, 1010, 56);
-      context.clip();
-      if (coverMedia) {
-        const sw = 'videoWidth' in coverMedia ? coverMedia.videoWidth : coverMedia.naturalWidth;
-        const sh = 'videoHeight' in coverMedia ? coverMedia.videoHeight : coverMedia.naturalHeight;
-        if (sw > 0 && sh > 0) {
-          const scale = Math.max(952 / sw, 1010 / sh);
-          const cropWidth = 952 / scale;
-          const cropHeight = 1010 / scale;
-          context.drawImage(coverMedia, (sw - cropWidth) / 2, (sh - cropHeight) / 2, cropWidth, cropHeight, 64, 260, 952, 1010);
-        }
-      } else {
-        const coverGradient = context.createLinearGradient(64, 260, 1016, 1270);
-        coverGradient.addColorStop(0, 'rgba(26, 165, 115, 0.88)');
-        coverGradient.addColorStop(1, 'rgba(3, 27, 31, 0.98)');
-        context.fillStyle = coverGradient;
-        context.fillRect(64, 260, 952, 1010);
-      }
-      const overlay = context.createLinearGradient(0, 760, 0, 1270);
-      overlay.addColorStop(0, 'rgba(0,0,0,0)');
-      overlay.addColorStop(1, 'rgba(0,0,0,0.58)');
-      context.fillStyle = overlay;
-      context.fillRect(64, 260, 952, 1010);
-      context.restore();
-
-      // Brand, title, description, and category.
-      context.fillStyle = '#f0fdf4';
-      context.font = 'bold 42px Vazirmatn, sans-serif';
-      context.fillText('بانک رسانه', 540, 145);
-      context.fillStyle = 'rgba(240,253,244,0.78)';
-      context.font = '25px Vazirmatn, sans-serif';
-      context.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 540, 205);
-
-      context.fillStyle = 'rgba(3, 23, 19, 0.84)';
-      context.beginPath();
-      context.roundRect(64, 1310, 952, 490, 46);
-      context.fill();
-      context.strokeStyle = 'rgba(167,243,208,0.35)';
-      context.lineWidth = 2;
-      context.stroke();
-
-      const wrap = (value: string, font: string, maxWidth: number, maxLines: number) => {
-        context.font = font;
-        const words = String(value || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-        const lines: string[] = [];
-        let line = '';
-        for (const word of words) {
-          const next = line ? line + ' ' + word : word;
-          if (line && context.measureText(next).width > maxWidth) {
-            lines.push(line);
-            line = word;
-            if (lines.length >= maxLines) break;
-          } else line = next;
-        }
-        if (line && lines.length < maxLines) lines.push(line);
-        return lines;
-      };
-      const title = String(shows[0]?.name || 'برنامه منتخب');
-      const titleLines = wrap(title, 'bold 58px Vazirmatn, sans-serif', 830, 2);
-      context.fillStyle = '#ffffff';
-      titleLines.forEach((line, index) => context.fillText(line, 540, 1415 + index * 70));
-
-      const description = String(shows[0]?.descriptionFa || shows[0]?.summary || postText || '');
-      const descriptionLines = wrap(description, '29px Vazirmatn, sans-serif', 830, 3);
-      const descriptionY = 1415 + titleLines.length * 70 + 35;
-      context.fillStyle = 'rgba(240,253,244,0.88)';
-      descriptionLines.forEach((line, index) => context.fillText(line, 540, descriptionY + index * 43));
-
-      const category = String(shows[0]?.category || 'تاک‌شو').replace(/^\d+\.\s*/, '').split('|')[0];
-      context.fillStyle = 'rgba(16,185,129,0.22)';
-      context.beginPath();
-      context.roundRect(330, 1710, 420, 56, 28);
-      context.fill();
-      context.fillStyle = '#d1fae5';
-      context.font = 'bold 25px Vazirmatn, sans-serif';
-      context.fillText(category, 540, 1747);
-
-      // Program and organization marks sit on a white footer rail.
-      const logos = [
-        { image: programLogoImage, side: 'left' as const },
-        { image: organizationLogoImage, side: 'right' as const },
-      ].filter((item): item is { image: HTMLImageElement; side: 'left' | 'right' } => Boolean(item.image));
-      if (logos.length) {
-        context.fillStyle = 'rgba(255,255,255,0.96)';
-        context.beginPath();
-        context.roundRect(64, 1815, 952, 78, 28);
-        context.fill();
-        const badgeWidth = 260;
-        const badgeHeight = 58;
-        for (const item of logos) {
-          const x = item.side === 'left' ? 110 : 710;
-          const scale = Math.min(badgeWidth / item.image.naturalWidth, badgeHeight / item.image.naturalHeight);
-          const width = Math.max(1, item.image.naturalWidth * scale);
-          const height = Math.max(1, item.image.naturalHeight * scale);
-          context.drawImage(item.image, x + (badgeWidth - width) / 2, 1825 + (badgeHeight - height) / 2, width, height);
-        }
-      }
-      publishImageUrl = canvas.toDataURL('image/jpeg', 0.88);
-      if (coverVideo) {
-        coverVideo.removeAttribute('src');
-        coverVideo.load();
-      }
       const res = await fetch('/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({
-          platform: botConfig.platform,
-          token: botConfig.token,
-          chatId: botConfig.chatId,
-          text: postText,
-          imageUrl: publishImageUrl,
-          videoUrl: directVideoUrl,
-        }),
+        body: JSON.stringify({ platform: selectedPlatformId, destination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num) }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (data.ok) {
         const mediaLabel = data.method === 'sendMediaGroup' ? 'ویدئو و تصویر' : data.method === 'sendVideo' ? 'ویدئو' : data.method === 'sendPhoto' ? 'تصویر' : 'پیام';
-        setSendResult({ ok: true, msg: `✅ ${mediaLabel} به ${selectedPlatform} ارسال شد` });
+        setSendResult({ ok: true, msg: '✅ ' + mediaLabel + ' با محتوای ثبت‌شده در آرشیو به ' + selectedPlatform + ' ارسال شد' });
       } else {
-        setSendResult({ ok: false, msg: `❌ ${data.error || 'ارسال ناموفق'}` });
+        setSendResult({ ok: false, msg: '❌ ' + (data.error || 'ارسال ناموفق') });
       }
     } catch {
       setSendResult({ ok: false, msg: '❌ خطای شبکه هنگام ارسال' });
@@ -7189,17 +7447,25 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
   };
 
   const handlePublish = async () => {
+    if (!canPublishOfficial) {
+      setSendResult({ ok: false, msg: 'انتشار دستی برای این نقش مجاز نیست؛ از ربات شخصی یا مسیر رسمی مجاز استفاده کنید.' });
+      return;
+    }
+    // Re-check the current server-side role/designation at click time so a
+    // stale open modal cannot retain manual official-sharing access.
+    try {
+      const permissionResponse = await fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders() });
+      const permissionData = await permissionResponse.json().catch(() => ({}));
+      if (!permissionResponse.ok || permissionData.canPublishOfficial !== true) {
+        setCanPublishOfficial(false);
+        setSendResult({ ok: false, msg: 'مجوز انتشار رسمی دیگر فعال نیست؛ پنجره را ببندید و دوباره وارد شوید.' });
+        return;
+      }
+    } catch {
+      setSendResult({ ok: false, msg: 'بررسی مجوز انتشار ناموفق بود؛ ارسال دستی متوقف شد.' });
+      return;
+    }
     if (!selectedPlatform) return;
-
-    // Build a real 9:16 social cover (1080x1920). The MP4 editor exports the
-    // companion video in 720x1280, so the image and video share the same ratio.
-    const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = 1920;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.direction = 'rtl';
-    ctx.textAlign = 'center';
 
     const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const image = document.createElement('img');
@@ -7208,75 +7474,28 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       image.onerror = () => reject(new Error('image load failed'));
       image.src = src;
     });
-    const drawCover = (image: CanvasImageSource, x: number, y: number, width: number, height: number) => {
-      const source = image as HTMLImageElement | HTMLVideoElement;
-      const sw = 'videoWidth' in source ? source.videoWidth : source.naturalWidth;
-      const sh = 'videoHeight' in source ? source.videoHeight : source.naturalHeight;
-      if (!sw || !sh) return;
-      const scale = Math.max(width / sw, height / sh);
-      const cropWidth = width / scale;
-      const cropHeight = height / scale;
-      const sx = (sw - cropWidth) / 2;
-      const sy = (sh - cropHeight) / 2;
-      ctx.drawImage(image, sx, sy, cropWidth, cropHeight, x, y, width, height);
-    };
-    const wrapText = (raw: string, font: string, maxWidth: number, maxLines: number) => {
-      ctx.font = font;
-      const words = String(raw || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-      const lines: string[] = [];
-      let line = '';
-      for (const word of words) {
-        const candidate = line ? line + ' ' + word : word;
-        if (line && ctx.measureText(candidate).width > maxWidth) {
-          lines.push(line);
-          line = word;
-          if (lines.length >= maxLines) break;
-        } else {
-          line = candidate;
-        }
-      }
-      if (line && lines.length < maxLines) lines.push(line);
-      return lines;
-    };
 
-    // Deep green liquid-glass background.
-    const background = ctx.createLinearGradient(0, 0, 1080, 1920);
-    background.addColorStop(0, '#08291e');
-    background.addColorStop(0.48, '#0d7c4a');
-    background.addColorStop(1, '#061a17');
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, 1080, 1920);
-    ctx.fillStyle = 'rgba(72, 220, 166, 0.10)';
-    ctx.beginPath(); ctx.arc(980, 300, 360, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(15, 90, 105, 0.18)';
-    ctx.beginPath(); ctx.arc(80, 1460, 420, 0, Math.PI * 2); ctx.fill();
-
-    // Real program artwork is preferred; if it cannot be decoded, try the
-    // first frame of the exported MP4 and retain the designed background.
-    let coverDrawn = false;
+    // ── Gather the cover artwork: program image, else first video frame. ──
+    let cover: CanvasImageSource | null = null;
     const firstShow = shows[0] as any;
-    const imageList = Array.isArray(firstShow?.images) ? firstShow.images : [];
-    const coverSource = (typeof firstShow?.programLogo === 'string' && firstShow.programLogo)
-      || imageList.find((value: unknown) => typeof value === 'string' && value.length > 0);
+    const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
+    const legacyImageList = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
+    const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
+      || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\//i.test(value as string) || /^https:\/\//i.test(value as string)))
+      || undefined;
     if (typeof coverSource === 'string') {
       try {
-        const image = await loadImage(coverSource);
-        ctx.save();
-        ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-        drawCover(image, 64, 300, 952, 870);
-        ctx.fillStyle = 'rgba(2, 18, 14, 0.30)';
-        ctx.fillRect(0, 0, 952, 870);
-        ctx.restore();
-        coverDrawn = true;
+        cover = await loadImage(coverSource);
       } catch {
-        // Try the actual video frame below.
+        cover = null;
       }
     }
-    if (!coverDrawn && typeof directVideoUrl === 'string' && directVideoUrl) {
+    if (!cover && typeof directVideoUrl === 'string' && directVideoUrl) {
       const video = document.createElement('video');
       video.muted = true;
       video.playsInline = true;
       video.preload = 'auto';
+      video.crossOrigin = 'anonymous';
       try {
         await new Promise<void>((resolve, reject) => {
           const timer = window.setTimeout(() => reject(new Error('video preview timeout')), 9000);
@@ -7285,90 +7504,58 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
           video.src = directVideoUrl;
           video.load();
         });
-        if (video.videoWidth > 0 && video.videoHeight > 0) {
-          ctx.save();
-          ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-          drawCover(video, 64, 300, 952, 870);
-          ctx.fillStyle = 'rgba(2, 18, 14, 0.26)';
-          ctx.fillRect(0, 0, 952, 870);
-          ctx.restore();
-          coverDrawn = true;
-        }
+        if (video.videoWidth > 0 && video.videoHeight > 0) cover = video;
       } catch {
-        // The branded background remains a valid cover if video decoding fails.
+        cover = null;
       } finally {
-        video.removeAttribute('src');
-        video.load();
+        if (cover !== video) {
+          video.removeAttribute('src');
+          video.load();
+        }
       }
     }
-    if (!coverDrawn) {
-      ctx.save();
-      ctx.beginPath(); ctx.roundRect(64, 300, 952, 870, 56); ctx.clip();
-      const fallback = ctx.createLinearGradient(64, 300, 1016, 1170);
-      fallback.addColorStop(0, 'rgba(24, 150, 105, 0.75)');
-      fallback.addColorStop(1, 'rgba(4, 29, 31, 0.96)');
-      ctx.fillStyle = fallback;
-      ctx.fillRect(64, 300, 952, 870);
-      ctx.restore();
+
+    // ── Gather the two logos. ──
+    let programLogoImage: HTMLImageElement | null = null;
+    if (directProgramLogoUrl) {
+      try {
+        programLogoImage = await loadImage(directProgramLogoUrl);
+      } catch {
+        programLogoImage = null;
+      }
+    }
+    let organizationLogoImage: HTMLImageElement | null = null;
+    const organizationLogoCandidates = [
+      organizationLogoPreviewUrl,
+      CLIENT_BRANDING.logoWhitePath,
+      CLIENT_BRANDING.logoColorPath,
+    ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
+    for (const logoSource of organizationLogoCandidates) {
+      try {
+        organizationLogoImage = await loadImage(logoSource);
+        break;
+      } catch {
+        // Try the next official logo source; never publish an unbranded cover.
+      }
+    }
+    if (!organizationLogoImage) {
+      throw new Error('لوگوی رسمی سازمان بارگذاری نشد؛ انتشار تصویر بدون لوگوی سازمان متوقف شد.');
     }
 
-    // Brand header and logo.
-    try {
-      const logo = await loadImage('/banke-rasane-logo.png');
-      const scale = Math.min(220 / logo.naturalWidth, 112 / logo.naturalHeight);
-      const width = logo.naturalWidth * scale;
-      const height = logo.naturalHeight * scale;
-      ctx.drawImage(logo, (1080 - width) / 2, 70, width, height);
-    } catch {
-      ctx.fillStyle = '#f0fdf4';
-      ctx.font = 'bold 44px Vazirmatn, sans-serif';
-      ctx.fillText('بانک رسانه', 540, 140);
-    }
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.78)';
-    ctx.font = '26px Vazirmatn, sans-serif';
-    ctx.fillText('آرشیو تخصصی برنامه‌های تلویزیونی', 540, 230);
-
-    // Dark glass text panel.
-    ctx.fillStyle = 'rgba(3, 23, 19, 0.78)';
-    ctx.beginPath(); ctx.roundRect(64, 1210, 952, 560, 48); ctx.fill();
-    ctx.strokeStyle = 'rgba(167, 243, 208, 0.28)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 64px Vazirmatn, sans-serif';
-    const heading = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
-    const titleLines = wrapText(heading, 'bold 64px Vazirmatn, sans-serif', 850, 2);
-    titleLines.forEach((line, index) => ctx.fillText(line, 540, 1310 + index * 78));
-
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.88)';
-    const description = shows.length === 1
-      ? String(shows[0]?.descriptionFa || shows[0]?.summary || '')
-      : shows.slice(0, 4).map((show: any) => show.name).join(' • ');
-    const descriptionLines = wrapText(description || postText, '30px Vazirmatn, sans-serif', 840, 4);
-    const descriptionY = 1310 + titleLines.length * 78 + 45;
-    descriptionLines.forEach((line, index) => ctx.fillText(line, 540, descriptionY + index * 44));
-
-    // Genre chip.
-    const category = String(shows[0]?.category || 'تاک‌شو').replace(/^\d+\.\s*/, '').split('|')[0];
-    ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
-    ctx.beginPath(); ctx.roundRect(280, 1680, 520, 62, 31); ctx.fill();
-    ctx.strokeStyle = 'rgba(167, 243, 208, 0.45)';
-    ctx.stroke();
-    ctx.fillStyle = '#d1fae5';
-    ctx.font = 'bold 28px Vazirmatn, sans-serif';
-    ctx.fillText(category, 540, 1721);
-
-    ctx.fillStyle = 'rgba(240, 253, 244, 0.65)';
-    ctx.font = '24px Vazirmatn, sans-serif';
-    ctx.fillText('بانک رسانه  •  BankResaneh', 540, 1840);
+    // ── Compose the cinematic 16:9 cover (1920×1080). ──
+    const canvas = await composeSocialCover16x9({
+      cover,
+      programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
+      programLogo: programLogoImage,
+      organizationLogo: organizationLogoImage,
+    });
 
     canvas.toBlob(async (blob) => {
       if (!blob) {
-        setSendResult({ ok: false, msg: 'ساخت تصویر عمودی ناموفق بود؛ دوباره تلاش کنید.' });
+        setSendResult({ ok: false, msg: 'ساخت تصویر ۱۶:۹ ناموفق بود؛ دوباره تلاش کنید.' });
         return;
       }
-      const file = new File([blob], 'banke-rasane-vertical-post.png', { type: 'image/png' });
+      const file = new File([blob], 'banke-rasane-post-16x9.png', { type: 'image/png' });
 
       if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
@@ -7383,7 +7570,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'banke-rasane-vertical-post.png';
+      a.download = 'banke-rasane-post-16x9.png';
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 
@@ -7398,7 +7585,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
       };
       const shareUrl = platformUrls[selectedPlatform];
       if (shareUrl) window.open(shareUrl, '_blank');
-      onConfirm(selectedPlatform + ' — تصویر عمودی دانلود شد، متن کپی شد، پلتفرم باز شد');
+      onConfirm(selectedPlatform + ' — تصویر ۱۶:۹ دانلود شد، متن کپی شد، پلتفرم باز شد');
     }, 'image/png');
   };
 
@@ -7442,62 +7629,46 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
             </div>
           </div>
 
-          {/* Post preview — with image + description */}
+          {/* Complete post preview: the program video first, the designed 16:9
+              cover second (always), and then the caption text below — exactly
+              what will be published. */}
           <div>
-            <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>پیش‌نمایش پست</h4>
-            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid rgba(0,0,0,0.1)' }}>
-              {/* Card image preview — real program image or 1080x1080 social card */}
-              <div
-                className="relative overflow-hidden"
-                style={{
-                  aspectRatio: '1/1',
-                  background: 'linear-gradient(135deg, #10b981 0%, #059669 60%, #0a1f14 100%)',
-                  maxHeight: '400px',
-                }}
-              >
-                {/* Real program image as background if available */}
-                {shows.length === 1 && shows[0].images && shows[0].images.length > 0 && (
-                  <img
-                    src={shows[0].images[0]}
-                    alt={shows[0].name}
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'cover',
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      opacity: 0.7,
-                    }}
-                    onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                  />
-                )}
-                {/* Dark overlay for text readability */}
-                <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(1,10,5,0.3) 0%, rgba(1,10,5,0.8) 100%)' }}></div>
-
-                <div className="relative z-10 h-full flex flex-col items-center justify-center p-8 text-center text-white">
-                  <div className="text-xs mb-3 opacity-60">بانک رسانه</div>
-                  <div className="text-2xl font-bold mb-4">
-                    {shows.length === 1 ? shows[0].name : `${shows.length.toLocaleString('fa-IR')} برنامهٔ منتخب`}
-                  </div>
-                  {/* Description */}
-                  <div className="text-sm opacity-80 max-w-xs line-clamp-3" style={{ lineHeight: 1.6 }}>
-                    {shows.length === 1
-                      ? shows[0].descriptionFa
-                      : shows.slice(0, 3).map(s => `• ${s.name}`).join('  ')
-                    }
-                  </div>
-                  {/* Category badge */}
-                  <div className="mt-4 px-4 py-1.5 rounded-full text-xs" style={{ background: 'rgba(255,255,255,0.2)', backdropFilter: 'blur(8px)' }}>
-                    {shows[0]?.category?.replace(/^\d+\.\s*/, '') || 'تاک‌شو'}
-                  </div>
+            <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>پیش‌نمایش کامل پست</h4>
+            <div className="rounded-xl overflow-hidden p-3 space-y-3" style={{ border: '1px solid rgba(0,0,0,0.1)', background: 'rgba(255,255,255,0.04)' }}>
+              {/* Slide 1 — the program video */}
+              {directVideoUrl && (
+                <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
+                  <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
+                  <video data-testid="social-post-preview-video" src={directVideoUrl} controls playsInline muted preload="metadata"
+                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'contain', background: '#000' }} />
                 </div>
+              )}
+              {/* Slide 2 — the designed 16:9 cover (always the second slide) */}
+              <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
+                <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر برنامه از آرشیو</div>
+                {directImageUrl ? (
+                  <img
+                    data-testid="social-post-preview-cover"
+                    src={directImageUrl}
+                    alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه') : 'پوستر برنامه‌های منتخب'}
+                    style={{ width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover', background: '#000' }}
+                  />
+                ) : (
+                  <div
+                    data-testid="social-post-preview-cover-pending"
+                    className="flex items-center justify-center"
+                    style={{ width: '100%', aspectRatio: '16/9', color: 'rgba(244,255,255,0.65)', fontSize: 13, background: 'linear-gradient(135deg, #0b3d2e 0%, #14532d 55%, #061a17 100%)' }}
+                  >
+                    تصویر برنامه در آرشیو ثبت نشده است
+                  </div>
+                )}
               </div>
-              {/* Post text — editable */}
+              <div className="px-2">
+                <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
               <textarea
                 value={postText}
-                onChange={(e) => setPostText(e.target.value)}
-                rows={6}
+                readOnly
+                rows={12}
                 style={{
                   width: '100%',
                   padding: '12px 16px',
@@ -7509,10 +7680,21 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                   resize: 'vertical',
                 }}
               />
-              <div className="mt-1 text-xs text-right" style={{ color: directCaptionTooLong ? '#fca5a5' : 'rgba(244,255,255,0.65)' }}>
-                {postText.length.toLocaleString('fa-IR')} / {mediaCaptionLimit.toLocaleString('fa-IR')} نویسه
-                {directCaptionTooLong ? ' — کپشن از حد مجاز بیشتر است' : ''}
               </div>
+              <div className="mt-1 text-xs text-right" style={{ color: postTextOverLimit ? '#fbbf24' : 'rgba(244,255,255,0.65)' }}>
+                {postText.trim().length.toLocaleString('fa-IR')} از {directSendCaptionLimit.toLocaleString('fa-IR')} نویسه — همهٔ توضیحات در همین یک پست منتشر می‌شود
+                {postTextOverLimit ? ' — برای حفظ کامل متن، ارسال تا زمانی که در سقف یک پست جا شود انجام نمی‌شود' : ''}
+              </div>
+              {(postNotes.droppedSections.length > 0 || postNotes.aboutTruncated) && (
+                <div className="mt-2 text-xs px-3 py-2 rounded-lg" style={{ color: 'rgba(244,255,255,0.75)', background: 'rgba(255,255,255,0.05)' }}>
+                  {postNotes.droppedSections.length > 0 && (
+                    <div>برای جا شدن متن کامل در یک پست، این بخش‌ها حذف شدند: {postNotes.droppedSections.join('، ')}.</div>
+                  )}
+                  {postNotes.aboutTruncated && (
+                    <div>متن توضیحات در دادهٔ منبع ناقص ذخیره شده است؛ جملهٔ ناتمامِ انتهایی حذف یا با «…» علامت‌گذاری شد تا پست با جملهٔ کامل بسته شود — متن کامل در آرشیو بانک رسانه موجود است.</div>
+                  )}
+                </div>
+              )}
               {hasVideoLinksWithoutDirectMp4 && (
                 <div className="mt-2 text-xs" style={{ color: '#fbbf24' }}>
                   لینک ویدئوی ثبت‌شده صفحهٔ پخش است، نه فایل MP4 مستقیم؛ برای ارسال ویدئو به کانال، یک لینک مستقیم HTTPS به فایل MP4 لازم است.
@@ -7524,7 +7706,7 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
           {/* Action buttons */}
           <div className="space-y-3">
             {/* Direct send (Telegram / Bale only) */}
-            {directSendSupported && canManageBotConfig && (
+            {directSendSupported && (
               <div
                 className="p-3 rounded-xl"
                 style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.18)' }}
@@ -7533,9 +7715,9 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>📡 ارسال مستقیم به {selectedPlatform}</div>
                     <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-                      {botConfig
-                        ? `ربات ${botConfig.platform === 'telegram' ? 'تلگرام' : 'بله'} پیکربندی شده — مقصد: ${botConfig.chatId}`
-                        : 'برای ارسال مستقیم، ابتدا توکن ربات و شناسهٔ کانال را وارد کنید'}
+                      {destination === 'official'
+                        ? (botConfig ? 'ربات اصلی سازمان — مقصد: ' + botConfig.chatId : 'توکن اصلی سازمان تنظیم نشده است')
+                        : (botConfig ? 'ربات شخصی شما — مقصد: ' + botConfig.chatId : 'برای ارسال شخصی، ربات و کانال خود را تنظیم کنید')}
                     </div>
                   </div>
                   <button
@@ -7546,11 +7728,17 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
                     {botConfig ? '⚙ تنظیمات ربات' : '＋ پیکربندی ربات'}
                   </button>
                 </div>
+                {canPublishOfficial && (
+                  <div className="flex gap-2 mt-3">
+                    <button onClick={() => setDestination('personal')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: destination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>
+                    <button onClick={() => setDestination('official')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: destination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
+                  </div>
+                )}
                 <button
                   onClick={handleDirectSend}
-                  disabled={!botConfig || sending || directCaptionTooLong}
+                  disabled={!botConfig || sending || postTextOverLimit}
                   className="btn-enter-premium w-full mt-3"
-                  style={{ opacity: botConfig && !sending && !directCaptionTooLong ? 1 : 0.5, cursor: botConfig && !sending && !directCaptionTooLong ? 'pointer' : 'not-allowed' }}
+                  style={{ opacity: botConfig && !sending && !postTextOverLimit ? 1 : 0.5, cursor: botConfig && !sending && !postTextOverLimit ? 'pointer' : 'not-allowed' }}
                 >
                   {sending ? '⏳ در حال ارسال...' : `📡 ارسال مستقیم به ${selectedPlatform}`}
                 </button>
@@ -7568,24 +7756,34 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
               </div>
             )}
 
-            {/* Manual fallback (download image + copy text + open platform) */}
-            <div className="flex gap-3">
-              <button
-                onClick={handlePublish}
-                disabled={!selectedPlatform}
-                className="btn-enter-premium flex-1"
-                style={{ opacity: selectedPlatform ? 1 : 0.5, cursor: selectedPlatform ? 'pointer' : 'not-allowed' }}
-              >
-                {selectedPlatform ? `📤 انتشار دستی در ${selectedPlatform}` : 'ابتدا پلتفرم را انتخاب کنید'}
-              </button>
-              <button
-                onClick={onClose}
-                className="px-6 py-3 rounded-xl text-sm font-medium"
-                style={{ background: 'rgba(107, 143, 122,0.15)', color: 'rgba(255, 255, 255, 0.9)', border: '1px solid rgba(107, 143, 122,0.3)' }}
-              >
-                انصراف
-              </button>
-            </div>
+            {canPublishOfficial ? (
+              <div className="flex gap-3">
+                <button
+                  onClick={handlePublish}
+                  disabled={!selectedPlatform}
+                  className="btn-enter-premium flex-1"
+                  style={{ opacity: selectedPlatform ? 1 : 0.5, cursor: selectedPlatform ? 'pointer' : 'not-allowed' }}
+                >
+                  {selectedPlatform ? `📤 انتشار دستی در ${selectedPlatform}` : 'ابتدا پلتفرم را انتخاب کنید'}
+                </button>
+                <button
+                  onClick={onClose}
+                  className="px-6 py-3 rounded-xl text-sm font-medium"
+                  style={{ background: 'rgba(107, 143, 122,0.15)', color: 'rgba(255, 255, 255, 0.9)', border: '1px solid rgba(107, 143, 122,0.3)' }}
+                >
+                  انصراف
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-xs" style={{ color: 'rgba(244,255,255,0.7)' }}>
+                  انتشار دستی برای این نقش بسته است؛ فقط مقصد شخصیِ تأییدشده از طریق ربات خودتان در دسترس است.
+                </div>
+                <button onClick={onClose} className="px-6 py-3 rounded-xl text-sm font-medium" style={{ background: 'rgba(107, 143, 122,0.15)', color: 'rgba(255, 255, 255, 0.9)', border: '1px solid rgba(107, 143, 122,0.3)' }}>
+                  انصراف
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -7596,57 +7794,95 @@ function PublishModal({ shows, canManageBotConfig, onClose, onConfirm, onOpenBot
 // ============================================
 // BOT CONFIG MODAL — configure Telegram/Bale bot token + chat ID
 // ============================================
-function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const { t } = useLang();
+function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; onClose: () => void; onSaved: () => void }) {
   useEscapeKey(onClose);
-  const initial = loadBotConfig();
-  const [platform, setPlatform] = useState<'telegram' | 'bale'>(initial?.platform || 'telegram');
-  const [token, setToken] = useState(initial?.token || '');
-  const [chatId, setChatId] = useState(initial?.chatId || '');
+  const [platform, setPlatform] = useState<'telegram' | 'bale'>('telegram');
+  const [token, setToken] = useState('');
+  const [chatId, setChatId] = useState('');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [showToken, setShowToken] = useState(false);
+  const [isPrimary, setIsPrimary] = useState(false);
+  const [hasSavedConfig, setHasSavedConfig] = useState(false);
+  const [eligibleAdmins, setEligibleAdmins] = useState<any[]>([]);
+  const [publisherIds, setPublisherIds] = useState<number[]>([]);
 
-  const handleTest = async () => {
-    if (!token) { setTestResult({ ok: false, msg: 'توکن را وارد کنید' }); return; }
+  useEffect(() => {
+    let cancelled = false;
+    fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders(), cache: 'no-store' })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => {
+        if (cancelled || !data) return;
+        const saved = (data.personal || []).find((item: any) => item.platform === platform);
+        setChatId(saved?.chatId || '');
+        setIsPrimary(!!saved?.isPrimary);
+        setHasSavedConfig(!!saved);
+        setEligibleAdmins(Array.isArray(data.eligibleAdmins) ? data.eligibleAdmins : []);
+        setPublisherIds(Array.isArray(data.officialPublishers) ? data.officialPublishers.map((item: any) => Number(item.id)) : []);
+      }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [platform]);
+
+  const handleSavePublishers = async () => {
     setTesting(true);
-    setTestResult(null);
     try {
-      // SECURITY: previously this used a GET request with the token in the
-      // query string (?token=...), which leaks the bot token into server
-      // access logs, browser history, and any proxy in between. Now we
-      // send the token in the POST body (encrypted in transit via HTTPS)
-      // and use the {verify:true} flag to tell the backend to just validate
-      // the token, not send a message.
-      const res = await fetch('/api/publish-social', {
-        method: 'POST',
+      const response = await fetch(getApiUrl('api/social-bot/official-publishers'), {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform, token, verify: true }),
+        body: JSON.stringify({ userIds: publisherIds }),
       });
-      const data = await res.json();
-      if (data.ok) {
-        setTestResult({ ok: true, msg: `✅ ربات «@${data.bot.username}» شناسایی شد` });
-      } else {
-        setTestResult({ ok: false, msg: `❌ ${data.error || 'توکن نامعتبر'}` });
-      }
-    } catch {
-      setTestResult({ ok: false, msg: '❌ خطای شبکه' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'ذخیره فهرست مجازان ناموفق بود');
+      setTestResult({ ok: true, msg: 'فهرست ادمین‌های مجاز کانال رسمی ذخیره شد.' });
+      window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
     } finally {
       setTesting(false);
     }
   };
 
-  const handleSave = () => {
-    if (!token || !chatId) return;
-    saveBotConfig({ platform, token, chatId });
-    onSaved();
+  const handleSave = async () => {
+    if (!token || !chatId || testing) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const response = await fetch(getApiUrl('api/social-bot/config'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ platform, token, chatId, isPrimary: currentUser.role === 'manager' && isPrimary }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات ناموفق بود');
+      setToken('');
+      setHasSavedConfig(true);
+      setTestResult({ ok: true, msg: 'ربات بررسی و به‌صورت رمزگذاری‌شده روی سرور ذخیره شد.' });
+      window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
+      onSaved();
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
+    } finally {
+      setTesting(false);
+    }
   };
 
-  const handleClear = () => {
-    saveBotConfig(null);
-    setToken('');
-    setChatId('');
-    setTestResult(null);
+  const handleClear = async () => {
+    setTesting(true);
+    try {
+      const response = await fetch(getApiUrl('api/social-bot/config?platform=' + platform), { method: 'DELETE', headers: authHeaders() });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'حذف تنظیمات ناموفق بود');
+      setToken('');
+      setChatId('');
+      setIsPrimary(false);
+      setHasSavedConfig(false);
+      window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
+      setTestResult({ ok: true, msg: 'تنظیمات ربات حذف شد.' });
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
+    } finally {
+      setTesting(false);
+    }
   };
 
   return (
@@ -7665,11 +7901,11 @@ function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
         <div className="p-6 space-y-5">
           {/* Intro help */}
           <div className="p-3 rounded-xl text-sm" style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.15)', color: '#99f6e4' }}>
-            برای ارسال مستقیم پست‌ها به کانال یا گروه، یک ربات بسازید و آن را ادمین مقصد کنید:
+            برای انتشار در کانال، یک ربات بسازید و آن را با مجوز ارسال پیام به کانال اضافه کنید:
             <ul className="mt-2 space-y-1 text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
               <li>• تلگرام: ربات <code style={{ direction: 'ltr' }}>@BotFather</code> → /newbot</li>
               <li>• بله: ربات <code style={{ direction: 'ltr' }}>@BotFather@</code> → ساخت ربات جدید</li>
-              <li>• سپس ربات را به کانال/گروه ادمین کنید</li>
+              <li>• سپس ربات را در کانال ادمین کنید و مجوز ارسال پیام بدهید</li>
             </ul>
           </div>
 
@@ -7750,24 +7986,35 @@ function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
               }}
             />
             <p className="text-xs mt-1" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-              برای کانال: نام کاربری کانال (مثل @mychannel) یا Chat ID عددی. برای چت خصوصی: Chat ID عددی شما.
+              فقط شناسه یا نام کاربری کانال (مثل @mychannel) پذیرفته می‌شود؛ ربات باید در کانال مجوز انتشار داشته باشد.
             </p>
           </div>
 
-          {/* Test button */}
-          <button
-            onClick={handleTest}
-            disabled={testing || !token}
-            className="px-4 py-2 rounded-xl text-sm font-medium w-full"
-            style={{
-              background: testing || !token ? 'rgba(107, 143, 122,0.15)' : 'rgba(13, 124, 74,0.12)',
-              color: testing || !token ? '#8a8a7a' : '#0d7c4a',
-              border: '1px solid ' + (testing || !token ? 'rgba(107, 143, 122,0.3)' : 'rgba(13, 124, 74,0.3)'),
-              cursor: testing || !token ? 'not-allowed' : 'pointer',
-            }}
-          >
-            {testing ? '⏳ در حال بررسی...' : '🔍 تست اتصال ربات'}
-          </button>
+          {currentUser.role === 'manager' && (
+            <>
+              <label className="flex items-center gap-2 text-sm" style={{ color: '#f0fdf4' }}>
+                <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
+                تعیین به‌عنوان توکن اصلی سازمان برای این پلتفرم
+              </label>
+              <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
+                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>ادمین‌های مجاز انتشار در کانال رسمی</div>
+                {eligibleAdmins.length === 0 ? (
+                  <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>ادمین فعالی برای تعیین دسترسی وجود ندارد.</div>
+                ) : eligibleAdmins.map((admin) => (
+                  <label key={admin.id} className="flex items-center gap-2 text-xs" style={{ color: '#f0fdf4' }}>
+                    <input type="checkbox" checked={publisherIds.includes(Number(admin.id))} onChange={(e) => setPublisherIds((current) => e.target.checked ? [...current, Number(admin.id)] : current.filter((id) => id !== Number(admin.id)))} />
+                    {admin.name || admin.username} (@{admin.username})
+                  </label>
+                ))}
+                <button type="button" onClick={handleSavePublishers} disabled={testing} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.18)', color: '#54D9C0', border: '1px solid rgba(13,124,74,0.3)' }}>
+                  ذخیره مجوزهای انتشار رسمی
+                </button>
+              </div>
+            </>
+          )}
+          <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>
+            توکن فقط روی سرور ذخیره می‌شود و در مرورگر نگهداری نمی‌شود. مقصد باید کانالی باشد که ربات در آن مجوز انتشار دارد.
+          </div>
           {testResult && (
             <div
               className="text-sm font-medium px-3 py-2 rounded-lg"
@@ -7784,13 +8031,13 @@ function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
           <div className="flex gap-3 pt-2">
             <button
               onClick={handleSave}
-              disabled={!token || !chatId}
+              disabled={!token || !chatId || testing}
               className="btn-enter-premium flex-1"
               style={{ opacity: token && chatId ? 1 : 0.5, cursor: token && chatId ? 'pointer' : 'not-allowed' }}
             >
               ✓ ذخیره تنظیمات
             </button>
-            {initial && (
+            {hasSavedConfig && (
               <button
                 onClick={handleClear}
                 className="px-4 py-2 rounded-xl text-sm font-medium"
@@ -7809,7 +8056,7 @@ function BotConfigModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
 // ============================================
 // EXPORT PREVIEW MODAL — preview PDF/Excel before download
 // ============================================
-function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitle, organization }: {
+function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitle, organization, canEditReport }: {
   shows: TalkShow[];
   format: 'pdf' | 'excel';
   onClose: () => void;
@@ -7817,6 +8064,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   title?: string;
   subtitle?: string;
   organization?: string;
+  canEditReport?: boolean;
 }) {
   const { t, lang } = useLang();
   useEscapeKey(onClose);
@@ -7827,52 +8075,84 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const [pdfPreviewError, setPdfPreviewError] = useState('');
   const [pdfPreviewKey, setPdfPreviewKey] = useState('');
   const pdfObjectUrlRef = useRef<string | null>(null);
-  const [savedReportSettings, setSavedReportSettings] = useState<{ title?: string; subtitle?: string; organization?: string } | null>(null);
+  const [savedReportSettings, setSavedReportSettings] = useState<{ title?: string; subtitle?: string; organization?: string; reportText?: string } | null>(null);
   const [excelPage, setExcelPage] = useState(0);
+  // Editable report fields — the admin/manager can tweak title, subtitle,
+  // organization and the default report text right in the export modal, then
+  // refresh the preview or save them as the new defaults.
+  const [editTitle, setEditTitle] = useState('');
+  const [editSubtitle, setEditSubtitle] = useState('');
+  const [editOrg, setEditOrg] = useState('');
+  const [editReportText, setEditReportText] = useState('');
+  const [fieldsReady, setFieldsReady] = useState(format !== 'pdf');
+  const [generateNonce, setGenerateNonce] = useState(0);
+  const [savingDefaults, setSavingDefaults] = useState(false);
+  const [defaultsStatus, setDefaultsStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+  // Report date (Jalali) — defaults to today in Tehran; the operator can pick
+  // any other date for the report. Pure-JS conversion (jalali-date.ts) so the
+  // value is correct on every runtime, including bundled Electron/Bun builds
+  // whose fa-IR calendar data cannot be trusted.
+  const [reportDate, setReportDate] = useState<JalaliDate>(() => todayJalali());
+  const reportYears = useMemo(() => {
+    const now = todayJalali();
+    const years: number[] = [];
+    for (let y = now.jy - 15; y <= now.jy + 3; y += 1) years.push(y);
+    return years;
+  }, []);
+  const setReportDatePart = (patch: Partial<JalaliDate>) => {
+    setReportDate((prev) => {
+      const jy = patch.jy ?? prev.jy;
+      const jm = patch.jm ?? prev.jm;
+      const jd = patch.jd ?? prev.jd;
+      return { jy, jm, jd: Math.min(jd, jalaliMonthLength(jy, jm)) };
+    });
+  };
 
   const fallbackTitle = t('reports.report1Title');
   const fallbackSubtitle = t('app.tagline');
-  const reportTitle = title || savedReportSettings?.title || fallbackTitle;
-  const reportSubtitle = subtitle || savedReportSettings?.subtitle || fallbackSubtitle;
-  const reportOrganization = organization || savedReportSettings?.organization || 'بانک رسانه';
+  const reportTitle = editTitle || title || savedReportSettings?.title || fallbackTitle;
+  const reportSubtitle = editSubtitle || subtitle || savedReportSettings?.subtitle || fallbackSubtitle;
+  const reportOrganization = editOrg || organization || savedReportSettings?.organization || 'مانیتورینگ مرکز طرح و برنامه سیما';
   const previewKey = useMemo(
-    () => JSON.stringify({ shows, title, subtitle, organization, fallbackTitle, fallbackSubtitle }),
-    [shows, title, subtitle, organization, fallbackTitle, fallbackSubtitle],
+    () => JSON.stringify({ shows, generateNonce, fieldsReady, reportDate }),
+    [shows, generateNonce, fieldsReady, reportDate],
   );
   const pdfReady = format === 'pdf' && !!pdfPreviewBlob && !!pdfPreviewUrl && pdfPreviewKey === previewKey;
   const pdfPreviewLoading = format === 'pdf' && !pdfReady && !pdfPreviewError;
 
-  const makePdfThumbnail = async (blob: Blob): Promise<string | null> => {
+  const makePdfLogoDataUrl = async (blob: Blob): Promise<string | null> => {
+    if (!blob.type.startsWith('image/')) return null;
     const objectUrl = URL.createObjectURL(blob);
     try {
       const image = new window.Image();
       await new Promise<void>((resolve, reject) => {
         image.onload = () => resolve();
-        image.onerror = () => reject(new Error('تصویر برنامه قابل خواندن نیست'));
+        image.onerror = () => reject(new Error('لوگوی برنامه قابل خواندن نیست'));
         image.src = objectUrl;
       });
       if (!image.naturalWidth || !image.naturalHeight) return null;
-      const scale = Math.min(1, 96 / image.naturalWidth, 96 / image.naturalHeight);
+      const scale = Math.min(1, 256 / image.naturalWidth, 256 / image.naturalHeight);
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
       const context = canvas.getContext('2d');
       if (!context) return null;
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/jpeg', 0.76);
+      return canvas.toDataURL('image/png');
     } finally {
       URL.revokeObjectURL(objectUrl);
     }
   };
 
   const preparePdfShows = async (sourceShows: TalkShow[], signal: AbortSignal): Promise<TalkShow[]> => {
-    // Keep the request payload small: archive rows may carry large base64 images.
-    // Only the first 24 rows are eligible for thumbnails; strip image payloads
-    // from every remaining row while retaining all text and metadata.
+    // PDF reports use only the programme logo and the organization logo.
+    // Posters, gallery photos and archive thumbnails are deliberately excluded.
     const prepared: TalkShow[] = sourceShows.map((show) => ({
       ...show,
-      programLogo: undefined, // Not used in the archive PDF and may be a large inline image.
-      images: [], // Only compact thumbnails created below are sent to the PDF endpoint.
+      programLogo: undefined,
+      images: [],
+      programImages: [],
+      imageSource: undefined,
     }));
     const candidates = sourceShows.slice(0, 24);
     for (let offset = 0; offset < candidates.length; offset += 6) {
@@ -7880,22 +8160,13 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       await Promise.all(batch.map(async (show, batchIndex) => {
         const targetIndex = offset + batchIndex;
         try {
-          const inlineImage = (show.images || []).find((image) => image.startsWith('data:image/'));
-          let imageBlob: Blob | null = null;
-          if (inlineImage) {
-            const response = await fetch(inlineImage, { signal });
-            if (response.ok) imageBlob = await response.blob();
-          } else if (show.imageSource) {
-            const imageUrl = getApiUrl('api/image/' + show.num + '?v=' + encodeURIComponent(show.imageSource));
-            const response = await fetch(imageUrl, { cache: 'no-store', signal });
-            if (response.ok) imageBlob = await response.blob();
-          }
-          if (imageBlob) {
-            const thumbnail = await makePdfThumbnail(imageBlob);
-            if (thumbnail) prepared[targetIndex] = { ...show, images: [thumbnail] };
-          }
+          if (typeof show.programLogo !== 'string' || !show.programLogo) return;
+          const logoResponse = await fetch(show.programLogo, { signal, cache: 'no-store' });
+          if (!logoResponse.ok) return;
+          const logoDataUrl = await makePdfLogoDataUrl(await logoResponse.blob());
+          if (logoDataUrl) prepared[targetIndex] = { ...prepared[targetIndex], programLogo: logoDataUrl };
         } catch {
-          // A missing image must not prevent the complete text report from being generated.
+          // A missing optional programme logo must not prevent the text report.
         }
       }));
       if (signal.aborted) break;
@@ -7903,38 +8174,69 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     return prepared;
   };
 
+  // Load saved report settings once on mount and initialize the editable
+  // fields so the first preview matches what the user sees in the inputs.
   useEffect(() => {
     if (format !== 'pdf') return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const settingsResponse = await fetch('/api/settings/report', {
+          headers: authHeaders(),
+          cache: 'no-store',
+        });
+        let saved: { title?: string; subtitle?: string; organization?: string; reportText?: string } = {};
+        if (settingsResponse.ok) saved = await settingsResponse.json();
+        if (cancelled) return;
+        setSavedReportSettings(saved);
+        setEditTitle(title || saved.title || fallbackTitle);
+        setEditSubtitle(subtitle || saved.subtitle || fallbackSubtitle);
+        setEditOrg(organization || saved.organization || 'مانیتورینگ مرکز طرح و برنامه سیما');
+        setEditReportText(saved.reportText || '');
+        setFieldsReady(true);
+      } catch {
+        if (cancelled) return;
+        setEditTitle(title || fallbackTitle);
+        setEditSubtitle(subtitle || fallbackSubtitle);
+        setEditOrg(organization || 'مانیتورینگ مرکز طرح و برنامه سیما');
+        setFieldsReady(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Keep the latest editable values in a ref so the generation effect (which
+  // depends only on generateNonce) always reads the current input values.
+  const editFieldsRef = useRef({ editTitle, editSubtitle, editOrg, editReportText });
+  useEffect(() => { editFieldsRef.current = { editTitle, editSubtitle, editOrg, editReportText }; });
+
+  useEffect(() => {
+    if (format !== 'pdf') return;
+    if (!fieldsReady) return;
 
     const controller = new AbortController();
     let timedOut = false;
     const timeoutId = window.setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, 55_000);
+    }, 90_000);
     (async () => {
       try {
-        let saved: { title?: string; subtitle?: string; organization?: string } = {};
-        const settingsResponse = await fetch('/api/settings/report', {
-          headers: authHeaders(),
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        if (settingsResponse.ok) {
-          saved = await settingsResponse.json();
-          if (!controller.signal.aborted) setSavedReportSettings(saved);
-        }
+        const saved = savedReportSettings || {};
+        const effectiveTitle = editFieldsRef.current.editTitle || saved.title || title || fallbackTitle;
+        const effectiveSubtitle = editFieldsRef.current.editSubtitle || saved.subtitle || subtitle || fallbackSubtitle;
+        const effectiveOrganization = editFieldsRef.current.editOrg || saved.organization || organization || 'مانیتورینگ مرکز طرح و برنامه سیما';
+        const effectiveReportText = editFieldsRef.current.editReportText || saved.reportText || '';
         if (!controller.signal.aborted) {
           setPdfPreviewBlob(null);
           setPdfPreviewUrl('');
           setPdfPreviewError('');
         }
-
-        const effectiveTitle = title || saved.title || fallbackTitle;
-        const effectiveSubtitle = subtitle || saved.subtitle || fallbackSubtitle;
-        const effectiveOrganization = organization || saved.organization || 'بانک رسانه';
         const preparedShows = await preparePdfShows(shows, controller.signal);
-        const response = await fetch('/api/export-pdf-file', {
+        // An isolated 401 (proxy/backend hiccup) must not look like an expired
+        // session; fetchWithSessionRecovery retries once after confirming the
+        // login against /api/auth/me.
+        const response = await fetchWithSessionRecovery('/api/export-pdf-file', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({
@@ -7942,31 +8244,116 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             title: effectiveTitle,
             subtitle: effectiveSubtitle,
             organization: effectiveOrganization,
+            reportText: effectiveReportText,
+            reportDate,
           }),
           signal: controller.signal,
         });
+        if (await confirmSessionExpiry(response)) return;
+        const applyPreviewBlob = (blob: Blob) => {
+          const objectUrl = URL.createObjectURL(blob);
+          if (!controller.signal.aborted) {
+            if (pdfObjectUrlRef.current) URL.revokeObjectURL(pdfObjectUrlRef.current);
+            pdfObjectUrlRef.current = objectUrl;
+            setPdfPreviewBlob(blob);
+            setPdfPreviewUrl(objectUrl);
+            setPdfPreviewKey(previewKey);
+          } else {
+            URL.revokeObjectURL(objectUrl);
+          }
+        };
+        const fetchStaticAssetDataUrl = async (assetPath: string): Promise<string> => {
+          try {
+            const assetResponse = await fetch(assetPath, { signal: controller.signal, cache: 'force-cache' });
+            if (!assetResponse.ok) return '';
+            const assetBlob = await assetResponse.blob();
+            // SPA fallbacks can return index.html with HTTP 200 for a missing
+            // logo path. Never hand HTML/JSON to pdfmake as an image.
+            if (!assetBlob.type.toLowerCase().startsWith('image/') || assetBlob.size < 100) return '';
+            return await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = () => {
+                const value = typeof reader.result === 'string' ? reader.result : '';
+                resolve(/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(value) ? value : '');
+              };
+              reader.onerror = () => resolve('');
+              reader.readAsDataURL(assetBlob);
+            });
+          } catch {
+            return '';
+          }
+        };
+        const fetchSettingsLogoDataUrl = async (): Promise<string> => {
+          try {
+            const logoResponse = await fetchWithSessionRecovery('/api/settings/logo', {
+              headers: authHeaders(),
+              cache: 'no-store',
+              signal: controller.signal,
+            });
+            if (logoResponse.ok) {
+              const logoBlob = await logoResponse.blob();
+              if (logoBlob.type.toLowerCase().startsWith('image/') && logoBlob.size >= 100) {
+                return await new Promise<string>((resolve) => {
+                  const reader = new FileReader();
+                  reader.onloadend = () => {
+                    const value = typeof reader.result === 'string' ? reader.result : '';
+                    resolve(/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(value) ? value : '');
+                  };
+                  reader.onerror = () => resolve('');
+                  reader.readAsDataURL(logoBlob);
+                });
+              }
+            }
+          } catch {
+            // Use the official bundled organization logo if no custom logo is saved.
+          }
+          const colorLogo = await fetchStaticAssetDataUrl('/client-logo.png');
+          if (colorLogo) return colorLogo;
+          return fetchStaticAssetDataUrl('/client-logo-white.png');
+        };
         if (!response.ok) {
-          const error = await response.json().catch(() => ({}));
-          throw new Error(error.error || 'ساخت پیش‌نمایش PDF ناموفق بود');
+          if (await confirmSessionExpiry(response)) return;
+          const errorInfo = await response.json().catch(() => ({}));
+          if (response.status === 401) {
+            throw new Error('نشست شما همچنان معتبر است، اما سرویس گزارش درخواست را نپذیرفت؛ اطلاعات ورود پاک نمی‌شود.');
+          }
+          // Cloudflare Workers FREE plan cannot run pdfmake server-side (the
+          // Worker aborts with "exceeded resource limits"). The server answers
+          // with pdfMode:'client' — generate the SAME report in the browser
+          // (unlimited client CPU). Node runtimes never return this marker.
+          if (errorInfo?.pdfMode === 'client' || response.headers.get('x-bankresaneh-pdf-mode') === 'client') {
+            const { generateReportPdfBlob } = await import('@/lib/pdf-client');
+            const [appLogoDataUrl, organizationLogoDataUrl] = await Promise.all([
+              fetchStaticAssetDataUrl('/banke-rasane-logo.png'),
+              fetchSettingsLogoDataUrl(),
+            ]);
+            if (!appLogoDataUrl || !organizationLogoDataUrl) {
+              throw new Error('لوگوی بانک رسانه یا لوگوی سازمان از فایل‌های رسمی پریویو دریافت نشد؛ برای جلوگیری از PDF ناقص، ساخت گزارش متوقف شد.');
+            }
+            const clientBlob = await generateReportPdfBlob({
+              shows: preparedShows,
+              title: effectiveTitle,
+              subtitle: effectiveSubtitle,
+              organization: effectiveOrganization,
+              reportText: effectiveReportText,
+              appLogoDataUrl,
+              organizationLogoDataUrl,
+              reportDate,
+            });
+            applyPreviewBlob(clientBlob);
+            return;
+          }
+          throw new Error(errorInfo.error || 'ساخت پیش‌نمایش PDF ناموفق بود');
         }
         const blob = await response.blob();
         if (blob.type !== 'application/pdf' || blob.size < 8) {
           throw new Error('فایل PDF معتبر برای پیش‌نمایش دریافت نشد');
         }
-        const objectUrl = URL.createObjectURL(blob);
-        if (!controller.signal.aborted) {
-          if (pdfObjectUrlRef.current) URL.revokeObjectURL(pdfObjectUrlRef.current);
-          pdfObjectUrlRef.current = objectUrl;
-          setPdfPreviewBlob(blob);
-          setPdfPreviewUrl(objectUrl);
-          setPdfPreviewKey(previewKey);
-        } else {
-          URL.revokeObjectURL(objectUrl);
-        }
+        applyPreviewBlob(blob);
       } catch (error) {
         if (!controller.signal.aborted || timedOut) {
           setPdfPreviewError(timedOut
-            ? 'ساخت پیش‌نمایش PDF بیش از ۵۵ ثانیه طول کشید. اتصال API یا حجم تصاویر را بررسی کنید و دوباره تلاش کنید.'
+            ? 'ساخت پیش‌نمایش PDF بیش از ۹۰ ثانیه طول کشید. اتصال API یا حجم تصاویر را بررسی کنید و دوباره تلاش کنید.'
             : error instanceof Error ? error.message : 'ساخت پیش‌نمایش PDF ناموفق بود');
         }
       } finally {
@@ -7978,7 +8365,32 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       window.clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [format, shows, title, subtitle, organization, fallbackTitle, fallbackSubtitle, previewKey]);
+  }, [format, shows, generateNonce, fieldsReady, previewKey]);
+
+  // Save the current editable values as the new report defaults.
+  const handleSaveDefaults = async () => {
+    setSavingDefaults(true);
+    setDefaultsStatus(null);
+    try {
+      const res = await fetch('/api/settings/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          title: editTitle,
+          subtitle: editSubtitle,
+          organization: editOrg,
+          reportText: editReportText,
+        }),
+      });
+      if (!res.ok) throw new Error('ذخیره ناموفق بود');
+      setDefaultsStatus({ ok: true, msg: 'تنظیمات پیش‌فرض گزارش ذخیره شد' });
+    } catch {
+      setDefaultsStatus({ ok: false, msg: 'ذخیرهٔ تنظیمات پیش‌فرض ناموفق بود' });
+    } finally {
+      setSavingDefaults(false);
+      window.setTimeout(() => setDefaultsStatus(null), 3000);
+    }
+  };
 
   useEffect(() => () => {
     if (pdfObjectUrlRef.current) URL.revokeObjectURL(pdfObjectUrlRef.current);
@@ -8006,14 +8418,14 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     s.materials || '',
     s.colors || '',
     s.lighting || '',
-    s.operationalCapacity || '',
-    s.summary || '',
-    s.descriptionFa || '',
+    normalizePersianDisplay(s.operationalCapacity || ''),
+    normalizePersianDisplay(s.summary || ''),
+    normalizePersianDisplay(s.descriptionFa || ''),
     (s.tags || []).join('، '),
     s.youtube || '',
     s.imdb || '',
     s.wikipedia || '',
-    s.socialPost || '',
+    normalizePersianDisplay(s.socialPost || ''),
     (s.images || []).map((image) => image.startsWith('data:') ? 'تصویر ذخیره‌شده' : image).join(' | ') || (s.imageSource ? 'تصویر ذخیره‌شده (' + s.imageSource + ')' : ''),
     (s.videos || []).join(' | '),
     s.isFilm ? 'بله' : 'خیر',
@@ -8113,21 +8525,140 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
 
         <div className="p-5">
           <div className="mb-4 p-4 rounded-xl" style={{ background: 'rgba(13, 124, 74,0.08)', border: '1px solid rgba(13, 124, 74,0.2)' }}>
-            <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div className="flex items-center justify-between gap-4 flex-wrap mb-3">
               <div>
                 <div className="text-sm" style={{ color: '#99f6e4' }}>{t('export.programCount')}</div>
                 <div className="text-2xl font-bold" style={{ color: '#54D9C0' }}>{shows.length.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}</div>
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm" style={{ color: '#99f6e4' }}>عنوان گزارش</div>
-                <div className="text-base font-bold" style={{ color: '#f0fdf4' }}>{reportTitle}</div>
-                <div className="text-xs" style={{ color: 'rgba(244,255,255,0.7)' }}>{reportSubtitle} — {reportOrganization}</div>
               </div>
               <div>
                 <div className="text-sm" style={{ color: '#99f6e4' }}>{t('export.format')}</div>
                 <div className="text-2xl font-bold" style={{ color: format === 'pdf' ? '#dc2626' : '#0d7c4a' }}>{format.toUpperCase()}</div>
               </div>
             </div>
+            {format === 'pdf' && (
+              <div className="mt-3 pt-3" style={{ borderTop: '1px solid rgba(13, 124, 74, 0.18)' }}>
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                  <span className="text-xs font-bold" style={{ color: '#99f6e4' }}>📅 تاریخ گزارش (شمسی)</span>
+                  <button
+                    type="button"
+                    onClick={() => setReportDate(todayJalali())}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold"
+                    style={{ background: 'rgba(13,124,74,0.15)', color: '#a7f3d0', border: '1px solid rgba(13,124,74,0.4)' }}
+                  >
+                    امروز
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="block">
+                    <span className="text-[10px] block mb-1" style={{ color: 'rgba(244,255,255,0.55)' }}>روز</span>
+                    <select
+                      value={reportDate.jd}
+                      onChange={(e) => setReportDatePart({ jd: Number(e.target.value) })}
+                      className="w-full px-2 py-2 rounded-lg text-sm"
+                      style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none', direction: 'rtl' }}
+                    >
+                      {Array.from({ length: jalaliMonthLength(reportDate.jy, reportDate.jm) }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d} style={{ color: '#172B22' }}>{faDigits(d)}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] block mb-1" style={{ color: 'rgba(244,255,255,0.55)' }}>ماه</span>
+                    <select
+                      value={reportDate.jm}
+                      onChange={(e) => setReportDatePart({ jm: Number(e.target.value) })}
+                      className="w-full px-2 py-2 rounded-lg text-sm"
+                      style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none', direction: 'rtl' }}
+                    >
+                      {JALALI_MONTHS.map((month, index) => (
+                        <option key={month} value={index + 1} style={{ color: '#172B22' }}>{month}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] block mb-1" style={{ color: 'rgba(244,255,255,0.55)' }}>سال</span>
+                    <select
+                      value={reportDate.jy}
+                      onChange={(e) => setReportDatePart({ jy: Number(e.target.value) })}
+                      className="w-full px-2 py-2 rounded-lg text-sm"
+                      style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none', direction: 'rtl' }}
+                    >
+                      {reportYears.map((y) => (
+                        <option key={y} value={y} style={{ color: '#172B22' }}>{faDigits(y)}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <p className="text-[11px] mt-2" style={{ color: 'rgba(244,255,255,0.55)' }}>
+                  تاریخ درج‌شده در گزارش: {formatJalaliFull(reportDate)}
+                </p>
+              </div>
+            )}
+            {format === 'pdf' && canEditReport && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+                <label className="block">
+                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>عنوان گزارش</span>
+                  <input
+                    type="text"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg text-sm"
+                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>زیرعنوان</span>
+                  <input
+                    type="text"
+                    value={editSubtitle}
+                    onChange={(e) => setEditSubtitle(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg text-sm"
+                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>تهیه‌کننده / سازمان</span>
+                  <input
+                    type="text"
+                    value={editOrg}
+                    onChange={(e) => setEditOrg(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg text-sm"
+                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
+                  />
+                </label>
+                <label className="block sm:col-span-2">
+                  <span className="text-xs block mb-1" style={{ color: '#99f6e4' }}>متن پیش‌فرض گزارش (یادداشت پایانی)</span>
+                  <textarea
+                    value={editReportText}
+                    onChange={(e) => setEditReportText(e.target.value)}
+                    rows={2}
+                    className="w-full px-3 py-2 rounded-lg text-sm resize-y"
+                    style={{ background: 'rgba(255,255,255,0.08)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.35)', outline: 'none' }}
+                  />
+                </label>
+                <div className="sm:col-span-2 flex gap-2 flex-wrap">
+                  <button
+                    onClick={() => setGenerateNonce((n) => n + 1)}
+                    disabled={pdfPreviewLoading}
+                    className="px-4 py-2 rounded-lg text-xs font-bold"
+                    style={{ background: pdfPreviewLoading ? 'rgba(13,124,74,0.2)' : '#075B3B', color: '#fff', opacity: pdfPreviewLoading ? 0.6 : 1 }}
+                  >
+                    {pdfPreviewLoading ? 'در حال ساخت…' : '🔄 به‌روزرسانی پیش‌نمایش'}
+                  </button>
+                  <button
+                    onClick={handleSaveDefaults}
+                    disabled={savingDefaults}
+                    className="px-4 py-2 rounded-lg text-xs font-bold"
+                    style={{ background: 'rgba(13,124,74,0.15)', color: '#a7f3d0', border: '1px solid rgba(13,124,74,0.4)', opacity: savingDefaults ? 0.6 : 1 }}
+                  >
+                    {savingDefaults ? 'در حال ذخیره…' : '💾 ذخیره به‌عنوان پیش‌فرض'}
+                  </button>
+                  {defaultsStatus && (
+                    <span className="text-xs self-center" style={{ color: defaultsStatus.ok ? '#34d399' : '#fca5a5' }}>{defaultsStatus.msg}</span>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {format === 'pdf' && (
@@ -8234,7 +8765,11 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
 // USER SUGGESTIONS — submit for all users, inbox for administrators
 // ============================================
 function SuggestionsView({ currentUser, showToast }: { currentUser: User; showToast: (msg: string) => void }) {
-  const isAdmin = currentUser.role === 'admin' || currentUser.isSuperAdmin === true;
+  const isSuperAdmin = currentUser.isSuperAdmin === true;
+  const isManager = isSuperAdmin || currentUser.role === 'manager';
+  const [settings, setSettings] = useState<{ enabled: boolean; adminViewAllowed: boolean } | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [canViewInbox, setCanViewInbox] = useState(false);
   const [message, setMessage] = useState('');
   const [category, setCategory] = useState('پیشنهاد');
   const [sending, setSending] = useState(false);
@@ -8243,17 +8778,46 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [savingId, setSavingId] = useState<number | null>(null);
   const statusLabels: Record<string, string> = { new: 'جدید', reviewing: 'در حال بررسی', resolved: 'رسیدگی شد', rejected: 'رد شد' };
+  const suggestionsEnabled = settings?.enabled !== false;
+
+  // Load suggestion-box settings, then determine inbox access.
+  const loadSettings = useCallback(async () => {
+    try {
+      const result = await api.getSuggestionsSettings();
+      const next = { enabled: result.enabled, adminViewAllowed: isSuperAdmin && result.adminViewAllowed !== false };
+      setSettings(next);
+      setCanViewInbox(isSuperAdmin || result.canViewInbox === true);
+    } catch (error) {
+      // Defaults if the endpoint is unreachable (e.g. older API service).
+      setSettings({ enabled: true, adminViewAllowed: true });
+      setCanViewInbox(isSuperAdmin);
+    }
+  }, [isSuperAdmin, currentUser.permissions]);
+  useEffect(() => { Promise.resolve().then(() => { void loadSettings(); }); }, [loadSettings]);
+
   const load = useCallback(async () => {
-    if (!isAdmin) return;
+    if (!canViewInbox) return;
     setLoading(true);
     try {
       const result = await api.getSuggestions(150);
       setItems(result.suggestions || []);
       setNotes(Object.fromEntries((result.suggestions || []).map(item => [item.id, item.adminNote || ''])));
-    } catch (error) { showToast(error instanceof Error ? error.message : 'دریافت پیام‌ها ناموفق بود'); }
+    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'دریافت پیام‌ها ناموفق بود'); }
     finally { setLoading(false); }
-  }, [isAdmin, showToast]);
-  useEffect(() => { Promise.resolve().then(() => { void load(); }); }, [load]);
+  }, [canViewInbox, showToast]);
+  useEffect(() => { if (canViewInbox) Promise.resolve().then(() => { void load(); }); }, [load]);
+
+  const saveSetting = async (key: 'enabled' | 'adminViewAllowed', value: boolean) => {
+    setSavingSettings(true);
+    try {
+      const result = await api.updateSuggestionsSettings({ [key]: value });
+      setSettings(result.settings);
+      if (key === 'adminViewAllowed') setCanViewInbox(isSuperAdmin || (result.settings.adminViewAllowed && (currentUser.permissions || []).includes('manage_users')));
+      showToast('تنظیمات ذخیره شد');
+    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'ذخیره تنظیمات ناموفق بود'); }
+    finally { setSavingSettings(false); }
+  };
+
   const submit = async () => {
     if (message.trim().length < 8) { showToast('متن پیام را کامل‌تر بنویسید (حداقل ۸ نویسه)'); return; }
     setSending(true);
@@ -8261,8 +8825,8 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
       const result = await api.submitSuggestion({ message: message.trim(), category });
       setMessage('');
       showToast(result.message || 'پیام برای مدیر ثبت شد');
-      if (isAdmin) await load();
-    } catch (error) { showToast(error instanceof Error ? error.message : 'ثبت پیام ناموفق بود'); }
+      if (canViewInbox) await load();
+    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'ثبت پیام ناموفق بود'); }
     finally { setSending(false); }
   };
   const update = async (item: typeof items[number], status: string) => {
@@ -8271,26 +8835,54 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
       await api.updateSuggestion(item.id, { status, adminNote: notes[item.id] || '' });
       setItems(prev => prev.map(row => row.id === item.id ? { ...row, status, adminNote: notes[item.id] || '' } : row));
       showToast('وضعیت پیام ذخیره شد');
-    } catch (error) { showToast(error instanceof Error ? error.message : 'ذخیره تغییرات ناموفق بود'); }
+    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'ذخیره تغییرات ناموفق بود'); }
     finally { setSavingId(null); }
   };
   return (
     <div className="max-w-5xl mx-auto space-y-5">
-      <section className="premium-glass rounded-2xl p-5 sm:p-7">
-        <div className="flex items-center gap-3 mb-2"><span className="text-2xl">✉️</span><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>پیام و پیشنهاد به مدیر</h2></div>
-        <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیشنهاد، گزارش مشکل یا درخواست خود را مستقیم برای مدیر یا ادمین بفرستید. پیام در سامانه ثبت می‌شود تا قابل پیگیری باشد.</p>
-        <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-3 mb-3">
-          <select value={category} onChange={e => setCategory(e.target.value)} className="rounded-xl px-3 py-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 48 }}>
-            <option value="پیشنهاد">پیشنهاد قابلیت</option><option value="گزارش مشکل">گزارش مشکل</option><option value="درخواست">درخواست</option><option value="سایر">سایر</option>
-          </select>
-          <textarea value={message} onChange={e => setMessage(e.target.value)} rows={4} maxLength={5000} placeholder="پیام خود را اینجا بنویسید…" className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 112 }} />
-        </div>
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <span className="text-xs" style={{ color: '#b6e8d7' }}>{message.length.toLocaleString('fa-IR')} / ۵۰۰۰</span>
-          <button type="button" disabled={sending || message.trim().length < 8} onClick={() => void submit()} className="rounded-xl px-6 py-3 font-bold disabled:opacity-50" style={{ color: '#052e24', background: '#6ee7b7', minHeight: 48 }}>{sending ? 'در حال ارسال…' : 'ارسال پیام به مدیر'}</button>
-        </div>
-      </section>
-      {isAdmin && <section className="premium-glass rounded-2xl p-5 sm:p-7">
+      {/* Manager settings panel — enable/disable + admin view permission */}
+      {isManager && settings && (
+        <section className="premium-glass rounded-2xl p-5 sm:p-7">
+          <div className="flex items-center gap-3 mb-4"><span className="text-2xl">⚙️</span><h3 className="text-lg font-extrabold" style={{ color: '#f0fdf4' }}>تنظیمات صندوق پیشنهادات</h3></div>
+          <div className="space-y-3">
+            <label className="flex items-center gap-3 cursor-pointer" style={{ minHeight: 44 }}>
+              <input type="checkbox" checked={settings.enabled} disabled={savingSettings} onChange={e => void saveSetting('enabled', e.target.checked)} style={{ width: 20, height: 20, accentColor: '#10b981' }} />
+              <span className="text-sm" style={{ color: '#f0fdf4' }}>فعال بودن ثبت پیشنهاد برای کاربران</span>
+            </label>
+            <label className="flex items-center gap-3 cursor-pointer" style={{ minHeight: 44 }}>
+              <input type="checkbox" checked={settings.adminViewAllowed} disabled={savingSettings} onChange={e => void saveSetting('adminViewAllowed', e.target.checked)} style={{ width: 20, height: 20, accentColor: '#10b981' }} />
+              <span className="text-sm" style={{ color: '#f0fdf4' }}>اجازه مشاهده صندوق پیام‌ها برای ادمین‌ها (غیر از مدیر سیستم)</span>
+            </label>
+            <p className="text-xs" style={{ color: '#b6e8d7', lineHeight: 1.7 }}>مدیر سیستم همیشه می‌تواند صندوق را ببیند. با فعال کردن گزینهٔ دوم، ادمین‌هایی که مجوز مدیریت کاربران دارند هم می‌توانند پیام‌ها را ببینند و وضعیتشان را تغییر دهند.</p>
+          </div>
+        </section>
+      )}
+
+      {/* Submission form — only if suggestions are enabled */}
+      {suggestionsEnabled && (
+        <section className="premium-glass rounded-2xl p-5 sm:p-7">
+          <div className="flex items-center gap-3 mb-2"><span className="text-2xl">✉️</span><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>پیام و پیشنهاد به مدیر</h2></div>
+          <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیشنهاد، گزارش مشکل یا درخواست خود را مستقیم برای مدیر یا ادمین بفرستید. پیام در سامانه ثبت می‌شود تا قابل پیگیری باشد.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-3 mb-3">
+            <select value={category} onChange={e => setCategory(e.target.value)} className="rounded-xl px-3 py-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 48 }}>
+              <option value="پیشنهاد">پیشنهاد قابلیت</option><option value="گزارش مشکل">گزارش مشکل</option><option value="درخواست">درخواست</option><option value="سایر">سایر</option>
+            </select>
+            <textarea value={message} onChange={e => setMessage(e.target.value)} rows={4} maxLength={5000} placeholder="پیام خود را اینجا بنویسید…" className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 112 }} />
+          </div>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <span className="text-xs" style={{ color: '#b6e8d7' }}>{message.length.toLocaleString('fa-IR')} / ۵۰۰۰</span>
+            <button type="button" disabled={sending || message.trim().length < 8} onClick={() => void submit()} className="rounded-xl px-6 py-3 font-bold disabled:opacity-50" style={{ color: '#052e24', background: '#6ee7b7', minHeight: 48 }}>{sending ? 'در حال ارسال…' : 'ارسال پیام به مدیر'}</button>
+          </div>
+        </section>
+      )}
+      {!suggestionsEnabled && !canViewInbox && (
+        <section className="premium-glass rounded-2xl p-5 sm:p-7 text-center">
+          <p className="text-sm" style={{ color: '#c8f7e8' }}>ثبت پیشنهاد فعلاً توسط مدیر غیرفعال شده است.</p>
+        </section>
+      )}
+
+      {/* Inbox — only for users with view permission */}
+      {canViewInbox && <section className="premium-glass rounded-2xl p-5 sm:p-7">
         <div className="flex items-center justify-between gap-3 mb-4"><h3 className="font-extrabold text-lg" style={{ color: '#f0fdf4' }}>صندوق پیام کاربران ({items.length.toLocaleString('fa-IR')})</h3><button type="button" onClick={() => void load()} disabled={loading} className="rounded-lg px-4 py-2 font-bold" style={{ background: 'rgba(255,255,255,.16)', color: '#fff', minHeight: 42 }}>{loading ? 'در حال دریافت…' : 'به‌روزرسانی'}</button></div>
         {loading && <p style={{ color: '#d1fae5' }}>در حال دریافت پیام‌ها…</p>}
         {!loading && items.length === 0 && <p className="text-sm" style={{ color: '#c8f7e8' }}>هنوز پیامی ثبت نشده است.</p>}
@@ -8321,7 +8913,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
     text: talkShows.filter(s => s.source === 'متن').length,
     uploaded: uploadedShows.length,
     genres: new Set(talkShows.map(s => s.category)).size,
-    withImages: talkShows.filter(s => s.images && s.images.length > 0).length,
+    withImages: talkShows.filter(s => (s.programImages && s.programImages.length > 0) || (s.images && s.images.length > 0)).length,
   };
 
   // ---------- Report defaults (title/subtitle/organization) ----------
@@ -8423,6 +9015,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
   const reports = [
     { id: 1, title: t('reports.report1Title'), type: 'pdf', count: stats.total, date: '۱۴۰۴/۰۸/۲۵' },
     { id: 2, title: t('reports.report2Title'), type: 'excel', count: stats.uploaded, date: '۱۴۰۴/۰۸/۲۵' },
+    { id: 3, title: t('reports.report3Title'), type: 'excel', count: stats.total, date: '۱۴۰۴/۰۸/۲۵' },
   ];
 
   return (
@@ -8639,6 +9232,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
                       let shows: TalkShow[] = [];
                       if (r.id === 1) shows = talkShows;
                       else if (r.id === 2) shows = talkShows.filter(s => uploadedShows.includes(s.num));
+                      else if (r.id === 3) shows = talkShows;
                       if (shows.length === 0) { showToast(t('reports.noPrograms')); return; }
                       // Pass through the currently-edited defaults so the PDF
                       // preview + export reflect them even before saving.
@@ -8796,7 +9390,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
   const [avatar, setAvatar] = useState(currentUser.avatar || '');
   const [saving, setSaving] = useState(false);
 
-  const roleLabels: Record<string, string> = { admin: 'مدیر سیستم', editor: 'ویراستار', viewer: 'بیننده' };
+  const roleLabels: Record<string, string> = { admin: 'مدیر سیستم', manager: 'مدیر', viewer: 'بیننده' };
 
   const handleSave = async () => {
     setSaving(true);
@@ -8881,8 +9475,8 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
         <span
           style={{
             fontSize: '11px', fontWeight: 700, padding: '4px 12px', borderRadius: '999px',
-            background: currentUser.role === 'admin' ? 'rgba(220, 38, 38, 0.3)' : currentUser.role === 'editor' ? 'rgba(245, 158, 11, 0.3)' : 'rgba(34, 185, 154, 0.3)',
-            color: currentUser.role === 'admin' ? '#fca5a5' : currentUser.role === 'editor' ? '#fcd34d' : '#54D9C0',
+            background: currentUser.role === 'admin' ? 'rgba(220, 38, 38, 0.3)' : currentUser.role === 'manager' ? 'rgba(245, 158, 11, 0.3)' : 'rgba(34, 185, 154, 0.3)',
+            color: currentUser.role === 'admin' ? '#fca5a5' : currentUser.role === 'manager' ? '#fcd34d' : '#54D9C0',
           }}
         >
           {roleLabels[currentUser.role] || currentUser.role}
@@ -9180,7 +9774,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                   {report.onlineUsers.map((u: any) => (
                     <div key={u.id} className="flex items-center justify-between py-1.5" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                       <div className="flex items-center gap-2">
-                        <span style={{ fontSize: '16px' }}>{u.role === 'admin' ? '👑' : u.role === 'editor' ? '✏️' : '👁'}</span>
+                        <span style={{ fontSize: '16px' }}>{u.role === 'admin' ? '👑' : u.role === 'manager' ? '✏️' : '👁'}</span>
                         <span style={{ color: '#f0fdf4', fontWeight: 600, fontSize: '13px' }}>{u.name || u.username}</span>
                         <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: '11px' }}>@{u.username}</span>
                       </div>
@@ -9525,8 +10119,10 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
     }
   };
 
-  // Super admins have all permissions and cannot be modified
+  // Managers may explicitly restrict an admin account; manager and super-admin roles stay fixed.
   const isSuper = user.isSuperAdmin;
+  const canEditAdminPermissions = currentUser.role === 'manager' && user.role === 'admin' && !isSuper;
+  const isRoleFixed = user.role !== 'viewer' && !canEditAdminPermissions;
 
   return (
     <div className="p-3 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)' }}>
@@ -9534,25 +10130,30 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
         {lang === 'fa' ? 'اختیارات دسترسی' : 'Permissions'}
         {isSuper && <span className="mr-2 text-[10px]" style={{ color: '#10b981' }}>({lang === 'fa' ? 'مدیر اصلی — همه اختیارات' : 'Super admin — all permissions'})</span>}
       </div>
+      {isRoleFixed && !isSuper && (
+        <div className="text-xs mb-2" style={{ color: 'rgba(244,255,255,0.65)' }}>
+          {lang === 'fa' ? 'دسترسی این نقش به‌صورت ثابت و بر اساس سطح نقش تعیین می‌شود.' : 'Permissions are fixed by this role.'}
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {Object.keys(PERMISSION_LABELS).map(perm => {
+        {Object.keys(PERMISSION_LABELS).filter(perm => canEditAdminPermissions || (user.role === 'viewer' && perm === 'export_reports')).map(perm => {
           const label = lang === 'fa' ? PERMISSION_LABELS[perm].fa : PERMISSION_LABELS[perm].en;
-          const checked = isSuper || perms.has(perm);
+          const checked = isSuper || (isRoleFixed ? (user.role === 'admin' || user.role === 'manager') : perms.has(perm));
           return (
             <label
               key={perm}
               className="flex items-center gap-2 p-2 rounded-lg cursor-pointer transition-colors"
               style={{
                 background: checked ? 'rgba(16, 185, 129, 0.08)' : 'transparent',
-                opacity: isSuper ? 0.6 : 1,
-                cursor: isSuper ? 'not-allowed' : 'pointer',
+                opacity: isSuper || isRoleFixed ? 0.6 : 1,
+                cursor: isSuper || isRoleFixed ? 'not-allowed' : 'pointer',
               }}
             >
               <input
                 type="checkbox"
                 checked={checked}
-                disabled={isSuper}
-                onChange={() => !isSuper && toggle(perm)}
+                disabled={isSuper || isRoleFixed}
+                onChange={() => !isSuper && !isRoleFixed && toggle(perm)}
                 style={{ accentColor: '#10b981', width: '16px', height: '16px' }}
               />
               <span className="text-xs" style={{ color: checked ? '#10b981' : 'rgba(244, 255, 255, 0.7)' }}>
@@ -9694,14 +10295,23 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
     }
   };
 
-  const roleLabel: Record<string, string> = { admin: 'مدیر', editor: 'ویراستار', viewer: 'بیننده' };
+  const handleResetPassword = async (u: User) => {
+    const nextPassword = window.prompt(`رمز جدید برای «${u.username}» را وارد کنید (حداقل ۸ نویسه):`);
+    if (nextPassword === null) return;
+    if (nextPassword.length < 8) { showToast('رمز عبور باید حداقل ۸ نویسه باشد'); return; }
+    if (!window.confirm(`رمز عبور کاربر «${u.username}» بازنشانی شود؟ نشست‌های فعال او باطل خواهند شد.`)) return;
+    try { await api.updateUser(u.id, { newPassword: nextPassword }); showToast(`رمز عبور «${u.username}» بازنشانی شد`); }
+    catch (e: any) { showToast(e?.message || 'بازنشانی رمز عبور ناموفق بود'); }
+  };
+
+  const roleLabel: Record<string, string> = { admin: 'ادمین', manager: 'مدیر', viewer: 'کاربر مشاهده‌گر' };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div>
         <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>👥 مدیریت کاربران</h3>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          افزودن، حذف یا تغییر نقش کاربران سیستم. نقش‌ها: مدیر (دسترسی کامل)، ویراستار (افزودن/ویرایش برنامه‌ها)، بیننده (فقط مشاهده).
+          افزودن، حذف یا تغییر نقش کاربران سیستم. نقش‌ها: ادمین و مدیر (دسترسی مدیریتی متناسب با نقش)، کاربر مشاهده‌گر (فقط امکانات مجاز مشاهده).
         </p>
       </div>
 
@@ -9850,8 +10460,8 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
             }}
           >
             <option value="viewer" style={{ background: '#0a1f14', color: '#f0fdf4' }}>بیننده (فقط مشاهده)</option>
-            <option value="editor" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ویراستار (افزودن/ویرایش)</option>
-            <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر (دسترسی کامل)</option>
+            {(currentUser.role === 'admin' || currentUser.isSuperAdmin) && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر (دسترسی مدیریتی)</option>}
+            <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین (دسترسی کامل)</option>
           </select>
         </div>
         <button
@@ -9894,9 +10504,9 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                 <div
                   className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 font-bold text-sm"
                   style={{
-                    background: u.role === 'admin' ? 'rgba(220, 38, 38, 0.15)' : u.role === 'editor' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(13, 124, 74, 0.15)',
-                    color: u.role === 'admin' ? '#dc2626' : u.role === 'editor' ? '#d97706' : '#0d7c4a',
-                    border: `1px solid ${u.role === 'admin' ? 'rgba(220, 38, 38, 0.35)' : u.role === 'editor' ? 'rgba(245, 158, 11, 0.35)' : 'rgba(13, 124, 74, 0.35)'}`,
+                    background: u.role === 'admin' ? 'rgba(220, 38, 38, 0.15)' : u.role === 'manager' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(13, 124, 74, 0.15)',
+                    color: u.role === 'admin' ? '#dc2626' : u.role === 'manager' ? '#d97706' : '#0d7c4a',
+                    border: `1px solid ${u.role === 'admin' ? 'rgba(220, 38, 38, 0.35)' : u.role === 'manager' ? 'rgba(245, 158, 11, 0.35)' : 'rgba(13, 124, 74, 0.35)'}`,
                   }}
                 >
                   {(u.name || u.username).charAt(0).toUpperCase()}
@@ -9925,7 +10535,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                 <select
                   value={u.role}
                   onChange={(e) => handleChangeRole(u, e.target.value)}
-                  disabled={u.id === currentUser.id || u.isSuperAdmin}
+                  disabled={u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)}
                   style={{
                     background: 'rgba(255, 255, 255, 0.1)',
                     border: '1px solid rgba(255, 255, 255, 0.25)',
@@ -9935,17 +10545,17 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     color: '#f0fdf4',
                     outline: 'none',
                     fontFamily: 'inherit',
-                    cursor: (u.id === currentUser.id || u.isSuperAdmin) ? 'not-allowed' : 'pointer',
-                    opacity: (u.id === currentUser.id || u.isSuperAdmin) ? 0.6 : 1,
+                    cursor: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)) ? 'not-allowed' : 'pointer',
+                    opacity: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)) ? 0.6 : 1,
                   }}
                   title={u.isSuperAdmin ? t('settings.users.cannotChangeSuper') : u.id === currentUser.id ? 'نمی‌توانید نقش خودتان را تغییر دهید' : 'تغییر نقش'}
                 >
                   <option value="viewer" style={{ background: '#0a1f14', color: '#f0fdf4' }}>بیننده</option>
-                  <option value="editor" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ویراستار</option>
-                  <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>
+                  {(currentUser.role === 'admin' || currentUser.isSuperAdmin) && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>}
+                  <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین</option>
                 </select>
                 {/* Suspend/Activate button — only for admins, not for super admin or self */}
-                {currentUser.isSuperAdmin && u.role === 'admin' && !u.isSuperAdmin && u.id !== currentUser.id && (
+                {(currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin) && !u.isSuperAdmin && u.id !== currentUser.id && !(currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) && !(currentUser.role === 'manager' && u.role === 'manager') && (
                   <button
                     onClick={() => handleToggleSuspend(u)}
                     className="p-2 rounded-lg transition-colors flex-shrink-0"
@@ -9968,16 +10578,21 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     )}
                   </button>
                 )}
-                {/* Delete button — disabled for super admin and self */}
+                {(currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin) && u.id !== currentUser.id && !u.isSuperAdmin && !(currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) && !(currentUser.role === 'manager' && u.role === 'manager') && (
+                  <button onClick={() => handleResetPassword(u)} className="px-2.5 py-2 rounded-lg text-xs font-bold flex-shrink-0" style={{ color: '#fcd34d', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)' }}>
+                    🔑 بازنشانی رمز
+                  </button>
+                )}
+                {/* Delete button — disabled for super admin, self, and protected manager accounts */}
                 <button
                   onClick={() => handleDelete(u)}
-                  disabled={u.id === currentUser.id || u.isSuperAdmin}
+                  disabled={u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)}
                   className="p-2 rounded-lg transition-colors flex-shrink-0"
                   style={{
-                    color: (u.id === currentUser.id || u.isSuperAdmin) ? 'rgba(107, 143, 122, 0.4)' : '#dc2626',
-                    background: (u.id === currentUser.id || u.isSuperAdmin) ? 'transparent' : 'rgba(220, 38, 38, 0.1)',
+                    color: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager')) ? 'rgba(107, 143, 122, 0.4)' : '#dc2626',
+                    background: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager')) ? 'transparent' : 'rgba(220, 38, 38, 0.1)',
                     border: '1px solid rgba(220, 38, 38, 0.25)',
-                    cursor: (u.id === currentUser.id || u.isSuperAdmin) ? 'not-allowed' : 'pointer',
+                    cursor: (u.id === currentUser.id || u.isSuperAdmin || false) ? 'not-allowed' : 'pointer',
                     opacity: (u.id === currentUser.id || u.isSuperAdmin) ? 0.4 : 1,
                   }}
                   title={u.isSuperAdmin ? t('settings.users.cannotDeleteSuper') : u.id === currentUser.id ? 'نمی‌توانید خودتان را حذف کنید' : `حذف ${u.username}`}
@@ -9987,9 +10602,10 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                   </svg>
                 </button>
-              {/* Permissions panel for admins (super admin can edit, others see read-only) */}
-              {u.role === 'admin' && currentUser.isSuperAdmin && !u.isSuperAdmin && (
+              {/* Viewer PDF export permission is managed by admins only. */}
+              {((u.role === 'viewer' && (currentUser.role === 'admin' || currentUser.role === 'manager')) || (u.role === 'admin' && currentUser.role === 'manager')) && !u.isSuperAdmin && (
                 <PermissionsPanel
+                  key={`${u.id}-${(u.permissions || []).join(',')}`}
                   user={u}
                   currentUser={currentUser}
                   onSaved={(perms) => {
@@ -9998,8 +10614,8 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                   }}
                 />
               )}
-              {/* Read-only permissions display for non-super-admin viewers */}
-              {u.role === 'admin' && !currentUser.isSuperAdmin && u.permissions && u.permissions.length > 0 && (
+              {/* Show the viewer's explicitly granted PDF export permission. */}
+              {u.role === 'viewer' && u.permissions && u.permissions.length > 0 && (
                 <div className="w-full mt-2 p-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)' }}>
                   <div className="text-[10px] font-bold mb-1" style={{ color: '#54D9C0' }}>اختیارات:</div>
                   <div className="flex flex-wrap gap-1">
@@ -10194,7 +10810,7 @@ function SettingsPasswordTab({
       <div>
         <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>🔑 تغییر رمز عبور</h3>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          رمز عبور خود را تغییر دهید. پس از تغییر، تمام نشست‌های فعال شما باطل شده و باید دوباره وارد شوید.
+          برای حفظ امنیت، نشست‌های قبلی باطل می‌شوند و پس از تغییر رمز، همین نشست با توکن تازه ادامه پیدا می‌کند.
         </p>
       </div>
 
@@ -10208,14 +10824,15 @@ function SettingsPasswordTab({
       </div>
 
       {[
-        { label: 'رمز فعلی', val: oldPw, set: setOldPw },
-        { label: 'رمز جدید', val: newPw, set: setNewPw },
-        { label: 'تکرار رمز جدید', val: confirmPw, set: setConfirmPw },
+        { label: 'رمز فعلی', testId: 'password-change-old', val: oldPw, set: setOldPw },
+        { label: 'رمز جدید', testId: 'password-change-new', val: newPw, set: setNewPw },
+        { label: 'تکرار رمز جدید', testId: 'password-change-confirm', val: confirmPw, set: setConfirmPw },
       ].map((f, i) => (
         <div key={i}>
           <label className="block text-sm font-bold mb-2" style={{ color: '#f0fdf4' }}>{f.label}</label>
           <div className="relative">
             <input
+              data-testid={f.testId}
               type={showPw ? 'text' : 'password'}
               dir="ltr"
               value={f.val}
@@ -10255,6 +10872,7 @@ function SettingsPasswordTab({
       )}
 
       <button
+        data-testid="password-change-submit"
         onClick={handleChange}
         disabled={saving}
         className="px-4 py-2.5 rounded-xl text-sm font-bold transition-all"
