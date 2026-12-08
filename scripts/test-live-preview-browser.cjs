@@ -261,6 +261,13 @@ let browser;
       // Exercise the same browser canvas composer used by the social publish
       // preview. No post is sent to Bale/Telegram during acceptance.
       const socialCover = await page.evaluate(async () => {
+        for (const asset of ['/banke-rasane-logo.png', '/client-logo-white.png', '/social-banner-template.png']) {
+          const response = await fetch(asset, { cache: 'no-store' });
+          const blob = await response.blob();
+          if (!response.ok || !blob.type.toLowerCase().startsWith('image/') || blob.size < 100) {
+            throw new Error('Required social-cover asset is missing or not an image: ' + asset);
+          }
+        }
         const sample = document.createElement('canvas');
         sample.width = 1920;
         sample.height = 1080;
@@ -270,14 +277,34 @@ let browser;
         context.fillRect(0, 0, sample.width, sample.height);
         const compose = window.__bankresanehComposeSocialCover;
         if (typeof compose !== 'function') throw new Error('The live social-cover composer is unavailable');
-        return await compose({ coverDataUrl: sample.toDataURL('image/png'), organizationLogoUrl: '/client-logo-white.png' });
+        const dataUrl = await compose({ coverDataUrl: sample.toDataURL('image/png'), organizationLogoUrl: '/client-logo-white.png' });
+        const image = new Image();
+        image.src = dataUrl;
+        await image.decode();
+        const check = document.createElement('canvas');
+        check.width = 1920;
+        check.height = 1080;
+        const checkContext = check.getContext('2d', { willReadFrequently: true });
+        if (!checkContext) throw new Error('Cannot inspect the rendered social cover');
+        checkContext.drawImage(image, 0, 0);
+        const frame = checkContext.getImageData(530, 570, 1390, 420).data;
+        let goldPixels = 0;
+        for (let i = 0; i < frame.length; i += 4) {
+          const red = frame[i], green = frame[i + 1], blue = frame[i + 2];
+          if (red > green * 1.05 && green > blue * 1.1 && red > 100) goldPixels += 1;
+        }
+        const center = [...checkContext.getImageData(1229, 720, 1, 1).data].slice(0, 3);
+        return { dataUrl, goldPixels, center };
       });
-      assert.match(socialCover, /^data:image\\/jpeg;base64,/i, 'Live social preview must produce a JPEG cover');
-      const socialBytes = Buffer.from(socialCover.split(',')[1], 'base64');
+      assert.match(socialCover.dataUrl, /^data:image\\/jpeg;base64,/i, 'Live social preview must produce a JPEG cover');
+      const socialBytes = Buffer.from(socialCover.dataUrl.split(',')[1], 'base64');
       assert.equal(socialBytes[0], 0xff, 'Live social cover must start with JPEG SOI');
       assert.equal(socialBytes[1], 0xd8, 'Live social cover must start with JPEG SOI');
       assert.ok(socialBytes.length > 50_000, 'Live social cover must include artwork, floating frame and logos');
-      diagnostics.socialCover = { result: 'PASS', bytes: socialBytes.length, realPublishAttempted: false };
+      assert.ok(socialCover.goldPixels > 100, 'Live social cover must visibly retain the approved metallic-gold frame');
+      assert.ok(Math.abs(socialCover.center[0] - 20) < 20 && Math.abs(socialCover.center[1] - 100) < 20 && Math.abs(socialCover.center[2] - 200) < 20,
+        'Live social cover must keep the central programme photograph unobstructed without the old banner');
+      diagnostics.socialCover = { result: 'PASS', bytes: socialBytes.length, goldPixels: socialCover.goldPixels, realPublishAttempted: false };
     } else {
       diagnostics.authenticatedArchive = { result: 'NOT_RUN', reason: 'Set PREVIEW_ADMIN_USERNAME and PREVIEW_ADMIN_PASSWORD GitHub Actions secrets to verify the authenticated archive in the live preview.' };
       console.warn('Authenticated archive acceptance NOT RUN: preview admin secrets are not configured.');
