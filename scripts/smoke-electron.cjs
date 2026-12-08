@@ -3,6 +3,7 @@
 const { spawn, execFileSync } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 const http = require('node:http');
 
 // Use the executable path passed as a CLI argument or the BANKRESANEH_EXE env
@@ -19,7 +20,11 @@ if (process.env.BANKRESANEH_EXE || process.argv[2]) {
   process.stdout.write('No executable argument — falling back to win-unpacked build: ' + executable + '\n');
 }
 let spawnError = null;
-const child = spawn(executable, ['--disable-gpu', '--no-sandbox', '--enable-logging=stderr', '--remote-debugging-port=9229'], {
+// Every smoke run must start with a clean profile. Previous acceptance runs can
+// leave a valid session in APPDATA, which hides the login form and makes this
+// fresh-install check nondeterministic.
+const smokeUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bankresaneh-smoke-userdata-'));
+const child = spawn(executable, [`--user-data-dir=${smokeUserDataDir}`, '--disable-gpu', '--no-sandbox', '--enable-logging=stderr', '--remote-debugging-port=9229'], {
   stdio: ['ignore', 'pipe', 'pipe'],
   windowsHide: false,
   env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
