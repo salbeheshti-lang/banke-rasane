@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import ZAI from 'z-ai-web-dev-sdk';
 import { gatePermissionAny, getApiBaseForRequest } from '@/lib/server-auth';
 import { fixZwnj } from '@/lib/persian-text';
+import { translateWithGoogle } from '@/lib/translation-fallback';
 export const runtime = 'nodejs';
 
 // Translation endpoint for the BankResaneh show editor.
@@ -256,13 +257,18 @@ export async function POST(request: NextRequest) {
 
     // --- 6. Fallback engine: free MyMemory, per field ---
     let usedFallback = false;
+    let usedGoogleFallback = false;
     if (!parsed) {
       usedFallback = true;
       parsed = {};
       for (const [key, value] of Object.entries(toTranslate)) {
-        const translated = await translateWithMyMemory(key, value);
+        let translated = await translateWithMyMemory(key, value);
         if (translated === null) {
-          warnings.push(`field "${key}": سرویس ترجمه پاسخ نداد؛ متن اصلی حفظ شد`);
+          translated = await translateWithGoogle(value);
+          if (translated !== null) usedGoogleFallback = true;
+        }
+        if (translated === null) {
+          warnings.push(`field "${key}": سرویس‌های ترجمه پاسخ ندادند؛ متن اصلی حفظ شد`);
           continue;
         }
         parsed[key] = translated;
@@ -299,7 +305,7 @@ export async function POST(request: NextRequest) {
       translations,
       warnings,
       serviceError,
-      engine: usedFallback ? 'mymemory' : 'llm',
+      engine: usedGoogleFallback ? 'google-gtx' : usedFallback ? 'mymemory' : 'llm',
       translatedCount: Object.keys(translations).length,
       preservedFields: Array.from(PRESERVED_FIELDS),
       originalTitlePreserved: PRESERVE_ORIGINAL_TITLE,

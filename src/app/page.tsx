@@ -4336,7 +4336,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
 
         <div className="flex items-center justify-between text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
           <span className="truncate" title={show.category}>
-            {show.category.replace(/^\d+\.\s*/, '').substring(0, 18)}
+            {show.category.replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').substring(0, 18)}
           </span>
           <span className="font-bold" style={{ color: '#54D9C0' }}>#{show.num.toLocaleString('fa-IR')}</span>
         </div>
@@ -7003,7 +7003,8 @@ async function createBrandedSocialCoverDataUrl(source: string, show?: TalkShow):
   const resolved = await resolveSocialArtwork(source, show);
   const [artwork, organizationLogo] = await Promise.all([
     loadSocialImage(resolved),
-    loadSocialImage(CLIENT_BRANDING.logoWhitePath),
+    loadSocialImage(CLIENT_BRANDING.logoWhitePath).catch(() =>
+      loadSocialImage(CLIENT_BRANDING.logoColorPath)),
   ]);
   const canvas = await composeSocialCover16x9({ cover: artwork, organizationLogo });
   return canvas.toDataURL('image/jpeg', 0.92);

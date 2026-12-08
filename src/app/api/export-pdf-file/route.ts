@@ -7,23 +7,40 @@ import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-function getClientLogoDataUrl(): string {
-  const fileName = path.basename(CLIENT_BRANDING.logoColorPath);
-  const candidate = path.join(process.cwd(), 'public', fileName);
+async function fetchStaticAssetAsDataUrl(request: NextRequest, assetPath: string): Promise<string> {
+  const normalizedPath = assetPath.replace(/^\/+/, '');
   try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without optional client branding. */ }
-  console.warn('[PDF] Client logo not found in packaged public paths');
+    const candidate = path.join(process.cwd(), 'public', normalizedPath);
+    if (fs.existsSync(candidate)) {
+      const bytes = fs.readFileSync(candidate);
+      if (bytes.byteLength >= 100) {
+        const ext = path.extname(normalizedPath).slice(1).toLowerCase();
+        const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+        return `data:${mime};base64,${bytes.toString('base64')}`;
+      }
+    }
+  } catch { /* try the deployed static-asset origin below */ }
+  try {
+    const assetUrl = new URL('/' + normalizedPath, request.nextUrl.origin);
+    const response = await fetch(assetUrl, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+    if (response.ok) {
+      const mime = (response.headers.get('content-type') || 'image/png').split(';')[0].trim();
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.byteLength >= 100 && /^image\//i.test(mime)) {
+        return `data:${mime};base64,${bytes.toString('base64')}`;
+      }
+    }
+  } catch { /* fail closed rather than returning an unbranded report */ }
+  console.error('[PDF] Required official logo asset is unavailable:', normalizedPath);
   return '';
 }
 
-function getAppLogoDataUrl(): string {
-  const candidate = path.join(process.cwd(), 'public', 'banke-rasane-logo.png');
-  try {
-    if (fs.existsSync(candidate)) return `data:image/png;base64,${fs.readFileSync(candidate).toString('base64')}`;
-  } catch { /* The report can still be generated without the optional app logo. */ }
-  console.warn('[PDF] BankResaneh app logo not found in packaged public paths');
-  return '';
+function getClientLogoDataUrl(request: NextRequest): Promise<string> {
+  return fetchStaticAssetAsDataUrl(request, path.basename(CLIENT_BRANDING.logoColorPath));
+}
+
+function getAppLogoDataUrl(request: NextRequest): Promise<string> {
+  return fetchStaticAssetAsDataUrl(request, 'banke-rasane-logo.png');
 }
 
 type ShowRow = {
@@ -114,11 +131,10 @@ export async function POST(request: NextRequest) {
         logoDataUrl = `data:${mime};base64,${logoBytes.toString('base64')}`;
       }
     }
-    const clientLogoDataUrl = getClientLogoDataUrl();
-    const appLogoDataUrl = getAppLogoDataUrl();
+    const [clientLogoDataUrl, appLogoDataUrl] = await Promise.all([getClientLogoDataUrl(request), getAppLogoDataUrl(request)]);
     const categories = new Map<string, number>();
     for (const show of shows) {
-      const category = text(show.category, 'سایر').replace(/^\d+\.\s*/, '');
+      const category = text(show.category, 'سایر').replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '');
       categories.set(category, (categories.get(category) || 0) + 1);
     }
     const categoryRows = [...categories.entries()]
@@ -155,9 +171,12 @@ export async function POST(request: NextRequest) {
     const brandGreen = '#075B3B';
     const lightGreen = '#E8F5EE';
 
-    // Repeat the first selected programme's artwork and the organization logo
-    // in the running header on every content page. The app logo remains on cover.
+    // Keep both official brand logos in every running header. Programme artwork
+    // is deliberately excluded from all PDF pages.
     const organizationLogoDataUrl = logoDataUrl || clientLogoDataUrl;
+    if (!appLogoDataUrl || !organizationLogoDataUrl) {
+      return NextResponse.json({ error: 'لوگوی رسمی بانک رسانه یا سازمان برای PDF در دسترس نیست؛ فایل ناقص ساخته نشد.' }, { status: 503 });
+    }
     const headerColumns: any[] = [];
     if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, fit: [24, 24], alignment: 'right', margin: [0, 0, 0, 0] });
     headerColumns.push({
@@ -325,7 +344,7 @@ export async function POST(request: NextRequest) {
               ...shows.map((show, index) => [
                 (index + 1).toLocaleString('fa-IR'),
                 text(show.name),
-                text(show.category),
+                text(show.category).replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, ''),
                 [
                   `کشور: ${text(show.country)}`,
                   `منبع: ${text(show.source)}`,
