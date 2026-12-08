@@ -4655,7 +4655,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           {/* Persian description */}
           <div className="mb-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
             <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه</h4>
-            <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.8 }}>{normalizePersianDisplay(show.descriptionFa || '')}</p>
+            <p dir="rtl" style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap', textAlign: 'right', overflowWrap: 'anywhere' }}>{normalizePersianDisplay(show.descriptionFa || '')}</p>
           </div>
 
           <section className="mb-6 p-4 rounded-xl" style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.24)' }}>
@@ -5641,7 +5641,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         <div>
           <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه (فارسی)</label>
           <textarea
-            value={form.descriptionFa || ''}
+            value={normalizePersianDisplay(form.descriptionFa || '')}
             onChange={(e) => setForm({ ...form, descriptionFa: e.target.value })}
             placeholder="توضیحات فارسی دربارهٔ برنامه — چه برنامه‌ای است، چه محتوایی دارد..."
             rows={3}
@@ -5655,6 +5655,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               fontFamily: 'inherit',
               outline: 'none',
               resize: 'vertical',
+              direction: 'rtl',
+              textAlign: 'right',
+              lineHeight: 1.9,
+              whiteSpace: 'pre-wrap',
             }}
           />
         </div>
