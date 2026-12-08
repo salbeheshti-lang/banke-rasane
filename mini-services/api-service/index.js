@@ -2086,7 +2086,7 @@ const server = Bun.serve({
     // ----- Shared genre file attachments (admin/manager upload, all users download) -----
     const genreFileMatch = pathname.match(/^\/api\/genres\/([a-zA-Z0-9_-]{1,64})\/file$/);
     if (genreFileMatch && method === 'GET') {
-      const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'viewer']);
       if (!user) return permissionFailure(req, 'برای دریافت فایل وارد شوید');
       const genreId = genreFileMatch[1];
       const file = db.prepare('SELECT file_name, mime_type, data, media_id, size, updated_at FROM genre_files WHERE genre_id = ?').get(genreId);
@@ -2179,7 +2179,7 @@ const server = Bun.serve({
     }
 
     if (genreFileMatch && method === 'DELETE') {
-      const user = requireRole(req, ['admin', 'manager', 'editor']);
+      const user = requireRole(req, ['admin', 'manager']);
       if (!user) return permissionFailure(req, 'فقط مدیر یا ادمین می‌تواند فایل ژانر را حذف کند');
       const previous = db.prepare('SELECT media_id FROM genre_files WHERE genre_id = ?').get(genreFileMatch[1]);
       const result = db.prepare('DELETE FROM genre_files WHERE genre_id = ?').run(genreFileMatch[1]);
@@ -2584,7 +2584,7 @@ const server = Bun.serve({
 
     // ----- Persian full-text archive search with bounded pagination -----
     if (pathname === '/api/shows/search' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
 
       const normalize = (value) => String(value || '').normalize('NFKC').toLowerCase()
@@ -2656,7 +2656,7 @@ const server = Bun.serve({
     // The default (no params) returns page 1 limit 100 so existing callers
     // that ignore pagination still get a useful first page.
     if (pathname === '/api/shows' && method === 'GET') {
-      const user = requireRole(req, ['admin', 'manager', 'editor', 'viewer']);
+      const user = requireRole(req, ['admin', 'manager', 'viewer']);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
       const page = Math.max(1, Math.min(1000000, parseInt(url.searchParams.get('page') || '1', 10) || 1));
       const limit = Math.max(1, Math.min(500, parseInt(url.searchParams.get('limit') || '100', 10) || 100));
