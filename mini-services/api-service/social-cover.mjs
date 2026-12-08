@@ -20,6 +20,16 @@ function asset(name) {
   return readFileSync(source);
 }
 
+function assetFirstAvailable(names) {
+  for (const name of names) {
+    try {
+      const bytes = asset(name);
+      if (bytes?.length > 100) return bytes;
+    } catch { /* try the next bundled official variant */ }
+  }
+  throw new Error('Both official organization-logo variants are unavailable.');
+}
+
 async function prepareLogo(bytes) {
   if (!bytes?.length) return null;
   try {
@@ -44,7 +54,7 @@ export async function composeBrandedSocialCover({ artwork }) {
   const [template, appLogoBytes, organizationLogoBytes] = [
     asset('social-banner-template.png'),
     asset('banke-rasane-logo.png'),
-    asset('client-logo-white.png'),
+    assetFirstAvailable(['client-logo-white.png', 'client-logo.png']),
   ];
   const background = await sharp(artwork, { failOn: 'error' })
     .rotate().resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' })
