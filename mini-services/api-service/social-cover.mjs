@@ -60,12 +60,6 @@ export async function composeBrandedSocialCover({ artwork }) {
     .rotate().resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' })
     .jpeg({ quality: 92, mozjpeg: true }).toBuffer();
 
-  const fadeSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="' + WIDTH + '" height="' + HEIGHT + '">' +
-    '<defs><linearGradient id="footer" x1="0" y1="0" x2="0" y2="1">' +
-    '<stop offset="0" stop-color="#020e0a" stop-opacity="0"/>' +
-    '<stop offset="1" stop-color="#020e0a" stop-opacity=".58"/>' +
-    '</linearGradient></defs><rect x="0" y="760" width="' + WIDTH + '" height="320" fill="url(#footer)"/></svg>');
-
   // Punch out only the broad central banner surface. The gold bevel, emerald
   // diagonal layers and curved film strip from the approved asset are retained.
   const cutoutSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="' + TEMPLATE_WIDTH + '" height="' + TEMPLATE_HEIGHT + '">' +
@@ -90,13 +84,16 @@ export async function composeBrandedSocialCover({ artwork }) {
   const centerX = Math.round(WIDTH * 0.78);
   let x = Math.round(centerX - totalWidth / 2);
   const logoTop = 986;
-  const scrimSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="' + WIDTH + '" height="' + HEIGHT + '">' +
-    '<defs><radialGradient id="scrim"><stop offset="0" stop-color="#020d09" stop-opacity=".78"/><stop offset="1" stop-color="#020d09" stop-opacity="0"/></radialGradient></defs>' +
-    '<ellipse cx="' + centerX + '" cy="1028" rx="300" ry="76" fill="url(#scrim)"/></svg>');
+  const plaqueWidth = totalWidth + 72;
+  const plaqueHeight = 118;
+  const plaqueLeft = Math.round(centerX - plaqueWidth / 2);
+  const plaqueTop = 966;
+  const plaqueSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="' + WIDTH + '" height="' + HEIGHT + '">' +
+    '<rect x="' + plaqueLeft + '" y="' + plaqueTop + '" width="' + plaqueWidth + '" height="' + plaqueHeight +
+    '" rx="24" fill="#fff8e2" fill-opacity=".28" stroke="#dab45b" stroke-opacity=".72" stroke-width="4"/></svg>');
   const layers = [
-    { input: fadeSvg, left: 0, top: 0 },
     { input: frameLayer, left: frameLeft, top: frameTop },
-    { input: scrimSvg, left: 0, top: 0 },
+    { input: plaqueSvg, left: 0, top: 0 },
   ];
   for (const logo of [appLogo, organizationLogo]) {
     const y = logoTop + Math.round((84 - logo.height) / 2);
