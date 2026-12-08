@@ -68,6 +68,9 @@ jobs:
           BANKRESANEH_API_BASE: http://127.0.0.1:3002
           BANKRESANEH_ALLOWED_API_ORIGINS: http://127.0.0.1:3002
 
+      - name: Verify translation fallback and per-field recovery
+        run: bun run test:translation-provider && bun run test:translation-pipeline
+
       - name: Deploy isolated preview Worker
         if: steps.config.outputs.ready == 'true'
         run: |
