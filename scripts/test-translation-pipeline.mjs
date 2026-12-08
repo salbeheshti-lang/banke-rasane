@@ -28,7 +28,7 @@ const result = await translateFieldsWithFallback(
 
 assert.equal(result.translations.summary, 'شیوه‌ای نو برای زندگی',
   'Non-Persian primary output must fall back to Google GTX');
-assert.equal(result.translations.category, 'برنامه گفت‌وگومحور',
+assert.equal(result.translations.category, 'برنامه گفت‌وگو‌محور',
   'A missing primary field must fall back to MyMemory');
 assert.equal(result.translations.style, 'سبک زندگی',
   'Valid Persian primary output must be retained');
