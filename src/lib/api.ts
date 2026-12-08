@@ -95,8 +95,18 @@ export function getCachedCurrentUser(): User | null {
   if (typeof window === 'undefined') return null;
   try {
     const value = JSON.parse(localStorage.getItem(USER_CACHE_KEY) || 'null');
-    if (!value || typeof value.id !== 'number' || !['admin', 'manager', 'editor', 'viewer'].includes(value.role)) return null;
-    return value as User;
+    if (!value || typeof value.id !== 'number') return null;
+    const role = value.role === 'editor' ? 'viewer' : value.role;
+    if (!['admin', 'manager', 'viewer'].includes(role)) return null;
+    const normalized = {
+      ...value,
+      role,
+      permissions: value.role === 'editor'
+        ? (Array.isArray(value.permissions) && value.permissions.includes('export_reports') ? ['export_reports'] : [])
+        : value.permissions,
+    };
+    if (value.role === 'editor') localStorage.setItem(USER_CACHE_KEY, JSON.stringify(normalized));
+    return normalized as User;
   } catch {
     return null;
   }
@@ -112,7 +122,7 @@ export function getShowImageUrl(showNum: number, imageRevision?: string | number
 export interface User {
   id: number;
   username: string;
-  role: 'admin' | 'manager' | 'editor' | 'viewer';
+  role: 'admin' | 'manager' | 'viewer';
   name: string;
   jobTitle?: string;
   deputy?: string;
