@@ -7646,11 +7646,11 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
               {/* Slide 2 — the designed 16:9 cover (always the second slide) */}
               <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
                 <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر برنامه از آرشیو</div>
-                {directImageUrl ? (
+                {(coverPreviewUrl || directImageUrl) ? (
                   <img
                     data-testid="social-post-preview-cover"
-                    src={directImageUrl}
-                    alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه') : 'پوستر برنامه‌های منتخب'}
+                    src={coverPreviewUrl || directImageUrl}
+                    alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه با قاب و نشان رسمی') : 'پوستر برنامه‌های منتخب'}
                     style={{ width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover', background: '#000' }}
                   />
                 ) : (
@@ -8674,11 +8674,25 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                 </div>
               )}
               {pdfReady && !pdfPreviewLoading && (
-                <iframe
-                  title="پیش‌نمایش واقعی PDF گزارش"
-                  src={pdfPreviewUrl}
-                  style={{ display: 'block', width: '100%', height: '68vh', border: 0, background: '#fff' }}
-                />
+                <>
+                  <div className="flex items-center justify-between gap-3 flex-wrap p-3" style={{ background: '#F0FDF4', borderBottom: '1px solid #D1FAE5' }}>
+                    <span className="text-sm" style={{ color: '#166534' }}>برای نمایش بهتر در موبایل، PDF را در نمایشگر خود دستگاه باز کنید.</span>
+                    <a
+                      href={pdfPreviewUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-bold"
+                      style={{ background: '#087443', color: '#fff', textDecoration: 'none' }}
+                    >
+                      بازکردن PDF
+                    </a>
+                  </div>
+                  <iframe
+                    title="پیش‌نمایش واقعی PDF گزارش"
+                    src={pdfPreviewUrl}
+                    style={{ display: 'block', width: '100%', height: '68vh', border: 0, background: '#fff' }}
+                  />
+                </>
               )}
             </div>
           )}
