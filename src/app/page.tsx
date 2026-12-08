@@ -4397,7 +4397,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
 
         <div className="flex items-center justify-between text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
           <span className="truncate" title={show.category}>
-            {show.category.replace(/^\d+\.\s*/, '').substring(0, 18)}
+            {show.category.replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').substring(0, 18)}
           </span>
           <span className="font-bold" style={{ color: '#54D9C0' }}>#{show.num.toLocaleString('fa-IR')}</span>
         </div>
@@ -7350,12 +7350,18 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           }
           return loadImage(src).catch(() => null);
         };
+        const resolveOrganizationLogo = async (): Promise<HTMLImageElement | null> => {
+          if (organizationLogoPreviewUrl) {
+            const custom = await loadImage(organizationLogoPreviewUrl).catch(() => null);
+            if (custom) return custom;
+          }
+          return await loadImage(CLIENT_BRANDING.logoWhitePath).catch(async () =>
+            loadImage(CLIENT_BRANDING.logoColorPath).catch(() => null));
+        };
         const [cover, programLogo, organizationLogo] = await Promise.all([
           resolveImageSource(directProgramImageUrl),
           resolveImageSource(directProgramLogoUrl),
-          (organizationLogoPreviewUrl
-            ? loadImage(organizationLogoPreviewUrl).catch(() => null)
-            : loadImage(CLIENT_BRANDING.logoWhitePath).catch(() => null)),
+          resolveOrganizationLogo(),
         ]);
         const canvas = await composeSocialCover16x9({
           cover,
@@ -8258,7 +8264,9 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           } catch {
             // Use the official bundled organization logo if no custom logo is saved.
           }
-          return fetchStaticAssetDataUrl('/client-logo.png');
+          const colorLogo = await fetchStaticAssetDataUrl('/client-logo.png');
+          if (colorLogo) return colorLogo;
+          return fetchStaticAssetDataUrl('/client-logo-white.png');
         };
         if (!response.ok) {
           if (await confirmSessionExpiry(response)) return;
@@ -8276,6 +8284,9 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
               fetchStaticAssetDataUrl('/banke-rasane-logo.png'),
               fetchSettingsLogoDataUrl(),
             ]);
+            if (!appLogoDataUrl || !organizationLogoDataUrl) {
+              throw new Error('لوگوی بانک رسانه یا لوگوی سازمان از فایل‌های رسمی پریویو دریافت نشد؛ برای جلوگیری از PDF ناقص، ساخت گزارش متوقف شد.');
+            }
             const clientBlob = await generateReportPdfBlob({
               shows: preparedShows,
               title: effectiveTitle,
