@@ -122,11 +122,13 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
 
   const responseText = typeof result === 'string'
     ? result
-    : typeof result?.response === 'string'
-      ? result.response
-      : typeof result?.result?.response === 'string'
-        ? result.result.response
-        : '';
+    : typeof result?.choices?.[0]?.message?.content === 'string'
+      ? result.choices[0].message.content
+      : typeof result?.response === 'string'
+        ? result.response
+        : typeof result?.result?.response === 'string'
+          ? result.result.response
+          : '';
   return {
     parsed: parseModelJsonContent(responseText),
     provider: 'cloudflare-workers-ai',
