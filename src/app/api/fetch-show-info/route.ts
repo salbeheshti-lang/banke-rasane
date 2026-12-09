@@ -1123,8 +1123,26 @@ export async function POST(request: NextRequest) {
         info.imdbUrl = 'https://www.imdb.com/title/tt8596744/';
         for (const key of ['rating', 'genres', 'duration', 'director', 'actors', 'country']) delete info[key];
       }
-      const posterResponse = await fetchRetry('https://www.omdbapi.com/?i=' + encodeURIComponent(imdbId) + '&apikey=' + encodeURIComponent(OMDB_API_KEY), {}, 1);
-      if (posterResponse) { try { const posterRecord: any = await posterResponse.json(); const poster = posterRecord?.Response === 'True' && typeof posterRecord?.Poster === 'string' && posterRecord.Poster !== 'N/A' && /^https:\/\//i.test(posterRecord.Poster) ? posterRecord.Poster : ''; if (poster) { info.programImage = poster; if (!isDecor) info.image = poster; } } catch { /* poster optional */ } }
+      // IMDb's public page may be blocked by its bot protection. In that case,
+      // use OMDb's record for factual metadata as well as poster artwork.
+      const omdbResponse = await fetchRetry('https://www.omdbapi.com/?i=' + encodeURIComponent(imdbId) + '&apikey=' + encodeURIComponent(OMDB_API_KEY) + '&plot=full', {}, 1);
+      if (omdbResponse) {
+        try {
+          const omdbRecord: any = await omdbResponse.json();
+          if (omdbRecord?.Response === 'True') {
+            if (!info.title && omdbRecord.Title && omdbRecord.Title !== 'N/A') info.title = omdbRecord.Title;
+            if (!info.description && omdbRecord.Plot && omdbRecord.Plot !== 'N/A') info.description = omdbRecord.Plot;
+            if (!info.country && omdbRecord.Country && omdbRecord.Country !== 'N/A') info.country = omdbRecord.Country;
+            if (!info.year && omdbRecord.Year && omdbRecord.Year !== 'N/A') info.year = omdbRecord.Year;
+            if (!info.genres && omdbRecord.Genre && omdbRecord.Genre !== 'N/A') info.genres = omdbRecord.Genre;
+            if (!info.duration && omdbRecord.Runtime && omdbRecord.Runtime !== 'N/A') info.duration = omdbRecord.Runtime;
+            if (!info.director && omdbRecord.Director && omdbRecord.Director !== 'N/A') info.director = omdbRecord.Director;
+            if (!info.actors && omdbRecord.Actors && omdbRecord.Actors !== 'N/A') info.actors = omdbRecord.Actors;
+            const poster = typeof omdbRecord.Poster === 'string' && omdbRecord.Poster !== 'N/A' && /^https:\/\//i.test(omdbRecord.Poster) ? omdbRecord.Poster : '';
+            if (poster && !info.programImage) { info.programImage = poster; if (!isDecor) info.image = poster; }
+          }
+        } catch { /* OMDb metadata is a fallback; preserve any IMDb page data. */ }
+      }
       info.imdbUrl = 'https://www.imdb.com/title/' + imdbId + '/';
       if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(showName || info.title || '')); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description; } }
     }
