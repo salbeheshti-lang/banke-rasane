@@ -2545,6 +2545,7 @@ const server = Bun.serve({
       await upgradePasswordHash(user.id, password, user.password_hash);
       db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(nowSec(), user.id);
       user.last_seen = nowSec();
+      logActivity(user, 'login', 'session', '', 'ورود موفق به سامانه');
       const token = createSession(user.id);
       return json({ token, user: publicUser(user, user) }, req);
     }
@@ -2556,7 +2557,11 @@ const server = Bun.serve({
       const token = String(body?.token || '');
       const auth = req.headers.get('Authorization') || '';
       const t = auth.startsWith('Bearer ') ? auth.slice(7) : token;
-      if (t) destroySession(t);
+      if (t) {
+        const sessionUser = requireUser(req);
+        if (sessionUser) logActivity(sessionUser, 'logout', 'session', '', 'خروج از سامانه');
+        destroySession(t);
+      }
       return json({ success: true }, req);
     }
 
@@ -2603,6 +2608,7 @@ const server = Bun.serve({
         }
         throw error;
       }
+      logActivity(user, 'profile_updated', 'user', String(user.id), 'به‌روزرسانی اطلاعات پروفایل یا تصویر کاربری');
       return json(publicUser(getUserById(user.id), user), req);
     }
 
@@ -3069,7 +3075,13 @@ const server = Bun.serve({
       // upper bound and returned the entire log (DoS via large result set).
       const requestedLimit = parseInt(url.searchParams.get('limit') || '50', 10);
       const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 200)) : 50;
-      const logs = db.prepare('SELECT * FROM activity_log ORDER BY created_at DESC LIMIT ?').all(limit);
+      const logs = db.prepare(`
+        SELECT activity_log.*, users.name AS user_name, users.avatar AS user_avatar, users.role AS user_role
+        FROM activity_log
+        LEFT JOIN users ON users.id = activity_log.user_id
+        ORDER BY activity_log.created_at DESC
+        LIMIT ?
+      `).all(limit);
       return json({ logs }, req);
     }
 
@@ -3091,7 +3103,7 @@ const server = Bun.serve({
       const targetType = String(body?.targetType || 'show').trim();
       const targetId = String(body?.targetId || '').trim();
       const details = String(body?.details || '').trim();
-      const validActions = ['view_show', 'export_pdf', 'export_excel', 'publish_show', 'open_show_details'];
+      const validActions = ['view_show', 'export_pdf', 'export_excel', 'publish_show', 'open_show_details', 'login', 'logout', 'profile_updated'];
       if (!validActions.includes(action)) {
         return json({ error: 'invalid action' }, 400, req);
       }
