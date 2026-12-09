@@ -5406,7 +5406,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           if (await confirmSessionExpiry(decorResponse)) return;
           const decorResult = await decorResponse.json().catch(() => ({}));
           const decorDataUrl = typeof decorResult.dataUrl === 'string' ? decorResult.dataUrl : '';
-          const decorMediaUrl = typeof decorResult.mediaUrl === 'string' && /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(decorResult.mediaUrl)
+          const decorMediaUrl = typeof decorResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(decorResult.mediaUrl)
             ? decorResult.mediaUrl : '';
           const decorReference = decorMediaUrl || decorDataUrl;
           if (decorResponse.ok && (decorDataUrl.startsWith('data:image/') || decorMediaUrl)) {
