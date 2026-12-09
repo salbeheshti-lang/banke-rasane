@@ -8751,41 +8751,24 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     if (pdfObjectUrlRef.current) URL.revokeObjectURL(pdfObjectUrlRef.current);
   }, []);
 
+  // The overview sheet is intentionally limited to essential fields so it stays readable
+  // on screen and when printed. All remaining fields are preserved in the detail sheet.
   const excelHeaders = [
-    'ردیف', 'شماره برنامه', 'نام برنامه', 'ژانر', 'کشور', 'ساختار برنامه', 'منبع', 'اندازه', 'تماشاگر',
-    'سبک', 'جلوه‌ها', 'چیدمان', 'عناصر', 'مصالح', 'رنگ‌ها', 'نورپردازی',
-    'ظرفیت بهره‌برداری', 'خلاصه', 'توضیحات فارسی', 'برچسب‌ها', 'لینک یوتیوب',
-    'IMDb', 'ویکی‌پدیا', 'متن انتشار', 'تصاویر', 'ویدئوها', 'فیلم', 'در ژانر دکور',
+    'ردیف', 'شماره برنامه', 'نام برنامه', 'ژانر', 'کشور', 'ساختار برنامه',
+    'اندازه', 'تماشاگر', 'سبک', 'خلاصه', 'تصویر',
   ];
   const excelRows = shows.map((s, index) => [
     index + 1,
     s.num ?? '',
     s.name || '',
-    (s.category || '').replace(/^\d+\.\s*/, ''),
+    (s.category || '').replace(/^\\d+\\.\\s*/, ''),
     s.country || '',
     s.format || '',
-    s.source || '',
     s.size || '',
     s.viewers || '',
     s.style || '',
-    s.effects || '',
-    s.layout || '',
-    s.elements || '',
-    s.materials || '',
-    s.colors || '',
-    s.lighting || '',
-    normalizePersianDisplay(s.operationalCapacity || ''),
     normalizePersianDisplay(s.summary || ''),
-    normalizePersianDisplay(s.descriptionFa || ''),
-    (s.tags || []).join('، '),
-    s.youtube || '',
-    s.imdb || '',
-    s.wikipedia || '',
-    normalizePersianDisplay(s.socialPost || ''),
     [...(s.programImages || []), ...(s.images || [])].map((image) => image.startsWith('data:') ? 'تصویر ذخیره‌شده' : image).join(' | ') || (s.imageSource ? 'تصویر ذخیره‌شده (' + s.imageSource + ')' : ''),
-    (s.videos || []).join(' | '),
-    s.isFilm ? 'بله' : 'خیر',
-    s.decorIncluded === undefined ? 'نامشخص' : s.decorIncluded ? 'بله' : 'خیر',
   ]);
   const excelPageSize = 20;
   const excelPageCount = Math.max(1, Math.ceil(excelRows.length / excelPageSize));
@@ -8802,7 +8785,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   };
   const excelPreviewWidths = excelHeaders.map((header) => Math.min(54, Math.max(14, header.length + 4)) * 7);
   const excelPreviewColumnLetters = excelHeaders.map((_, index) => excelColumnName(index + 1));
-  const excelPreviewLinks = new Set([20, 21, 22, 25]);
+  const excelPreviewLinks = new Set<number>();
 
   const handleDownload = async () => {
     setDownloading(true);
@@ -8828,12 +8811,12 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         });
         sheet.columns = excelHeaders.map((header, index) => ({
           key: 'column' + index,
-          width: Math.min(54, Math.max(14, header.length + 4)),
+          width: [8, 13, 30, 22, 16, 22, 16, 16, 18, 48, 24][index] || 16,
         }));
         // Reserve the full 27-column masthead width even when a selected
         // report contains fewer data columns; otherwise the right logo can
         // be anchored beyond the worksheet's materialized column range.
-        for (let column = excelHeaders.length + 1; column <= 27; column++) {
+        for (let column = excelHeaders.length + 1; column <= 11; column++) {
           sheet.getColumn(column).width = 12;
         }
         // Load official logos as optional assets. Missing or invalid logos
@@ -8864,20 +8847,20 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         } catch (logoLoadError) {
           console.warn('[excel-export] official logos unavailable; continue without logos:', logoLoadError);
         }
-        sheet.mergeCells('A1:D3');
-        sheet.mergeCells('E1:W1');
-        sheet.mergeCells('E2:W2');
-        sheet.mergeCells('E3:W3');
-        sheet.mergeCells('X1:AA3');
-        sheet.getCell('E1').value = 'بانک رسانه';
-        sheet.getCell('E1').font = { name: 'Vazirmatn', bold: true, size: 20, color: { argb: 'FF075B3B' } };
-        sheet.getCell('E1').alignment = { horizontal: 'center', vertical: 'middle' };
-        sheet.getCell('E2').value = 'آرشیو تخصصی برنامه‌های تلویزیونی';
-        sheet.getCell('E2').font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF476456' } };
-        sheet.getCell('E2').alignment = { horizontal: 'center', vertical: 'middle' };
-        sheet.getCell('E3').value = 'گزارش تهیه‌شده در ' + new Date().toLocaleDateString('fa-IR') + '  |  تعداد برنامه‌ها: ' + shows.length.toLocaleString('fa-IR');
-        sheet.getCell('E3').font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF64748B' } };
-        sheet.getCell('E3').alignment = { horizontal: 'center', vertical: 'middle' };
+        sheet.mergeCells('A1:B3');
+        sheet.mergeCells('C1:H1');
+        sheet.mergeCells('C2:H2');
+        sheet.mergeCells('C3:H3');
+        sheet.mergeCells('I1:K3');
+        sheet.getCell('C1').value = 'بانک رسانه';
+        sheet.getCell('C1').font = { name: 'Vazirmatn', bold: true, size: 20, color: { argb: 'FF075B3B' } };
+        sheet.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
+        sheet.getCell('C2').value = 'آرشیو تخصصی برنامه‌های تلویزیونی';
+        sheet.getCell('C2').font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF476456' } };
+        sheet.getCell('C2').alignment = { horizontal: 'center', vertical: 'middle' };
+        sheet.getCell('C3').value = 'گزارش تهیه‌شده در ' + new Date().toLocaleDateString('fa-IR') + '  |  تعداد برنامه‌ها: ' + shows.length.toLocaleString('fa-IR');
+        sheet.getCell('C3').font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF64748B' } };
+        sheet.getCell('C3').alignment = { horizontal: 'center', vertical: 'middle' };
         // Reserve a stable masthead before adding any images. Drawings are
         // attached only after all rows/cells are finalized below.
         sheet.getRow(1).height = 30;
@@ -8886,8 +8869,8 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         sheet.getRow(4).height = 10;
         sheet.addRow(excelHeaders);
         sheet.addRows(excelRows);
-        // Store source URLs as native clickable Excel hyperlinks.
-        [20, 21, 22, 25].forEach((columnIndex) => {
+        // The overview intentionally contains no raw long URLs; clickable links are kept in the detail sheet.
+        [].forEach((columnIndex) => {
           excelRows.forEach((row, rowIndex) => {
             const value = String(row[columnIndex] || '');
             if (/^https?:\/\//i.test(value)) {
@@ -8898,7 +8881,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           });
         });
         sheet.autoFilter = { from: 'A5', to: excelColumnName(excelHeaders.length) + Math.max(5, excelRows.length + 5) };
-        sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+        sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9, margins: { left: 0.25, right: 0.25, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } };
         const headerRow = sheet.getRow(5);
         headerRow.height = 38;
         headerRow.eachCell((cell) => {
@@ -8941,7 +8924,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             if (!match) continue;
             const extension = match[1].toLowerCase() === 'png' ? 'png' : 'jpeg';
             const imageId = workbook.addImage({ base64: match[2], extension });
-            sheet.addImage(imageId, { tl: { col: 24, row: rowIndex + 5 }, ext: { width: 76, height: 64 } });
+            sheet.addImage(imageId, { tl: { col: 10, row: rowIndex + 5 }, ext: { width: 76, height: 64 } });
             sheet.getRow(rowIndex + 6).height = 76;
           } catch (imageError) {
             console.warn('[excel-export] optional programme/decor image skipped:', imageError);
@@ -8954,8 +8937,8 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           views: [{ state: 'frozen', ySplit: 5, rightToLeft: true }],
         });
         detailSheet.columns = [
-          { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 },
-          { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 },
+          { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 },
+          { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 },
         ];
         detailSheet.mergeCells('A1:B3');
         detailSheet.mergeCells('C1:H1');
@@ -9020,21 +9003,21 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             detailSheet.getCell(rowNumber, 3).value = value;
             const estimatedLines = Math.max(1, Math.ceil(value.length / 105));
             detailSheet.getRow(rowNumber).height = Math.min(300, Math.max(24, estimatedLines * 18 + 8));
-            detailSheet.getCell(rowNumber, 1).font = { name: 'Vazirmatn', bold: true, size: 10, color: { argb: 'FF075B3B' } };
+            detailSheet.getCell(rowNumber, 1).font = { name: 'Vazirmatn', bold: true, size: 11, color: { argb: 'FF075B3B' } };
             detailSheet.getCell(rowNumber, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F5F2' } };
-            detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF172B22' } };
+            detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 11, color: { argb: 'FF172B22' } };
             detailSheet.getCell(rowNumber, 1).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
             detailSheet.getCell(rowNumber, 3).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
             detailSheet.getCell(rowNumber, 1).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
             detailSheet.getCell(rowNumber, 3).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
             if (/^https?:\/\//i.test(value)) {
               detailSheet.getCell(rowNumber, 3).value = { text: value, hyperlink: value, tooltip: value } as any;
-              detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF0563C1' }, underline: true };
+              detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 11, color: { argb: 'FF0563C1' }, underline: true };
             }
           });
           detailSheet.addRow([]);
         });
-        detailSheet.pageSetup = { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+        detailSheet.pageSetup = { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9, margins: { left: 0.35, right: 0.35, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } };
         detailSheet.pageSetup.printArea = 'A1:J' + detailSheet.rowCount;
         if (appLogoId !== null && orgLogoId !== null) {
           detailSheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
@@ -9046,7 +9029,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         try {
           if (appLogoId !== null && orgLogoId !== null) {
             sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
-            sheet.addImage(orgLogoId, { tl: { col: 23, row: 0 }, ext: { width: 112, height: 80 } });
+            sheet.addImage(orgLogoId, { tl: { col: 9, row: 0 }, ext: { width: 112, height: 80 } });
             buffer = await workbook.xlsx.writeBuffer();
             const verificationWorkbook = new ExcelJS.Workbook();
             await verificationWorkbook.xlsx.load(buffer);
