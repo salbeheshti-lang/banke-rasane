@@ -760,7 +760,7 @@ function getUserPermissions(user) {
     const stored = String(user.permissions || '').trim();
     if (stored === 'NONE') return new Set();
     if (stored) return new Set(stored.split(',').filter(permission => ALL_PERMISSIONS[permission]));
-    return new Set(Object.keys(ALL_PERMISSIONS).filter(permission => permission !== 'view_user_phone'));
+    return new Set(Object.keys(ALL_PERMISSIONS).filter(permission => !['view_user_phone', 'view_user_details'].includes(permission)));
   }
   // Every viewer is read-only but may download ready-made PDF/Excel reports.
   // This is a role capability, not an optional admin toggle: stale legacy
