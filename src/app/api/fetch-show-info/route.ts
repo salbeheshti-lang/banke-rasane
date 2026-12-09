@@ -295,7 +295,49 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
   const sources: any[] = [];
   const facts: Record<string, string> = {};
   if (!query) return { sources, facts };
-  const queryKey = normalizeTitle(query).replace(/\s+/g, '');
+  const normalizeKey = (value: string) => normalizeTitle(value).replace(/\\s+/g, '');
+  const queryKey = normalizeKey(query);
+  const queryTokens = normalizeTitle(query).split(' ').filter(token => token.length > 1);
+  const pushSource = (source: any) => {
+    if (!source?.url || sources.some(item => item.url === source.url)) return;
+    sources.push(source);
+  };
+
+  // Public, no-key international TV catalogue. It is a useful structured
+  // cross-check, but only exact title matches are accepted as programme facts.
+  try {
+    const response = await fetchRetry(
+      'https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(query),
+      { headers: { 'User-Agent': UA, 'Accept': 'application/json' }, signal: AbortSignal.timeout(8000) }, 1,
+    );
+    if (response) {
+      const results = await response.json();
+      const exact = (Array.isArray(results) ? results : []).find((entry: any) =>
+        normalizeKey(String(entry?.show?.name || '')) === queryKey);
+      const show = exact?.show;
+      if (show?.url) {
+        const summary = String(show.summary || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();
+        const network = show.network?.name || show.webChannel?.name || '';
+        const factsList = [
+          show.type ? 'Type: ' + show.type : '',
+          Array.isArray(show.genres) && show.genres.length ? 'Genres: ' + show.genres.join(', ') : '',
+          show.premiered ? 'Premiered: ' + show.premiered : '',
+          show.ended ? 'Ended: ' + show.ended : '',
+          network ? 'Network/platform: ' + network : '',
+          show.officialSite ? 'Official site: ' + show.officialSite : '',
+        ].filter(Boolean);
+        pushSource({
+          type: 'tv_catalogue', language: 'en', title: String(show.name || query),
+          url: String(show.url), domain: 'tvmaze.com',
+          text: [summary, ...factsList].filter(Boolean).join('\\n').slice(0, 3500),
+          evidenceNote: 'Structured entry from the public TVmaze catalogue; verify regional titles and dates against another source.',
+        });
+        facts.tvmazeUrl = String(show.url);
+      }
+    }
+  } catch { /* continue with independent sources */ }
+
+  // Exact-title encyclopedia records in Persian or English.
   for (const lang of ['fa', 'en']) {
     try {
       const search = await fetchRetry(
@@ -305,7 +347,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       if (!search) continue;
       const data = await search.json();
       const candidates = Array.isArray(data?.query?.search) ? data.query.search : [];
-      const page = candidates.find((item: any) => normalizeTitle(String(item?.title || '')).replace(/\s+/g, '') === queryKey);
+      const page = candidates.find((item: any) => normalizeKey(String(item?.title || '')) === queryKey);
       if (!page?.title) continue;
       const summaryResponse = await fetchRetry(
         `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page.title)}`,
@@ -316,7 +358,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       const extract = String(summary?.extract || '').trim();
       const url = String(summary?.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, '_'))}`);
       if (extract) {
-        sources.push({ type: 'wikipedia', language: lang, title: String(summary?.title || page.title), url, text: extract.slice(0, 3500) });
+        pushSource({ type: 'wikipedia', language: lang, title: String(summary?.title || page.title), url, domain: lang + '.wikipedia.org', text: extract.slice(0, 3500) });
         facts.wikipediaTitle = String(summary?.title || page.title);
         facts.wikipediaUrl = url;
         facts.wikipediaExtract = extract.slice(0, 3500);
@@ -324,31 +366,33 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       break;
     } catch { /* encyclopedia unavailable: continue with other sources */ }
   }
-  for (const language of ['fa', 'en']) {
+
+  for (const language of ['en', 'fa']) {
     try {
       const endpoint = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(query)}&language=${language}&uselang=${language}&type=item&limit=5&format=json`;
       const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
       if (!response) continue;
       const data = await response.json();
-      const entity = (Array.isArray(data?.search) ? data.search : []).find((item: any) => normalizeTitle(String(item?.label || '')).replace(/\s+/g, '') === queryKey);
+      const entity = (Array.isArray(data?.search) ? data.search : []).find((item: any) => normalizeKey(String(item?.label || '')) === queryKey);
       if (!entity?.id) continue;
       const entityUrl = String(entity.concepturi || `https://www.wikidata.org/wiki/${entity.id}`);
       const description = String(entity.description || '').trim();
-      sources.push({ type: 'wikidata', language, title: String(entity.label || query), url: entityUrl, text: description, entityId: entity.id });
+      pushSource({ type: 'wikidata', language, title: String(entity.label || query), url: entityUrl, domain: 'wikidata.org', text: description, entityId: entity.id });
       if (description) facts.wikidataDescription = description;
       facts.wikidataUrl = entityUrl;
       break;
     } catch { /* try the next Wikidata language */ }
   }
-  // General web discovery complements encyclopedia records. Search results are
-  // treated as leads/snippets (not as fully reviewed pages), and exact-title
-  // matching is required before the smart reviewer receives them.
+
+  // Discover international reference pages only. Broadcaster/streaming sites
+  // are intentionally excluded: the archive owner asked for independent
+  // foreign references rather than domestic broadcaster sources.
   const webQueries = [
-    `"${query}" ("television programme" OR "TV show" OR "television series")`,
-    `"${query}" (site:irib.ir OR site:tv3.ir OR site:tv4.ir OR site:tv5.ir OR site:telewebion.com OR site:ifilmtv.ir)`,
+    `"${query}" television programme TV show series`,
+    `"${query}" site:imdb.com/title OR site:thetvdb.com OR site:tvmaze.com OR site:themoviedb.org`,
+    `"${query}" television cast episodes release date review`,
   ];
-  const queryTokens = normalizeTitle(query).split(' ').filter(token => token.length > 1);
-  const officialDomains = ['irib.ir', 'tv3.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
+  const excludedDomains = ['irib.ir', 'tv3.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
   const webResults = await Promise.all(webQueries.map(async searchQuery => {
     try {
       const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(searchQuery);
@@ -358,38 +402,38 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       }, 0);
       if (!response) return [];
       const xml = (await response.text()).slice(0, 180000);
-      return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
+      return [...xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)].map(match => {
         const field = (name: string) => {
-          const value = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
-          return decodeHtml(value.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+          const value = match[1].match(new RegExp('<' + name + '>([\\\\s\\\\S]*?)<\\\\/' + name + '>', 'i'))?.[1] || '';
+          return decodeHtml(value.replace(/^<!\\[CDATA\\[|\\]\\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
         };
         const resultTitle = field('title');
         const resultUrl = field('link');
-        const snippet = field('description').slice(0, 1200);
+        const snippet = field('description').slice(0, 1400);
         try {
           const parsed = new URL(resultUrl);
           if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return null;
-          const normalizedResultTitle = normalizeTitle(resultTitle);
-          if (!queryTokens.length || !queryTokens.every(token => normalizedResultTitle.includes(token))) return null;
-          const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
-          const official = officialDomains.some(known => domain === known || domain.endsWith('.' + known));
-          return { type: 'web_search', language: /[\u0600-\u06FF]/.test(resultTitle) ? 'fa' : 'en',
-            title: resultTitle.slice(0, 300), url: parsed.href, domain, sourceClass: official ? 'official_broadcaster' : 'web_reference',
-            text: snippet, evidenceNote: 'Search-result snippet only; page content has not been independently fetched.' };
+          const domain = parsed.hostname.replace(/^www\\./i, '').toLowerCase();
+          if (excludedDomains.some(known => domain === known || domain.endsWith('.' + known))) return null;
+          const normalizedEvidence = normalizeTitle(resultTitle + ' ' + snippet);
+          if (!queryTokens.length || !queryTokens.every(token => normalizedEvidence.includes(token))) return null;
+          return {
+            type: 'international_web_search',
+            language: /[\\u0600-\\u06FF]/.test(resultTitle + ' ' + snippet) ? 'fa' : 'en',
+            title: resultTitle.slice(0, 300), url: parsed.href, domain,
+            sourceClass: 'international_reference',
+            text: snippet,
+            evidenceNote: 'Search-result excerpt only; not the full page. Treat as a lead until the linked page is checked.',
+          };
         } catch { return null; }
       }).filter(Boolean);
     } catch { return []; }
   }));
-  const seenWebUrls = new Set<string>();
-  for (const result of webResults.flat()) {
-    if (!result || seenWebUrls.has(result.url)) continue;
-    seenWebUrls.add(result.url);
-    sources.push(result);
-    if (sources.filter(source => source.type === 'web_search').length >= 6) break;
-  }
-  if (seenWebUrls.size) facts.webSearchCount = String(seenWebUrls.size);
-  facts.webSearchProvider = 'Bing RSS';
-  return { sources, facts };
+  for (const result of webResults.flat()) pushSource(result);
+  facts.webSearchCount = String(sources.filter(source => source.type === 'international_web_search').length);
+  facts.webSearchProvider = 'Bing RSS + TVmaze + Wikipedia + Wikidata';
+  facts.researchScope = 'international_external_sources_only';
+  return { sources: sources.slice(0, 12), facts };
 }
 
 async function fetchCommonsFileImage(fileTitle: string): Promise<string | null> {
