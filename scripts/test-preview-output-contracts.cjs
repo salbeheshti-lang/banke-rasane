@@ -36,6 +36,9 @@ assert.ok(page.includes("assetBlob.type.toLowerCase().startsWith('image/')"), 'P
 assert.ok(page.includes("sheet.mergeCells('A1:D3')") && page.includes("sheet.mergeCells('X1:AA3')") && page.includes("sheet.addImage(appLogoId, 'A1:D3')") && page.includes("sheet.addImage(orgLogoId, 'X1:AA3')"), 'Excel export includes both official logos in its masthead');
 assert.ok(page.includes("آرشیو تخصصی برنامه‌های تلویزیونی") && page.includes("گزارش تهیه‌شده در "), 'Excel masthead includes archive title and generated report metadata');
 assert.ok(page.includes("u.avatar ? <img") && page.includes("آخرین ورود: {u.lastSeen"), 'User management shows stored avatars and last login');
+assert.ok(apiService.includes("if (!stored) return new Set(['export_reports'])") && apiService.includes("stored === 'NONE'"), 'Viewers retain read-only report downloads by default unless explicitly disabled');
+assert.ok(page.includes('{u.phone ? <span dir="ltr">📱 {u.phone}</span>') && page.includes('{u.jobTitle ? <span>💼 {u.jobTitle}</span>'), 'Manager user list displays phone and professional profile fields');
+assert.ok(page.includes("change_password: 'تغییر رمز عبور'") && page.includes("restore_show_field: 'بازیابی یک فیلد برنامه'"), 'Activity log labels password and field-restore events');
 assert.ok(page.includes("api.getActivity(100)") && page.includes("log.user_avatar") && page.includes("onClick={load}"), 'Activity log displays user avatars and supports refresh');
 assert.ok(page.includes("به‌روزرسانی فهرست کاربران"), 'User list supports refreshing profiles updated by another account');
 assert.ok(apiService.includes('CREATE TABLE IF NOT EXISTS show_revisions') && apiService.includes('changed_fields') && apiService.includes('before_json') && apiService.includes('after_json'), 'API persists field-level show revisions');
