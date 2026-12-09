@@ -108,7 +108,7 @@ function stripWikipediaMarkup(value: string): string {
 }
 
 function extractWikipediaInfoboxFormat(wikitext: string): string {
-  const aliases = /^(?:format|formats|programme\\s*format|program\\s*format|broadcast\\s*format|فرمت|قالب)$/i;
+  const aliases = /^(?:format|formats|programme\s*format|program\s*format|broadcast\s*format|فرمت|قالب)$/i;
   // Inspect top-level parameters only, so nested list/citation templates do not
   // truncate the value before the next infobox field.
   for (let start = wikitext.indexOf('{{'); start >= 0; start = wikitext.indexOf('{{', start + 2)) {
@@ -141,11 +141,11 @@ function extractWikipediaInfoboxFormat(wikitext: string): string {
     }
     if (templateEnd < 0 || parameters.length === 0) continue;
     const templateHeader = parameters.shift()!.trim();
-    if (!/^infobox(?:\\s|$)/i.test(templateHeader)) continue;
+    if (!/^infobox(?:\s|$)/i.test(templateHeader)) continue;
     for (const parameter of parameters) {
       const equals = parameter.indexOf('=');
       if (equals < 0) continue;
-      const key = parameter.slice(0, equals).replace(/<!--([\\s\\S]*?)-->/g, '').trim();
+      const key = parameter.slice(0, equals).replace(/<!--([\s\S]*?)-->/g, '').trim();
       if (!aliases.test(key)) continue;
       const value = stripWikipediaMarkup(parameter.slice(equals + 1));
       if (value) return value.slice(0, 700);
