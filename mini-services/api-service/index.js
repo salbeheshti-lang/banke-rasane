@@ -140,6 +140,7 @@ db.exec(`
     summary      TEXT NOT NULL DEFAULT '',
     descriptionFa TEXT NOT NULL DEFAULT '',
     operational_capacity TEXT NOT NULL DEFAULT '',
+    program_analysis TEXT NOT NULL DEFAULT '',
     youtube      TEXT NOT NULL DEFAULT '',
     imdb         TEXT NOT NULL DEFAULT '',
     wikipedia    TEXT NOT NULL DEFAULT '',
@@ -338,6 +339,7 @@ addColumnIfMissing('shows', 'program_logo_index', 'INTEGER NOT NULL DEFAULT -1')
 // silently dropped on save, so freshly imported artwork never appeared on
 // program cards after a reload.
 addColumnIfMissing('shows', 'program_images', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('shows', 'program_analysis', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('social_bot_credentials', 'token_fingerprint', "TEXT NOT NULL DEFAULT ''");
 try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_social_token_fingerprint ON social_bot_credentials(token_fingerprint) WHERE token_fingerprint <> ''"); } catch (e) { console.warn('[migration] social token fingerprint index:', e.message); }
 
@@ -515,7 +517,7 @@ function rowToShow(r) {
     size: fa(r.size), viewers: fa(r.viewers), style: fa(r.style), effects: fa(r.effects),
     layout: fa(r.layout), elements: fa(r.elements), materials: fa(r.materials),
     colors: fa(r.colors), lighting: fa(r.lighting), summary: fa(r.summary),
-    descriptionFa: fa(r.descriptionFa), format: fa(r.format || ''), operationalCapacity: fa(r.operational_capacity || ''), youtube: r.youtube, imdb: r.imdb,
+    descriptionFa: fa(r.descriptionFa), format: fa(r.format || ''), operationalCapacity: fa(r.operational_capacity || ''), programAnalysis: fa(r.program_analysis || ''), youtube: r.youtube, imdb: r.imdb,
     wikipedia: r.wikipedia, socialPost: fa(r.socialPost), country: fa(r.country || ''),
     images, programImages, videos, tags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
     isFilm: !!(r.is_film),
@@ -528,7 +530,7 @@ function rowToShow(r) {
 
 const SHOW_COLUMNS = [
   'num', 'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
-  'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa', 'format', 'operational_capacity',
+  'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa', 'format', 'operational_capacity', 'program_analysis',
   'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'program_images', 'videos', 'tags',
   'is_film', 'country', 'decor_included', 'program_logo_index',
 ];
@@ -536,7 +538,7 @@ function showToValues(s) {
   return [
     s.num, s.name || '', s.category || '', s.source || '', s.size || '', s.viewers || '',
     s.style || '', s.effects || '', s.layout || '', s.elements || '', s.materials || '',
-    s.colors || '', s.lighting || '', s.summary || '', s.descriptionFa || '', s.format || '', s.operationalCapacity || '',
+    s.colors || '', s.lighting || '', s.summary || '', s.descriptionFa || '', s.format || '', s.operationalCapacity || '', s.programAnalysis || '',
     s.youtube || '', s.imdb || '', s.wikipedia || '', s.socialPost || '',
     JSON.stringify(Array.isArray(s.images) ? s.images : []),
     JSON.stringify(Array.isArray(s.programImages) ? s.programImages : []),
@@ -726,7 +728,7 @@ function logActivity(user, action, targetType, targetId, details) {
 const SHOW_REVISION_FIELDS = [
   'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
   'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa',
-  'operationalCapacity', 'youtube', 'imdb', 'wikipedia', 'socialPost', 'images',
+  'operationalCapacity', 'programAnalysis', 'youtube', 'imdb', 'wikipedia', 'socialPost', 'images',
   'programImages', 'videos', 'tags', 'isFilm', 'country', 'decorIncluded',
 ];
 function saveShowRevision(user, before, after) {
