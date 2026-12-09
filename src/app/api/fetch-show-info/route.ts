@@ -212,7 +212,7 @@ async function fetchWikidataImageByImdbId(imdbId: string): Promise<string | null
  */
 async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl: string; description: string } | null> {
   const query = cleanQuery(title);
-  const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1);
+  const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
   if (!query || tokens.length === 0) return null;
   for (const suffix of ['television studio set', 'stage set decor', 'studio interior']) {
     try {
