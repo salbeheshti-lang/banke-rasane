@@ -14,6 +14,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual, createCipheriv, creat
 import { promisify } from 'node:util';
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, copyFileSync, unlinkSync } from 'node:fs';
 import { resolve, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { validateShowVideos } from './video-validation.mjs';
 import { transcodeVideoToMp4, VIDEO_TRANSCODE_LIMITS } from './video-transcode.mjs';
 import { importImageFromUrl, optimizeImageBuffer } from './image-import.mjs';
@@ -1204,7 +1205,7 @@ try {
   mediaStorageReady = true;
   console.log('[media-storage] ready at ' + storageInfo.root + ' (100 GiB hard quota)');
 } catch (error) {
-  console.error('[media-storage] unavailable; legacy DB-backed media remains active:', error.message);
+  console.error('[media-storage] unavailable; media endpoints are disabled until storage is configured:', error.message);
 }
 
 // Mark the first user (id=1) as super admin — cannot be deleted or demoted.
@@ -1249,7 +1250,7 @@ const server = Bun.serve({
       if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
         return permissionFailure(req, 'فقط مدیر می‌تواند فهرست و checksum رسانه‌ها را دریافت کند');
       }
-      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی در دسترس نیست' }, 503, req);
       try {
         const entries = await mediaStorage.manifest();
         const stats = await mediaStorage.stats();
@@ -1265,7 +1266,7 @@ const server = Bun.serve({
       if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
         return permissionFailure(req, 'فقط مدیر می‌تواند وضعیت فضای ذخیره‌سازی را ببیند');
       }
-      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی در دسترس نیست' }, 503, req);
       try { return json(await mediaStorage.stats(), req); }
       catch (error) { return json({ error: 'خواندن وضعیت فضای ذخیره‌سازی ناموفق بود: ' + error.message }, 500, req); }
     }
@@ -1276,9 +1277,9 @@ const server = Bun.serve({
       if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
         return permissionFailure(req, 'فقط مدیر می‌تواند از پایگاه داده نسخه پشتیبان بگیرد');
       }
-      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی در دسترس نیست' }, 503, req);
       const backupId = randomBytes(16).toString('hex');
-      const temporaryBackupPath = join(mediaStorage.root, 'temp', backupId + '.sqlite');
+      const temporaryBackupPath = join(tmpdir(), 'bankresaneh-' + backupId + '.sqlite');
       try {
         // VACUUM INTO creates a consistent SQLite snapshot, including committed WAL data.
         db.exec("VACUUM INTO '" + temporaryBackupPath.replace(/'/g, "''") + "'");
@@ -1297,7 +1298,7 @@ const server = Bun.serve({
     if (pathname === '/api/media/upload' && method === 'POST') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
-      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست؛ فایل در DB جایگزین ذخیره نشد' }, 503, req);
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی در دسترس نیست؛ فایل در DB جایگزین ذخیره نشد' }, 503, req);
       let form;
       try { form = await req.formData(); }
       catch { return json({ error: 'فرم بارگذاری فایل معتبر نیست' }, 400, req); }
@@ -1332,7 +1333,7 @@ const server = Bun.serve({
 
     const mediaMatch = pathname.match(/^\/api\/media\/([0-9a-f-]{36})$/i);
     if (mediaMatch && method === 'GET') {
-      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی در دسترس نیست' }, 503, req);
       const info = await mediaStorage.getInfo(mediaMatch[1]);
       if (!info) return json({ error: 'فایل پیدا نشد' }, 404, req);
       // Random UUID media IDs let browser <img>/<video> tags fetch archive
@@ -1395,7 +1396,7 @@ const server = Bun.serve({
       if (user.role !== 'manager' && !(user.role === 'admin' && user.is_super_admin === 1)) {
         return permissionFailure(req, 'فقط مدیر می‌تواند فایل ذخیره‌شده را حذف کند');
       }
-      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی محلی در دسترس نیست' }, 503, req);
+      if (!mediaStorageReady) return json({ error: 'فضای ذخیره‌سازی در دسترس نیست' }, 503, req);
       const removed = await mediaStorage.remove(mediaMatch[1]);
       if (!removed) return json({ error: 'فایل پیدا نشد' }, 404, req);
       logActivity(user, 'delete_media', 'media', mediaMatch[1], 'deleted stored media');
