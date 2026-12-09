@@ -8892,9 +8892,10 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         });
         sheet.eachRow((row, rowNumber) => {
           if (rowNumber <= 5) return;
-          row.height = 42;
+          const summary = String(row.getCell(10).value || '');
+          row.height = Math.min(110, Math.max(48, Math.ceil(summary.length / 58) * 18 + 18));
           row.eachCell((cell) => {
-            cell.font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF172B22' } };
+            cell.font = { name: 'Vazirmatn', size: 11, color: { argb: 'FF172B22' } };
             cell.alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
             cell.border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
           });
