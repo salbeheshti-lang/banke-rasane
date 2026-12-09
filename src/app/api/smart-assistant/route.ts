@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { gatePermissionAny } from '@/lib/server-auth';
 import { fixZwnj } from '@/lib/persian-text';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 export const runtime = 'nodejs';
 
@@ -30,9 +31,18 @@ const cleanText = (value: unknown, maxLength = 2000) =>
   typeof value === 'string' ? fixZwnj(value.trim()).slice(0, maxLength) : '';
 
 function getModelConfiguration() {
+  // OpenNext exposes Worker secrets through Cloudflare's request context;
+  // process.env remains the supported path on Render and Node deployments.
+  let workerSecret = '';
+  try {
+    const context = getCloudflareContext();
+    workerSecret = String((context.env as Record<string, unknown>).DEEPSEEK_API_KEY || '').trim();
+  } catch {
+    // Outside Cloudflare (local Next.js / Render), use process.env below.
+  }
   // DeepSeek is the default smart-assistant provider. The generic
   // BANKRESANEH_AI_* variables remain available for a future provider swap.
-  const deepSeekApiKey = String(process.env.DEEPSEEK_API_KEY || '').trim();
+  const deepSeekApiKey = String(process.env.DEEPSEEK_API_KEY || workerSecret || '').trim();
   const baseUrl = String(
     process.env.BANKRESANEH_AI_BASE_URL ||
     (deepSeekApiKey ? 'https://api.deepseek.com' : '')

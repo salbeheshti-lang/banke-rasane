@@ -1,5 +1,10 @@
 FROM oven/bun:1.4.4
 
+# Sharp/librsvg needs an installed Arabic-capable font to render Persian titles.
+RUN apt-get update && apt-get install -y --no-install-recommends fontconfig fonts-noto-core \
+    && fc-cache -f \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 # Build context is the repository root (Render dockerContext: ".").

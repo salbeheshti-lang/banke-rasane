@@ -57,7 +57,7 @@ function fallbackArtworkSvg(programName) {
       '<circle cx="1640" cy="230" r="430" fill="url(#glow)"/>' +
       '<circle cx="150" cy="930" r="480" fill="#0f5a69" opacity=".16"/>' +
       '<text x="960" y="505" text-anchor="middle" direction="rtl" unicode-bidi="plaintext" ' +
-        'font-family="Noto Naskh Arabic, Noto Sans Arabic, Arial, sans-serif" font-size="76" font-weight="700" fill="#fff3c4">' +
+        'font-family="Noto Naskh Arabic, Noto Sans Arabic, sans-serif" font-size="76" font-weight="700" fill="#fff3c4">' +
         safeName + '</text>' +
     '</svg>',
     'utf8'

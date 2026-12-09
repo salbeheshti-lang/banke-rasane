@@ -36,6 +36,13 @@ assert.equal(fallbackMeta.format, 'jpeg', 'image-less fallback must be a JPEG');
 assert.equal(fallbackMeta.width, 1920, 'image-less fallback width must be 1920');
 assert.equal(fallbackMeta.height, 1080, 'image-less fallback height must be 1080');
 assert(fallback.length > 10_000, 'image-less fallback must include its background and both official logos');
+const titleRegion = await sharp(fallback).extract({ left: 360, top: 410, width: 1200, height: 190 }).removeAlpha().raw().toBuffer();
+let visiblePersianTitlePixels = 0;
+for (let i = 0; i < titleRegion.length; i += 3) {
+  const [red, green, blue] = titleRegion.subarray(i, i + 3);
+  if (red > 190 && green > 165 && blue > 120 && red > green * 0.96) visiblePersianTitlePixels += 1;
+}
+assert(visiblePersianTitlePixels > 500, 'image-less cover must visibly render the Persian programme name, not merely change the output bytes');
 const fallbackCenter = await sharp(fallback).extract({ left: 960, top: 540, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
 assert(fallbackCenter[1] > fallbackCenter[0], 'image-less fallback must use the emerald brand background');
 const fallbackTopEdge = await sharp(fallback).extract({ left: 0, top: 10, width: 1920, height: 10 }).removeAlpha().raw().toBuffer();
