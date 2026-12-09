@@ -8749,7 +8749,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   }, []);
 
   const excelHeaders = [
-    'ردیف', 'شماره برنامه', 'نام برنامه', 'ژانر', 'کشور', 'منبع', 'اندازه', 'تماشاگر',
+    'ردیف', 'شماره برنامه', 'نام برنامه', 'ژانر', 'کشور', 'فرمت برنامه', 'منبع', 'اندازه', 'تماشاگر',
     'سبک', 'جلوه‌ها', 'چیدمان', 'عناصر', 'مصالح', 'رنگ‌ها', 'نورپردازی',
     'ظرفیت بهره‌برداری', 'خلاصه', 'توضیحات فارسی', 'برچسب‌ها', 'لینک یوتیوب',
     'IMDb', 'ویکی‌پدیا', 'متن انتشار', 'تصاویر', 'ویدئوها', 'فیلم', 'در ژانر دکور',
@@ -8760,6 +8760,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     s.name || '',
     (s.category || '').replace(/^\d+\.\s*/, ''),
     s.country || '',
+    s.format || '',
     s.source || '',
     s.size || '',
     s.viewers || '',
@@ -8788,7 +8789,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const visibleExcelRows = excelRows.slice(excelPage * excelPageSize, (excelPage + 1) * excelPageSize);
   const excelPreviewWidths = excelHeaders.map((header) => Math.min(54, Math.max(14, header.length + 4)) * 7);
   const excelPreviewColumnLetters = excelHeaders.map((_, index) => excelColumnName(index + 1));
-  const excelPreviewLinks = new Set([19, 20, 21, 24]);
+  const excelPreviewLinks = new Set([20, 21, 22, 25]);
   const excelColumnName = (number: number) => {
     let value = number;
     let name = '';
@@ -8883,7 +8884,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         sheet.addRow(excelHeaders);
         sheet.addRows(excelRows);
         // Store source URLs as native clickable Excel hyperlinks.
-        [19, 20, 21, 24].forEach((columnIndex) => {
+        [20, 21, 22, 25].forEach((columnIndex) => {
           excelRows.forEach((row, rowIndex) => {
             const value = String(row[columnIndex] || '');
             if (/^https?:\/\//i.test(value)) {
@@ -8937,7 +8938,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             if (!match) continue;
             const extension = match[1].toLowerCase() === 'png' ? 'png' : 'jpeg';
             const imageId = workbook.addImage({ base64: match[2], extension });
-            sheet.addImage(imageId, { tl: { col: 23, row: rowIndex + 5 }, ext: { width: 76, height: 64 } });
+            sheet.addImage(imageId, { tl: { col: 24, row: rowIndex + 5 }, ext: { width: 76, height: 64 } });
             sheet.getRow(rowIndex + 6).height = 76;
           } catch (imageError) {
             console.warn('[excel-export] optional programme/decor image skipped:', imageError);
@@ -9216,11 +9217,11 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                           {row.map((value, columnIndex) => {
                             const raw = String(value ?? '');
                             const parts = raw.split(/\s*\|\s*/).filter(Boolean);
-                            const images = columnIndex === 23 ? [...(show?.programImages || []), ...(show?.images || [])].filter(Boolean).slice(0, 3) : [];
-                            return <td key={columnIndex} className="p-2 align-top" style={{ border: '1px solid #E2E8F0', maxWidth: excelPreviewWidths[columnIndex], whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', verticalAlign: 'top', lineHeight: 1.5, height: columnIndex === 23 ? 92 : 52 }}>
-                              {columnIndex === 23 && images.length ? <div className="flex flex-wrap gap-1">{images.map((src, imageIndex) => <a key={imageIndex} href={src.startsWith('data:') ? undefined : src} target="_blank" rel="noreferrer" title="نمایش تصویر"><img src={src} alt="تصویر برنامه یا دکور" style={{ width: 52, height: 64, objectFit: 'contain', border: '1px solid #DCE5DF', background: '#fff' }} /></a>)}</div>
+                            const images = columnIndex === 24 ? [...(show?.programImages || []), ...(show?.images || [])].filter(Boolean).slice(0, 3) : [];
+                            return <td key={columnIndex} className="p-2 align-top" style={{ border: '1px solid #E2E8F0', maxWidth: excelPreviewWidths[columnIndex], whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', verticalAlign: 'top', lineHeight: 1.5, height: columnIndex === 24 ? 92 : 52 }}>
+                              {columnIndex === 24 && images.length ? <div className="flex flex-wrap gap-1">{images.map((src, imageIndex) => <a key={imageIndex} href={src.startsWith('data:') ? undefined : src} target="_blank" rel="noreferrer" title="نمایش تصویر"><img src={src} alt="تصویر برنامه یا دکور" style={{ width: 52, height: 64, objectFit: 'contain', border: '1px solid #DCE5DF', background: '#fff' }} /></a>)}</div>
                               : excelPreviewLinks.has(columnIndex) && parts.length ? <div className="flex flex-col gap-1">{parts.map((url, linkIndex) => /^https?:\/\//i.test(url) ? <a key={linkIndex} href={url} target="_blank" rel="noreferrer" style={{ color: '#0563C1', textDecoration: 'underline', wordBreak: 'break-all' }}>{url}</a> : <span key={linkIndex}>{url}</span>)}</div>
-                              : raw || (columnIndex === 23 && show?.hasImage ? 'تصویر ذخیره‌شده' : '—')}
+                              : raw || (columnIndex === 24 && show?.hasImage ? 'تصویر ذخیره‌شده' : '—')}
                             </td>;
                           })}
                         </tr>;
