@@ -5273,26 +5273,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
-      // Apply text metadata first. A later image-host failure must never discard
-      // already received information or replace the existing curated artwork.
+      // Restore the established import behavior: fill missing descriptive fields
+      // from IMDb/Wikipedia without overwriting existing curated programme data.
       const updated = { ...form };
       if (info.title && !updated.name) updated.name = info.title;
-      if (info.format && !updated.format) updated.format = normalizePersianDisplay(info.format);
-      if (!updated.summary && typeof info.summary === 'string' && info.summary.trim()) updated.summary = normalizePersianDisplay(info.summary);
-      if (typeof info.description === 'string' && info.description.trim()) {
-        const incomingDescription = normalizePersianDisplay(info.description);
-        if (!updated.descriptionFa?.trim()) {
-          updated.descriptionFa = incomingDescription;
-        } else if (normalizePersianDisplay(updated.descriptionFa).trim() !== incomingDescription.trim()) {
-          const preview = incomingDescription.length > 900 ? incomingDescription.slice(0, 900) + '…' : incomingDescription;
-          const replaceExisting = window.confirm(
-            'توضیحات تازه از منبع دریافت شد.\n\n' + preview +
-            '\n\nآیا توضیحات فعلی برنامه با این متن جایگزین شود؟'
-          );
-          if (replaceExisting) {
-            updated.descriptionFa = incomingDescription;
-          }
-        }
+      if (info.description && !updated.descriptionFa) {
+        const cleanDescription = normalizePersianDisplay(info.description);
+        updated.descriptionFa = cleanDescription;
+        if (!updated.summary) updated.summary = cleanDescription.substring(0, 200);
       }
       if (info.country && !updated.country) updated.country = info.country;
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
@@ -5700,7 +5688,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         <div className="p-4 rounded-xl" style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.15)' }}>
           <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>⚡ دریافت خودکار اطلاعات</h4>
           <p className="text-xs mb-3" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-نام یا لینک IMDb، ویکی‌پدیا یا ویکی‌مدیا را وارد کنید تا توضیحات، خلاصه، قالب، کشور و تصویرهای قابل‌استخراج دریافت شوند. فیلدهای خالی تکمیل می‌شوند؛ برای جایگزینی توضیحات قبلی، ابتدا تأیید می‌گیرید.
+لینک IMDb یا ویکی‌پدیا را وارد کنید تا نام برنامه، توضیحات، کشور و تصویر مرتبط دریافت شود. اگر برنامه اطلاعات ساختاری دارد، فیلدهای ساختاری و تصویر دکور آن حفظ می‌شوند. اطلاعات متنی موجود بدون اجازه جایگزین نمی‌شوند.
           </p>
           <div className="flex gap-2 auto-fetch-row">
             <input
