@@ -8636,6 +8636,12 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           key: 'column' + index,
           width: Math.min(54, Math.max(14, header.length + 4)),
         }));
+        // Reserve the full 27-column masthead width even when a selected
+        // report contains fewer data columns; otherwise the right logo can
+        // be anchored beyond the worksheet's materialized column range.
+        for (let column = excelHeaders.length + 1; column <= 27; column++) {
+          sheet.getColumn(column).width = 12;
+        }
         // Branded report masthead: official BankResaneh + organization logos,
         // report title and generated date. The data table starts on row 5.
         const [appLogoResponse, orgLogoResponse] = await Promise.all([
@@ -8677,8 +8683,11 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         sheet.getCell('E3').value = 'گزارش تهیه‌شده در ' + new Date().toLocaleDateString('fa-IR') + '  |  تعداد برنامه‌ها: ' + shows.length.toLocaleString('fa-IR');
         sheet.getCell('E3').font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF64748B' } };
         sheet.getCell('E3').alignment = { horizontal: 'center', vertical: 'middle' };
-        sheet.addImage(appLogoId, 'A1:D3');
-        sheet.addImage(orgLogoId, 'X1:AA3');
+        // Use explicit pixel extents rather than range-string anchors.
+        // This keeps both official logos visible in Excel/LibreOffice even
+        // when the selected dataset has fewer columns than the masthead.
+        sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
+        sheet.addImage(orgLogoId, { tl: { col: 23, row: 0 }, ext: { width: 112, height: 80 } });
         sheet.getRow(1).height = 30;
         sheet.getRow(2).height = 25;
         sheet.getRow(3).height = 25;
