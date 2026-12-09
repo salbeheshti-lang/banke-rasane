@@ -205,6 +205,62 @@ async function fetchWikidataImageByImdbId(imdbId: string): Promise<string | null
   }
 }
 
+/**
+ * Collect independent, title-matched reference evidence for the smart reviewer.
+ * Broad/ambiguous search hits are excluded to avoid facts from similarly named shows.
+ */
+async function fetchProgramResearch(title: string): Promise<{ sources: any[]; facts: Record<string, string> }> {
+  const query = cleanQuery(title);
+  const sources: any[] = [];
+  const facts: Record<string, string> = {};
+  if (!query) return { sources, facts };
+  const queryKey = normalizeTitle(query).replace(/\s+/g, '');
+  for (const lang of ['fa', 'en']) {
+    try {
+      const search = await fetchRetry(
+        `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srnamespace=0&srlimit=5&format=json&srsearch=${encodeURIComponent(query)}`,
+        { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1,
+      );
+      if (!search) continue;
+      const data = await search.json();
+      const candidates = Array.isArray(data?.query?.search) ? data.query.search : [];
+      const page = candidates.find((item: any) => normalizeTitle(String(item?.title || '')).replace(/\s+/g, '') === queryKey);
+      if (!page?.title) continue;
+      const summaryResponse = await fetchRetry(
+        `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page.title)}`,
+        { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1,
+      );
+      if (!summaryResponse) continue;
+      const summary = await summaryResponse.json();
+      const extract = String(summary?.extract || '').trim();
+      const url = String(summary?.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, '_'))}`);
+      if (extract) {
+        sources.push({ type: 'wikipedia', language: lang, title: String(summary?.title || page.title), url, text: extract.slice(0, 3500) });
+        facts.wikipediaTitle = String(summary?.title || page.title);
+        facts.wikipediaUrl = url;
+        facts.wikipediaExtract = extract.slice(0, 3500);
+      }
+      break;
+    } catch { /* encyclopedia unavailable: continue with other sources */ }
+  }
+  try {
+    const endpoint = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(query)}&language=fa&uselang=fa&type=item&limit=5&format=json`;
+    const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (response) {
+      const data = await response.json();
+      const entity = (Array.isArray(data?.search) ? data.search : []).find((item: any) => normalizeTitle(String(item?.label || '')).replace(/\s+/g, '') === queryKey);
+      if (entity?.id) {
+        const entityUrl = String(entity.concepturi || `https://www.wikidata.org/wiki/${entity.id}`);
+        const description = String(entity.description || '').trim();
+        sources.push({ type: 'wikidata', title: String(entity.label || query), url: entityUrl, text: description, entityId: entity.id });
+        if (description) facts.wikidataDescription = description;
+        facts.wikidataUrl = entityUrl;
+      }
+    }
+  } catch { /* Wikidata is supplementary */ }
+  return { sources, facts };
+}
+
 async function fetchCommonsFileImage(fileTitle: string): Promise<string | null> {
   const title = String(fileTitle || '').trim();
   if (!/^File:/i.test(title)) return null;
@@ -454,6 +510,8 @@ export async function POST(request: NextRequest) {
       }
       // Persian-only policy: translate an English/foreign description before
       // it ever reaches the editor form.
+      const researchTitle = String(showName || info.title || '').trim();
+      if (researchTitle) info.research = await fetchProgramResearch(researchTitle);
       await ensurePersianDescription(info);
       return NextResponse.json({ info });
     }
@@ -658,6 +716,8 @@ export async function POST(request: NextRequest) {
     }
     // Persian-only policy: translate an English/foreign description before
     // it ever reaches the editor form.
+    const researchTitle = String(showName || info.title || '').trim();
+    if (researchTitle) info.research = await fetchProgramResearch(researchTitle);
     await ensurePersianDescription(info);
     return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v2' } });
   } catch (e) {
