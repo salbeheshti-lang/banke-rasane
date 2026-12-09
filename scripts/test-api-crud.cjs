@@ -407,6 +407,12 @@ async function main() {
       viewerRowBeforeGrant?.jobTitle === undefined && viewerRowBeforeGrant?.avatar === undefined &&
       viewerRowBeforeGrant?.lastSeen === undefined,
       'regular admin sees their own profile but not other users’ private profile details by default');
+    const regularAdminManagerCreate = await request('/api/users', {
+      method: 'POST', token: limitedAdminToken,
+      body: JSON.stringify({ username: 'unauthorized_manager', password: 'Unauthorized!2026', role: 'manager', name: 'Unauthorized Manager', phone: '09120000005' }),
+    });
+    assert(regularAdminManagerCreate.status === 403, 'regular admin cannot create or appoint another manager');
+
     const managerCreated = await request('/api/users', {
       method: 'POST', token,
       body: JSON.stringify({ username: 'policy_manager', password: 'PolicyManager!2026', role: 'manager', name: 'Policy Manager', phone: '09120000004' }),
