@@ -8779,9 +8779,9 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const excelPreviewWidths = [180, 130, 360, 190, 300];
   const excelPreviewColumnLetters = excelHeaders.map((_, index) => excelColumnName(index + 1));
   const renderExcelLinks = (rawValue: string) => {
-    const parts = rawValue.split(/\\s*\\|\\s*/).filter(Boolean);
+    const parts = rawValue.split(/\s*\|\s*/).filter(Boolean);
     if (!parts.length) return '—';
-    if (parts.every((part) => /^https?:\\/\\//i.test(part))) {
+    if (parts.every((part) => /^https?:\/\//i.test(part))) {
       return <div className="flex flex-col gap-1">{parts.map((url, linkIndex) => (
         <a key={linkIndex} href={url} target="_blank" rel="noreferrer" style={{ color: '#0563C1', textDecoration: 'underline', wordBreak: 'break-all' }}>{url}</a>
       ))}</div>;
@@ -8973,8 +8973,8 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           ];
           detailFields.forEach(([label, rawValue]) => {
             const value = String(rawValue || '');
-            const splitValues = value.split(/\\s*\\|\\s*/).filter(Boolean);
-            const valuesToWrite = splitValues.length > 1 && splitValues.every((part) => /^https?:\\/\\//i.test(part)) ? splitValues : [value];
+            const splitValues = value.split(/\s*\|\s*/).filter(Boolean);
+            const valuesToWrite = splitValues.length > 1 && splitValues.every((part) => /^https?:\/\//i.test(part)) ? splitValues : [value];
             valuesToWrite.forEach((displayValue) => {
               const row = detailSheet.addRow([label, displayValue]);
               const rowNumber = row.number;
@@ -8991,7 +8991,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
               detailSheet.getCell(rowNumber, 3).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
               detailSheet.getCell(rowNumber, 1).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
               detailSheet.getCell(rowNumber, 3).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
-              if (/^https?:\\/\\//i.test(displayValue)) {
+              if (/^https?:\/\//i.test(displayValue)) {
                 detailSheet.getCell(rowNumber, 3).value = { text: displayValue, hyperlink: displayValue, tooltip: displayValue } as any;
                 detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF0563C1' }, underline: true };
               }
