@@ -102,6 +102,22 @@ function drawBrandBackground(ctx: CanvasRenderingContext2D, w: number, h: number
 }
 
 /** Multi-stop metallic gold gradient (near-white gold → amber → deep bronze). */
+function drawFallbackProgramName(ctx: CanvasRenderingContext2D, name: string | undefined, w: number, h: number) {
+  const label = String(name || 'برنامه منتخب').trim().slice(0, 100);
+  if (!label) return;
+  ctx.save();
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 64px Tahoma, Arial, sans-serif';
+  ctx.fillStyle = '#FFF3C4';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 3;
+  ctx.fillText(label, w / 2, h * 0.47, w * 0.78);
+  ctx.restore();
+}
+
 function goldLinearGradient(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) {
   const grad = ctx.createLinearGradient(x0, y0, x1, y1);
   grad.addColorStop(0, '#FFF3C4');
@@ -436,7 +452,10 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   if (input.cover) {
     try { coverDrawn = drawCoverFill(ctx, input.cover, W, H); } catch { coverDrawn = false; }
   }
-  if (!coverDrawn) drawBrandBackground(ctx, W, H);
+  if (!coverDrawn) {
+    drawBrandBackground(ctx, W, H);
+    drawFallbackProgramName(ctx, input.programName, W, H);
+  }
 
   // Keep the programme photograph at full brightness across the entire frame.
 
