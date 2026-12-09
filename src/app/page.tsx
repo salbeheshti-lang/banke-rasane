@@ -5134,7 +5134,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
   const [programAnalysisPreview, setProgramAnalysisPreview] = useState<{
     overview: string;
-    fieldReviews: Array<{ field: string; label: string; analysis: string; strengths: string[]; issues: string[]; confidence: string; visualEvidence: number[]; suggestion: string }>;
+    fieldReviews: Array<{ field: string; label: string; analysis: string; strengths: string[]; issues: string[]; confidence: string; suggestion: string }>;
     suggestions: Record<string, string>;
     warnings: string[];
     note: string;
@@ -5534,33 +5534,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setProgramAnalysisLoading(true);
     setProgramAnalysisPreview(null);
     try {
-      const candidates = [
-        ...(form.images || []).map((value: string) => ({ value, kind: 'decor' as const })),
-        ...(form.programImages || []).map((value: string) => ({ value, kind: 'program' as const })),
-      ].slice(0, 4);
-      if (!candidates.length) {
-        showToast('برای تحلیل خود برنامه، ابتدا تصویر دکور یا تصویر معرفی برنامه را اضافه کنید.');
-        return;
-      }
-
-      const images: Array<{ kind: 'decor' | 'program'; dataUrl: string }> = [];
-      for (const candidate of candidates) {
-        const imageUrl = resolveMediaReference(candidate.value);
-        const response = await fetch(imageUrl, { headers: authHeaders(), cache: 'no-store' });
-        if (!response.ok) throw new Error('IMAGE_READ_FAILED');
-        const blob = await response.blob();
-        const bitmap = await createImageBitmap(blob);
-        const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('IMAGE_PROCESS_FAILED');
-        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        bitmap.close();
-        images.push({ kind: candidate.kind, dataUrl: canvas.toDataURL('image/jpeg', 0.78) });
-      }
-
       const response = await fetchWithSessionRecovery('/api/program-analysis', {
         method: 'POST',
         cache: 'no-store',
@@ -5572,7 +5545,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             style: form.style, layout: form.layout, elements: form.elements,
             materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
           },
-          images,
         }),
       });
       if (await confirmSessionExpiry(response)) return;
@@ -5590,7 +5562,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       });
     } catch (error) {
       console.error('[program-analysis] request failed', error);
-      showToast('خواندن یا تحلیل تصاویر ناموفق بود؛ فرم و اطلاعات برنامه تغییر نکردند.');
+      showToast('تحلیل متنی برنامه ناموفق بود؛ اطلاعات برنامه تغییر نکردند.');
     } finally {
       setProgramAnalysisLoading(false);
     }
@@ -5600,7 +5572,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     if (!programAnalysisPreview || !Object.keys(programAnalysisPreview.suggestions).length) return;
     setForm(current => ({ ...current, ...programAnalysisPreview.suggestions }));
     setProgramAnalysisPreview(null);
-    showToast('پیشنهادهای تصویری انتخاب‌شده اعمال شدند؛ برای ثبت نهایی دکمه ذخیره را بزنید.');
+    showToast('پیشنهادهای انتخاب‌شده اعمال شدند؛ برای ثبت نهایی دکمه ذخیره را بزنید.');
   };
 
   const applyAssistantSuggestions = () => {
@@ -5760,9 +5732,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               className="px-4 py-2 rounded-xl text-sm font-bold"
               style={{ background: 'rgba(16,185,129,0.16)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.42)', opacity: programAnalysisLoading ? 0.6 : 1 }}
             >
-              {programAnalysisLoading ? '⏳ در حال تحلیل تصاویر و اطلاعات برنامه…' : '✦ تحلیل هوشمند خودِ برنامه'}
+              {programAnalysisLoading ? '⏳ در حال تحلیل اطلاعات برنامه…' : '✦ تحلیل هوشمند خودِ برنامه'}
             </button>
-            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تصاویر دکور و معرفی برنامه همراه با ۱۲ فیلد بررسی می‌شوند؛ هیچ اطلاعاتی خودکار تغییر نمی‌کند.</span>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>۱۲ فیلد و ارتباط میان آن‌ها تحلیل می‌شوند؛ هیچ اطلاعاتی خودکار تغییر نمی‌کند.</span>
           </div>
           {programAnalysisPreview && (
             <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(16,185,129,0.35)' }}>
@@ -5785,7 +5757,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   <p className="text-xs leading-6" style={{ color: '#f0fdf4' }}>{review.analysis}</p>
                   {review.strengths?.length > 0 && <p className="text-xs leading-6" style={{ color: '#a7f3d0' }}>نقاط قوت: {review.strengths.join('؛ ')}</p>}
                   {review.issues?.length > 0 && <p className="text-xs leading-6" style={{ color: '#fbbf24' }}>کمبودها: {review.issues.join('؛ ')}</p>}
-                  {review.visualEvidence?.length > 0 && <p className="text-[10px]" style={{ color: 'rgba(244,255,255,0.6)' }}>مبنای تصویری: تصویر {review.visualEvidence.join('، ')}</p>}
                   {review.suggestion && <p className="text-xs leading-6" style={{ color: '#a7f3d0' }}>پیشنهاد قابل اعمال: {review.suggestion}</p>}
                 </div>
               ))}
