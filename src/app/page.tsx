@@ -5123,6 +5123,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [assistantLoading, setAssistantLoading] = useState(false);
   const [assistantPreview, setAssistantPreview] = useState<{
     suggestions: Record<string, string>;
+    fieldReviews: Array<{ field: string; label: string; status: 'adequate' | 'needs_update' | 'unverified' | 'missing'; reason: string; suggestion?: string }>;
     descriptionDecision: 'keep' | 'revise' | 'insufficient_evidence';
     descriptionReason: string;
     warnings: string[];
@@ -5504,6 +5505,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       })).slice(0, 12);
       setAssistantPreview({
         suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
+        fieldReviews: Array.isArray(result.fieldReviews) ? result.fieldReviews : [],
         descriptionDecision: ['keep', 'revise', 'insufficient_evidence'].includes(result.descriptionDecision)
           ? result.descriptionDecision : 'insufficient_evidence',
         descriptionReason: typeof result.descriptionReason === 'string' ? result.descriptionReason : '',
@@ -5691,10 +5693,31 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 </div>
               </div>
               <div className="mb-3 rounded-lg p-3 text-sm" style={{ background: assistantPreview.descriptionDecision === 'keep' ? 'rgba(16,185,129,0.10)' : 'rgba(217,168,76,0.10)', color: assistantPreview.descriptionDecision === 'keep' ? '#a7f3d0' : '#f4d58a' }}>
-                <strong>{assistantPreview.descriptionDecision === 'keep' ? '✓ توضیحات فعلی کافی است؛ نیازی به تغییر نیست.' : assistantPreview.descriptionDecision === 'revise' ? 'پیشنهاد اصلاح توضیحات وجود دارد.' : 'شواهد کافی برای تصمیم درباره توضیحات وجود ندارد.'}</strong>
+                <strong>{assistantPreview.descriptionDecision === 'keep' ? '✓ توضیحات در این بررسی کافی ارزیابی شد.' : assistantPreview.descriptionDecision === 'revise' ? 'پیشنهاد اصلاح توضیحات وجود دارد.' : 'کفایت توضیحات با شواهد موجود تأیید نشد.'}</strong>
                 {assistantPreview.descriptionReason && <p className="mt-1 text-xs">{assistantPreview.descriptionReason}</p>}
                 {assistantPreview.descriptionDecision === 'keep' && <p className="mt-1 text-xs">اگر لینک فقط برای افزودن عکس یا پوستر است، توضیحات فعلی حفظ می‌شود.</p>}
               </div>
+              {assistantPreview.fieldReviews.length > 0 && (
+                <div className="mb-3 rounded-lg p-3 space-y-2" style={{ background: 'rgba(255,255,255,0.035)' }}>
+                  <strong className="text-xs" style={{ color: '#f4d58a' }}>ارزیابی جداگانهٔ همه فیلدها</strong>
+                  {assistantPreview.fieldReviews.map((review) => {
+                    const statusLabel = review.status === 'adequate' ? 'کافی با شواهد' :
+                      review.status === 'needs_update' ? 'نیازمند اصلاح' :
+                      review.status === 'missing' ? 'اطلاعات موجود نیست' : 'تأییدنشده';
+                    const statusColor = review.status === 'adequate' ? '#a7f3d0' :
+                      review.status === 'needs_update' ? '#fbbf24' : '#cbd5e1';
+                    return (
+                      <div key={review.field} className="flex flex-col gap-1 border-b border-white/10 pb-2 last:border-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold" style={{ color: '#f0fdf4' }}>{review.label || review.field}</span>
+                          <span className="text-[11px] font-semibold" style={{ color: statusColor }}>{statusLabel}</span>
+                        </div>
+                        <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>{review.reason}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               <div className="space-y-3 max-h-80 overflow-y-auto">
                 {Object.entries(assistantPreview.suggestions).map(([field, value]) => (
                   <div key={field} className="p-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.045)' }}>
@@ -5706,7 +5729,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 ))}
               </div>
               {Object.keys(assistantPreview.suggestions).length === 0 && (
-                <p className="text-xs mb-2" style={{ color: 'rgba(244,255,255,0.7)' }}>پیشنهاد قابل اعمال دیگری وجود ندارد؛ اطلاعات فعلی حفظ شده‌اند.</p>
+                <p className="text-xs mb-2" style={{ color: 'rgba(244,255,255,0.7)' }}>پیشنهاد اصلاحی مستند تولید نشد؛ وضعیت هر فیلد را در ارزیابی بالا بررسی کنید. موارد تأییدنشده به معنی کافی یا درست بودن اطلاعات نیستند.</p>
               )}
               {assistantPreview.evidence.length > 0 && (
                 <div className="mt-3 text-xs space-y-1" style={{ color: 'rgba(244,255,255,0.72)' }}>
