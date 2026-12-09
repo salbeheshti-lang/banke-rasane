@@ -945,6 +945,7 @@ export async function POST(request: NextRequest) {
       : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
     const info: Record<string, any> = {};
     let imdbEvidenceText = '';
+    let imdbSuggestionTitle = '';
 
     // ── Name-only search mode ──────────────────────────────────────────
     // When the user provides just a program name (no URL), automatically
@@ -1107,6 +1108,7 @@ export async function POST(request: NextRequest) {
       if (!imdbId) return NextResponse.json({ error: 'لینک IMDb باید به صفحهٔ مشخص یک برنامه (tt...) اشاره کند؛ لینک جست‌وجو کافی نیست.' }, { status: 400 });
       // Metadata comes from IMDb itself. OMDb is queried only for poster artwork.
       const imdbMetadata = await fetchIMDbTitleMetadata(imdbId);
+      imdbSuggestionTitle = String(imdbMetadata.suggestionTitle || '');
       Object.assign(info, imdbMetadata);
       // Preserve only facts actually extracted from IMDb's page metadata.
       // Curated fallbacks below must never be presented as IMDb evidence.
@@ -1218,13 +1220,13 @@ export async function POST(request: NextRequest) {
           evidenceNote: 'Structured metadata extracted directly from the requested IMDb title page; only listed facts are supported.',
         });
       }
-      if (typeof imdbMetadata !== 'undefined' && imdbMetadata.suggestionTitle) {
+      if (imdbSuggestionTitle) {
         info.research.sources.unshift({
           type: 'imdb_title_suggestion',
-          title: String(imdbMetadata.suggestionTitle).slice(0, 300),
+          title: imdbSuggestionTitle.slice(0, 300),
           url: String(info.imdbUrl || url),
           domain: 'imdb.com',
-          text: 'IMDb title suggestion result: ' + String(imdbMetadata.suggestionTitle).slice(0, 300),
+          text: 'IMDb title suggestion result: ' + imdbSuggestionTitle.slice(0, 300),
           evidenceNote: 'Title identity returned by IMDb public suggestion endpoint; it does not verify description, country, network or production details.',
         });
       }
