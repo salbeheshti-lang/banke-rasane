@@ -142,26 +142,26 @@ async function translateWithMyMemory(key: string, value: string): Promise<string
   const languagePairs = /[A-Za-z]/.test(value)
     ? ['autodetect|fa', 'en|fa']
     : ['autodetect|fa'];
-  for (const langpair of languagePairs) {
+  const attempts = await Promise.all(languagePairs.map(async (langpair) => {
     try {
       const params = new URLSearchParams({ q: value, langpair });
       const response = await fetch(
         `https://api.mymemory.translated.net/get?${params.toString()}`,
-        { signal: AbortSignal.timeout(8_000), headers: { Accept: 'application/json' }, cache: 'no-store' }
+        { signal: AbortSignal.timeout(6_000), headers: { Accept: 'application/json' }, cache: 'no-store' }
       );
-      if (!response.ok) continue;
+      if (!response.ok) return null;
       const payload = await response.json() as {
         responseStatus?: number;
         responseData?: { translatedText?: string };
       };
       const translated = payload.responseData?.translatedText?.trim() || '';
-      if (payload.responseStatus !== 200 || !translated || !PERSIAN_RE.test(translated)) continue;
+      if (payload.responseStatus !== 200 || !translated || !PERSIAN_RE.test(translated)) return null;
       return fixZwnj(translated);
     } catch {
-      // Continue with the next language-pair attempt.
+      return null;
     }
-  }
-  return null;
+  }));
+  return attempts.find((translated): translated is string => Boolean(translated));;
 }
 
 export async function POST(request: NextRequest) {
