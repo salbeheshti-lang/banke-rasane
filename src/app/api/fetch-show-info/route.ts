@@ -303,6 +303,68 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
     sources.push(source);
   };
 
+  // When the configured Z.AI service is available, use its web_search tool
+  // as an additional discovery layer and page_reader for a small number of
+  // high-ranking international pages. Bing RSS remains a no-key fallback.
+  let zaiSearchCount = 0;
+  try {
+    const zai = await ZAI.create();
+    const searchResult = await zai.functions.invoke('web_search', {
+      query: `"${query}" television programme TV show series cast episodes`,
+      num: 10,
+    });
+    const items = Array.isArray(searchResult) ? searchResult
+      : Array.isArray((searchResult as any)?.data) ? (searchResult as any).data
+      : Array.isArray((searchResult as any)?.results) ? (searchResult as any).results : [];
+    const candidates: any[] = [];
+    for (const item of items) {
+      try {
+        const resultUrl = String(item?.url || '').trim();
+        const parsed = new URL(resultUrl);
+        const domain = String(item?.host_name || parsed.hostname).replace(/^www\./i, '').toLowerCase();
+        const resultTitle = String(item?.name || item?.title || '').trim();
+        const snippet = String(item?.snippet || item?.description || '').trim().slice(0, 1600);
+        if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname) ||
+          domain === 'ir' || domain.endsWith('.ir') ||
+          excludedDomainsForResearch(domain)) continue;
+        const evidence = normalizeTitle(resultTitle + ' ' + snippet);
+        if (!resultTitle || !queryTokens.length || !queryTokens.every(token => evidence.includes(token))) continue;
+        pushSource({
+          type: 'ai_web_search', language: /[\u0600-\u06FF]/.test(resultTitle + ' ' + snippet) ? 'fa' : 'en',
+          title: resultTitle.slice(0, 300), url: parsed.href, domain,
+          sourceClass: 'international_reference', text: snippet,
+          evidenceNote: 'International web-search result. The linked page is a separate source and must be checked before treating the snippet as verified.',
+        });
+        candidates.push({ url: parsed.href, title: resultTitle, domain });
+        zaiSearchCount += 1;
+      } catch { /* skip malformed search result */ }
+      if (zaiSearchCount >= 8) break;
+    }
+    for (const candidate of candidates.slice(0, 3)) {
+      try {
+        const pageResult = await zai.functions.invoke('page_reader', { url: candidate.url });
+        const pageData = (pageResult as any)?.data || pageResult;
+        const html = String(pageData?.html || '');
+        const textContent = decodeHtml(html
+          .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+          .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()).slice(0, 5000);
+        if (textContent.length > 180) {
+          pushSource({
+            type: 'international_page_reader', language: /[\u0600-\u06FF]/.test(textContent) ? 'fa' : 'en',
+            title: String(pageData?.title || candidate.title).slice(0, 300),
+            url: String(pageData?.url || candidate.url), domain: candidate.domain,
+            text: textContent.slice(0, 3500),
+            publishedTime: String(pageData?.publishedTime || ''),
+            evidenceNote: 'Readable page content returned by the web page reader; compare it with independent sources.',
+          });
+        }
+      } catch { /* search result remains available as a clearly labelled snippet */ }
+    }
+  } catch { /* optional configured AI search; continue with public no-key sources */ }
+
   // Public, no-key international TV catalogue. It is a useful structured
   // cross-check, but only exact title matches are accepted as programme facts.
   try {
@@ -393,6 +455,8 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
     `"${query}" television cast episodes release date review`,
   ];
   const excludedDomains = ['irib.ir', 'tv3.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
+  const excludedDomainsForResearch = (domain: string) =>
+    excludedDomains.some(known => domain === known || domain.endsWith('.' + known));
   const webResults = await Promise.all(webQueries.map(async searchQuery => {
     try {
       const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(searchQuery);
@@ -435,7 +499,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
   }));
   for (const result of webResults.flat()) pushSource(result);
   facts.webSearchCount = String(sources.filter(source => source.type === 'international_web_search').length);
-  facts.webSearchProvider = 'Bing RSS + TVmaze + Wikipedia + Wikidata';
+  facts.webSearchProvider = (zaiSearchCount ? 'Z.AI web_search + page_reader + ' : '') + 'Bing RSS + TVmaze + Wikipedia + Wikidata';
   facts.researchScope = 'international_external_sources_only';
   return { sources: sources.slice(0, 12), facts };
 }
