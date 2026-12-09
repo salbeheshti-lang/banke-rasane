@@ -30,36 +30,33 @@ const FIELD_LABELS: Record<FieldKey, string> = {
 const cleanText = (value: unknown, maxLength = 2000) =>
   typeof value === 'string' ? fixZwnj(value.trim()).slice(0, maxLength) : '';
 
-function getModelConfiguration() {
-  // OpenNext exposes Worker secrets through Cloudflare's request context;
-  // process.env remains the supported path on Render and Node deployments.
-  let workerSecret = '';
+type WorkersAIClient = {
+  run: (model: string, input: Record<string, unknown>) => Promise<unknown>;
+};
+
+type ModelConfiguration =
+  | { kind: 'binding'; ai: WorkersAIClient; model: string }
+  | { kind: 'rest'; accountId: string; apiToken: string; model: string };
+
+const DEFAULT_WORKERS_AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+
+function getModelConfiguration(): ModelConfiguration | null {
+  const model = String(process.env.BANKRESANEH_AI_MODEL || DEFAULT_WORKERS_AI_MODEL).trim();
   try {
     const context = getCloudflareContext();
-    workerSecret = String((context.env as Record<string, unknown>).DEEPSEEK_API_KEY || '').trim();
+    const env = context.env as Record<string, unknown>;
+    const ai = env.AI as WorkersAIClient | undefined;
+    if (ai && typeof ai.run === 'function') return { kind: 'binding', ai, model };
   } catch {
-    // Outside Cloudflare (local Next.js / Render), use process.env below.
+    // Render/local Node runtimes do not expose a Cloudflare request context.
   }
-  // DeepSeek is the default smart-assistant provider. The generic
-  // BANKRESANEH_AI_* variables remain available for a future provider swap.
-  const deepSeekApiKey = String(process.env.DEEPSEEK_API_KEY || workerSecret || '').trim();
-  const baseUrl = String(
-    process.env.BANKRESANEH_AI_BASE_URL ||
-    (deepSeekApiKey ? 'https://api.deepseek.com' : '')
-  ).trim().replace(/\/+$/, '');
-  const apiKey = String(process.env.BANKRESANEH_AI_API_KEY || deepSeekApiKey).trim();
-  const model = String(
-    process.env.BANKRESANEH_AI_MODEL ||
-    (deepSeekApiKey && baseUrl === 'https://api.deepseek.com' ? 'deepseek-flash' : '')
-  ).trim();
-  if (!baseUrl || !apiKey || !model) return null;
-  try {
-    const url = new URL(baseUrl);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
-  } catch {
-    return null;
-  }
-  return { baseUrl, apiKey, model };
+
+  // Optional external-runtime path for Render QA. It uses the same Workers AI
+  // account and free quota; credentials belong in Render secrets, never source.
+  const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const apiToken = String(process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  if (accountId && apiToken) return { kind: 'rest', accountId, apiToken, model };
+  return null;
 }
 
 function parseModelJsonContent(message: unknown) {
@@ -73,40 +70,60 @@ function parseModelJsonContent(message: unknown) {
   return JSON.parse(jsonText);
 }
 
-async function requestModelJson(config: ReturnType<typeof getModelConfiguration>, messages: Array<{ role: 'system' | 'user'; content: string }>) {
+async function requestModelJson(config: ModelConfiguration | null, messages: Array<{ role: 'system' | 'user'; content: string }>) {
   if (!config) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
-  const isDeepSeek = new URL(config.baseUrl).hostname === 'api.deepseek.com';
   const requestBody: Record<string, unknown> = {
-    model: config.model,
     messages,
     temperature: 0.1,
     max_tokens: 12000,
+    response_format: { type: 'json_object' },
   };
-  if (isDeepSeek) {
-    requestBody.response_format = { type: 'json_object' };
-    requestBody.thinking = { type: 'disabled' };
+
+  let result: any;
+  if (config.kind === 'binding') {
+    result = await config.ai.run(config.model, requestBody);
+  } else {
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(config.accountId)}/ai/run/${encodeURIComponent(config.model)}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + config.apiToken,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(requestBody),
+        signal: AbortSignal.timeout(60_000),
+        cache: 'no-store',
+      },
+    );
+    if (!response.ok) {
+      const details = await response.text().catch(() => '');
+      console.error('[smart-assistant] Workers AI REST returned HTTP', response.status);
+      if (response.status === 429 || /quota|neurons|daily limit/i.test(details)) {
+        throw new Error('AI_QUOTA_EXCEEDED');
+      }
+      throw new Error('AI_PROVIDER_HTTP_' + response.status);
+    }
+    const payload = await response.json() as { result?: unknown; success?: boolean; errors?: unknown[] };
+    if (payload.success === false) {
+      const details = JSON.stringify(payload.errors || []);
+      if (/quota|neurons|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
+      throw new Error('AI_PROVIDER_REQUEST_FAILED');
+    }
+    result = payload.result;
   }
-  const response = await fetch(config.baseUrl + '/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + config.apiKey,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify(requestBody),
-    signal: AbortSignal.timeout(60_000),
-    cache: 'no-store',
-  });
-  if (!response.ok) {
-    console.error('[smart-assistant] provider returned HTTP', response.status);
-    throw new Error('AI_PROVIDER_HTTP_' + response.status);
-  }
-  const payload = await response.json() as {
-    choices?: Array<{ message?: { content?: unknown } }>;
-  };
+
+  const responseText = typeof result === 'string'
+    ? result
+    : typeof result?.response === 'string'
+      ? result.response
+      : typeof result?.result?.response === 'string'
+        ? result.result.response
+        : '';
   return {
-    parsed: parseModelJsonContent(payload.choices?.[0]?.message?.content),
-    provider: isDeepSeek ? 'deepseek' : 'openai-compatible',
+    parsed: parseModelJsonContent(responseText),
+    provider: 'cloudflare-workers-ai',
     model: config.model,
   };
 }
@@ -273,14 +290,20 @@ export async function POST(request: NextRequest) {
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[smart-assistant] analysis failed', error instanceof Error ? error.message : 'unknown');
-    const code = error instanceof Error && error.message === 'AI_PROVIDER_NOT_CONFIGURED'
+    const errorMessage = error instanceof Error ? error.message : '';
+    const code = errorMessage === 'AI_PROVIDER_NOT_CONFIGURED'
       ? 'AI_PROVIDER_NOT_CONFIGURED'
-      : 'AI_ANALYSIS_FAILED';
+      : errorMessage === 'AI_QUOTA_EXCEEDED'
+        ? 'AI_QUOTA_EXCEEDED'
+        : 'AI_ANALYSIS_FAILED';
+    const status = code === 'AI_PROVIDER_NOT_CONFIGURED' ? 503 : code === 'AI_QUOTA_EXCEEDED' ? 429 : 502;
     return NextResponse.json({
       error: code === 'AI_PROVIDER_NOT_CONFIGURED'
-        ? 'کلید DeepSeek برای دستیار هوشمند روی سرویس ثبت نشده است.'
-        : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. اتصال مدل، پاسخ سرویس و قالب خروجی باید بررسی شود.',
+        ? 'اتصال رایگان Cloudflare Workers AI در این محیط تنظیم نشده است.'
+        : code === 'AI_QUOTA_EXCEEDED'
+          ? 'سهمیه رایگان روزانه هوش مصنوعی به پایان رسیده است؛ پس از بازنشانی سهمیه دوباره تلاش کنید.'
+          : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
       code,
-    }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
+    }, { status, headers: { 'Cache-Control': 'no-store' } });
   }
 }
