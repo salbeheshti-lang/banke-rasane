@@ -8527,18 +8527,53 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         workbook.title = 'گزارش کامل آرشیو بانک رسانه';
         workbook.created = new Date();
         const sheet = workbook.addWorksheet('آرشیو برنامه‌ها', {
-          views: [{ state: 'frozen', ySplit: 1, rightToLeft: true }],
+          views: [{ state: 'frozen', ySplit: 5, rightToLeft: true }],
         });
         sheet.columns = excelHeaders.map((header, index) => ({
-          header,
           key: 'column' + index,
           width: Math.min(54, Math.max(14, header.length + 4)),
         }));
+        // Branded report masthead: official BankResaneh + organization logos,
+        // report title and generated date. The data table starts on row 5.
+        const [appLogoResponse, orgLogoResponse] = await Promise.all([
+          fetch('/banke-rasane-logo.png', { cache: 'force-cache' }),
+          fetch('/client-logo.png', { cache: 'force-cache' }),
+        ]);
+        if (!appLogoResponse.ok || !orgLogoResponse.ok) {
+          throw new Error('لوگوی رسمی بانک رسانه یا سازمان برای سربرگ اکسل در دسترس نیست.');
+        }
+        const [appLogoBytes, orgLogoBytes] = await Promise.all([
+          appLogoResponse.arrayBuffer(),
+          orgLogoResponse.arrayBuffer(),
+        ]);
+        const appLogoId = workbook.addImage({ buffer: new Uint8Array(appLogoBytes), extension: 'png' });
+        const orgLogoId = workbook.addImage({ buffer: new Uint8Array(orgLogoBytes), extension: 'png' });
+        sheet.mergeCells('A1:D3');
+        sheet.mergeCells('E1:W1');
+        sheet.mergeCells('E2:W2');
+        sheet.mergeCells('E3:W3');
+        sheet.mergeCells('X1:AA3');
+        sheet.getCell('E1').value = 'بانک رسانه';
+        sheet.getCell('E1').font = { name: 'Vazirmatn', bold: true, size: 20, color: { argb: 'FF075B3B' } };
+        sheet.getCell('E1').alignment = { horizontal: 'center', vertical: 'middle' };
+        sheet.getCell('E2').value = 'آرشیو تخصصی برنامه‌های تلویزیونی';
+        sheet.getCell('E2').font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF476456' } };
+        sheet.getCell('E2').alignment = { horizontal: 'center', vertical: 'middle' };
+        sheet.getCell('E3').value = 'گزارش تهیه‌شده در ' + new Date().toLocaleDateString('fa-IR') + '  |  تعداد برنامه‌ها: ' + shows.length.toLocaleString('fa-IR');
+        sheet.getCell('E3').font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF64748B' } };
+        sheet.getCell('E3').alignment = { horizontal: 'center', vertical: 'middle' };
+        sheet.addImage(appLogoId, { tl: { col: 0.3, row: 0.15 }, br: { col: 3.7, row: 2.85 } });
+        sheet.addImage(orgLogoId, { tl: { col: 23.3, row: 0.15 }, br: { col: 26.7, row: 2.85 } });
+        sheet.getRow(1).height = 30;
+        sheet.getRow(2).height = 25;
+        sheet.getRow(3).height = 25;
+        sheet.getRow(4).height = 10;
+        sheet.addRow(excelHeaders);
         sheet.addRows(excelRows);
-        sheet.autoFilter = { from: 'A1', to: excelColumnName(excelHeaders.length) + Math.max(1, excelRows.length + 1) };
+        sheet.autoFilter = { from: 'A5', to: excelColumnName(excelHeaders.length) + Math.max(5, excelRows.length + 5) };
         sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
-        const headerRow = sheet.getRow(1);
-        headerRow.height = 34;
+        const headerRow = sheet.getRow(5);
+        headerRow.height = 38;
         headerRow.eachCell((cell) => {
           cell.font = { name: 'Vazirmatn', bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF075B3B' } };
@@ -8546,7 +8581,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           cell.border = { bottom: { style: 'medium', color: { argb: 'FF10B981' } } };
         });
         sheet.eachRow((row, rowNumber) => {
-          if (rowNumber === 1) return;
+          if (rowNumber <= 5) return;
           row.height = 42;
           row.eachCell((cell) => {
             cell.font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF172B22' } };
@@ -10578,14 +10613,14 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                 style={{ background: u.isActive === false ? 'rgba(107, 143, 122, 0.08)' : 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.15)', opacity: u.isActive === false ? 0.6 : 1 }}
               >
                 <div
-                  className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 font-bold text-sm"
+                  className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 font-bold text-sm overflow-hidden"
                   style={{
                     background: u.role === 'admin' ? 'rgba(220, 38, 38, 0.15)' : u.role === 'manager' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(13, 124, 74, 0.15)',
                     color: u.role === 'admin' ? '#dc2626' : u.role === 'manager' ? '#d97706' : '#0d7c4a',
                     border: `1px solid ${u.role === 'admin' ? 'rgba(220, 38, 38, 0.35)' : u.role === 'manager' ? 'rgba(245, 158, 11, 0.35)' : 'rgba(13, 124, 74, 0.35)'}`,
                   }}
                 >
-                  {(u.name || u.username).charAt(0).toUpperCase()}
+                  {u.avatar ? <img src={u.avatar} alt={u.name || u.username} className="w-full h-full object-cover" /> : (u.name || u.username).charAt(0).toUpperCase()}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="font-bold text-sm flex items-center gap-2" style={{ color: '#f0fdf4' }} title={u.username}>
@@ -10601,6 +10636,9 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     )}
                   </div>
                   <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }} dir="ltr">@{u.username}</div>
+                  <div className="text-[10px] mt-1" style={{ color: 'rgba(244, 255, 255, 0.48)' }}>
+                    آخرین ورود: {u.lastSeen ? new Date(u.lastSeen * 1000).toLocaleString('fa-IR') : 'ثبت نشده'}
+                  </div>
                   {u.permissions && u.permissions.length > 0 && u.role === 'admin' && !u.isSuperAdmin && (
                     <div className="text-[10px] mt-1" style={{ color: 'rgba(244, 255, 255, 0.5)' }}>
                       اختیارات: {u.permissions.length} مورد
