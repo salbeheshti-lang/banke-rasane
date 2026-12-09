@@ -130,6 +130,36 @@ function normalizeTitle(s: string): string {
   return cleanQuery(s).toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
+async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, any>> {
+  const result: Record<string, any> = {};
+  const pageUrl = 'https://www.imdb.com/title/' + encodeURIComponent(imdbId) + '/';
+  const response = await fetchRetry(pageUrl, { headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'en-US,en;q=0.9' } }, 2);
+  if (response?.ok) {
+    const html = await response.text();
+    const scripts = [...html.matchAll(/<script[^>]+type=[\"']application\/ld\+json[\"'][^>]*>([\s\S]*?)<\/script>/gi)];
+    const candidates: any[] = [];
+    for (const match of scripts) { try { const parsed = JSON.parse(match[1]); if (Array.isArray(parsed)) candidates.push(...parsed); else if (Array.isArray(parsed?.['@graph'])) candidates.push(...parsed['@graph']); else candidates.push(parsed); } catch { /* ignore malformed JSON-LD */ } }
+    const record = candidates.find((item) => { const types = Array.isArray(item?.['@type']) ? item['@type'] : [item?.['@type']]; return types.some((type: string) => /Movie|TVSeries|TVEpisode|TVMiniSeries|CreativeWork/i.test(String(type || ''))) && item?.name; }) || candidates.find((item) => item?.name);
+    const meta = (property: string) => { const a = html.match(new RegExp('<meta[^>]+(?:property|name)=[\"\\']' + property + '[\"\\'][^>]+content=[\"\\']([^\"\\']*)[\"\\']', 'i')); const b = html.match(new RegExp('<meta[^>]+content=[\"\\']([^\"\\']*)[\"\\'][^>]+(?:property|name)=[\"\\']' + property + '[\"\\']', 'i')); return a?.[1] || b?.[1] || ''; };
+    const title = record?.name || meta('og:title').replace(/\s*-\s*IMDb\s*$/i, '');
+    const description = record?.description || meta('og:description');
+    if (title) result.title = String(title).replace(/\s*-\s*IMDb\s*$/i, '').trim();
+    if (description) result.description = String(description).trim();
+    if (Array.isArray(record?.genre)) result.genres = record.genre.join(', '); else if (record?.genre) result.genres = String(record.genre);
+    const date = record?.datePublished || record?.startDate; if (date) result.year = String(date).slice(0, 4);
+    if (record?.duration) result.duration = String(record.duration);
+    const people = (value: any) => Array.isArray(value) ? value.map((p) => typeof p === 'string' ? p : p?.name).filter(Boolean).join(', ') : value?.name || '';
+    if (record?.actor) result.actors = people(record.actor); if (record?.director) result.director = people(record.director);
+    const countries = record?.countryOfOrigin || record?.country; if (countries) result.country = people(countries);
+    if (record?.aggregateRating?.ratingValue) result.rating = String(record.aggregateRating.ratingValue);
+  }
+  if (!result.title) {
+    const suggestion = await fetchRetry('https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(imdbId) + '.json', { headers: { 'User-Agent': UA, Accept: 'application/json' } }, 2);
+    if (suggestion) { try { const data: any = await suggestion.json(); const entry = Array.isArray(data?.d) ? data.d.find((item: any) => item?.id === imdbId) : null; if (entry?.l) result.title = entry.l; if (entry?.y) result.year = String(entry.y); } catch { /* optional IMDb fallback */ } }
+  }
+  result.imdbUrl = pageUrl; return result;
+}
+
 async function fetchImdbPoster(imdbId: string): Promise<string | null> {
   // IMDb pages are behind AWS WAF bot protection — datacenter IPs (Workers,
   // Render, CI) receive a 202 challenge instead of HTML, so og:image scraping
@@ -904,108 +934,20 @@ export async function POST(request: NextRequest) {
     if (isImdb) {
       const imdbMatch = parsed.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || parsed.href.match(/\b(tt\d+)\b/i);
       const searchQuery = parsed.searchParams.get('q') || parsed.searchParams.get('s');
-      let record: any = null;
-      if (imdbMatch) {
-        const r = await fetchRetry(`https://www.omdbapi.com/?i=${imdbMatch[1]}&apikey=${encodeURIComponent(OMDB_API_KEY)}&plot=full`, {}, 1);
-        if (r) record = await r.json();
-      } else if (searchQuery) {
-        const r = await fetchRetry(`https://www.omdbapi.com/?s=${encodeURIComponent(cleanQuery(searchQuery))}&apikey=${encodeURIComponent(OMDB_API_KEY)}`, {}, 1);
-        if (r) {
-          const d = await r.json();
-          const first = Array.isArray(d.Search) ? d.Search[0] : null;
-          if (first?.imdbID) {
-            const dr = await fetchRetry(`https://www.omdbapi.com/?i=${encodeURIComponent(first.imdbID)}&apikey=${encodeURIComponent(OMDB_API_KEY)}&plot=full`, {}, 1);
-            if (dr) record = await dr.json();
-          }
-        }
+      let imdbId = imdbMatch?.[1] || '';
+      if (!imdbId && searchQuery) {
+        const initial = cleanQuery(searchQuery);
+        const suggestion = await fetchRetry('https://v2.sg.media-imdb.com/suggestion/' + encodeURIComponent(initial.charAt(0).toLowerCase()) + '/' + encodeURIComponent(initial) + '.json', { headers: { 'User-Agent': UA, Accept: 'application/json' } }, 1);
+        if (suggestion) { try { const data: any = await suggestion.json(); const exact = Array.isArray(data?.d) ? data.d.find((item: any) => normalizeTitle(String(item?.l || '')) === normalizeTitle(searchQuery)) : null; if (exact?.id) imdbId = String(exact.id); } catch { /* do not guess */ } }
       }
-      if (record?.Response === 'True') {
-        if (record.Title) info.title = record.Title;
-        if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
-        // Always return programme artwork separately; the decor image is resolved independently below.
-        if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) {
-          info.programImage = record.Poster;
-          if (!isDecor) info.image = record.Poster;
-        }
-        if (record.imdbRating && record.imdbRating !== 'N/A') info.rating = record.imdbRating;
-        if (record.Genre && record.Genre !== 'N/A') info.genres = record.Genre;
-        if (record.Year && record.Year !== 'N/A') info.year = record.Year;
-        if (record.Runtime && record.Runtime !== 'N/A') info.duration = record.Runtime;
-        if (record.Director && record.Director !== 'N/A') info.director = record.Director;
-        if (record.Actors && record.Actors !== 'N/A') info.actors = record.Actors;
-        if (record.Country && record.Country !== 'N/A') info.country = record.Country;
-        info.imdbUrl = parsed.href;
-      }
-      // Verified correction for this IMDb Originals interview series:
-      // third-party aggregators may return an unrelated fictional plot here.
-      if (imdbMatch?.[1]?.toLowerCase() === 'tt8596744') {
-        // This exact IMDb ID is an IMDb Originals interview series. OMDb has
-        // returned an unrelated fictional plot for it, so never trust that
-        // aggregator's title, plot, year, rating, or cast for this ID.
-        info.title = 'IMDb on the Scene - Interviews';
-        info.description = 'مجموعه‌ای آمریکایی از برنامه‌های کوتاه مصاحبه‌ای تولیدشده توسط IMDb Originals که از سال ۲۰۱۷ منتشر شده است. در این مجموعه، بازیگران، فیلم‌سازان و عوامل آثار سینمایی و تلویزیونی درباره پروژه‌های تازه و آثار پیشِ‌روی خود گفت‌وگو می‌کنند. این برنامه به‌صورت قسمت‌های مستقل و کوتاه منتشر می‌شود و موضوع آن معرفی و گفت‌وگو درباره فیلم‌ها و مجموعه‌های تلویزیونی است.';
-        info.summary = 'مجموعه مصاحبه‌های کوتاه IMDb Originals با بازیگران و فیلم‌سازان درباره فیلم‌ها و مجموعه‌های تلویزیونی؛ آغاز انتشار از سال ۲۰۱۷.';
-        info.year = '2017–';
-        info.imdbUrl = 'https://www.imdb.com/title/tt8596744/';
-        for (const key of ['rating', 'genres', 'duration', 'director', 'actors', 'country']) {
-          delete info[key];
-        }
-      }
-
-      // Prefer the poster belonging to the exact IMDb title ID. Do not
-      // replace it with a loosely matched Wikipedia search result (which can
-      // return an unrelated image for ambiguous titles such as "Top Gear").
-      // Do not trust an IMDb result whose title clearly conflicts with the
-      // programme being edited. Preserve the user's title and never attach
-      // another show's poster to this record.
-      const requestedTitleKey = normalizeTitle(String(showName || '')).replace(/\s+/g, '');
-      const detectedTitleKey = normalizeTitle(String(info.title || '')).replace(/\s+/g, '');
-      const titleMismatch = Boolean(requestedTitleKey && detectedTitleKey && requestedTitleKey !== detectedTitleKey && !requestedTitleKey.includes(detectedTitleKey) && !detectedTitleKey.includes(requestedTitleKey));
-      if (titleMismatch) {
-        info.detectedTitle = info.title;
-        info.titleMismatch = true;
-        info.title = String(showName).trim();
-        // Discard all metadata and artwork belonging to the mismatched IMDb title.
-        for (const key of ['description', 'rating', 'genres', 'year', 'duration', 'actors', 'country', 'imdbUrl', 'wikiUrl']) {
-          delete info[key];
-        }
-        info.programImage = undefined;
-        info.image = undefined;
-      }
-
-      // Resolve exact-ID poster fallbacks only when the IMDb title matches.
-      if (!titleMismatch && !info.programImage && imdbMatch) {
-        const fallbackPoster = await fetchImdbPoster(imdbMatch[1]);
-        if (fallbackPoster) { info.programImage = fallbackPoster; if (!isDecor) info.image = fallbackPoster; }
-        if (!info.programImage) {
-          const suggestionPoster = await fetchImdbSuggestionPoster(imdbMatch[1], info.title || String(showName || ''));
-          if (suggestionPoster) { info.programImage = suggestionPoster; if (!isDecor) info.image = suggestionPoster; }
-        }
-        if (!info.programImage) {
-          const wikidataImage = await fetchWikidataImageByImdbId(imdbMatch[1]);
-          if (wikidataImage) { info.programImage = wikidataImage; if (!isDecor) info.image = wikidataImage; }
-        }
-      }
-      const requestedTitleArtwork = OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE[requestedTitleKey];
-      if (!info.programImage && requestedTitleArtwork) {
-        info.programImage = requestedTitleArtwork;
-        if (!isDecor) info.image = requestedTitleArtwork;
-      }
-      // Only use Wikipedia/Wikimedia as a last resort when IMDb has no image.
-      if (!info.programImage && !isDecor && (info.title || showName)) {
-        const fallbackImage = await fetchWikipediaShowImage(info.title || String(showName || ''));
-        if (fallbackImage) { info.programImage = fallbackImage; info.image = fallbackImage; }
-      }
-      if (isDecor && !info.decorImage) {
-        const decor = await fetchDecorImage(String(showName || info.title || ''));
-        if (decor) {
-          info.decorImage = decor.url;
-          info.decorImageSource = decor.sourceUrl;
-          info.decorImageDescription = decor.description;
-        }
-      }
+      if (!imdbId) return NextResponse.json({ error: 'لینک IMDb باید به صفحهٔ مشخص یک برنامه (tt...) اشاره کند؛ لینک جست‌وجو کافی نیست.' }, { status: 400 });
+      // Metadata comes from IMDb itself. OMDb is queried only for poster artwork.
+      Object.assign(info, await fetchIMDbTitleMetadata(imdbId));
+      const posterResponse = await fetchRetry('https://www.omdbapi.com/?i=' + encodeURIComponent(imdbId) + '&apikey=' + encodeURIComponent(OMDB_API_KEY), {}, 1);
+      if (posterResponse) { try { const posterRecord: any = await posterResponse.json(); const poster = posterRecord?.Response === 'True' && typeof posterRecord?.Poster === 'string' && posterRecord.Poster !== 'N/A' && /^https:\/\//i.test(posterRecord.Poster) ? posterRecord.Poster : ''; if (poster) { info.programImage = poster; if (!isDecor) info.image = poster; } } catch { /* poster optional */ } }
+      info.imdbUrl = 'https://www.imdb.com/title/' + imdbId + '/';
+      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(showName || info.title || '')); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description; } }
     }
-
     if (isWikipedia) {
       const lang = host.split('.')[0] && host.split('.')[0] !== 'www' ? host.split('.')[0] : 'en';
       let pageTitle = '';
