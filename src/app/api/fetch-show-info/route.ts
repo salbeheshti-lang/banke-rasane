@@ -567,7 +567,7 @@ async function fetchCommonsFileDetails(fileTitle: string): Promise<{ image: stri
     const image = new URL(candidate);
     if (image.protocol !== 'https:' || image.hostname !== 'upload.wikimedia.org') return null;
     const ext = imageInfo?.extmetadata || {};
-    const plain = (value: unknown) => decodeHtml(String(value || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim());
+    const plain = (value: unknown) => decodeHtml(String(value || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
     const description = plain(ext.ImageDescription?.value || ext.ObjectName?.value).slice(0, 4000);
     return {
       image: image.href,
