@@ -419,7 +419,8 @@ async function main() {
     assert(managerUserList.status === 200 && managerViewerRow?.phone === '09120000002' &&
       managerViewerRow?.name === 'Genre File Viewer' && managerViewerRow?.jobTitle === 'پژوهشگر' &&
       managerViewerRow?.deputy === 'مرکز طرح و برنامه' && Object.hasOwn(managerViewerRow || {}, 'lastSeen') &&
-      Object.hasOwn(managerViewerRow || {}, 'avatar'),
+      Object.hasOwn(managerViewerRow || {}, 'avatar') && Object.hasOwn(managerViewerRow || {}, 'createdAt') &&
+      Object.hasOwn(managerViewerRow || {}, 'online'),
       'manager can see complete non-secret user profile details in the user directory');
     const managerActivity = await request('/api/activity?limit=10', { token: managerToken });
     assert(managerActivity.status === 200 && Array.isArray(managerActivity.data.logs),
