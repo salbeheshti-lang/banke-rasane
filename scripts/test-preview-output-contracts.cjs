@@ -32,4 +32,9 @@ assert.ok(pdfClient.includes('CLIENT_ORGANIZATION_FA') && pdfRoute.includes('CLI
 assert.ok(serverAuth.includes('normalizeApiBase') && serverAuth.includes('https://${clean}'), 'Render Blueprint host references are normalized to an HTTPS API URL');
 assert.ok(pdfRoute.includes('getClientLogoDataUrl') && pdfRoute.includes('logoWhitePath'), 'Server PDF falls back to the official white organization logo when the color logo is unavailable');
 assert.ok(page.includes("assetBlob.type.toLowerCase().startsWith('image/')"), 'PDF logo loader rejects HTML SPA fallbacks instead of embedding them as images');
+assert.ok(page.includes("sheet.mergeCells('A1:D3')") && page.includes("sheet.mergeCells('X1:AA3')") && page.includes("sheet.addImage(appLogoId, 'A1:D3')") && page.includes("sheet.addImage(orgLogoId, 'X1:AA3')"), 'Excel export includes both official logos in its masthead');
+assert.ok(page.includes("آرشیو تخصصی برنامه‌های تلویزیونی") && page.includes("گزارش تهیه‌شده در "), 'Excel masthead includes archive title and generated report metadata');
+assert.ok(page.includes("u.avatar ? <img") && page.includes("آخرین ورود: {u.lastSeen"), 'User management shows stored avatars and last login');
+assert.ok(page.includes("api.getActivity(100)") && page.includes("log.user_avatar") && page.includes("onClick={load}"), 'Activity log displays user avatars and supports refresh');
+assert.ok(page.includes("به‌روزرسانی فهرست کاربران"), 'User list supports refreshing profiles updated by another account');
 console.log('PASS preview output contracts: PDF cover/header, logo fallback, Persian category numbering, social caption, translation fallback, and cache invalidation.');
