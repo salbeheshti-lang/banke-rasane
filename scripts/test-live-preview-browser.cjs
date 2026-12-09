@@ -249,6 +249,15 @@ let browser;
         body: JSON.stringify({ fields: { summary: 'A new way of living with creativity and culture' } }),
       });
       const translationData = await translationResponse.json().catch(() => ({}));
+      diagnostics.translation = {
+        result: 'RESPONSE',
+        status: translationResponse.status,
+        engine: translationData.engine || null,
+        serviceError: translationData.serviceError ?? null,
+        translatedCount: translationData.translatedCount ?? null,
+        warnings: Array.isArray(translationData.warnings) ? translationData.warnings : [],
+        summary: typeof translationData.translations?.summary === 'string' ? translationData.translations.summary : null,
+      };
       assert.equal(translationResponse.status, 200, 'Authenticated Persian translation route must return HTTP 200');
       assert.ok(typeof translationData.translations?.summary === 'string', 'Translation route must return the requested field');
       assert.notEqual(translationData.translations.summary, 'A new way of living with creativity and culture',
