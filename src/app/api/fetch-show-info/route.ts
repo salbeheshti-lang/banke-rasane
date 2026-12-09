@@ -552,6 +552,36 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
   return { sources: sources.slice(0, 10), facts };
 }
 
+async function fetchCommonsFileDetails(fileTitle: string): Promise<{ image: string; sourceUrl: string; description: string; artist: string; date: string; license: string } | null> {
+  const title = String(fileTitle || '').trim();
+  if (!/^File:/i.test(title)) return null;
+  try {
+    const endpoint = 'https://commons.wikimedia.org/w/api.php?action=query&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1600&format=json&titles=' + encodeURIComponent(title);
+    const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (!response) return null;
+    const data = await response.json();
+    const page = Object.values(data?.query?.pages || {})[0] as any;
+    const imageInfo = page?.imageinfo?.[0];
+    const candidate = imageInfo?.thumburl || imageInfo?.url;
+    if (typeof candidate !== 'string') return null;
+    const image = new URL(candidate);
+    if (image.protocol !== 'https:' || image.hostname !== 'upload.wikimedia.org') return null;
+    const ext = imageInfo?.extmetadata || {};
+    const plain = (value: unknown) => decodeHtml(String(value || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim());
+    const description = plain(ext.ImageDescription?.value || ext.ObjectName?.value).slice(0, 4000);
+    return {
+      image: image.href,
+      sourceUrl: String(imageInfo?.descriptionurl || `https://commons.wikimedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`),
+      description,
+      artist: plain(ext.Artist?.value).slice(0, 500),
+      date: plain(ext.DateTimeOriginal?.value || ext.DateTime?.value).slice(0, 120),
+      license: plain(ext.LicenseShortName?.value).slice(0, 120),
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchCommonsFileImage(fileTitle: string): Promise<string | null> {
   const title = String(fileTitle || '').trim();
   if (!/^File:/i.test(title)) return null;
@@ -843,10 +873,25 @@ export async function POST(request: NextRequest) {
       if (!/^File:/i.test(fileTitle.trim())) {
         return NextResponse.json({ error: 'لینک باید به صفحهٔ File در ویکی‌مدیا اشاره کند' }, { status: 400 });
       }
-      const image = await fetchCommonsFileImage(fileTitle);
-      if (!image) return NextResponse.json({ error: 'تصویر این فایل در ویکی‌مدیا قابل دریافت نیست' }, { status: 404 });
-      info.image = image;
-      return NextResponse.json({ info });
+      const file = await fetchCommonsFileDetails(fileTitle);
+      if (!file) return NextResponse.json({ error: 'تصویر یا اطلاعات این فایل در ویکی‌مدیا قابل دریافت نیست' }, { status: 404 });
+      info.image = file.image;
+      info.wikimediaUrl = file.sourceUrl;
+      info.wikimediaArtist = file.artist;
+      info.wikimediaDate = file.date;
+      info.wikimediaLicense = file.license;
+      if (isDecor) {
+        info.decorImage = file.image;
+        info.decorImageSource = file.sourceUrl;
+        info.decorImageDescription = file.description;
+        if (file.description) {
+          info.description = file.description;
+          info.summary = file.description;
+        }
+        await ensurePersianDescription(info);
+        if (info.description) info.summary = info.description;
+      }
+      return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store' } });
     }
 
     if (isImdb) {
