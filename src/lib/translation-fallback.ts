@@ -40,5 +40,5 @@ export async function translateWithGoogle(value: string): Promise<string | null>
       return null;
     }
   }));
-  return attempts.find((translated): translated is string => Boolean(translated));
+  return attempts.find((translated): translated is string => Boolean(translated)) ?? null;
 }
