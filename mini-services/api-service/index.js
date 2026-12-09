@@ -752,12 +752,10 @@ function getUserPermissions(user) {
     if (stored) return new Set(stored.split(',').filter(permission => ALL_PERMISSIONS[permission]));
     return new Set(Object.keys(ALL_PERMISSIONS).filter(permission => permission !== 'view_user_phone'));
   }
-  const stored = String(user.permissions || '').trim();
-  // Archive viewers retain the read-only report-download capability by
-  // default. An explicit NONE value remains an administrator's opt-out.
-  if (stored === 'NONE') return new Set();
-  if (!stored) return new Set(['export_reports']);
-  return new Set(stored.split(',').filter(permission => permission === 'export_reports'));
+  // Every viewer is read-only but may download ready-made PDF/Excel reports.
+  // This is a role capability, not an optional admin toggle: stale legacy
+  // permission strings (including old NONE values) must not block report export.
+  if (user.role === 'viewer') return new Set(['export_reports']);
 }
 
 // Check if a user has a specific permission.
