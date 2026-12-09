@@ -5266,6 +5266,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // already received information or replace the existing curated artwork.
       const updated = { ...form };
       if (info.title && !updated.name) updated.name = info.title;
+      if (!updated.summary && typeof info.summary === 'string' && info.summary.trim()) updated.summary = normalizePersianDisplay(info.summary);
       if (typeof info.description === 'string' && info.description.trim()) {
         // A deliberate link import refreshes ONLY the description field.
         // Keep the curated title, summary, category and all other form fields.
@@ -5891,7 +5892,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             ...prev,
             name: prev.name || info.title || '',
             descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
-            summary: prev.summary || normalizePersianDisplay((info.description || '').slice(0, 200)),
+            summary: prev.summary || normalizePersianDisplay(info.summary || (info.description || '').slice(0, 200)),
             country: prev.country || info.country || '',
             imdb: prev.imdb || info.imdbUrl || '',
             wikipedia: prev.wikipedia || info.wikiUrl || '',
@@ -5912,7 +5913,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             ...prev,
             name: prev.name || info.title || '',
             descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
-            summary: prev.summary || normalizePersianDisplay((info.description || '').slice(0, 200)),
+            summary: prev.summary || normalizePersianDisplay(info.summary || (info.description || '').slice(0, 200)),
             country: prev.country || info.country || '',
             imdb: prev.imdb || info.imdbUrl || '',
             wikipedia: prev.wikipedia || info.wikiUrl || '',
