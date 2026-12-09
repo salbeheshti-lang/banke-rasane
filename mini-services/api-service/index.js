@@ -235,6 +235,23 @@ db.exec(`
     created_at    INTEGER NOT NULL DEFAULT 0
   );
 `);
+
+// Field-level revision history for program records. Snapshots are JSON so
+// older/newer clients can preserve fields without destructive schema changes.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS show_revisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    show_num INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    username TEXT NOT NULL DEFAULT '',
+    changed_fields TEXT NOT NULL DEFAULT '[]',
+    before_json TEXT NOT NULL,
+    after_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_show_revisions_num_created
+    ON show_revisions(show_num, created_at DESC);
+`);
 // Social bot credentials are encrypted at rest and isolated per account.
 db.exec(`
   CREATE TABLE IF NOT EXISTS social_bot_credentials (
@@ -692,6 +709,26 @@ function logActivity(user, action, targetType, targetId, details) {
     db.prepare('INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(user.id, user.username, action, targetType, String(targetId || ''), String(details || ''), nowSec());
   } catch(e) { /* non-critical */ }
+}
+
+const SHOW_REVISION_FIELDS = [
+  'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
+  'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa',
+  'operationalCapacity', 'youtube', 'imdb', 'wikipedia', 'socialPost', 'images',
+  'programImages', 'videos', 'tags', 'isFilm', 'country', 'decorIncluded',
+];
+function saveShowRevision(user, before, after) {
+  if (!before || !after) return [];
+  const changedFields = SHOW_REVISION_FIELDS.filter(field =>
+    JSON.stringify(before[field] ?? null) !== JSON.stringify(after[field] ?? null)
+  );
+  if (!changedFields.length) return [];
+  db.prepare(`INSERT INTO show_revisions
+    (show_num, user_id, username, changed_fields, before_json, after_json, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .run(after.num, user.id, user.username, JSON.stringify(changedFields),
+      JSON.stringify(before), JSON.stringify(after), nowSec());
+  return changedFields;
 }
 
 // === Permission helpers ===
@@ -2760,6 +2797,55 @@ const server = Bun.serve({
       return json(rowToShow(db.prepare('SELECT * FROM shows WHERE num = ?').get(body.num)), req);
     }
 
+    // ----- Show field revision history -----
+    const showHistoryMatch = pathname.match(/^\\/api\\/shows\\/(\\d+)\\/history$/);
+    if (showHistoryMatch && method === 'GET') {
+      const user = requirePermission(req, 'edit_shows');
+      if (!user) return permissionFailure(req, 'شما اجازه مشاهده تاریخچه تغییرات را ندارید');
+      const num = Number(showHistoryMatch[1]);
+      const rows = db.prepare(`
+        SELECT id, show_num AS showNum, user_id AS userId, username,
+               changed_fields AS changedFields, before_json AS beforeJson,
+               after_json AS afterJson, created_at AS createdAt
+        FROM show_revisions WHERE show_num = ?
+        ORDER BY created_at DESC, id DESC LIMIT 100
+      `).all(num);
+      return json({ revisions: rows.map(row => ({
+        ...row,
+        changedFields: JSON.parse(row.changedFields || '[]'),
+        before: JSON.parse(row.beforeJson || '{}'),
+        after: JSON.parse(row.afterJson || '{}'),
+      })) }, req);
+    }
+
+    // Restore exactly one field from a selected historical revision.
+    if (showHistoryMatch && method === 'POST') {
+      const user = requirePermission(req, 'edit_shows');
+      if (!user) return permissionFailure(req, 'شما اجازه بازگردانی اطلاعات را ندارید');
+      const num = Number(showHistoryMatch[1]);
+      let body;
+      try { body = await req.json(); } catch { return json({ error: 'invalid body' }, 400, req); }
+      const field = String(body?.field || '');
+      if (!SHOW_REVISION_FIELDS.includes(field)) return json({ error: 'فیلد انتخاب‌شده قابل بازگردانی نیست' }, 400, req);
+      const revisionId = Number(body?.revisionId);
+      if (!Number.isSafeInteger(revisionId) || revisionId < 1) return json({ error: 'revisionId required' }, 400, req);
+      const revision = db.prepare('SELECT * FROM show_revisions WHERE id = ? AND show_num = ?').get(revisionId, num);
+      if (!revision) return json({ error: 'نسخه تاریخی پیدا نشد' }, 404, req);
+      const before = rowToShow(db.prepare('SELECT * FROM shows WHERE num = ?').get(num));
+      if (!before) return json({ error: 'برنامه پیدا نشد' }, 404, req);
+      const historical = JSON.parse(revision.before_json || '{}');
+      if (!Object.prototype.hasOwnProperty.call(historical, field)) return json({ error: 'مقدار تاریخی این فیلد موجود نیست' }, 404, req);
+      const after = { ...before, [field]: historical[field] };
+      const validation = validateShowVideos(after.videos, before.videos);
+      if (!validation.valid) return json({ error: validation.error }, 400, req);
+      db.prepare(`UPDATE shows SET ${SHOW_COLUMNS.filter(column => column !== 'num').map(column => column + ' = ?').join(', ')} WHERE num = ?`)
+        .run(...showToValues(after).slice(1), num);
+      syncShowImageBlob(num, after.images, after.programImages, after.decorIncluded);
+      saveShowRevision(user, before, after);
+      logActivity(user, 'restore_show_field', 'show', num, `Restored field "${field}" from revision ${revisionId}`);
+      return json({ show: rowToShow(db.prepare('SELECT * FROM shows WHERE num = ?').get(num)) }, req);
+    }
+
     // ----- Shows: update -----
     if (pathname.startsWith('/api/shows/') && method === 'PUT') {
       const user = requirePermission(req, 'edit_shows');
@@ -2803,6 +2889,7 @@ const server = Bun.serve({
       if (existing) {
         db.prepare(`UPDATE shows SET ${SHOW_COLUMNS.filter(column => column !== 'num').map(column => column + ' = ?').join(', ')} WHERE num = ?`)
           .run(...showToValues(merged).slice(1), num);
+        saveShowRevision(user, previous, merged);
       } else {
         db.prepare(`INSERT INTO shows (${SHOW_COLUMNS.join(', ')}) VALUES (${SHOW_COLUMNS.map(() => '?').join(', ')})`)
           .run(...showToValues(merged));
