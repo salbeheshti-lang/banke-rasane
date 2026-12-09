@@ -5076,8 +5076,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setHistoryLoading(false);
     }
   };
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- load revisions when the edited record changes.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load revisions when the edited record changes.
     if (editingShow?.num) void loadShowRevisions();
     else setShowRevisions([]);
   }, [editingShow?.num]);
