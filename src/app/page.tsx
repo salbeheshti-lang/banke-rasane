@@ -8803,8 +8803,8 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         // Branded report masthead: official BankResaneh + organization logos,
         // report title and generated date. The data table starts on row 5.
         const [appLogoResponse, orgLogoResponse] = await Promise.all([
-          fetch('/banke-rasane-logo.png', { cache: 'force-cache' }),
-          fetch('/client-logo.png', { cache: 'force-cache' }),
+          fetch('/banke-rasane-logo.png', { cache: 'no-store' }),
+          fetch(CLIENT_BRANDING.logoColorPath, { cache: 'no-store' }),
         ]);
         if (!appLogoResponse.ok || !orgLogoResponse.ok) {
           throw new Error('لوگوی رسمی بانک رسانه یا سازمان برای سربرگ اکسل در دسترس نیست.');
@@ -8841,11 +8841,8 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         sheet.getCell('E3').value = 'گزارش تهیه‌شده در ' + new Date().toLocaleDateString('fa-IR') + '  |  تعداد برنامه‌ها: ' + shows.length.toLocaleString('fa-IR');
         sheet.getCell('E3').font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF64748B' } };
         sheet.getCell('E3').alignment = { horizontal: 'center', vertical: 'middle' };
-        // Use explicit pixel extents rather than range-string anchors.
-        // This keeps both official logos visible in Excel/LibreOffice even
-        // when the selected dataset has fewer columns than the masthead.
-        sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
-        sheet.addImage(orgLogoId, { tl: { col: 23, row: 0 }, ext: { width: 112, height: 80 } });
+        // Reserve a stable masthead before adding any images. Drawings are
+        // attached only after all rows/cells are finalized below.
         sheet.getRow(1).height = 30;
         sheet.getRow(2).height = 25;
         sheet.getRow(3).height = 25;
@@ -8871,6 +8868,11 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             cell.border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
           });
         });
+        // Add the two official logos last, after all row/column sizing,
+        // merged cells, data rows and formatting are complete. This avoids
+        // later worksheet mutations shifting or dropping drawing anchors.
+        sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
+        sheet.addImage(orgLogoId, { tl: { col: 23, row: 0 }, ext: { width: 112, height: 80 } });
         const buffer = await workbook.xlsx.writeBuffer();
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const url = URL.createObjectURL(blob);
