@@ -888,12 +888,15 @@ export async function POST(request: NextRequest) {
         info.decorImage = file.image;
         info.decorImageSource = file.sourceUrl;
         info.decorImageDescription = file.description;
-        if (file.description) {
-          info.description = file.description;
-          info.summary = file.description;
-        }
+        if (file.description) info.description = file.description;
         await ensurePersianDescription(info);
-        if (info.description) info.summary = info.description;
+        const attribution = [
+          file.artist ? 'پدیدآور: ' + file.artist : '',
+          file.date ? 'تاریخ ثبت: ' + file.date : '',
+          file.license ? 'مجوز استفاده: ' + file.license : '',
+          file.sourceUrl ? 'منبع تصویر: ' + file.sourceUrl : '',
+        ].filter(Boolean).join('\\n');
+        info.summary = [String(info.description || ''), attribution].filter(Boolean).join('\\n\\n').slice(0, 5000);
       }
       return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store' } });
     }
