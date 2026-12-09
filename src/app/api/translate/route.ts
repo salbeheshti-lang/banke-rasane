@@ -137,24 +137,31 @@ async function translateWithLlm(toTranslate: Record<string, string>): Promise<Re
  * limited — treat every failure as a real failure (the caller reports it).
  */
 async function translateWithMyMemory(key: string, value: string): Promise<string | null> {
-  try {
-    const params = new URLSearchParams({ q: value, langpair: 'autodetect|fa' });
-    const response = await fetch(
-      `https://api.mymemory.translated.net/get?${params.toString()}`,
-      { signal: AbortSignal.timeout(12000), headers: { Accept: 'application/json' } }
-    );
-    if (!response.ok) return null;
-    const payload = await response.json() as {
-      responseStatus?: number;
-      responseData?: { translatedText?: string };
-    };
-    const translated = payload.responseData?.translatedText?.trim() || '';
-    if (payload.responseStatus !== 200 || !translated || !PERSIAN_RE.test(translated)) return null;
-    // MyMemory output frequently mangles نیم‌فاصله — repair before returning.
-    return fixZwnj(translated);
-  } catch {
-    return null;
+  // MyMemory's autodetect can echo English source text in some regions.
+  // Retry Latin-script input with an explicit English → Persian language pair.
+  const languagePairs = /[A-Za-z]/.test(value)
+    ? ['autodetect|fa', 'en|fa']
+    : ['autodetect|fa'];
+  for (const langpair of languagePairs) {
+    try {
+      const params = new URLSearchParams({ q: value, langpair });
+      const response = await fetch(
+        `https://api.mymemory.translated.net/get?${params.toString()}`,
+        { signal: AbortSignal.timeout(8_000), headers: { Accept: 'application/json' }, cache: 'no-store' }
+      );
+      if (!response.ok) continue;
+      const payload = await response.json() as {
+        responseStatus?: number;
+        responseData?: { translatedText?: string };
+      };
+      const translated = payload.responseData?.translatedText?.trim() || '';
+      if (payload.responseStatus !== 200 || !translated || !PERSIAN_RE.test(translated)) continue;
+      return fixZwnj(translated);
+    } catch {
+      // Continue with the next language-pair attempt.
+    }
   }
+  return null;
 }
 
 export async function POST(request: NextRequest) {
