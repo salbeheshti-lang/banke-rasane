@@ -5118,6 +5118,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetching, setFetching] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [translatePreview, setTranslatePreview] = useState<Record<string, string> | null>(null);
+  const [assistantLoading, setAssistantLoading] = useState(false);
+  const [assistantPreview, setAssistantPreview] = useState<{
+    suggestions: Record<string, string>;
+    warnings: string[];
+    missing: string[];
+    evidence: Array<{ field: string; source: string; note: string }>;
+    note?: string;
+  } | null>(null);
 
   // Translate text fields to Persian via the /api/translate endpoint.
   // The endpoint is server-side only (the SDK key never reaches the client).
@@ -5398,6 +5406,69 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
+  const handleSmartReview = async () => {
+    setAssistantLoading(true);
+    setAssistantPreview(null);
+    try {
+      const metadataResponse = await fetchWithSessionRecovery('/api/fetch-show-info', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ url: fetchUrl, showName: form.name, category: form.category, isDecor: hasDecor(form) }),
+      });
+      if (await confirmSessionExpiry(metadataResponse)) return;
+      const metadata = await metadataResponse.json().catch(() => ({}));
+      if (!metadataResponse.ok || metadata.error) {
+        showToast(metadata.error || 'دریافت شواهد از لینک ناموفق بود؛ فرم تغییر نکرد.');
+        return;
+      }
+      const reviewResponse = await fetchWithSessionRecovery('/api/smart-assistant', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          current: {
+            name: form.name, descriptionFa: form.descriptionFa, summary: form.summary,
+            category: form.category, source: form.source, country: form.country,
+            style: form.style, layout: form.layout, elements: form.elements,
+            materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
+          },
+          sourceInfo: metadata.info || {},
+          sourceUrl: fetchUrl,
+        }),
+      });
+      if (await confirmSessionExpiry(reviewResponse)) return;
+      const result = await reviewResponse.json().catch(() => ({}));
+      if (!reviewResponse.ok || result.error) {
+        showToast(result.error || 'بررسی هوشمند ناموفق بود؛ فرم تغییر نکرد.');
+        return;
+      }
+      if (!result.suggestions || Object.keys(result.suggestions).length === 0) {
+        showToast('پیشنهاد قابل اتکایی از اطلاعات منبع به دست نیامد؛ فیلدهای فرم تغییر نکردند.');
+        return;
+      }
+      setAssistantPreview({
+        suggestions: result.suggestions,
+        warnings: Array.isArray(result.warnings) ? result.warnings : [],
+        missing: Array.isArray(result.missing) ? result.missing : [],
+        evidence: Array.isArray(result.evidence) ? result.evidence : [],
+        note: result.note,
+      });
+    } catch (error) {
+      console.error('[smart-assistant] review failed', error);
+      showToast('ارتباط با دستیار هوشمند برقرار نشد؛ اطلاعات فرم حفظ شدند.');
+    } finally {
+      setAssistantLoading(false);
+    }
+  };
+
+  const applyAssistantSuggestions = () => {
+    if (!assistantPreview) return;
+    setForm(current => ({ ...current, ...assistantPreview.suggestions }));
+    setAssistantPreview(null);
+    showToast('پیشنهادهای انتخاب‌شده اعمال شدند؛ برای ثبت نهایی دکمه ذخیره را بزنید.');
+  };
+
   const handleSubmit = async () => {
     if (!form.name?.trim()) {
       showToast(t('add.field.required'));
@@ -5540,6 +5611,55 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               {fetching ? '⏳ در حال دریافت...' : '⚡ دریافت'}
             </button>
           </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleSmartReview}
+              disabled={assistantLoading || fetching}
+              className="px-4 py-2 rounded-xl text-sm font-bold"
+              style={{ background: 'rgba(217, 168, 76, 0.16)', color: '#f4d58a', border: '1px solid rgba(217, 168, 76, 0.42)', opacity: assistantLoading ? 0.6 : 1 }}
+            >
+              {assistantLoading ? '⏳ در حال بررسی منبع و اطلاعات…' : '✦ بررسی هوشمند اطلاعات'}
+            </button>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.58)' }}>پیشنهادها ابتدا نمایش داده می‌شوند و بدون تأیید شما در فرم اعمال نمی‌شوند.</span>
+          </div>
+          {assistantPreview && (
+            <div className="mt-4 p-4 rounded-xl" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(217,168,76,0.35)' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h5 className="font-bold text-sm" style={{ color: '#f4d58a' }}>پیش‌نمایش پیشنهادهای دستیار</h5>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setAssistantPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد پیشنهادها</button>
+                  <button type="button" onClick={applyAssistantSuggestions} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(217,168,76,0.85)', color: '#17251d' }}>✓ اعمال پیشنهادها</button>
+                </div>
+              </div>
+              <div className="space-y-3 max-h-80 overflow-y-auto">
+                {Object.entries(assistantPreview.suggestions).map(([field, value]) => (
+                  <div key={field} className="p-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.045)' }}>
+                    <div className="text-xs font-bold mb-1" style={{ color: '#f4d58a' }}>
+                      {field === 'name' ? 'نام برنامه' : field === 'descriptionFa' ? 'توضیحات فارسی' : field === 'summary' ? 'خلاصه' : field === 'category' ? 'دسته‌بندی پیشنهادی' : field === 'source' ? 'شبکه / منبع' : field === 'country' ? 'کشور' : field === 'operationalCapacity' ? 'ظرفیت بهره‌برداری' : field === 'style' ? 'سبک دکور' : field === 'layout' ? 'چیدمان' : field === 'elements' ? 'عناصر دکور' : field === 'materials' ? 'مواد' : 'رنگ‌ها'}
+                    </div>
+                    <div className="text-sm whitespace-pre-wrap" style={{ color: '#f0fdf4', lineHeight: 1.8 }}>{value}</div>
+                  </div>
+                ))}
+              </div>
+              {assistantPreview.evidence.length > 0 && (
+                <div className="mt-3 text-xs space-y-1" style={{ color: 'rgba(244,255,255,0.72)' }}>
+                  <strong>مبنای پیشنهادها</strong>
+                  {assistantPreview.evidence.map((item, index) => <div key={index}>• {item.field}: {item.source ? item.source + ' — ' : ''}{item.note}</div>)}
+                </div>
+              )}
+              {assistantPreview.warnings.length > 0 && (
+                <div className="mt-3 text-xs space-y-1" style={{ color: '#fbbf24' }}>
+                  <strong>موارد نیازمند بررسی</strong>
+                  {assistantPreview.warnings.map((item, index) => <div key={index}>• {item}</div>)}
+                </div>
+              )}
+              {assistantPreview.missing.length > 0 && (
+                <div className="mt-2 text-xs" style={{ color: 'rgba(244,255,255,0.62)' }}>اطلاعات پیدا نشده: {assistantPreview.missing.join('، ')}</div>
+              )}
+              <p className="mt-3 text-[11px]" style={{ color: 'rgba(244,255,255,0.55)' }}>{assistantPreview.note}</p>
+            </div>
+          )}
         </div>
 
         {/* 🌐 Translate to Persian — server-side LLM translation.
