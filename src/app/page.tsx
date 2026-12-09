@@ -5121,6 +5121,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [assistantLoading, setAssistantLoading] = useState(false);
   const [assistantPreview, setAssistantPreview] = useState<{
     suggestions: Record<string, string>;
+    descriptionDecision: 'keep' | 'revise' | 'insufficient_evidence';
+    descriptionReason: string;
     warnings: string[];
     missing: string[];
     evidence: Array<{ field: string; source: string; note: string }>;
@@ -5443,12 +5445,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast(result.error || 'بررسی هوشمند ناموفق بود؛ فرم تغییر نکرد.');
         return;
       }
-      if (!result.suggestions || Object.keys(result.suggestions).length === 0) {
-        showToast('پیشنهاد قابل اتکایی از اطلاعات منبع به دست نیامد؛ فیلدهای فرم تغییر نکردند.');
-        return;
-      }
       setAssistantPreview({
-        suggestions: result.suggestions,
+        suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
+        descriptionDecision: ['keep', 'revise', 'insufficient_evidence'].includes(result.descriptionDecision)
+          ? result.descriptionDecision : 'insufficient_evidence',
+        descriptionReason: typeof result.descriptionReason === 'string' ? result.descriptionReason : '',
         warnings: Array.isArray(result.warnings) ? result.warnings : [],
         missing: Array.isArray(result.missing) ? result.missing : [],
         evidence: Array.isArray(result.evidence) ? result.evidence : [],
@@ -5463,7 +5464,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const applyAssistantSuggestions = () => {
-    if (!assistantPreview) return;
+    if (!assistantPreview || Object.keys(assistantPreview.suggestions).length === 0) return;
     setForm(current => ({ ...current, ...assistantPreview.suggestions }));
     setAssistantPreview(null);
     showToast('پیشنهادهای انتخاب‌شده اعمال شدند؛ برای ثبت نهایی دکمه ذخیره را بزنید.');
@@ -5626,11 +5627,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           {assistantPreview && (
             <div className="mt-4 p-4 rounded-xl" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(217,168,76,0.35)' }}>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h5 className="font-bold text-sm" style={{ color: '#f4d58a' }}>پیش‌نمایش پیشنهادهای دستیار</h5>
+                <h5 className="font-bold text-sm" style={{ color: '#f4d58a' }}>نتیجه بررسی دستیار</h5>
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setAssistantPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد پیشنهادها</button>
-                  <button type="button" onClick={applyAssistantSuggestions} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(217,168,76,0.85)', color: '#17251d' }}>✓ اعمال پیشنهادها</button>
+                  {Object.keys(assistantPreview.suggestions).length > 0 && <button type="button" onClick={applyAssistantSuggestions} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(217,168,76,0.85)', color: '#17251d' }}>✓ اعمال پیشنهادها</button>}
                 </div>
+              </div>
+              <div className="mb-3 rounded-lg p-3 text-sm" style={{ background: assistantPreview.descriptionDecision === 'keep' ? 'rgba(16,185,129,0.10)' : 'rgba(217,168,76,0.10)', color: assistantPreview.descriptionDecision === 'keep' ? '#a7f3d0' : '#f4d58a' }}>
+                <strong>{assistantPreview.descriptionDecision === 'keep' ? '✓ توضیحات فعلی کافی است؛ نیازی به تغییر نیست.' : assistantPreview.descriptionDecision === 'revise' ? 'پیشنهاد اصلاح توضیحات وجود دارد.' : 'شواهد کافی برای تصمیم درباره توضیحات وجود ندارد.'}</strong>
+                {assistantPreview.descriptionReason && <p className="mt-1 text-xs">{assistantPreview.descriptionReason}</p>}
+                {assistantPreview.descriptionDecision === 'keep' && <p className="mt-1 text-xs">اگر لینک فقط برای افزودن عکس یا پوستر است، توضیحات فعلی حفظ می‌شود.</p>}
               </div>
               <div className="space-y-3 max-h-80 overflow-y-auto">
                 {Object.entries(assistantPreview.suggestions).map(([field, value]) => (
@@ -5642,6 +5648,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   </div>
                 ))}
               </div>
+              {Object.keys(assistantPreview.suggestions).length === 0 && (
+                <p className="text-xs mb-2" style={{ color: 'rgba(244,255,255,0.7)' }}>پیشنهاد قابل اعمال دیگری وجود ندارد؛ اطلاعات فعلی حفظ شده‌اند.</p>
+              )}
               {assistantPreview.evidence.length > 0 && (
                 <div className="mt-3 text-xs space-y-1" style={{ color: 'rgba(244,255,255,0.72)' }}>
                   <strong>مبنای پیشنهادها</strong>
