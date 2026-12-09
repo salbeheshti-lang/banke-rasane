@@ -1,6 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
+import { createBackblazeB2Storage } from './backblaze-b2-storage.mjs';
 
 export const MEDIA_STORAGE_LIMIT_BYTES = 100 * 1024 * 1024 * 1024;
 export const MEDIA_STORAGE_CATEGORIES = Object.freeze(['images', 'videos', 'pdf', 'documents', 'backups', 'temp']);
@@ -278,4 +279,12 @@ export function createMediaStorage(options = {}) {
   return { root, limitBytes, init, stats: scanUsage, store, get, getInfo, readRange, manifest, remove };
 }
 
-export const mediaStorage = createMediaStorage();
+// B2 is opt-in: until all credentials are configured, existing local storage remains unchanged.
+const b2Configured = Boolean(
+  process.env.B2_ENDPOINT || process.env.B2_BUCKET || process.env.B2_REGION ||
+  process.env.B2_KEY_ID || process.env.B2_APPLICATION_KEY
+);
+export const mediaStorage = b2Configured
+  ? createBackblazeB2Storage()
+  : createMediaStorage();
+
