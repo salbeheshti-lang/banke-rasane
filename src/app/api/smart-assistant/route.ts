@@ -170,6 +170,10 @@ export async function POST(request: NextRequest) {
       'اگر فیلد خالی است و شواهد معتبر برای تکمیل آن وجود دارد، status را needs_update قرار بده و پیشنهاد مستند بده. اگر خالی است و مدرک کافی نیست، missing قرار بده. اگر فیلد پر است اما شواهد مستقل برای تأیید آن وجود ندارد، unverified قرار بده؛ هرگز صرفاً به دلیل وجود متن، آن را adequate اعلام نکن.',
       'فقط وقتی status=adequate مجاز است که مقدار فعلی روشن و کافی باشد و شواهد موجود آن را نقض نکنند. اگر شواهد برای قضاوت کافی نیست، unverified را انتخاب کن، نه adequate.',
       'اگر داده‌ها ناقص یا متناقض‌اند، دقیقاً توضیح بده چه چیزی نامعلوم یا متناقض است. هیچ سال، شبکه، کشور، عامل، تعداد قسمت، ظرفیت یا مشخصه‌ای را حدس نزن.',
+      'قواعد ضدحدس الزامی: کشور را هرگز از دامنه وب‌سایت، زبان صفحه، نام شرکت/برند یا نام برنامه استنتاج نکن؛ فقط فیلد صریح country/countryOfOrigin یا متن صریح منبع معتبر. IMDb Originals به‌تنهایی شبکه یا پخش‌کننده را ثابت نمی‌کند. واژه‌هایی مثل interview، discussion یا cast به‌تنهایی چیدمان فیزیکی پنل/میزگرد را ثابت نمی‌کنند. عکس یا پوستر به‌تنهایی جنس مصالح، رنگ واقعی، ظرفیت یا ابعاد را ثابت نمی‌کند.',
+      'برای هر evidence علاوه بر field/source/note، یک quote کوتاه و عیناً کپی‌شده از متن همان منبع در sourceInfo.research.sources[].text ارائه کن. quote باید گزاره مورد ادعا را مستقیماً پشتیبانی کند؛ نقل‌قول کلی یا عبارت نامرتبط پذیرفته نیست. برای هر فیلد بدون quote مستقیم، evidence نساز و آن را adequate یا needs_update نکن.',
+      'برای descriptionFa و summary اگر منبع انگلیسی است، quote باید متن انگلیسی مبنای ترجمه را نشان دهد؛ صریحاً آن را «مبنای محتوایی ترجمه» بنام، نه متن فارسی استخراج‌شده از IMDb. اگر توضیح فارسی فعلی جزئیاتی فراتر از quote دارد، آن جزئیات را تأییدشده اعلام نکن.',
+      'برای فیلدهای خالی که مدرک کافی ندارند، به‌جای ساختن متن پیشنهادی، در reason دقیقاً نوع منبع/مدرک موردنیاز را مشخص کن؛ مثلاً مشخصات رسمی تولید برای شبکه، صفحه اطلاعات تولید برای کشور، تصویر پشت‌صحنه یا توضیح رسمی استودیو برای دکور. هرگز وضعیت missing را با حدس به needs_update تبدیل نکن.',
       'بسته پژوهش خارجی ممکن است شامل رکورد ساختاریافته TVmaze، ویکی‌پدیا، ویکی‌داده، فرادادهٔ صفحه‌های عمومی و نتایج جست‌وجوی بین‌المللی باشد؛ منابع صداوسیما و رسانه‌ها یا پخش‌کننده‌های داخلی خارج از دامنه پژوهش‌اند. خلاصه جست‌وجو را متن کامل صفحه یا تأیید مستقل معرفی نکن و فقط منابع واقعاً موجود در ورودی را ذکر کن.',
       'نتیجهٔ جست‌وجو فقط سرنخ است و به‌تنهایی برای تأیید جزئیات فنی دکور، مصالح، رنگ یا ظرفیت کافی نیست. برای این فیلدها فقط از متن صفحهٔ خوانده‌شده، رکورد ساختاریافته یا شرح/فرادادهٔ مستقیم تصویر استفاده کن؛ اگر چنین مدرکی نیست، دقیقاً بگو چه مدرکی لازم است و وضعیت را unverified یا missing بگذار.',
       'برای هر فیلد جداگانه جست‌وجو و استدلال کن؛ اطلاعات یک فیلد را به فیلد دیگر تعمیم نده. ژانر یا قالب برنامه، شبکهٔ پخش، کشور تولید و ویژگی‌های استودیو مفاهیم جداگانه‌اند.',
@@ -177,7 +181,7 @@ export async function POST(request: NextRequest) {
       'داده کامل و سازگار فعلی را حفظ کن، اما صرف وجود متن به معنای کفایت نیست. برای هر پیشنهاد، نشانی دقیق منبع را در evidence ثبت کن؛ evidence باید به منبع واقعی موجود در sourceInfo.research.sources یا داده ساختاریافته sourceInfo اشاره کند و توضیح دهد کدام گزاره را پشتیبانی می‌کند. اگر مدرک کافی نیست، پیشنهاد نساز و فیلد را unverified یا missing ثبت کن.',
       'توضیحات فعلی را فقط وقتی keep کن که واقعاً دقیق، کافی و بدون تناقض باشند. لینک عکس یا پوستر به‌تنهایی دلیل بازنویسی توضیحات نیست، اما مانع ارزیابی سایر فیلدها هم نیست.',
       'پیشنهادها باید فارسی روان، بی‌طرف، دقیق و با نیم‌فاصله درست باشند. نام اصلی برنامه را بی‌دلیل ترجمه نکن.',
-      'فقط JSON معتبر و بدون markdown برگردان. ساختار: {"fieldReviews":[{"field":"descriptionFa","status":"adequate|needs_update|unverified|missing","reason":"توضیح فارسی","suggestion":"متن پیشنهادی اختیاری"}],"descriptionDecision":"keep|revise|insufficient_evidence","descriptionReason":"توضیح فارسی","suggestions":{"descriptionFa":"..."},"warnings":[],"missing":[],"evidence":[{"field":"","source":"","note":""}]}.',
+      'فقط JSON معتبر و بدون markdown برگردان. ساختار: {"fieldReviews":[{"field":"descriptionFa","status":"adequate|needs_update|unverified|missing","reason":"توضیح فارسی","suggestion":"متن پیشنهادی اختیاری"}],"descriptionDecision":"keep|revise|insufficient_evidence","descriptionReason":"توضیح فارسی","suggestions":{"descriptionFa":"..."},"warnings":[],"missing":[],"evidence":[{"field":"","source":"","note":"","quote":""}]}.',
       'fieldReviews باید دقیقاً برای هر ۱۲ فیلد یک مورد داشته باشد. در suggestions فقط فیلدهای قابل اصلاح را بیاور. اگر برای فیلدی suggestion می‌دهی، status آن باید needs_update باشد و همان پیشنهاد در suggestions نیز قرار گیرد.',
       'descriptionDecision فقط بر اساس ارزیابی descriptionFa تعیین شود: adequate یعنی keep، needs_update همراه پیشنهاد مستند یعنی revise، و unverified یا missing یعنی insufficient_evidence.',
     ].join('\n');
@@ -214,12 +218,14 @@ export async function POST(request: NextRequest) {
     };
     const allowedEvidenceUrls = new Set<string>();
     const sourceTypesByUrl = new Map<string, string>();
+    const sourceTextByUrl = new Map<string, string>();
     const researchSources = Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [];
     for (const source of researchSources) {
       const url = normalizeEvidenceUrl(source?.url);
       if (url) {
         allowedEvidenceUrls.add(url);
         sourceTypesByUrl.set(url, String(source?.type || 'unknown'));
+        sourceTextByUrl.set(url, cleanText(source?.text, 6000));
       }
     }
     for (const key of ['imdbUrl', 'wikipediaUrl', 'url', 'sourceUrl']) {
@@ -243,18 +249,27 @@ export async function POST(request: NextRequest) {
       colors: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
       operationalCapacity: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
     };
+    const normalizeQuote = (value: unknown) => cleanText(value, 500)
+      .toLocaleLowerCase()
+      .replace(/[“”"'‘’]/g, '')
+      .replace(/[\\s\\u200c\\u200f\\u202a-\\u202e]+/g, ' ')
+      .trim();
     const evidence = Array.isArray(parsed?.evidence)
       ? parsed.evidence.filter((value: any) => {
-          if (!value || !ALLOWED_FIELDS.includes(value.field) || typeof value.note !== 'string') return false;
+          if (!value || !ALLOWED_FIELDS.includes(value.field) || typeof value.note !== 'string' || typeof value.quote !== 'string') return false;
           const url = normalizeEvidenceUrl(value.source);
           if (!allowedEvidenceUrls.has(url)) return false;
           const allowedTypes = FIELD_EVIDENCE_TYPES[value.field as FieldKey] || [];
-          return allowedTypes.includes(sourceTypesByUrl.get(url) || 'unknown');
+          if (!allowedTypes.includes(sourceTypesByUrl.get(url) || 'unknown')) return false;
+          const sourceText = normalizeQuote(sourceTextByUrl.get(url) || '');
+          const quote = normalizeQuote(value.quote);
+          return quote.length >= 12 && sourceText.includes(quote);
         })
-        .slice(0, 20).map((value: any) => ({
+        .slice(0, 24).map((value: any) => ({
           field: value.field as FieldKey,
           source: normalizeEvidenceUrl(value.source),
           note: cleanText(value.note, 500),
+          quote: cleanText(value.quote, 500),
         }))
       : [];
     const evidenceFields = new Set(evidence.map((item) => item.field));
