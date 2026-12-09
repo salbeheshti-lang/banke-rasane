@@ -5268,6 +5268,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // already received information or replace the existing curated artwork.
       const updated = { ...form };
       if (info.title && !updated.name) updated.name = info.title;
+      if (info.format && !updated.format) updated.format = normalizePersianDisplay(info.format);
       if (!updated.summary && typeof info.summary === 'string' && info.summary.trim()) updated.summary = normalizePersianDisplay(info.summary);
       if (!updated.descriptionFa && typeof info.description === 'string' && info.description.trim()) {
         // Ordinary link import only fills an empty description. Existing curated
