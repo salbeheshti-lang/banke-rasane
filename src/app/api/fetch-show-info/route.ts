@@ -867,8 +867,12 @@ export async function POST(request: NextRequest) {
     if (isCommons) {
       let fileTitle = parsed.searchParams.get('title') || '';
       if (!fileTitle && parsed.pathname.startsWith('/wiki/')) {
-        try { fileTitle = decodeURIComponent(parsed.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' '); }
-        catch { return NextResponse.json({ error: 'عنوان فایل ویکی‌مدیا معتبر نیست' }, { status: 400 }); }
+        try {
+          const pathTitle = decodeURIComponent(parsed.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' ');
+          fileTitle = /^Special:FilePath\\//i.test(pathTitle)
+            ? 'File:' + pathTitle.replace(/^Special:FilePath\\//i, '')
+            : pathTitle;
+        } catch { return NextResponse.json({ error: 'عنوان فایل ویکی‌مدیا معتبر نیست' }, { status: 400 }); }
       }
       if (!/^File:/i.test(fileTitle.trim())) {
         return NextResponse.json({ error: 'لینک باید به صفحهٔ File در ویکی‌مدیا اشاره کند' }, { status: 400 });
