@@ -463,20 +463,30 @@ function publicUser(u, viewer) {
   if (!u) return null;
   const perms = getUserPermissions(u);
   const base = {
-    id: u.id, username: u.username, role: u.role, name: u.name,
-    createdAt: u.created_at, lastSeen: u.last_seen,
-    online: u.last_seen && (nowSec() - u.last_seen) < 120,
-    jobTitle: u.job_title || '', deputy: u.deputy || '', avatar: u.avatar || '',
+    id: u.id, username: u.username, role: u.role,
     mustChangePassword: false,
     isActive: !u.is_active ? false : true,
     isSuperAdmin: !!u.is_super_admin,
     permissions: Array.from(perms),
   };
-  // Users can always see their own phone. Other users' phone numbers are
-  // visible only to admins explicitly granted this permission by super admin.
-  if (viewer && (viewer.id === u.id || viewer.role === 'manager' ||
-      (viewer.role === 'admin' && hasPermission(viewer, 'view_user_phone')))) {
+  // Full profile data is private by default. The account owner and managers
+  // can always see it; an admin sees it only when the manager grants the
+  // dedicated view_user_details permission. Passwords are never serialized.
+  const canViewProfile = !!viewer && (
+    viewer.id === u.id ||
+    viewer.role === 'manager' ||
+    (viewer.role === 'admin' &&
+      (hasPermission(viewer, 'view_user_details') || hasPermission(viewer, 'view_user_phone')))
+  );
+  if (canViewProfile) {
+    base.name = u.name || '';
     base.phone = u.phone || '';
+    base.createdAt = u.created_at;
+    base.lastSeen = u.last_seen;
+    base.online = !!u.last_seen && (nowSec() - u.last_seen) < 120;
+    base.jobTitle = u.job_title || '';
+    base.deputy = u.deputy || '';
+    base.avatar = u.avatar || '';
   }
   return base;
 }
@@ -741,7 +751,7 @@ const ALL_PERMISSIONS = {
   manage_users: ['admin', 'manager'], create_admins: ['admin', 'manager'], suspend_users: ['admin', 'manager'],
   add_shows: ['admin', 'manager'], edit_shows: ['admin', 'manager'], delete_shows: ['admin', 'manager'],
   manage_genres: ['admin', 'manager'], manage_settings: ['admin', 'manager'], view_activity: ['admin', 'manager'],
-  view_user_phone: ['admin', 'manager'], export_reports: ['admin', 'manager'],
+  view_user_phone: ['admin', 'manager'], view_user_details: ['admin', 'manager'], export_reports: ['admin', 'manager'],
 };
 function getUserPermissions(user) {
   if (!user) return new Set();
