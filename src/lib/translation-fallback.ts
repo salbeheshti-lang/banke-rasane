@@ -14,7 +14,7 @@ export async function translateWithGoogle(value: string): Promise<string | null>
     { host: 'https://translate.google.com/translate_a/single', source: 'auto' },
   ];
 
-  for (const endpoint of endpoints) {
+  const attempts = await Promise.all(endpoints.map(async (endpoint) => {
     try {
       const url = new URL(endpoint.host);
       url.searchParams.set('client', 'gtx');
@@ -24,21 +24,21 @@ export async function translateWithGoogle(value: string): Promise<string | null>
       url.searchParams.set('q', value);
       const response = await fetch(url, {
         headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(8_000),
+        signal: AbortSignal.timeout(6_000),
         cache: 'no-store',
       });
-      if (!response.ok) continue;
+      if (!response.ok) return null;
       const payload = await response.json() as unknown;
-      if (!Array.isArray(payload) || !Array.isArray(payload[0])) continue;
+      if (!Array.isArray(payload) || !Array.isArray(payload[0])) return null;
       const translated = payload[0]
         .filter((part): part is unknown[] => Array.isArray(part))
         .map((part) => typeof part[0] === 'string' ? part[0] : '')
         .join('')
         .trim();
-      if (translated && PERSIAN_RE.test(translated)) return fixZwnj(translated);
+      return translated && PERSIAN_RE.test(translated) ? fixZwnj(translated) : null;
     } catch {
-      // Continue to the next independent endpoint/source-language attempt.
+      return null;
     }
-  }
-  return null;
+  }));
+  return attempts.find((translated): translated is string => Boolean(translated));;
 }
