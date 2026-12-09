@@ -421,7 +421,7 @@ async function main() {
     const managerLogin = await request('/api/auth/login', {
       method: 'POST', body: JSON.stringify({ username: 'policy_manager', password: 'PolicyManager!2026' }),
     });
-    assert(managerLogin.status === 200 && managerLogin.data.user?.permissions?.includes('manage_users'), 'manager receives broad permissions immediately after login');
+    assert(managerLogin.status === 200 && ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'view_activity', 'view_user_details', 'export_reports'].every(permission => managerLogin.data.user?.permissions?.includes(permission)), 'manager receives every application permission immediately after login');
     const managerToken = managerLogin.data.token;
     // The manager, not a regular admin, decides which admin may see private profile data.
     const profileGrantByManager = await request('/api/users?id=' + limitedAdminCreated.data.id, {
@@ -436,6 +436,16 @@ async function main() {
       Object.hasOwn(viewerRowAfterGrant || {}, 'avatar') && Object.hasOwn(viewerRowAfterGrant || {}, 'lastSeen') &&
       viewerRowAfterGrant?.password === undefined && viewerRowAfterGrant?.passwordHash === undefined,
       'regular admin sees full non-secret user profile only after manager grants view_user_details; password data is never exposed');
+
+    const peerManagerCreated = await request('/api/users', {
+      method: 'POST', token,
+      body: JSON.stringify({ username: 'peer_manager', password: 'PeerManager!2026', role: 'manager', name: 'Peer Manager', phone: '09120000006' }),
+    });
+    assert(peerManagerCreated.status === 200, 'super admin can create a second manager for owner-authority coverage');
+    const managerControlsPeerManager = await request('/api/users?id=' + peerManagerCreated.data.id, {
+      method: 'PUT', token: managerToken, body: JSON.stringify({ newPassword: 'PeerReset!2026' }),
+    });
+    assert(managerControlsPeerManager.status === 200, 'manager has full authority to manage another manager account');
 
     const managerUserList = await request('/api/users', { token: managerToken });
     const managerViewerRow = managerUserList.data.users?.find(user => user.username === 'genre_file_viewer');
