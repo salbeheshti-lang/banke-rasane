@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import ZAI from 'z-ai-web-dev-sdk';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { gatePermissionAny, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 import { fixZwnj } from '@/lib/persian-text';
 import { translateWithGoogle } from '@/lib/translation-fallback';
@@ -68,66 +68,102 @@ const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
  * Returns the parsed map, or null when the LLM is unavailable / returned
  * something unparseable. Never throws.
  */
-async function translateWithLlm(toTranslate: Record<string, string>): Promise<Record<string, string> | null> {
+const TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+type AIClient = { run: (model: string, input: Record<string, unknown>) => Promise<any> };
+
+function getAI() {
   try {
-    const zai = await ZAI.create();
-    const fieldsJson = JSON.stringify(toTranslate, null, 2);
-    const completion = await zai.chat.completions.create({
+    const env = getCloudflareContext().env as Record<string, unknown>;
+    const ai = env.AI as AIClient | undefined;
+    if (ai && typeof ai.run === 'function') return { kind: 'binding' as const, ai };
+  } catch { /* Non-Cloudflare runtime */ }
+  const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const apiToken = String(process.env.CLOUDFLARE_AI_API_TOKEN || '').trim();
+  return accountId && apiToken ? { kind: 'rest' as const, accountId, apiToken } : null;
+}
+
+/**
+ * Use the same Cloudflare Workers AI connection as the working program-analysis
+ * endpoint. This avoids the unavailable ZAI SDK configuration on Render.
+ */
+async function translateWithCloudflareAI(toTranslate: Record<string, string>): Promise<Record<string, string> | null> {
+  try {
+    const ai = getAI();
+    if (!ai) {
+      console.warn('[translate] Cloudflare AI is not configured; trying public fallbacks');
+      return null;
+    }
+    const input = {
       messages: [
         {
           role: 'system',
           content: [
             'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
-            'You will receive a JSON object whose values are text in various languages (English, Japanese, Arabic, Turkish, French, German…).',
-            'Translate each value into fluent, natural Persian (فارسی).',
-            '',
-            'Rules:',
-            '1. Preserve all proper nouns (person names, network names, brand names) in their original form.',
-            '2. Preserve all URLs (http://, https://) exactly as-is.',
-            '3. Preserve numbers (years, episode counts, ratings) as-is.',
-            '4. If a value is already in Persian, return it unchanged.',
-            '5. If a value is empty or whitespace-only, return an empty string.',
-            '6. Use correct Persian orthography with the ZERO WIDTH NON-JOINER (نیم‌فاصله): «می‌شود»، «برنامه‌ای»، «تخته‌سیاه»، «گفت‌وگویی» — never «میشود»، «برنامهای»، «تختهسیاه».',
-            '7. Use Persian digits sparingly — keep source digits as they are.',
-            '',
-            'CRITICAL: Respond with ONLY a valid JSON object — no markdown, no code fences, no commentary.',
-            'The JSON object must have the EXACT same keys as the input, with translated values.',
-            'Example input: {"summary": "Hello world"}',
-            'Example output: {"summary": "سلام دنیا"}',
+            'Translate every value in the supplied JSON object into fluent, natural Persian (فارسی).',
+            'Preserve proper nouns, names, brand names, URLs, IDs and all numbers exactly.',
+            'If a value is already Persian, return it unchanged.',
+            'Use correct Persian orthography and نیم‌فاصله, for example می‌شود، برنامه‌ای، گفت‌وگویی.',
+            'Do not omit, summarize, explain, or add facts. Preserve every input key exactly.',
+            'Return ONLY one valid JSON object with the exact same keys and translated string values.',
           ].join('\n'),
         },
-        {
-          role: 'user',
-          content: fieldsJson,
-        },
+        { role: 'user', content: JSON.stringify(toTranslate) },
       ],
-      thinking: { type: 'disabled' },
-    });
-
-    const raw = completion.choices[0]?.message?.content?.trim() || '';
-    if (!raw) return null;
-
-    // Strip markdown code fences wherever they appear (the model sometimes
-    // emits only a trailing ``` or wraps the JSON with ```json … ```).
-    const cleaned = raw
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/```\s*$/,'')
-      .trim();
-    // Some models prepend prose. Fall back to the outermost {...} span.
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    const candidate = start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned;
-
-    const parsed = JSON.parse(candidate) as Record<string, unknown>;
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-    const out: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === 'string') out[key] = value;
+      temperature: 0.1,
+      max_tokens: 6000,
+    };
+    let result: any;
+    if (ai.kind === 'binding') {
+      result = await ai.ai.run(TEXT_MODEL, input);
+    } else {
+      const response = await fetch(
+        `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(ai.accountId)}/ai/run/${TEXT_MODEL.split('/').map(encodeURIComponent).join('/')}`,
+        {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + ai.apiToken, 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+          cache: 'no-store',
+          signal: AbortSignal.timeout(45_000),
+        },
+      );
+      if (!response.ok) {
+        console.warn('[translate] Cloudflare AI returned HTTP', response.status);
+        return null;
+      }
+      const payload = await response.json() as any;
+      if (payload?.success === false) {
+        console.warn('[translate] Cloudflare AI returned an unsuccessful response');
+        return null;
+      }
+      result = payload?.result;
     }
-    return out;
+
+    const raw = typeof result === 'string' ? result
+      : typeof result?.response === 'string' ? result.response
+      : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content
+      : '';
+    if (!raw.trim()) return null;
+    const cleaned = raw.trim()
+      .replace(/^\x60\x60\x60(?:json)?\s*/i, '')
+      .replace(/\s*\x60\x60\x60$/, '');
+    const first = cleaned.indexOf('{');
+    const last = cleaned.lastIndexOf('}');
+    if (first < 0 || last <= first) return null;
+    const parsed = JSON.parse(cleaned.slice(first, last + 1)) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const output: Record<string, string> = {};
+    for (const [key, original] of Object.entries(toTranslate)) {
+      const candidate = parsed[key];
+      if (typeof candidate === 'string' && candidate.trim() && PERSIAN_RE.test(candidate)) {
+        output[key] = fixZwnj(candidate.trim());
+      } else if (PERSIAN_RE.test(original)) {
+        output[key] = fixZwnj(original);
+      }
+    }
+    return Object.keys(output).length ? output : null;
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.warn('[translate] LLM engine unavailable, falling back to MyMemory:', msg);
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn('[translate] Cloudflare AI unavailable; trying public fallbacks:', message);
     return null;
   }
 }
@@ -263,7 +299,7 @@ export async function POST(request: NextRequest) {
     // --- 5. Primary engine + per-field provider recovery ---
     const pipeline = await translateFieldsWithFallback(
       toTranslate,
-      translateWithLlm,
+      translateWithCloudflareAI,
       translateWithMyMemory,
       translateWithGoogle,
     );
