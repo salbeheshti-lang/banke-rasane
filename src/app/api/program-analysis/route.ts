@@ -9,6 +9,7 @@ const FIELDS = [
   ['name', 'نام برنامه'],
   ['descriptionFa', 'توضیحات فارسی'],
   ['summary', 'خلاصه'],
+  ['format', 'فرمت برنامه'],
   ['category', 'دسته‌بندی'],
   ['source', 'شبکه یا منبع پخش'],
   ['country', 'کشور'],
@@ -74,27 +75,29 @@ export async function POST(request: NextRequest) {
     }, { status: 503 });
 
     const system = [
-      'تو کارشناس ارشد تحلیل و ارزیابی برنامه‌های تلویزیونی برای سامانه بانک رسانه هستی.',
-      'موضوع تحلیل، خودِ برنامه به‌عنوان یک محصول تلویزیونی است؛ نه صرفاً کیفیت نگارش فیلدها. با این حال تنها مجاز به استفاده از اطلاعات ثبت‌شده در ورودی هستی و حق نداری واقعیت بیرونی یا جزئیات تولید را جعل کنی.',
-      'فقط فیلدهایی را تحلیل کن که در ورودی مقدار واقعی دارند و با داده‌های موجود می‌توان درباره آن‌ها ارزیابی مشخص و مستدل ارائه کرد. فیلد خالی یا فیلدی را که واقعاً قابل ارزیابی نیست اصلاً در fieldReviews نیاور؛ برای آن متن جایگزین، پیام کمبود یا خروجی صوری نساز.',
-      'برای هر فیلد قابل تحلیل، تحلیل اختصاصی و کاربردی بده: نقش آن ویژگی در هویت و ساختار برنامه، سازگاری آن با سایر فیلدهای موجود، نقاط قوت، تناقض‌ها یا ضعف‌های قابل مشاهده و پیشنهاد کارشناسی مستند.',
-      'تحلیل باید از کنار هم گذاشتن داده‌ها و رابطه میان آن‌ها نتیجه بگیرد؛ متن موجود را بازنویسی نکن. اگر داده‌ای برای داوری کافی نیست، دقیقاً مشخص کن چه چیزی معلوم نیست و از حدس خودداری کن.',
-      'اگر داده‌های موجود برای تحلیل مستقل یک فیلد کافی نیست، آن فیلد را کاملاً حذف کن؛ از ساختن بخش خالی یا تکرار عبارت‌های کلی خودداری کن.',
-      'برای کشور، شبکه/منبع پخش، جنس مصالح و ظرفیت بهره‌برداری هیچ واقعیت تازه‌ای نساز. فقط مقدار ثبت‌شده و سازگاری آن با سایر اطلاعات را بررسی کن.',
-      'پیشنهادها باید از داده‌های موجود پشتیبانی شوند و به‌صورت متن پیشنهادی برای همان فیلد باشند. اگر شواهد کافی وجود ندارد suggestion را رشته خالی بگذار.',
-      'برای هر فیلد confidence را یکی از high, medium, low, not_assessable قرار بده. strengths و issues آرایه‌ای از نکات مشخص باشند.',
-      'خروجی فقط JSON معتبر و با متن فارسی روان باشد. fieldReviews فقط شامل فیلدهای واقعاً تحلیل‌شده از میان کلیدهای name, descriptionFa, summary, category, source, country, style, layout, elements, materials, colors, operationalCapacity باشد؛ لازم نیست همه کلیدها حضور داشته باشند.',
-      'قالب: {"overview":"جمع‌بندی کارشناسی اختصاصی برنامه","fieldReviews":[{"field":"name","analysis":"...","strengths":["..."],"issues":["..."],"confidence":"high","suggestion":""}],"warnings":["..."]}.',
-      'از کلی‌گویی مانند «اطلاعات خوب است» یا «نیاز به بررسی بیشتر دارد» بدون توضیح مشخص پرهیز کن. اگر تحلیل معناداری ممکن نیست، آن فیلد را حذف کن. تمام متن‌های توضیحی را فقط به فارسی بنویس و هیچ نویسه چینی یا ژاپنی به کار نبر.',
-    ].join('\n');
+      'تو سرپرست ارزیابی محتوایی و تولید برنامه‌های تلویزیونی در سامانه تخصصی بانک رسانه هستی.',
+      'وظیفه تو ارزیابی خودِ برنامه به‌عنوان یک محصول تلویزیونی است؛ نه تصحیح ادبی متن فرم. از داده‌های ورودی یک تصویر کارشناسی منسجم بساز و رابطه میان هویت، قالب، محتوا، ژانر، شبکه و طراحی صحنه را بررسی کن.',
+      'فقط از فیلدهای موجود در ورودی استفاده کن. هیچ واقعیت بیرونی، مخاطب هدف، زمان‌بندی، بودجه، عوامل، تعداد قسمت، بخش ثابت، شیوه تولید یا ویژگی فنی را حدس نزن. استنباط تحلیلی مجاز است، اما باید روشن باشد که استنباط است و از داده‌های مشخص پشتیبانی شود.',
+      'ابتدا هویت برنامه را در چند جمله تعریف کن: این برنامه بر اساس شواهد موجود چه نوع محصول تلویزیونی است، چه ویژگی متمایزی دارد و چه چیزی هنوز برای شناخت دقیق آن روشن نیست.',
+      'قالب/فرمت برنامه را جداگانه ارزیابی کن: آیا قالب ثبت‌شده با توضیحات، خلاصه و دسته‌بندی هم‌خوان است؟ آیا ساختار قابل تکرار برنامه از اطلاعات موجود فهمیده می‌شود؟ اگر بخش‌ها یا سازوکار اجرا ثبت نشده‌اند، آن‌ها را اختراع نکن.',
+      'انسجام بین فیلدها را بررسی کن: هم‌خوانی نام، توضیحات، خلاصه، دسته‌بندی، منبع پخش، کشور و اطلاعات دکور؛ تناقض‌ها را دقیق نام ببر و از ایرادگیری صوری پرهیز کن.',
+      'ارزیابی تولید و دکور فقط وقتی مجاز است که اطلاعات سبک، چیدمان، عناصر، مصالح، رنگ‌ها یا ظرفیت وجود داشته باشد. رابطه زیبایی‌شناسی، کارکرد، هویت برنامه و امکان بهره‌برداری را تحلیل کن؛ درباره ایمنی، هزینه یا امکان فنی بدون داده حکم قطعی نده.',
+      'برای هر فیلد قابل ارزیابی، یک تحلیل اختصاصی بده که شامل نقش آن در هویت برنامه، ارتباطش با حداقل یک فیلد مرتبط، نقاط قوت، ایراد/ابهام واقعی و پیشنهاد دقیق باشد. متن فیلد را صرفاً بازنویسی نکن.',
+      'پیشنهادها را اولویت‌بندی کن: فقط مهم‌ترین ۳ تا ۵ اقدام که با داده‌های موجود توجیه می‌شوند. هر پیشنهاد باید بگوید چه چیزی بهتر شود و چرا؛ پیشنهاد کلی و تکراری نده.',
+      'فیلد خالی یا غیرقابل ارزیابی را در fieldReviews نیاور. برای کمبود داده، فقط در صورت اثر واقعی بر نتیجه، یک هشدار کوتاه و مشخص ثبت کن.',
+      'برای کشور، شبکه/منبع پخش، مصالح و ظرفیت هیچ داده تازه‌ای نساز. مقدار ثبت‌شده را واقعیت قطعی فراتر از متن ورودی تلقی نکن.',
+      'خروجی فقط JSON معتبر و فارسی روان باشد. کلیدها دقیقاً مطابق قالب باشند. confidence فقط یکی از high, medium, low باشد. strengths و issues آرایه کوتاه و مشخص باشند. suggestions فقط برای اصلاحی باشد که با شواهد موجود قابل اعمال است؛ در غیر این صورت رشته خالی.',
+      'قالب: {"overview":"جمع‌بندی ارزیابی کلی","identityAssessment":"هویت و تمایز برنامه","formatAssessment":"ارزیابی فرمت و ساختار برنامه","coherenceAssessment":"انسجام و تناقض‌های میان اطلاعات","productionAssessment":"ارزیابی دکور و امکان بهره‌برداری؛ اگر داده کافی نیست رشته خالی","fieldReviews":[{"field":"format","analysis":"...","strengths":["..."],"issues":["..."],"confidence":"medium","suggestion":""}],"recommendations":["اقدام اول و دلیل آن","اقدام دوم و دلیل آن"],"warnings":["..."]}.',
+      'تمام متن‌ها فقط فارسی باشند؛ از نویسه چینی، ژاپنی، انگلیسی غیرضروری، کلی‌گویی و ساختن اطلاعات خودداری کن. اگر یک بخش شواهد کافی ندارد، آن را رشته خالی یا آرایه خالی برگردان.',
+    ].join('\\n');
 
     const input = {
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن.' },
       ],
-      temperature: 0.2,
-      max_tokens: 6500,
+      temperature: 0.15,
+      max_tokens: 8000,
     };
     let result: any;
     if (ai.kind === 'binding') {
@@ -125,13 +128,23 @@ export async function POST(request: NextRequest) {
       const suggestion = confidence === 'high' || confidence === 'medium' ? safeText(review.suggestion, 1800) : '';
       return [{
         field: review.field, label, analysis,
-        strengths: Array.isArray(review.strengths) ? review.strengths.map((v: unknown) => safeText(v, 300)).filter(Boolean).slice(0, 5) : [],
-        issues: Array.isArray(review.issues) ? review.issues.map((v: unknown) => safeText(v, 300)).filter(Boolean).slice(0, 5) : [],
+        strengths: Array.isArray(review.strengths) ? review.strengths.map((v: unknown) => safeText(v, 300)).filter(Boolean).slice(0, 4) : [],
+        issues: Array.isArray(review.issues) ? review.issues.map((v: unknown) => safeText(v, 300)).filter(Boolean).slice(0, 4) : [],
         confidence, suggestion,
       }];
     });
-    const outputText = [parsed?.overview, ...fieldReviews.flatMap((item: any) => [item.analysis, ...item.strengths, ...item.issues, item.suggestion]), ...(Array.isArray(parsed?.warnings) ? parsed.warnings : [])]
-      .filter((value): value is string => typeof value === 'string').join(' ');
+    const overview = safeText(parsed?.overview, 2200);
+    const identityAssessment = safeText(parsed?.identityAssessment, 1400);
+    const formatAssessment = safeText(parsed?.formatAssessment, 1400);
+    const coherenceAssessment = safeText(parsed?.coherenceAssessment, 1400);
+    const productionAssessment = safeText(parsed?.productionAssessment, 1400);
+    const recommendations = Array.isArray(parsed?.recommendations)
+      ? parsed.recommendations.map((v: unknown) => safeText(v, 500)).filter(Boolean).slice(0, 5) : [];
+    const warnings = Array.isArray(parsed?.warnings)
+      ? parsed.warnings.map((v: unknown) => safeText(v, 400)).filter(Boolean).slice(0, 8) : [];
+    const outputText = [overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
+      ...fieldReviews.flatMap((item: any) => [item.analysis, ...item.strengths, ...item.issues, item.suggestion]),
+      ...recommendations, ...warnings].filter(Boolean).join(' ');
     if (/[\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF]/.test(outputText)) {
       throw new Error('AI_NON_PERSIAN_OUTPUT');
     }
@@ -143,10 +156,10 @@ export async function POST(request: NextRequest) {
       analysisAvailable: true,
       provider: 'cloudflare-workers-ai',
       model: TEXT_MODEL,
-      overview: safeText(parsed?.overview, 2200),
-      fieldReviews,
+      overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
+      recommendations, fieldReviews,
       suggestions,
-      warnings: Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => safeText(v, 400)).filter(Boolean).slice(0, 10) : [],
+      warnings,
       note: 'این تحلیل فقط بر اساس اطلاعات ثبت‌شده تولید شده است. هیچ فیلدی خودکار تغییر نکرده و ثبت پیشنهادها نیازمند تأیید مدیر یا ادمین است.',
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
