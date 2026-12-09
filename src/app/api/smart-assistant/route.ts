@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { gatePermissionAny } from '@/lib/server-auth';
 import { fixZwnj } from '@/lib/persian-text';
-import ZAI from 'z-ai-web-dev-sdk';
 
 export const runtime = 'nodejs';
 
@@ -31,9 +30,18 @@ const cleanText = (value: unknown, maxLength = 2000) =>
   typeof value === 'string' ? fixZwnj(value.trim()).slice(0, maxLength) : '';
 
 function getModelConfiguration() {
-  const baseUrl = String(process.env.BANKRESANEH_AI_BASE_URL || '').trim().replace(/\/+$/, '');
-  const apiKey = String(process.env.BANKRESANEH_AI_API_KEY || '').trim();
-  const model = String(process.env.BANKRESANEH_AI_MODEL || '').trim();
+  // DeepSeek is the default smart-assistant provider. The generic
+  // BANKRESANEH_AI_* variables remain available for a future provider swap.
+  const deepSeekApiKey = String(process.env.DEEPSEEK_API_KEY || '').trim();
+  const baseUrl = String(
+    process.env.BANKRESANEH_AI_BASE_URL ||
+    (deepSeekApiKey ? 'https://api.deepseek.com' : '')
+  ).trim().replace(/\/+$/, '');
+  const apiKey = String(process.env.BANKRESANEH_AI_API_KEY || deepSeekApiKey).trim();
+  const model = String(
+    process.env.BANKRESANEH_AI_MODEL ||
+    (deepSeekApiKey && baseUrl === 'https://api.deepseek.com' ? 'deepseek-flash' : '')
+  ).trim();
   if (!baseUrl || !apiKey || !model) return null;
   try {
     const url = new URL(baseUrl);
@@ -56,52 +64,40 @@ function parseModelJsonContent(message: unknown) {
 }
 
 async function requestModelJson(config: ReturnType<typeof getModelConfiguration>, messages: Array<{ role: 'system' | 'user'; content: string }>) {
-  if (config) {
-    const response = await fetch(config.baseUrl + '/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + config.apiKey,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages,
-        temperature: 0.1,
-        max_tokens: 5000,
-      }),
-      signal: AbortSignal.timeout(60_000),
-      cache: 'no-store',
-    });
-    if (!response.ok) {
-      console.error('[smart-assistant] provider returned HTTP', response.status);
-      throw new Error('AI_PROVIDER_HTTP_' + response.status);
-    }
-    const payload = await response.json() as {
-      choices?: Array<{ message?: { content?: unknown } }>;
-    };
-    return {
-      parsed: parseModelJsonContent(payload.choices?.[0]?.message?.content),
-      provider: 'openai-compatible',
-      model: config.model,
-    };
+  if (!config) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
+  const isDeepSeek = new URL(config.baseUrl).hostname === 'api.deepseek.com';
+  const requestBody: Record<string, unknown> = {
+    model: config.model,
+    messages,
+    temperature: 0.1,
+    max_tokens: 12000,
+  };
+  if (isDeepSeek) {
+    requestBody.response_format = { type: 'json_object' };
+    requestBody.thinking = { type: 'disabled' };
   }
-
-  // Reuse the platform-managed ZAI integration already used by the archive's
-  // metadata resolver. If that integration is unavailable, the request fails
-  // explicitly; no metadata-only or fabricated "successful review" is returned.
-  const zai = await ZAI.create();
-  const completion = await zai.chat.completions.create({
-    messages: messages.map((message) => ({
-      role: message.role === 'system' ? 'assistant' : 'user',
-      content: message.content,
-    })),
-    thinking: { type: 'disabled' },
+  const response = await fetch(config.baseUrl + '/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + config.apiKey,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(requestBody),
+    signal: AbortSignal.timeout(60_000),
+    cache: 'no-store',
   });
+  if (!response.ok) {
+    console.error('[smart-assistant] provider returned HTTP', response.status);
+    throw new Error('AI_PROVIDER_HTTP_' + response.status);
+  }
+  const payload = await response.json() as {
+    choices?: Array<{ message?: { content?: unknown } }>;
+  };
   return {
-    parsed: parseModelJsonContent(completion.choices?.[0]?.message?.content),
-    provider: 'z-ai-web-dev-sdk',
-    model: String((completion as any)?.model || 'platform-managed'),
+    parsed: parseModelJsonContent(payload.choices?.[0]?.message?.content),
+    provider: isDeepSeek ? 'deepseek' : 'openai-compatible',
+    model: config.model,
   };
 }
 
@@ -117,6 +113,7 @@ export async function POST(request: NextRequest) {
   const config = getModelConfiguration();
 
   try {
+    if (!config) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
     const body = await request.json();
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
@@ -266,9 +263,14 @@ export async function POST(request: NextRequest) {
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[smart-assistant] analysis failed', error instanceof Error ? error.message : 'unknown');
+    const code = error instanceof Error && error.message === 'AI_PROVIDER_NOT_CONFIGURED'
+      ? 'AI_PROVIDER_NOT_CONFIGURED'
+      : 'AI_ANALYSIS_FAILED';
     return NextResponse.json({
-      error: 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. اتصال مدل، پاسخ سرویس و قالب خروجی باید بررسی شود.',
-      code: 'AI_ANALYSIS_FAILED',
+      error: code === 'AI_PROVIDER_NOT_CONFIGURED'
+        ? 'کلید DeepSeek برای دستیار هوشمند روی سرویس ثبت نشده است.'
+        : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. اتصال مدل، پاسخ سرویس و قالب خروجی باید بررسی شود.',
+      code,
     }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
   }
 }
