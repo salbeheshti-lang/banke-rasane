@@ -4,7 +4,7 @@ const originalFetch = globalThis.fetch;
 try {
   const { translateWithGoogle } = await import('../src/lib/translation-fallback.ts');
   globalThis.fetch = async (input) => {
-    assert.match(String(input), /translate\\.google(?:apis)?\\.com/);
+    assert.match(String(input), /translate\.google(?:apis)?\.com/);
     return new Response(JSON.stringify([[['این یک ترجمه فارسی است', 'This is a Persian translation']]]), {
       status: 200,
       headers: { 'content-type': 'application/json' },
