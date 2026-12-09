@@ -73,6 +73,7 @@ interface TalkShow {
   lighting: string;
   summary: string;
   descriptionFa: string;
+  format?: string;
   operationalCapacity?: string;
   youtube: string;
   imdb: string;
@@ -4885,6 +4886,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           <div>
             <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>مشخصات دکور و صحنه</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <DetailField label="فرمت برنامه" value={show.format} />
               <DetailField label="دسته‌بندی" value={show.category} />
               <DetailField label="سبک دکور" value={show.style} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
@@ -5099,7 +5101,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const historyFieldLabels: Record<string, string> = {
-    name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر',
+    name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر', format: 'فرمت برنامه',
     style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
     materials: 'مواد', colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
     descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
@@ -5804,6 +5806,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         <FormField label="نام برنامه *" value={form.name || ''} onChange={v => setForm({ ...form, name: v })} placeholder="مثلاً: BBC Breakfast" />
+        <FormField label="فرمت برنامه" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="از اطلاعات ویکی‌پدیا؛ مثلاً Talk show، Reality competition" />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormSelect
@@ -5944,6 +5947,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           onMetadata={(info) => setForm((prev) => ({
             ...prev,
             name: prev.name || info.title || '',
+            format: prev.format || info.format || '',
             descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
             summary: prev.summary || normalizePersianDisplay(info.summary || (info.description || '').slice(0, 200)),
             country: prev.country || info.country || '',
