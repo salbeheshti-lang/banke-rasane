@@ -916,7 +916,9 @@ export async function POST(request: NextRequest) {
             if (!r) continue;
             const d = await r.json();
             if (!info.title && d.title) info.title = d.title;
-            const intro = await fetchWikipediaIntro(lang, pageTitle);\n            if (!info.description && intro) info.description = intro;\n            else if (!info.description && d.extract) info.description = d.extract;
+            const intro = await fetchWikipediaIntro(lang, pageTitle);
+            if (!info.description && intro) info.description = intro;
+            else if (!info.description && d.extract) info.description = d.extract;
             if (!info.format) info.format = await fetchWikipediaFormat(lang, pageTitle);
             if (!info.programImage) {
               const programmeImage = d.originalimage?.source || d.thumbnail?.source;
@@ -1057,7 +1059,9 @@ export async function POST(request: NextRequest) {
         if (r) {
           const d = await r.json();
           if (d.title) info.title = d.title;
-          const intro = await fetchWikipediaIntro(lang, pageTitle);\n          if (intro) info.description = intro;\n          else if (d.extract) info.description = d.extract;
+          const intro = await fetchWikipediaIntro(lang, pageTitle);
+          if (intro) info.description = intro;
+          else if (d.extract) info.description = d.extract;
           info.format = await fetchWikipediaFormat(lang, pageTitle);
           if (d.originalimage?.source) { info.programImage = d.originalimage.source; info.image = d.originalimage.source; }
           else if (d.thumbnail?.source) { info.programImage = d.thumbnail.source; info.image = d.thumbnail.source; }
