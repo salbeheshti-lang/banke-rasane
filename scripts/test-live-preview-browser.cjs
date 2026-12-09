@@ -217,7 +217,7 @@ let browser;
         assert.ok(archivePage <= 10, 'Archive pagination exceeded the safety limit');
       }
       assert.equal(loadedNumbers.size, totalShows, 'Archive pages must contain unique program records');
-      const apiBase = (process.env.API_BASE || '').replace(/\\/$/, '');
+      const apiBase = (process.env.API_BASE || '').replace(/\/$/, '');
       assert.ok(apiBase, 'API_BASE must identify the connected QA API health endpoint');
       const healthResponse = await fetch(apiBase + '/api/health');
       assert.equal(healthResponse.status, 200, 'Connected QA API health must return HTTP 200');
