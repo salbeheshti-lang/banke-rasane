@@ -44,8 +44,6 @@ async function main() {
   }
   console.log('PASS real XLSX generation, Persian values, RTL metadata, and both embedded logo anchors');
 
-  const clientLogoDataForPdf = 'data:image/png;base64,' + clientLogo.toString('base64');
-  
   assert.equal(clientLogo.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'Organization logo is a valid PNG asset');
   const whiteClientLogo = fs.readFileSync(path.join(__dirname, '..', 'public', 'client-logo-white.png'));
   assert.equal(whiteClientLogo.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'White organization logo is a valid PNG asset');
