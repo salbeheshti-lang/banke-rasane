@@ -10763,6 +10763,11 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     )}
                   </div>
                   <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }} dir="ltr">@{u.username}</div>
+                  <div className="text-xs mt-1 flex flex-wrap gap-x-3 gap-y-1" style={{ color: 'rgba(244, 255, 255, 0.72)' }}>
+                    {u.phone ? <span dir="ltr">📱 {u.phone}</span> : <span style={{ color: 'rgba(255,255,255,0.42)' }}>شماره تماس ثبت نشده</span>}
+                    {u.jobTitle ? <span>💼 {u.jobTitle}</span> : null}
+                    {u.deputy ? <span>🏢 {u.deputy}</span> : null}
+                  </div>
                   <div className="text-[10px] mt-1" style={{ color: 'rgba(244, 255, 255, 0.48)' }}>
                     آخرین ورود: {u.lastSeen ? new Date(u.lastSeen * 1000).toLocaleString('fa-IR') : 'ثبت نشده'}
                   </div>
@@ -10907,6 +10912,8 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     login: 'ورود موفق',
     logout: 'خروج از سامانه',
     profile_updated: 'به‌روزرسانی پروفایل',
+    change_password: 'تغییر رمز عبور',
+    restore_show_field: 'بازیابی یک فیلد برنامه',
     view_show: 'مشاهده برنامه',
     open_show_details: 'مشاهده جزئیات برنامه',
     export_pdf: 'دریافت گزارش PDF',
