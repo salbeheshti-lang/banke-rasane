@@ -36,7 +36,8 @@ assert.ok(page.includes("assetBlob.type.toLowerCase().startsWith('image/')"), 'P
 assert.ok(page.includes("sheet.mergeCells('A1:D3')") && page.includes("sheet.mergeCells('X1:AA3')") && page.includes("sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } })") && page.includes("sheet.addImage(orgLogoId, { tl: { col: 23, row: 0 }, ext: { width: 112, height: 80 } })") && page.includes('column <= 27'), 'Excel export embeds both official logos with explicit anchors and reserved masthead columns');
 assert.ok(page.includes("آرشیو تخصصی برنامه‌های تلویزیونی") && page.includes("گزارش تهیه‌شده در "), 'Excel masthead includes archive title and generated report metadata');
 assert.ok(page.includes("u.avatar ? <img") && page.includes("آخرین ورود: {u.lastSeen"), 'User management shows stored avatars and last login');
-assert.ok(apiService.includes("if (!stored) return new Set(['export_reports'])") && apiService.includes("stored === 'NONE'"), 'Viewers retain read-only report downloads by default unless explicitly disabled');
+assert.ok(apiService.includes("if (user.role === 'viewer') return new Set(['export_reports'])"), 'Every viewer can download ready-made PDF/Excel reports regardless of stale legacy permission strings');
+assert.ok(page.includes("role === 'manager' ||") && page.includes("role === 'viewer' && permission === 'export_reports'"), 'UI keeps all manager capabilities and viewer report export aligned with the server role policy');
 assert.ok(page.includes('{u.phone ? <span dir="ltr">📱 {u.phone}</span>') && page.includes('{u.jobTitle ? <span>💼 {u.jobTitle}</span>'), 'Manager user list displays phone and professional profile fields');
 assert.ok(page.includes("change_password: 'تغییر رمز عبور'") && page.includes("restore_show_field: 'بازیابی یک فیلد برنامه'"), 'Activity log labels password and field-restore events');
 const imdbResolver = read('src/app/api/fetch-show-info/route.ts');
