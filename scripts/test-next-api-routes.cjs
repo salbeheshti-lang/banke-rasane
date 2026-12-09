@@ -258,14 +258,20 @@ async function main() {
   assert(viewerLogin.status === 200, 'viewer can authenticate');
   const viewerToken = viewerLogin.data.token;
 
-  for (const route of ['/api/fetch-show-info', '/api/translate', '/api/settings/logo']) {
+  for (const route of ['/api/fetch-show-info', '/api/translate']) {
     const response = await request(nextBase, route, {
-      method: route === '/api/settings/logo' ? 'GET' : 'POST',
+      method: 'POST',
       token: viewerToken,
-      body: route === '/api/settings/logo' ? undefined : {},
+      body: {},
     });
     assert(response.status === 403, route + ' rejects a viewer without the required permission');
   }
+  // A viewer with the default read-only export_reports permission may fetch
+  // the organization logo required to render their PDF. No custom logo is
+  // configured in this isolated test database, so the expected response is 404.
+  const viewerLogoRead = await request(nextBase, '/api/settings/logo', { token: viewerToken });
+  assert(viewerLogoRead.status === 404,
+    'viewer may read the report logo for PDF export; missing optional custom logo returns 404, not 403');
   const viewerPdfDownload = await request(nextBase, '/api/export-pdf', {
     method: 'POST', token: viewerToken, body: {},
   });
