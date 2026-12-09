@@ -217,22 +217,22 @@ export async function POST(request: NextRequest) {
       }
     };
     const allowedEvidenceUrls = new Set<string>();
-    const sourceTypesByUrl = new Map<string, string>();
-    const sourceTextByUrl = new Map<string, string>();
+    const sourcesByUrl = new Map<string, Array<{ type: string; text: string }>>();
     const researchSources = Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [];
     for (const source of researchSources) {
       const url = normalizeEvidenceUrl(source?.url);
       if (url) {
         allowedEvidenceUrls.add(url);
-        sourceTypesByUrl.set(url, String(source?.type || 'unknown'));
-        sourceTextByUrl.set(url, cleanText(source?.text, 6000));
+        const entries = sourcesByUrl.get(url) || [];
+        entries.push({ type: String(source?.type || 'unknown'), text: cleanText(source?.text, 6000) });
+        sourcesByUrl.set(url, entries);
       }
     }
     for (const key of ['imdbUrl', 'wikipediaUrl', 'url', 'sourceUrl']) {
       const url = normalizeEvidenceUrl(sourceInfo?.[key]);
       if (url) {
         allowedEvidenceUrls.add(url);
-        if (!sourceTypesByUrl.has(url)) sourceTypesByUrl.set(url, 'supplied_source_page');
+        if (!sourcesByUrl.has(url)) sourcesByUrl.set(url, [{ type: 'supplied_source_page', text: '' }]);
       }
     }
     const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
@@ -260,10 +260,11 @@ export async function POST(request: NextRequest) {
           const url = normalizeEvidenceUrl(value.source);
           if (!allowedEvidenceUrls.has(url)) return false;
           const allowedTypes = FIELD_EVIDENCE_TYPES[value.field as FieldKey] || [];
-          if (!allowedTypes.includes(sourceTypesByUrl.get(url) || 'unknown')) return false;
-          const sourceText = normalizeQuote(sourceTextByUrl.get(url) || '');
           const quote = normalizeQuote(value.quote);
-          return quote.length >= 12 && sourceText.includes(quote);
+          if (quote.length < 12) return false;
+          return (sourcesByUrl.get(url) || []).some((source) =>
+            allowedTypes.includes(source.type) && normalizeQuote(source.text).includes(quote)
+          );
         })
         .slice(0, 24).map((value: any) => ({
           field: value.field as FieldKey,
