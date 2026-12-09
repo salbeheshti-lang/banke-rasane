@@ -39,6 +39,10 @@ assert.ok(page.includes("u.avatar ? <img") && page.includes("آخرین ورود
 assert.ok(apiService.includes("if (!stored) return new Set(['export_reports'])") && apiService.includes("stored === 'NONE'"), 'Viewers retain read-only report downloads by default unless explicitly disabled');
 assert.ok(page.includes('{u.phone ? <span dir="ltr">📱 {u.phone}</span>') && page.includes('{u.jobTitle ? <span>💼 {u.jobTitle}</span>'), 'Manager user list displays phone and professional profile fields');
 assert.ok(page.includes("change_password: 'تغییر رمز عبور'") && page.includes("restore_show_field: 'بازیابی یک فیلد برنامه'"), 'Activity log labels password and field-restore events');
+const autoFetchStart = page.indexOf('const handleAutoFetch');
+const autoFetchEnd = page.indexOf('const handleSubmit', autoFetchStart);
+const autoFetchBlock = page.slice(autoFetchStart, autoFetchEnd);
+assert.ok(autoFetchBlock.includes("if (typeof info.description === 'string' && info.description.trim())") && autoFetchBlock.includes("updated.descriptionFa = normalizePersianDisplay(info.description)") && !autoFetchBlock.includes("!updated.descriptionFa"), 'Importing a source link refreshes only the description even when an older description exists');
 assert.ok(page.includes("api.getActivity(100)") && page.includes("log.user_avatar") && page.includes("onClick={load}"), 'Activity log displays user avatars and supports refresh');
 assert.ok(read('src/lib/api.ts').includes("getApiUrl('api/users'), { cache: 'no-store' }") && read('src/lib/api.ts').includes("request<{ logs: any[] }>(url, { cache: 'no-store' })"), 'User list and activity log always fetch fresh server data');
 assert.ok(page.includes("به‌روزرسانی فهرست کاربران"), 'User list supports refreshing profiles updated by another account');
