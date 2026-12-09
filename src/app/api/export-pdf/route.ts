@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
-import { requireUser, getApiBaseForRequest } from '@/lib/server-auth';
+import { gateAuthenticated, getApiBaseForRequest } from '@/lib/server-auth';
 import { todayJalali, formatJalaliLong, formatJalaliShort } from '@/lib/jalali-date';
 import { faNum } from '@/lib/persian-text';
 
@@ -20,10 +20,14 @@ function getClientLogoDataUrl(variant: 'white' | 'color'): string {
 
 export async function POST(request: NextRequest) {
   // Any authenticated user can download a ready-made archive PDF.
-  const user = await requireUser(request);
-  if (!user) {
-    return NextResponse.json({ error: 'احراز هویت لازم است' }, { status: 401 });
+  const gate = await gateAuthenticated(request);
+  if (!gate.ok) {
+    return NextResponse.json(
+      { error: gate.status === 401 ? 'احراز هویت لازم است' : 'سرویس احراز هویت موقتاً در دسترس نیست؛ دوباره تلاش کنید' },
+      { status: gate.status },
+    );
   }
+  const user = gate.user;
   try {
     const body = await request.json();
     const shows = body.shows;
