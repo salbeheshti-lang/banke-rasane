@@ -8536,6 +8536,9 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         const settingsResponse = await fetch('/api/settings/report', {
           headers: authHeaders(),
           cache: 'no-store',
+          // Report preferences are optional. A stalled settings endpoint must
+          // never block the actual PDF preview from being generated.
+          signal: AbortSignal.timeout(10_000),
         });
         let saved: { title?: string; subtitle?: string; organization?: string; reportText?: string } = {};
         if (settingsResponse.ok) saved = await settingsResponse.json();
