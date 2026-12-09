@@ -28,6 +28,12 @@ function assetFirstAvailable(names) {
   throw new Error('Both official organization-logo variants are unavailable.');
 }
 
+function escapeXml(value) {
+  return String(value || '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
+  })[char]);
+}
+
 async function prepareLogo(bytes) {
   if (!bytes?.length) return null;
   try {
@@ -40,22 +46,42 @@ async function prepareLogo(bytes) {
   }
 }
 
+function fallbackArtworkSvg(programName) {
+  const safeName = escapeXml(String(programName || 'برنامه منتخب').trim().slice(0, 100));
+  return Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="' + WIDTH + '" height="' + HEIGHT + '">' +
+      '<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#08291e"/><stop offset=".52" stop-color="#0d7c4a"/><stop offset="1" stop-color="#061a17"/>' +
+      '</linearGradient><radialGradient id="glow"><stop offset="0" stop-color="#48dca6" stop-opacity=".2"/><stop offset="1" stop-color="#48dca6" stop-opacity="0"/></radialGradient></defs>' +
+      '<rect width="100%" height="100%" fill="url(#bg)"/>' +
+      '<circle cx="1640" cy="230" r="430" fill="url(#glow)"/>' +
+      '<circle cx="150" cy="930" r="480" fill="#0f5a69" opacity=".16"/>' +
+      '<text x="960" y="505" text-anchor="middle" direction="rtl" unicode-bidi="plaintext" ' +
+        'font-family="Noto Naskh Arabic, Noto Sans Arabic, Arial, sans-serif" font-size="76" font-weight="700" fill="#fff3c4">' +
+        safeName + '</text>' +
+      '<rect x="14" y="14" width="' + (WIDTH - 28) + '" height="' + (HEIGHT - 28) + '" fill="none" stroke="#D6AE52" stroke-width="5"/>' +
+    '</svg>',
+    'utf8'
+  );
+}
+
 /**
- * Official minimal social cover: full-bleed programme artwork, one thin gold
- * outline, and exactly two official logos centred side-by-side at the bottom.
- * No banner, floating frame, plaque, separator, or programme logo.
+ * Official minimal social cover: original artwork when available; otherwise
+ * a branded emerald fallback with the programme name. Both variants retain
+ * the thin gold outline and exactly two official logos.
  */
-export async function composeBrandedSocialCover({ artwork }) {
-  if (!Buffer.isBuffer(artwork) || !artwork.length) throw new Error('Programme artwork is required for a branded social cover.');
+export async function composeBrandedSocialCover({ artwork, programName }) {
+  const hasArtwork = Buffer.isBuffer(artwork) && artwork.length > 0;
+  const background = hasArtwork
+    ? await sharp(artwork, { failOn: 'error' })
+        .rotate().resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' })
+        .jpeg({ quality: 92, mozjpeg: true }).toBuffer()
+    : await sharp(fallbackArtworkSvg(programName)).png().toBuffer();
 
   const [appLogoBytes, organizationLogoBytes] = [
     asset('banke-rasane-logo.png'),
     assetFirstAvailable(['client-logo-white.png', 'client-logo.png']),
   ];
-  const background = await sharp(artwork, { failOn: 'error' })
-    .rotate().resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' })
-    .jpeg({ quality: 92, mozjpeg: true }).toBuffer();
-
   const appLogo = await prepareLogo(appLogoBytes);
   const organizationLogo = await prepareLogo(organizationLogoBytes);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
@@ -65,15 +91,16 @@ export async function composeBrandedSocialCover({ artwork }) {
   const centerX = Math.round(WIDTH / 2);
   let x = Math.round(centerX - logoRowWidth / 2);
   const logoTop = HEIGHT - 100;
-  const layers = [
-    {
+  const layers = [];
+  if (hasArtwork) {
+    layers.push({
       input: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="' + WIDTH + '" height="' + HEIGHT + '">' +
         '<rect x="14" y="14" width="' + (WIDTH - 28) + '" height="' + (HEIGHT - 28) +
         '" fill="none" stroke="#D6AE52" stroke-width="5"/></svg>'),
       left: 0,
       top: 0,
-    },
-  ];
+    });
+  }
   for (const logo of [appLogo, organizationLogo]) {
     const y = logoTop + Math.round((84 - logo.height) / 2);
     layers.push({ input: logo.input, left: x, top: y });
