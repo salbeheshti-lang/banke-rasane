@@ -1807,6 +1807,12 @@ const server = Bun.serve({
         let methodName;
         const hasVideo = !!(videoBytes || videoUrl);
         const hasImage = !!(imageBytes || imageUrl);
+        // A single-program post must never silently degrade to text-only.
+        // Its branded artwork or generated no-artwork fallback is mandatory.
+        if (rows.length === 1 && !hasImage) {
+          markAuditFailure('single-program branded cover missing; text-only fallback refused');
+          return json({ error: 'کاور رسمی برنامه ساخته نشد؛ برای جلوگیری از انتشار متن بدون تصویر، ارسال متوقف شد' }, 500, req);
+        }
         // Keep every section in a single post. Bale supports long captions;
         // Telegram media captions retain their shorter platform limit.
         const maxCaption = platform === 'bale' ? 4096 : (hasVideo || hasImage ? 1024 : 4096);
@@ -1886,7 +1892,7 @@ const server = Bun.serve({
           : [result.result?.message_id].filter(Number.isSafeInteger);
         try {
           db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
-            .run('publish_social_post', 'platform=' + platform + '; destination=' + credential.chat_id + '; shows=' + showNums.join(',') + '; messageIds=' + messageIds.join(','), auditId);
+            .run('publish_social_post', 'platform=' + platform + '; destination=' + credential.chat_id + '; shows=' + showNums.join(',') + '; method=' + methodName + '; image=' + hasImage + '; video=' + hasVideo + '; messageIds=' + messageIds.join(','), auditId);
         } catch { /* the pre-send audit entry still records the action */ }
         return json({ ok: true, method: methodName, messageIds, destination, platform }, req);
       } catch (error) {
