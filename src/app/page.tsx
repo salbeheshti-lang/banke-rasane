@@ -8918,7 +8918,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         // the corresponding source URL remains available as a cell value/link.
         for (let rowIndex = 0; rowIndex < shows.length; rowIndex++) {
           const show = shows[rowIndex];
-          const source = [...(show.programImages || []), ...(show.images || [])].find((value) => typeof value === 'string' && value.length > 0);
+          const source = [...(show.programImages || []), ...(show.images || [])].find((value) => typeof value === 'string' && value.length > 0) || (show.hasImage ? '/api/image/' + show.num + '?v=' + (show.imageUpdatedAt || 0) : '');
           if (!source) continue;
           try {
             let dataUrl = source;
@@ -9217,7 +9217,8 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                           {row.map((value, columnIndex) => {
                             const raw = String(value ?? '');
                             const parts = raw.split(/\s*\|\s*/).filter(Boolean);
-                            const images = columnIndex === 24 ? [...(show?.programImages || []), ...(show?.images || [])].filter(Boolean).slice(0, 3) : [];
+                            const availableImages = [...(show?.programImages || []), ...(show?.images || [])].filter(Boolean);
+                            const images = columnIndex === 24 ? (availableImages.length ? availableImages.slice(0, 3) : show?.hasImage ? ['/api/image/' + show.num + '?v=' + (show.imageUpdatedAt || 0)] : []) : [];
                             return <td key={columnIndex} className="p-2 align-top" style={{ border: '1px solid #E2E8F0', maxWidth: excelPreviewWidths[columnIndex], whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', verticalAlign: 'top', lineHeight: 1.5, height: columnIndex === 24 ? 92 : 52 }}>
                               {columnIndex === 24 && images.length ? <div className="flex flex-wrap gap-1">{images.map((src, imageIndex) => <a key={imageIndex} href={src.startsWith('data:') ? undefined : src} target="_blank" rel="noreferrer" title="نمایش تصویر"><img src={src} alt="تصویر برنامه یا دکور" style={{ width: 52, height: 64, objectFit: 'contain', border: '1px solid #DCE5DF', background: '#fff' }} /></a>)}</div>
                               : excelPreviewLinks.has(columnIndex) && parts.length ? <div className="flex flex-col gap-1">{parts.map((url, linkIndex) => /^https?:\/\//i.test(url) ? <a key={linkIndex} href={url} target="_blank" rel="noreferrer" style={{ color: '#0563C1', textDecoration: 'underline', wordBreak: 'break-all' }}>{url}</a> : <span key={linkIndex}>{url}</span>)}</div>
