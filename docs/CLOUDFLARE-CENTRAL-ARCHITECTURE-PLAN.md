@@ -22,7 +22,7 @@ Keep the current application UI and its successful PDF/social workflows. The goa
 - **Queues or Workflows (only if needed):** asynchronous image processing, video conversion, imports and bulk jobs; do not add them until a measured workload needs them.
 - **All clients:** PWA, EXE and APK call the same API base. Local storage may be used only for explicitly labelled offline cache/queue, never as a competing source of truth.
 
-D1 is a suitable candidate for a 10,000-record archive, but actual capacity and cost must be checked against current Cloudflare limits, data size, read/write patterns and expected concurrency before production cutover. R2 is the better fit for binary media; avoid storing large image/video blobs in D1.
+D1 is a suitable candidate for a 10,000-record archive, but actual capacity and cost must be checked against current Cloudflare limits, data size, read/write patterns and expected concurrency before production cutover. Current published limits: D1 Free is 500 MB per database and 5 GB total per account, with 5 million rows read/day and 100,000 rows written/day; Workers Free allows 100,000 requests/day and 10 ms CPU per invocation. These are useful for development and a modest pilot, not an unlimited production guarantee. Workers Paid currently starts at $5/month; evaluate it only if measured usage or limits require it. R2 is the better fit for binary media; its published free monthly allowance is 10 GB storage, 1 million Class A and 10 million Class B operations, with no egress charge. Avoid storing large image/video blobs in D1. R2 Standard storage pricing is scheduled to change for new subscriptions from Jan 1, 2027, so recalculate cost at setup.
 
 ## Safe migration sequence
 
