@@ -213,20 +213,44 @@ export async function POST(request: NextRequest) {
       }
     };
     const allowedEvidenceUrls = new Set<string>();
+    const sourceTypesByUrl = new Map<string, string>();
     const researchSources = Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [];
     for (const source of researchSources) {
       const url = normalizeEvidenceUrl(source?.url);
-      if (url) allowedEvidenceUrls.add(url);
+      if (url) {
+        allowedEvidenceUrls.add(url);
+        sourceTypesByUrl.set(url, String(source?.type || 'unknown'));
+      }
     }
     for (const key of ['imdbUrl', 'wikipediaUrl', 'url', 'sourceUrl']) {
       const url = normalizeEvidenceUrl(sourceInfo?.[key]);
-      if (url) allowedEvidenceUrls.add(url);
+      if (url) {
+        allowedEvidenceUrls.add(url);
+        if (!sourceTypesByUrl.has(url)) sourceTypesByUrl.set(url, 'supplied_source_page');
+      }
     }
+    const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
+      name: ['supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata', 'ai_web_search', 'international_web_search'],
+      descriptionFa: ['supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+      summary: ['supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+      category: ['tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+      source: ['tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+      country: ['supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
+      style: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+      layout: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+      elements: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+      materials: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+      colors: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+      operationalCapacity: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+    };
     const evidence = Array.isArray(parsed?.evidence)
-      ? parsed.evidence.filter((value: any) =>
-          value && ALLOWED_FIELDS.includes(value.field) &&
-          typeof value.note === 'string' &&
-          allowedEvidenceUrls.has(normalizeEvidenceUrl(value.source)))
+      ? parsed.evidence.filter((value: any) => {
+          if (!value || !ALLOWED_FIELDS.includes(value.field) || typeof value.note !== 'string') return false;
+          const url = normalizeEvidenceUrl(value.source);
+          if (!allowedEvidenceUrls.has(url)) return false;
+          const allowedTypes = FIELD_EVIDENCE_TYPES[value.field as FieldKey] || [];
+          return allowedTypes.includes(sourceTypesByUrl.get(url) || 'unknown');
+        })
         .slice(0, 20).map((value: any) => ({
           field: value.field as FieldKey,
           source: normalizeEvidenceUrl(value.source),
