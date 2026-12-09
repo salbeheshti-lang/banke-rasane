@@ -555,7 +555,17 @@ export async function POST(request: NextRequest) {
       // Persian-only policy: translate an English/foreign description before
       // it ever reaches the editor form.
       const researchTitle = String(showName || info.title || '').trim();
-      if (researchTitle) info.research = await fetchProgramResearch(researchTitle);
+      if (researchTitle) {
+        info.research = await fetchProgramResearch(researchTitle);
+        if (info.decorImageSource) {
+          info.research.sources.push({
+            type: 'wikimedia_commons_decor',
+            title: 'تصویر دکور/استودیو',
+            url: info.decorImageSource,
+            text: String(info.decorImageDescription || '').slice(0, 1000),
+          });
+        }
+      }
       await ensurePersianDescription(info);
       return NextResponse.json({ info });
     }
@@ -743,7 +753,6 @@ export async function POST(request: NextRequest) {
       if (generic.image && !info.image) {
         info.image = generic.image;
         if (!info.programImage) info.programImage = generic.image;
-        if (isDecor && !info.decorImage) info.decorImage = generic.image;
       }
       if (!info.title && !info.description && !info.image) {
         const error = generic.blocked
@@ -759,7 +768,25 @@ export async function POST(request: NextRequest) {
     // Persian-only policy: translate an English/foreign description before
     // it ever reaches the editor form.
     const researchTitle = String(showName || info.title || '').trim();
-    if (researchTitle) info.research = await fetchProgramResearch(researchTitle);
+    if (isDecor && !info.decorImage && researchTitle) {
+      const decor = await fetchDecorImage(researchTitle);
+      if (decor) {
+        info.decorImage = decor.url;
+        info.decorImageSource = decor.sourceUrl;
+        info.decorImageDescription = decor.description;
+      }
+    }
+    if (researchTitle) {
+      info.research = await fetchProgramResearch(researchTitle);
+      if (info.decorImageSource) {
+        info.research.sources.push({
+          type: 'wikimedia_commons_decor',
+          title: 'تصویر دکور/استودیو',
+          url: info.decorImageSource,
+          text: String(info.decorImageDescription || '').slice(0, 1000),
+        });
+      }
+    }
     await ensurePersianDescription(info);
     return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v2' } });
   } catch (e) {
