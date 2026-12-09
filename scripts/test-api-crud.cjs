@@ -438,7 +438,7 @@ async function main() {
       'regular admin sees full non-secret user profile only after manager grants view_user_details; password data is never exposed');
 
     const peerManagerCreated = await request('/api/users', {
-      method: 'POST', token,
+      method: 'POST', token: managerToken,
       body: JSON.stringify({ username: 'peer_manager', password: 'PeerManager!2026', role: 'manager', name: 'Peer Manager', phone: '09120000006' }),
     });
     assert(peerManagerCreated.status === 200, 'super admin can create a second manager for owner-authority coverage');
