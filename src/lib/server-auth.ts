@@ -301,6 +301,17 @@ export type AuthGate =
   | { ok: false; status: 503; reason: 'auth-service-unavailable'; debug?: string };
 
 /**
+ * Check authentication without requiring a role-specific permission.
+ * Used for read-only archive exports that every signed-in role may download.
+ */
+export async function gateAuthenticated(req: NextRequest): Promise<AuthGate> {
+  const resolution = await resolveUser(req);
+  if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
+  if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
+  return { ok: true, user: resolution.user };
+}
+
+/**
  * Check authentication + a single permission, returning a gate result that
  * distinguishes 401 (unauthenticated) from 403 (forbidden).
  */
