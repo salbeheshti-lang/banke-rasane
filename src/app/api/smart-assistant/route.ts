@@ -252,7 +252,7 @@ export async function POST(request: NextRequest) {
     const normalizeQuote = (value: unknown) => cleanText(value, 500)
       .toLocaleLowerCase()
       .replace(/[“”"'‘’]/g, '')
-      .replace(/[\\s\\u200c\\u200f\\u202a-\\u202e]+/g, ' ')
+      .replace(/\s+/g, ' ').replace(/[\u200c\u200f\u202a-\u202e]/g, ' ')
       .trim();
     const evidence = Array.isArray(parsed?.evidence)
       ? parsed.evidence.filter((value: any) => {
