@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { requireUser, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
+import { gateAuthenticated, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 import { resolveReportDate, formatJalaliFull } from '@/lib/jalali-date';
 import { faDigits, faNum, fixZwnj, normalizePersianDisplay } from '@/lib/persian-text';
 import { applyRtlDigitFixToDoc } from '@/lib/pdf-rtl-digits';
@@ -114,13 +114,14 @@ const text = (value: unknown, fallback = '—') =>
 export async function POST(request: NextRequest) {
   // Any authenticated user may download a ready-made archive report.
   // Only report-template customization remains restricted to managers/admins.
-  const user = await requireUser(request);
-  if (!user) {
+  const gate = await gateAuthenticated(request);
+  if (!gate.ok) {
     return NextResponse.json(
-      { error: 'لطفاً وارد برنامه شوید' },
-      { status: 401, headers: { 'Cache-Control': 'no-store' } },
+      { error: gate.status === 401 ? 'لطفاً وارد برنامه شوید' : 'سرویس احراز هویت موقتاً در دسترس نیست؛ دوباره تلاش کنید' },
+      { status: gate.status, headers: { 'Cache-Control': 'no-store' } },
     );
   }
+  const user = gate.user;
 
   try {
     const body = await request.json();
