@@ -8880,7 +8880,19 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         // later worksheet mutations shifting or dropping drawing anchors.
         sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
         sheet.addImage(orgLogoId, { tl: { col: 23, row: 0 }, ext: { width: 112, height: 80 } });
+        if (sheet.getImages().length !== 2) {
+          throw new Error('دو لوگوی رسمی به ساختار گزارش Excel اضافه نشدند.');
+        }
         const buffer = await workbook.xlsx.writeBuffer();
+        // Verify the actual serialized XLSX package before offering it for download.
+        // This catches a missing/dropped drawing relationship instead of silently
+        // delivering a workbook that looks branded in memory but has no images.
+        const verificationWorkbook = new ExcelJS.Workbook();
+        await verificationWorkbook.xlsx.load(buffer);
+        const verificationSheet = verificationWorkbook.getWorksheet('آرشیو برنامه‌ها');
+        if (!verificationSheet || verificationSheet.getImages().length !== 2) {
+          throw new Error('بررسی فایل Excel نشان داد لوگوها داخل فایل نهایی ذخیره نشده‌اند؛ فایل دانلود نشد.');
+        }
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
