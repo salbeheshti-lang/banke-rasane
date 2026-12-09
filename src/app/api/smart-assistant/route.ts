@@ -42,8 +42,8 @@ export async function POST(request: NextRequest) {
             'فقط بر اساس داده‌های فعلی فرم و اطلاعات استخراج‌شده از لینک ورودی تحلیل کن؛ به اینترنت یا منابعی که در ورودی نیستند دسترسی نداری و هرگز ادعای بررسی منبع مستقل نکن.',
             'اطلاعات قطعی منبع را از پیشنهادهای تحلیلی جدا کن. اگر سال پخش، شبکه، نام یا جزئیات در شواهد موجود نیست، آن را حدس نزن و در missing یا warnings بنویس.',
             'اگر داده منبع با فرم تناقض دارد، مقدار فعلی را بی‌صدا جایگزین نکن؛ تناقض را توضیح بده و مقدار پیشنهادی را با دلیل ثبت کن.',
-            'توضیحات را فارسی روان، دقیق، بی‌طرف و بدون تبلیغات بنویس. از نیم‌فاصله درست استفاده کن. جزئیات ساختگی، عوامل، تاریخ، شبکه یا ظرفیت نساز.',
-            'فقط JSON معتبر و بدون markdown برگردان با ساختار: {"suggestions":{"name":"","descriptionFa":"","summary":"","category":"","source":"","country":"","style":"","layout":"","elements":"","materials":"","colors":"","operationalCapacity":""},"warnings":[],"missing":[],"evidence":[{"field":"","source":"","note":""}]}',
+            'ابتدا کامل‌بودن توضیحات فعلی را ارزیابی کن. اگر توضیحات فعلی روشن، کافی و کامل است، حتماً descriptionDecision را keep قرار بده و هیچ descriptionFa در suggestions برنگردان؛ توضیح بده نیازی به تغییر نیست. اگر لینک فقط عکس/پوستر/تصویر یا شناسه تصویر اضافه می‌کند و متن توضیحی معتبر تازه ندارد، توضیحات فعلی را حفظ کن حتی اگر سایر اطلاعات ناقص باشند. لینک عکس به‌تنهایی دلیل بازنویسی توضیحات نیست. فقط وقتی متن توضیحی معتبر و مرتبطی در sourceInfo وجود دارد یا توضیحات فعلی واقعاً ناقص/اشتباه است، پیشنهاد تغییر توضیحات بده. توضیحات را فارسی روان، دقیق، بی‌طرف و بدون تبلیغات بنویس. از نیم‌فاصله درست استفاده کن. جزئیات ساختگی، عوامل، تاریخ، شبکه یا ظرفیت نساز.',
+            'فقط JSON معتبر و بدون markdown برگردان با ساختار: {"descriptionDecision":"keep|revise|insufficient_evidence","descriptionReason":"توضیح کوتاه فارسی","suggestions":{"name":"","descriptionFa":"","summary":"","category":"","source":"","country":"","style":"","layout":"","elements":"","materials":"","colors":"","operationalCapacity":""},"warnings":[],"missing":[],"evidence":[{"field":"","source":"","note":""}]}. اگر تصمیم keep است descriptionFa را در suggestions نیاور.',
             'در suggestions فقط فیلدهایی را بیاور که واقعاً پیشنهادی برایشان داری. مقادیر باید رشته باشند. evidence باید فقط به sourceInfo یا current ارجاع دهد.',
           ].join('\n'),
         },
@@ -55,9 +55,16 @@ export async function POST(request: NextRequest) {
     const raw = String(completion.choices?.[0]?.message?.content || '').trim();
     const jsonText = raw.replace(/^\`\`\`(?:json)?\s*/i, '').replace(/\s*\`\`\`$/, '');
     const parsed = JSON.parse(jsonText);
+    const descriptionDecision = ['keep', 'revise', 'insufficient_evidence'].includes(parsed?.descriptionDecision)
+      ? parsed.descriptionDecision
+      : 'insufficient_evidence';
+    const descriptionReason = typeof parsed?.descriptionReason === 'string'
+      ? fixZwnj(parsed.descriptionReason.trim()).slice(0, 500)
+      : '';
     const suggestions: Record<string, string> = {};
     for (const [key, value] of Object.entries(parsed?.suggestions || {})) {
       if (!ALLOWED_FIELDS.has(key) || typeof value !== 'string') continue;
+      if (key === 'descriptionFa' && descriptionDecision !== 'revise') continue;
       const clean = fixZwnj(value.trim()).slice(0, key === 'descriptionFa' ? 5000 : 2000);
       if (clean) suggestions[key] = clean;
     }
@@ -70,6 +77,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       suggestions,
+      descriptionDecision,
+      descriptionReason,
       warnings,
       missing,
       evidence,
