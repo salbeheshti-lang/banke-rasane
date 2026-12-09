@@ -75,6 +75,7 @@ interface TalkShow {
   descriptionFa: string;
   format?: string;
   operationalCapacity?: string;
+  programAnalysis?: string;
   youtube: string;
   imdb: string;
   wikipedia: string;
@@ -5040,6 +5041,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       summary: '',
       descriptionFa: '',
       operationalCapacity: '',
+      programAnalysis: '',
       youtube: '',
       imdb: '',
       wikipedia: '',
@@ -5143,6 +5145,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     suggestions: Record<string, string>;
     warnings: string[];
     note: string;
+    fullText: string;
   } | null>(null);
 
   // Translate text fields to Persian via the /api/translate endpoint.
@@ -5159,7 +5162,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const translationKeys = [
         'summary', 'descriptionFa', 'elements', 'materials', 'colors',
         'lighting', 'layout', 'style', 'effects', 'viewers', 'size',
-        'category', 'country', 'operationalCapacity',
+        'category', 'country', 'operationalCapacity', 'format',
       ] as const;
       const translationFields: Record<string, string> = {};
       for (const key of translationKeys) {
@@ -5543,7 +5546,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           current: {
-            name: form.name, descriptionFa: form.descriptionFa, summary: form.summary,
+            name: form.name, descriptionFa: form.descriptionFa, summary: form.summary, format: form.format,
             category: form.category, source: form.source, country: form.country,
             style: form.style, layout: form.layout, elements: form.elements,
             materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
@@ -5556,17 +5559,41 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast(result.error || 'تحلیل برنامه انجام نشد؛ اطلاعات فرم بدون تغییر ماند.');
         return;
       }
+      const overview = typeof result.overview === 'string' ? result.overview.trim() : '';
+      const identityAssessment = typeof result.identityAssessment === 'string' ? result.identityAssessment.trim() : '';
+      const formatAssessment = typeof result.formatAssessment === 'string' ? result.formatAssessment.trim() : '';
+      const coherenceAssessment = typeof result.coherenceAssessment === 'string' ? result.coherenceAssessment.trim() : '';
+      const productionAssessment = typeof result.productionAssessment === 'string' ? result.productionAssessment.trim() : '';
+      const recommendations = Array.isArray(result.recommendations) ? result.recommendations.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
+      const fieldReviews = Array.isArray(result.fieldReviews) ? result.fieldReviews : [];
+      const warnings = Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
+      const note = typeof result.note === 'string' ? result.note.trim() : '';
+      const fullText = [
+        overview,
+        identityAssessment ? 'هویت و تمایز برنامه\n' + identityAssessment : '',
+        formatAssessment ? 'ارزیابی فرمت و ساختار\n' + formatAssessment : '',
+        coherenceAssessment ? 'انسجام اطلاعات\n' + coherenceAssessment : '',
+        productionAssessment ? 'ارزیابی دکور و بهره‌برداری\n' + productionAssessment : '',
+        ...fieldReviews.map((review: any) => [
+          review.label || review.field, review.analysis,
+          review.strengths?.length ? 'نقاط قوت: ' + review.strengths.join('؛ ') : '',
+          review.issues?.length ? 'کمبودها: ' + review.issues.join('؛ ') : '',
+          review.suggestion ? 'پیشنهاد: ' + review.suggestion : '',
+          review.confidence ? 'میزان اطمینان: ' + (review.confidence === 'high' ? 'بالا' : review.confidence === 'medium' ? 'متوسط' : 'محدود') : '',
+        ].filter(Boolean).join('\n')),
+        recommendations.length ? 'اقدام‌های پیشنهادی\n' + recommendations.map((item: string, index: number) => (index + 1) + '. ' + item).join('\n') : '',
+        warnings.length ? 'هشدارها\n' + warnings.join('\n') : '',
+        note,
+      ].filter(Boolean).join('\n\n');
+      if (!fullText.trim()) {
+        showToast('تحلیل قابل ثبت تولید نشد؛ اطلاعات برنامه بدون تغییر ماند.');
+        return;
+      }
       setProgramAnalysisPreview({
-        overview: typeof result.overview === 'string' ? result.overview : '',
-        identityAssessment: typeof result.identityAssessment === 'string' ? result.identityAssessment : '',
-        formatAssessment: typeof result.formatAssessment === 'string' ? result.formatAssessment : '',
-        coherenceAssessment: typeof result.coherenceAssessment === 'string' ? result.coherenceAssessment : '',
-        productionAssessment: typeof result.productionAssessment === 'string' ? result.productionAssessment : '',
-        recommendations: Array.isArray(result.recommendations) ? result.recommendations : [],
-        fieldReviews: Array.isArray(result.fieldReviews) ? result.fieldReviews : [],
+        overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
+        recommendations, fieldReviews,
         suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
-        warnings: Array.isArray(result.warnings) ? result.warnings : [],
-        note: typeof result.note === 'string' ? result.note : '',
+        warnings, note, fullText,
       });
     } catch (error) {
       console.error('[program-analysis] request failed', error);
@@ -5576,11 +5603,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
-  const applyProgramAnalysisSuggestions = () => {
-    if (!programAnalysisPreview || !Object.keys(programAnalysisPreview.suggestions).length) return;
-    setForm(current => ({ ...current, ...programAnalysisPreview.suggestions }));
+  const approveProgramAnalysis = () => {
+    if (!programAnalysisPreview?.fullText.trim()) return;
+    setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }));
     setProgramAnalysisPreview(null);
-    showToast('پیشنهادهای انتخاب‌شده اعمال شدند؛ برای ثبت نهایی دکمه ذخیره را بزنید.');
+    showToast('متن کامل تحلیل در فیلد دائمی ثبت شد؛ برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
   };
 
   const applyAssistantSuggestions = () => {
@@ -5747,31 +5774,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           {programAnalysisPreview && (
             <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(16,185,129,0.35)' }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>تحلیل هوشمند برنامه</h5>
+                <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش متن کامل تحلیل هوشمند</h5>
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => setProgramAnalysisPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>بستن تحلیل</button>
-                  {Object.keys(programAnalysisPreview.suggestions).length > 0 && <button type="button" onClick={applyProgramAnalysisSuggestions} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای قابل استناد</button>}
+                  <button type="button" onClick={() => setProgramAnalysisPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد تحلیل</button>
+                  <button type="button" onClick={approveProgramAnalysis} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>تأیید و انتقال به فیلد دائمی</button>
                 </div>
               </div>
-              <div className="space-y-2 text-sm leading-7" style={{ color: '#f0fdf4' }}>
-                {programAnalysisPreview.overview && <p>{programAnalysisPreview.overview}</p>}
-                {programAnalysisPreview.identityAssessment && <p><strong style={{ color: '#f4d58a' }}>هویت و تمایز برنامه: </strong>{programAnalysisPreview.identityAssessment}</p>}
-                {programAnalysisPreview.formatAssessment && <p><strong style={{ color: '#f4d58a' }}>ارزیابی فرمت و ساختار: </strong>{programAnalysisPreview.formatAssessment}</p>}
-                {programAnalysisPreview.coherenceAssessment && <p><strong style={{ color: '#f4d58a' }}>انسجام اطلاعات: </strong>{programAnalysisPreview.coherenceAssessment}</p>}
-                {programAnalysisPreview.productionAssessment && <p><strong style={{ color: '#f4d58a' }}>ارزیابی دکور و بهره‌برداری: </strong>{programAnalysisPreview.productionAssessment}</p>}
-                {programAnalysisPreview.recommendations.length > 0 && <p><strong style={{ color: '#a7f3d0' }}>اقدام‌های پیشنهادی: </strong>{programAnalysisPreview.recommendations.map((item, index) => `${index + 1}. ${item}`).join('  |  ')}</p>}
-                {programAnalysisPreview.fieldReviews.map((review) => (
-                  <p key={review.field}>
-                    <strong style={{ color: '#f4d58a' }}>{review.label || review.field} · {review.confidence === 'high' ? 'اطمینان بالا' : review.confidence === 'medium' ? 'اطمینان متوسط' : review.confidence === 'low' ? 'اطمینان محدود' : 'قابل ارزیابی نیست'}: </strong>
-                    {review.analysis}
-                    {review.strengths?.length > 0 ? ` نقاط قوت: ${review.strengths.join('؛ ')}.` : ''}
-                    {review.issues?.length > 0 ? ` کمبودها: ${review.issues.join('؛ ')}.` : ''}
-                    {review.suggestion ? ` پیشنهاد: ${review.suggestion}` : ''}
-                  </p>
-                ))}
-                {programAnalysisPreview.warnings.length > 0 && <p style={{ color: '#fbbf24' }}>{programAnalysisPreview.warnings.join('؛ ')}</p>}
-                {programAnalysisPreview.note && <p className="text-xs" style={{ color: 'rgba(244,255,255,0.62)' }}>{programAnalysisPreview.note}</p>}
-              </div>
+              <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.fullText}</p>
             </div>
           )}
           </div>
@@ -5859,6 +5868,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         <FormField label="نام برنامه *" value={form.name || ''} onChange={v => setForm({ ...form, name: v })} placeholder="مثلاً: BBC Breakfast" />
         <FormField label="ساختار برنامه" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="از اطلاعات ویکی‌پدیا؛ مثلاً Talk show، Reality competition" />
+        {String(form.programAnalysis || '').trim() && (
+          <div className="sm:col-span-2 rounded-xl p-4" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.28)' }}>
+            <label className="block text-sm font-bold mb-2" style={{ color: '#a7f3d0' }}>تحلیل هوشمند برنامه</label>
+            <textarea value={form.programAnalysis || ''} readOnly rows={12} className="w-full rounded-lg p-3 text-sm leading-8" style={{ background: 'rgba(0,0,0,0.22)', color: '#f0fdf4', border: '1px solid rgba(255,255,255,0.12)', resize: 'vertical' }} />
+            <p className="text-xs mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>این فیلد فقط پس از تأیید تحلیل پر می‌شود و همراه پرونده برنامه ذخیره خواهد شد.</p>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormSelect
