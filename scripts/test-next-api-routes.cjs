@@ -446,6 +446,31 @@ async function main() {
   const managerReportRead = await request(nextBase, '/api/settings/report', { token: adminToken });
   assert(managerReportRead.status === 200 && managerReportRead.data.title === 'Manager report', 'manager report defaults are shared with admins');
 
+  // Manager must retain the same authenticated access to link metadata,
+  // image import and translation routes as the super-admin. Invalid input
+  // should reach validation (400), never be rejected as unauthenticated
+  // (401) or permission-denied (403).
+  const managerLinkImport = await request(nextBase, '/api/fetch-show-info', {
+    method: 'POST', token: managerToken,
+    body: { url: 'not-a-url', category: 'گفتگو', showName: 'Manager route test', isDecor: false },
+  });
+  assert(managerLinkImport.status === 400,
+    'manager can access the authenticated programme-link import route and reaches URL validation');
+
+  const managerImageImport = await request(nextBase, '/api/import-image', {
+    method: 'POST', token: managerToken,
+    body: { url: 'not-a-url' },
+  });
+  assert(managerImageImport.status === 400,
+    'manager can access the authenticated image-import route and reaches URL validation');
+
+  const managerTranslate = await request(nextBase, '/api/translate', {
+    method: 'POST', token: managerToken,
+    body: { fields: {} },
+  });
+  assert(managerTranslate.status === 400,
+    'manager can access the authenticated translation route and reaches input validation');
+
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p2sAAAAASUVORK5CYII=',
     'base64'
@@ -454,6 +479,19 @@ async function main() {
   managerLogoForm.append('file', new Blob([png], { type: 'image/png' }), 'manager-logo.png');
   const managerLogoSaved = await request(nextBase, '/api/settings/logo', { method: 'POST', token: managerToken, body: managerLogoForm });
   assert(managerLogoSaved.status === 200 && managerLogoSaved.data.ok, 'manager can upload a validated shared report logo');
+
+  const managerPdfDownload = await request(nextBase, '/api/export-pdf-file', {
+    method: 'POST', token: managerToken,
+    body: { shows: [{
+      num: 990002, name: 'گزارش مدیر آزمایشی', category: 'گفتگو', source: 'آزمون دسترسی مدیر',
+      descriptionFa: 'متن فارسی برای آزمون دسترسی مدیر به PDF', summary: 'خلاصه آزمون مدیر',
+      country: 'ایران', operationalCapacity: 'ظرفیت آزمون مدیر',
+      tags: ['مدیر', 'PDF'], videos: [], images: [], isFilm: false, decorIncluded: false,
+    }] },
+  });
+  assert(managerPdfDownload.status === 200 && managerPdfDownload.contentType.includes('application/pdf') &&
+    Buffer.isBuffer(managerPdfDownload.data) && managerPdfDownload.data.subarray(0, 4).toString() === '%PDF',
+    'manager can generate and download a real binary PDF with an authenticated session');
 
   const form = new FormData();
   form.append('file', new Blob([png], { type: 'image/png' }), 'test-logo.png');
