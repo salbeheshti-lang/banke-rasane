@@ -4907,7 +4907,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           {show.summary && show.summary !== '—' && (
             <div className="mt-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
               <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصهٔ دکور</h4>
-              <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.7 }}>{normalizePersianDisplay(show.summary || '')}</p>
+              <p dir="rtl" style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textAlign: 'right' }}>{normalizePersianDisplay(show.summary || '')}</p>
             </div>
           )}
 
@@ -5882,7 +5882,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             placeholder={canManageCapacity ? 'اطلاعات ظرفیت بهره‌برداری این برنامه را وارد کنید...' : 'تکمیل این بخش فقط توسط مدیر انجام می‌شود'}
             disabled={!canManageCapacity}
             rows={4}
-            maxLength={12000}
             style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.2)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', outline: 'none', resize: 'vertical' }}
           />
         </div>
