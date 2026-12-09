@@ -8828,33 +8828,34 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         for (let column = excelHeaders.length + 1; column <= 27; column++) {
           sheet.getColumn(column).width = 12;
         }
-        // Branded report masthead: official BankResaneh + organization logos,
-        // report title and generated date. The data table starts on row 5.
-        const [appLogoResponse, orgLogoResponse] = await Promise.all([
-          fetch('/banke-rasane-logo.png', { cache: 'no-store' }),
-          fetch(CLIENT_BRANDING.logoColorPath, { cache: 'no-store' }),
-        ]);
-        if (!appLogoResponse.ok || !orgLogoResponse.ok) {
-          throw new Error('لوگوی رسمی بانک رسانه یا سازمان برای سربرگ اکسل در دسترس نیست.');
+        // Load official logos as optional assets. Missing or invalid logos
+        // must never prevent the report itself from being exported.
+        let appLogoId: number | null = null;
+        let orgLogoId: number | null = null;
+        try {
+          const [appLogoResponse, orgLogoResponse] = await Promise.all([
+            fetch('/banke-rasane-logo.png', { cache: 'no-store' }),
+            fetch(CLIENT_BRANDING.logoColorPath, { cache: 'no-store' }),
+          ]);
+          if (!appLogoResponse.ok || !orgLogoResponse.ok) throw new Error('Official logo request failed');
+          const readLogoDataUrl = async (response: Response): Promise<string> => {
+            const blob = await response.blob();
+            if (!blob.type.toLowerCase().startsWith('image/') || blob.size < 100) throw new Error('Invalid official logo asset');
+            return await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Logo read failed'));
+              reader.onerror = () => reject(new Error('Logo read failed'));
+              reader.readAsDataURL(blob);
+            });
+          };
+          const [appLogoBase64, orgLogoBase64] = await Promise.all([
+            readLogoDataUrl(appLogoResponse), readLogoDataUrl(orgLogoResponse),
+          ]);
+          appLogoId = workbook.addImage({ base64: appLogoBase64, extension: 'png' });
+          orgLogoId = workbook.addImage({ base64: orgLogoBase64, extension: 'png' });
+        } catch (logoLoadError) {
+          console.warn('[excel-export] official logos unavailable; continue without logos:', logoLoadError);
         }
-        const readLogoDataUrl = async (response: Response): Promise<string> => {
-          const blob = await response.blob();
-          if (!blob.type.toLowerCase().startsWith('image/') || blob.size < 100) {
-            throw new Error('فایل لوگوی رسمی معتبر نیست.');
-          }
-          return await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('خواندن لوگو ناموفق بود'));
-            reader.onerror = () => reject(new Error('خواندن لوگو ناموفق بود'));
-            reader.readAsDataURL(blob);
-          });
-        };
-        const [appLogoBase64, orgLogoBase64] = await Promise.all([
-          readLogoDataUrl(appLogoResponse),
-          readLogoDataUrl(orgLogoResponse),
-        ]);
-        const appLogoId = workbook.addImage({ base64: appLogoBase64, extension: 'png' });
-        const orgLogoId = workbook.addImage({ base64: orgLogoBase64, extension: 'png' });
         sheet.mergeCells('A1:D3');
         sheet.mergeCells('E1:W1');
         sheet.mergeCells('E2:W2');
@@ -8898,24 +8899,29 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         });
         // Logos are best-effort only. The archive report must remain downloadable
         // even if an official logo asset or ExcelJS drawing relationship fails.
-        let buffer: ArrayBuffer | Uint8Array;
+        let buffer: any;
         let logosEmbedded = false;
         try {
-          sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
-          sheet.addImage(orgLogoId, { tl: { col: 23, row: 0 }, ext: { width: 112, height: 80 } });
-          buffer = await workbook.xlsx.writeBuffer();
-          const verificationWorkbook = new ExcelJS.Workbook();
-          await verificationWorkbook.xlsx.load(buffer);
-          const verificationSheet = verificationWorkbook.getWorksheet('آرشیو برنامه‌ها');
-          logosEmbedded = !!verificationSheet && verificationSheet.getImages().length === 2;
-          if (!logosEmbedded) throw new Error('Logo verification failed');
+          if (appLogoId !== null && orgLogoId !== null) {
+            sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
+            sheet.addImage(orgLogoId, { tl: { col: 23, row: 0 }, ext: { width: 112, height: 80 } });
+            buffer = await workbook.xlsx.writeBuffer();
+            const verificationWorkbook = new ExcelJS.Workbook();
+            await verificationWorkbook.xlsx.load(buffer);
+            const verificationSheet = verificationWorkbook.getWorksheet('آرشیو برنامه‌ها');
+            logosEmbedded = !!verificationSheet && verificationSheet.getImages().length === 2;
+            if (!logosEmbedded) throw new Error('Logo verification failed');
+          }
         } catch (logoError) {
           console.warn('[excel-export] exporting without logos:', logoError);
           try {
             sheet.getImages().forEach((drawing: any) => sheet.removeImage(drawing.imageId));
           } catch { /* no drawing objects remain to remove */ }
+          buffer = undefined;
+        }
+        if (!buffer) {
           buffer = await workbook.xlsx.writeBuffer();
-          setDownloadError('فایل اکسل بدون لوگو ساخته شد؛ دانلود گزارش متوقف نشد.');
+          setDownloadError('گزارش اکسل بدون لوگو ساخته شد؛ دانلود گزارش متوقف نشد.');
         }
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const url = URL.createObjectURL(blob);
