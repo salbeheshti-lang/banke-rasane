@@ -161,7 +161,7 @@ async function translateWithMyMemory(key: string, value: string): Promise<string
       return null;
     }
   }));
-  return attempts.find((translated): translated is string => Boolean(translated));
+  return attempts.find((translated): translated is string => Boolean(translated)) ?? null;
 }
 
 export async function POST(request: NextRequest) {
