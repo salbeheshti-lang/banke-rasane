@@ -95,15 +95,15 @@ function decodeHtml(s: string): string {
 
 function stripWikipediaMarkup(value: string): string {
   return decodeHtml(String(value || '')
-    .replace(/<ref\\b[^>]*>[\\s\\S]*?<\\/ref>/gi, ' ')
-    .replace(/<ref\\b[^/]*\\/>/gi, ' ')
-    .replace(/\\{\\{[^{}]*\\}\\}/g, ' ')
-    .replace(/\\[\\[([^\\]|]+)\\|([^\\]]+)\\]\\]/g, '$2')
-    .replace(/\\[\\[([^\\]]+)\\]\\]/g, '$1')
-    .replace(/\\[https?:\\/\\/[^ ]+ ([^\\]]+)\\]/g, '$1')
+    .replace(/<ref\b[^>]*>[\s\S]*?<\/ref>/gi, ' ')
+    .replace(/<ref\b[^/]*\/>/gi, ' ')
+    .replace(/\{\{[^{}]*\}\}/g, ' ')
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+    .replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/\[https?:\/\/[^ ]+ ([^\]]+)\]/g, '$1')
     .replace(/<[^>]+>/g, ' ')
     .replace(/'{2,}/g, '')
-    .replace(/\\s+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim());
 }
 
@@ -117,7 +117,7 @@ async function fetchWikipediaFormat(lang: string, pageTitle: string): Promise<st
       ? data.parse.wikitext
       : String(data?.parse?.wikitext?.['*'] || '');
     if (!wikitext) return '';
-    const field = wikitext.match(/^\\s*\\|\\s*(?:format|programme\\s*format|program\\s*format|فرمت|قالب)\\s*=\\s*([\\s\\S]*?)(?=^\\s*\\|\\s*[^|\\n]+\\s*=|^\\s*\\}\\})/im);
+    const field = wikitext.match(/^\s*\|\s*(?:format|programme\s*format|program\s*format|فرمت|قالب)\s*=\s*([\s\S]*?)(?=^\s*\|\s*[^|\n]+\s*=|^\s*\}\})/im);
     return field ? stripWikipediaMarkup(field[1]).slice(0, 700) : '';
   } catch {
     return '';
