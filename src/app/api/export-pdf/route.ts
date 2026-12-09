@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
-import { gatePermission, getApiBaseForRequest } from '@/lib/server-auth';
+import { requireUser, getApiBaseForRequest } from '@/lib/server-auth';
 import { todayJalali, formatJalaliLong, formatJalaliShort } from '@/lib/jalali-date';
 import { faNum } from '@/lib/persian-text';
 
@@ -19,14 +19,11 @@ function getClientLogoDataUrl(variant: 'white' | 'color'): string {
 }
 
 export async function POST(request: NextRequest) {
-  // --- Auth: requires export_reports permission (admin/editor by default).
-  // Previously this endpoint was unauthenticated, allowing anyone to generate
-  // PDFs from caller-supplied show data — a minor abuse vector. ---
-  const gate = await gatePermission(request, 'export_reports');
-  if (!gate.ok) {
-    return NextResponse.json({ error: gate.status === 401 ? 'احراز هویت لازم است' : gate.status === 503 ? 'سرویس احراز هویت موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید' : 'دسترسی غیرمجاز — نیاز به دسترسی گزارش‌گیری' }, { status: gate.status });
+  // Any authenticated user can download a ready-made archive PDF.
+  const user = await requireUser(request);
+  if (!user) {
+    return NextResponse.json({ error: 'احراز هویت لازم است' }, { status: 401 });
   }
-  const user = gate.user;
   try {
     const body = await request.json();
     const shows = body.shows;
