@@ -8574,8 +8574,8 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         sheet.getCell('E3').value = 'گزارش تهیه‌شده در ' + new Date().toLocaleDateString('fa-IR') + '  |  تعداد برنامه‌ها: ' + shows.length.toLocaleString('fa-IR');
         sheet.getCell('E3').font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF64748B' } };
         sheet.getCell('E3').alignment = { horizontal: 'center', vertical: 'middle' };
-        sheet.addImage(appLogoId, { tl: { col: 0.3, row: 0.15 }, br: { col: 3.7, row: 2.85 } });
-        sheet.addImage(orgLogoId, { tl: { col: 23.3, row: 0.15 }, br: { col: 26.7, row: 2.85 } });
+        sheet.addImage(appLogoId, 'A1:D3');
+        sheet.addImage(orgLogoId, 'X1:AA3');
         sheet.getRow(1).height = 30;
         sheet.getRow(2).height = 25;
         sheet.getRow(3).height = 25;
