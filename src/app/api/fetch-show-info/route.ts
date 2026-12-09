@@ -92,6 +92,37 @@ const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
 function decodeHtml(s: string): string {
   return s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
 }
+
+function stripWikipediaMarkup(value: string): string {
+  return decodeHtml(String(value || '')
+    .replace(/<ref\\b[^>]*>[\\s\\S]*?<\\/ref>/gi, ' ')
+    .replace(/<ref\\b[^/]*\\/>/gi, ' ')
+    .replace(/\\{\\{[^{}]*\\}\\}/g, ' ')
+    .replace(/\\[\\[([^\\]|]+)\\|([^\\]]+)\\]\\]/g, '$2')
+    .replace(/\\[\\[([^\\]]+)\\]\\]/g, '$1')
+    .replace(/\\[https?:\\/\\/[^ ]+ ([^\\]]+)\\]/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/'{2,}/g, '')
+    .replace(/\\s+/g, ' ')
+    .trim());
+}
+
+async function fetchWikipediaFormat(lang: string, pageTitle: string): Promise<string> {
+  try {
+    const endpoint = `https://${lang}.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(pageTitle)}&prop=wikitext&format=json&formatversion=2`;
+    const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (!response) return '';
+    const data = await response.json();
+    const wikitext = typeof data?.parse?.wikitext === 'string'
+      ? data.parse.wikitext
+      : String(data?.parse?.wikitext?.['*'] || '');
+    if (!wikitext) return '';
+    const field = wikitext.match(/^\\s*\\|\\s*(?:format|programme\\s*format|program\\s*format|فرمت|قالب)\\s*=\\s*([\\s\\S]*?)(?=^\\s*\\|\\s*[^|\\n]+\\s*=|^\\s*\\}\\})/im);
+    return field ? stripWikipediaMarkup(field[1]).slice(0, 700) : '';
+  } catch {
+    return '';
+  }
+}
 function cleanQuery(s: string): string {
   return (s||'').replace(/[?!]+$/,'').replace(/\(.*?\)/g,' ').replace(/[–—-]/g,' ').replace(/\s+/g,' ').trim();
 }
@@ -434,6 +465,8 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       const summary = await summaryResponse.json();
       const extract = String(summary?.extract || '').trim();
       const url = String(summary?.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, '_'))}`);
+      const programmeFormat = await fetchWikipediaFormat(lang, String(page.title));
+      if (programmeFormat) facts.wikipediaFormat = programmeFormat;
       if (extract) {
         pushSource({ type: 'wikipedia', language: lang, title: String(summary?.title || page.title), url, domain: lang + '.wikipedia.org', text: extract.slice(0, 2200) });
         facts.wikipediaTitle = String(summary?.title || page.title);
@@ -745,6 +778,7 @@ export async function POST(request: NextRequest) {
             const d = await r.json();
             if (!info.title && d.title) info.title = d.title;
             if (!info.description && d.extract) info.description = d.extract;
+            if (!info.format) info.format = await fetchWikipediaFormat(lang, pageTitle);
             if (!info.programImage) {
               const programmeImage = d.originalimage?.source || d.thumbnail?.source;
               if (programmeImage) {
@@ -941,6 +975,7 @@ export async function POST(request: NextRequest) {
           const d = await r.json();
           if (d.title) info.title = d.title;
           if (d.extract) info.description = d.extract;
+          info.format = await fetchWikipediaFormat(lang, pageTitle);
           if (d.originalimage?.source) { info.programImage = d.originalimage.source; info.image = d.originalimage.source; }
           else if (d.thumbnail?.source) { info.programImage = d.thumbnail.source; info.image = d.thumbnail.source; }
           info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
