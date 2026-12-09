@@ -14,11 +14,11 @@ Keep the current application UI and its successful PDF/social workflows. The goa
 - Electron already has central API URL selection; it does not itself make the remote database durable.
 - PWA service worker caching is intentionally shell/offline-fallback only. It does not cache or persist canonical archive records.
 
-## Target Cloudflare architecture
+## Target central architecture (Cloudflare + Backblaze B2)
 
 - **Workers:** host the public web/PWA and the central HTTPS API.
 - **D1:** canonical relational database for shows, users, sessions, permissions, genres, audit/activity, report settings and metadata.
-- **R2:** canonical object storage for programme images, avatars, attachments, PDFs, backups and (if practical after testing) video files.
+- **Backblaze B2:** canonical object storage for programme images, avatars, attachments, PDFs, backups and video files, accessed through its S3-compatible API from the server-side Cloudflare Worker. Keep B2 credentials in Worker secrets; never expose them to PWA, EXE or APK.
 - **Queues or Workflows (only if needed):** asynchronous image processing, video conversion, imports and bulk jobs; do not add them until a measured workload needs them.
 - **All clients:** PWA, EXE and APK call the same API base. Local storage may be used only for explicitly labelled offline cache/queue, never as a competing source of truth.
 
@@ -40,11 +40,11 @@ Cloudflare is the initial canonical host. Do not hard-code the Cloudflare API or
 
 ## Interim object-storage choice and ORM decision
 
-The user has explicitly selected **Cloudflare as the initial central hosting platform**. Use **Cloudflare R2** for programme images, user avatars, genre attachments, PDFs, backups and video objects; use D1 for relational records and media metadata. Do not introduce Backblaze B2 as the interim production store.
+The user has explicitly selected **Cloudflare as the initial application/API host** and **Backblaze B2 as the object-storage provider**. Use Cloudflare Workers for the stable web/API/bootstrap layer, D1 for relational records and metadata, and **Backblaze B2** for programme images, user avatars, genre attachments, PDFs, backups and video objects. Access B2 through its S3-compatible API from server-side Worker code. Do not use Cloudflare R2.
 
-The connected Cloudflare account currently has R2 disabled: the account API returned error 10042 ("Please enable R2 through the Cloudflare Dashboard"). R2 bucket creation and upload testing are blocked until the account owner enables R2 in the dashboard. After activation, create a dedicated QA bucket first, bind it to the QA Worker, and test upload, download, range-read, delete, quota/usage and restore behavior before importing live media. Keep R2 credentials/bindings server-side; never expose credentials in PWA, EXE or APK.
+B2 setup requires a dedicated bucket and application key with only the required bucket permissions. Store the B2 endpoint, bucket name, key ID and application key as Cloudflare Worker secrets/configuration; never expose credentials to PWA, EXE or APK. Create a QA bucket first and test upload, download, range-read (especially for video), delete, lifecycle/versioning and restore behavior before importing live media. The current Cloudflare account's R2 availability is irrelevant and no R2 activation is required.
 
-**Prisma decision:** do not add Prisma just to obtain a database. Prisma is an ORM/schema toolkit, not a database host. The current Bun API uses SQLite directly and the repository db:push script confirms there is no active Prisma schema. For the Cloudflare D1 backend, use the native D1 binding API or a D1-compatible query layer after validating runtime and migration behavior. D1 is the canonical relational database; R2 is the canonical object store.
+**Prisma decision:** do not add Prisma just to obtain a database. Prisma is an ORM/schema toolkit, not a database host. The current Bun API uses SQLite directly and the repository db:push script confirms there is no active Prisma schema. For the Cloudflare D1 backend, use the native D1 binding API or a D1-compatible query layer after validating runtime and migration behavior. D1 is the canonical relational database; Backblaze B2 is the canonical object store.
 
 
 ## Safe migration sequence
