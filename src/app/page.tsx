@@ -10896,8 +10896,10 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     {u.jobTitle ? <span>💼 {u.jobTitle}</span> : null}
                     {u.deputy ? <span>🏢 {u.deputy}</span> : null}
                   </div>
-                  <div className="text-[10px] mt-1" style={{ color: 'rgba(244, 255, 255, 0.48)' }}>
-                    آخرین ورود: {u.lastSeen ? new Date(u.lastSeen * 1000).toLocaleString('fa-IR') : 'ثبت نشده'}
+                  <div className="text-[10px] mt-1 flex flex-wrap gap-x-3 gap-y-1" style={{ color: 'rgba(244, 255, 255, 0.48)' }}>
+                    <span>آخرین ورود: {u.lastSeen ? new Date(u.lastSeen * 1000).toLocaleString('fa-IR') : 'ثبت نشده'}</span>
+                    <span>ایجاد حساب: {u.createdAt ? new Date(u.createdAt * 1000).toLocaleDateString('fa-IR') : 'نامشخص'}</span>
+                    <span style={{ color: u.online ? '#6ee7b7' : 'rgba(244,255,255,0.45)' }}>{u.online ? '● آنلاین' : '○ آفلاین'}</span>
                   </div>
                   {u.permissions && u.permissions.length > 0 && u.role === 'admin' && !u.isSuperAdmin && (
                     <div className="text-[10px] mt-1" style={{ color: 'rgba(244, 255, 255, 0.5)' }}>
@@ -11015,11 +11017,12 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
   const { t } = useLang();
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activityQuery, setActivityQuery] = useState('');
 
   const load = async () => {
     setLoading(true);
     try {
-      const data = await api.getActivity(100);
+      const data = await api.getActivity(200);
       setLogs(data);
     } catch {
       // Non-admin users may not have access to the activity log.
@@ -11050,6 +11053,12 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     publish_show: 'انتشار برنامه',
   };
 
+  const filteredLogs = logs.filter((log) => {
+    const haystack = [log.user_name, log.username, log.user_role, log.action, log.details, log.target_type, log.target_id]
+      .map(value => String(value ?? '')).join(' ').toLocaleLowerCase();
+    return haystack.includes(activityQuery.trim().toLocaleLowerCase());
+  });
+
   const formatTime = (ts: number) => {
     if (!ts) return '';
     const d = new Date(ts * 1000);
@@ -11072,23 +11081,31 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
           </button>
         </div>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          تاریخچه ورود و خروج، مشاهده برنامه‌ها، دریافت گزارش، انتشار و تغییر اطلاعات کاربران.
+          تاریخچه ورود و خروج، مشاهده برنامه‌ها، دریافت گزارش، انتشار و تغییر اطلاعات کاربران؛ حداکثر ۲۰۰ رویداد اخیر.
         </p>
+        <input
+          type="search"
+          value={activityQuery}
+          onChange={(e) => setActivityQuery(e.target.value)}
+          placeholder="جست‌وجو در نام کاربر، عملیات، جزئیات یا شناسه هدف…"
+          className="mt-3 w-full rounded-xl px-3 py-2 text-sm"
+          style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#f0fdf4', outline: 'none' }}
+        />
       </div>
 
       {loading && (
         <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>در حال بارگذاری...</div>
       )}
 
-      {!loading && logs.length === 0 && (
+      {!loading && filteredLogs.length === 0 && (
         <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.5)' }}>
-          هیچ فعالیتی ثبت نشده است.
+          {logs.length === 0 ? 'هیچ فعالیتی ثبت نشده است.' : 'فعالیتی با این عبارت پیدا نشد.'}
         </div>
       )}
 
-      {!loading && logs.length > 0 && (
+      {!loading && filteredLogs.length > 0 && (
         <div className="space-y-2 max-h-96 overflow-y-auto" style={{ scrollbarWidth: 'thin' }}>
-          {logs.map((log) => (
+          {filteredLogs.map((log) => (
             <div
               key={log.id}
               className="p-3 rounded-xl flex items-start gap-3"
