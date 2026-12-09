@@ -27,13 +27,22 @@ const lowerPhotoPixel = await sharp(cover).extract({ left: 200, top: 1000, width
 assert(Math.abs(lowerPhotoPixel[0] - 20) < 24 && Math.abs(lowerPhotoPixel[1] - 100) < 24 && Math.abs(lowerPhotoPixel[2] - 200) < 24,
   'the lower photo must remain full-brightness with no banner or footer band');
 
+const fallback = await composeBrandedSocialCover({ programName: 'برنامه آزمایشی بدون تصویر' });
+const fallbackMeta = await sharp(fallback).metadata();
+assert.equal(fallbackMeta.format, 'jpeg', 'image-less fallback must be a JPEG');
+assert.equal(fallbackMeta.width, 1920, 'image-less fallback width must be 1920');
+assert.equal(fallbackMeta.height, 1080, 'image-less fallback height must be 1080');
+assert(fallback.length > 10_000, 'image-less fallback must include its background and both official logos');
+const fallbackCenter = await sharp(fallback).extract({ left: 960, top: 540, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+assert(fallbackCenter[1] > fallbackCenter[0], 'image-less fallback must use the emerald brand background');
+
 const source = await readFile(new URL('../mini-services/api-service/social-cover.mjs', import.meta.url), 'utf8');
 assert(source.includes("asset('banke-rasane-logo.png')"), 'BankResaneh logo must be included');
 assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])"), 'organization logo must include white and color fallback variants');
 assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'the border must be a five-pixel gold outline');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
 assert(source.includes('const logoTop = HEIGHT - 100'), 'the logo lockup must sit at the bottom edge');
-assert.doesNotMatch(source, /social-banner-template|plaqueSvg|film-strip|titleSvg|programName|scrimSvg|fadeSvg/,
+assert.doesNotMatch(source, /social-banner-template|plaqueSvg|film-strip|titleSvg|scrimSvg|fadeSvg/,
   'social cover must not include a banner, plaque, film strip, title, or scrim');
 
-console.log('PASS 16:9 minimal social cover: full artwork, thin gold border, two centered bottom logos, no banner.');
+console.log('PASS 16:9 social covers: photo variant and image-less branded fallback with programme name, gold outline, and both official logos.');
