@@ -256,7 +256,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
       },
       { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', keepWithNext: true, margin: [0, 10, 0, 6] },
       ...shows.flatMap((show, index) => {
-        const metadata: Array<[string, string]> = [
+        const metadata = ([
           ['کشور', normalizePersianDisplay(text(show.country, ''))],
           ['منبع', text(show.source, '')],
           ['اندازه', normalizePersianDisplay(text(show.size, ''))],
@@ -276,7 +276,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
           ['ویکی‌پدیا', text(show.wikipedia, '')],
           ['فیلم', show.isFilm ? 'بله' : 'خیر'],
           ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
-        ].filter(([, value]) => value.trim() !== '');
+        ] as Array<[string, string]>).filter(([, value]) => value.trim() !== '');
         const summary = normalizePersianDisplay(show.summary || '').trim();
         const description = normalizePersianDisplay(show.descriptionFa || '').trim();
         const socialPost = normalizePersianDisplay(show.socialPost || '').trim();
