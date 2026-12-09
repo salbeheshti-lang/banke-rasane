@@ -414,6 +414,10 @@ async function main() {
     });
     assert(managerLogin.status === 200 && managerLogin.data.user?.permissions?.includes('manage_users'), 'manager receives broad permissions immediately after login');
     const managerToken = managerLogin.data.token;
+    const managerUserList = await request('/api/users', { token: managerToken });
+    const managerViewerRow = managerUserList.data.users?.find(user => user.username === 'genre_file_viewer');
+    assert(managerUserList.status === 200 && managerViewerRow?.phone === '09120000002',
+      'manager can see managed users’ phone numbers in the user directory');
     const regularAdminCannotRestrictManager = await request('/api/users?id=' + managerCreated.data.id, {
       method: 'PUT', token: limitedAdminToken, body: JSON.stringify({ isActive: false }),
     });
