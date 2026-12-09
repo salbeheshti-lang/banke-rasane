@@ -7631,8 +7631,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     ? resolveMediaReference(shows[0].programLogo)
     : undefined;
 
-  // Live-composed 16:9 cover preview — full-bleed artwork, approved floating
-  // emerald/gold frame and exactly two official logos. No banner or programme title.
+  // Live-composed 16:9 cover preview — original artwork stays title-free;
+  // only image-less programmes receive the branded fallback with their name.
+  // Both variants retain the gold frame and exactly two official logos.
   const [coverPreviewUrl, setCoverPreviewUrl] = useState('');
   const [coverPreviewError, setCoverPreviewError] = useState('');
   useEffect(() => {
