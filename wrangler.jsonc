@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "bankresaneh-visual-preview",
+  "name": "bankresaneh-visual-preview-qa",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-11-14",
   "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
@@ -19,7 +19,7 @@
   "workers_dev": true,
   "preview_urls": true,
   "vars": {
-    "BANKRESANEH_API_BASE": "https://bankresaneh-preview-api.onrender.com"
+    "BANKRESANEH_API_BASE": "https://bankresaneh-preview-api-qa-elit.onrender.com"
   },
   "observability": {
     "enabled": true
