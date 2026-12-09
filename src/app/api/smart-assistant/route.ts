@@ -1,0 +1,84 @@
+import { NextRequest, NextResponse } from 'next/server';
+import ZAI from 'z-ai-web-dev-sdk';
+import { gatePermissionAny } from '@/lib/server-auth';
+import { fixZwnj } from '@/lib/persian-text';
+
+export const runtime = 'nodejs';
+
+const ALLOWED_FIELDS = new Set([
+  'name', 'descriptionFa', 'summary', 'category', 'source', 'country',
+  'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity',
+]);
+
+export async function POST(request: NextRequest) {
+  const gate = await gatePermissionAny(request, 'add_shows', 'edit_shows');
+  if (!gate.ok) {
+    return NextResponse.json(
+      { error: gate.reason === 'unauthenticated' ? 'احراز هویت لازم است' : 'برای بررسی هوشمند اطلاعات مجوز افزودن یا ویرایش برنامه لازم است' },
+      { status: gate.status },
+    );
+  }
+
+  try {
+    const body = await request.json();
+    const current = body?.current && typeof body.current === 'object' ? body.current : {};
+    const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
+    const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.slice(0, 1500) : '';
+    const payload = JSON.stringify({ current, sourceInfo, sourceUrl });
+    if (payload.length > 24000) {
+      return NextResponse.json({ error: 'حجم اطلاعات برای بررسی زیاد است؛ توضیحات را کوتاه‌تر کنید.' }, { status: 413 });
+    }
+    if (!String(current.name || '').trim() && !String(sourceInfo.title || '').trim()) {
+      return NextResponse.json({ error: 'ابتدا نام برنامه یا لینک معتبر منبع را وارد کنید.' }, { status: 400 });
+    }
+
+    const zai = await ZAI.create();
+    const completion = await zai.chat.completions.create({
+      messages: [
+        {
+          role: 'system',
+          content: [
+            'تو دستیار پژوهشی و ویراستار آرشیو تخصصی برنامه‌های تلویزیونی «بانک رسانه» هستی.',
+            'فقط بر اساس داده‌های فعلی فرم و اطلاعات استخراج‌شده از لینک ورودی تحلیل کن؛ به اینترنت یا منابعی که در ورودی نیستند دسترسی نداری و هرگز ادعای بررسی منبع مستقل نکن.',
+            'اطلاعات قطعی منبع را از پیشنهادهای تحلیلی جدا کن. اگر سال پخش، شبکه، نام یا جزئیات در شواهد موجود نیست، آن را حدس نزن و در missing یا warnings بنویس.',
+            'اگر داده منبع با فرم تناقض دارد، مقدار فعلی را بی‌صدا جایگزین نکن؛ تناقض را توضیح بده و مقدار پیشنهادی را با دلیل ثبت کن.',
+            'توضیحات را فارسی روان، دقیق، بی‌طرف و بدون تبلیغات بنویس. از نیم‌فاصله درست استفاده کن. جزئیات ساختگی، عوامل، تاریخ، شبکه یا ظرفیت نساز.',
+            'فقط JSON معتبر و بدون markdown برگردان با ساختار: {"suggestions":{"name":"","descriptionFa":"","summary":"","category":"","source":"","country":"","style":"","layout":"","elements":"","materials":"","colors":"","operationalCapacity":""},"warnings":[],"missing":[],"evidence":[{"field":"","source":"","note":""}]}',
+            'در suggestions فقط فیلدهایی را بیاور که واقعاً پیشنهادی برایشان داری. مقادیر باید رشته باشند. evidence باید فقط به sourceInfo یا current ارجاع دهد.',
+          ].join('\n'),
+        },
+        { role: 'user', content: payload },
+      ],
+      thinking: { type: 'disabled' },
+    });
+
+    const raw = String(completion.choices?.[0]?.message?.content || '').trim();
+    const jsonText = raw.replace(/^\`\`\`(?:json)?\s*/i, '').replace(/\s*\`\`\`$/, '');
+    const parsed = JSON.parse(jsonText);
+    const suggestions: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed?.suggestions || {})) {
+      if (!ALLOWED_FIELDS.has(key) || typeof value !== 'string') continue;
+      const clean = fixZwnj(value.trim()).slice(0, key === 'descriptionFa' ? 5000 : 2000);
+      if (clean) suggestions[key] = clean;
+    }
+    const warnings = Array.isArray(parsed?.warnings) ? parsed.warnings.filter((v: unknown) => typeof v === 'string').slice(0, 12) : [];
+    const missing = Array.isArray(parsed?.missing) ? parsed.missing.filter((v: unknown) => typeof v === 'string').slice(0, 12) : [];
+    const evidence = Array.isArray(parsed?.evidence)
+      ? parsed.evidence.filter((v: any) => v && typeof v.field === 'string' && typeof v.note === 'string')
+        .slice(0, 20).map((v: any) => ({ field: v.field.slice(0, 80), source: String(v.source || '').slice(0, 300), note: v.note.slice(0, 500) }))
+      : [];
+
+    return NextResponse.json({
+      suggestions,
+      warnings,
+      missing,
+      evidence,
+      sourceUrl,
+      sourceTitle: String(sourceInfo.title || '').slice(0, 300),
+      note: 'این خروجی پیشنهاد دستیار است، نه تأیید مستقل واقعیت‌ها. پیش از اعمال، منبع و متن را بررسی کنید.',
+    }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    console.error('[smart-assistant] review failed', error instanceof Error ? error.message : 'unknown');
+    return NextResponse.json({ error: 'بررسی هوشمند انجام نشد؛ اطلاعات فرم تغییر نکرده است.' }, { status: 502 });
+  }
+}
