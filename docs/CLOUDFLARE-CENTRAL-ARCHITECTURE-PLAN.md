@@ -24,6 +24,17 @@ Keep the current application UI and its successful PDF/social workflows. The goa
 
 D1 is a suitable candidate for a 10,000-record archive, but actual capacity and cost must be checked against current Cloudflare limits, data size, read/write patterns and expected concurrency before production cutover. Current published limits: D1 Free is 500 MB per database and 5 GB total per account, with 5 million rows read/day and 100,000 rows written/day; Workers Free allows 100,000 requests/day and 10 ms CPU per invocation. These are useful for development and a modest pilot, not an unlimited production guarantee. Workers Paid currently starts at $5/month; evaluate it only if measured usage or limits require it. R2 is the better fit for binary media; its published free monthly allowance is 10 GB storage, 1 million Class A and 10 million Class B operations, with no egress charge. Avoid storing large image/video blobs in D1. R2 Standard storage pricing is scheduled to change for new subscriptions from Jan 1, 2027, so recalculate cost at setup.
 
+## Interim object-storage choice and ORM decision
+
+The owner has no international credit/debit card or supported wallet payment method at present. Use **Backblaze B2 Free as an integration pilot**, not as a production migration yet. Backblaze's official help documentation states that the first 10 GB is free and no billing method is required to start exploring B2. Use the S3-Compatible API for the application adapter; keep credentials in server-side environment secrets only. The current media-storage implementation is filesystem-only and does not yet support B2, so do not claim remote persistence until upload, download, range-read, delete, quota/usage, and restore tests pass.
+
+Official references:
+- https://help.backblaze.com/hc/en-us/articles/360047815993-Does-the-B2-S3-Compatible-API-support-Pre-Signed-URLs
+- https://www.backblaze.com/docs/cloud-storage-about-backblaze-b2-cloud-storage
+- https://www.backblaze.com/cloud-storage/pricing
+
+**Prisma decision:** do not add Prisma just to obtain a database. Prisma is an ORM/schema toolkit, not a database host. The current Bun API uses SQLite directly and the repository db:push script confirms there is no active Prisma schema. For the proposed Cloudflare D1 backend, choose a D1-compatible query/ORM layer only after validating the needed Bun/Worker runtime and migration behavior. Avoid running Prisma and a separate SQL abstraction in parallel without a clear need. D1 remains the canonical relational DB candidate; B2 is only for object files. A future R2 switch should remain possible through the same S3-compatible storage adapter.
+
 ## Safe migration sequence
 
 1. Keep QA and the current 1,300-record archive unchanged. Capture a consistent SQLite backup and a media manifest with checksums.
