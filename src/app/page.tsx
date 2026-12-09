@@ -10517,7 +10517,7 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
   // Managers may explicitly restrict an admin account; manager and super-admin roles stay fixed.
   const isSuper = user.isSuperAdmin;
   const canEditAdminPermissions = currentUser.role === 'manager' && user.role === 'admin' && !isSuper;
-  const isRoleFixed = user.role !== 'viewer' && !canEditAdminPermissions;
+  const isRoleFixed = user.role === 'viewer' || !canEditAdminPermissions;
 
   return (
     <div className="p-3 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)' }}>
@@ -10527,13 +10527,17 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
       </div>
       {isRoleFixed && !isSuper && (
         <div className="text-xs mb-2" style={{ color: 'rgba(244,255,255,0.65)' }}>
-          {lang === 'fa' ? 'دسترسی این نقش به‌صورت ثابت و بر اساس سطح نقش تعیین می‌شود.' : 'Permissions are fixed by this role.'}
+          {user.role === 'viewer'
+            ? 'کاربر مشاهده‌گر همیشه امکان دریافت گزارش آماده PDF و Excel را دارد؛ این دسترسی قابل حذف نیست.'
+            : (lang === 'fa' ? 'دسترسی این نقش به‌صورت ثابت و بر اساس سطح نقش تعیین می‌شود.' : 'Permissions are fixed by this role.')}
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {Object.keys(PERMISSION_LABELS).filter(perm => canEditAdminPermissions || (user.role === 'viewer' && perm === 'export_reports')).map(perm => {
           const label = lang === 'fa' ? PERMISSION_LABELS[perm].fa : PERMISSION_LABELS[perm].en;
-          const checked = isSuper || (isRoleFixed ? (user.role === 'admin' || user.role === 'manager') : perms.has(perm));
+          const checked = isSuper || (isRoleFixed
+            ? (user.role === 'admin' || user.role === 'manager' || (user.role === 'viewer' && perm === 'export_reports'))
+            : perms.has(perm));
           return (
             <label
               key={perm}
@@ -10558,7 +10562,7 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
           );
         })}
       </div>
-      {!isSuper && (
+      {!isSuper && !isRoleFixed && (
         <button
           onClick={handleSave}
           disabled={saving}
