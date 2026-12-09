@@ -418,7 +418,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
           const parsed = new URL(resultUrl);
           if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return null;
           const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
-          if (excludedDomains.some(known => domain === known || domain.endsWith('.' + known))) return null;
+          if (domain === 'ir' || domain.endsWith('.ir') || excludedDomains.some(known => domain === known || domain.endsWith('.' + known))) return null;
           const normalizedEvidence = normalizeTitle(resultTitle + ' ' + snippet);
           if (!queryTokens.length || !queryTokens.every(token => normalizedEvidence.includes(token))) return null;
           return {
