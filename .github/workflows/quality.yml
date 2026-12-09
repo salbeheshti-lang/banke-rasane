@@ -45,6 +45,9 @@ jobs:
       - name: Test Persian ZWNJ and ambiguous-word preservation
         run: bun run test:persian-text
 
+      - name: Test Persian-aware archive search normalization
+        run: bun run test:search-normalization
+
       - name: Test release role, image, PDF and social policy
         run: bun run test:release-policy
 
