@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { gatePermission, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
+import { requireUser, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 import { resolveReportDate, formatJalaliFull } from '@/lib/jalali-date';
 import { faDigits, faNum, fixZwnj, normalizePersianDisplay } from '@/lib/persian-text';
 import { applyRtlDigitFixToDoc } from '@/lib/pdf-rtl-digits';
@@ -112,17 +112,13 @@ const text = (value: unknown, fallback = '—') =>
   typeof value === 'string' && value.trim() ? value.trim() : fallback;
 
 export async function POST(request: NextRequest) {
-  const gate = await gatePermission(request, 'export_reports');
-  if (!gate.ok) {
+  // Any authenticated user may download a ready-made archive report.
+  // Only report-template customization remains restricted to managers/admins.
+  const user = await requireUser(request);
+  if (!user) {
     return NextResponse.json(
-      {
-        error: gate.status === 401
-          ? 'لطفاً دوباره وارد برنامه شوید'
-          : gate.status === 403
-            ? 'مجوز دریافت گزارش برای این حساب فعال نیست'
-            : 'سرویس احراز هویت موقتاً در دسترس نیست؛ دوباره تلاش کنید',
-      },
-      { status: gate.status, headers: { 'Cache-Control': 'no-store' } },
+      { error: 'لطفاً وارد برنامه شوید' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } },
     );
   }
 
@@ -188,7 +184,7 @@ export async function POST(request: NextRequest) {
     // Only administrators/managers may customize the report template.
     // Enforce this on the server too; hiding edit controls in the UI is not
     // an authorization boundary.
-    const canCustomizeReport = gate.user.role === 'admin' || gate.user.role === 'manager' || gate.user.isSuperAdmin === true;
+    const canCustomizeReport = user.role === 'admin' || user.role === 'manager' || user.isSuperAdmin === true;
     const title = canCustomizeReport ? text(body.title, saved.title) : text(saved.title);
     const subtitle = canCustomizeReport ? text(body.subtitle, saved.subtitle) : text(saved.subtitle);
     const organization = canCustomizeReport ? text(body.organization, saved.organization) : text(saved.organization);
