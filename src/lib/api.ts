@@ -416,7 +416,7 @@ export const api = {
       { method: 'DELETE' }
     );
   },
-  async getUsers() { const data = await request<{ users: User[] }>(getApiUrl('api/users')); return data.users || []; },
+  async getUsers() { const data = await request<{ users: User[] }>(getApiUrl('api/users'), { cache: 'no-store' }); return data.users || []; },
   async getCurrentUser(signal?: AbortSignal): Promise<User | null> {
     if (typeof window === 'undefined' || !localStorage.getItem(TOKEN_KEY)) return null;
     try {
@@ -463,7 +463,7 @@ export const api = {
   },
   async getActivity(limit?: number) {
     const url = getApiUrl('api/activity') + (limit ? '?limit=' + limit : '');
-    const data = await request<{ logs: any[] }>(url);
+    const data = await request<{ logs: any[] }>(url, { cache: 'no-store' });
     return data.logs || [];
   },
   async trackAnalytics(action: string, targetType = 'show', targetId = '', details = '') {
