@@ -54,7 +54,7 @@ function getModelConfiguration(): ModelConfiguration | null {
   // Optional external-runtime path for Render QA. It uses the same Workers AI
   // account and free quota; credentials belong in Render secrets, never source.
   const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
-  const apiToken = String(process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  const apiToken = String(process.env.CLOUDFLARE_AI_API_TOKEN || '').trim();
   if (accountId && apiToken) return { kind: 'rest', accountId, apiToken, model };
   return null;
 }
