@@ -28,6 +28,9 @@ assert(Math.abs(lowerPhotoPixel[0] - 20) < 24 && Math.abs(lowerPhotoPixel[1] - 1
   'the lower photo must remain full-brightness with no banner or footer band');
 
 const fallback = await composeBrandedSocialCover({ programName: 'برنامه آزمایشی بدون تصویر' });
+const alternateFallback = await composeBrandedSocialCover({ programName: 'عنوان متفاوت برای آزمون' });
+assert.notDeepEqual(fallback, alternateFallback,
+  'image-less fallback artwork must include the supplied programme name');
 const fallbackMeta = await sharp(fallback).metadata();
 assert.equal(fallbackMeta.format, 'jpeg', 'image-less fallback must be a JPEG');
 assert.equal(fallbackMeta.width, 1920, 'image-less fallback width must be 1920');
@@ -43,6 +46,7 @@ assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'the border must be
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
 assert(source.includes('const logoTop = HEIGHT - 100'), 'the logo lockup must sit at the bottom edge');
 assert.doesNotMatch(source, /social-banner-template|plaqueSvg|film-strip|titleSvg|scrimSvg|fadeSvg/,
-  'social cover must not include a banner, plaque, film strip, title, or scrim');
+  'social cover must not include a banner, plaque, film strip, or scrim');
+assert(source.includes('programName'), 'only the image-less fallback may render the programme name');
 
 console.log('PASS 16:9 social covers: photo variant and image-less branded fallback with programme name, gold outline, and both official logos.');
