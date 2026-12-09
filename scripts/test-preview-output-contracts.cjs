@@ -46,7 +46,7 @@ assert.ok(page.includes("info.summary || (info.description || '').slice(0, 200)"
 const autoFetchStart = page.indexOf('const handleAutoFetch');
 const autoFetchEnd = page.indexOf('const handleSubmit', autoFetchStart);
 const autoFetchBlock = page.slice(autoFetchStart, autoFetchEnd);
-assert.ok(autoFetchBlock.includes("if (typeof info.description === 'string' && info.description.trim())") && autoFetchBlock.includes("updated.descriptionFa = normalizePersianDisplay(info.description)") && !autoFetchBlock.includes("!updated.descriptionFa"), 'Importing a source link refreshes only the description even when an older description exists');
+assert.ok(autoFetchBlock.includes("if (!updated.descriptionFa && typeof info.description === 'string' && info.description.trim())") && autoFetchBlock.includes("updated.descriptionFa = normalizePersianDisplay(info.description)") && autoFetchBlock.includes('the user must approve it before it reaches the form'), 'Ordinary link import fills an empty description but preserves existing curated text for smart review');
 assert.ok(page.includes("api.getActivity(200)") && page.includes("log.user_avatar") && page.includes("onClick={load}"), 'Activity log displays user avatars and supports refresh');
 assert.ok(read('src/lib/api.ts').includes("getApiUrl('api/users'), { cache: 'no-store' }") && read('src/lib/api.ts').includes("request<{ logs: any[] }>(url, { cache: 'no-store' })"), 'User list and activity log always fetch fresh server data');
 assert.ok(page.includes("به‌روزرسانی فهرست کاربران") && page.includes('ایجاد حساب:') && page.includes('u.online ? \'● آنلاین\' : \'○ آفلاین\''), 'Manager user cards show fresh profile, account creation and online status');
