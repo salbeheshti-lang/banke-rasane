@@ -5455,6 +5455,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         return;
       }
       const assistantSourceInfo = { ...(metadata.info || {}) };
+      let assistantSourceUrl = fetchUrl;
       // Domestic broadcaster/local streaming links are excluded from the
       // assistant's research evidence. Ordinary link import remains unchanged;
       // the independent research bundle is built from international sources.
@@ -5467,6 +5468,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           delete assistantSourceInfo.description;
           delete assistantSourceInfo.summary;
           assistantSourceInfo.domesticSourceExcluded = true;
+          assistantSourceUrl = '';
         }
       } catch { /* name-only research has no supplied URL to exclude */ }
       const reviewResponse = await fetchWithSessionRecovery('/api/smart-assistant', {
@@ -5481,7 +5483,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
           },
           sourceInfo: assistantSourceInfo,
-          sourceUrl: fetchUrl,
+          sourceUrl: assistantSourceUrl,
         }),
       });
       if (await confirmSessionExpiry(reviewResponse)) return;
