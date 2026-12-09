@@ -206,6 +206,46 @@ async function fetchWikidataImageByImdbId(imdbId: string): Promise<string | null
 }
 
 /**
+ * Search Wikimedia Commons specifically for programme set/studio/decor photos.
+ * A result is accepted only when its filename/description identifies the exact
+ * programme title and contains set/studio/stage/decor context.
+ */
+async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl: string; description: string } | null> {
+  const query = cleanQuery(title);
+  const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1);
+  if (!query || tokens.length === 0) return null;
+  for (const suffix of ['television studio set', 'stage set decor', 'studio interior']) {
+    try {
+      const endpoint = 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=12&gsrsearch=' +
+        encodeURIComponent(query + ' ' + suffix) +
+        '&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1200&format=json';
+      const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+      if (!response) continue;
+      const data = await response.json();
+      const files = Object.values(data?.query?.pages || {}) as any[];
+      for (const file of files) {
+        const titleText = String(file?.title || '').replace(/^File:/i, '').replace(/\.[a-z0-9]+$/i, '');
+        const ext = file?.imageinfo?.[0]?.extmetadata || {};
+        const description = decodeHtml(String(ext.ImageDescription?.value || ext.ObjectName?.value || '').replace(/<[^>]*>/g, ' '));
+        const searchable = normalizeTitle(titleText + ' ' + description);
+        const matchingTokens = tokens.filter(token => searchable.includes(token)).length;
+        const titleMatched = matchingTokens === tokens.length;
+        const decorContext = /studio|stage|set|decor|interior|استودیو|دکور|صحنه|دکوراسیون/i.test(titleText + ' ' + description);
+        const candidate = file?.imageinfo?.[0]?.thumburl || file?.imageinfo?.[0]?.url;
+        if (!titleMatched || !decorContext || typeof candidate !== 'string') continue;
+        try {
+          const image = new URL(candidate);
+          if (image.protocol !== 'https:' || image.hostname !== 'upload.wikimedia.org') continue;
+          const sourceUrl = String(file?.imageinfo?.[0]?.descriptionurl || `https://commons.wikimedia.org/wiki/${encodeURIComponent(String(file.title).replace(/ /g, '_'))}`);
+          return { url: image.href, sourceUrl, description: description.slice(0, 1000) };
+        } catch { /* skip malformed candidate */ }
+      }
+    } catch { /* try next decor query */ }
+  }
+  return null;
+}
+
+/**
  * Collect independent, title-matched reference evidence for the smart reviewer.
  * Broad/ambiguous search hits are excluded to avoid facts from similarly named shows.
  */
@@ -499,10 +539,14 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // 3) Decor fallback: if still no image, try Wikimedia Commons
-      if (!info.image && isDecor) {
-        const decorImage = await fetchWikipediaShowImage(info.title || nameQuery);
-        if (decorImage) info.image = decorImage;
+      // 3) Decor artwork is resolved independently from programme artwork.
+      if (isDecor) {
+        const decor = await fetchDecorImage(info.title || nameQuery);
+        if (decor) {
+          info.decorImage = decor.url;
+          info.decorImageSource = decor.sourceUrl;
+          info.decorImageDescription = decor.description;
+        }
       }
 
       if (!info.title && !info.description && !info.image) {
@@ -634,19 +678,16 @@ export async function POST(request: NextRequest) {
         if (!isDecor) info.image = requestedTitleArtwork;
       }
       // Only use Wikipedia/Wikimedia as a last resort when IMDb has no image.
-      if (!info.image && (isDecor || info.title || showName)) {
-        // In decor mode the user-supplied programme name is more reliable
-        // than an IMDb episode title; search for the programme/studio image.
-        const fallbackTitle = isDecor && showName
-          ? String(showName)
-          : (info.title || String(showName || ''));
-        const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
-        if (fallbackImage) {
-          // A Wikipedia image for the programme itself must remain available
-          // to the programme card even when the record is decor-enabled.
-          if (!info.programImage) info.programImage = fallbackImage;
-          if (isDecor) info.decorImage = fallbackImage;
-          if (!info.image) info.image = fallbackImage;
+      if (!info.programImage && !isDecor && (info.title || showName)) {
+        const fallbackImage = await fetchWikipediaShowImage(info.title || String(showName || ''));
+        if (fallbackImage) { info.programImage = fallbackImage; info.image = fallbackImage; }
+      }
+      if (isDecor && !info.decorImage) {
+        const decor = await fetchDecorImage(String(showName || info.title || ''));
+        if (decor) {
+          info.decorImage = decor.url;
+          info.decorImageSource = decor.sourceUrl;
+          info.decorImageDescription = decor.description;
         }
       }
     }
@@ -677,15 +718,16 @@ export async function POST(request: NextRequest) {
           info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
         }
       }
-      if (!info.image && (isDecor || info.title || showName)) {
-        const fallbackTitle = isDecor && showName
-          ? String(showName)
-          : (info.title || pageTitle || String(showName || ''));
-        const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
-        if (fallbackImage) {
-          if (!info.programImage) info.programImage = fallbackImage;
-          if (isDecor) info.decorImage = fallbackImage;
-          if (!info.image) info.image = fallbackImage;
+      if (!info.programImage && !isDecor && (info.title || pageTitle || showName)) {
+        const fallbackImage = await fetchWikipediaShowImage(info.title || pageTitle || String(showName || ''));
+        if (fallbackImage) { info.programImage = fallbackImage; info.image = fallbackImage; }
+      }
+      if (isDecor && !info.decorImage) {
+        const decor = await fetchDecorImage(String(showName || info.title || pageTitle || ''));
+        if (decor) {
+          info.decorImage = decor.url;
+          info.decorImageSource = decor.sourceUrl;
+          info.decorImageDescription = decor.description;
         }
       }
     }
