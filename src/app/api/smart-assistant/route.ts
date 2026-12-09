@@ -141,11 +141,50 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Accept model citations only when they point to URLs actually supplied
+    // by the research resolver. This prevents invented references from making
+    // an unsupported suggestion look verified.
+    const normalizeEvidenceUrl = (value: unknown) => {
+      if (typeof value !== 'string') return '';
+      try {
+        const url = new URL(value.trim());
+        if (url.protocol !== 'https:' || url.username || url.password) return '';
+        url.hash = '';
+        return url.toString();
+      } catch {
+        return '';
+      }
+    };
+    const allowedEvidenceUrls = new Set<string>();
+    const researchSources = Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [];
+    for (const source of researchSources) {
+      const url = normalizeEvidenceUrl(source?.url);
+      if (url) allowedEvidenceUrls.add(url);
+    }
+    for (const key of ['imdbUrl', 'wikipediaUrl', 'url', 'sourceUrl']) {
+      const url = normalizeEvidenceUrl(sourceInfo?.[key]);
+      if (url) allowedEvidenceUrls.add(url);
+    }
+    const evidence = Array.isArray(parsed?.evidence)
+      ? parsed.evidence.filter((value: any) =>
+          value && ALLOWED_FIELDS.includes(value.field) &&
+          typeof value.note === 'string' &&
+          allowedEvidenceUrls.has(normalizeEvidenceUrl(value.source)))
+        .slice(0, 20).map((value: any) => ({
+          field: value.field as FieldKey,
+          source: normalizeEvidenceUrl(value.source),
+          note: cleanText(value.note, 500),
+        }))
+      : [];
+    const evidenceFields = new Set(evidence.map((item) => item.field));
+
     const suggestions: Record<string, string> = {};
     for (const field of ALLOWED_FIELDS) {
       const review = reviewMap.get(field);
       const value = cleanText(rawSuggestions[field], field === 'descriptionFa' ? 5000 : 2000);
-      if (review?.status === 'needs_update' && value) suggestions[field] = value;
+      if (review?.status === 'needs_update' && value && evidenceFields.has(field)) {
+        suggestions[field] = value;
+      }
     }
 
     const fieldReviews = ALLOWED_FIELDS.map((field) => {
@@ -158,12 +197,18 @@ export async function POST(request: NextRequest) {
           reason: 'مدل برای این فیلد ارزیابی معتبر ارائه نکرد؛ نتیجه قطعی نیست.',
         };
       }
+      const hasEvidence = evidenceFields.has(field);
+      const status: ReviewStatus = (review.status === 'adequate' || review.status === 'needs_update') && !hasEvidence
+        ? (String(current[field] || '').trim() ? 'unverified' : 'missing')
+        : review.status as ReviewStatus;
       return {
         field,
         label: FIELD_LABELS[field],
-        status: review.status as ReviewStatus,
-        reason: cleanText(review.reason, 500) || 'دلیل کافی ارائه نشده است.',
-        suggestion: suggestions[field] || undefined,
+        status,
+        reason: status !== review.status
+          ? 'برای این ارزیابی نشانی منبع معتبر و قابل‌ردیابی ارائه نشده است؛ نتیجه تأییدنشده محسوب می‌شود.'
+          : cleanText(review.reason, 500) || 'دلیل کافی ارائه نشده است.',
+        suggestion: status === 'needs_update' ? suggestions[field] || undefined : undefined,
       };
     });
 
@@ -180,14 +225,7 @@ export async function POST(request: NextRequest) {
     const missing = Array.isArray(parsed?.missing)
       ? parsed.missing.map((value: unknown) => cleanText(value, 200)).filter(Boolean).slice(0, 12)
       : [];
-    const evidence = Array.isArray(parsed?.evidence)
-      ? parsed.evidence.filter((value: any) => value && typeof value.field === 'string' && typeof value.note === 'string')
-        .slice(0, 20).map((value: any) => ({
-          field: cleanText(value.field, 80),
-          source: cleanText(value.source, 300),
-          note: cleanText(value.note, 500),
-        }))
-      : [];
+
 
     return NextResponse.json({
       analysisAvailable: true,
