@@ -1068,8 +1068,8 @@ function HomeInner() {
   const role = currentUser?.role || null;
   const hasPermission = (permission: string) =>
     currentUser?.isSuperAdmin === true ||
-    role === 'admin' ||
-    (role === 'manager' && ['add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'view_activity', 'export_reports'].includes(permission)) ||
+    (role === 'admin' && Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission)) ||
+    (role === 'manager' && Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission)) ||
     (role === 'viewer' && Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission));
   const canEdit = hasPermission('add_shows') || hasPermission('edit_shows');
   const isAdmin = role === 'admin' || role === 'manager';
@@ -10774,6 +10774,14 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     delete_user: 'حذف کاربر',
     suspend_user: 'تعلیق کاربر',
     activate_user: 'فعال‌سازی کاربر',
+    login: 'ورود موفق',
+    logout: 'خروج از سامانه',
+    profile_updated: 'به‌روزرسانی پروفایل',
+    view_show: 'مشاهده برنامه',
+    open_show_details: 'مشاهده جزئیات برنامه',
+    export_pdf: 'دریافت گزارش PDF',
+    export_excel: 'دریافت گزارش Excel',
+    publish_show: 'انتشار برنامه',
   };
 
   const formatTime = (ts: number) => {
@@ -10787,7 +10795,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
       <div>
         <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>📋 گزارش فعالیت</h3>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          آخرین تغییرات اعمال‌شده توسط کاربران سیستم.
+          تاریخچه ورود و خروج، مشاهده برنامه‌ها، دریافت گزارش، انتشار و تغییر اطلاعات کاربران.
         </p>
       </div>
 
@@ -10835,7 +10843,11 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
                   {log.details}
                 </div>
                 <div className="text-[10px] mt-1" style={{ color: 'rgba(244, 255, 255, 0.4)' }}>
-                  {log.username} • {formatTime(log.created_at)}
+                  <span className="inline-flex items-center gap-2">
+                    {log.user_avatar ? <img src={log.user_avatar} alt="" className="w-5 h-5 rounded-full object-cover" /> : null}
+                    <span>{log.user_name || log.username}{log.user_role ? ' · ' + (log.user_role === 'manager' ? 'مدیر' : log.user_role === 'admin' ? 'ادمین' : 'بیننده') : ''}</span>
+                    <span>• {formatTime(log.created_at)}</span>
+                  </span>
                 </div>
               </div>
             </div>
