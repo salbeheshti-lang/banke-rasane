@@ -34,11 +34,13 @@ jobs:
         shell: bash
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           API_BASE: https://bankresaneh-preview-api-qa-elit.onrender.com
           API_ALLOWLIST: https://bankresaneh-preview-api-qa-elit.onrender.com
         run: |
           missing=()
           [[ -n "$CF_TOKEN" ]] || missing+=("CLOUDFLARE_API_TOKEN (GitHub Secret)")
+          [[ -n "$DEEPSEEK_API_KEY" ]] || missing+=("DEEPSEEK_API_KEY (GitHub Secret)")
           [[ -n "$API_BASE" ]] || missing+=("BANKRESANEH_API_BASE (GitHub Variable)")
           [[ -n "$API_ALLOWLIST" ]] || missing+=("BANKRESANEH_ALLOWED_API_ORIGINS (GitHub Variable)")
           if [[ ${#missing[@]} -ne 0 ]]; then
@@ -46,7 +48,7 @@ jobs:
             exit 1
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
-          echo "Cloudflare credentials and the isolated preview API endpoint are configured." >> "$GITHUB_STEP_SUMMARY"
+          echo "Cloudflare credentials, DeepSeek API key and the isolated preview API endpoint are configured." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Checkout
         uses: actions/checkout@v4
@@ -77,6 +79,15 @@ jobs:
 
       - name: Verify real browser PDF output and cross-feature contracts
         run: bun run test:social-post && bun run test:social-cover && bun run test:pdf-client && bun run test:preview-output-contracts && bun run test:translation-provider && bun run test:translation-pipeline
+
+      - name: Configure DeepSeek secret on isolated preview Worker
+        if: steps.config.outputs.ready == 'true'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          printf '%s' "$DEEPSEEK_API_KEY" | bunx wrangler secret put DEEPSEEK_API_KEY --name bankresaneh-visual-preview-qa
 
       - name: Deploy isolated preview Worker
         if: steps.config.outputs.ready == 'true'
