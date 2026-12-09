@@ -11,6 +11,7 @@ COPY mini-services/api-service/video-validation.mjs ./video-validation.mjs
 COPY mini-services/api-service/video-transcode.mjs ./video-transcode.mjs
 COPY mini-services/api-service/image-import.mjs ./image-import.mjs
 COPY mini-services/api-service/media-storage.mjs ./media-storage.mjs
+COPY mini-services/api-service/backblaze-b2-storage.mjs ./backblaze-b2-storage.mjs
 COPY mini-services/api-service/social-cover.mjs ./social-cover.mjs
 COPY mini-services/api-service/social-post-text.mjs ./social-post-text.mjs
 RUN mkdir -p ./assets
