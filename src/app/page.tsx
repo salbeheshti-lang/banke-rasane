@@ -8901,7 +8901,6 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         // Logos are best-effort only. The archive report must remain downloadable
         // even if an official logo asset or ExcelJS drawing relationship fails.
         let buffer: any;
-        let logosEmbedded = false;
         try {
           if (appLogoId !== null && orgLogoId !== null) {
             sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
