@@ -5106,6 +5106,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     programImages: 'تصاویر برنامه', videos: 'ویدئوها', tags: 'برچسب‌ها', isFilm: 'نوع اثر',
     country: 'کشور', decorIncluded: 'دارای دکور',
   };
+  const completenessFields: Array<[keyof TalkShow, string]> = [
+    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه'], ['descriptionFa', 'توضیحات فارسی'],
+    ['style', 'سبک'], ['materials', 'مواد'], ['colors', 'رنگ‌آمیزی'], ['layout', 'چیدمان'], ['source', 'منبع اطلاعات'],
+  ];
+  const missingCompletenessFields = completenessFields.filter(([key]) => !String(form[key] ?? '').trim());
+  const completenessPercent = Math.round(((completenessFields.length - missingCompletenessFields.length) / completenessFields.length) * 100);
 
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
@@ -5483,6 +5489,19 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           {editingShow ? `ویرایش برنامهٔ شمارهٔ ${editingShow.num.toLocaleString('fa-IR')}` : 'فرم زیر را پر کنید'}
         </p>
       </header>
+
+      <section className="mb-4 rounded-xl p-4" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(255,255,255,0.13)' }}>
+        <div className="flex items-center justify-between gap-3 mb-2">
+          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>وضعیت تکمیل اطلاعات</div>
+          <div className="text-sm font-bold tabular-nums" style={{ color: completenessPercent === 100 ? '#6ee7b7' : '#fbbf24' }}>{completenessPercent}٪</div>
+        </div>
+        <div className="h-2 rounded-full overflow-hidden mb-2" style={{ background: 'rgba(255,255,255,0.12)' }}>
+          <div className="h-full rounded-full" style={{ width: completenessPercent + '%', background: completenessPercent === 100 ? '#34d399' : '#d6ae52', transition: 'width 180ms ease' }} />
+        </div>
+        <p className="text-xs" style={{ color: 'rgba(244,255,255,0.68)' }}>
+          {missingCompletenessFields.length === 0 ? 'فیلدهای اصلی تکمیل شده‌اند؛ صحت اطلاعات همچنان باید با منبع معتبر بررسی شود.' : 'فیلدهای خالی: ' + missingCompletenessFields.map(([, label]) => label).join('، ')}
+        </p>
+      </section>
 
       <div className="premium-glass p-6 space-y-4">
         {/* Auto-fetch from IMDb/Wikipedia */}
