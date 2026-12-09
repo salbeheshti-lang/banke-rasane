@@ -1094,7 +1094,21 @@ export async function POST(request: NextRequest) {
       }
       if (!imdbId) return NextResponse.json({ error: 'لینک IMDb باید به صفحهٔ مشخص یک برنامه (tt...) اشاره کند؛ لینک جست‌وجو کافی نیست.' }, { status: 400 });
       // Metadata comes from IMDb itself. OMDb is queried only for poster artwork.
-      Object.assign(info, await fetchIMDbTitleMetadata(imdbId));
+      const imdbMetadata = await fetchIMDbTitleMetadata(imdbId);
+      Object.assign(info, imdbMetadata);
+      // Preserve only facts actually extracted from IMDb's page metadata.
+      // Curated fallbacks below must never be presented as IMDb evidence.
+      const imdbEvidenceFacts = [
+        imdbMetadata.title ? 'Title: ' + imdbMetadata.title : '',
+        imdbMetadata.description ? 'Description: ' + imdbMetadata.description : '',
+        imdbMetadata.genres ? 'Genres: ' + imdbMetadata.genres : '',
+        imdbMetadata.year ? 'Year: ' + imdbMetadata.year : '',
+        imdbMetadata.duration ? 'Duration: ' + imdbMetadata.duration : '',
+        imdbMetadata.country ? 'Country of origin: ' + imdbMetadata.country : '',
+        imdbMetadata.director ? 'Director: ' + imdbMetadata.director : '',
+        imdbMetadata.actors ? 'Cast: ' + imdbMetadata.actors : '',
+      ].filter(Boolean);
+      const imdbEvidenceText = imdbEvidenceFacts.join('\\n').slice(0, 4500);
       // Curated fallback for this exact IMDb Originals interview-series ID:
       // use only when IMDb's page is blocked and exposes no description.
       if (imdbId.toLowerCase() === 'tt8596744' && !info.description) {
@@ -1190,6 +1204,18 @@ export async function POST(request: NextRequest) {
     }
     if (researchTitle) {
       info.research = await fetchProgramResearch(researchTitle);
+      // Attach first-party IMDb page metadata as a typed, field-level evidence
+      // source. This is intentionally separate from curated emergency copy.
+      if (typeof imdbEvidenceText !== 'undefined' && imdbEvidenceText) {
+        info.research.sources.unshift({
+          type: 'imdb_title_metadata',
+          title: String(info.title || researchTitle).slice(0, 300),
+          url: String(info.imdbUrl || url),
+          domain: 'imdb.com',
+          text: imdbEvidenceText,
+          evidenceNote: 'Structured metadata extracted directly from the requested IMDb title page; only listed facts are supported.',
+        });
+      }
       if (info.decorImageSource) {
         info.research.sources.push({
           type: 'wikimedia_commons_decor',
