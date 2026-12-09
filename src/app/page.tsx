@@ -10646,14 +10646,6 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
         {lang === 'fa' ? 'اختیارات دسترسی' : 'Permissions'}
         {isSuper && <span className="mr-2 text-[10px]" style={{ color: '#10b981' }}>({lang === 'fa' ? 'مدیر اصلی — همه اختیارات' : 'Super admin — all permissions'})</span>}
       </div>
-      {isRoleFixed && !isSuper && (
-        <div className="inline-flex max-w-full items-center rounded-lg px-2.5 py-1 text-[11px] leading-5 mb-2"
-          style={{ color: 'rgba(244,255,255,0.78)', background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.16)' }}>
-          {user.role === 'viewer'
-            ? 'دریافت PDF و Excel برای مشاهده‌گر همیشه فعال است.'
-            : (lang === 'fa' ? 'دسترسی این نقش بر اساس سطح نقش ثابت است.' : 'Permissions are fixed by this role.')}
-        </div>
-      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {Object.keys(PERMISSION_LABELS).filter(perm => (canEditAdminPermissions && perm !== 'view_user_phone') || (user.role === 'viewer' && perm === 'export_reports')).map(perm => {
           const label = lang === 'fa' ? PERMISSION_LABELS[perm].fa : PERMISSION_LABELS[perm].en;
