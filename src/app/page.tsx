@@ -8754,20 +8754,14 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   // The overview sheet is intentionally limited to essential fields so it stays readable
   // on screen and when printed. All remaining fields are preserved in the detail sheet.
   const excelHeaders = [
-    'ردیف', 'شماره برنامه', 'نام برنامه', 'ژانر', 'کشور',
-    'ساختار برنامه', 'اندازه', 'تماشاگر', 'سبک', 'توضیحات برنامه',
+    'اسم برنامه', 'دسته‌بندی', 'دربارهٔ برنامه', 'ظرفیت بهره‌برداری', 'خلاصهٔ دکور',
   ];
-  const excelRows = shows.map((s, index) => [
-    index + 1,
-    s.num ?? '',
+  const excelRows = shows.map((s) => [
     s.name || '',
     (s.category || '').replace(/^\d+\.\s*/, ''),
-    s.country || '',
-    s.format || '',
-    s.size || '',
-    s.viewers || '',
-    s.style || '',
     normalizePersianDisplay(s.descriptionFa || ''),
+    normalizePersianDisplay(s.operationalCapacity || ''),
+    normalizePersianDisplay(s.summary || ''),
   ]);
   const excelPageSize = 20;
   const excelPageCount = Math.max(1, Math.ceil(excelRows.length / excelPageSize));
@@ -8782,7 +8776,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     }
     return name;
   };
-  const excelPreviewWidths = excelHeaders.map((header, index) => index === 9 ? 360 : Math.min(26, Math.max(9, header.length + 3)) * 9);
+  const excelPreviewWidths = [180, 130, 360, 190, 300];
   const excelPreviewColumnLetters = excelHeaders.map((_, index) => excelColumnName(index + 1));
   const excelPreviewLinks = new Set<number>();
 
@@ -8810,12 +8804,12 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         });
         sheet.columns = excelHeaders.map((header, index) => ({
           key: 'column' + index,
-          width: [7, 11, 24, 17, 13, 18, 13, 13, 15, 48][index] || 14,
+          width: [30, 24, 64, 32, 54][index] || 18,
         }));
         // Reserve the full 27-column masthead width even when a selected
         // report contains fewer data columns; otherwise the right logo can
         // be anchored beyond the worksheet's materialized column range.
-        for (let column = excelHeaders.length + 1; column <= 10; column++) {
+        for (let column = excelHeaders.length + 1; column <= 5; column++) {
           sheet.getColumn(column).width = 12;
         }
         // Load official logos as optional assets. Missing or invalid logos
@@ -8847,10 +8841,10 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           console.warn('[excel-export] official logos unavailable; continue without logos:', logoLoadError);
         }
         sheet.mergeCells('A1:B3');
-        sheet.mergeCells('C1:H1');
-        sheet.mergeCells('C2:H2');
-        sheet.mergeCells('C3:H3');
-        sheet.mergeCells('I1:J3');
+        sheet.mergeCells('B1:D1');
+        sheet.mergeCells('B2:D2');
+        sheet.mergeCells('B3:D3');
+        sheet.mergeCells('E1:E3');
         sheet.getCell('C1').value = 'بانک رسانه';
         sheet.getCell('C1').font = { name: 'Vazirmatn', bold: true, size: 20, color: { argb: 'FF075B3B' } };
         sheet.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
@@ -8891,8 +8885,8 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         });
         sheet.eachRow((row, rowNumber) => {
           if (rowNumber <= 5) return;
-          const descriptionLength = String(row.getCell(10).value ?? '').length;
-          row.height = Math.min(180, Math.max(42, Math.ceil(descriptionLength / 62) * 18 + 16));
+          const longestCellLength = Math.max(...excelHeaders.map((_, index) => String(row.getCell(index + 1).value ?? '').length));
+          row.height = Math.min(240, Math.max(42, Math.ceil(longestCellLength / 58) * 18 + 16));
           row.eachCell((cell) => {
             cell.font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF172B22' } };
             cell.alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
@@ -8943,20 +8937,11 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           detailSheet.getCell(sectionNumber, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF075B3B' } };
           detailSheet.getCell(sectionNumber, 1).alignment = { horizontal: 'right', vertical: 'middle' };
           const detailFields: Array<[string, string]> = [
-            ['شماره برنامه', String(show.num ?? '')], ['نام برنامه', show.name || ''],
-            ['ژانر', (show.category || '').replace(/^\\d+\\.\\s*/, '')], ['کشور', show.country || ''],
-            ['ساختار برنامه', show.format || ''], ['منبع', show.source || ''], ['اندازه', show.size || ''],
-            ['تماشاگر', show.viewers || ''], ['سبک', show.style || ''], ['جلوه‌ها', show.effects || ''],
-            ['چیدمان', show.layout || ''], ['عناصر', show.elements || ''], ['مصالح', show.materials || ''],
-            ['رنگ‌ها', show.colors || ''], ['نورپردازی', show.lighting || ''],
+            ['اسم برنامه', show.name || ''],
+            ['دسته‌بندی', (show.category || '').replace(/^\\d+\\.\\s*/, '')],
+            ['دربارهٔ برنامه', normalizePersianDisplay(show.descriptionFa || '')],
             ['ظرفیت بهره‌برداری', normalizePersianDisplay(show.operationalCapacity || '')],
-            ['خلاصه / توضیحات دکور', normalizePersianDisplay(show.summary || '')],
-            ['توضیحات برنامه', normalizePersianDisplay(show.descriptionFa || '')],
-            ['برچسب‌ها', (show.tags || []).join('، ')], ['لینک یوتیوب', show.youtube || ''],
-            ['IMDb', show.imdb || ''], ['ویکی‌پدیا', show.wikipedia || ''],
-            ['متن انتشار', normalizePersianDisplay(show.socialPost || '')],
-            ['ویدئوها', (show.videos || []).join(' | ')], ['فیلم', show.isFilm ? 'بله' : 'خیر'],
-            ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
+            ['خلاصهٔ دکور', normalizePersianDisplay(show.summary || '')],
           ];
           detailFields.forEach(([label, rawValue]) => {
             const value = String(rawValue || '');
