@@ -37,17 +37,23 @@ assert(!/programImages|show\.images|s\.images/.test(pdfFile));
 assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('organizationLogoDataUrl'));
 const clientComposer = cover.slice(cover.indexOf('export async function composeSocialCover16x9'), cover.indexOf('/** Convenience', cover.indexOf('export async function composeSocialCover16x9')));
 assert(cover.includes('goldLinearGradient') && clientComposer.includes('drawBottomBrandLockup'), 'client cover must retain the gold frame language and official logo lockup');
-assert(clientComposer.includes('drawFloatingGlassFrame') && clientComposer.includes("throw new Error('قاب رسمی انتشار بارگذاری نشد؛ خروجی بدون قاب مجاز نیست.')") && !clientComposer.includes('programName'), 'client cover must require the approved floating frame and omit a programme title');
+assert(clientComposer.includes('drawFloatingGlassFrame') && clientComposer.includes("throw new Error('قاب رسمی انتشار بارگذاری نشد؛ خروجی بدون قاب مجاز نیست.')") &&
+  clientComposer.includes('drawFallbackProgramName(ctx, input.programName, W, H)') &&
+  clientComposer.includes('if (!coverDrawn)'), 'client cover must require the approved frame and show the programme name only when artwork is absent');
 assert(cover.includes("if (!appMark || !organizationMark) throw new Error('هر دو لوگوی رسمی برای انتشار باید بارگذاری شوند.')"), 'client cover must fail closed unless both official logos are loaded');
 assert(page.includes('src={coverPreviewUrl}') && !page.includes('src={coverPreviewUrl || directImageUrl}'), 'social preview must never silently show raw artwork as the final branded cover');
 assert(page.includes('coverPreviewError'), 'social preview must report branded-cover composition failures');
 assert(pdfClient.includes("const summary = normalizePersianDisplay(show.summary || '').trim();") && pdfClient.includes("const description = normalizePersianDisplay(show.descriptionFa || '').trim();"), 'client PDF must render summary and description as separate compact blocks without inserting a blank paragraph');
 assert(pdfFile.includes("const summary = normalizePersianDisplay(show.summary || '').trim();") && pdfFile.includes("const description = normalizePersianDisplay(show.descriptionFa || '').trim();") && pdfFile.includes('...(summary ? [') && pdfFile.includes('...(description ? ['), 'server PDF must render summary and description as separate flowing blocks without forcing an empty paragraph');
 assert(pdfFile.includes('lineHeight: 1.18'), 'server PDF line spacing must remain compact and consistent with the client PDF');
-assert(api.includes("import { composeBrandedSocialCover } from './social-cover.mjs'") && api.includes('composeBrandedSocialCover({'), 'direct Bale/Telegram publishing must use the server-composed branded cover');
+assert(api.includes("import { composeBrandedSocialCover } from './social-cover.mjs'") &&
+  api.includes('composeBrandedSocialCover({') && api.includes('programName: show.name || \'برنامه منتخب\''),
+  'direct Bale/Telegram publishing must generate a titled fallback cover when artwork is absent');
 assert(serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes("asset('banke-rasane-logo.png')"), 'server cover must use both official logos with a color-logo fallback');
 assert(serverCover.includes("stroke=\"#D6AE52\"") && serverCover.includes("asset('banke-rasane-logo.png')") && serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes('logoTop = HEIGHT - 100'), 'server cover must use the approved minimal gold outline and both official logos without a banner');
-assert(!/titleSvg|programName/.test(serverCover), 'server cover must not draw programme-name text');
+assert(serverCover.includes('programName') && serverCover.includes('fallbackArtworkSvg(programName)') &&
+  serverCover.includes('const hasArtwork = Buffer.isBuffer(artwork) && artwork.length > 0'),
+  'server cover must add programme-name text only to the no-artwork fallback');
 assert(serverCover.includes('const WIDTH = 1920;') && serverCover.includes('const HEIGHT = 1080;') && serverCover.includes('stroke=\"#D6AE52\"'), 'server cover must retain the approved 16:9 artwork canvas and gold outline');
 assert(apiDockerfile.includes('COPY mini-services/api-service/social-cover.mjs') && apiDockerfile.includes('COPY mini-services/api-service/social-post-text.mjs') && apiDockerfile.includes('COPY mini-services/api-service/media-storage.mjs') && apiDockerfile.includes('COPY public/banke-rasane-logo.png') && apiDockerfile.includes('COPY public/client-logo-white.png') && apiDockerfile.includes('COPY public/client-logo.png') && apiDockerfile.includes('COPY public/social-banner-template.png'), 'API container must package the cover renderer, complete caption builder, media storage and both official logos');
 assert(!apiDockerfile.includes('fonts-noto-core'), 'API cover must not depend on a programme-title font');
