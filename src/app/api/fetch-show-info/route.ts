@@ -371,9 +371,9 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
           if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return null;
           const normalizedResultTitle = normalizeTitle(resultTitle);
           if (!queryTokens.length || !queryTokens.every(token => normalizedResultTitle.includes(token))) return null;
-          const domain = parsed.hostname.replace(/^www\\./i, '').toLowerCase();
+          const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
           const official = officialDomains.some(known => domain === known || domain.endsWith('.' + known));
-          return { type: 'web_search', language: /[\\u0600-\\u06FF]/.test(resultTitle) ? 'fa' : 'en',
+          return { type: 'web_search', language: /[\u0600-\u06FF]/.test(resultTitle) ? 'fa' : 'en',
             title: resultTitle.slice(0, 300), url: parsed.href, domain, sourceClass: official ? 'official_broadcaster' : 'web_reference',
             text: snippet, evidenceNote: 'Search-result snippet only; page content has not been independently fetched.' };
         } catch { return null; }
