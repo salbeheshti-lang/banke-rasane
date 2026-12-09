@@ -298,6 +298,9 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
   const normalizeKey = (value: string) => normalizeTitle(value).replace(/\s+/g, '');
   const queryKey = normalizeKey(query);
   const queryTokens = normalizeTitle(query).split(' ').filter(token => token.length > 1);
+  const excludedDomains = ['irib.ir', 'tv3.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
+  const excludedDomainsForResearch = (domain: string) =>
+    excludedDomains.some(known => domain === known || domain.endsWith('.' + known));
   const pushSource = (source: any) => {
     if (!source?.url || sources.some(item => item.url === source.url)) return;
     sources.push(source);
@@ -454,9 +457,6 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
     `"${query}" site:imdb.com/title OR site:thetvdb.com OR site:tvmaze.com OR site:themoviedb.org`,
     `"${query}" television cast episodes release date review`,
   ];
-  const excludedDomains = ['irib.ir', 'tv3.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
-  const excludedDomainsForResearch = (domain: string) =>
-    excludedDomains.some(known => domain === known || domain.endsWith('.' + known));
   const webResults = await Promise.all(webQueries.map(async searchQuery => {
     try {
       const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(searchQuery);
@@ -482,7 +482,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
           const parsed = new URL(resultUrl);
           if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return null;
           const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
-          if (domain === 'ir' || domain.endsWith('.ir') || excludedDomains.some(known => domain === known || domain.endsWith('.' + known))) return null;
+          if (domain === 'ir' || domain.endsWith('.ir') || excludedDomainsForResearch(domain)) return null;
           const normalizedEvidence = normalizeTitle(resultTitle + ' ' + snippet);
           if (!queryTokens.length || !queryTokens.every(token => normalizedEvidence.includes(token))) return null;
           return {
