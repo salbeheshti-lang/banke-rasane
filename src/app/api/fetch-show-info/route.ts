@@ -868,10 +868,10 @@ export async function POST(request: NextRequest) {
       let fileTitle = parsed.searchParams.get('title') || '';
       if (!fileTitle && parsed.pathname.startsWith('/wiki/')) {
         try {
-          const pathTitle = decodeURIComponent(parsed.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' ');
-          fileTitle = /^Special:FilePath\\//i.test(pathTitle)
-            ? 'File:' + pathTitle.replace(/^Special:FilePath\\//i, '')
-            : pathTitle;
+          const rawPathTitle = decodeURIComponent(parsed.pathname.slice('/wiki/'.length)).replace(/_/g, ' ');
+          fileTitle = /^Special:FilePath\//i.test(rawPathTitle)
+            ? 'File:' + rawPathTitle.replace(/^Special:FilePath\//i, '')
+            : rawPathTitle.split('/')[0];
         } catch { return NextResponse.json({ error: 'عنوان فایل ویکی‌مدیا معتبر نیست' }, { status: 400 }); }
       }
       if (!/^File:/i.test(fileTitle.trim())) {
