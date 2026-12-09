@@ -75,7 +75,7 @@ async function translateWithLlm(toTranslate: Record<string, string>): Promise<Re
     const completion = await zai.chat.completions.create({
       messages: [
         {
-          role: 'assistant',
+          role: 'system',
           content: [
             'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
             'You will receive a JSON object whose values are text in various languages (English, Japanese, Arabic, Turkish, French, German…).',
