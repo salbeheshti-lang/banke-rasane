@@ -8753,12 +8753,15 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
 
   // The overview sheet is intentionally limited to essential fields so it stays readable
   // on screen and when printed. All remaining fields are preserved in the detail sheet.
+  const cleanReportCategory = (value: string) =>
+    String(value || '').replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').trim();
+
   const excelHeaders = [
     'اسم برنامه', 'دسته‌بندی', 'دربارهٔ برنامه', 'ظرفیت بهره‌برداری', 'خلاصهٔ دکور',
   ];
   const excelRows = shows.map((s) => [
     s.name || '',
-    (s.category || '').replace(/^\d+\.\s*/, ''),
+    cleanReportCategory(s.category || ''),
     normalizePersianDisplay(s.descriptionFa || ''),
     normalizePersianDisplay(s.operationalCapacity || ''),
     normalizePersianDisplay(s.summary || ''),
@@ -8946,7 +8949,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           detailSheet.getCell(sectionNumber, 1).alignment = { horizontal: 'right', vertical: 'middle' };
           const detailFields: Array<[string, string]> = [
             ['اسم برنامه', show.name || ''],
-            ['دسته‌بندی', (show.category || '').replace(/^\\d+\\.\\s*/, '')],
+            ['دسته‌بندی', cleanReportCategory(show.category || '')],
             ['کشور', show.country || ''],
             ['فرمت برنامه', normalizePersianDisplay(show.format || '')],
             ['منبع', show.source || ''],
@@ -9297,7 +9300,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                       <thead><tr><th style={{ background: '#075B3B', color: '#fff', padding: 10, textAlign: 'right' }}>عنوان بخش</th><th style={{ background: '#075B3B', color: '#fff', padding: 10, textAlign: 'right' }}>اطلاعات کامل برنامه‌ها</th></tr></thead>
                       <tbody>{shows.flatMap((show, showIndex) => {
                         const fields: Array<[string, string]> = [
-                          ['نام برنامه', show.name || ''], ['شماره برنامه', String(show.num ?? '')], ['ژانر', (show.category || '').replace(/^\\d+\\.\\s*/, '')],
+                          ['نام برنامه', show.name || ''], ['شماره برنامه', String(show.num ?? '')], ['ژانر', cleanReportCategory(show.category || '')],
                           ['کشور', show.country || ''], ['ساختار برنامه', show.format || ''], ['منبع', show.source || ''], ['اندازه', show.size || ''],
                           ['تماشاگر', show.viewers || ''], ['سبک', show.style || ''], ['جلوه‌ها', show.effects || ''], ['چیدمان', show.layout || ''],
                           ['عناصر', show.elements || ''], ['مصالح', show.materials || ''], ['رنگ‌ها', show.colors || ''], ['نورپردازی', show.lighting || ''],
