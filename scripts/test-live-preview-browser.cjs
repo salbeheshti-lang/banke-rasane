@@ -393,11 +393,11 @@ let browser;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) throw new Error('Cannot inspect fallback social cover');
         ctx.drawImage(image, 0, 0);
-        const border = [...ctx.getImageData(10, 540, 1, 1).data].slice(0, 3);
+        const border = [...ctx.getImageData(13, 540, 1, 1).data].slice(0, 3);
         const interior = [...ctx.getImageData(960, 540, 1, 1).data].slice(0, 3);
         return { dataUrl, border, interior };
       });
-      assert.match(fallbackCover.dataUrl, /^data:image\\/jpeg;base64,/i, 'Missing artwork must still produce a JPEG social cover');
+      assert.match(fallbackCover.dataUrl, /^data:image\/jpeg;base64,/i, 'Missing artwork must still produce a JPEG social cover');
       assert.ok(fallbackCover.dataUrl.length > 10_000, 'Fallback cover must include the branded artwork and logos');
       assert.ok(fallbackCover.border[0] > fallbackCover.border[1] && fallbackCover.border[1] > fallbackCover.border[2],
         'Fallback cover must retain the metallic-gold frame');
