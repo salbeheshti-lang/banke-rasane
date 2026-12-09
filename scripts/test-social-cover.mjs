@@ -38,11 +38,19 @@ assert.equal(fallbackMeta.height, 1080, 'image-less fallback height must be 1080
 assert(fallback.length > 10_000, 'image-less fallback must include its background and both official logos');
 const fallbackCenter = await sharp(fallback).extract({ left: 960, top: 540, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
 assert(fallbackCenter[1] > fallbackCenter[0], 'image-less fallback must use the emerald brand background');
+const fallbackTopEdge = await sharp(fallback).extract({ left: 0, top: 10, width: 1920, height: 10 }).removeAlpha().raw().toBuffer();
+let fallbackGoldPixels = 0;
+for (let i = 0; i < fallbackTopEdge.length; i += 3) {
+  const [red, green, blue] = fallbackTopEdge.subarray(i, i + 3);
+  if (red > green * 1.05 && green > blue * 1.1 && red > 100) fallbackGoldPixels += 1;
+}
+assert(fallbackGoldPixels > 1000, 'the image-less fallback must also retain the gold frame');
 
 const source = await readFile(new URL('../mini-services/api-service/social-cover.mjs', import.meta.url), 'utf8');
 assert(source.includes("asset('banke-rasane-logo.png')"), 'BankResaneh logo must be included');
 assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])"), 'organization logo must include white and color fallback variants');
-assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'the border must be a five-pixel gold outline');
+assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
+assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
 assert(source.includes('const logoTop = HEIGHT - 100'), 'the logo lockup must sit at the bottom edge');
 assert.doesNotMatch(source, /social-banner-template|plaqueSvg|film-strip|titleSvg|scrimSvg|fadeSvg/,
