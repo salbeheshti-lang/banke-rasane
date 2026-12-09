@@ -714,10 +714,10 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       if (page.blocked || pageDescription.length < 100 || !hasTitleMatch(pageText)) return null;
       return {
         type: 'international_page_metadata',
-        language: /[\\u0600-\\u06FF]/.test(pageText) ? 'fa' : 'en',
+        language: /[\u0600-\u06FF]/.test(pageText) ? 'fa' : 'en',
         title: pageTitle.slice(0, 300),
         url: pageUrl.href,
-        domain: pageUrl.hostname.replace(/^www\\./i, '').toLowerCase(),
+        domain: pageUrl.hostname.replace(/^www\./i, '').toLowerCase(),
         sourceClass: 'international_reference',
         text: pageDescription.slice(0, 2600),
         evidenceNote: 'Title and description were read from the linked public page; this is stronger than a search-result excerpt but still requires field-specific interpretation.',
