@@ -407,11 +407,12 @@ async function main() {
       viewerRowBeforeGrant?.jobTitle === undefined && viewerRowBeforeGrant?.avatar === undefined &&
       viewerRowBeforeGrant?.lastSeen === undefined,
       'regular admin sees their own profile but not other users’ private profile details by default');
-    const profileGrant = await request('/api/users?id=' + limitedAdminCreated.data.id, {
-      method: 'PUT', token,
+    // The manager, not a regular admin, decides which admin may see private profile data.
+    const profileGrantByManager = await request('/api/users?id=' + limitedAdminCreated.data.id, {
+      method: 'PUT', token: managerToken,
       body: JSON.stringify({ permissions: ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'view_activity', 'view_user_details', 'export_reports'] }),
     });
-    assert(profileGrant.status === 200, 'manager can grant the dedicated view_user_details permission to an admin');
+    assert(profileGrantByManager.status === 200, 'manager can grant the dedicated view_user_details permission to an admin');
     const limitedAdminUsersAfterGrant = await request('/api/users', { token: limitedAdminToken });
     const viewerRowAfterGrant = limitedAdminUsersAfterGrant.data.users?.find(user => user.username === 'genre_file_viewer');
     assert(viewerRowAfterGrant?.phone === '09120000002' && viewerRowAfterGrant?.name === 'Genre File Viewer' &&
