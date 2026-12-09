@@ -40,6 +40,7 @@ assert.ok(apiService.includes("if (!stored) return new Set(['export_reports'])")
 assert.ok(page.includes('{u.phone ? <span dir="ltr">📱 {u.phone}</span>') && page.includes('{u.jobTitle ? <span>💼 {u.jobTitle}</span>'), 'Manager user list displays phone and professional profile fields');
 assert.ok(page.includes("change_password: 'تغییر رمز عبور'") && page.includes("restore_show_field: 'بازیابی یک فیلد برنامه'"), 'Activity log labels password and field-restore events');
 assert.ok(page.includes("api.getActivity(100)") && page.includes("log.user_avatar") && page.includes("onClick={load}"), 'Activity log displays user avatars and supports refresh');
+assert.ok(read('src/lib/api.ts').includes("getApiUrl('api/users'), { cache: 'no-store' }") && read('src/lib/api.ts').includes("request<{ logs: any[] }>(url, { cache: 'no-store' })"), 'User list and activity log always fetch fresh server data');
 assert.ok(page.includes("به‌روزرسانی فهرست کاربران"), 'User list supports refreshing profiles updated by another account');
 assert.ok(apiService.includes('CREATE TABLE IF NOT EXISTS show_revisions') && apiService.includes('changed_fields') && apiService.includes('before_json') && apiService.includes('after_json'), 'API persists field-level show revisions');
 assert.ok(apiService.includes('const showHistoryMatch = pathname.match(') && apiService.includes('history$/)') && apiService.includes("method === 'POST'") && apiService.includes('Restored field'), 'API exposes authenticated field-level history and restore endpoints');
