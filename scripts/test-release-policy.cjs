@@ -90,6 +90,10 @@ assert(api.includes("getChat?chat_id=") && api.includes("getChatMember?chat_id="
 assert(api.includes('SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (')
   && api.includes('Caption is composed only from persisted archive fields'), 'published text and media must be rebuilt from all saved archive fields');
 assert(api.includes('buildArchiveSocialCaption') && api.includes('operational_capacity'), 'caption must include complete descriptions and operational capacity');
+assert(api.includes("if (rows.length === 1 && !hasImage)") &&
+  api.includes('single-program branded cover missing; text-only fallback refused') &&
+  api.includes("method=' + methodName + '; image=' + hasImage + '; video=' + hasVideo"),
+  'a single-program post must never silently degrade to text-only and its sent media method must be audited');
 assert(api.includes("platform === 'bale' ? 4096"), 'Bale must use its long single-post caption budget');
 assert(page.includes("localStorage.removeItem('bankresaneh_bot_config_v1')"), 'legacy browser-stored bot tokens must be purged');
 assert(api.includes("destination === 'official'"));
