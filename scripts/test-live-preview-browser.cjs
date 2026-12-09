@@ -424,7 +424,13 @@ let browser;
         context.fillRect(195, 995, 10, 10);
         const compose = window.__bankresanehComposeSocialCover;
         if (typeof compose !== 'function') throw new Error('The live social-cover composer is unavailable');
-        const dataUrl = await compose({ coverDataUrl: sample.toDataURL('image/png'), organizationLogoUrl: '/client-logo-white.png' });
+        const coverDataUrl = sample.toDataURL('image/png');
+        const dataUrl = await compose({ coverDataUrl, organizationLogoUrl: '/client-logo-white.png' });
+        const withIgnoredTitleDataUrl = await compose({
+          coverDataUrl,
+          organizationLogoUrl: '/client-logo-white.png',
+          programName: 'این عنوان نباید روی عکس واقعی درج شود',
+        });
         const image = new Image();
         image.src = dataUrl;
         await image.decode();
@@ -442,9 +448,11 @@ let browser;
         }
         const center = [...checkContext.getImageData(1229, 720, 1, 1).data].slice(0, 3);
         const lowerLeft = [...checkContext.getImageData(200, 1000, 1, 1).data].slice(0, 3);
-        return { dataUrl, goldPixels, center, lowerLeft };
+        return { dataUrl, withIgnoredTitleDataUrl, goldPixels, center, lowerLeft };
       });
       assert.match(socialCover.dataUrl, /^data:image\/jpeg;base64,/i, 'Live social preview must produce a JPEG cover');
+      assert.equal(socialCover.dataUrl, socialCover.withIgnoredTitleDataUrl,
+        'Programme name must never be composited onto a real programme photograph');
       const socialBytes = Buffer.from(socialCover.dataUrl.split(',')[1], 'base64');
       assert.equal(socialBytes[0], 0xff, 'Live social cover must start with JPEG SOI');
       assert.equal(socialBytes[1], 0xd8, 'Live social cover must start with JPEG SOI');
