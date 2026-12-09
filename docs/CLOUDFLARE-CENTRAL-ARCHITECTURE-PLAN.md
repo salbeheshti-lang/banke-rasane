@@ -53,10 +53,10 @@ B2 setup requires a dedicated bucket and application key with only the required 
 2. Inventory every table, index, foreign key, migration/compatibility rule, auth/session behavior, report setting, activity record and file reference in the current Bun API.
 3. Create a versioned D1 schema and a separate Cloudflare API adapter. Preserve current authorization semantics and role rules; do not transplant the legacy Worker auth implementation.
 4. Build an export/import utility that maps SQLite rows to D1 and media files to Backblaze B2. Make it idempotent and produce row counts plus checksums for verification.
-5. Import a copy of QA data into isolated D1/R2 test resources. Compare counts, representative full records, users/roles, images, attachments, reports and audit history.
+5. Import a copy of QA data into isolated isolated D1/B2 test resources. Compare counts, representative full records, users/roles, images, attachments, reports and audit history.
 6. Run the same API contract tests against both backends. Exercise create/edit/delete, login/session expiry, permission checks, search, image replacement, PDF/Excel, social publishing and backups.
 7. Add a reversible cutover switch. During validation, the existing SQLite backend remains authoritative. Do not dual-write production data until consistency and failure recovery are tested.
-8. Point QA PWA and one test EXE/APK at the D1/R2 API. Verify that a manager edit is visible on every client and survives Worker redeploys and client reinstalls.
+8. Point QA PWA and one test EXE/APK at the D1/B2 API. Verify that a manager edit is visible on every client and survives Worker redeploys and client reinstalls.
 9. Only after user acceptance, take a final backup, perform the controlled production migration, and point all released clients to the single central API.
 10. Keep scheduled backups, restore drills, storage usage alerts and a documented rollback procedure.
 
