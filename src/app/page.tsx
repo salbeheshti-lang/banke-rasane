@@ -5742,7 +5742,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             >
               {programAnalysisLoading ? '⏳ در حال تحلیل اطلاعات برنامه…' : '✦ تحلیل هوشمند خودِ برنامه'}
             </button>
-            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>۱۲ فیلد و ارتباط میان آن‌ها تحلیل می‌شوند؛ هیچ اطلاعاتی خودکار تغییر نمی‌کند.</span>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>۱۲ فیلد اصلی به‌علاوه فرمت برنامه و ارتباط میان آن‌ها ارزیابی می‌شوند؛ هیچ اطلاعاتی خودکار تغییر نمی‌کند.</span>
           </div>
           {programAnalysisPreview && (
             <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(16,185,129,0.35)' }}>
