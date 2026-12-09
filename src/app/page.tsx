@@ -38,7 +38,7 @@ if (typeof window !== 'undefined') {
 // preview. It exercises the exact same canvas composer as the social modal.
 if (typeof window !== 'undefined') {
   (window as unknown as { __bankresanehComposeSocialCover?: unknown }).__bankresanehComposeSocialCover =
-    async (input: { coverDataUrl: string; organizationLogoUrl?: string }) => {
+    async (input: { coverDataUrl?: string; organizationLogoUrl?: string }) => {
       const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
         const image = new window.Image();
         image.onload = () => resolve(image);
@@ -46,7 +46,7 @@ if (typeof window !== 'undefined') {
         image.src = src;
       });
       const [cover, organizationLogo] = await Promise.all([
-        loadImage(input.coverDataUrl),
+        input.coverDataUrl ? loadImage(input.coverDataUrl) : Promise.resolve(null),
         loadImage(input.organizationLogoUrl || CLIENT_BRANDING.logoWhitePath).catch(() =>
           loadImage(CLIENT_BRANDING.logoColorPath)),
       ]);
@@ -7683,8 +7683,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           resolveImageSource(directProgramLogoUrl),
           resolveOrganizationLogo(),
         ]);
-        if (!cover) throw new Error('تصویر اصلی برنامه بارگذاری نشد؛ کاور بدون تصویر ساخته نمی‌شود.');
         if (!organizationLogo) throw new Error('لوگوی سازمان بارگذاری نشد؛ کاور بدون نشان رسمی ساخته نمی‌شود.');
+        // Missing programme artwork is valid: the composer creates the
+        // approved branded fallback background with the gold frame and logos.
         const canvas = await composeSocialCover16x9({
           cover,
           programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
@@ -7846,7 +7847,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     // ── Compose the cinematic 16:9 cover (1920×1080). ──
     let canvas: HTMLCanvasElement;
     try {
-      if (!cover) throw new Error('تصویر اصلی برنامه بارگذاری نشد.');
+      // A missing programme image/video uses the branded fallback background.
       if (!organizationLogoImage) throw new Error('لوگوی سازمان بارگذاری نشد.');
       canvas = await composeSocialCover16x9({
         cover,
