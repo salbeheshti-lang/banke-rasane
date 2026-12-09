@@ -8761,7 +8761,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     index + 1,
     s.num ?? '',
     s.name || '',
-    (s.category || '').replace(/^\\d+\\.\\s*/, ''),
+    (s.category || '').replace(/^\d+\.\s*/, ''),
     s.country || '',
     s.format || '',
     s.size || '',
@@ -8846,10 +8846,10 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           console.warn('[excel-export] official logos unavailable; continue without logos:', logoLoadError);
         }
         sheet.mergeCells('A1:B3');
-        sheet.mergeCells('C1:H1');
-        sheet.mergeCells('C2:H2');
-        sheet.mergeCells('C3:H3');
-        sheet.mergeCells('I1:K3');
+        sheet.mergeCells('C1:G1');
+        sheet.mergeCells('C2:G2');
+        sheet.mergeCells('C3:G3');
+        sheet.mergeCells('H1:I3');
         sheet.getCell('C1').value = 'بانک رسانه';
         sheet.getCell('C1').font = { name: 'Vazirmatn', bold: true, size: 20, color: { argb: 'FF075B3B' } };
         sheet.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
@@ -8992,7 +8992,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         try {
           if (appLogoId !== null && orgLogoId !== null) {
             sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
-            sheet.addImage(orgLogoId, { tl: { col: 9, row: 0 }, ext: { width: 112, height: 80 } });
+            sheet.addImage(orgLogoId, { tl: { col: 7, row: 0 }, ext: { width: 112, height: 80 } });
             buffer = await workbook.xlsx.writeBuffer();
             const verificationWorkbook = new ExcelJS.Workbook();
             await verificationWorkbook.xlsx.load(buffer);
