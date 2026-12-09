@@ -109,7 +109,9 @@ function drawFallbackProgramName(ctx: CanvasRenderingContext2D, name: string | u
   ctx.direction = 'rtl';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '700 64px Tahoma, Arial, sans-serif';
+  ctx.font = label.length > 32
+    ? '700 52px Tahoma, Arial, sans-serif'
+    : '700 64px Tahoma, Arial, sans-serif';
   ctx.fillStyle = '#FFF3C4';
   ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
   ctx.shadowBlur = 18;
