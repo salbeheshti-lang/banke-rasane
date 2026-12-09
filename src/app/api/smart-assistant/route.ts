@@ -82,8 +82,8 @@ async function requestModelJson(config: ReturnType<typeof getModelConfiguration>
     };
     return {
       parsed: parseModelJsonContent(payload.choices?.[0]?.message?.content),
-      provider: modelResult.provider,
-      model: modelResult.model,
+      provider: 'openai-compatible',
+      model: config.model,
     };
   }
 
@@ -251,8 +251,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       analysisAvailable: true,
-      provider: 'openai-compatible',
-      model: config.model,
+      provider: modelResult.provider,
+      model: modelResult.model,
       fieldReviews,
       suggestions,
       descriptionDecision,
