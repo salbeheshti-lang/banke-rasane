@@ -8428,6 +8428,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const pdfObjectUrlRef = useRef<string | null>(null);
   const [savedReportSettings, setSavedReportSettings] = useState<{ title?: string; subtitle?: string; organization?: string; reportText?: string } | null>(null);
   const [excelPage, setExcelPage] = useState(0);
+  const [excelSheet, setExcelSheet] = useState<'archive' | 'details'>('archive');
   // Editable report fields — the admin/manager can tweak title, subtitle,
   // organization and the default report text right in the export modal, then
   // refresh the preview or save them as the new defaults.
@@ -9026,7 +9027,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             detailSheet.getCell(rowNumber, 3).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
             detailSheet.getCell(rowNumber, 1).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
             detailSheet.getCell(rowNumber, 3).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
-            if (/^https?:\\/\\//i.test(value)) {
+            if (/^https?:\/\//i.test(value)) {
               detailSheet.getCell(rowNumber, 3).value = { text: value, hyperlink: value, tooltip: value } as any;
               detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF0563C1' }, underline: true };
             }
@@ -9282,6 +9283,10 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                 <span className="px-2 py-1" style={{ border: '1px solid #C9D2CC' }}>A1</span><span style={{ color: '#64748B' }}>fx</span>
                 <span className="px-2 py-1 flex-1" style={{ border: '1px solid #DCE2DE' }}>بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی</span>
               </div>
+              <div className="flex items-center gap-1 px-3 pt-2" style={{ background: '#F8F9FA', borderBottom: '1px solid #D7DCE0' }}>
+                <button type="button" onClick={() => setExcelSheet('archive')} className="px-3 py-2 text-xs font-bold" style={{ background: excelSheet === 'archive' ? '#fff' : 'transparent', color: '#217346', borderBottom: excelSheet === 'archive' ? '2px solid #217346' : '2px solid transparent' }}>آرشیو برنامه‌ها</button>
+                <button type="button" onClick={() => setExcelSheet('details')} className="px-3 py-2 text-xs font-bold" style={{ background: excelSheet === 'details' ? '#fff' : 'transparent', color: '#217346', borderBottom: excelSheet === 'details' ? '2px solid #217346' : '2px solid transparent' }}>جزئیات کامل برنامه‌ها</button>
+              </div>
               <div style={{ maxHeight: '58vh', overflow: 'auto', background: '#fff' }}>
                 <div style={{ minWidth: 'max-content' }}>
                   <div className="grid items-center" style={{ gridTemplateColumns: '42px 1fr', background: '#fff', borderBottom: '1px solid #DCE5DF' }}>
@@ -9293,6 +9298,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                     </div>
                   </div>
                   <div style={{ height: 12, background: '#fff', borderBottom: '1px solid #E5E7EB' }} />
+                  {excelSheet === 'archive' ? (
                   <table style={{ width: excelPreviewWidths.reduce((sum, width) => sum + width, 42), tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 11, color: '#172B22', direction: 'rtl' }}>
                     <colgroup><col style={{ width: 42 }} />{excelPreviewWidths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>
                     <thead>
@@ -9324,10 +9330,29 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                       })}
                     </tbody>
                   </table>
+                  ) : (
+                    <table style={{ width: 1100, tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 12, color: '#172B22', direction: 'rtl' }}>
+                      <colgroup><col style={{ width: 220 }} /><col style={{ width: 880 }} /></colgroup>
+                      <thead><tr><th style={{ background: '#075B3B', color: '#fff', padding: 10, textAlign: 'right' }}>عنوان بخش</th><th style={{ background: '#075B3B', color: '#fff', padding: 10, textAlign: 'right' }}>اطلاعات کامل برنامه‌ها</th></tr></thead>
+                      <tbody>{shows.flatMap((show, showIndex) => {
+                        const fields: Array<[string, string]> = [
+                          ['نام برنامه', show.name || ''], ['شماره برنامه', String(show.num ?? '')], ['ژانر', (show.category || '').replace(/^\\d+\\.\\s*/, '')],
+                          ['کشور', show.country || ''], ['ساختار برنامه', show.format || ''], ['منبع', show.source || ''], ['اندازه', show.size || ''],
+                          ['تماشاگر', show.viewers || ''], ['سبک', show.style || ''], ['جلوه‌ها', show.effects || ''], ['چیدمان', show.layout || ''],
+                          ['عناصر', show.elements || ''], ['مصالح', show.materials || ''], ['رنگ‌ها', show.colors || ''], ['نورپردازی', show.lighting || ''],
+                          ['ظرفیت بهره‌برداری', show.operationalCapacity || ''], ['خلاصه / توضیحات دکور', show.summary || ''], ['توضیحات فارسی', show.descriptionFa || ''],
+                          ['برچسب‌ها', (show.tags || []).join('، ')], ['لینک یوتیوب', show.youtube || ''], ['IMDb', show.imdb || ''], ['ویکی‌پدیا', show.wikipedia || ''],
+                          ['متن انتشار', show.socialPost || ''], ['تصاویر', [...(show.programImages || []), ...(show.images || [])].map((v) => v.startsWith('data:') ? 'تصویر ذخیره‌شده' : v).join(' | ')],
+                          ['ویدئوها', (show.videos || []).join(' | ')], ['فیلم', show.isFilm ? 'بله' : 'خیر'], ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
+                        ];
+                        return [<tr key={'title-' + showIndex}><td colSpan={2} style={{ background: '#E8F1EC', fontWeight: 800, padding: 10, border: '1px solid #DCE5DF' }}>{(showIndex + 1).toLocaleString('fa-IR')} ـ {show.name || 'بدون نام'}</td></tr>, ...fields.map(([label, value], fieldIndex) => <tr key={showIndex + '-' + fieldIndex}><td style={{ background: '#F0F5F2', fontWeight: 700, padding: 9, border: '1px solid #E2E8F0', verticalAlign: 'top' }}>{label}</td><td style={{ padding: 9, border: '1px solid #E2E8F0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.8, verticalAlign: 'top' }}>{value || '—'}</td></tr>)];
+                      })}</tbody>
+                    </table>
+                  )}
                 </div>
               </div>
               <div className="p-2 flex items-center justify-between gap-3 text-xs" style={{ background: '#F8F9FA', color: '#334155', borderTop: '1px solid #D7DCE0' }}>
-                <span className="px-3 py-1" style={{ background: '#fff', borderBottom: '2px solid #217346' }}>آرشیو برنامه‌ها</span>
+                <span className="px-3 py-1" style={{ background: '#fff', borderBottom: '2px solid #217346' }}>{excelSheet === 'archive' ? 'آرشیو برنامه‌ها' : 'جزئیات کامل برنامه‌ها'}</span>
                 <div className="flex items-center gap-2">
                   <button onClick={() => setExcelPage((page) => Math.max(0, page - 1))} disabled={excelPage === 0} className="px-3 py-2 rounded-lg text-xs font-bold" style={{ background: excelPage === 0 ? '#E2E8F0' : '#D1FAE5', color: '#075B3B', opacity: excelPage === 0 ? 0.5 : 1 }}>صفحه قبل</button>
                   <span>{'صفحه ' + (excelPage + 1).toLocaleString('fa-IR') + ' از ' + excelPageCount.toLocaleString('fa-IR') + ' — همهٔ ردیف‌ها در فایل نهایی هستند'}</span>
