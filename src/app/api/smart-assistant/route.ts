@@ -1,17 +1,82 @@
 import { NextRequest, NextResponse } from 'next/server';
-import ZAI from 'z-ai-web-dev-sdk';
 import { gatePermissionAny } from '@/lib/server-auth';
 import { fixZwnj } from '@/lib/persian-text';
-import { translateWithGoogle } from '@/lib/translation-fallback';
 
 export const runtime = 'nodejs';
 
-const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
-
-const ALLOWED_FIELDS = new Set([
+const ALLOWED_FIELDS = [
   'name', 'descriptionFa', 'summary', 'category', 'source', 'country',
   'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity',
-]);
+] as const;
+type FieldKey = typeof ALLOWED_FIELDS[number];
+type ReviewStatus = 'adequate' | 'needs_update' | 'unverified' | 'missing';
+
+const FIELD_LABELS: Record<FieldKey, string> = {
+  name: 'نام برنامه',
+  descriptionFa: 'توضیحات فارسی',
+  summary: 'خلاصه',
+  category: 'دسته‌بندی',
+  source: 'شبکه یا منبع پخش',
+  country: 'کشور',
+  style: 'سبک دکور',
+  layout: 'چیدمان',
+  elements: 'عناصر دکور',
+  materials: 'مواد و مصالح',
+  colors: 'رنگ‌ها',
+  operationalCapacity: 'ظرفیت بهره‌برداری',
+};
+
+const cleanText = (value: unknown, maxLength = 2000) =>
+  typeof value === 'string' ? fixZwnj(value.trim()).slice(0, maxLength) : '';
+
+function getModelConfiguration() {
+  const baseUrl = String(process.env.BANKRESANEH_AI_BASE_URL || '').trim().replace(/\\/+$/, '');
+  const apiKey = String(process.env.BANKRESANEH_AI_API_KEY || '').trim();
+  const model = String(process.env.BANKRESANEH_AI_MODEL || '').trim();
+  if (!baseUrl || !apiKey || !model) return null;
+  try {
+    const url = new URL(baseUrl);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
+  } catch {
+    return null;
+  }
+  return { baseUrl, apiKey, model };
+}
+
+async function requestModelJson(config: NonNullable<ReturnType<typeof getModelConfiguration>>, messages: Array<{ role: 'system' | 'user'; content: string }>) {
+  const response = await fetch(config.baseUrl + '/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + config.apiKey,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      model: config.model,
+      messages,
+      temperature: 0.1,
+      max_tokens: 5000,
+    }),
+    signal: AbortSignal.timeout(60_000),
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    console.error('[smart-assistant] provider returned HTTP', response.status);
+    throw new Error('AI_PROVIDER_HTTP_' + response.status);
+  }
+  const payload = await response.json() as {
+    choices?: Array<{ message?: { content?: unknown } }>;
+  };
+  const message = payload.choices?.[0]?.message?.content;
+  const raw = typeof message === 'string'
+    ? message.trim()
+    : Array.isArray(message)
+      ? message.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('').trim()
+      : '';
+  if (!raw) throw new Error('AI_PROVIDER_EMPTY_RESPONSE');
+  const jsonText = raw.replace(/^\`\`\`(?:json)?\\s*/i, '').replace(/\\s*\`\`\`$/, '');
+  return JSON.parse(jsonText);
+}
 
 export async function POST(request: NextRequest) {
   const gate = await gatePermissionAny(request, 'add_shows', 'edit_shows');
@@ -22,10 +87,16 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let fallbackBody: any = null;
+  const config = getModelConfiguration();
+  if (!config) {
+    return NextResponse.json({
+      error: 'سرویس مدل دستیار هوشمند روی Preview پیکربندی نشده است؛ تا زمان اتصال مدل، هیچ نتیجه‌ای به‌عنوان تحلیل یا کافی‌بودن اطلاعات نمایش داده نمی‌شود.',
+      code: 'AI_PROVIDER_NOT_CONFIGURED',
+    }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+  }
+
   try {
     const body = await request.json();
-    fallbackBody = body;
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.slice(0, 1500) : '';
@@ -37,52 +108,92 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'ابتدا نام برنامه یا لینک معتبر منبع را وارد کنید.' }, { status: 400 });
     }
 
-    const zai = await ZAI.create();
-    const completion = await zai.chat.completions.create({
-      messages: [
-        {
-          role: 'system',
-          content: [
-            'تو دستیار پژوهشی و ویراستار آرشیو تخصصی برنامه‌های تلویزیونی «بانک رسانه» هستی.',
-            'داده‌های ورودی شامل فرم فعلی، اطلاعات لینک اصلی و بسته پژوهش خارجی است که می‌تواند شامل کاتالوگ عمومی TVmaze، ویکی‌پدیا، ویکی‌داده و نتایج جست‌وجوی بین‌المللی باشد. منابع صداوسیما و رسانه‌ها یا پخش‌کننده‌های داخلی در دامنه پژوهش نیستند. نتایج جست‌وجو فقط عنوان، نشانی و خلاصه هستند و نباید متن کامل صفحه یا واقعیت مستقلاً تأییدشده معرفی شوند. بین رکورد ساختاریافته کاتالوگ، متن دانشنامه و سرنخ جست‌وجو تفاوت بگذار. فقط منابع واقعاً موجود در ورودی را بررسی‌شده اعلام کن و هرگز ادعای بررسی صفحه‌ای را که متنش ارائه نشده نکن.',
-            'اطلاعات هر فیلد را جداگانه ارزیابی کن: داده کامل و سازگار فعلی را حفظ کن؛ فقط فیلد ناقص یا دارای تناقض روشن را با شواهد مرتبط پیشنهاد اصلاح بده. صرفاً برای یکسان‌سازی لحن یا طول، اطلاعات درست را بازنویسی نکن. متن لینک اصلی به‌تنهایی مرجع قطعی نیست؛ اگر با شواهد مستقل ناسازگار است، تناقض را گزارش کن.',
-            'برای هر پیشنهاد مهم، evidence را با نشانی دقیق منبع و توضیح اینکه کدام گزاره را پشتیبانی می‌کند پر کن. اگر دو منبع تعارض دارند، هر دو را ذکر کن و مقدار قطعی نساز. اگر مدرک کافی نیست، آن فیلد را در missing یا warnings بگذار.',
-            'اگر سال پخش، شبکه، نام عوامل، تعداد قسمت‌ها، ظرفیت یا جزئیات دیگر در شواهد موجود نیست، آن را حدس نزن. داده‌های غیرمرتبط یا مربوط به عنوان مشابه را رد کن.',
-            'اگر داده منبع با فرم تناقض دارد، مقدار فعلی را بی‌صدا جایگزین نکن؛ تناقض را توضیح بده و مقدار پیشنهادی را با دلیل ثبت کن.',
-            'ابتدا کامل‌بودن توضیحات فعلی را ارزیابی کن. اگر توضیحات فعلی روشن، کافی و کامل است، حتماً descriptionDecision را keep قرار بده و هیچ descriptionFa در suggestions برنگردان؛ توضیح بده نیازی به تغییر نیست. اگر لینک فقط عکس/پوستر/تصویر یا شناسه تصویر اضافه می‌کند و متن توضیحی معتبر تازه ندارد، توضیحات فعلی را حفظ کن حتی اگر سایر اطلاعات ناقص باشند. لینک عکس به‌تنهایی دلیل بازنویسی توضیحات نیست. فقط وقتی متن توضیحی معتبر و مرتبطی در sourceInfo وجود دارد یا توضیحات فعلی واقعاً ناقص/اشتباه است، پیشنهاد تغییر توضیحات بده. توضیحات را فارسی روان، دقیق، بی‌طرف و بدون تبلیغات بنویس. از نیم‌فاصله درست استفاده کن. جزئیات ساختگی، عوامل، تاریخ، شبکه یا ظرفیت نساز.',
-            'فقط JSON معتبر و بدون markdown برگردان با ساختار: {"descriptionDecision":"keep|revise|insufficient_evidence","descriptionReason":"توضیح کوتاه فارسی","suggestions":{"name":"","descriptionFa":"","summary":"","category":"","source":"","country":"","style":"","layout":"","elements":"","materials":"","colors":"","operationalCapacity":""},"warnings":[],"missing":[],"evidence":[{"field":"","source":"","note":""}]}. اگر تصمیم keep است descriptionFa را در suggestions نیاور.',
-            'در suggestions فقط فیلدهایی را بیاور که واقعاً پیشنهادی برایشان داری. مقادیر باید رشته باشند. evidence باید فقط به sourceInfo یا current ارجاع دهد.',
-          ].join('\n'),
-        },
-        { role: 'user', content: payload },
-      ],
-      thinking: { type: 'disabled' },
+    const systemPrompt = [
+      'تو دستیار پژوهشی و ارزیاب کیفیت آرشیو تخصصی برنامه‌های تلویزیونی «بانک رسانه» هستی.',
+      'وظیفه تو فقط کنترل وجود یا خالی بودن فیلدها نیست؛ باید کیفیت، دقت، جزئیات، سازگاری و کفایت هر فیلد را جداگانه بررسی کنی.',
+      'تمام ۱۲ فیلد زیر باید در fieldReviews ارزیابی شوند: name, descriptionFa, summary, category, source, country, style, layout, elements, materials, colors, operationalCapacity.',
+      'وجود متن در یک فیلد به‌تنهایی به معنی کافی یا درست بودن آن نیست. توضیحات را از نظر معرفی دقیق ماهیت برنامه، موضوع، قالب، شیوه اجرا و تمایز آن از برنامه‌های مشابه ارزیابی کن؛ اگر متن کلی، تبلیغاتی، تکراری، مبهم، بسیار کوتاه یا ناسازگار است، با شواهد کافی پیشنهاد اصلاح بده.',
+      'برای سبک، چیدمان، عناصر دکور، مواد، رنگ‌ها و ظرفیت بهره‌برداری نیز وجود مقدار را کافی تلقی نکن؛ میزان مشخص‌بودن و سازگاری آن با شواهد را بررسی کن.',
+      'اگر فیلد خالی است و شواهد معتبر برای تکمیل آن وجود دارد، status را needs_update قرار بده و پیشنهاد مستند بده. اگر خالی است و مدرک کافی نیست، missing قرار بده. اگر فیلد پر است اما شواهد مستقل برای تأیید آن وجود ندارد، unverified قرار بده؛ هرگز صرفاً به دلیل وجود متن، آن را adequate اعلام نکن.',
+      'فقط وقتی status=adequate مجاز است که مقدار فعلی روشن و کافی باشد و شواهد موجود آن را نقض نکنند. اگر شواهد برای قضاوت کافی نیست، unverified را انتخاب کن، نه adequate.',
+      'اگر داده‌ها ناقص یا متناقض‌اند، دقیقاً توضیح بده چه چیزی نامعلوم یا متناقض است. هیچ سال، شبکه، کشور، عامل، تعداد قسمت، ظرفیت یا مشخصه‌ای را حدس نزن.',
+      'منابع ورودی ممکن است شامل رکورد ساختاریافته کاتالوگ، متن دانشنامه و خلاصه نتایج جست‌وجو باشند. خلاصه جست‌وجو را متن کامل صفحه یا تأیید مستقل معرفی نکن. فقط منابع واقعاً موجود در ورودی را ذکر کن.',
+      'برای هر پیشنهاد، evidence باید به منبع واقعی موجود در sourceInfo.research.sources یا داده ساختاریافته sourceInfo اشاره کند و توضیح دهد کدام گزاره را پشتیبانی می‌کند. اگر مدرک کافی نیست، پیشنهاد نساز و فیلد را unverified یا missing ثبت کن.',
+      'توضیحات فعلی را فقط وقتی keep کن که واقعاً دقیق، کافی و بدون تناقض باشند. لینک عکس یا پوستر به‌تنهایی دلیل بازنویسی توضیحات نیست، اما مانع ارزیابی سایر فیلدها هم نیست.',
+      'پیشنهادها باید فارسی روان، بی‌طرف، دقیق و با نیم‌فاصله درست باشند. نام اصلی برنامه را بی‌دلیل ترجمه نکن.',
+      'فقط JSON معتبر و بدون markdown برگردان. ساختار: {"fieldReviews":[{"field":"descriptionFa","status":"adequate|needs_update|unverified|missing","reason":"توضیح فارسی","suggestion":"متن پیشنهادی اختیاری"}],"descriptionDecision":"keep|revise|insufficient_evidence","descriptionReason":"توضیح فارسی","suggestions":{"descriptionFa":"..."},"warnings":[],"missing":[],"evidence":[{"field":"","source":"","note":""}]}.',
+      'fieldReviews باید دقیقاً برای هر ۱۲ فیلد یک مورد داشته باشد. در suggestions فقط فیلدهای قابل اصلاح را بیاور. اگر برای فیلدی suggestion می‌دهی، status آن باید needs_update باشد و همان پیشنهاد در suggestions نیز قرار گیرد.',
+      'descriptionDecision فقط بر اساس ارزیابی descriptionFa تعیین شود: adequate یعنی keep، needs_update همراه پیشنهاد مستند یعنی revise، و unverified یا missing یعنی insufficient_evidence.',
+    ].join('\\n');
+
+    const parsed = await requestModelJson(config, [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: payload },
+    ]);
+
+    const rawSuggestions = parsed?.suggestions && typeof parsed.suggestions === 'object' ? parsed.suggestions : {};
+    const rawReviews = Array.isArray(parsed?.fieldReviews) ? parsed.fieldReviews : [];
+    const reviewMap = new Map<string, any>();
+    for (const review of rawReviews) {
+      if (review && ALLOWED_FIELDS.includes(review.field) &&
+          ['adequate', 'needs_update', 'unverified', 'missing'].includes(review.status)) {
+        reviewMap.set(review.field, review);
+      }
+    }
+
+    const suggestions: Record<string, string> = {};
+    for (const field of ALLOWED_FIELDS) {
+      const review = reviewMap.get(field);
+      const value = cleanText(rawSuggestions[field], field === 'descriptionFa' ? 5000 : 2000);
+      if (review?.status === 'needs_update' && value) suggestions[field] = value;
+    }
+
+    const fieldReviews = ALLOWED_FIELDS.map((field) => {
+      const review = reviewMap.get(field);
+      if (!review) {
+        return {
+          field,
+          label: FIELD_LABELS[field],
+          status: String(current[field] || '').trim() ? 'unverified' as const : 'missing' as const,
+          reason: 'مدل برای این فیلد ارزیابی معتبر ارائه نکرد؛ نتیجه قطعی نیست.',
+        };
+      }
+      return {
+        field,
+        label: FIELD_LABELS[field],
+        status: review.status as ReviewStatus,
+        reason: cleanText(review.reason, 500) || 'دلیل کافی ارائه نشده است.',
+        suggestion: suggestions[field] || undefined,
+      };
     });
 
-    const raw = String(completion.choices?.[0]?.message?.content || '').trim();
-    const jsonText = raw.replace(/^\`\`\`(?:json)?\s*/i, '').replace(/\s*\`\`\`$/, '');
-    const parsed = JSON.parse(jsonText);
-    const descriptionDecision = ['keep', 'revise', 'insufficient_evidence'].includes(parsed?.descriptionDecision)
-      ? parsed.descriptionDecision
-      : 'insufficient_evidence';
-    const descriptionReason = typeof parsed?.descriptionReason === 'string'
-      ? fixZwnj(parsed.descriptionReason.trim()).slice(0, 500)
-      : '';
-    const suggestions: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed?.suggestions || {})) {
-      if (!ALLOWED_FIELDS.has(key) || typeof value !== 'string') continue;
-      if (key === 'descriptionFa' && descriptionDecision !== 'revise') continue;
-      const clean = fixZwnj(value.trim()).slice(0, key === 'descriptionFa' ? 5000 : 2000);
-      if (clean) suggestions[key] = clean;
-    }
-    const warnings = Array.isArray(parsed?.warnings) ? parsed.warnings.filter((v: unknown) => typeof v === 'string').slice(0, 12) : [];
-    const missing = Array.isArray(parsed?.missing) ? parsed.missing.filter((v: unknown) => typeof v === 'string').slice(0, 12) : [];
+    const descriptionReview = fieldReviews.find((review) => review.field === 'descriptionFa');
+    const descriptionDecision = descriptionReview?.status === 'adequate' ? 'keep'
+      : descriptionReview?.status === 'needs_update' && !!suggestions.descriptionFa ? 'revise'
+        : 'insufficient_evidence';
+    const descriptionReason = cleanText(parsed?.descriptionReason, 500) ||
+      cleanText(descriptionReview?.reason, 500) || 'برای نتیجه‌گیری درباره توضیحات شواهد کافی ارائه نشد.';
+
+    const warnings = Array.isArray(parsed?.warnings)
+      ? parsed.warnings.map((value: unknown) => cleanText(value, 500)).filter(Boolean).slice(0, 12)
+      : [];
+    const missing = Array.isArray(parsed?.missing)
+      ? parsed.missing.map((value: unknown) => cleanText(value, 200)).filter(Boolean).slice(0, 12)
+      : [];
     const evidence = Array.isArray(parsed?.evidence)
-      ? parsed.evidence.filter((v: any) => v && typeof v.field === 'string' && typeof v.note === 'string')
-        .slice(0, 20).map((v: any) => ({ field: v.field.slice(0, 80), source: String(v.source || '').slice(0, 300), note: v.note.slice(0, 500) }))
+      ? parsed.evidence.filter((value: any) => value && typeof value.field === 'string' && typeof value.note === 'string')
+        .slice(0, 20).map((value: any) => ({
+          field: cleanText(value.field, 80),
+          source: cleanText(value.source, 300),
+          note: cleanText(value.note, 500),
+        }))
       : [];
 
     return NextResponse.json({
+      analysisAvailable: true,
+      provider: 'openai-compatible',
+      model: config.model,
+      fieldReviews,
       suggestions,
       descriptionDecision,
       descriptionReason,
@@ -90,69 +201,14 @@ export async function POST(request: NextRequest) {
       missing,
       evidence,
       sourceUrl,
-      sourceTitle: String(sourceInfo.title || '').slice(0, 300),
-      note: 'این خروجی پیشنهاد دستیار است، نه تأیید مستقل واقعیت‌ها. پیش از اعمال، منبع و متن را بررسی کنید.',
+      sourceTitle: cleanText(sourceInfo.title, 300),
+      note: 'هر ۱۲ فیلد جداگانه ارزیابی شدند. وضعیت «تأییدنشده» به معنی درست یا کافی بودن اطلاعات نیست؛ پیشنهادها فقط با شواهد قابل مشاهده ارائه می‌شوند و هیچ تغییری خودکار اعمال نشده است.',
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    console.error('[smart-assistant] review failed', error instanceof Error ? error.message : 'unknown');
-    // Keep the research workflow testable even when the hosted language-model
-    // credential/configuration is unavailable. This fallback never invents
-    // facts: it only proposes title/description/summary values already present
-    // in the extracted source metadata, translating foreign text when possible.
-    const current = fallbackBody?.current && typeof fallbackBody.current === 'object' ? fallbackBody.current : {};
-    const sourceInfo = fallbackBody?.sourceInfo && typeof fallbackBody.sourceInfo === 'object' ? fallbackBody.sourceInfo : {};
-    const sourceUrl = typeof fallbackBody?.sourceUrl === 'string' ? fallbackBody.sourceUrl.slice(0, 1500) : '';
-    const suggestions: Record<string, string> = {};
-    const warnings = ['سرویس تحلیل هوش مصنوعی پاسخ نداد؛ این بخش فقط داده‌های استخراج‌شده از منابع خارجی را نمایش می‌دهد و جایگزین تحلیل مدل نیست.'];
-    const missing: string[] = [];
-    const evidence = (Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [])
-      .filter((source: any) => source && typeof source.url === 'string')
-      .slice(0, 12)
-      .map((source: any) => ({
-        field: 'منبع پژوهش',
-        source: String(source.url).slice(0, 300),
-        note: [String(source.title || source.type || 'منبع خارجی'), String(source.evidenceNote || source.text || '').slice(0, 420)].filter(Boolean).join(' — '),
-      }));
-    if (!String(current.name || '').trim() && String(sourceInfo.title || '').trim()) {
-      suggestions.name = fixZwnj(String(sourceInfo.title).trim()).slice(0, 300);
-    }
-    const translateSourceText = async (value: unknown, maxLength: number) => {
-      const original = typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
-      if (!original) return '';
-      if (PERSIAN_RE.test(original)) return fixZwnj(original);
-      const translated = await translateWithGoogle(original);
-      return translated ? fixZwnj(translated).slice(0, maxLength) : '';
-    };
-    if (!String(current.descriptionFa || '').trim() && String(sourceInfo.description || '').trim()) {
-      const description = await translateSourceText(sourceInfo.description, 5000);
-      if (description) suggestions.descriptionFa = description;
-      else warnings.push('توضیحات منبع پیدا شد اما ترجمه فارسی معتبر دریافت نشد؛ متن اصلی وارد آرشیو نشد.');
-    }
-    if (!String(current.summary || '').trim() && String(sourceInfo.summary || '').trim()) {
-      const summary = await translateSourceText(sourceInfo.summary, 2000);
-      if (summary) suggestions.summary = summary;
-      else warnings.push('خلاصه منبع پیدا شد اما ترجمه فارسی معتبر دریافت نشد؛ متن اصلی وارد آرشیو نشد.');
-    }
-    if (!String(current.descriptionFa || '').trim() && !suggestions.descriptionFa) missing.push('توضیحات فارسی تأییدشده');
-    if (!evidence.length && sourceUrl) {
-      evidence.push({ field: 'لینک ارائه‌شده', source: sourceUrl, note: 'لینک اصلی برای استخراج فراداده استفاده شد؛ محتوای کامل آن در بسته پژوهش موجود نیست.' });
-    }
-    const descriptionDecision = String(current.descriptionFa || '').trim() ? 'keep'
-      : suggestions.descriptionFa ? 'revise' : 'insufficient_evidence';
+    console.error('[smart-assistant] analysis failed', error instanceof Error ? error.message : 'unknown');
     return NextResponse.json({
-      suggestions,
-      descriptionDecision,
-      descriptionReason: descriptionDecision === 'keep'
-        ? 'توضیحات موجود حفظ شدند؛ منبع مستقل کافی برای جایگزینی آن‌ها وجود ندارد.'
-        : descriptionDecision === 'revise'
-          ? 'متن توضیحی استخراج‌شده از منبع خارجی به فارسی ترجمه شد؛ پیش از اعمال آن را بررسی کنید.'
-          : 'شواهد کافی برای پیشنهاد توضیحات فارسی پیدا نشد.',
-      warnings,
-      missing,
-      evidence,
-      sourceUrl,
-      sourceTitle: String(sourceInfo.title || '').slice(0, 300),
-      note: 'حالت بازیابی فعال شد: لینک‌ها و شواهد خارجی قابل مشاهده‌اند، اما برای تحلیل زبانی کامل باید سرویس مدل هوش مصنوعی روی سرور پیکربندی و در دسترس باشد.',
-    }, { headers: { 'Cache-Control': 'no-store' } });
+      error: 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. اتصال مدل، پاسخ سرویس و قالب خروجی باید بررسی شود.',
+      code: 'AI_ANALYSIS_FAILED',
+    }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
   }
 }
