@@ -8946,6 +8946,99 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             console.warn('[excel-export] optional programme/decor image skipped:', imageError);
           }
         }
+        // Add a second, readable sheet with every field shown vertically.
+        // This keeps long Persian descriptions intact without forcing the overview
+        // sheet to use extremely tall rows or unreadably narrow columns.
+        const detailSheet = workbook.addWorksheet('جزئیات کامل برنامه‌ها', {
+          views: [{ state: 'frozen', ySplit: 5, rightToLeft: true }],
+        });
+        detailSheet.columns = [
+          { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 },
+          { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 },
+        ];
+        detailSheet.mergeCells('A1:B3');
+        detailSheet.mergeCells('C1:H1');
+        detailSheet.mergeCells('C2:H2');
+        detailSheet.mergeCells('C3:H3');
+        detailSheet.mergeCells('I1:J3');
+        detailSheet.getCell('C1').value = 'بانک رسانه';
+        detailSheet.getCell('C1').font = { name: 'Vazirmatn', bold: true, size: 20, color: { argb: 'FF075B3B' } };
+        detailSheet.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
+        detailSheet.getCell('C2').value = 'جزئیات کامل آرشیو برنامه‌های تلویزیونی';
+        detailSheet.getCell('C2').font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF476456' } };
+        detailSheet.getCell('C2').alignment = { horizontal: 'center', vertical: 'middle' };
+        detailSheet.getCell('C3').value = 'تعداد برنامه‌ها: ' + shows.length.toLocaleString('fa-IR');
+        detailSheet.getCell('C3').font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF64748B' } };
+        detailSheet.getCell('C3').alignment = { horizontal: 'center', vertical: 'middle' };
+        detailSheet.getRow(1).height = 30;
+        detailSheet.getRow(2).height = 25;
+        detailSheet.getRow(3).height = 25;
+        detailSheet.getRow(4).height = 10;
+        detailSheet.addRow(['عنوان برنامه', 'شماره برنامه', 'بخش اطلاعات', 'شرح کامل']);
+        detailSheet.mergeCells('A5:B5');
+        detailSheet.mergeCells('C5:D5');
+        detailSheet.mergeCells('E5:J5');
+        [['A5', 'برنامه'], ['C5', 'شماره'], ['E5', 'عنوان بخش']].forEach(([cell, value]) => {
+          detailSheet.getCell(cell).value = value;
+        });
+        // One field per row, with the value spanning the full readable width.
+        // Excel's row-height limit is respected while preserving all source text.
+        shows.forEach((show, showIndex) => {
+          const sectionRow = detailSheet.addRow([show.name || '', 'شماره ' + String(show.num ?? ''), '', '']);
+          const sectionNumber = sectionRow.number;
+          detailSheet.mergeCells(sectionNumber, 1, sectionNumber, 10);
+          detailSheet.getCell(sectionNumber, 1).value = (showIndex + 1).toLocaleString('fa-IR') + ' ـ ' + (show.name || 'بدون نام');
+          detailSheet.getRow(sectionNumber).height = 28;
+          detailSheet.getCell(sectionNumber, 1).font = { name: 'Vazirmatn', bold: true, size: 12, color: { argb: 'FFFFFFFF' } };
+          detailSheet.getCell(sectionNumber, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF075B3B' } };
+          detailSheet.getCell(sectionNumber, 1).alignment = { horizontal: 'right', vertical: 'middle' };
+          const detailFields: Array<[string, string]> = [
+            ['شماره برنامه', String(show.num ?? '')], ['نام برنامه', show.name || ''],
+            ['ژانر', (show.category || '').replace(/^\\d+\\.\\s*/, '')], ['کشور', show.country || ''],
+            ['فرمت برنامه', show.format || ''], ['منبع', show.source || ''], ['اندازه', show.size || ''],
+            ['تماشاگر', show.viewers || ''], ['سبک', show.style || ''], ['جلوه‌ها', show.effects || ''],
+            ['چیدمان', show.layout || ''], ['عناصر', show.elements || ''], ['مصالح', show.materials || ''],
+            ['رنگ‌ها', show.colors || ''], ['نورپردازی', show.lighting || ''],
+            ['ظرفیت بهره‌برداری', normalizePersianDisplay(show.operationalCapacity || '')],
+            ['خلاصه / توضیحات دکور', normalizePersianDisplay(show.summary || '')],
+            ['توضیحات فارسی', normalizePersianDisplay(show.descriptionFa || '')],
+            ['برچسب‌ها', (show.tags || []).join('، ')], ['لینک یوتیوب', show.youtube || ''],
+            ['IMDb', show.imdb || ''], ['ویکی‌پدیا', show.wikipedia || ''],
+            ['متن انتشار', normalizePersianDisplay(show.socialPost || '')],
+            ['تصاویر', [...(show.programImages || []), ...(show.images || [])].map((value) => value.startsWith('data:') ? 'تصویر ذخیره‌شده' : value).join(' | ') || (show.imageSource ? 'تصویر ذخیره‌شده (' + show.imageSource + ')' : '')],
+            ['ویدئوها', (show.videos || []).join(' | ')], ['فیلم', show.isFilm ? 'بله' : 'خیر'],
+            ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
+          ];
+          detailFields.forEach(([label, rawValue]) => {
+            const value = String(rawValue || '');
+            const row = detailSheet.addRow([label, value]);
+            const rowNumber = row.number;
+            detailSheet.mergeCells(rowNumber, 1, rowNumber, 2);
+            detailSheet.mergeCells(rowNumber, 3, rowNumber, 10);
+            detailSheet.getCell(rowNumber, 1).value = label;
+            detailSheet.getCell(rowNumber, 3).value = value;
+            const estimatedLines = Math.max(1, Math.ceil(value.length / 105));
+            detailSheet.getRow(rowNumber).height = Math.min(300, Math.max(24, estimatedLines * 18 + 8));
+            detailSheet.getCell(rowNumber, 1).font = { name: 'Vazirmatn', bold: true, size: 10, color: { argb: 'FF075B3B' } };
+            detailSheet.getCell(rowNumber, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F5F2' } };
+            detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF172B22' } };
+            detailSheet.getCell(rowNumber, 1).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
+            detailSheet.getCell(rowNumber, 3).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
+            detailSheet.getCell(rowNumber, 1).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
+            detailSheet.getCell(rowNumber, 3).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
+            if (/^https?:\\/\\//i.test(value)) {
+              detailSheet.getCell(rowNumber, 3).value = { text: value, hyperlink: value, tooltip: value } as any;
+              detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF0563C1' }, underline: true };
+            }
+          });
+          detailSheet.addRow([]);
+        });
+        detailSheet.pageSetup = { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+        detailSheet.pageSetup.printArea = 'A1:J' + detailSheet.rowCount;
+        if (appLogoId !== null && orgLogoId !== null) {
+          detailSheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
+          detailSheet.addImage(orgLogoId, { tl: { col: 8, row: 0 }, ext: { width: 112, height: 80 } });
+        }
         // Logos are best-effort only. The archive report must remain downloadable
         // even if an official logo asset or ExcelJS drawing relationship fails.
         let buffer: any;
