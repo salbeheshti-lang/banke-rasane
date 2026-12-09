@@ -8778,7 +8778,16 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   };
   const excelPreviewWidths = [180, 130, 360, 190, 300];
   const excelPreviewColumnLetters = excelHeaders.map((_, index) => excelColumnName(index + 1));
-  const excelPreviewLinks = new Set<number>();
+  const renderExcelLinks = (rawValue: string) => {
+    const parts = rawValue.split(/\\s*\\|\\s*/).filter(Boolean);
+    if (!parts.length) return '—';
+    if (parts.every((part) => /^https?:\\/\\//i.test(part))) {
+      return <div className="flex flex-col gap-1">{parts.map((url, linkIndex) => (
+        <a key={linkIndex} href={url} target="_blank" rel="noreferrer" style={{ color: '#0563C1', textDecoration: 'underline', wordBreak: 'break-all' }}>{url}</a>
+      ))}</div>;
+    }
+    return rawValue;
+  };
 
   const handleDownload = async () => {
     setDownloading(true);
@@ -8937,33 +8946,56 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           detailSheet.getCell(sectionNumber, 1).alignment = { horizontal: 'right', vertical: 'middle' };
           const detailFields: Array<[string, string]> = [
             ['اسم برنامه', show.name || ''],
-            ['دسته‌بندی', (show.category || '').replace(/^\d+\.\s*/, '')],
-            ['دربارهٔ برنامه', normalizePersianDisplay(show.descriptionFa || '')],
+            ['دسته‌بندی', (show.category || '').replace(/^\\d+\\.\\s*/, '')],
+            ['کشور', show.country || ''],
+            ['فرمت برنامه', normalizePersianDisplay(show.format || '')],
+            ['منبع', show.source || ''],
+            ['اندازه', show.size || ''],
+            ['تماشاگر', show.viewers || ''],
+            ['سبک', show.style || ''],
+            ['جلوه‌ها', show.effects || ''],
+            ['چیدمان', show.layout || ''],
+            ['عناصر', show.elements || ''],
+            ['مصالح', show.materials || ''],
+            ['رنگ‌ها', show.colors || ''],
+            ['نورپردازی', show.lighting || ''],
             ['ظرفیت بهره‌برداری', normalizePersianDisplay(show.operationalCapacity || '')],
             ['خلاصهٔ دکور', normalizePersianDisplay(show.summary || '')],
-            ['فرمت برنامه', normalizePersianDisplay(show.format || '')],
+            ['دربارهٔ برنامه', normalizePersianDisplay(show.descriptionFa || '')],
+            ['برچسب‌ها', (show.tags || []).join('، ')],
+            ['لینک یوتیوب', show.youtube || ''],
+            ['IMDb', show.imdb || ''],
+            ['ویکی‌پدیا', show.wikipedia || ''],
+            ['متن انتشار', show.socialPost || ''],
+            ['ویدئوها', (show.videos || []).join(' | ')],
+            ['فیلم', show.isFilm ? 'بله' : 'خیر'],
+            ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
           ];
           detailFields.forEach(([label, rawValue]) => {
             const value = String(rawValue || '');
-            const row = detailSheet.addRow([label, value]);
-            const rowNumber = row.number;
-            detailSheet.mergeCells(rowNumber, 1, rowNumber, 2);
-            detailSheet.mergeCells(rowNumber, 3, rowNumber, 4);
-            detailSheet.getCell(rowNumber, 1).value = label;
-            detailSheet.getCell(rowNumber, 3).value = value;
-            const estimatedLines = Math.max(1, Math.ceil(value.length / 72));
-            detailSheet.getRow(rowNumber).height = Math.min(300, Math.max(28, estimatedLines * 20 + 10));
-            detailSheet.getCell(rowNumber, 1).font = { name: 'Vazirmatn', bold: true, size: 12, color: { argb: 'FF075B3B' } };
-            detailSheet.getCell(rowNumber, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F5F2' } };
-            detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF172B22' } };
-            detailSheet.getCell(rowNumber, 1).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
-            detailSheet.getCell(rowNumber, 3).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
-            detailSheet.getCell(rowNumber, 1).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
-            detailSheet.getCell(rowNumber, 3).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
-            if (/^https?:\/\//i.test(value)) {
-              detailSheet.getCell(rowNumber, 3).value = { text: value, hyperlink: value, tooltip: value } as any;
-              detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF0563C1' }, underline: true };
-            }
+            const splitValues = value.split(/\\s*\\|\\s*/).filter(Boolean);
+            const valuesToWrite = splitValues.length > 1 && splitValues.every((part) => /^https?:\\/\\//i.test(part)) ? splitValues : [value];
+            valuesToWrite.forEach((displayValue) => {
+              const row = detailSheet.addRow([label, displayValue]);
+              const rowNumber = row.number;
+              detailSheet.mergeCells(rowNumber, 1, rowNumber, 2);
+              detailSheet.mergeCells(rowNumber, 3, rowNumber, 4);
+              detailSheet.getCell(rowNumber, 1).value = label;
+              detailSheet.getCell(rowNumber, 3).value = displayValue;
+              const estimatedLines = Math.max(1, Math.ceil(displayValue.length / 72));
+              detailSheet.getRow(rowNumber).height = Math.min(300, Math.max(28, estimatedLines * 20 + 10));
+              detailSheet.getCell(rowNumber, 1).font = { name: 'Vazirmatn', bold: true, size: 12, color: { argb: 'FF075B3B' } };
+              detailSheet.getCell(rowNumber, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F5F2' } };
+              detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF172B22' } };
+              detailSheet.getCell(rowNumber, 1).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
+              detailSheet.getCell(rowNumber, 3).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
+              detailSheet.getCell(rowNumber, 1).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
+              detailSheet.getCell(rowNumber, 3).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
+              if (/^https?:\\/\\//i.test(displayValue)) {
+                detailSheet.getCell(rowNumber, 3).value = { text: displayValue, hyperlink: displayValue, tooltip: displayValue } as any;
+                detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF0563C1' }, underline: true };
+              }
+            });
           });
           detailSheet.addRow([]);
         });
@@ -9275,7 +9307,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                           ['متن انتشار', show.socialPost || ''],
                           ['ویدئوها', (show.videos || []).join(' | ')], ['فیلم', show.isFilm ? 'بله' : 'خیر'], ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
                         ];
-                        return [<tr key={'title-' + showIndex}><td colSpan={2} style={{ background: '#E8F1EC', fontWeight: 800, padding: 10, border: '1px solid #DCE5DF' }}>{(showIndex + 1).toLocaleString('fa-IR')} ـ {show.name || 'بدون نام'}</td></tr>, ...fields.map(([label, value], fieldIndex) => <tr key={showIndex + '-' + fieldIndex}><td style={{ background: '#F0F5F2', fontWeight: 700, padding: 9, border: '1px solid #E2E8F0', verticalAlign: 'top' }}>{label}</td><td style={{ padding: 9, border: '1px solid #E2E8F0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.8, verticalAlign: 'top' }}>{value || '—'}</td></tr>)];
+                        return [<tr key={'title-' + showIndex}><td colSpan={2} style={{ background: '#E8F1EC', fontWeight: 800, padding: 10, border: '1px solid #DCE5DF' }}>{(showIndex + 1).toLocaleString('fa-IR')} ـ {show.name || 'بدون نام'}</td></tr>, ...fields.map(([label, value], fieldIndex) => <tr key={showIndex + '-' + fieldIndex}><td style={{ background: '#F0F5F2', fontWeight: 700, padding: 9, border: '1px solid #E2E8F0', verticalAlign: 'top' }}>{label}</td><td style={{ padding: 9, border: '1px solid #E2E8F0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.8, verticalAlign: 'top' }}>{value ? renderExcelLinks(value) : '—'}</td></tr>)];
                       })}</tbody>
                     </table>
                   )}
