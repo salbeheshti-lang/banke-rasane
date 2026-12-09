@@ -201,6 +201,16 @@ async function main() {
     const capacityViewerToken = capacityViewerLogin.data.token;
     const capacityViewerArchive = await request('/api/shows', { token: capacityViewerToken });
     assert(capacityViewerArchive.status === 200, 'viewer can read the archive immediately after login');
+    const clearViewerPermissions = await request('/api/users?id=' + capacityViewerCreated.data.id, {
+      method: 'PUT', token, body: JSON.stringify({ permissions: [] }),
+    });
+    assert(clearViewerPermissions.status === 200, 'admin can update the viewer permission record for legacy-state regression coverage');
+    const capacityViewerIdentity = await request('/api/auth/me', { token: capacityViewerToken });
+    assert(capacityViewerIdentity.status === 200 && capacityViewerIdentity.data.permissions?.includes('export_reports'),
+      'viewer retains mandatory read-only report export even when a legacy permission record is empty');
+    const capacityViewerReport = await request('/api/analytics/report?days=7', { token: capacityViewerToken });
+    assert(capacityViewerReport.status === 200 && capacityViewerReport.data.totals,
+      'viewer can receive the read-only analytics report without an export permission error');
     const capacityViewerCapacityEdit = await request(`/api/shows/${num}`, { method: 'PUT', token: capacityViewerToken, body: JSON.stringify({ operationalCapacity: 'تغییر غیرمجاز توسط کاربر مشاهده‌گر' }) });
     assert(capacityViewerCapacityEdit.status === 403, 'viewer cannot change operational capacity');
 
