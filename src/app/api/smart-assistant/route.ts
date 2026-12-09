@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import ZAI from 'z-ai-web-dev-sdk';
 import { gatePermissionAny } from '@/lib/server-auth';
 import { fixZwnj } from '@/lib/persian-text';
+import { translateWithGoogle } from '@/lib/translation-fallback';
 
 export const runtime = 'nodejs';
+
+const PERSIAN_RE = /[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/;
 
 const ALLOWED_FIELDS = new Set([
   'name', 'descriptionFa', 'summary', 'category', 'source', 'country',
@@ -19,8 +22,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let fallbackBody: any = null;
   try {
     const body = await request.json();
+    fallbackBody = body;
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.slice(0, 1500) : '';
@@ -90,6 +95,64 @@ export async function POST(request: NextRequest) {
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[smart-assistant] review failed', error instanceof Error ? error.message : 'unknown');
-    return NextResponse.json({ error: 'بررسی هوشمند انجام نشد؛ اطلاعات فرم تغییر نکرده است.' }, { status: 502 });
+    // Keep the research workflow testable even when the hosted language-model
+    // credential/configuration is unavailable. This fallback never invents
+    // facts: it only proposes title/description/summary values already present
+    // in the extracted source metadata, translating foreign text when possible.
+    const current = fallbackBody?.current && typeof fallbackBody.current === 'object' ? fallbackBody.current : {};
+    const sourceInfo = fallbackBody?.sourceInfo && typeof fallbackBody.sourceInfo === 'object' ? fallbackBody.sourceInfo : {};
+    const sourceUrl = typeof fallbackBody?.sourceUrl === 'string' ? fallbackBody.sourceUrl.slice(0, 1500) : '';
+    const suggestions: Record<string, string> = {};
+    const warnings = ['سرویس تحلیل هوش مصنوعی پاسخ نداد؛ این بخش فقط داده‌های استخراج‌شده از منابع خارجی را نمایش می‌دهد و جایگزین تحلیل مدل نیست.'];
+    const missing: string[] = [];
+    const evidence = (Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [])
+      .filter((source: any) => source && typeof source.url === 'string')
+      .slice(0, 12)
+      .map((source: any) => ({
+        field: 'منبع پژوهش',
+        source: String(source.url).slice(0, 300),
+        note: [String(source.title || source.type || 'منبع خارجی'), String(source.evidenceNote || source.text || '').slice(0, 420)].filter(Boolean).join(' — '),
+      }));
+    if (!String(current.name || '').trim() && String(sourceInfo.title || '').trim()) {
+      suggestions.name = fixZwnj(String(sourceInfo.title).trim()).slice(0, 300);
+    }
+    const translateSourceText = async (value: unknown, maxLength: number) => {
+      const original = typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
+      if (!original) return '';
+      if (PERSIAN_RE.test(original)) return fixZwnj(original);
+      const translated = await translateWithGoogle(original);
+      return translated ? fixZwnj(translated).slice(0, maxLength) : '';
+    };
+    if (!String(current.descriptionFa || '').trim() && String(sourceInfo.description || '').trim()) {
+      const description = await translateSourceText(sourceInfo.description, 5000);
+      if (description) suggestions.descriptionFa = description;
+      else warnings.push('توضیحات منبع پیدا شد اما ترجمه فارسی معتبر دریافت نشد؛ متن اصلی وارد آرشیو نشد.');
+    }
+    if (!String(current.summary || '').trim() && String(sourceInfo.summary || '').trim()) {
+      const summary = await translateSourceText(sourceInfo.summary, 2000);
+      if (summary) suggestions.summary = summary;
+      else warnings.push('خلاصه منبع پیدا شد اما ترجمه فارسی معتبر دریافت نشد؛ متن اصلی وارد آرشیو نشد.');
+    }
+    if (!String(current.descriptionFa || '').trim() && !suggestions.descriptionFa) missing.push('توضیحات فارسی تأییدشده');
+    if (!evidence.length && sourceUrl) {
+      evidence.push({ field: 'لینک ارائه‌شده', source: sourceUrl, note: 'لینک اصلی برای استخراج فراداده استفاده شد؛ محتوای کامل آن در بسته پژوهش موجود نیست.' });
+    }
+    const descriptionDecision = String(current.descriptionFa || '').trim() ? 'keep'
+      : suggestions.descriptionFa ? 'revise' : 'insufficient_evidence';
+    return NextResponse.json({
+      suggestions,
+      descriptionDecision,
+      descriptionReason: descriptionDecision === 'keep'
+        ? 'توضیحات موجود حفظ شدند؛ منبع مستقل کافی برای جایگزینی آن‌ها وجود ندارد.'
+        : descriptionDecision === 'revise'
+          ? 'متن توضیحی استخراج‌شده از منبع خارجی به فارسی ترجمه شد؛ پیش از اعمال آن را بررسی کنید.'
+          : 'شواهد کافی برای پیشنهاد توضیحات فارسی پیدا نشد.',
+      warnings,
+      missing,
+      evidence,
+      sourceUrl,
+      sourceTitle: String(sourceInfo.title || '').slice(0, 300),
+      note: 'حالت بازیابی فعال شد: لینک‌ها و شواهد خارجی قابل مشاهده‌اند، اما برای تحلیل زبانی کامل باید سرویس مدل هوش مصنوعی روی سرور پیکربندی و در دسترس باشد.',
+    }, { headers: { 'Cache-Control': 'no-store' } });
   }
 }
