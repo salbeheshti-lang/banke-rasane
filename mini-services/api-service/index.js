@@ -2798,7 +2798,7 @@ const server = Bun.serve({
     }
 
     // ----- Show field revision history -----
-    const showHistoryMatch = pathname.match(/^\\/api\\/shows\\/(\\d+)\\/history$/);
+    const showHistoryMatch = pathname.match(/^\/api\/shows\/(\d+)\/history$/);
     if (showHistoryMatch && method === 'GET') {
       const user = requirePermission(req, 'edit_shows');
       if (!user) return permissionFailure(req, 'شما اجازه مشاهده تاریخچه تغییرات را ندارید');
