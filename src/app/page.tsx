@@ -10647,10 +10647,11 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
         {isSuper && <span className="mr-2 text-[10px]" style={{ color: '#10b981' }}>({lang === 'fa' ? 'مدیر اصلی — همه اختیارات' : 'Super admin — all permissions'})</span>}
       </div>
       {isRoleFixed && !isSuper && (
-        <div className="text-xs mb-2" style={{ color: 'rgba(244,255,255,0.65)' }}>
+        <div className="inline-flex max-w-full items-center rounded-lg px-2.5 py-1 text-[11px] leading-5 mb-2"
+          style={{ color: 'rgba(244,255,255,0.78)', background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.16)' }}>
           {user.role === 'viewer'
-            ? 'کاربر مشاهده‌گر همیشه امکان دریافت گزارش آماده PDF و Excel را دارد؛ این دسترسی قابل حذف نیست.'
-            : (lang === 'fa' ? 'دسترسی این نقش به‌صورت ثابت و بر اساس سطح نقش تعیین می‌شود.' : 'Permissions are fixed by this role.')}
+            ? 'دریافت PDF و Excel برای مشاهده‌گر همیشه فعال است.'
+            : (lang === 'fa' ? 'دسترسی این نقش بر اساس سطح نقش ثابت است.' : 'Permissions are fixed by this role.')}
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -11041,7 +11042,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
             {users.map((u) => (
               <div
                 key={u.id}
-                className="p-3 rounded-xl flex items-center gap-3 flex-wrap"
+                className="p-4 rounded-xl flex items-start gap-4 flex-wrap"
                 style={{ background: u.isActive === false ? 'rgba(107, 143, 122, 0.08)' : 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.15)', opacity: u.isActive === false ? 0.6 : 1 }}
               >
                 <div
@@ -11054,8 +11055,8 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                 >
                   {u.avatar ? <img src={u.avatar} alt={u.name || u.username} className="w-full h-full object-cover" /> : (u.name || u.username).charAt(0).toUpperCase()}
                 </div>
-                <div className="flex-1 min-w-0">
-                  <div className="font-bold text-sm flex items-center gap-2" style={{ color: '#f0fdf4' }} title={u.username}>
+                <div className="flex-1 min-w-[260px]">
+                  <div className="font-bold text-base leading-7 flex flex-wrap items-center gap-2" style={{ color: '#f0fdf4' }} title={u.username}>
                     {u.name || u.username}
                     {u.isSuperAdmin && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold" style={{ background: 'rgba(16, 185, 129, 0.25)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.4)' }}>👑 مدیر اصلی</span>
@@ -11068,12 +11069,12 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     )}
                   </div>
                   <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }} dir="ltr">@{u.username}</div>
-                  <div className="text-xs mt-1 flex flex-wrap gap-x-3 gap-y-1" style={{ color: 'rgba(244, 255, 255, 0.72)' }}>
+                  <div className="text-sm mt-2 leading-7 flex flex-wrap gap-x-4 gap-y-2" style={{ color: 'rgba(244, 255, 255, 0.78)' }}>
                     {u.phone ? <span dir="ltr">📱 {u.phone}</span> : <span style={{ color: 'rgba(255,255,255,0.42)' }}>شماره تماس ثبت نشده</span>}
                     {u.jobTitle ? <span>💼 {u.jobTitle}</span> : null}
                     {u.deputy ? <span>🏢 {u.deputy}</span> : null}
                   </div>
-                  <div className="text-[10px] mt-1 flex flex-wrap gap-x-3 gap-y-1" style={{ color: 'rgba(244, 255, 255, 0.48)' }}>
+                  <div className="text-xs mt-2 leading-6 flex flex-wrap gap-x-4 gap-y-1.5" style={{ color: 'rgba(244, 255, 255, 0.62)' }}>
                     <span>آخرین ورود: {u.lastSeen ? new Date(u.lastSeen * 1000).toLocaleString('fa-IR') : 'ثبت نشده'}</span>
                     <span>ایجاد حساب: {u.createdAt ? new Date(u.createdAt * 1000).toLocaleDateString('fa-IR') : 'نامشخص'}</span>
                     <span style={{ color: u.online ? '#6ee7b7' : 'rgba(244,255,255,0.45)' }}>{u.online ? '● آنلاین' : '○ آفلاین'}</span>
