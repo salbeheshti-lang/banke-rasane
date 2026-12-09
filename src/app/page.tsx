@@ -5267,10 +5267,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const updated = { ...form };
       if (info.title && !updated.name) updated.name = info.title;
       if (!updated.summary && typeof info.summary === 'string' && info.summary.trim()) updated.summary = normalizePersianDisplay(info.summary);
-      if (typeof info.description === 'string' && info.description.trim()) {
-        // A deliberate link import refreshes ONLY the description field.
-        // Keep the curated title, summary, category and all other form fields.
-        // Machine-translated descriptions are normalized at the entry point.
+      if (!updated.descriptionFa && typeof info.description === 'string' && info.description.trim()) {
+        // Ordinary link import only fills an empty description. Existing curated
+        // text stays untouched; the smart reviewer may propose a sourced revision
+        // separately, and the user must approve it before it reaches the form.
         updated.descriptionFa = normalizePersianDisplay(info.description);
       }
       if (info.country && !updated.country) updated.country = info.country;
