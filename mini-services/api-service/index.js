@@ -330,6 +330,7 @@ addColumnIfMissing('shows', 'tags', "TEXT NOT NULL DEFAULT '[]'");
 addColumnIfMissing('shows', 'country', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shows', 'decor_included', 'INTEGER');
 addColumnIfMissing('shows', 'operational_capacity', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('shows', 'format', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shows', 'program_logo_index', 'INTEGER NOT NULL DEFAULT -1');
 // Programme posters / promotional artwork (kept separate from the decor
 // gallery). Without this column the client's imported poster data URLs were
@@ -513,7 +514,7 @@ function rowToShow(r) {
     size: fa(r.size), viewers: fa(r.viewers), style: fa(r.style), effects: fa(r.effects),
     layout: fa(r.layout), elements: fa(r.elements), materials: fa(r.materials),
     colors: fa(r.colors), lighting: fa(r.lighting), summary: fa(r.summary),
-    descriptionFa: fa(r.descriptionFa), operationalCapacity: fa(r.operational_capacity || ''), youtube: r.youtube, imdb: r.imdb,
+    descriptionFa: fa(r.descriptionFa), format: fa(r.format || ''), operationalCapacity: fa(r.operational_capacity || ''), youtube: r.youtube, imdb: r.imdb,
     wikipedia: r.wikipedia, socialPost: fa(r.socialPost), country: fa(r.country || ''),
     images, programImages, videos, tags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
     isFilm: !!(r.is_film),
@@ -526,7 +527,7 @@ function rowToShow(r) {
 
 const SHOW_COLUMNS = [
   'num', 'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
-  'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa', 'operational_capacity',
+  'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa', 'format', 'operational_capacity',
   'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'program_images', 'videos', 'tags',
   'is_film', 'country', 'decor_included', 'program_logo_index',
 ];
@@ -534,7 +535,7 @@ function showToValues(s) {
   return [
     s.num, s.name || '', s.category || '', s.source || '', s.size || '', s.viewers || '',
     s.style || '', s.effects || '', s.layout || '', s.elements || '', s.materials || '',
-    s.colors || '', s.lighting || '', s.summary || '', s.descriptionFa || '', s.operationalCapacity || '',
+    s.colors || '', s.lighting || '', s.summary || '', s.descriptionFa || '', s.format || '', s.operationalCapacity || '',
     s.youtube || '', s.imdb || '', s.wikipedia || '', s.socialPost || '',
     JSON.stringify(Array.isArray(s.images) ? s.images : []),
     JSON.stringify(Array.isArray(s.programImages) ? s.programImages : []),
