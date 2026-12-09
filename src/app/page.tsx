@@ -5279,11 +5279,23 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (info.title && !updated.name) updated.name = info.title;
       if (info.format && !updated.format) updated.format = normalizePersianDisplay(info.format);
       if (!updated.summary && typeof info.summary === 'string' && info.summary.trim()) updated.summary = normalizePersianDisplay(info.summary);
-      if (!updated.descriptionFa && typeof info.description === 'string' && info.description.trim()) {
-        // Ordinary link import only fills an empty description. Existing curated
-        // text stays untouched; the smart reviewer may propose a sourced revision
-        // separately, and the user must approve it before it reaches the form.
-        updated.descriptionFa = normalizePersianDisplay(info.description);
+      let descriptionImported = false;
+      if (typeof info.description === 'string' && info.description.trim()) {
+        const incomingDescription = normalizePersianDisplay(info.description);
+        if (!updated.descriptionFa?.trim()) {
+          updated.descriptionFa = incomingDescription;
+          descriptionImported = true;
+        } else if (normalizePersianDisplay(updated.descriptionFa).trim() !== incomingDescription.trim()) {
+          const preview = incomingDescription.length > 900 ? incomingDescription.slice(0, 900) + '…' : incomingDescription;
+          const replaceExisting = window.confirm(
+            'توضیحات تازه از منبع دریافت شد.\n\n' + preview +
+            '\n\nآیا توضیحات فعلی برنامه با این متن جایگزین شود؟'
+          );
+          if (replaceExisting) {
+            updated.descriptionFa = incomingDescription;
+            descriptionImported = true;
+          }
+        }
       }
       if (info.country && !updated.country) updated.country = info.country;
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
@@ -5691,9 +5703,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         <div className="p-4 rounded-xl" style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.15)' }}>
           <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>⚡ دریافت خودکار اطلاعات</h4>
           <p className="text-xs mb-3" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-{editingShow
-              ? 'نام برنامه را در فیلد نام وارد کنید یا لینک IMDb، ویکی‌پدیا یا ویکی‌مدیا را بدهید تا فقط تصویر دریافت و به تصاویر برنامه اضافه شود؛ سایر اطلاعات تغییر نمی‌کنند.'
-              : 'نام برنامه یا لینک IMDb، ویکی‌پدیا یا ویکی‌مدیا را وارد کنید تا اطلاعات و تصویر قابل‌استخراج برای تکمیل فرم دریافت شود.'}
+نام یا لینک IMDb، ویکی‌پدیا یا ویکی‌مدیا را وارد کنید تا توضیحات، خلاصه، قالب، کشور و تصویرهای قابل‌استخراج دریافت شوند. فیلدهای خالی تکمیل می‌شوند؛ برای جایگزینی توضیحات قبلی، ابتدا تأیید می‌گیرید.
           </p>
           <div className="flex gap-2 auto-fetch-row">
             <input
@@ -5768,84 +5778,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           )}
           </div>
           )}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleSmartReview}
-              disabled={assistantLoading || fetching}
-              className="px-4 py-2 rounded-xl text-sm font-bold"
-              style={{ background: 'rgba(217, 168, 76, 0.16)', color: '#f4d58a', border: '1px solid rgba(217, 168, 76, 0.42)', opacity: assistantLoading ? 0.6 : 1 }}
-            >
-              {assistantLoading ? '⏳ در حال جست‌وجوی منابع خارجی و تحلیل اطلاعات…' : '✦ دستیار هوشمند | پژوهش منابع خارجی'}
-            </button>
-            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>نام برنامه یا لینک را وارد کن؛ دستیار در منابع بین‌المللی جست‌وجو می‌کند، شواهد و لینک‌ها را نشان می‌دهد و فقط پیشنهادهای تأییدشده را وارد فرم می‌کند.</span>
-          </div>
-          {assistantPreview && (
-            <div className="mt-4 p-4 rounded-xl" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(217,168,76,0.35)' }}>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h5 className="font-bold text-sm" style={{ color: '#f4d58a' }}>نتیجه بررسی دستیار</h5>
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => setAssistantPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد پیشنهادها</button>
-                  {Object.keys(assistantPreview.suggestions).length > 0 && <button type="button" onClick={applyAssistantSuggestions} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(217,168,76,0.85)', color: '#17251d' }}>✓ اعمال پیشنهادها</button>}
-                </div>
-              </div>
-              <div className="mb-3 rounded-lg p-3 text-sm" style={{ background: assistantPreview.descriptionDecision === 'keep' ? 'rgba(16,185,129,0.10)' : 'rgba(217,168,76,0.10)', color: assistantPreview.descriptionDecision === 'keep' ? '#a7f3d0' : '#f4d58a' }}>
-                <strong>{assistantPreview.descriptionDecision === 'keep' ? '✓ توضیحات در این بررسی کافی ارزیابی شد.' : assistantPreview.descriptionDecision === 'revise' ? 'پیشنهاد اصلاح توضیحات وجود دارد.' : 'کفایت توضیحات با شواهد موجود تأیید نشد.'}</strong>
-                {assistantPreview.descriptionReason && <p className="mt-1 text-xs">{assistantPreview.descriptionReason}</p>}
-                {assistantPreview.descriptionDecision === 'keep' && <p className="mt-1 text-xs">اگر لینک فقط برای افزودن عکس یا پوستر است، توضیحات فعلی حفظ می‌شود.</p>}
-              </div>
-              {assistantPreview.fieldReviews.length > 0 && (
-                <div className="mb-3 rounded-lg p-3 space-y-2" style={{ background: 'rgba(255,255,255,0.035)' }}>
-                  <strong className="text-xs" style={{ color: '#f4d58a' }}>ارزیابی جداگانهٔ همه فیلدها</strong>
-                  {assistantPreview.fieldReviews.map((review) => {
-                    const statusLabel = review.status === 'adequate' ? 'کافی با شواهد' :
-                      review.status === 'needs_update' ? 'نیازمند اصلاح' :
-                      review.status === 'missing' ? 'اطلاعات موجود نیست' : 'تأییدنشده';
-                    const statusColor = review.status === 'adequate' ? '#a7f3d0' :
-                      review.status === 'needs_update' ? '#fbbf24' : '#cbd5e1';
-                    return (
-                      <div key={review.field} className="flex flex-col gap-1 border-b border-white/10 pb-2 last:border-0">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-bold" style={{ color: '#f0fdf4' }}>{review.label || review.field}</span>
-                          <span className="text-[11px] font-semibold" style={{ color: statusColor }}>{statusLabel}</span>
-                        </div>
-                        <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>{review.reason}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              <div className="space-y-3 max-h-80 overflow-y-auto">
-                {Object.entries(assistantPreview.suggestions).map(([field, value]) => (
-                  <div key={field} className="p-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.045)' }}>
-                    <div className="text-xs font-bold mb-1" style={{ color: '#f4d58a' }}>
-                      {field === 'name' ? 'نام برنامه' : field === 'descriptionFa' ? 'توضیحات فارسی' : field === 'summary' ? 'خلاصه' : field === 'category' ? 'دسته‌بندی پیشنهادی' : field === 'source' ? 'شبکه / منبع' : field === 'country' ? 'کشور' : field === 'operationalCapacity' ? 'ظرفیت بهره‌برداری' : field === 'style' ? 'سبک دکور' : field === 'layout' ? 'چیدمان' : field === 'elements' ? 'عناصر دکور' : field === 'materials' ? 'مواد' : 'رنگ‌ها'}
-                    </div>
-                    <div className="text-sm whitespace-pre-wrap" style={{ color: '#f0fdf4', lineHeight: 1.8 }}>{value}</div>
-                  </div>
-                ))}
-              </div>
-              {Object.keys(assistantPreview.suggestions).length === 0 && (
-                <p className="text-xs mb-2" style={{ color: 'rgba(244,255,255,0.7)' }}>پیشنهاد اصلاحی مستند تولید نشد؛ وضعیت هر فیلد را در ارزیابی بالا بررسی کنید. موارد تأییدنشده به معنی کافی یا درست بودن اطلاعات نیستند.</p>
-              )}
-              {assistantPreview.evidence.length > 0 && (
-                <div className="mt-3 text-xs space-y-1" style={{ color: 'rgba(244,255,255,0.72)' }}>
-                  <strong>مبنای پیشنهادها</strong>
-                  {assistantPreview.evidence.map((item, index) => <div key={index}>• {item.field}: {item.source ? item.source + ' — ' : ''}{item.note}</div>)}
-                </div>
-              )}
-              {assistantPreview.warnings.length > 0 && (
-                <div className="mt-3 text-xs space-y-1" style={{ color: '#fbbf24' }}>
-                  <strong>موارد نیازمند بررسی</strong>
-                  {assistantPreview.warnings.map((item, index) => <div key={index}>• {item}</div>)}
-                </div>
-              )}
-              {assistantPreview.missing.length > 0 && (
-                <div className="mt-2 text-xs" style={{ color: 'rgba(244,255,255,0.62)' }}>اطلاعات پیدا نشده: {assistantPreview.missing.join('، ')}</div>
-              )}
-              <p className="mt-3 text-[11px]" style={{ color: 'rgba(244,255,255,0.55)' }}>{assistantPreview.note}</p>
-            </div>
-          )}
+
         </div>
 
         {/* 🌐 Translate to Persian — server-side LLM translation.
