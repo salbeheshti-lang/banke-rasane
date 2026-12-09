@@ -24,6 +24,20 @@ Keep the current application UI and its successful PDF/social workflows. The goa
 
 D1 is a suitable candidate for a 10,000-record archive, but actual capacity and cost must be checked against current Cloudflare limits, data size, read/write patterns and expected concurrency before production cutover. Current published limits: D1 Free is 500 MB per database and 5 GB total per account, with 5 million rows read/day and 100,000 rows written/day; Workers Free allows 100,000 requests/day and 10 ms CPU per invocation. These are useful for development and a modest pilot, not an unlimited production guarantee. Workers Paid currently starts at $5/month; evaluate it only if measured usage or limits require it. R2 is the better fit for binary media; its published free monthly allowance is 10 GB storage, 1 million Class A and 10 million Class B operations, with no egress charge. Avoid storing large image/video blobs in D1. R2 Standard storage pricing is scheduled to change for new subscriptions from Jan 1, 2027, so recalculate cost at setup.
 
+
+## Switchable central server — required product behavior
+
+Cloudflare is the initial canonical host. Do not hard-code the Cloudflare API origin into client logic. Keep a stable bootstrap/config endpoint on the Cloudflare Worker. PWA, EXE and APK resolve the active API origin from that endpoint at startup and refresh it after an administrator changes the server setting.
+
+- Store the active API origin and a monotonically increasing config version in D1 (and publish a read-only bootstrap response from the Worker).
+- Only the manager, or an administrator explicitly granted the server-management permission, may change the active server origin.
+- The server settings screen must test the candidate endpoint's BankResaneh API compatibility and health before saving. Reject plain HTTP for remote hosts.
+- A server change is not merely a URL edit: provide a migration/verification step that transfers the archive, users/roles, sessions policy, app settings, audit history, genre attachments and all media; compare counts and checksums before cutover.
+- Keep the Cloudflare bootstrap endpoint stable after cutover so already-installed PWA/EXE/APK clients can discover the new active server without reinstalling.
+- The target server must implement the same versioned BankResaneh API contract. If it does not, refuse the switch and leave the current server active.
+- During a cutover, retain a verified Cloudflare backup and a rollback option. Never silently split writes between two databases.
+
+
 ## Interim object-storage choice and ORM decision
 
 The user has explicitly selected **Cloudflare as the initial central hosting platform**. Use **Cloudflare R2** for programme images, user avatars, genre attachments, PDFs, backups and video objects; use D1 for relational records and media metadata. Do not introduce Backblaze B2 as the interim production store.
