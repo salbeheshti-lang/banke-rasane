@@ -81,10 +81,16 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
 
   let result: any;
   if (config.kind === 'binding') {
-    result = await config.ai.run(config.model, requestBody);
+    try {
+      result = await config.ai.run(config.model, requestBody);
+    } catch (error) {
+      const details = error instanceof Error ? error.message : String(error);
+      if (/quota|neurons|429|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
+      throw error;
+    }
   } else {
     const response = await fetch(
-      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(config.accountId)}/ai/run/${encodeURIComponent(config.model)}`,
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(config.accountId)}/ai/run/${config.model.split('/').map((part) => encodeURIComponent(part)).join('/')}`,
       {
         method: 'POST',
         headers: {
