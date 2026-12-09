@@ -39,7 +39,8 @@
     "test:central-server": "node scripts/test-central-server.cjs",
     "test:media-storage": "node --test mini-services/api-service/media-storage.test.mjs",
     "test:persian-text": "bun scripts/test-persian-text.mjs",
-    "test:release-policy": "node scripts/test-release-policy.cjs"
+    "test:release-policy": "node scripts/test-release-policy.cjs",
+    "test:search-normalization": "bun scripts/test-search-normalization.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
