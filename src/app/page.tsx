@@ -8790,9 +8790,6 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const excelPageSize = 20;
   const excelPageCount = Math.max(1, Math.ceil(excelRows.length / excelPageSize));
   const visibleExcelRows = excelRows.slice(excelPage * excelPageSize, (excelPage + 1) * excelPageSize);
-  const excelPreviewWidths = excelHeaders.map((header) => Math.min(54, Math.max(14, header.length + 4)) * 7);
-  const excelPreviewColumnLetters = excelHeaders.map((_, index) => excelColumnName(index + 1));
-  const excelPreviewLinks = new Set([20, 21, 22, 25]);
   const excelColumnName = (number: number) => {
     let value = number;
     let name = '';
@@ -8803,6 +8800,9 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     }
     return name;
   };
+  const excelPreviewWidths = excelHeaders.map((header) => Math.min(54, Math.max(14, header.length + 4)) * 7);
+  const excelPreviewColumnLetters = excelHeaders.map((_, index) => excelColumnName(index + 1));
+  const excelPreviewLinks = new Set([20, 21, 22, 25]);
 
   const handleDownload = async () => {
     setDownloading(true);
