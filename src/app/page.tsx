@@ -5076,6 +5076,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setHistoryLoading(false);
     }
   };
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- load revisions when the edited record changes.
   useEffect(() => {
     if (editingShow?.num) void loadShowRevisions();
     else setShowRevisions([]);
@@ -10910,6 +10911,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     }
   };
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize the activity panel from the API.
   useEffect(() => { void load(); }, []);
 
   const actionLabels: Record<string, string> = {
