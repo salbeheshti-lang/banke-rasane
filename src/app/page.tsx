@@ -8896,23 +8896,26 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             cell.border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
           });
         });
-        // Add the two official logos last, after all row/column sizing,
-        // merged cells, data rows and formatting are complete. This avoids
-        // later worksheet mutations shifting or dropping drawing anchors.
-        sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
-        sheet.addImage(orgLogoId, { tl: { col: 23, row: 0 }, ext: { width: 112, height: 80 } });
-        if (sheet.getImages().length !== 2) {
-          throw new Error('دو لوگوی رسمی به ساختار گزارش Excel اضافه نشدند.');
-        }
-        const buffer = await workbook.xlsx.writeBuffer();
-        // Verify the actual serialized XLSX package before offering it for download.
-        // This catches a missing/dropped drawing relationship instead of silently
-        // delivering a workbook that looks branded in memory but has no images.
-        const verificationWorkbook = new ExcelJS.Workbook();
-        await verificationWorkbook.xlsx.load(buffer);
-        const verificationSheet = verificationWorkbook.getWorksheet('آرشیو برنامه‌ها');
-        if (!verificationSheet || verificationSheet.getImages().length !== 2) {
-          throw new Error('بررسی فایل Excel نشان داد لوگوها داخل فایل نهایی ذخیره نشده‌اند؛ فایل دانلود نشد.');
+        // Logos are best-effort only. The archive report must remain downloadable
+        // even if an official logo asset or ExcelJS drawing relationship fails.
+        let buffer: ArrayBuffer | Uint8Array;
+        let logosEmbedded = false;
+        try {
+          sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
+          sheet.addImage(orgLogoId, { tl: { col: 23, row: 0 }, ext: { width: 112, height: 80 } });
+          buffer = await workbook.xlsx.writeBuffer();
+          const verificationWorkbook = new ExcelJS.Workbook();
+          await verificationWorkbook.xlsx.load(buffer);
+          const verificationSheet = verificationWorkbook.getWorksheet('آرشیو برنامه‌ها');
+          logosEmbedded = !!verificationSheet && verificationSheet.getImages().length === 2;
+          if (!logosEmbedded) throw new Error('Logo verification failed');
+        } catch (logoError) {
+          console.warn('[excel-export] exporting without logos:', logoError);
+          try {
+            sheet.getImages().forEach((drawing: any) => sheet.removeImage(drawing.imageId));
+          } catch { /* no drawing objects remain to remove */ }
+          buffer = await workbook.xlsx.writeBuffer();
+          setDownloadError('فایل اکسل بدون لوگو ساخته شد؛ دانلود گزارش متوقف نشد.');
         }
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const url = URL.createObjectURL(blob);
