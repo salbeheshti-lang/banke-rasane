@@ -474,8 +474,8 @@ function publicUser(u, viewer) {
   };
   // Users can always see their own phone. Other users' phone numbers are
   // visible only to admins explicitly granted this permission by super admin.
-  if (viewer && (viewer.id === u.id ||
-      (['admin', 'manager'].includes(viewer.role) && hasPermission(viewer, 'view_user_phone')))) {
+  if (viewer && (viewer.id === u.id || viewer.role === 'manager' ||
+      (viewer.role === 'admin' && hasPermission(viewer, 'view_user_phone')))) {
     base.phone = u.phone || '';
   }
   return base;
