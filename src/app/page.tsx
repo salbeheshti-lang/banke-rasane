@@ -5394,6 +5394,35 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
       }
 
+      // When a programme is decor-enabled and both assets were found,
+      // import the decor photo separately without replacing the programme poster.
+      if (hasDecor(form) && info.decorImage && info.programImage && info.decorImage !== info.programImage) {
+        try {
+          const decorResponse = await fetchWithSessionRecovery('/api/import-image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({ url: info.decorImage }),
+          });
+          if (await confirmSessionExpiry(decorResponse)) return;
+          const decorResult = await decorResponse.json().catch(() => ({}));
+          const decorDataUrl = typeof decorResult.dataUrl === 'string' ? decorResult.dataUrl : '';
+          const decorMediaUrl = typeof decorResult.mediaUrl === 'string' && /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(decorResult.mediaUrl)
+            ? decorResult.mediaUrl : '';
+          const decorReference = decorMediaUrl || decorDataUrl;
+          if (decorResponse.ok && (decorDataUrl.startsWith('data:image/') || decorMediaUrl)) {
+            setForm(current => {
+              const existing = Array.isArray(current.images) ? current.images : [];
+              if (existing.includes(decorReference) || existing.length >= 8) return current;
+              return { ...current, images: [...existing, decorReference] };
+            });
+          } else if (!imageFailure) {
+            imageFailure = decorResult.error || 'تصویر دکور دریافت نشد؛ تصویر برنامه حفظ شد.';
+          }
+        } catch {
+          if (!imageFailure) imageFailure = 'دریافت تصویر دکور ناموفق بود؛ تصویر برنامه حفظ شد.';
+        }
+      }
+
       if (imageFailure) {
         showToast(imageFailure);
       } else if (info.titleMismatch) {
