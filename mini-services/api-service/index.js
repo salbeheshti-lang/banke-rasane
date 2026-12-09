@@ -2945,7 +2945,7 @@ const server = Bun.serve({
       if (role === 'admin' && !hasPermission(admin, 'create_admins')) {
         return json({ error: 'شما اجازه ساخت مدیر جدید ندارید' }, 403, req);
       }
-      if (role === 'manager' && !isSuperAdmin(admin)) {
+      if (role === 'manager' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
         return json({ error: 'فقط ادمین مجاز به ایجاد حساب مدیر است' }, 403, req);
       }
       const username = String(body?.username || '').trim();
