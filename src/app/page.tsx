@@ -5061,6 +5061,52 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     });
   }, [editingShow]);
 
+  const [showRevisions, setShowRevisions] = useState<Array<{ id: number; username: string; createdAt: number; changedFields: string[]; before: Record<string, any>; after: Record<string, any> }>>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [restoringField, setRestoringField] = useState('');
+  const loadShowRevisions = async () => {
+    if (!editingShow?.num) return;
+    setHistoryLoading(true);
+    try {
+      const result = await api.getShowHistory(editingShow.num);
+      setShowRevisions(result.revisions || []);
+    } catch (error: any) {
+      showToast(error?.message || 'دریافت تاریخچه تغییرات ناموفق بود');
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+  useEffect(() => {
+    if (editingShow?.num) void loadShowRevisions();
+    else setShowRevisions([]);
+  }, [editingShow?.num]);
+
+  const handleRestoreField = async (revisionId: number, field: string) => {
+    if (!editingShow?.num || !window.confirm('فقط همین فیلد به مقدار قبلی برگردد؟')) return;
+    setRestoringField(field);
+    try {
+      const result = await api.restoreShowField(editingShow.num, revisionId, field);
+      setForm(current => ({ ...current, ...result.show }));
+      setEditingShow({ ...editingShow, ...result.show });
+      await loadShowRevisions();
+      showToast('مقدار قبلی فیلد با موفقیت بازگردانی شد');
+    } catch (error: any) {
+      showToast(error?.message || 'بازگردانی مقدار قبلی ناموفق بود');
+    } finally {
+      setRestoringField('');
+    }
+  };
+
+  const historyFieldLabels: Record<string, string> = {
+    name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر',
+    style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
+    materials: 'مواد', colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
+    descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
+    imdb: 'IMDb', wikipedia: 'ویکی‌پدیا', socialPost: 'متن انتشار', images: 'تصاویر',
+    programImages: 'تصاویر برنامه', videos: 'ویدئوها', tags: 'برچسب‌ها', isFilm: 'نوع اثر',
+    country: 'کشور', decorIncluded: 'دارای دکور',
+  };
+
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
   const [translating, setTranslating] = useState(false);
@@ -5741,6 +5787,45 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           onYoutubeChange={(url) => setForm({ ...form, youtube: url })}
         />
 
+        {editingShow && (
+          <section className="p-4 rounded-xl space-y-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(255,255,255,0.13)' }}>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h4 className="font-bold text-sm" style={{ color: '#f0fdf4' }}>تاریخچه تغییرات این برنامه</h4>
+                <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.62)' }}>مقدار قبلی هر فیلد را جداگانه بازگردانی کن؛ سایر فیلدها تغییر نمی‌کنند.</p>
+              </div>
+              <button type="button" onClick={loadShowRevisions} disabled={historyLoading} className="text-xs rounded-lg px-3 py-2" style={{ background: 'rgba(16,185,129,0.14)', color: '#a7f3d0' }}>
+                {historyLoading ? 'در حال دریافت…' : '↻ تازه‌سازی'}
+              </button>
+            </div>
+            {showRevisions.length === 0 && <p className="text-xs" style={{ color: 'rgba(244,255,255,0.62)' }}>{historyLoading ? 'در حال دریافت تاریخچه…' : 'برای این برنامه هنوز نسخه تاریخی ثبت نشده است. تغییرات بعدی از اینجا ثبت می‌شوند.'}</p>}
+            <div className="space-y-2">
+              {showRevisions.map(revision => (
+                <div key={revision.id} className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.12)' }}>
+                  <div className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>
+                    {revision.username} · {new Date(revision.createdAt * 1000).toLocaleString('fa-IR')}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {revision.changedFields.map(field => (
+                      <div key={field} className="flex items-center gap-2 rounded-md px-2 py-1" style={{ background: 'rgba(255,255,255,0.07)' }}>
+                        <span className="text-xs" style={{ color: '#f0fdf4' }}>{historyFieldLabels[field] || field}</span>
+                        <button
+                          type="button"
+                          disabled={!!restoringField}
+                          onClick={() => handleRestoreField(revision.id, field)}
+                          className="text-xs font-bold"
+                          style={{ color: '#6ee7b7', opacity: restoringField ? 0.55 : 1 }}
+                        >
+                          {restoringField === field ? 'در حال بازگردانی…' : 'بازگردانی مقدار قبلی'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
         <div className="flex gap-3 pt-4">
           <button
             onClick={handleSubmit}
