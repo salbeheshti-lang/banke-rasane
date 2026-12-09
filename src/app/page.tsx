@@ -5657,9 +5657,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               className="px-4 py-2 rounded-xl text-sm font-bold"
               style={{ background: 'rgba(217, 168, 76, 0.16)', color: '#f4d58a', border: '1px solid rgba(217, 168, 76, 0.42)', opacity: assistantLoading ? 0.6 : 1 }}
             >
-              {assistantLoading ? '⏳ در حال بررسی منبع و اطلاعات…' : '✦ بررسی هوشمند اطلاعات'}
+              {assistantLoading ? '⏳ در حال جست‌وجوی منابع خارجی و تحلیل اطلاعات…' : '✦ دستیار هوشمند | پژوهش منابع خارجی'}
             </button>
-            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.58)' }}>پیشنهادها ابتدا نمایش داده می‌شوند و بدون تأیید شما در فرم اعمال نمی‌شوند.</span>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>نام برنامه یا لینک را وارد کن؛ دستیار در منابع بین‌المللی جست‌وجو می‌کند، شواهد و لینک‌ها را نشان می‌دهد و فقط پیشنهادهای تأییدشده را وارد فرم می‌کند.</span>
           </div>
           {assistantPreview && (
             <div className="mt-4 p-4 rounded-xl" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(217,168,76,0.35)' }}>
