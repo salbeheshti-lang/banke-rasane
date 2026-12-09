@@ -5753,28 +5753,25 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   {Object.keys(programAnalysisPreview.suggestions).length > 0 && <button type="button" onClick={applyProgramAnalysisSuggestions} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای قابل استناد</button>}
                 </div>
               </div>
-              {programAnalysisPreview.overview && <p className="text-sm leading-7" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.overview}</p>}
-              {programAnalysisPreview.identityAssessment && <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(255,255,255,0.045)' }}><strong className="text-xs" style={{ color: '#f4d58a' }}>هویت و تمایز برنامه</strong><p className="text-xs leading-6" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.identityAssessment}</p></div>}
-              {programAnalysisPreview.formatAssessment && <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(255,255,255,0.045)' }}><strong className="text-xs" style={{ color: '#f4d58a' }}>ارزیابی فرمت و ساختار</strong><p className="text-xs leading-6" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.formatAssessment}</p></div>}
-              {programAnalysisPreview.coherenceAssessment && <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(255,255,255,0.045)' }}><strong className="text-xs" style={{ color: '#f4d58a' }}>انسجام اطلاعات</strong><p className="text-xs leading-6" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.coherenceAssessment}</p></div>}
-              {programAnalysisPreview.productionAssessment && <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(255,255,255,0.045)' }}><strong className="text-xs" style={{ color: '#f4d58a' }}>ارزیابی دکور و بهره‌برداری</strong><p className="text-xs leading-6" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.productionAssessment}</p></div>}
-              {programAnalysisPreview.recommendations.length > 0 && <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.2)' }}><strong className="text-xs" style={{ color: '#a7f3d0' }}>اقدام‌های پیشنهادی با اولویت</strong><ol className="list-decimal pr-5 space-y-1">{programAnalysisPreview.recommendations.map((item, index) => <li key={index} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>{item}</li>)}</ol></div>}
-              {programAnalysisPreview.fieldReviews.map((review) => (
-                <div key={review.field} className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(255,255,255,0.045)' }}>
-                  <div className="flex items-center justify-between gap-2">
-                    <strong className="text-xs" style={{ color: '#f4d58a' }}>{review.label || review.field}</strong>
-                    <span className="text-[10px]" style={{ color: review.confidence === 'high' ? '#a7f3d0' : '#cbd5e1' }}>
-                      {review.confidence === 'high' ? 'اطمینان بالا' : review.confidence === 'medium' ? 'اطمینان متوسط' : review.confidence === 'low' ? 'اطمینان محدود' : 'قابل ارزیابی نیست'}
-                    </span>
-                  </div>
-                  <p className="text-xs leading-6" style={{ color: '#f0fdf4' }}>{review.analysis}</p>
-                  {review.strengths?.length > 0 && <p className="text-xs leading-6" style={{ color: '#a7f3d0' }}>نقاط قوت: {review.strengths.join('؛ ')}</p>}
-                  {review.issues?.length > 0 && <p className="text-xs leading-6" style={{ color: '#fbbf24' }}>کمبودها: {review.issues.join('؛ ')}</p>}
-                  {review.suggestion && <p className="text-xs leading-6" style={{ color: '#a7f3d0' }}>پیشنهاد قابل اعمال: {review.suggestion}</p>}
-                </div>
-              ))}
-              {programAnalysisPreview.warnings.length > 0 && <div className="text-xs leading-6" style={{ color: '#fbbf24' }}>{programAnalysisPreview.warnings.join('؛ ')}</div>}
-              {programAnalysisPreview.note && <p className="text-[10px] leading-5" style={{ color: 'rgba(244,255,255,0.62)' }}>{programAnalysisPreview.note}</p>}
+              <div className="space-y-2 text-sm leading-7" style={{ color: '#f0fdf4' }}>
+                {programAnalysisPreview.overview && <p>{programAnalysisPreview.overview}</p>}
+                {programAnalysisPreview.identityAssessment && <p><strong style={{ color: '#f4d58a' }}>هویت و تمایز برنامه: </strong>{programAnalysisPreview.identityAssessment}</p>}
+                {programAnalysisPreview.formatAssessment && <p><strong style={{ color: '#f4d58a' }}>ارزیابی فرمت و ساختار: </strong>{programAnalysisPreview.formatAssessment}</p>}
+                {programAnalysisPreview.coherenceAssessment && <p><strong style={{ color: '#f4d58a' }}>انسجام اطلاعات: </strong>{programAnalysisPreview.coherenceAssessment}</p>}
+                {programAnalysisPreview.productionAssessment && <p><strong style={{ color: '#f4d58a' }}>ارزیابی دکور و بهره‌برداری: </strong>{programAnalysisPreview.productionAssessment}</p>}
+                {programAnalysisPreview.recommendations.length > 0 && <p><strong style={{ color: '#a7f3d0' }}>اقدام‌های پیشنهادی: </strong>{programAnalysisPreview.recommendations.map((item, index) => `${index + 1}. ${item}`).join('  |  ')}</p>}
+                {programAnalysisPreview.fieldReviews.map((review) => (
+                  <p key={review.field}>
+                    <strong style={{ color: '#f4d58a' }}>{review.label || review.field} · {review.confidence === 'high' ? 'اطمینان بالا' : review.confidence === 'medium' ? 'اطمینان متوسط' : review.confidence === 'low' ? 'اطمینان محدود' : 'قابل ارزیابی نیست'}: </strong>
+                    {review.analysis}
+                    {review.strengths?.length > 0 ? ` نقاط قوت: ${review.strengths.join('؛ ')}.` : ''}
+                    {review.issues?.length > 0 ? ` کمبودها: ${review.issues.join('؛ ')}.` : ''}
+                    {review.suggestion ? ` پیشنهاد: ${review.suggestion}` : ''}
+                  </p>
+                ))}
+                {programAnalysisPreview.warnings.length > 0 && <p style={{ color: '#fbbf24' }}>{programAnalysisPreview.warnings.join('؛ ')}</p>}
+                {programAnalysisPreview.note && <p className="text-xs" style={{ color: 'rgba(244,255,255,0.62)' }}>{programAnalysisPreview.note}</p>}
+              </div>
             </div>
           )}
           </div>
