@@ -277,7 +277,8 @@ export async function POST(request: NextRequest) {
     const suggestions: Record<string, string> = {};
     for (const field of ALLOWED_FIELDS) {
       const review = reviewMap.get(field);
-      const value = cleanText(rawSuggestions[field], field === 'descriptionFa' ? 5000 : 2000);
+      const rawValue = rawSuggestions[field] ?? review?.suggestion;
+      const value = cleanText(rawValue, field === 'descriptionFa' ? 5000 : 2000);
       if (review?.status === 'needs_update' && value && evidenceFields.has(field)) {
         suggestions[field] = value;
       }
@@ -285,26 +286,33 @@ export async function POST(request: NextRequest) {
 
     const fieldReviews = ALLOWED_FIELDS.map((field) => {
       const review = reviewMap.get(field);
+      const currentValue = String(current[field] || '').trim();
       if (!review) {
         return {
           field,
           label: FIELD_LABELS[field],
-          status: String(current[field] || '').trim() ? 'unverified' as const : 'missing' as const,
-          reason: 'مدل برای این فیلد ارزیابی معتبر ارائه نکرد؛ نتیجه قطعی نیست.',
+          status: currentValue ? 'unverified' as const : 'missing' as const,
+          reason: 'مدل برای این فیلد ارزیابی معتبر ارائه نکرد؛ نتیجه قطعی نیست. برای بررسی، مدرک مستقل و قابل‌ردیابی لازم است.',
         };
       }
       const hasEvidence = evidenceFields.has(field);
-      const status: ReviewStatus = (review.status === 'adequate' || review.status === 'needs_update') && !hasEvidence
-        ? (String(current[field] || '').trim() ? 'unverified' : 'missing')
-        : review.status as ReviewStatus;
+      const hasSuggestion = !!suggestions[field];
+      let status = review.status as ReviewStatus;
+      if ((status === 'adequate' || status === 'needs_update') && !hasEvidence) {
+        status = currentValue ? 'unverified' : 'missing';
+      } else if (status === 'needs_update' && !hasSuggestion) {
+        status = currentValue ? 'unverified' : 'missing';
+      }
       return {
         field,
         label: FIELD_LABELS[field],
         status,
         reason: status !== review.status
-          ? 'برای این ارزیابی نشانی منبع معتبر و قابل‌ردیابی ارائه نشده است؛ نتیجه تأییدنشده محسوب می‌شود.'
+          ? !hasEvidence
+            ? 'مدرک مستقیم و قابل‌ردیابی برای این نتیجه ارائه نشده است؛ برای جلوگیری از تأیید یا پیشنهاد حدسی، این فیلد قطعی نیست.'
+            : 'پیشنهاد اصلاحیِ مستند و قابل انتقال تولید نشد؛ برای تکمیل این فیلد به مدرک مشخص‌شده نیاز است.'
           : cleanText(review.reason, 500) || 'دلیل کافی ارائه نشده است.',
-        suggestion: status === 'needs_update' ? suggestions[field] || undefined : undefined,
+        suggestion: status === 'needs_update' ? suggestions[field] : undefined,
       };
     });
 
@@ -318,9 +326,15 @@ export async function POST(request: NextRequest) {
     const warnings = Array.isArray(parsed?.warnings)
       ? parsed.warnings.map((value: unknown) => cleanText(value, 500)).filter(Boolean).slice(0, 12)
       : [];
-    const missing = Array.isArray(parsed?.missing)
-      ? parsed.missing.map((value: unknown) => cleanText(value, 200)).filter(Boolean).slice(0, 12)
+    const modelMissing = Array.isArray(parsed?.missing)
+      ? parsed.missing.map((value: unknown) => cleanText(value, 200)).filter(Boolean)
       : [];
+    const missing = [...new Set([
+      ...modelMissing,
+      ...fieldReviews
+        .filter((review) => review.status === 'missing' || review.status === 'unverified')
+        .map((review) => FIELD_LABELS[review.field] + ': ' + review.reason),
+    ])].slice(0, 12);
 
 
     return NextResponse.json({
