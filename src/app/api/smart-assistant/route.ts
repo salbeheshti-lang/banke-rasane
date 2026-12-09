@@ -230,12 +230,12 @@ export async function POST(request: NextRequest) {
       }
     }
     const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
-      name: ['supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata', 'ai_web_search', 'international_web_search'],
-      descriptionFa: ['supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      summary: ['supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      category: ['tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+      name: ['imdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata', 'ai_web_search', 'international_web_search'],
+      descriptionFa: ['imdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+      summary: ['imdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+      category: ['imdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
       source: ['tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      country: ['supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
+      country: ['imdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
       style: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
       layout: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
       elements: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
