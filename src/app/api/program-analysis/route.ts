@@ -148,7 +148,7 @@ export async function POST(request: NextRequest) {
     if (/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(outputText)) {
       throw new Error('AI_NON_PERSIAN_OUTPUT');
     }
-    if (fieldReviews.length === 0) {
+    if (fieldReviews.length === 0 && !overview && !identityAssessment && !formatAssessment && !coherenceAssessment && !productionAssessment && recommendations.length === 0) {
       return NextResponse.json({ error: 'مدل نتوانست از اطلاعات فعلی تحلیل مستدل و قابل استفاده‌ای ارائه کند؛ اطلاعات برنامه تغییر نکرد.' }, { status: 422 });
     }
     const suggestions = Object.fromEntries(fieldReviews.filter(item => item.suggestion).map(item => [item.field, item.suggestion]));
