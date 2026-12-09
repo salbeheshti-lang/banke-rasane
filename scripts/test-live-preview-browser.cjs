@@ -266,6 +266,75 @@ let browser;
       assert.equal(translationData.serviceError, false, 'Translation route must report a successful provider result');
       diagnostics.translation = { result: 'PASS', engine: translationData.engine, translatedCount: translationData.translatedCount };
 
+      // Exercise the real authenticated smart-assistant route against a known
+      // independent source. A successful response must contain all 12 field
+      // reviews, and every returned suggestion must have a source URL that
+      // the route itself accepted from the supplied research package.
+      const assistantSourceUrl = 'https://en.wikipedia.org/wiki/Friends';
+      const assistantResponse = await fetch(baseURL + '/api/smart-assistant', {
+        method: 'POST',
+        headers: { ...archiveHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          current: {
+            name: 'Friends',
+            descriptionFa: 'مجموعه‌ای تلویزیونی در ژانر کمدی دربارهٔ شش دوست در شهر نیویورک.',
+            summary: '',
+            category: '',
+            source: '',
+            country: '',
+            style: '',
+            layout: '',
+            elements: '',
+            materials: '',
+            colors: '',
+            operationalCapacity: '',
+          },
+          sourceInfo: {
+            title: 'Friends',
+            research: {
+              sources: [{
+                type: 'wikipedia',
+                title: 'Friends — Wikipedia',
+                url: assistantSourceUrl,
+                text: 'Friends is an American television sitcom created by David Crane and Marta Kauffman.',
+              }],
+            },
+          },
+          sourceUrl: assistantSourceUrl,
+        }),
+        signal: AbortSignal.timeout(90_000),
+      });
+      const assistantData = await assistantResponse.json().catch(() => ({}));
+      diagnostics.smartAssistant = {
+        status: assistantResponse.status,
+        provider: assistantData.provider || null,
+        model: assistantData.model || null,
+        code: assistantData.code || null,
+        error: assistantData.error || null,
+      };
+      assert.equal(assistantResponse.status, 200,
+        'Authenticated smart assistant must complete a real model review; response=' + JSON.stringify(diagnostics.smartAssistant));
+      assert.equal(assistantData.analysisAvailable, true, 'Smart assistant must identify the result as a real model analysis');
+      assert.ok(Array.isArray(assistantData.fieldReviews) && assistantData.fieldReviews.length === 12,
+        'Smart assistant must return separate reviews for all 12 fields');
+      const reviewedFields = new Set(assistantData.fieldReviews.map(item => item.field));
+      assert.equal(reviewedFields.size, 12, 'Smart assistant must return 12 unique field reviews');
+      const assistantSuggestions = assistantData.suggestions && typeof assistantData.suggestions === 'object'
+        ? assistantData.suggestions : {};
+      const assistantEvidence = Array.isArray(assistantData.evidence) ? assistantData.evidence : [];
+      for (const field of Object.keys(assistantSuggestions)) {
+        assert.ok(assistantEvidence.some(item => item.field === field && item.source === assistantSourceUrl),
+          'Smart assistant suggestion for ' + field + ' must cite the exact supplied independent source');
+      }
+      diagnostics.smartAssistant = {
+        result: 'PASS',
+        provider: assistantData.provider,
+        model: assistantData.model,
+        reviewedFields: reviewedFields.size,
+        evidenceCount: assistantEvidence.length,
+        suggestionCount: Object.keys(assistantSuggestions).length,
+      };
+
       // Verify the actual PDF route chooses the supported browser generator on
       // Cloudflare, then generate the same branded PDF from the live app hook.
       const pdfRouteResponse = await fetch(baseURL + '/api/export-pdf-file', {
