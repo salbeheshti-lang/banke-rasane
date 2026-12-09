@@ -5454,6 +5454,21 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast(metadata.error || 'دریافت شواهد از لینک ناموفق بود؛ فرم تغییر نکرد.');
         return;
       }
+      const assistantSourceInfo = { ...(metadata.info || {}) };
+      // Domestic broadcaster/local streaming links are excluded from the
+      // assistant's research evidence. Ordinary link import remains unchanged;
+      // the independent research bundle is built from international sources.
+      try {
+        const suppliedHost = new URL(fetchUrl).hostname.toLowerCase().replace(/^www\\./i, '');
+        const excludedResearchHosts = ['irib.ir', 'tv3.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
+        if (suppliedHost === 'ir' || suppliedHost.endsWith('.ir') ||
+          excludedResearchHosts.some(host => suppliedHost === host || suppliedHost.endsWith('.' + host))) {
+          delete assistantSourceInfo.title;
+          delete assistantSourceInfo.description;
+          delete assistantSourceInfo.summary;
+          assistantSourceInfo.domesticSourceExcluded = true;
+        }
+      } catch { /* name-only research has no supplied URL to exclude */ }
       const reviewResponse = await fetchWithSessionRecovery('/api/smart-assistant', {
         method: 'POST',
         cache: 'no-store',
@@ -5465,7 +5480,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             style: form.style, layout: form.layout, elements: form.elements,
             materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
           },
-          sourceInfo: metadata.info || {},
+          sourceInfo: assistantSourceInfo,
           sourceUrl: fetchUrl,
         }),
       });
