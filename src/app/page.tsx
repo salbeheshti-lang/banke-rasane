@@ -4886,7 +4886,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           <div>
             <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>مشخصات دکور و صحنه</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <DetailField label="فرمت برنامه" value={show.format || ''} />
+              <DetailField label="ساختار برنامه" value={show.format || ''} />
               <DetailField label="دسته‌بندی" value={show.category} />
               <DetailField label="سبک دکور" value={show.style} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
@@ -5101,7 +5101,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const historyFieldLabels: Record<string, string> = {
-    name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر', format: 'فرمت برنامه',
+    name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
     style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
     materials: 'مواد', colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
     descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
@@ -5807,7 +5807,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         <FormField label="نام برنامه *" value={form.name || ''} onChange={v => setForm({ ...form, name: v })} placeholder="مثلاً: BBC Breakfast" />
-        <FormField label="فرمت برنامه" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="از اطلاعات ویکی‌پدیا؛ مثلاً Talk show، Reality competition" />
+        <FormField label="ساختار برنامه" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="از اطلاعات ویکی‌پدیا؛ مثلاً Talk show، Reality competition" />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormSelect
@@ -8752,7 +8752,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   }, []);
 
   const excelHeaders = [
-    'ردیف', 'شماره برنامه', 'نام برنامه', 'ژانر', 'کشور', 'فرمت برنامه', 'منبع', 'اندازه', 'تماشاگر',
+    'ردیف', 'شماره برنامه', 'نام برنامه', 'ژانر', 'کشور', 'ساختار برنامه', 'منبع', 'اندازه', 'تماشاگر',
     'سبک', 'جلوه‌ها', 'چیدمان', 'عناصر', 'مصالح', 'رنگ‌ها', 'نورپردازی',
     'ظرفیت بهره‌برداری', 'خلاصه', 'توضیحات فارسی', 'برچسب‌ها', 'لینک یوتیوب',
     'IMDb', 'ویکی‌پدیا', 'متن انتشار', 'تصاویر', 'ویدئوها', 'فیلم', 'در ژانر دکور',
@@ -8996,7 +8996,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           const detailFields: Array<[string, string]> = [
             ['شماره برنامه', String(show.num ?? '')], ['نام برنامه', show.name || ''],
             ['ژانر', (show.category || '').replace(/^\\d+\\.\\s*/, '')], ['کشور', show.country || ''],
-            ['فرمت برنامه', show.format || ''], ['منبع', show.source || ''], ['اندازه', show.size || ''],
+            ['ساختار برنامه', show.format || ''], ['منبع', show.source || ''], ['اندازه', show.size || ''],
             ['تماشاگر', show.viewers || ''], ['سبک', show.style || ''], ['جلوه‌ها', show.effects || ''],
             ['چیدمان', show.layout || ''], ['عناصر', show.elements || ''], ['مصالح', show.materials || ''],
             ['رنگ‌ها', show.colors || ''], ['نورپردازی', show.lighting || ''],
