@@ -5279,12 +5279,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (info.title && !updated.name) updated.name = info.title;
       if (info.format && !updated.format) updated.format = normalizePersianDisplay(info.format);
       if (!updated.summary && typeof info.summary === 'string' && info.summary.trim()) updated.summary = normalizePersianDisplay(info.summary);
-      let descriptionImported = false;
       if (typeof info.description === 'string' && info.description.trim()) {
         const incomingDescription = normalizePersianDisplay(info.description);
         if (!updated.descriptionFa?.trim()) {
           updated.descriptionFa = incomingDescription;
-          descriptionImported = true;
         } else if (normalizePersianDisplay(updated.descriptionFa).trim() !== incomingDescription.trim()) {
           const preview = incomingDescription.length > 900 ? incomingDescription.slice(0, 900) + '…' : incomingDescription;
           const replaceExisting = window.confirm(
@@ -5293,7 +5291,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           );
           if (replaceExisting) {
             updated.descriptionFa = incomingDescription;
-            descriptionImported = true;
           }
         }
       }
