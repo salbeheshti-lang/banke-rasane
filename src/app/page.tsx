@@ -8994,7 +8994,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         try {
           if (appLogoId !== null && orgLogoId !== null) {
             sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
-            sheet.addImage(orgLogoId, { tl: { col: 7, row: 0 }, ext: { width: 112, height: 80 } });
+            sheet.addImage(orgLogoId, { tl: { col: 8, row: 0 }, ext: { width: 112, height: 80 } });
             buffer = await workbook.xlsx.writeBuffer();
             const verificationWorkbook = new ExcelJS.Workbook();
             await verificationWorkbook.xlsx.load(buffer);
