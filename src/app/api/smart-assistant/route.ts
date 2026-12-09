@@ -6,7 +6,7 @@ import { translateWithGoogle } from '@/lib/translation-fallback';
 
 export const runtime = 'nodejs';
 
-const PERSIAN_RE = /[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/;
+const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
 
 const ALLOWED_FIELDS = new Set([
   'name', 'descriptionFa', 'summary', 'category', 'source', 'country',
