@@ -9674,7 +9674,7 @@ function SettingsModal({
 
   const tabs = [
     { key: 'profile' as const,  label: t('settings.profile.edit'), icon: '👤' },
-    { key: 'users' as const,    label: t('settings.users.title'),  icon: '👥' },
+    { key: 'users' as const,    label: currentUser.role === 'manager' ? 'کاربران و دسترسی‌ها' : t('settings.users.title'),  icon: '👥' },
     { key: 'report' as const,   label: t('view.reports'),           icon: '📄' },
     { key: 'activity' as const, label: t('settings.activity.title'),icon: '📋' },
     { key: 'server' as const,   label: t('settings.server.title'),  icon: '🖥' },
@@ -10484,6 +10484,7 @@ const PERMISSION_LABELS: Record<string, { fa: string; en: string }> = {
   view_activity:   { fa: 'مشاهده گزارش فعالیت',  en: 'View activity log' },
   export_reports:  { fa: 'خروجی گزارش',          en: 'Export reports' },
   view_user_phone: { fa: 'مشاهده شماره همراه کاربران', en: 'View users’ phone numbers' },
+  view_user_details: { fa: 'مشاهده اطلاعات کامل کاربران', en: 'View full user profiles' },
 };
 
 function PermissionsPanel({ user, currentUser, onSaved }: {
@@ -10533,7 +10534,7 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {Object.keys(PERMISSION_LABELS).filter(perm => canEditAdminPermissions || (user.role === 'viewer' && perm === 'export_reports')).map(perm => {
+        {Object.keys(PERMISSION_LABELS).filter(perm => (canEditAdminPermissions && perm !== 'view_user_phone') || (user.role === 'viewer' && perm === 'export_reports')).map(perm => {
           const label = lang === 'fa' ? PERMISSION_LABELS[perm].fa : PERMISSION_LABELS[perm].en;
           const checked = isSuper || (isRoleFixed
             ? (user.role === 'admin' || user.role === 'manager' || (user.role === 'viewer' && perm === 'export_reports'))
@@ -10708,11 +10709,22 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div>
-        <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>👥 مدیریت کاربران</h3>
+        <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>
+          {currentUser.role === 'manager' ? '👑 پنل مدیریت کاربران و اطلاعات حساب‌ها' : '👥 مدیریت کاربران'}
+        </h3>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          افزودن، حذف یا تغییر نقش کاربران سیستم. نقش‌ها: ادمین و مدیر (دسترسی مدیریتی متناسب با نقش)، کاربر مشاهده‌گر (فقط امکانات مجاز مشاهده).
+          افزودن، حذف یا تغییر نقش کاربران سیستم. مدیر می‌تواند اطلاعات کامل پروفایل همه کاربران را ببیند و تعیین کند کدام ادمین اجازه مشاهده این اطلاعات را داشته باشد.
         </p>
       </div>
+      {currentUser.role === 'manager' && (
+        <div className="p-4 rounded-xl" style={{ background: 'rgba(16,185,129,0.10)', border: '1px solid rgba(110,231,183,0.25)' }}>
+          <div className="font-bold text-sm mb-1" style={{ color: '#a7f3d0' }}>🔐 کنترل محرمانگی اطلاعات کاربران</div>
+          <p className="text-xs leading-7" style={{ color: 'rgba(244,255,255,0.82)' }}>
+            اطلاعاتی مانند نام، شماره همراه، تصویر پروفایل، عنوان شغلی، معاونت، زمان ایجاد حساب و آخرین ورود فقط برای مدیر قابل مشاهده است. برای هر ادمین، از بخش «اختیارات دسترسی» گزینه «مشاهده اطلاعات کامل کاربران» را جداگانه فعال یا غیرفعال کن.
+            رمز عبور اصلی کاربران به‌صورت هش‌شده ذخیره می‌شود و قابل مشاهده نیست؛ در صورت نیاز فقط می‌توانی آن را بازنشانی کنی.
+          </p>
+        </div>
+      )}
 
       {/* Add new user form */}
       <div
