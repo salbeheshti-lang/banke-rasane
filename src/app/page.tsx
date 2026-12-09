@@ -5459,7 +5459,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // assistant's research evidence. Ordinary link import remains unchanged;
       // the independent research bundle is built from international sources.
       try {
-        const suppliedHost = new URL(fetchUrl).hostname.toLowerCase().replace(/^www\\./i, '');
+        const suppliedHost = new URL(fetchUrl).hostname.toLowerCase().replace(/^www\./i, '');
         const excludedResearchHosts = ['irib.ir', 'tv3.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
         if (suppliedHost === 'ir' || suppliedHost.endsWith('.ir') ||
           excludedResearchHosts.some(host => suppliedHost === host || suppliedHost.endsWith('.' + host))) {
