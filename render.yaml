@@ -4,12 +4,12 @@ version: "1"
 # adopt or modify the existing preview services or their database.
 services:
   - type: web
-    name: bankresaneh-preview-api-qa
+    name: bankresaneh-preview-api-qa-elit
     runtime: docker
     plan: free
     region: frankfurt
     repo: https://github.com/salbeheshti-lang/banke-rasane
-    branch: fix/preview-real-acceptance-2026-12-08
+    branch: fix/qa-reports-users-activity-2026-12-09
     dockerContext: .
     dockerfilePath: ./mini-services/api-service/Dockerfile
     autoDeployTrigger: off
@@ -34,7 +34,7 @@ services:
         value: "10000"
 
   - type: web
-    name: bankresaneh-preview-web-qa
+    name: bankresaneh-preview-web-qa-elit
     runtime: node
     plan: free
     region: frankfurt
@@ -47,7 +47,7 @@ services:
       - key: BANKRESANEH_API_BASE
         fromService:
           type: web
-          name: bankresaneh-preview-api-qa
+          name: bankresaneh-preview-api-qa-elit
           property: host
       - key: NODE_ENV
         value: production
