@@ -407,6 +407,16 @@ async function main() {
       viewerRowBeforeGrant?.jobTitle === undefined && viewerRowBeforeGrant?.avatar === undefined &&
       viewerRowBeforeGrant?.lastSeen === undefined,
       'regular admin sees their own profile but not other users’ private profile details by default');
+    const managerCreated = await request('/api/users', {
+      method: 'POST', token,
+      body: JSON.stringify({ username: 'policy_manager', password: 'PolicyManager!2026', role: 'manager', name: 'Policy Manager', phone: '09120000004' }),
+    });
+    assert(managerCreated.status === 200 && managerCreated.data.role === 'manager', 'admin can create a manager account');
+    const managerLogin = await request('/api/auth/login', {
+      method: 'POST', body: JSON.stringify({ username: 'policy_manager', password: 'PolicyManager!2026' }),
+    });
+    assert(managerLogin.status === 200 && managerLogin.data.user?.permissions?.includes('manage_users'), 'manager receives broad permissions immediately after login');
+    const managerToken = managerLogin.data.token;
     // The manager, not a regular admin, decides which admin may see private profile data.
     const profileGrantByManager = await request('/api/users?id=' + limitedAdminCreated.data.id, {
       method: 'PUT', token: managerToken,
@@ -421,16 +431,6 @@ async function main() {
       viewerRowAfterGrant?.password === undefined && viewerRowAfterGrant?.passwordHash === undefined,
       'regular admin sees full non-secret user profile only after manager grants view_user_details; password data is never exposed');
 
-    const managerCreated = await request('/api/users', {
-      method: 'POST', token,
-      body: JSON.stringify({ username: 'policy_manager', password: 'PolicyManager!2026', role: 'manager', name: 'Policy Manager', phone: '09120000004' }),
-    });
-    assert(managerCreated.status === 200 && managerCreated.data.role === 'manager', 'admin can create a manager account');
-    const managerLogin = await request('/api/auth/login', {
-      method: 'POST', body: JSON.stringify({ username: 'policy_manager', password: 'PolicyManager!2026' }),
-    });
-    assert(managerLogin.status === 200 && managerLogin.data.user?.permissions?.includes('manage_users'), 'manager receives broad permissions immediately after login');
-    const managerToken = managerLogin.data.token;
     const managerUserList = await request('/api/users', { token: managerToken });
     const managerViewerRow = managerUserList.data.users?.find(user => user.username === 'genre_file_viewer');
     assert(managerUserList.status === 200 && managerViewerRow?.phone === '09120000002' &&
