@@ -107,18 +107,68 @@ function stripWikipediaMarkup(value: string): string {
     .trim());
 }
 
+function extractWikipediaInfoboxFormat(wikitext: string): string {
+  const aliases = /^(?:format|formats|programme\\s*format|program\\s*format|broadcast\\s*format|فرمت|قالب)$/i;
+  // Inspect top-level parameters only, so nested list/citation templates do not
+  // truncate the value before the next infobox field.
+  for (let start = wikitext.indexOf('{{'); start >= 0; start = wikitext.indexOf('{{', start + 2)) {
+    let depth = 1;
+    let cursor = start + 2;
+    let segmentStart = cursor;
+    const parameters: string[] = [];
+    let templateEnd = -1;
+    while (cursor < wikitext.length) {
+      if (wikitext.startsWith('{{', cursor)) {
+        depth++;
+        cursor += 2;
+        continue;
+      }
+      if (wikitext.startsWith('}}', cursor)) {
+        depth--;
+        if (depth === 0) {
+          if (segmentStart < cursor) parameters.push(wikitext.slice(segmentStart, cursor));
+          templateEnd = cursor + 2;
+          break;
+        }
+        cursor += 2;
+        continue;
+      }
+      if (wikitext[cursor] === '|' && depth === 1) {
+        if (segmentStart < cursor) parameters.push(wikitext.slice(segmentStart, cursor));
+        segmentStart = cursor + 1;
+      }
+      cursor++;
+    }
+    if (templateEnd < 0 || parameters.length === 0) continue;
+    const templateHeader = parameters.shift()!.trim();
+    if (!/^infobox(?:\\s|$)/i.test(templateHeader)) continue;
+    for (const parameter of parameters) {
+      const equals = parameter.indexOf('=');
+      if (equals < 0) continue;
+      const key = parameter.slice(0, equals).replace(/<!--([\\s\\S]*?)-->/g, '').trim();
+      if (!aliases.test(key)) continue;
+      const value = stripWikipediaMarkup(parameter.slice(equals + 1));
+      if (value) return value.slice(0, 700);
+    }
+  }
+  return '';
+}
+
 async function fetchWikipediaFormat(lang: string, pageTitle: string): Promise<string> {
   try {
-    const endpoint = `https://${lang}.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(pageTitle)}&prop=wikitext&format=json&formatversion=2`;
+    const endpoint = `https://${lang}.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&titles=${encodeURIComponent(pageTitle)}&format=json&formatversion=2`;
     const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
-    if (!response) return '';
+    if (!response?.ok) return '';
     const data = await response.json();
-    const wikitext = typeof data?.parse?.wikitext === 'string'
-      ? data.parse.wikitext
-      : String(data?.parse?.wikitext?.['*'] || '');
+    const page = Array.isArray(data?.query?.pages) ? data.query.pages[0] : Object.values(data?.query?.pages || {})[0] as any;
+    const revision = page?.revisions?.[0];
+    const wikitext = typeof revision?.slots?.main?.content === 'string'
+      ? revision.slots.main.content
+      : typeof revision?.slots?.main?.['*'] === 'string'
+        ? revision.slots.main['*']
+        : typeof revision?.['*'] === 'string' ? revision['*'] : '';
     if (!wikitext) return '';
-    const field = wikitext.match(/^\s*\|\s*(?:format|programme\s*format|program\s*format|فرمت|قالب)\s*=\s*([\s\S]*?)(?=^\s*\|\s*[^|\n]+\s*=|^\s*\}\})/im);
-    return field ? stripWikipediaMarkup(field[1]).slice(0, 700) : '';
+    return extractWikipediaInfoboxFormat(wikitext);
   } catch {
     return '';
   }
