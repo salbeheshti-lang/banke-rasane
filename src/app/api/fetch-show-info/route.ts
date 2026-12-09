@@ -173,6 +173,31 @@ async function fetchWikipediaFormat(lang: string, pageTitle: string): Promise<st
     return '';
   }
 }
+
+/**
+ * Return the complete lead section from Wikipedia, not the short REST summary.
+ * The summary endpoint often exposes only the first paragraph; the extracts
+ * API with exintro=1 includes all paragraphs before the first section heading.
+ */
+async function fetchWikipediaIntro(lang: string, pageTitle: string): Promise<string> {
+  try {
+    const endpoint = `https://${lang}.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&exsectionformat=plain&titles=${encodeURIComponent(pageTitle)}&format=json&formatversion=2`;
+    const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (!response?.ok) return '';
+    const data = await response.json();
+    const page = Array.isArray(data?.query?.pages) ? data.query.pages[0] : Object.values(data?.query?.pages || {})[0] as any;
+    const extract = typeof page?.extract === 'string' ? page.extract : '';
+    return extract
+      .replace(/\\r\\n?/g, '\\n')
+      .replace(/[ \\t]+\\n/g, '\\n')
+      .replace(/\\n{3,}/g, '\\n\\n')
+      .trim()
+      .slice(0, 5000);
+  } catch {
+    return '';
+  }
+}
+
 function cleanQuery(s: string): string {
   return (s||'').replace(/[?!]+$/,'').replace(/\(.*?\)/g,' ').replace(/[–—-]/g,' ').replace(/\s+/g,' ').trim();
 }
@@ -891,7 +916,7 @@ export async function POST(request: NextRequest) {
             if (!r) continue;
             const d = await r.json();
             if (!info.title && d.title) info.title = d.title;
-            if (!info.description && d.extract) info.description = d.extract;
+            const intro = await fetchWikipediaIntro(lang, pageTitle);\n            if (!info.description && intro) info.description = intro;\n            else if (!info.description && d.extract) info.description = d.extract;
             if (!info.format) info.format = await fetchWikipediaFormat(lang, pageTitle);
             if (!info.programImage) {
               const programmeImage = d.originalimage?.source || d.thumbnail?.source;
@@ -1032,7 +1057,7 @@ export async function POST(request: NextRequest) {
         if (r) {
           const d = await r.json();
           if (d.title) info.title = d.title;
-          if (d.extract) info.description = d.extract;
+          const intro = await fetchWikipediaIntro(lang, pageTitle);\n          if (intro) info.description = intro;\n          else if (d.extract) info.description = d.extract;
           info.format = await fetchWikipediaFormat(lang, pageTitle);
           if (d.originalimage?.source) { info.programImage = d.originalimage.source; info.image = d.originalimage.source; }
           else if (d.thumbnail?.source) { info.programImage = d.thumbnail.source; info.image = d.thumbnail.source; }
