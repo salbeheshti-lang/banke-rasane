@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { gatePermissionAny } from '@/lib/server-auth';
 import { fixZwnj } from '@/lib/persian-text';
+import ZAI from 'z-ai-web-dev-sdk';
 
 export const runtime = 'nodejs';
 
@@ -43,39 +44,65 @@ function getModelConfiguration() {
   return { baseUrl, apiKey, model };
 }
 
-async function requestModelJson(config: NonNullable<ReturnType<typeof getModelConfiguration>>, messages: Array<{ role: 'system' | 'user'; content: string }>) {
-  const response = await fetch(config.baseUrl + '/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + config.apiKey,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify({
-      model: config.model,
-      messages,
-      temperature: 0.1,
-      max_tokens: 5000,
-    }),
-    signal: AbortSignal.timeout(60_000),
-    cache: 'no-store',
-  });
-  if (!response.ok) {
-    console.error('[smart-assistant] provider returned HTTP', response.status);
-    throw new Error('AI_PROVIDER_HTTP_' + response.status);
-  }
-  const payload = await response.json() as {
-    choices?: Array<{ message?: { content?: unknown } }>;
-  };
-  const message = payload.choices?.[0]?.message?.content;
+function parseModelJsonContent(message: unknown) {
   const raw = typeof message === 'string'
     ? message.trim()
     : Array.isArray(message)
       ? message.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('').trim()
       : '';
   if (!raw) throw new Error('AI_PROVIDER_EMPTY_RESPONSE');
-  const jsonText = raw.replace(/^\`\`\`(?:json)?\s*/i, '').replace(/\s*\`\`\`$/, '');
+  const jsonText = raw.replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/, '');
   return JSON.parse(jsonText);
+}
+
+async function requestModelJson(config: ReturnType<typeof getModelConfiguration>, messages: Array<{ role: 'system' | 'user'; content: string }>) {
+  if (config) {
+    const response = await fetch(config.baseUrl + '/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + config.apiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        model: config.model,
+        messages,
+        temperature: 0.1,
+        max_tokens: 5000,
+      }),
+      signal: AbortSignal.timeout(60_000),
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      console.error('[smart-assistant] provider returned HTTP', response.status);
+      throw new Error('AI_PROVIDER_HTTP_' + response.status);
+    }
+    const payload = await response.json() as {
+      choices?: Array<{ message?: { content?: unknown } }>;
+    };
+    return {
+      parsed: parseModelJsonContent(payload.choices?.[0]?.message?.content),
+      provider: modelResult.provider,
+      model: modelResult.model,
+    };
+  }
+
+  // Reuse the platform-managed ZAI integration already used by the archive's
+  // metadata resolver. If that integration is unavailable, the request fails
+  // explicitly; no metadata-only or fabricated "successful review" is returned.
+  const zai = await ZAI.create();
+  const completion = await zai.chat.completions.create({
+    messages: messages.map((message) => ({
+      role: message.role === 'system' ? 'assistant' : 'user',
+      content: message.content,
+    })),
+    thinking: { type: 'disabled' },
+  });
+  return {
+    parsed: parseModelJsonContent(completion.choices?.[0]?.message?.content),
+    provider: 'z-ai-web-dev-sdk',
+    model: String((completion as any)?.model || 'platform-managed'),
+  };
 }
 
 export async function POST(request: NextRequest) {
@@ -88,12 +115,6 @@ export async function POST(request: NextRequest) {
   }
 
   const config = getModelConfiguration();
-  if (!config) {
-    return NextResponse.json({
-      error: 'سرویس مدل دستیار هوشمند روی Preview پیکربندی نشده است؛ تا زمان اتصال مدل، هیچ نتیجه‌ای به‌عنوان تحلیل یا کافی‌بودن اطلاعات نمایش داده نمی‌شود.',
-      code: 'AI_PROVIDER_NOT_CONFIGURED',
-    }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
-  }
 
   try {
     const body = await request.json();
@@ -126,10 +147,11 @@ export async function POST(request: NextRequest) {
       'descriptionDecision فقط بر اساس ارزیابی descriptionFa تعیین شود: adequate یعنی keep، needs_update همراه پیشنهاد مستند یعنی revise، و unverified یا missing یعنی insufficient_evidence.',
     ].join('\n');
 
-    const parsed = await requestModelJson(config, [
+    const modelResult = await requestModelJson(config, [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: payload },
     ]);
+    const parsed = modelResult.parsed;
 
     const rawSuggestions = parsed?.suggestions && typeof parsed.suggestions === 'object' ? parsed.suggestions : {};
     const rawReviews = Array.isArray(parsed?.fieldReviews) ? parsed.fieldReviews : [];
