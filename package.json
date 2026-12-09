@@ -38,6 +38,7 @@
     "test:electron-navigation": "node scripts/test-electron-navigation.cjs",
     "test:central-server": "node scripts/test-central-server.cjs",
     "test:media-storage": "node --test mini-services/api-service/media-storage.test.mjs",
+    "test:b2-storage": "node --test mini-services/api-service/backblaze-b2-storage.test.mjs",
     "test:persian-text": "bun scripts/test-persian-text.mjs",
     "test:release-policy": "node scripts/test-release-policy.cjs",
     "test:search-normalization": "bun scripts/test-search-normalization.mjs"
