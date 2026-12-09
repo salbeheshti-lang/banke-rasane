@@ -38,7 +38,7 @@ if (typeof window !== 'undefined') {
 // preview. It exercises the exact same canvas composer as the social modal.
 if (typeof window !== 'undefined') {
   (window as unknown as { __bankresanehComposeSocialCover?: unknown }).__bankresanehComposeSocialCover =
-    async (input: { coverDataUrl?: string; organizationLogoUrl?: string }) => {
+    async (input: { coverDataUrl?: string; organizationLogoUrl?: string; programName?: string }) => {
       const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
         const image = new window.Image();
         image.onload = () => resolve(image);
@@ -50,7 +50,7 @@ if (typeof window !== 'undefined') {
         loadImage(input.organizationLogoUrl || CLIENT_BRANDING.logoWhitePath).catch(() =>
           loadImage(CLIENT_BRANDING.logoColorPath)),
       ]);
-      return composeSocialCoverDataUrl({ cover, organizationLogo });
+      return composeSocialCoverDataUrl({ cover, organizationLogo, programName: input.programName });
     };
 }
 
@@ -7722,6 +7722,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // the read-only caption/media from the database.
   const handleDirectSend = async () => {
     if (!selectedPlatformId) return;
+    if (shows.length === 1 && !directProgramImageUrl && !window.confirm(
+      'این برنامه عکس ندارد؛ بهتر است قبل از انتشار عکس برنامه را ویرایش کنید. آیا با کاور جایگزین و درج نام برنامه ادامه می‌دهید؟'
+    )) return;
     if (!botConfig) {
       setSendResult({ ok: false, msg: 'برای این مقصد ابتدا ربات را در تنظیمات ذخیره کنید' });
       return;
@@ -7768,6 +7771,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       return;
     }
     if (!selectedPlatform) return;
+    if (shows.length === 1 && !directProgramImageUrl && !window.confirm(
+      'این برنامه عکس ندارد؛ بهتر است قبل از انتشار عکس برنامه را ویرایش کنید. آیا با کاور جایگزین و درج نام برنامه ادامه می‌دهید؟'
+    )) return;
 
     const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const image = document.createElement('img');
