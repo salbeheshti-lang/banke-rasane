@@ -10604,9 +10604,21 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
 
       {/* Users list */}
       <div>
-        <h4 className="font-bold text-sm mb-2" style={{ color: '#f0fdf4' }}>
-          کاربران فعلی ({users.length.toLocaleString('fa-IR')})
-        </h4>
+        <div className="flex items-center justify-between gap-3 mb-2">
+          <h4 className="font-bold text-sm" style={{ color: '#f0fdf4' }}>
+            کاربران فعلی ({users.length.toLocaleString('fa-IR')})
+          </h4>
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            className="px-3 py-1.5 rounded-lg text-xs font-bold"
+            style={{ background: 'rgba(16,185,129,0.14)', color: '#6ee7b7', border: '1px solid rgba(16,185,129,0.3)', opacity: loading ? 0.55 : 1 }}
+            aria-label="به‌روزرسانی فهرست کاربران"
+          >
+            {loading ? 'در حال دریافت…' : '↻ به‌روزرسانی'}
+          </button>
+        </div>
         {loading && (
           <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>در حال بارگذاری...</div>
         )}
@@ -10767,17 +10779,20 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    let cancelled = false;
-    api.getActivity(100).then((data) => {
-      if (!cancelled) setLogs(data);
-    }).catch(() => {
+  const load = async () => {
+    setLoading(true);
+    try {
+      const data = await api.getActivity(100);
+      setLogs(data);
+    } catch {
       // Non-admin users may not have access to the activity log.
-    }).finally(() => {
-      if (!cancelled) setLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, []);
+      setLogs([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void load(); }, []);
 
   const actionLabels: Record<string, string> = {
     create_user: 'ساخت کاربر',
@@ -10804,7 +10819,18 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div>
-        <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>📋 گزارش فعالیت</h3>
+        <div className="flex items-center justify-between gap-3 mb-1">
+          <h3 className="text-base font-bold" style={{ color: '#f0fdf4' }}>📋 گزارش فعالیت</h3>
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            className="px-3 py-1.5 rounded-lg text-xs font-bold"
+            style={{ background: 'rgba(16,185,129,0.14)', color: '#6ee7b7', border: '1px solid rgba(16,185,129,0.3)', opacity: loading ? 0.55 : 1 }}
+          >
+            {loading ? 'در حال دریافت…' : '↻ به‌روزرسانی'}
+          </button>
+        </div>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
           تاریخچه ورود و خروج، مشاهده برنامه‌ها، دریافت گزارش، انتشار و تغییر اطلاعات کاربران.
         </p>
