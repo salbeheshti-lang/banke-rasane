@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import ZAI from 'z-ai-web-dev-sdk';
 import { gatePermissionAny } from '@/lib/server-auth';
 import { fixZwnj } from '@/lib/persian-text';
+import { translateWithGoogle } from '@/lib/translation-fallback';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -66,8 +67,19 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
       info.descriptionAutoTranslated = true;
     }
   } catch {
-    // Keep the original description — the form's translate button remains
-    // available as the manual fallback.
+    // The hosted LLM may be unavailable on a free preview service. Use the
+    // existing no-key Google Translate fallback for foreign descriptions;
+    // never replace the text unless a valid Persian result is returned.
+    try {
+      const translated = await translateWithGoogle(description.slice(0, 5000));
+      if (translated && PERSIAN_RE.test(translated)) {
+        info.description = fixZwnj(translated);
+        info.descriptionAutoTranslated = true;
+        info.descriptionTranslationProvider = 'google-gtx-fallback';
+      }
+    } catch {
+      // Keep the original description — the editor's translation preview remains available.
+    }
   }
 }
 
