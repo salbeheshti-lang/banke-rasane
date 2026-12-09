@@ -4886,7 +4886,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           <div>
             <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>مشخصات دکور و صحنه</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <DetailField label="فرمت برنامه" value={show.format} />
+              <DetailField label="فرمت برنامه" value={show.format || ''} />
               <DetailField label="دسته‌بندی" value={show.category} />
               <DetailField label="سبک دکور" value={show.style} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
@@ -8909,7 +8909,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             const verificationWorkbook = new ExcelJS.Workbook();
             await verificationWorkbook.xlsx.load(buffer);
             const verificationSheet = verificationWorkbook.getWorksheet('آرشیو برنامه‌ها');
-            logosEmbedded = !!verificationSheet && verificationSheet.getImages().length === 2;
+            const logosEmbedded = !!verificationSheet && verificationSheet.getImages().length === 2;
             if (!logosEmbedded) throw new Error('Logo verification failed');
           }
         } catch (logoError) {
