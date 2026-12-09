@@ -66,8 +66,10 @@ export function getApiUrl(path: string, baseOverride?: string): string {
   const stored = getStoredApiBase();
   const selected = (isHostedPreview() ? '' : (baseOverride ?? stored ?? '')).trim();
   const base = (selected || getApiBase()).replace(/\/+$/, '');
+  // Only the Space-Z gateway uses XTransformPort. An empty browser port
+  // is normal for HTTPS Render/Cloudflare hosts and must not trigger it.
   const isGatewayHost = typeof window !== 'undefined'
-    && (window.location.port === '81' || window.location.port === '' || window.location.port === '443' || window.location.hostname.includes('space-z.ai'));
+    && (window.location.port === '81' || window.location.hostname.includes('space-z.ai'));
   const isCurrentGateway = typeof window !== 'undefined' && isGatewayHost && base === window.location.origin;
   if (isCurrentGateway) {
     const separator = cleanPath.includes('?') ? '&' : '?';
