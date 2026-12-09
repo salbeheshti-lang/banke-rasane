@@ -295,7 +295,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
   const sources: any[] = [];
   const facts: Record<string, string> = {};
   if (!query) return { sources, facts };
-  const normalizeKey = (value: string) => normalizeTitle(value).replace(/\\s+/g, '');
+  const normalizeKey = (value: string) => normalizeTitle(value).replace(/\s+/g, '');
   const queryKey = normalizeKey(query);
   const queryTokens = normalizeTitle(query).split(' ').filter(token => token.length > 1);
   const pushSource = (source: any) => {
@@ -316,7 +316,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
         normalizeKey(String(entry?.show?.name || '')) === queryKey);
       const show = exact?.show;
       if (show?.url) {
-        const summary = String(show.summary || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();
+        const summary = String(show.summary || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
         const network = show.network?.name || show.webChannel?.name || '';
         const factsList = [
           show.type ? 'Type: ' + show.type : '',
@@ -329,7 +329,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
         pushSource({
           type: 'tv_catalogue', language: 'en', title: String(show.name || query),
           url: String(show.url), domain: 'tvmaze.com',
-          text: [summary, ...factsList].filter(Boolean).join('\\n').slice(0, 3500),
+          text: [summary, ...factsList].filter(Boolean).join('\n').slice(0, 3500),
           evidenceNote: 'Structured entry from the public TVmaze catalogue; verify regional titles and dates against another source.',
         });
         facts.tvmazeUrl = String(show.url);
@@ -402,10 +402,14 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       }, 0);
       if (!response) return [];
       const xml = (await response.text()).slice(0, 180000);
-      return [...xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)].map(match => {
+      return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
         const field = (name: string) => {
-          const value = match[1].match(new RegExp('<' + name + '>([\\\\s\\\\S]*?)<\\\\/' + name + '>', 'i'))?.[1] || '';
-          return decodeHtml(value.replace(/^<!\\[CDATA\\[|\\]\\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+          const tagStart = '<' + name + '>';
+          const tagEnd = '</' + name + '>';
+          const tagIndex = match[1].indexOf(tagStart);
+          const tagEndIndex = tagIndex >= 0 ? match[1].indexOf(tagEnd, tagIndex + tagStart.length) : -1;
+          const value = tagEndIndex > tagIndex ? match[1].slice(tagIndex + tagStart.length, tagEndIndex) : '';
+          return decodeHtml(value.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
         };
         const resultTitle = field('title');
         const resultUrl = field('link');
@@ -413,13 +417,13 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
         try {
           const parsed = new URL(resultUrl);
           if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return null;
-          const domain = parsed.hostname.replace(/^www\\./i, '').toLowerCase();
+          const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
           if (excludedDomains.some(known => domain === known || domain.endsWith('.' + known))) return null;
           const normalizedEvidence = normalizeTitle(resultTitle + ' ' + snippet);
           if (!queryTokens.length || !queryTokens.every(token => normalizedEvidence.includes(token))) return null;
           return {
             type: 'international_web_search',
-            language: /[\\u0600-\\u06FF]/.test(resultTitle + ' ' + snippet) ? 'fa' : 'en',
+            language: /[\u0600-\u06FF]/.test(resultTitle + ' ' + snippet) ? 'fa' : 'en',
             title: resultTitle.slice(0, 300), url: parsed.href, domain,
             sourceClass: 'international_reference',
             text: snippet,
