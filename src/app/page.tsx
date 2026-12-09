@@ -8915,7 +8915,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         } catch (logoError) {
           console.warn('[excel-export] exporting without logos:', logoError);
           try {
-            sheet.getImages().forEach((drawing: any) => sheet.removeImage(drawing.imageId));
+            sheet.getImages().forEach((drawing: any) => (sheet as any).removeImage(drawing.imageId));
           } catch { /* no drawing objects remain to remove */ }
           buffer = undefined;
         }
