@@ -7798,31 +7798,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
         cover = null;
       }
     }
-    if (!cover && typeof directVideoUrl === 'string' && directVideoUrl) {
-      const video = document.createElement('video');
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = 'auto';
-      video.crossOrigin = 'anonymous';
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const timer = window.setTimeout(() => reject(new Error('video preview timeout')), 9000);
-          video.onloadeddata = () => { window.clearTimeout(timer); resolve(); };
-          video.onerror = () => { window.clearTimeout(timer); reject(new Error('video preview decode failed')); };
-          video.src = directVideoUrl;
-          video.load();
-        });
-        if (video.videoWidth > 0 && video.videoHeight > 0) cover = video;
-      } catch {
-        cover = null;
-      } finally {
-        if (cover !== video) {
-          video.removeAttribute('src');
-          video.load();
-        }
-      }
-    }
-
+    // Do not substitute a video frame for missing programme artwork:
+    // an image-less programme must receive the branded fallback with its name.
+    
     // ── Gather the two logos. ──
     let programLogoImage: HTMLImageElement | null = null;
     if (directProgramLogoUrl) {
