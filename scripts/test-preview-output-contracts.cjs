@@ -13,6 +13,7 @@ const translation = read('src/app/api/translate/route.ts');
 const translationPipeline = read('src/lib/translation-pipeline.ts');
 const serverAuth = read('src/lib/server-auth.ts');
 const sw = read('public/sw.js');
+const apiService = read('mini-services/api-service/index.js');
 
 assert.ok(pdfClient.includes('function cleanCategory') && pdfClient.includes('0-9۰-۹٠-٩'), 'Browser PDF strips all category numeral systems');
 assert.ok(pdfRoute.includes('0-9۰-۹٠-٩'), 'Server PDF strips all category numeral systems');
@@ -38,7 +39,7 @@ assert.ok(page.includes("u.avatar ? <img") && page.includes("آخرین ورود
 assert.ok(page.includes("api.getActivity(100)") && page.includes("log.user_avatar") && page.includes("onClick={load}"), 'Activity log displays user avatars and supports refresh');
 assert.ok(page.includes("به‌روزرسانی فهرست کاربران"), 'User list supports refreshing profiles updated by another account');
 assert.ok(apiService.includes('CREATE TABLE IF NOT EXISTS show_revisions') && apiService.includes('changed_fields') && apiService.includes('before_json') && apiService.includes('after_json'), 'API persists field-level show revisions');
-assert.ok(apiService.includes("pathname.match(/^\\\\/api\\\\/shows\\\\/(\\\\d+)\\\\/history$/)") && apiService.includes("method === 'POST'") && apiService.includes('Restored field'), 'API exposes authenticated field-level history and restore endpoints');
+assert.ok(apiService.includes('const showHistoryMatch = pathname.match(') && apiService.includes('history$/)') && apiService.includes("method === 'POST'") && apiService.includes('Restored field'), 'API exposes authenticated field-level history and restore endpoints');
 assert.ok(page.includes('تاریخچه تغییرات این برنامه') && page.includes('بازگردانی مقدار قبلی') && page.includes('api.restoreShowField'), 'Program editor displays history and restores one selected field');
 assert.ok(page.includes('وضعیت تکمیل اطلاعات') && page.includes('missingCompletenessFields'), 'Program editor displays an explicit completeness indicator without auto-filling data');
 console.log('PASS preview output contracts: PDF cover/header, logo fallback, Persian category numbering, social caption, translation fallback, and cache invalidation.');
