@@ -8755,7 +8755,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   // on screen and when printed. All remaining fields are preserved in the detail sheet.
   const excelHeaders = [
     'ردیف', 'شماره برنامه', 'نام برنامه', 'ژانر', 'کشور',
-    'ساختار برنامه', 'اندازه', 'تماشاگر', 'سبک',
+    'ساختار برنامه', 'اندازه', 'تماشاگر', 'سبک', 'توضیحات برنامه',
   ];
   const excelRows = shows.map((s, index) => [
     index + 1,
@@ -8767,6 +8767,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     s.size || '',
     s.viewers || '',
     s.style || '',
+    normalizePersianDisplay(s.descriptionFa || ''),
   ]);
   const excelPageSize = 20;
   const excelPageCount = Math.max(1, Math.ceil(excelRows.length / excelPageSize));
@@ -8781,7 +8782,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     }
     return name;
   };
-  const excelPreviewWidths = excelHeaders.map((header) => Math.min(26, Math.max(9, header.length + 3)) * 9);
+  const excelPreviewWidths = excelHeaders.map((header, index) => index === 9 ? 360 : Math.min(26, Math.max(9, header.length + 3)) * 9);
   const excelPreviewColumnLetters = excelHeaders.map((_, index) => excelColumnName(index + 1));
   const excelPreviewLinks = new Set<number>();
 
@@ -8809,12 +8810,12 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         });
         sheet.columns = excelHeaders.map((header, index) => ({
           key: 'column' + index,
-          width: [7, 11, 24, 17, 13, 18, 13, 13, 15][index] || 14,
+          width: [7, 11, 24, 17, 13, 18, 13, 13, 15, 48][index] || 14,
         }));
         // Reserve the full 27-column masthead width even when a selected
         // report contains fewer data columns; otherwise the right logo can
         // be anchored beyond the worksheet's materialized column range.
-        for (let column = excelHeaders.length + 1; column <= 9; column++) {
+        for (let column = excelHeaders.length + 1; column <= 10; column++) {
           sheet.getColumn(column).width = 12;
         }
         // Load official logos as optional assets. Missing or invalid logos
@@ -8846,10 +8847,10 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           console.warn('[excel-export] official logos unavailable; continue without logos:', logoLoadError);
         }
         sheet.mergeCells('A1:B3');
-        sheet.mergeCells('C1:G1');
-        sheet.mergeCells('C2:G2');
-        sheet.mergeCells('C3:G3');
-        sheet.mergeCells('H1:I3');
+        sheet.mergeCells('C1:H1');
+        sheet.mergeCells('C2:H2');
+        sheet.mergeCells('C3:H3');
+        sheet.mergeCells('I1:J3');
         sheet.getCell('C1').value = 'بانک رسانه';
         sheet.getCell('C1').font = { name: 'Vazirmatn', bold: true, size: 20, color: { argb: 'FF075B3B' } };
         sheet.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
@@ -8890,7 +8891,8 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         });
         sheet.eachRow((row, rowNumber) => {
           if (rowNumber <= 5) return;
-          row.height = 34;
+          const descriptionLength = String(row.getCell(10).value ?? '').length;
+          row.height = Math.min(180, Math.max(42, Math.ceil(descriptionLength / 62) * 18 + 16));
           row.eachCell((cell) => {
             cell.font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF172B22' } };
             cell.alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
@@ -8949,7 +8951,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             ['رنگ‌ها', show.colors || ''], ['نورپردازی', show.lighting || ''],
             ['ظرفیت بهره‌برداری', normalizePersianDisplay(show.operationalCapacity || '')],
             ['خلاصه / توضیحات دکور', normalizePersianDisplay(show.summary || '')],
-            ['توضیحات فارسی', normalizePersianDisplay(show.descriptionFa || '')],
+            ['توضیحات برنامه', normalizePersianDisplay(show.descriptionFa || '')],
             ['برچسب‌ها', (show.tags || []).join('، ')], ['لینک یوتیوب', show.youtube || ''],
             ['IMDb', show.imdb || ''], ['ویکی‌پدیا', show.wikipedia || ''],
             ['متن انتشار', normalizePersianDisplay(show.socialPost || '')],
