@@ -283,21 +283,22 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       break;
     } catch { /* encyclopedia unavailable: continue with other sources */ }
   }
-  try {
-    const endpoint = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(query)}&language=fa&uselang=fa&type=item&limit=5&format=json`;
-    const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
-    if (response) {
+  for (const language of ['fa', 'en']) {
+    try {
+      const endpoint = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(query)}&language=${language}&uselang=${language}&type=item&limit=5&format=json`;
+      const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+      if (!response) continue;
       const data = await response.json();
       const entity = (Array.isArray(data?.search) ? data.search : []).find((item: any) => normalizeTitle(String(item?.label || '')).replace(/\s+/g, '') === queryKey);
-      if (entity?.id) {
-        const entityUrl = String(entity.concepturi || `https://www.wikidata.org/wiki/${entity.id}`);
-        const description = String(entity.description || '').trim();
-        sources.push({ type: 'wikidata', title: String(entity.label || query), url: entityUrl, text: description, entityId: entity.id });
-        if (description) facts.wikidataDescription = description;
-        facts.wikidataUrl = entityUrl;
-      }
-    }
-  } catch { /* Wikidata is supplementary */ }
+      if (!entity?.id) continue;
+      const entityUrl = String(entity.concepturi || `https://www.wikidata.org/wiki/${entity.id}`);
+      const description = String(entity.description || '').trim();
+      sources.push({ type: 'wikidata', language, title: String(entity.label || query), url: entityUrl, text: description, entityId: entity.id });
+      if (description) facts.wikidataDescription = description;
+      facts.wikidataUrl = entityUrl;
+      break;
+    } catch { /* try the next Wikidata language */ }
+  }
   return { sources, facts };
 }
 
