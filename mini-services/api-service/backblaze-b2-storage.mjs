@@ -107,8 +107,10 @@ export function createBackblazeB2Storage(config = {}) {
   async function locate(id) {
     if (!/^[0-9a-f-]{36}$/i.test(String(id || ''))) return null;
     const objects = await listAll();
-    const object = objects.find(item => item.key.endsWith('/' + id + '.' + item.key.split('.').pop()));
-    if (object && !new RegExp('^media/[^/]+/' + id.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\const object = objects.find(item => item.key.startsWith('media/' + id + '.'));') + '\\\\.[a-z0-9]+
+    const object = objects.find(item => {
+      const name = item.key.split('/').pop();
+      return item.key.startsWith('media/') && new RegExp('^' + id + '\\.[a-z0-9]+$', 'i').test(name);
+    });
     if (!object) return null;
     const head = await request('HEAD', object.key);
     return infoFromKey(object, {
