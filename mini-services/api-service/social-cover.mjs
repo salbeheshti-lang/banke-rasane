@@ -59,7 +59,6 @@ function fallbackArtworkSvg(programName) {
       '<text x="960" y="505" text-anchor="middle" direction="rtl" unicode-bidi="plaintext" ' +
         'font-family="Noto Naskh Arabic, Noto Sans Arabic, Arial, sans-serif" font-size="76" font-weight="700" fill="#fff3c4">' +
         safeName + '</text>' +
-      '<rect x="14" y="14" width="' + (WIDTH - 28) + '" height="' + (HEIGHT - 28) + '" fill="none" stroke="#D6AE52" stroke-width="5"/>' +
     '</svg>',
     'utf8'
   );
@@ -91,16 +90,15 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
   const centerX = Math.round(WIDTH / 2);
   let x = Math.round(centerX - logoRowWidth / 2);
   const logoTop = HEIGHT - 100;
-  const layers = [];
-  if (hasArtwork) {
-    layers.push({
-      input: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="' + WIDTH + '" height="' + HEIGHT + '">' +
-        '<rect x="14" y="14" width="' + (WIDTH - 28) + '" height="' + (HEIGHT - 28) +
-        '" fill="none" stroke="#D6AE52" stroke-width="5"/></svg>'),
-      left: 0,
-      top: 0,
-    });
-  }
+  const layers = [{
+    // Apply the same frame as a final compositing layer for both the real-photo
+    // and no-photo variants, so neither branch can silently lose the gold edge.
+    input: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="' + WIDTH + '" height="' + HEIGHT + '">' +
+      '<rect x="14" y="14" width="' + (WIDTH - 28) + '" height="' + (HEIGHT - 28) +
+      '" fill="none" stroke="#D6AE52" stroke-width="5"/></svg>'),
+    left: 0,
+    top: 0,
+  }];
   for (const logo of [appLogo, organizationLogo]) {
     const y = logoTop + Math.round((84 - logo.height) / 2);
     layers.push({ input: logo.input, left: x, top: y });
