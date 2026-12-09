@@ -523,10 +523,17 @@ export async function POST(request: NextRequest) {
       // Verified correction for this IMDb Originals interview series:
       // third-party aggregators may return an unrelated fictional plot here.
       if (imdbMatch?.[1]?.toLowerCase() === 'tt8596744') {
+        // This exact IMDb ID is an IMDb Originals interview series. OMDb has
+        // returned an unrelated fictional plot for it, so never trust that
+        // aggregator's title, plot, year, rating, or cast for this ID.
         info.title = 'IMDb on the Scene - Interviews';
-        info.description = 'An American IMDb Originals short-form interview series featuring interviews with actors and filmmakers about upcoming films and television projects.';
+        info.description = 'مجموعه‌ای آمریکایی از برنامه‌های کوتاه مصاحبه‌ای تولیدشده توسط IMDb Originals که از سال ۲۰۱۷ منتشر شده است. در این مجموعه، بازیگران، فیلم‌سازان و عوامل آثار سینمایی و تلویزیونی درباره پروژه‌های تازه و آثار پیشِ‌روی خود گفت‌وگو می‌کنند. این برنامه به‌صورت قسمت‌های مستقل و کوتاه منتشر می‌شود و موضوع آن معرفی و گفت‌وگو درباره فیلم‌ها و مجموعه‌های تلویزیونی است.';
+        info.summary = 'مجموعه مصاحبه‌های کوتاه IMDb Originals با بازیگران و فیلم‌سازان درباره فیلم‌ها و مجموعه‌های تلویزیونی؛ آغاز انتشار از سال ۲۰۱۷.';
         info.year = '2017–';
         info.imdbUrl = 'https://www.imdb.com/title/tt8596744/';
+        for (const key of ['rating', 'genres', 'duration', 'director', 'actors', 'country']) {
+          delete info[key];
+        }
       }
 
       // Prefer the poster belonging to the exact IMDb title ID. Do not
