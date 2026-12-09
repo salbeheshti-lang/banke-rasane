@@ -9141,52 +9141,73 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             </div>
           )}
 
+
           {format === 'excel' && (
-            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid rgba(13,124,74,0.25)' }}>
-              <div className="p-3 flex items-center justify-between gap-3 flex-wrap" style={{ background: '#075B3B', color: '#fff' }}>
-                <div className="font-bold">پیش‌نمایش واقعی داده‌های فایل Excel</div>
-                <div className="text-xs">{excelRows.length.toLocaleString('fa-IR')} ردیف · {excelHeaders.length.toLocaleString('fa-IR')} ستون</div>
+            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid #AAB7B0', background: '#F3F5F4', color: '#202124' }}>
+              <div className="flex items-center justify-between px-4 py-2" style={{ background: '#217346', color: '#fff' }}>
+                <strong>▦ Excel · آرشیو برنامه‌ها</strong>
+                <span className="text-xs">{excelRows.length.toLocaleString('fa-IR')} ردیف · {excelHeaders.length.toLocaleString('fa-IR')} ستون</span>
               </div>
-              <div style={{ maxHeight: '55vh', overflow: 'auto', background: '#fff' }}>
-                <table style={{ minWidth: '1900px', width: '100%', borderCollapse: 'collapse', fontSize: '11px', color: '#172B22' }}>
-                  <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#E8F5EE' }}>
-                    <tr>
-                      {excelHeaders.map((header, index) => (
-                        <th key={index} className="p-2 text-right font-bold" style={{ border: '1px solid #DCE5DF', whiteSpace: 'nowrap' }}>{header}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleExcelRows.map((row, rowIndex) => (
-                      <tr key={excelPage * excelPageSize + rowIndex} style={{ background: rowIndex % 2 ? '#F8FAFC' : '#fff' }}>
-                        {row.map((value, columnIndex) => (
-                          <td key={columnIndex} className="p-2 align-top" style={{ border: '1px solid #E2E8F0', maxWidth: 280, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                            {String(value ?? '—')}
-                          </td>
-                        ))}
+              <div className="flex gap-4 px-4 py-2 text-xs" style={{ background: '#F8F9FA', borderBottom: '1px solid #D7DCE0' }}>
+                <b style={{ color: '#217346' }}>صفحه اصلی</b><span>درج</span><span>طرح صفحه</span><span>داده‌ها</span><span>بازبینی</span>
+              </div>
+              <div className="flex items-center gap-3 px-3 py-2 text-xs" style={{ background: '#fff', borderBottom: '1px solid #D7DCE0' }}>
+                <span className="px-2 py-1" style={{ border: '1px solid #C9D2CC' }}>A1</span><span style={{ color: '#64748B' }}>fx</span>
+                <span className="px-2 py-1 flex-1" style={{ border: '1px solid #DCE2DE' }}>بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی</span>
+              </div>
+              <div style={{ maxHeight: '58vh', overflow: 'auto', background: '#fff' }}>
+                <div style={{ minWidth: 'max-content' }}>
+                  <div className="grid items-center" style={{ gridTemplateColumns: '42px 1fr', background: '#fff', borderBottom: '1px solid #DCE5DF' }}>
+                    <div style={{ height: 92, background: '#E8ECE9', borderRight: '1px solid #CBD5CE' }} />
+                    <div className="grid items-center px-4" style={{ gridTemplateColumns: '110px minmax(400px, 1fr) 110px', minWidth: 1000, height: 92 }}>
+                      <div className="flex items-center justify-center"><img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ maxWidth: 96, maxHeight: 72, objectFit: 'contain' }} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /></div>
+                      <div className="text-center"><div className="font-bold text-xl" style={{ color: '#075B3B' }}>بانک رسانه</div><div className="text-sm mt-1" style={{ color: '#476456' }}>آرشیو تخصصی برنامه‌های تلویزیونی</div><div className="text-xs mt-2" style={{ color: '#64748B' }}>گزارش تهیه‌شده در {new Date().toLocaleDateString('fa-IR')} · تعداد برنامه‌ها: {shows.length.toLocaleString('fa-IR')}</div></div>
+                      <div className="flex items-center justify-center"><img src={CLIENT_BRANDING.logoColorPath} alt="لوگوی سازمان" style={{ maxWidth: 96, maxHeight: 72, objectFit: 'contain' }} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /></div>
+                    </div>
+                  </div>
+                  <div style={{ height: 12, background: '#fff', borderBottom: '1px solid #E5E7EB' }} />
+                  <table style={{ width: excelPreviewWidths.reduce((sum, width) => sum + width, 42), tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 11, color: '#172B22', direction: 'rtl' }}>
+                    <colgroup><col style={{ width: 42 }} />{excelPreviewWidths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>
+                    <thead>
+                      <tr style={{ position: 'sticky', top: 0, zIndex: 3 }}>
+                        <th style={{ background: '#E8ECE9', border: '1px solid #D4DAD6', height: 24 }} />
+                        {excelPreviewColumnLetters.map((letter) => <th key={letter} style={{ background: '#E8ECE9', color: '#59645D', border: '1px solid #D4DAD6', height: 24, fontWeight: 500, textAlign: 'center' }}>{letter}</th>)}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                      <tr><th style={{ background: '#E8ECE9', border: '1px solid #D4DAD6', height: 38 }}>۵</th>
+                        {excelHeaders.map((header, index) => <th key={index} className="p-2 text-right font-bold" style={{ background: '#075B3B', color: '#fff', border: '1px solid #DCE5DF', whiteSpace: 'normal', minWidth: excelPreviewWidths[index], height: 38 }}>{header}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleExcelRows.map((row, rowIndex) => {
+                        const show = shows[excelPage * excelPageSize + rowIndex];
+                        return <tr key={excelPage * excelPageSize + rowIndex} style={{ background: rowIndex % 2 ? '#F8FAFC' : '#fff' }}>
+                          <th style={{ background: '#EEF1EF', color: '#59645D', border: '1px solid #DCE2DE', fontWeight: 400 }}>{(excelPage * excelPageSize + rowIndex + 6).toLocaleString('fa-IR')}</th>
+                          {row.map((value, columnIndex) => {
+                            const raw = String(value ?? '');
+                            const parts = raw.split(/\s*\|\s*/).filter(Boolean);
+                            const images = columnIndex === 23 ? [...(show?.programImages || []), ...(show?.images || [])].filter(Boolean).slice(0, 3) : [];
+                            return <td key={columnIndex} className="p-2 align-top" style={{ border: '1px solid #E2E8F0', maxWidth: excelPreviewWidths[columnIndex], whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', verticalAlign: 'top', lineHeight: 1.5, height: columnIndex === 23 ? 92 : 52 }}>
+                              {columnIndex === 23 && images.length ? <div className="flex flex-wrap gap-1">{images.map((src, imageIndex) => <a key={imageIndex} href={src.startsWith('data:') ? undefined : src} target="_blank" rel="noreferrer" title="نمایش تصویر"><img src={src} alt="تصویر برنامه یا دکور" style={{ width: 52, height: 64, objectFit: 'contain', border: '1px solid #DCE5DF', background: '#fff' }} /></a>)}</div>
+                              : excelPreviewLinks.has(columnIndex) && parts.length ? <div className="flex flex-col gap-1">{parts.map((url, linkIndex) => /^https?:\/\//i.test(url) ? <a key={linkIndex} href={url} target="_blank" rel="noreferrer" style={{ color: '#0563C1', textDecoration: 'underline', wordBreak: 'break-all' }}>{url}</a> : <span key={linkIndex}>{url}</span>)}</div>
+                              : raw || (columnIndex === 23 && show?.hasImage ? 'تصویر ذخیره‌شده' : '—')}
+                            </td>;
+                          })}
+                        </tr>;
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <div className="p-3 flex items-center justify-between gap-3" style={{ background: '#F8FAFC', color: '#334155' }}>
-                <button
-                  onClick={() => setExcelPage((page) => Math.max(0, page - 1))}
-                  disabled={excelPage === 0}
-                  className="px-3 py-2 rounded-lg text-xs font-bold"
-                  style={{ background: excelPage === 0 ? '#E2E8F0' : '#D1FAE5', color: '#075B3B', opacity: excelPage === 0 ? 0.5 : 1 }}
-                >صفحه قبل</button>
-                <div className="text-xs">{'صفحه ' + (excelPage + 1).toLocaleString('fa-IR') + ' از ' + excelPageCount.toLocaleString('fa-IR') + ' — همهٔ ردیف‌ها در فایل خروجی هستند'}</div>
-                <button
-                  onClick={() => setExcelPage((page) => Math.min(excelPageCount - 1, page + 1))}
-                  disabled={excelPage >= excelPageCount - 1}
-                  className="px-3 py-2 rounded-lg text-xs font-bold"
-                  style={{ background: excelPage >= excelPageCount - 1 ? '#E2E8F0' : '#D1FAE5', color: '#075B3B', opacity: excelPage >= excelPageCount - 1 ? 0.5 : 1 }}
-                >صفحه بعد</button>
+              <div className="p-2 flex items-center justify-between gap-3 text-xs" style={{ background: '#F8F9FA', color: '#334155', borderTop: '1px solid #D7DCE0' }}>
+                <span className="px-3 py-1" style={{ background: '#fff', borderBottom: '2px solid #217346' }}>آرشیو برنامه‌ها</span>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => setExcelPage((page) => Math.max(0, page - 1))} disabled={excelPage === 0} className="px-3 py-2 rounded-lg text-xs font-bold" style={{ background: excelPage === 0 ? '#E2E8F0' : '#D1FAE5', color: '#075B3B', opacity: excelPage === 0 ? 0.5 : 1 }}>صفحه قبل</button>
+                  <span>{'صفحه ' + (excelPage + 1).toLocaleString('fa-IR') + ' از ' + excelPageCount.toLocaleString('fa-IR') + ' — همهٔ ردیف‌ها در فایل نهایی هستند'}</span>
+                  <button onClick={() => setExcelPage((page) => Math.min(excelPageCount - 1, page + 1))} disabled={excelPage >= excelPageCount - 1} className="px-3 py-2 rounded-lg text-xs font-bold" style={{ background: excelPage >= excelPageCount - 1 ? '#E2E8F0' : '#D1FAE5', color: '#075B3B', opacity: excelPage >= excelPageCount - 1 ? 0.5 : 1 }}>صفحه بعد</button>
+                </div>
               </div>
             </div>
           )}
-
           {downloadError && (
             <p role="alert" className="mt-3 text-sm" style={{ color: '#fca5a5' }}>{downloadError}</p>
           )}
