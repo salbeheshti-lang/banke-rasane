@@ -258,7 +258,7 @@ async function main() {
   assert(viewerLogin.status === 200, 'viewer can authenticate');
   const viewerToken = viewerLogin.data.token;
 
-  for (const route of ['/api/fetch-show-info', '/api/translate', '/api/export-pdf', '/api/settings/logo']) {
+  for (const route of ['/api/fetch-show-info', '/api/translate', '/api/settings/logo']) {
     const response = await request(nextBase, route, {
       method: route === '/api/settings/logo' ? 'GET' : 'POST',
       token: viewerToken,
@@ -266,6 +266,11 @@ async function main() {
     });
     assert(response.status === 403, route + ' rejects a viewer without the required permission');
   }
+  const viewerPdfDownload = await request(nextBase, '/api/export-pdf', {
+    method: 'POST', token: viewerToken, body: {},
+  });
+  assert(viewerPdfDownload.status === 400,
+    'viewer is authenticated and allowed to download PDF; empty test payload is rejected only for missing shows');
   const viewerOfficialPublish = await request(nextBase, '/api/publish-social', {
     method: 'POST', token: viewerToken,
     body: { platform: 'bale', destination: 'official', showNums: [1] },
