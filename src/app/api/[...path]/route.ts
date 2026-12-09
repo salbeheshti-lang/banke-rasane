@@ -56,11 +56,18 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<Respo
     );
   }
 
+  // Render environment variables have occasionally been saved as a bare
+  // service hostname (without a URL scheme). Normalize it before URL parsing
+  // so login/session requests do not fail with ERR_INVALID_URL.
+  const normalizedApiBase = /^[a-z][a-z\d+.-]*:\/\//i.test(apiBase)
+    ? apiBase
+    : `https://${apiBase.replace(/^\/+/, '')}`;
+
   const { path } = await context.params;
   const incomingUrl = new URL(request.url);
   const upstreamUrl = new URL(
     'api/' + path.map((segment) => encodeURIComponent(segment)).join('/') + incomingUrl.search,
-    apiBase.replace(/\/+$/, '') + '/',
+    normalizedApiBase.replace(/\/+$/, '') + '/',
   );
 
   const headers = new Headers();
