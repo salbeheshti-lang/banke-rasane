@@ -8806,12 +8806,10 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           key: 'column' + index,
           width: [30, 24, 64, 32, 54][index] || 18,
         }));
-        // Reserve the full 27-column masthead width even when a selected
-        // report contains fewer data columns; otherwise the right logo can
-        // be anchored beyond the worksheet's materialized column range.
-        for (let column = excelHeaders.length + 1; column <= 5; column++) {
-          sheet.getColumn(column).width = 12;
-        }
+        // The workbook contains exactly five requested data columns.
+        // Keep the masthead entirely inside A:E so no logo is anchored off-sheet.
+        sheet.getColumn(1).width = 18;
+        sheet.getColumn(5).width = 30;
         // Load official logos as optional assets. Missing or invalid logos
         // must never prevent the report itself from being exported.
         let appLogoId: number | null = null;
@@ -8840,7 +8838,8 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         } catch (logoLoadError) {
           console.warn('[excel-export] official logos unavailable; continue without logos:', logoLoadError);
         }
-        sheet.mergeCells('A1:B3');
+        // A is reserved for the app logo; B:D hold the title; E holds the organization logo.
+        sheet.mergeCells('A1:A3');
         sheet.mergeCells('B1:D1');
         sheet.mergeCells('B2:D2');
         sheet.mergeCells('B3:D3');
@@ -8978,8 +8977,8 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         let buffer: any;
         try {
           if (appLogoId !== null && orgLogoId !== null) {
-            sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
-            sheet.addImage(orgLogoId, { tl: { col: 8, row: 0 }, ext: { width: 112, height: 80 } });
+            sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 96, height: 72 } });
+            sheet.addImage(orgLogoId, { tl: { col: 4, row: 0 }, ext: { width: 96, height: 72 } });
             buffer = await workbook.xlsx.writeBuffer();
             const verificationWorkbook = new ExcelJS.Workbook();
             await verificationWorkbook.xlsx.load(buffer);
