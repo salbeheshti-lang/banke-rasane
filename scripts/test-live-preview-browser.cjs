@@ -377,6 +377,33 @@ let browser;
       assert.ok(Math.abs(socialCover.lowerLeft[0] - 20) < 24 && Math.abs(socialCover.lowerLeft[1] - 100) < 24 && Math.abs(socialCover.lowerLeft[2] - 200) < 24,
         'Live social cover must not darken the lower programme photograph with a footer band');
       diagnostics.socialCover = { result: 'PASS', bytes: socialBytes.length, goldPixels: socialCover.goldPixels, realPublishAttempted: false };
+
+      // Regression: a programme with no image or video must still receive a
+      // branded fallback cover with the gold frame and both official logos.
+      const fallbackCover = await page.evaluate(async () => {
+        const compose = window.__bankresanehComposeSocialCover;
+        if (typeof compose !== 'function') throw new Error('The live social-cover composer is unavailable');
+        const dataUrl = await compose({ organizationLogoUrl: '/client-logo-white.png' });
+        const image = new Image();
+        image.src = dataUrl;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = 1920;
+        canvas.height = 1080;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) throw new Error('Cannot inspect fallback social cover');
+        ctx.drawImage(image, 0, 0);
+        const border = [...ctx.getImageData(10, 540, 1, 1).data].slice(0, 3);
+        const interior = [...ctx.getImageData(960, 540, 1, 1).data].slice(0, 3);
+        return { dataUrl, border, interior };
+      });
+      assert.match(fallbackCover.dataUrl, /^data:image\\/jpeg;base64,/i, 'Missing artwork must still produce a JPEG social cover');
+      assert.ok(fallbackCover.dataUrl.length > 10_000, 'Fallback cover must include the branded artwork and logos');
+      assert.ok(fallbackCover.border[0] > fallbackCover.border[1] && fallbackCover.border[1] > fallbackCover.border[2],
+        'Fallback cover must retain the metallic-gold frame');
+      assert.ok(fallbackCover.interior[1] > fallbackCover.interior[0],
+        'Fallback cover must use the branded emerald background when programme artwork is absent');
+      diagnostics.socialCoverFallback = { result: 'PASS', bytes: Buffer.from(fallbackCover.dataUrl.split(',')[1], 'base64').length, realPublishAttempted: false };
     } else {
       diagnostics.authenticatedArchive = { result: 'NOT_RUN', reason: 'Set PREVIEW_ADMIN_USERNAME and PREVIEW_ADMIN_PASSWORD GitHub Actions secrets to verify the authenticated archive in the live preview.' };
       console.warn('Authenticated archive acceptance NOT RUN: preview admin secrets are not configured.');
