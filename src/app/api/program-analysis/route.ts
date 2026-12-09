@@ -60,8 +60,12 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
-    const currentFields = Object.fromEntries(FIELDS.map(([key, label]) => [
-      key, { label, value: safeText(current[key], 1600) || 'ثبت نشده' },
+    const availableFields = FIELDS.filter(([key]) => safeText(current[key], 1600));
+    if (availableFields.length === 0) {
+      return NextResponse.json({ error: 'برای تحلیل، ابتدا اطلاعات قابل استناد برنامه را در فرم وارد یا از لینک دریافت کنید.' }, { status: 422 });
+    }
+    const currentFields = Object.fromEntries(availableFields.map(([key, label]) => [
+      key, { label, value: safeText(current[key], 1600) },
     ]));
     const ai = getAI();
     if (!ai) return NextResponse.json({
@@ -72,15 +76,16 @@ export async function POST(request: NextRequest) {
     const system = [
       'تو کارشناس ارشد تحلیل و ارزیابی برنامه‌های تلویزیونی برای سامانه بانک رسانه هستی.',
       'موضوع تحلیل، خودِ برنامه به‌عنوان یک محصول تلویزیونی است؛ نه صرفاً کیفیت نگارش فیلدها. با این حال تنها مجاز به استفاده از اطلاعات ثبت‌شده در ورودی هستی و حق نداری واقعیت بیرونی یا جزئیات تولید را جعل کنی.',
-      'هر ۱۲ فیلد را جداگانه تحلیل کن. برای هر فیلد، تحلیل اختصاصی و کاربردی بده: نقش آن ویژگی در هویت و ساختار برنامه، سازگاری آن با سایر فیلدها، نقاط قوت، تناقض‌ها یا ضعف‌های قابل مشاهده در داده‌ها و پیشنهاد کارشناسی.',
+      'فقط فیلدهایی را تحلیل کن که در ورودی مقدار واقعی دارند و با داده‌های موجود می‌توان درباره آن‌ها ارزیابی مشخص و مستدل ارائه کرد. فیلد خالی یا فیلدی را که واقعاً قابل ارزیابی نیست اصلاً در fieldReviews نیاور؛ برای آن متن جایگزین، پیام کمبود یا خروجی صوری نساز.',
+      'برای هر فیلد قابل تحلیل، تحلیل اختصاصی و کاربردی بده: نقش آن ویژگی در هویت و ساختار برنامه، سازگاری آن با سایر فیلدهای موجود، نقاط قوت، تناقض‌ها یا ضعف‌های قابل مشاهده و پیشنهاد کارشناسی مستند.',
       'تحلیل باید از کنار هم گذاشتن داده‌ها و رابطه میان آن‌ها نتیجه بگیرد؛ متن موجود را بازنویسی نکن. اگر داده‌ای برای داوری کافی نیست، دقیقاً مشخص کن چه چیزی معلوم نیست و از حدس خودداری کن.',
-      'برای فیلدهای خالی، تحلیل ساختگی تولید نکن؛ وضعیت را «اطلاعات ثبت نشده» اعلام کن و توضیح بده نبود آن چه محدودیتی در شناخت برنامه ایجاد می‌کند.',
+      'اگر داده‌های موجود برای تحلیل مستقل یک فیلد کافی نیست، آن فیلد را کاملاً حذف کن؛ از ساختن بخش خالی یا تکرار عبارت‌های کلی خودداری کن.',
       'برای کشور، شبکه/منبع پخش، جنس مصالح و ظرفیت بهره‌برداری هیچ واقعیت تازه‌ای نساز. فقط مقدار ثبت‌شده و سازگاری آن با سایر اطلاعات را بررسی کن.',
       'پیشنهادها باید از داده‌های موجود پشتیبانی شوند و به‌صورت متن پیشنهادی برای همان فیلد باشند. اگر شواهد کافی وجود ندارد suggestion را رشته خالی بگذار.',
       'برای هر فیلد confidence را یکی از high, medium, low, not_assessable قرار بده. strengths و issues آرایه‌ای از نکات مشخص باشند.',
-      'خروجی فقط JSON معتبر و فارسی باشد؛ دقیقاً ۱۲ fieldReviews با کلیدهای name, descriptionFa, summary, category, source, country, style, layout, elements, materials, colors, operationalCapacity برگردان.',
+      'خروجی فقط JSON معتبر و با متن فارسی روان باشد. fieldReviews فقط شامل فیلدهای واقعاً تحلیل‌شده از میان کلیدهای name, descriptionFa, summary, category, source, country, style, layout, elements, materials, colors, operationalCapacity باشد؛ لازم نیست همه کلیدها حضور داشته باشند.',
       'قالب: {"overview":"جمع‌بندی کارشناسی اختصاصی برنامه","fieldReviews":[{"field":"name","analysis":"...","strengths":["..."],"issues":["..."],"confidence":"high","suggestion":""}],"warnings":["..."]}.',
-      'از کلی‌گویی مانند «اطلاعات خوب است» یا «نیاز به بررسی بیشتر دارد» بدون توضیح مشخص پرهیز کن.',
+      'از کلی‌گویی مانند «اطلاعات خوب است» یا «نیاز به بررسی بیشتر دارد» بدون توضیح مشخص پرهیز کن. اگر تحلیل معناداری ممکن نیست، آن فیلد را حذف کن. تمام متن‌های توضیحی را فقط به فارسی بنویس و هیچ نویسه چینی یا ژاپنی به کار نبر.',
     ].join('\n');
 
     const input = {
@@ -111,24 +116,28 @@ export async function POST(request: NextRequest) {
 
     const parsed = parseResponse(result);
     const rawReviews = Array.isArray(parsed?.fieldReviews) ? parsed.fieldReviews : [];
-    const reviewMap = new Map(rawReviews.filter((item: any) => item && FIELDS.some(([key]) => key === item.field)).map((item: any) => [item.field, item]));
-    const fieldReviews = FIELDS.map(([field, label]) => {
-      const review: any = reviewMap.get(field);
-      if (!review) return {
-        field, label, analysis: 'برای این فیلد تحلیل معتبر تولید نشد.',
-        strengths: [], issues: ['خروجی مدل برای این فیلد ناقص است.'],
-        confidence: 'not_assessable', suggestion: '',
-      };
-      const confidence = ['high', 'medium', 'low', 'not_assessable'].includes(review.confidence) ? review.confidence : 'low';
+    const fieldReviews = rawReviews.flatMap((review: any) => {
+      if (!review || !availableFields.some(([key]) => key === review.field)) return [];
+      const analysis = safeText(review.analysis, 1800);
+      if (!analysis) return [];
+      const label = FIELDS.find(([key]) => key === review.field)?.[1] || review.field;
+      const confidence = ['high', 'medium', 'low'].includes(review.confidence) ? review.confidence : 'low';
       const suggestion = confidence === 'high' || confidence === 'medium' ? safeText(review.suggestion, 1800) : '';
-      return {
-        field, label,
-        analysis: safeText(review.analysis, 1800) || 'تحلیل مشخصی ارائه نشد.',
+      return [{
+        field: review.field, label, analysis,
         strengths: Array.isArray(review.strengths) ? review.strengths.map((v: unknown) => safeText(v, 300)).filter(Boolean).slice(0, 5) : [],
         issues: Array.isArray(review.issues) ? review.issues.map((v: unknown) => safeText(v, 300)).filter(Boolean).slice(0, 5) : [],
         confidence, suggestion,
-      };
+      }];
     });
+    const outputText = [parsed?.overview, ...fieldReviews.flatMap((item: any) => [item.analysis, ...item.strengths, ...item.issues, item.suggestion]), ...(Array.isArray(parsed?.warnings) ? parsed.warnings : [])]
+      .filter((value): value is string => typeof value === 'string').join(' ');
+    if (/[\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF]/.test(outputText)) {
+      throw new Error('AI_NON_PERSIAN_OUTPUT');
+    }
+    if (fieldReviews.length === 0) {
+      return NextResponse.json({ error: 'مدل نتوانست از اطلاعات فعلی تحلیل مستدل و قابل استفاده‌ای ارائه کند؛ اطلاعات برنامه تغییر نکرد.' }, { status: 422 });
+    }
     const suggestions = Object.fromEntries(fieldReviews.filter(item => item.suggestion).map(item => [item.field, item.suggestion]));
     return NextResponse.json({
       analysisAvailable: true,
