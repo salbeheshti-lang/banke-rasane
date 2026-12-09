@@ -198,6 +198,39 @@ async function fetchWikipediaIntro(lang: string, pageTitle: string): Promise<str
   }
 }
 
+
+/** Fetch a named article section (for example, Wikipedia's "Format" section). */
+async function fetchWikipediaSectionText(lang: string, pageTitle: string, acceptedTitles: string[]): Promise<string> {
+  try {
+    const sectionsUrl = `https://${lang}.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(pageTitle)}&prop=sections&format=json&formatversion=2`;
+    const sectionsResponse = await fetchRetry(sectionsUrl, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (!sectionsResponse?.ok) return '';
+    const sectionsData = await sectionsResponse.json();
+    const sections = Array.isArray(sectionsData?.parse?.sections) ? sectionsData.parse.sections : [];
+    const accepted = new Set(acceptedTitles.map(value => value.trim().toLocaleLowerCase()));
+    const section = sections.find((item: any) => accepted.has(String(item?.line || '').trim().toLocaleLowerCase()));
+    if (!section || section.index === undefined) return '';
+
+    const contentUrl = `https://${lang}.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(pageTitle)}&section=${encodeURIComponent(String(section.index))}&prop=wikitext&format=json&formatversion=2`;
+    const contentResponse = await fetchRetry(contentUrl, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (!contentResponse?.ok) return '';
+    const contentData = await contentResponse.json();
+    const wikitext = typeof contentData?.parse?.wikitext === 'string'
+      ? contentData.parse.wikitext
+      : typeof contentData?.parse?.wikitext?.['*'] === 'string' ? contentData.parse.wikitext['*'] : '';
+    if (!wikitext) return '';
+    return wikitext
+      .split(/\\n\\s*\\n/)
+      .map((paragraph: string) => stripWikipediaMarkup(paragraph))
+      .filter(Boolean)
+      .join('\\n\\n')
+      .trim()
+      .slice(0, 5000);
+  } catch {
+    return '';
+  }
+}
+
 function cleanQuery(s: string): string {
   return (s||'').replace(/[?!]+$/,'').replace(/\(.*?\)/g,' ').replace(/[–—-]/g,' ').replace(/\s+/g,' ').trim();
 }
@@ -1060,8 +1093,9 @@ export async function POST(request: NextRequest) {
           const d = await r.json();
           if (d.title) info.title = d.title;
           const intro = await fetchWikipediaIntro(lang, pageTitle);
-          if (intro) info.description = intro;
-          else if (d.extract) info.description = d.extract;
+          const formatSection = await fetchWikipediaSectionText(lang, pageTitle, ['Format', 'Programme format', 'Program format']);
+          const baseDescription = intro || d.extract || '';
+          info.description = [baseDescription, formatSection].filter(Boolean).join('\\n\\n');
           info.format = await fetchWikipediaFormat(lang, pageTitle);
           if (d.originalimage?.source) { info.programImage = d.originalimage.source; info.image = d.originalimage.source; }
           else if (d.thumbnail?.source) { info.programImage = d.thumbnail.source; info.image = d.thumbnail.source; }
