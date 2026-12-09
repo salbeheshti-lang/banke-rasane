@@ -753,7 +753,10 @@ function getUserPermissions(user) {
     return new Set(Object.keys(ALL_PERMISSIONS).filter(permission => permission !== 'view_user_phone'));
   }
   const stored = String(user.permissions || '').trim();
-  if (!stored || stored === 'NONE') return new Set();
+  // Archive viewers retain the read-only report-download capability by
+  // default. An explicit NONE value remains an administrator's opt-out.
+  if (stored === 'NONE') return new Set();
+  if (!stored) return new Set(['export_reports']);
   return new Set(stored.split(',').filter(permission => permission === 'export_reports'));
 }
 
