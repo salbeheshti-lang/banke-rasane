@@ -30,7 +30,7 @@ const cleanText = (value: unknown, maxLength = 2000) =>
   typeof value === 'string' ? fixZwnj(value.trim()).slice(0, maxLength) : '';
 
 function getModelConfiguration() {
-  const baseUrl = String(process.env.BANKRESANEH_AI_BASE_URL || '').trim().replace(/\\/+$/, '');
+  const baseUrl = String(process.env.BANKRESANEH_AI_BASE_URL || '').trim().replace(/\/+$/, '');
   const apiKey = String(process.env.BANKRESANEH_AI_API_KEY || '').trim();
   const model = String(process.env.BANKRESANEH_AI_MODEL || '').trim();
   if (!baseUrl || !apiKey || !model) return null;
@@ -74,7 +74,7 @@ async function requestModelJson(config: NonNullable<ReturnType<typeof getModelCo
       ? message.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('').trim()
       : '';
   if (!raw) throw new Error('AI_PROVIDER_EMPTY_RESPONSE');
-  const jsonText = raw.replace(/^\`\`\`(?:json)?\\s*/i, '').replace(/\\s*\`\`\`$/, '');
+  const jsonText = raw.replace(/^\`\`\`(?:json)?\s*/i, '').replace(/\s*\`\`\`$/, '');
   return JSON.parse(jsonText);
 }
 
@@ -124,7 +124,7 @@ export async function POST(request: NextRequest) {
       'فقط JSON معتبر و بدون markdown برگردان. ساختار: {"fieldReviews":[{"field":"descriptionFa","status":"adequate|needs_update|unverified|missing","reason":"توضیح فارسی","suggestion":"متن پیشنهادی اختیاری"}],"descriptionDecision":"keep|revise|insufficient_evidence","descriptionReason":"توضیح فارسی","suggestions":{"descriptionFa":"..."},"warnings":[],"missing":[],"evidence":[{"field":"","source":"","note":""}]}.',
       'fieldReviews باید دقیقاً برای هر ۱۲ فیلد یک مورد داشته باشد. در suggestions فقط فیلدهای قابل اصلاح را بیاور. اگر برای فیلدی suggestion می‌دهی، status آن باید needs_update باشد و همان پیشنهاد در suggestions نیز قرار گیرد.',
       'descriptionDecision فقط بر اساس ارزیابی descriptionFa تعیین شود: adequate یعنی keep، needs_update همراه پیشنهاد مستند یعنی revise، و unverified یا missing یعنی insufficient_evidence.',
-    ].join('\\n');
+    ].join('\n');
 
     const parsed = await requestModelJson(config, [
       { role: 'system', content: systemPrompt },
