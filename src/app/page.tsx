@@ -8874,37 +8874,6 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         sheet.getCell('E3').value = 'گزارش تهیه‌شده در ' + new Date().toLocaleDateString('fa-IR') + '  |  تعداد برنامه‌ها: ' + shows.length.toLocaleString('fa-IR');
         sheet.getCell('E3').font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF64748B' } };
         sheet.getCell('E3').alignment = { horizontal: 'center', vertical: 'middle' };
-        // Embed the first available programme/decor image per row when its
-        // bytes are available in the browser. Remote CORS failures are non-fatal;
-        // the corresponding source URL remains available as a cell value/link.
-        for (let rowIndex = 0; rowIndex < shows.length; rowIndex++) {
-          const show = shows[rowIndex];
-          const source = [...(show.programImages || []), ...(show.images || [])].find((value) => typeof value === 'string' && value.length > 0);
-          if (!source) continue;
-          try {
-            let dataUrl = source;
-            if (!/^data:image\/(?:png|jpe?g);base64,/i.test(dataUrl)) {
-              const response = await fetch(source, { cache: 'no-store' });
-              if (!response.ok) continue;
-              const blob = await response.blob();
-              if (!/^image\/(?:png|jpeg)$/i.test(blob.type)) continue;
-              dataUrl = await new Promise<string>((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Image read failed'));
-                reader.onerror = () => reject(new Error('Image read failed'));
-                reader.readAsDataURL(blob);
-              });
-            }
-            const match = dataUrl.match(/^data:image\/(png|jpe?g);base64,([\s\S]+)$/i);
-            if (!match) continue;
-            const extension = match[1].toLowerCase() === 'png' ? 'png' : 'jpeg';
-            const imageId = workbook.addImage({ base64: match[2], extension });
-            sheet.addImage(imageId, { tl: { col: 23, row: rowIndex + 5 }, ext: { width: 76, height: 64 } });
-            sheet.getRow(rowIndex + 6).height = 76;
-          } catch (imageError) {
-            console.warn('[excel-export] optional programme/decor image skipped:', imageError);
-          }
-        }
         // Reserve a stable masthead before adding any images. Drawings are
         // attached only after all rows/cells are finalized below.
         sheet.getRow(1).height = 30;
@@ -8943,6 +8912,37 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             cell.border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
           });
         });
+        // Embed the first available programme/decor image per row when its
+        // bytes are available in the browser. Remote CORS failures are non-fatal;
+        // the corresponding source URL remains available as a cell value/link.
+        for (let rowIndex = 0; rowIndex < shows.length; rowIndex++) {
+          const show = shows[rowIndex];
+          const source = [...(show.programImages || []), ...(show.images || [])].find((value) => typeof value === 'string' && value.length > 0);
+          if (!source) continue;
+          try {
+            let dataUrl = source;
+            if (!/^data:image\/(?:png|jpe?g);base64,/i.test(dataUrl)) {
+              const response = await fetch(source, { cache: 'no-store' });
+              if (!response.ok) continue;
+              const blob = await response.blob();
+              if (!/^image\/(?:png|jpeg)$/i.test(blob.type)) continue;
+              dataUrl = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Image read failed'));
+                reader.onerror = () => reject(new Error('Image read failed'));
+                reader.readAsDataURL(blob);
+              });
+            }
+            const match = dataUrl.match(/^data:image\/(png|jpe?g);base64,([\s\S]+)$/i);
+            if (!match) continue;
+            const extension = match[1].toLowerCase() === 'png' ? 'png' : 'jpeg';
+            const imageId = workbook.addImage({ base64: match[2], extension });
+            sheet.addImage(imageId, { tl: { col: 23, row: rowIndex + 5 }, ext: { width: 76, height: 64 } });
+            sheet.getRow(rowIndex + 6).height = 76;
+          } catch (imageError) {
+            console.warn('[excel-export] optional programme/decor image skipped:', imageError);
+          }
+        }
         // Logos are best-effort only. The archive report must remain downloadable
         // even if an official logo asset or ExcelJS drawing relationship fails.
         let buffer: any;
