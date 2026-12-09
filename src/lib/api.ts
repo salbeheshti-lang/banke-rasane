@@ -334,6 +334,16 @@ export const api = {
   async updateShow(show: any) {
     return request(getApiUrl('api/shows/' + encodeURIComponent(show.num)), { method: 'PUT', body: JSON.stringify(show) });
   },
+  async getShowHistory(num: number) {
+    return request<{ revisions: Array<{ id: number; showNum: number; username: string; createdAt: number; changedFields: string[]; before: Record<string, any>; after: Record<string, any> }> }>(
+      getApiUrl('api/shows/' + encodeURIComponent(num) + '/history')
+    );
+  },
+  async restoreShowField(num: number, revisionId: number, field: string) {
+    return request<{ show: any }>(getApiUrl('api/shows/' + encodeURIComponent(num) + '/history'), {
+      method: 'POST', body: JSON.stringify({ revisionId, field }),
+    });
+  },
   async deleteShow(num: number) { return request(getApiUrl('api/shows?num=' + encodeURIComponent(num)), { method: 'DELETE' }); },
   async fetchImage(data: { num: number; imdb?: string; wikipedia?: string; name?: string }) {
     return request(getApiUrl('api/fetch-image'), { method: 'POST', body: JSON.stringify(data) });
