@@ -237,7 +237,9 @@ let browser;
       await page.locator('#login-username').waitFor({ state: 'detached', timeout: 10_000 });
       const uiResponses = await Promise.all(uiPageResponses);
       assert.deepEqual(uiResponses.map(response => response.status()), Array(totalPages).fill(200), 'Authenticated UI archive requests must all succeed');
-      await page.getByRole('alert').waitFor({ state: 'detached', timeout: 30_000 });
+      // Next.js keeps an empty route-announcer element with role=alert mounted permanently.
+      // Waiting for every role=alert to detach deadlocks this test before translation.
+      await page.getByText('آمار زنده', { exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
       diagnostics.authenticatedArchive = { result: 'PASS', totalShows, totalPages, uniqueProgramNumbers: loadedNumbers.size, uiPageResponses: uiResponses.map(response => response.status()) };
 
       // Real authenticated translation request through the deployed Next route.
