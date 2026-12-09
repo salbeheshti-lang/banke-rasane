@@ -933,6 +933,7 @@ export async function POST(request: NextRequest) {
       ? explicitIsDecor
       : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
     const info: Record<string, any> = {};
+    let imdbEvidenceText = '';
 
     // ── Name-only search mode ──────────────────────────────────────────
     // When the user provides just a program name (no URL), automatically
@@ -1108,7 +1109,7 @@ export async function POST(request: NextRequest) {
         imdbMetadata.director ? 'Director: ' + imdbMetadata.director : '',
         imdbMetadata.actors ? 'Cast: ' + imdbMetadata.actors : '',
       ].filter(Boolean);
-      const imdbEvidenceText = imdbEvidenceFacts.join('\\n').slice(0, 4500);
+      imdbEvidenceText = imdbEvidenceFacts.join('\\n').slice(0, 4500);
       // Curated fallback for this exact IMDb Originals interview-series ID:
       // use only when IMDb's page is blocked and exposes no description.
       if (imdbId.toLowerCase() === 'tt8596744' && !info.description) {
