@@ -5724,6 +5724,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               {fetching ? '⏳ در حال دریافت...' : '⚡ دریافت'}
             </button>
           </div>
+          {canManageCapacity && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -5763,6 +5764,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               {programAnalysisPreview.warnings.length > 0 && <div className="text-xs leading-6" style={{ color: '#fbbf24' }}>{programAnalysisPreview.warnings.join('؛ ')}</div>}
               {programAnalysisPreview.note && <p className="text-[10px] leading-5" style={{ color: 'rgba(244,255,255,0.62)' }}>{programAnalysisPreview.note}</p>}
             </div>
+          )}
           )}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
