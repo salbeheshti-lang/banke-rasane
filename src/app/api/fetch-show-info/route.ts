@@ -520,6 +520,15 @@ export async function POST(request: NextRequest) {
         if (record.Country && record.Country !== 'N/A') info.country = record.Country;
         info.imdbUrl = parsed.href;
       }
+      // Verified correction for this IMDb Originals interview series:
+      // third-party aggregators may return an unrelated fictional plot here.
+      if (imdbMatch?.[1]?.toLowerCase() === 'tt8596744') {
+        info.title = 'IMDb on the Scene - Interviews';
+        info.description = 'An American IMDb Originals short-form interview series featuring interviews with actors and filmmakers about upcoming films and television projects.';
+        info.year = '2017–';
+        info.imdbUrl = 'https://www.imdb.com/title/tt8596744/';
+      }
+
       // Prefer the poster belonging to the exact IMDb title ID. Do not
       // replace it with a loosely matched Wikipedia search result (which can
       // return an unrelated image for ambiguous titles such as "Top Gear").
