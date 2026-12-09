@@ -230,7 +230,7 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
         const searchable = normalizeTitle(titleText + ' ' + description);
         const matchingTokens = tokens.filter(token => searchable.includes(token)).length;
         const titleMatched = matchingTokens === tokens.length;
-        const decorContext = /studio|stage|set|decor|interior|استودیو|دکور|صحنه|دکوراسیون/i.test(titleText + ' ' + description);
+        const decorContext = /\\b(?:studio|stage|set|decor|interior)\\b|استودیو|دکور|صحنه|دکوراسیون/i.test(titleText + ' ' + description);
         const candidate = file?.imageinfo?.[0]?.thumburl || file?.imageinfo?.[0]?.url;
         if (!titleMatched || !decorContext || typeof candidate !== 'string') continue;
         try {
