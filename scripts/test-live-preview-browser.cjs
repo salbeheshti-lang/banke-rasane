@@ -383,7 +383,8 @@ let browser;
       const fallbackCover = await page.evaluate(async () => {
         const compose = window.__bankresanehComposeSocialCover;
         if (typeof compose !== 'function') throw new Error('The live social-cover composer is unavailable');
-        const dataUrl = await compose({ organizationLogoUrl: '/client-logo-white.png' });
+        const dataUrl = await compose({ organizationLogoUrl: '/client-logo-white.png', programName: 'برنامه آزمایشی بدون عکس' });
+        const alternateTitleDataUrl = await compose({ organizationLogoUrl: '/client-logo-white.png', programName: 'عنوان جایگزین برای آزمون' });
         const image = new Image();
         image.src = dataUrl;
         await image.decode();
@@ -395,10 +396,12 @@ let browser;
         ctx.drawImage(image, 0, 0);
         const border = [...ctx.getImageData(13, 540, 1, 1).data].slice(0, 3);
         const interior = [...ctx.getImageData(960, 540, 1, 1).data].slice(0, 3);
-        return { dataUrl, border, interior };
+        return { dataUrl, alternateTitleDataUrl, border, interior };
       });
       assert.match(fallbackCover.dataUrl, /^data:image\/jpeg;base64,/i, 'Missing artwork must still produce a JPEG social cover');
       assert.ok(fallbackCover.dataUrl.length > 10_000, 'Fallback cover must include the branded artwork and logos');
+      assert.notEqual(fallbackCover.dataUrl, fallbackCover.alternateTitleDataUrl,
+        'Image-less fallback cover must visibly include the supplied programme name');
       assert.ok(fallbackCover.border[0] > fallbackCover.border[1] && fallbackCover.border[1] > fallbackCover.border[2],
         'Fallback cover must retain the metallic-gold frame');
       assert.ok(fallbackCover.interior[1] > fallbackCover.interior[0],
