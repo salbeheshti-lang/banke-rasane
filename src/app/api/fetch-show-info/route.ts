@@ -646,26 +646,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // ── Any other public HTTPS page ────────────────────────────────────
-    // Every program link must work: read og:title / og:description / og:image
-    // from the page itself, then let the client-side image importer download
-    // the artwork. This is the same pipeline the image importer uses for
-    // arbitrary pages, so "add program from link" no longer rejects network,
-    // news or streaming-site URLs.
-    if (!isImdb && !isWikipedia && !isCommons) {
-      const generic = await scrapeGenericPage(parsed);
-      if (generic.title && !info.title) info.title = generic.title;
-      if (generic.description && !info.description) info.description = generic.description;
-      if (generic.image && !info.image) info.image = generic.image;
-      if (!info.title && !info.description && !info.image) {
-        const error = generic.blocked
-          ? 'سایت منبع درخواست‌های سرور ما را مسدود می‌کند و اجازهٔ خواندن اطلاعات نمی‌دهد؛ لینک مستقیم تصویر (پایان‌یافته با jpg/png/webp) یا لینک IMDb/ویکی‌پدیا را امتحان کنید'
-          : 'از این صفحه متادیتای اشتراک‌گذاری (og:title/og:image) استخراج نشد؛ لینک صفحهٔ دقیق‌تر برنامه یا لینک مستقیم تصویر را بدهید';
-        return NextResponse.json({ error }, { status: generic.blocked ? 502 : 404 });
-      }
-    }
-
-    if (!info.title && !info.description && !info.image) {
+        if (!info.title && !info.description && !info.image) {
       return NextResponse.json({ error: 'اطلاعات قابل استخراج نیست؛ لینک را بررسی کنید یا لینک صفحهٔ دقیق برنامه را بفرستید' }, { status: 404 });
     }
     // Persian-only policy: translate an English/foreign description before
