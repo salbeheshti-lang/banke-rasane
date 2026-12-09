@@ -283,7 +283,7 @@ async function main() {
 
     const viewerCreated = await request('/api/users', {
       method: 'POST', token,
-      body: JSON.stringify({ username: 'genre_file_viewer', password: 'ViewerFile!2026', role: 'viewer', name: 'Genre File Viewer', phone: '09120000002' }),
+      body: JSON.stringify({ username: 'genre_file_viewer', password: 'ViewerFile!2026', role: 'viewer', name: 'Genre File Viewer', phone: '09120000002', jobTitle: 'پژوهشگر', deputy: 'مرکز طرح و برنامه' }),
     });
     assert(viewerCreated.status === 200, 'admin can create a viewer for shared attachment access tests');
     const viewerLogin = await request('/api/auth/login', {
@@ -416,8 +416,14 @@ async function main() {
     const managerToken = managerLogin.data.token;
     const managerUserList = await request('/api/users', { token: managerToken });
     const managerViewerRow = managerUserList.data.users?.find(user => user.username === 'genre_file_viewer');
-    assert(managerUserList.status === 200 && managerViewerRow?.phone === '09120000002',
-      'manager can see managed users’ phone numbers in the user directory');
+    assert(managerUserList.status === 200 && managerViewerRow?.phone === '09120000002' &&
+      managerViewerRow?.name === 'Genre File Viewer' && managerViewerRow?.jobTitle === 'پژوهشگر' &&
+      managerViewerRow?.deputy === 'مرکز طرح و برنامه' && Object.hasOwn(managerViewerRow || {}, 'lastSeen') &&
+      Object.hasOwn(managerViewerRow || {}, 'avatar'),
+      'manager can see complete non-secret user profile details in the user directory');
+    const managerActivity = await request('/api/activity?limit=10', { token: managerToken });
+    assert(managerActivity.status === 200 && Array.isArray(managerActivity.data.logs),
+      'manager can read the activity report');
     const regularAdminCannotRestrictManager = await request('/api/users?id=' + managerCreated.data.id, {
       method: 'PUT', token: limitedAdminToken, body: JSON.stringify({ isActive: false }),
     });
