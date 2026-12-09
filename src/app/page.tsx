@@ -9284,8 +9284,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                             const raw = String(value ?? '');
                             const parts = raw.split(/\s*\|\s*/).filter(Boolean);
                             return <td key={columnIndex} className="p-2 align-top" style={{ border: '1px solid #E2E8F0', maxWidth: excelPreviewWidths[columnIndex], whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', verticalAlign: 'top', lineHeight: 1.6, height: 58 }}>
-                              {excelPreviewLinks.has(columnIndex) && parts.length ? <div className="flex flex-col gap-1">{parts.map((url, linkIndex) => /^https?:\/\//i.test(url) ? <a key={linkIndex} href={url} target="_blank" rel="noreferrer" style={{ color: '#0563C1', textDecoration: 'underline', wordBreak: 'break-all' }}>{url}</a> : <span key={linkIndex}>{url}</span>)}</div>
-                              : raw || '—'}
+                              {raw ? renderExcelLinks(raw) : '—'}
                             </td>;
                           })}
                         </tr>;
