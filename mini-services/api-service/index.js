@@ -2945,7 +2945,7 @@ const server = Bun.serve({
       if (role === 'admin' && !hasPermission(admin, 'create_admins')) {
         return json({ error: 'شما اجازه ساخت مدیر جدید ندارید' }, 403, req);
       }
-      if (role === 'manager' && admin.role !== 'admin' && !isSuperAdmin(admin)) {
+      if (role === 'manager' && !isSuperAdmin(admin)) {
         return json({ error: 'فقط ادمین مجاز به ایجاد حساب مدیر است' }, 403, req);
       }
       const username = String(body?.username || '').trim();
@@ -2984,7 +2984,7 @@ const server = Bun.serve({
       if (!target) return json({ error: 'user not found' }, 404, req);
       if (id === admin.id && (body.role || body.isActive !== undefined || body.newPassword)) return json({ error: 'تغییر نقش، تعلیق یا بازنشانی رمز حساب خودتان از این بخش مجاز نیست' }, 403, req);
       if (admin.role === 'admin' && target.role === 'manager' && !isSuperAdmin(admin) && (body.role !== undefined || body.isActive !== undefined || body.permissions !== undefined || body.newPassword !== undefined)) return json({ error: 'ادمین اجازه تغییر سطح دسترسی یا وضعیت حساب مدیر را ندارد' }, 403, req);
-      if (admin.role === 'manager' && target.role === 'manager' && target.id !== admin.id && !isSuperAdmin(admin)) return json({ error: 'مدیر نمی‌تواند حساب مدیر هم‌سطح را تغییر دهد' }, 403, req);
+      // Managers have full authority over every other account, including peer manager accounts.
       if (body.newPassword !== undefined) {
         const nextPassword = String(body.newPassword || '');
         if (nextPassword.length < 8) return json({ error: 'رمز عبور باید حداقل ۸ کاراکتر باشد' }, 400, req);
