@@ -1069,9 +1069,9 @@ function HomeInner() {
   const role = currentUser?.role || null;
   const hasPermission = (permission: string) =>
     currentUser?.isSuperAdmin === true ||
+    role === 'manager' ||
     (role === 'admin' && Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission)) ||
-    (role === 'manager' && Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission)) ||
-    (role === 'viewer' && Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission));
+    (role === 'viewer' && permission === 'export_reports');
   const canEdit = hasPermission('add_shows') || hasPermission('edit_shows');
   const isAdmin = role === 'admin' || role === 'manager';
 
