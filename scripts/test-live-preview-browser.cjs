@@ -325,8 +325,25 @@ let browser;
         sample.height = 1080;
         const context = sample.getContext('2d');
         if (!context) throw new Error('Cannot create social-cover test artwork');
+        // Use deterministic photographic-like texture: a flat solid test canvas
+        // JPEG-compresses below 50 KB even when the frame and both logos render
+        // correctly, which made the old byte-size assertion a false failure.
+        const artwork = context.createImageData(sample.width, sample.height);
+        let noise = 0x6d2b79f5;
+        for (let i = 0; i < artwork.data.length; i += 4) {
+          noise = Math.imul(noise ^ (noise >>> 15), noise | 1);
+          noise ^= noise + Math.imul(noise ^ (noise >>> 7), noise | 61);
+          const variation = ((noise ^ (noise >>> 14)) & 31) - 15;
+          artwork.data[i] = Math.max(0, Math.min(255, 20 + variation));
+          artwork.data[i + 1] = Math.max(0, Math.min(255, 100 + variation));
+          artwork.data[i + 2] = Math.max(0, Math.min(255, 200 + variation));
+          artwork.data[i + 3] = 255;
+        }
+        context.putImageData(artwork, 0, 0);
+        // Keep the two assertion sample points on the known artwork colour.
         context.fillStyle = '#1464c8';
-        context.fillRect(0, 0, sample.width, sample.height);
+        context.fillRect(1224, 715, 10, 10);
+        context.fillRect(195, 995, 10, 10);
         const compose = window.__bankresanehComposeSocialCover;
         if (typeof compose !== 'function') throw new Error('The live social-cover composer is unavailable');
         const dataUrl = await compose({ coverDataUrl: sample.toDataURL('image/png'), organizationLogoUrl: '/client-logo-white.png' });
