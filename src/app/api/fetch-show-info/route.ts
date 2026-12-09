@@ -895,8 +895,8 @@ export async function POST(request: NextRequest) {
           file.date ? 'تاریخ ثبت: ' + file.date : '',
           file.license ? 'مجوز استفاده: ' + file.license : '',
           file.sourceUrl ? 'منبع تصویر: ' + file.sourceUrl : '',
-        ].filter(Boolean).join('\\n');
-        info.summary = [String(info.description || ''), attribution].filter(Boolean).join('\\n\\n').slice(0, 5000);
+        ].filter(Boolean).join('\n');
+        info.summary = [String(info.description || ''), attribution].filter(Boolean).join('\n\n').slice(0, 5000);
       }
       return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store' } });
     }
