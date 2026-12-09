@@ -26,14 +26,12 @@ D1 is a suitable candidate for a 10,000-record archive, but actual capacity and 
 
 ## Interim object-storage choice and ORM decision
 
-The owner has no international credit/debit card or supported wallet payment method at present. Use **Backblaze B2 Free as an integration pilot**, not as a production migration yet. Backblaze's official help documentation states that the first 10 GB is free and no billing method is required to start exploring B2. Use the S3-Compatible API for the application adapter; keep credentials in server-side environment secrets only. The current media-storage implementation is filesystem-only and does not yet support B2, so do not claim remote persistence until upload, download, range-read, delete, quota/usage, and restore tests pass.
+The user has explicitly selected **Cloudflare as the initial central hosting platform**. Use **Cloudflare R2** for programme images, user avatars, genre attachments, PDFs, backups and video objects; use D1 for relational records and media metadata. Do not introduce Backblaze B2 as the interim production store.
 
-Official references:
-- https://help.backblaze.com/hc/en-us/articles/360047815993-Does-the-B2-S3-Compatible-API-support-Pre-Signed-URLs
-- https://www.backblaze.com/docs/cloud-storage-about-backblaze-b2-cloud-storage
-- https://www.backblaze.com/cloud-storage/pricing
+The connected Cloudflare account currently has R2 disabled: the account API returned error 10042 ("Please enable R2 through the Cloudflare Dashboard"). R2 bucket creation and upload testing are blocked until the account owner enables R2 in the dashboard. After activation, create a dedicated QA bucket first, bind it to the QA Worker, and test upload, download, range-read, delete, quota/usage and restore behavior before importing live media. Keep R2 credentials/bindings server-side; never expose credentials in PWA, EXE or APK.
 
-**Prisma decision:** do not add Prisma just to obtain a database. Prisma is an ORM/schema toolkit, not a database host. The current Bun API uses SQLite directly and the repository db:push script confirms there is no active Prisma schema. For the proposed Cloudflare D1 backend, choose a D1-compatible query/ORM layer only after validating the needed Bun/Worker runtime and migration behavior. Avoid running Prisma and a separate SQL abstraction in parallel without a clear need. D1 remains the canonical relational DB candidate; B2 is only for object files. A future R2 switch should remain possible through the same S3-compatible storage adapter.
+**Prisma decision:** do not add Prisma just to obtain a database. Prisma is an ORM/schema toolkit, not a database host. The current Bun API uses SQLite directly and the repository db:push script confirms there is no active Prisma schema. For the Cloudflare D1 backend, use the native D1 binding API or a D1-compatible query layer after validating runtime and migration behavior. D1 is the canonical relational database; R2 is the canonical object store.
+
 
 ## Safe migration sequence
 
