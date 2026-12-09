@@ -8786,6 +8786,9 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const excelPageSize = 20;
   const excelPageCount = Math.max(1, Math.ceil(excelRows.length / excelPageSize));
   const visibleExcelRows = excelRows.slice(excelPage * excelPageSize, (excelPage + 1) * excelPageSize);
+  const excelPreviewWidths = excelHeaders.map((header) => Math.min(54, Math.max(14, header.length + 4)) * 7);
+  const excelPreviewColumnLetters = excelHeaders.map((_, index) => excelColumnName(index + 1));
+  const excelPreviewLinks = new Set([19, 20, 21, 24]);
   const excelColumnName = (number: number) => {
     let value = number;
     let name = '';
@@ -8879,6 +8882,17 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         sheet.getRow(4).height = 10;
         sheet.addRow(excelHeaders);
         sheet.addRows(excelRows);
+        // Store source URLs as native clickable Excel hyperlinks.
+        [19, 20, 21, 24].forEach((columnIndex) => {
+          excelRows.forEach((row, rowIndex) => {
+            const value = String(row[columnIndex] || '');
+            if (/^https?:\/\//i.test(value)) {
+              const cell = sheet.getRow(rowIndex + 6).getCell(columnIndex + 1);
+              cell.value = { text: value, hyperlink: value, tooltip: value } as any;
+              cell.font = { ...(cell.font || {}), color: { argb: 'FF0563C1' }, underline: true };
+            }
+          });
+        });
         sheet.autoFilter = { from: 'A5', to: excelColumnName(excelHeaders.length) + Math.max(5, excelRows.length + 5) };
         sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
         const headerRow = sheet.getRow(5);
