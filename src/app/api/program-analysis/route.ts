@@ -89,7 +89,7 @@ export async function POST(request: NextRequest) {
       'خروجی فقط JSON معتبر و فارسی روان باشد. کلیدها دقیقاً مطابق قالب باشند. confidence فقط یکی از high, medium, low باشد. strengths و issues آرایه کوتاه و مشخص باشند. suggestions فقط برای اصلاحی باشد که با شواهد موجود قابل اعمال است؛ در غیر این صورت رشته خالی.',
       'قالب: {"overview":"جمع‌بندی ارزیابی کلی","identityAssessment":"هویت و تمایز برنامه","formatAssessment":"ارزیابی فرمت و ساختار برنامه","coherenceAssessment":"انسجام و تناقض‌های میان اطلاعات","productionAssessment":"ارزیابی دکور و امکان بهره‌برداری؛ اگر داده کافی نیست رشته خالی","fieldReviews":[{"field":"format","analysis":"...","strengths":["..."],"issues":["..."],"confidence":"medium","suggestion":""}],"recommendations":["اقدام اول و دلیل آن","اقدام دوم و دلیل آن"],"warnings":["..."]}.',
       'تمام متن‌ها فقط فارسی باشند؛ از نویسه چینی، ژاپنی، انگلیسی غیرضروری، کلی‌گویی و ساختن اطلاعات خودداری کن. اگر یک بخش شواهد کافی ندارد، آن را رشته خالی یا آرایه خالی برگردان.',
-    ].join('\\n');
+    ].join('\n');
 
     const input = {
       messages: [
@@ -145,7 +145,7 @@ export async function POST(request: NextRequest) {
     const outputText = [overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
       ...fieldReviews.flatMap((item: any) => [item.analysis, ...item.strengths, ...item.issues, item.suggestion]),
       ...recommendations, ...warnings].filter(Boolean).join(' ');
-    if (/[\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF]/.test(outputText)) {
+    if (/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(outputText)) {
       throw new Error('AI_NON_PERSIAN_OUTPUT');
     }
     if (fieldReviews.length === 0) {
