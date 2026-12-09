@@ -10820,6 +10820,10 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
   const [newUser, setNewUser] = useState({ username: '', password: '', role: 'viewer', name: '', jobTitle: '', deputy: '', phone: '' });
   const [creating, setCreating] = useState(false);
   const [showPw, setShowPw] = useState(false);
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('all');
+  const [userPage, setUserPage] = useState(0);
+  const userPageSize = 10;
 
   const load = async () => {
     setLoading(true);
@@ -10935,6 +10939,16 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
   };
 
   const roleLabel: Record<string, string> = { admin: 'ادمین', manager: 'مدیر', viewer: 'کاربر مشاهده‌گر' };
+  const filteredUsers = useMemo(() => {
+    const query = userSearch.trim().toLocaleLowerCase();
+    return users.filter((u) => {
+      const matchesRole = userRoleFilter === 'all' || u.role === userRoleFilter;
+      const haystack = [u.name, u.username, u.phone, u.jobTitle, u.deputy].filter(Boolean).join(' ').toLocaleLowerCase();
+      return matchesRole && (!query || haystack.includes(query));
+    });
+  }, [users, userSearch, userRoleFilter]);
+  const userPageCount = Math.max(1, Math.ceil(filteredUsers.length / userPageSize));
+  const visibleUsers = filteredUsers.slice(userPage * userPageSize, (userPage + 1) * userPageSize);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -11125,7 +11139,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
       <div>
         <div className="flex items-center justify-between gap-3 mb-2">
           <h4 className="font-bold text-sm" style={{ color: '#f0fdf4' }}>
-            کاربران فعلی ({users.length.toLocaleString('fa-IR')})
+            کاربران ({filteredUsers.length.toLocaleString('fa-IR')} از {users.length.toLocaleString('fa-IR')})
           </h4>
           <button
             type="button"
@@ -11138,6 +11152,14 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
             {loading ? 'در حال دریافت…' : '↻ به‌روزرسانی'}
           </button>
         </div>
+        {!loading && !error && (
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_180px] gap-2 mb-3">
+            <input value={userSearch} onChange={(e) => { setUserSearch(e.target.value); setUserPage(0); }} placeholder="جست‌وجو بر اساس نام، نام کاربری، تلفن یا سمت…" aria-label="جست‌وجوی کاربران" className="w-full rounded-lg px-3 py-2 text-sm" style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.18)', color: '#f0fdf4', outline: 'none' }} />
+            <select value={userRoleFilter} onChange={(e) => { setUserRoleFilter(e.target.value); setUserPage(0); }} aria-label="فیلتر نقش کاربران" className="rounded-lg px-3 py-2 text-sm" style={{ background: '#123526', border: '1px solid rgba(255,255,255,0.18)', color: '#f0fdf4' }}>
+              <option value="all">همه نقش‌ها</option><option value="manager">مدیر</option><option value="admin">ادمین</option><option value="viewer">کاربر مشاهده‌گر</option>
+            </select>
+          </div>
+        )}
         {loading && (
           <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>در حال بارگذاری...</div>
         )}
@@ -11148,7 +11170,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
         )}
         {!loading && !error && (
           <div className="space-y-2">
-            {users.map((u) => (
+            {visibleUsers.map((u) => (
               <div
                 key={u.id}
                 className="p-4 rounded-xl flex items-start gap-4 flex-wrap"
@@ -11292,6 +11314,13 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
               )}
               </div>
             ))}
+            {filteredUsers.length === 0 && <div className="p-4 rounded-xl text-center text-sm" style={{ background: 'rgba(255,255,255,0.05)', color: 'rgba(244,255,255,0.7)' }}>کاربری با این مشخصات پیدا نشد.</div>}
+          </div>
+        )}
+        {!loading && !error && filteredUsers.length > userPageSize && (
+          <div className="flex items-center justify-between gap-3 mt-3 text-xs" style={{ color: 'rgba(244,255,255,0.75)' }}>
+            <span>{`نمایش ${(userPage * userPageSize + 1).toLocaleString('fa-IR')} تا ${Math.min((userPage + 1) * userPageSize, filteredUsers.length).toLocaleString('fa-IR')} از ${filteredUsers.length.toLocaleString('fa-IR')}`}</span>
+            <div className="flex items-center gap-2"><button type="button" disabled={userPage === 0} onClick={() => setUserPage((p) => Math.max(0, p - 1))} className="px-3 py-2 rounded-lg" style={{ background: 'rgba(16,185,129,0.14)', color: '#a7f3d0', opacity: userPage === 0 ? 0.4 : 1 }}>قبلی</button><span>{(userPage + 1).toLocaleString('fa-IR')} / {userPageCount.toLocaleString('fa-IR')}</span><button type="button" disabled={userPage >= userPageCount - 1} onClick={() => setUserPage((p) => Math.min(userPageCount - 1, p + 1))} className="px-3 py-2 rounded-lg" style={{ background: 'rgba(16,185,129,0.14)', color: '#a7f3d0', opacity: userPage >= userPageCount - 1 ? 0.4 : 1 }}>بعدی</button></div>
           </div>
         )}
       </div>
