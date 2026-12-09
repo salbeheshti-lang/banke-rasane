@@ -8542,12 +8542,24 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         if (!appLogoResponse.ok || !orgLogoResponse.ok) {
           throw new Error('لوگوی رسمی بانک رسانه یا سازمان برای سربرگ اکسل در دسترس نیست.');
         }
-        const [appLogoBytes, orgLogoBytes] = await Promise.all([
-          appLogoResponse.arrayBuffer(),
-          orgLogoResponse.arrayBuffer(),
+        const readLogoDataUrl = async (response: Response): Promise<string> => {
+          const blob = await response.blob();
+          if (!blob.type.toLowerCase().startsWith('image/') || blob.size < 100) {
+            throw new Error('فایل لوگوی رسمی معتبر نیست.');
+          }
+          return await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('خواندن لوگو ناموفق بود'));
+            reader.onerror = () => reject(new Error('خواندن لوگو ناموفق بود'));
+            reader.readAsDataURL(blob);
+          });
+        };
+        const [appLogoBase64, orgLogoBase64] = await Promise.all([
+          readLogoDataUrl(appLogoResponse),
+          readLogoDataUrl(orgLogoResponse),
         ]);
-        const appLogoId = workbook.addImage({ buffer: new Uint8Array(appLogoBytes), extension: 'png' });
-        const orgLogoId = workbook.addImage({ buffer: new Uint8Array(orgLogoBytes), extension: 'png' });
+        const appLogoId = workbook.addImage({ base64: appLogoBase64, extension: 'png' });
+        const orgLogoId = workbook.addImage({ base64: orgLogoBase64, extension: 'png' });
         sheet.mergeCells('A1:D3');
         sheet.mergeCells('E1:W1');
         sheet.mergeCells('E2:W2');
