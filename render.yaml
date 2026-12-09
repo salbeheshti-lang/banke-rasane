@@ -1,7 +1,7 @@
 version: "1"
 
-# Isolated, free QA stack. These resources are created separately and never
-# adopt or modify the existing preview services or their database.
+# Isolated free QA stack for the dedicated QA branch. Never point these
+# services at Main or the EXE release branch.
 services:
   - type: web
     name: bankresaneh-preview-api-qa-elit
@@ -39,7 +39,7 @@ services:
     plan: free
     region: frankfurt
     repo: https://github.com/salbeheshti-lang/banke-rasane
-    branch: fix/preview-real-acceptance-2026-12-08
+    branch: fix/qa-reports-users-activity-2026-12-09
     buildCommand: curl -fsSL https://bun.sh/install | bash && export PATH="$HOME/.bun/bin:$PATH" && bun install --no-save && bun run build
     startCommand: node scripts/start-standalone.cjs
     autoDeployTrigger: off
