@@ -40,6 +40,7 @@ assert.ok(page.includes("آرشیو تخصصی برنامه‌های تلویز�
 assert.ok(page.includes("u.avatar ? <img") && page.includes("آخرین ورود: {u.lastSeen"), 'User management shows stored avatars and last login');
 assert.ok(apiService.includes("if (user.role === 'viewer') return new Set(['export_reports'])"), 'Every viewer can download ready-made PDF/Excel reports regardless of stale legacy permission strings');
 assert.ok(page.includes("role === 'manager' ||") && page.includes("role === 'viewer' && permission === 'export_reports'"), 'UI keeps all manager capabilities and viewer report export aligned with the server role policy');
+assert.ok(page.includes("const isRoleFixed = user.role === 'viewer' || !canEditAdminPermissions") && page.includes('این دسترسی قابل حذف نیست.'), 'Viewer report export is visibly fixed in the permissions panel');
 assert.ok(page.includes('{u.phone ? <span dir="ltr">📱 {u.phone}</span>') && page.includes('{u.jobTitle ? <span>💼 {u.jobTitle}</span>'), 'Manager user list displays phone and professional profile fields');
 assert.ok(page.includes("change_password: 'تغییر رمز عبور'") && page.includes("restore_show_field: 'بازیابی یک فیلد برنامه'"), 'Activity log labels password and field-restore events');
 const imdbResolver = read('src/app/api/fetch-show-info/route.ts');
