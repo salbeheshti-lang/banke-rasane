@@ -17,7 +17,7 @@ const sw = read('public/sw.js');
 assert.ok(pdfClient.includes('function cleanCategory') && pdfClient.includes('0-9۰-۹٠-٩'), 'Browser PDF strips all category numeral systems');
 assert.ok(pdfRoute.includes('0-9۰-۹٠-٩'), 'Server PDF strips all category numeral systems');
 assert.ok(pdfClient.includes('cleanCategory(show.category)'), 'PDF detailed rows use normalized categories');
-assert.ok(pdfRoute.includes('fixZwnj(text(show.category).replace'), 'Server PDF detailed rows use normalized categories');
+assert.ok(pdfRoute.includes("fixZwnj(text(show.category, 'سایر').replace") && pdfRoute.includes("0-9۰-۹٠-٩"), 'Server PDF detailed rows use normalized categories');
 assert.ok(socialText.includes('0-9۰-۹٠-٩'), 'Social captions strip all category numeral systems');
 assert.ok(page.includes('show.category.replace') && page.includes('0-9۰-۹٠-٩'), 'Archive cards strip Persian category numbering');
 assert.ok(page.includes('resolveOrganizationLogo'), 'Social cover preview falls back to the official organization logo');
