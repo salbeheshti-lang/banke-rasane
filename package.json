@@ -158,6 +158,7 @@
           "video-transcode.mjs",
           "image-import.mjs",
           "media-storage.mjs",
+          "backblaze-b2-storage.mjs",
           "social-cover.mjs",
           "social-post-text.mjs"
         ]
