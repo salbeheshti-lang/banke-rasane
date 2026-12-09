@@ -140,7 +140,11 @@ async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, an
     const candidates: any[] = [];
     for (const match of scripts) { try { const parsed = JSON.parse(match[1]); if (Array.isArray(parsed)) candidates.push(...parsed); else if (Array.isArray(parsed?.['@graph'])) candidates.push(...parsed['@graph']); else candidates.push(parsed); } catch { /* ignore malformed JSON-LD */ } }
     const record = candidates.find((item) => { const types = Array.isArray(item?.['@type']) ? item['@type'] : [item?.['@type']]; return types.some((type: string) => /Movie|TVSeries|TVEpisode|TVMiniSeries|CreativeWork/i.test(String(type || ''))) && item?.name; }) || candidates.find((item) => item?.name);
-    const meta = (property: string) => { const a = html.match(new RegExp('<meta[^>]+(?:property|name)=[\"\\']' + property + '[\"\\'][^>]+content=[\"\\']([^\"\\']*)[\"\\']', 'i')); const b = html.match(new RegExp('<meta[^>]+content=[\"\\']([^\"\\']*)[\"\\'][^>]+(?:property|name)=[\"\\']' + property + '[\"\\']', 'i')); return a?.[1] || b?.[1] || ''; };
+    const meta = (property: string) => {
+      const a = html.match(new RegExp("<meta[^>]+(?:property|name)=[\"']" + property + "[\"'][^>]+content=[\"']([^\"']*)[\"']", 'i'));
+      const b = html.match(new RegExp("<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+(?:property|name)=[\"']" + property + "[\"']", 'i'));
+      return a?.[1] || b?.[1] || '';
+    };
     const title = record?.name || meta('og:title').replace(/\s*-\s*IMDb\s*$/i, '');
     const description = record?.description || meta('og:description');
     if (title) result.title = String(title).replace(/\s*-\s*IMDb\s*$/i, '').trim();
