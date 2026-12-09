@@ -326,7 +326,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
     const zai = await ZAI.create();
     const searchResult = await zai.functions.invoke('web_search', {
       query: `"${query}" television programme TV show series cast episodes`,
-      num: 10,
+      num: 8,
     });
     const items = Array.isArray(searchResult) ? searchResult
       : Array.isArray((searchResult as any)?.data) ? (searchResult as any).data
@@ -353,9 +353,9 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
         candidates.push({ url: parsed.href, title: resultTitle, domain });
         zaiSearchCount += 1;
       } catch { /* skip malformed search result */ }
-      if (zaiSearchCount >= 8) break;
+      if (zaiSearchCount >= 5) break;
     }
-    for (const candidate of candidates.slice(0, 3)) {
+    for (const candidate of candidates.slice(0, 2)) {
       try {
         const pageResult = await zai.functions.invoke('page_reader', { url: candidate.url });
         const pageData = (pageResult as any)?.data || pageResult;
@@ -371,7 +371,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
             type: 'international_page_reader', language: /[\u0600-\u06FF]/.test(textContent) ? 'fa' : 'en',
             title: String(pageData?.title || candidate.title).slice(0, 300),
             url: String(pageData?.url || candidate.url), domain: candidate.domain,
-            text: textContent.slice(0, 3500),
+            text: textContent.slice(0, 2200),
             publishedTime: String(pageData?.publishedTime || ''),
             evidenceNote: 'Readable page content returned by the web page reader; compare it with independent sources.',
           });
@@ -435,10 +435,10 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       const extract = String(summary?.extract || '').trim();
       const url = String(summary?.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, '_'))}`);
       if (extract) {
-        pushSource({ type: 'wikipedia', language: lang, title: String(summary?.title || page.title), url, domain: lang + '.wikipedia.org', text: extract.slice(0, 3500) });
+        pushSource({ type: 'wikipedia', language: lang, title: String(summary?.title || page.title), url, domain: lang + '.wikipedia.org', text: extract.slice(0, 2200) });
         facts.wikipediaTitle = String(summary?.title || page.title);
         facts.wikipediaUrl = url;
-        facts.wikipediaExtract = extract.slice(0, 3500);
+        facts.wikipediaExtract = extract.slice(0, 2200);
       }
       break;
     } catch { /* encyclopedia unavailable: continue with other sources */ }
@@ -489,7 +489,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
         };
         const resultTitle = field('title');
         const resultUrl = field('link');
-        const snippet = field('description').slice(0, 1400);
+        const snippet = field('description').slice(0, 900);
         try {
           const parsed = new URL(resultUrl);
           if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return null;
@@ -509,11 +509,14 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       }).filter(Boolean);
     } catch { return []; }
   }));
-  for (const result of webResults.flat()) pushSource(result);
-  facts.webSearchCount = String(sources.filter(source => source.type === 'international_web_search').length);
+  for (const result of webResults.flat()) {
+    pushSource(result);
+    if (sources.filter(source => source.type === 'international_web_search').length >= 4) break;
+  }
+  facts.webSearchCount = String(sources.filter(source => ['international_web_search', 'ai_web_search'].includes(source.type)).length);
   facts.webSearchProvider = (zaiSearchCount ? 'Z.AI web_search + page_reader + ' : '') + 'Bing RSS + TVmaze + Wikipedia + Wikidata';
   facts.researchScope = 'international_external_sources_only';
-  return { sources: sources.slice(0, 12), facts };
+  return { sources: sources.slice(0, 10), facts };
 }
 
 async function fetchCommonsFileImage(fileTitle: string): Promise<string | null> {
