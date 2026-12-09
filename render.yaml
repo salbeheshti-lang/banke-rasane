@@ -45,10 +45,7 @@ services:
     autoDeployTrigger: off
     envVars:
       - key: BANKRESANEH_API_BASE
-        fromService:
-          type: web
-          name: bankresaneh-preview-api-qa-elit
-          property: host
+        value: https://bankresaneh-preview-api-qa-elit.onrender.com
       - key: NODE_ENV
         value: production
       - key: NEXT_TELEMETRY_DISABLED
