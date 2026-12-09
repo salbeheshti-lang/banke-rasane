@@ -8938,7 +8938,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           detailSheet.getCell(sectionNumber, 1).alignment = { horizontal: 'right', vertical: 'middle' };
           const detailFields: Array<[string, string]> = [
             ['اسم برنامه', show.name || ''],
-            ['دسته‌بندی', (show.category || '').replace(/^\\d+\\.\\s*/, '')],
+            ['دسته‌بندی', (show.category || '').replace(/^\d+\.\s*/, '')],
             ['دربارهٔ برنامه', normalizePersianDisplay(show.descriptionFa || '')],
             ['ظرفیت بهره‌برداری', normalizePersianDisplay(show.operationalCapacity || '')],
             ['خلاصهٔ دکور', normalizePersianDisplay(show.summary || '')],
