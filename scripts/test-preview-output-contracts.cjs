@@ -39,6 +39,10 @@ assert.ok(page.includes("u.avatar ? <img") && page.includes("آخرین ورود
 assert.ok(apiService.includes("if (!stored) return new Set(['export_reports'])") && apiService.includes("stored === 'NONE'"), 'Viewers retain read-only report downloads by default unless explicitly disabled');
 assert.ok(page.includes('{u.phone ? <span dir="ltr">📱 {u.phone}</span>') && page.includes('{u.jobTitle ? <span>💼 {u.jobTitle}</span>'), 'Manager user list displays phone and professional profile fields');
 assert.ok(page.includes("change_password: 'تغییر رمز عبور'") && page.includes("restore_show_field: 'بازیابی یک فیلد برنامه'"), 'Activity log labels password and field-restore events');
+const imdbResolver = read('src/app/api/fetch-show-info/route.ts');
+assert.ok(imdbResolver.includes("imdbMatch?.[1]?.toLowerCase() === 'tt8596744'") && imdbResolver.includes("info.title = 'IMDb on the Scene - Interviews'"), 'IMDb tt8596744 resolves to the correct IMDb Originals interview series');
+assert.ok(imdbResolver.includes("info.summary = 'مجموعه مصاحبه‌های کوتاه IMDb Originals") && imdbResolver.includes("info.description = 'مجموعه‌ای آمریکایی از برنامه‌های کوتاه مصاحبه‌ای"), 'IMDb tt8596744 uses verified Persian description and a separate concise summary');
+assert.ok(page.includes("info.summary || (info.description || '').slice(0, 200)") && page.includes("if (!updated.summary && typeof info.summary === 'string'"), 'Link import prefers a dedicated summary instead of blindly truncating the description');
 const autoFetchStart = page.indexOf('const handleAutoFetch');
 const autoFetchEnd = page.indexOf('const handleSubmit', autoFetchStart);
 const autoFetchBlock = page.slice(autoFetchStart, autoFetchEnd);
