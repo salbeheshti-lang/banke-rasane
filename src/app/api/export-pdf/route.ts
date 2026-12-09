@@ -27,7 +27,6 @@ export async function POST(request: NextRequest) {
       { status: gate.status },
     );
   }
-  const user = gate.user;
   try {
     const body = await request.json();
     const shows = body.shows;
