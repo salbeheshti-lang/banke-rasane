@@ -10,6 +10,7 @@ on:
       - fix/preview-iran-desktop-ui-2026-11-27
       - fix/preview-qa-cloudflare-2026-12-08
       - fix/preview-real-acceptance-2026-12-08
+      - fix/qa-reports-users-activity-2026-12-09
   pull_request:
     branches:
       - main

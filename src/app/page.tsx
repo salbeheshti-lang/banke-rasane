@@ -8941,6 +8941,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             ['دربارهٔ برنامه', normalizePersianDisplay(show.descriptionFa || '')],
             ['ظرفیت بهره‌برداری', normalizePersianDisplay(show.operationalCapacity || '')],
             ['خلاصهٔ دکور', normalizePersianDisplay(show.summary || '')],
+            ['فرمت برنامه', normalizePersianDisplay(show.format || '')],
           ];
           detailFields.forEach(([label, rawValue]) => {
             const value = String(rawValue || '');
