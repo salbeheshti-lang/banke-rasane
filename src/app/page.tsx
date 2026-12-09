@@ -5134,6 +5134,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
   const [programAnalysisPreview, setProgramAnalysisPreview] = useState<{
     overview: string;
+    identityAssessment: string;
+    formatAssessment: string;
+    coherenceAssessment: string;
+    productionAssessment: string;
+    recommendations: string[];
     fieldReviews: Array<{ field: string; label: string; analysis: string; strengths: string[]; issues: string[]; confidence: string; suggestion: string }>;
     suggestions: Record<string, string>;
     warnings: string[];
@@ -5487,7 +5492,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           current: {
-            name: form.name, descriptionFa: form.descriptionFa, summary: form.summary,
+            name: form.name, descriptionFa: form.descriptionFa, summary: form.summary, format: form.format,
             category: form.category, source: form.source, country: form.country,
             style: form.style, layout: form.layout, elements: form.elements,
             materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
@@ -5553,6 +5558,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       setProgramAnalysisPreview({
         overview: typeof result.overview === 'string' ? result.overview : '',
+        identityAssessment: typeof result.identityAssessment === 'string' ? result.identityAssessment : '',
+        formatAssessment: typeof result.formatAssessment === 'string' ? result.formatAssessment : '',
+        coherenceAssessment: typeof result.coherenceAssessment === 'string' ? result.coherenceAssessment : '',
+        productionAssessment: typeof result.productionAssessment === 'string' ? result.productionAssessment : '',
+        recommendations: Array.isArray(result.recommendations) ? result.recommendations : [],
         fieldReviews: Array.isArray(result.fieldReviews) ? result.fieldReviews : [],
         suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
         warnings: Array.isArray(result.warnings) ? result.warnings : [],
@@ -5744,6 +5754,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 </div>
               </div>
               {programAnalysisPreview.overview && <p className="text-sm leading-7" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.overview}</p>}
+              {programAnalysisPreview.identityAssessment && <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(255,255,255,0.045)' }}><strong className="text-xs" style={{ color: '#f4d58a' }}>هویت و تمایز برنامه</strong><p className="text-xs leading-6" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.identityAssessment}</p></div>}
+              {programAnalysisPreview.formatAssessment && <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(255,255,255,0.045)' }}><strong className="text-xs" style={{ color: '#f4d58a' }}>ارزیابی فرمت و ساختار</strong><p className="text-xs leading-6" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.formatAssessment}</p></div>}
+              {programAnalysisPreview.coherenceAssessment && <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(255,255,255,0.045)' }}><strong className="text-xs" style={{ color: '#f4d58a' }}>انسجام اطلاعات</strong><p className="text-xs leading-6" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.coherenceAssessment}</p></div>}
+              {programAnalysisPreview.productionAssessment && <div className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(255,255,255,0.045)' }}><strong className="text-xs" style={{ color: '#f4d58a' }}>ارزیابی دکور و بهره‌برداری</strong><p className="text-xs leading-6" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.productionAssessment}</p></div>}
+              {programAnalysisPreview.recommendations.length > 0 && <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.2)' }}><strong className="text-xs" style={{ color: '#a7f3d0' }}>اقدام‌های پیشنهادی با اولویت</strong><ol className="list-decimal pr-5 space-y-1">{programAnalysisPreview.recommendations.map((item, index) => <li key={index} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>{item}</li>)}</ol></div>}
               {programAnalysisPreview.fieldReviews.map((review) => (
                 <div key={review.field} className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(255,255,255,0.045)' }}>
                   <div className="flex items-center justify-between gap-2">
