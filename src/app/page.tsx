@@ -5475,6 +5475,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast(result.error || 'بررسی هوشمند ناموفق بود؛ فرم تغییر نکرد.');
         return;
       }
+      const researchSources = Array.isArray(metadata.info?.research?.sources) ? metadata.info.research.sources : [];
+      const modelEvidence = Array.isArray(result.evidence) ? result.evidence : [];
+      const visibleEvidence = modelEvidence.length > 0 ? modelEvidence : researchSources.map((source: any) => ({
+        field: 'منبع پژوهش',
+        source: String(source?.url || source?.domain || ''),
+        note: [String(source?.title || source?.type || 'منبع خارجی'), String(source?.evidenceNote || source?.text || '').slice(0, 420)].filter(Boolean).join(' — '),
+      })).slice(0, 12);
       setAssistantPreview({
         suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
         descriptionDecision: ['keep', 'revise', 'insufficient_evidence'].includes(result.descriptionDecision)
@@ -5482,8 +5489,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         descriptionReason: typeof result.descriptionReason === 'string' ? result.descriptionReason : '',
         warnings: Array.isArray(result.warnings) ? result.warnings : [],
         missing: Array.isArray(result.missing) ? result.missing : [],
-        evidence: Array.isArray(result.evidence) ? result.evidence : [],
-        note: result.note,
+        evidence: visibleEvidence,
+        note: result.note || (researchSources.length ? `بررسی بر پایهٔ ${researchSources.length} منبع خارجی انجام شد؛ خلاصه‌های جست‌وجو به‌تنهایی تأیید قطعی نیستند.` : 'منبع خارجی قابل استنادی پیدا نشد؛ اطلاعات فعلی حفظ شدند.'),
       });
     } catch (error) {
       console.error('[smart-assistant] review failed', error);
