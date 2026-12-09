@@ -265,9 +265,20 @@ async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, an
     const countries = record?.countryOfOrigin || record?.country; if (countries) result.country = people(countries);
     if (record?.aggregateRating?.ratingValue) result.rating = String(record.aggregateRating.ratingValue);
   }
+  // Snapshot only facts read from the title page itself before using any fallback API.
+  result.pageEvidenceText = [
+    result.title ? 'Title: ' + result.title : '',
+    result.description ? 'Description: ' + result.description : '',
+    result.genres ? 'Genres: ' + result.genres : '',
+    result.year ? 'Year: ' + result.year : '',
+    result.duration ? 'Duration: ' + result.duration : '',
+    result.country ? 'Country of origin: ' + result.country : '',
+    result.director ? 'Director: ' + result.director : '',
+    result.actors ? 'Cast: ' + result.actors : '',
+  ].filter(Boolean).join('\\n').slice(0, 4500);
   if (!result.title) {
     const suggestion = await fetchRetry('https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(imdbId) + '.json', { headers: { 'User-Agent': UA, Accept: 'application/json' } }, 2);
-    if (suggestion) { try { const data: any = await suggestion.json(); const entry = Array.isArray(data?.d) ? data.d.find((item: any) => item?.id === imdbId) : null; if (entry?.l) result.title = entry.l; if (entry?.y) result.year = String(entry.y); } catch { /* optional IMDb fallback */ } }
+    if (suggestion) { try { const data: any = await suggestion.json(); const entry = Array.isArray(data?.d) ? data.d.find((item: any) => item?.id === imdbId) : null; if (entry?.l) { result.title = entry.l; result.suggestionTitle = entry.l; } if (entry?.y) result.year = String(entry.y); } catch { /* optional IMDb fallback */ } }
   }
   result.imdbUrl = pageUrl; return result;
 }
@@ -1099,17 +1110,7 @@ export async function POST(request: NextRequest) {
       Object.assign(info, imdbMetadata);
       // Preserve only facts actually extracted from IMDb's page metadata.
       // Curated fallbacks below must never be presented as IMDb evidence.
-      const imdbEvidenceFacts = [
-        imdbMetadata.title ? 'Title: ' + imdbMetadata.title : '',
-        imdbMetadata.description ? 'Description: ' + imdbMetadata.description : '',
-        imdbMetadata.genres ? 'Genres: ' + imdbMetadata.genres : '',
-        imdbMetadata.year ? 'Year: ' + imdbMetadata.year : '',
-        imdbMetadata.duration ? 'Duration: ' + imdbMetadata.duration : '',
-        imdbMetadata.country ? 'Country of origin: ' + imdbMetadata.country : '',
-        imdbMetadata.director ? 'Director: ' + imdbMetadata.director : '',
-        imdbMetadata.actors ? 'Cast: ' + imdbMetadata.actors : '',
-      ].filter(Boolean);
-      imdbEvidenceText = imdbEvidenceFacts.join('\\n').slice(0, 4500);
+      imdbEvidenceText = String(imdbMetadata.pageEvidenceText || '').slice(0, 4500);
       // Curated fallback for this exact IMDb Originals interview-series ID:
       // use only when IMDb's page is blocked and exposes no description.
       if (imdbId.toLowerCase() === 'tt8596744' && !info.description) {
@@ -1215,6 +1216,16 @@ export async function POST(request: NextRequest) {
           domain: 'imdb.com',
           text: imdbEvidenceText,
           evidenceNote: 'Structured metadata extracted directly from the requested IMDb title page; only listed facts are supported.',
+        });
+      }
+      if (typeof imdbMetadata !== 'undefined' && imdbMetadata.suggestionTitle) {
+        info.research.sources.unshift({
+          type: 'imdb_title_suggestion',
+          title: String(imdbMetadata.suggestionTitle).slice(0, 300),
+          url: String(info.imdbUrl || url),
+          domain: 'imdb.com',
+          text: 'IMDb title suggestion result: ' + String(imdbMetadata.suggestionTitle).slice(0, 300),
+          evidenceNote: 'Title identity returned by IMDb public suggestion endpoint; it does not verify description, country, network or production details.',
         });
       }
       if (info.decorImageSource) {
