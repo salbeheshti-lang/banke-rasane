@@ -67,6 +67,9 @@ test('B2 storage signs requests and supports upload, range read, manifest and de
   const info = await storage.getInfo(saved.id);
   assert.equal(info.mime, 'image/png');
   assert.equal(info.category, 'images');
+  const full = await storage.get(saved.id);
+  assert.equal(full.bytes.toString(), 'sample-image');
+  assert.equal(full.size, 12);
   const partial = await storage.readRange(saved.id, 0, 5);
   assert.equal(partial.bytes.toString(), 'sample');
   const manifest = await storage.manifest();
