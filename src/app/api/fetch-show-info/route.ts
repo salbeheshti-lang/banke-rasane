@@ -482,7 +482,14 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
   if (!query) return { sources, facts };
   const normalizeKey = (value: string) => normalizeTitle(value).replace(/\s+/g, '');
   const queryKey = normalizeKey(query);
-  const queryTokens = normalizeTitle(query).split(' ').filter(token => token.length > 1);
+  const researchStopWords = new Set(['the', 'and', 'for', 'with', 'from', 'on', 'in', 'of', 'a', 'an', 'to', 'at', 'by', 'show', 'series', 'programme', 'program', 'tv', 'television']);
+  const queryTokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 && !researchStopWords.has(token));
+  const hasTitleMatch = (text: string) => {
+    const normalized = normalizeTitle(text);
+    const matched = queryTokens.filter(token => normalized.includes(token)).length;
+    const required = Math.max(1, Math.ceil(queryTokens.length * 0.6));
+    return queryTokens.length > 0 && matched >= required;
+  };
   const excludedDomains = ['irib.ir', 'tv3.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
   const excludedDomainsForResearch = (domain: string) =>
     excludedDomains.some(known => domain === known || domain.endsWith('.' + known));
@@ -643,6 +650,8 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
     `"${query}" television programme TV show series`,
     `"${query}" site:imdb.com/title OR site:thetvdb.com OR site:tvmaze.com OR site:themoviedb.org`,
     `"${query}" television cast episodes release date review`,
+    `"${query}" television studio set design stage decor`,
+    `"${query}" studio interior set materials colors capacity audience seating`,
   ];
   const webResults = await Promise.all(webQueries.map(async searchQuery => {
     try {
@@ -671,7 +680,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
           const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
           if (domain === 'ir' || domain.endsWith('.ir') || excludedDomainsForResearch(domain)) return null;
           const normalizedEvidence = normalizeTitle(resultTitle + ' ' + snippet);
-          if (!queryTokens.length || !queryTokens.every(token => normalizedEvidence.includes(token))) return null;
+          if (!hasTitleMatch(normalizedEvidence)) return null;
           return {
             type: 'international_web_search',
             language: /[\u0600-\u06FF]/.test(resultTitle + ' ' + snippet) ? 'fa' : 'en',
@@ -684,10 +693,39 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       }).filter(Boolean);
     } catch { return []; }
   }));
-  for (const result of webResults.flat()) {
+  const searchLeads = webResults.flat().filter(Boolean);
+  for (const result of searchLeads) {
     pushSource(result);
-    if (sources.filter(source => source.type === 'international_web_search').length >= 4) break;
+    if (sources.filter(source => source.type === 'international_web_search').length >= 6) break;
   }
+
+  // Inspect a small number of matching public pages, rather than treating a
+  // search snippet as verified evidence. Only page metadata that independently
+  // repeats the programme title and contains relevant programme context is kept.
+  const pageCandidates = searchLeads.slice(0, 4);
+  const inspectedPages = await Promise.all(pageCandidates.map(async (candidate: any) => {
+    try {
+      const pageUrl = new URL(String(candidate.url || ''));
+      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return null;
+      const page = await scrapeGenericPage(pageUrl);
+      const pageTitle = String(page.title || candidate.title || '').trim();
+      const pageDescription = String(page.description || '').trim();
+      const pageText = pageTitle + ' ' + pageDescription;
+      if (page.blocked || pageDescription.length < 100 || !hasTitleMatch(pageText)) return null;
+      return {
+        type: 'international_page_metadata',
+        language: /[\\u0600-\\u06FF]/.test(pageText) ? 'fa' : 'en',
+        title: pageTitle.slice(0, 300),
+        url: pageUrl.href,
+        domain: pageUrl.hostname.replace(/^www\\./i, '').toLowerCase(),
+        sourceClass: 'international_reference',
+        text: pageDescription.slice(0, 2600),
+        evidenceNote: 'Title and description were read from the linked public page; this is stronger than a search-result excerpt but still requires field-specific interpretation.',
+      };
+    } catch { return null; }
+  }));
+  for (const page of inspectedPages) if (page) pushSource(page);
+
   facts.webSearchCount = String(sources.filter(source => ['international_web_search', 'ai_web_search'].includes(source.type)).length);
   facts.webSearchProvider = (zaiSearchCount ? 'Z.AI web_search + page_reader + ' : '') + 'Bing RSS + TVmaze + Wikipedia + Wikidata';
   facts.researchScope = 'international_external_sources_only';
