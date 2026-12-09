@@ -256,10 +256,10 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
     }, 0);
     if (response) {
       const xml = (await response.text()).slice(0, 120000);
-      const candidates = [...xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)].map(match => {
+      const candidates = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
         const field = (name: string) => {
           const value = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
-          return decodeHtml(value.replace(/^<!\\[CDATA\\[|\\]\\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+          return decodeHtml(value.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
         };
         return { title: field('title'), url: field('link'), snippet: field('description') };
       }).slice(0, 4);
@@ -272,7 +272,7 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
           const evidenceText = String(page.title || candidate.title || '') + ' ' + String(page.description || '') + ' ' + candidate.snippet;
           const normalizedEvidence = normalizeTitle(evidenceText);
           const titleMatched = tokens.every(token => normalizedEvidence.includes(token));
-          const decorContext = /\\b(?:studio|stage|set|decor|interior)\\b|استودیو|دکور|صحنه|دکوراسیون/i.test(evidenceText);
+          const decorContext = /\b(?:studio|stage|set|decor|interior)\b|استودیو|دکور|صحنه|دکوراسیون/i.test(evidenceText);
           if (!titleMatched || !decorContext) return null;
           const image = new URL(page.image);
           if (image.protocol !== 'https:' || isPrivateOrReservedHost(image.hostname)) return null;
@@ -358,10 +358,10 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       }, 0);
       if (!response) return [];
       const xml = (await response.text()).slice(0, 180000);
-      return [...xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)].map(match => {
+      return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
         const field = (name: string) => {
           const value = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
-          return decodeHtml(value.replace(/^<!\\[CDATA\\[|\\]\\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+          return decodeHtml(value.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
         };
         const resultTitle = field('title');
         const resultUrl = field('link');
