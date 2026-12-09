@@ -299,6 +299,55 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       break;
     } catch { /* try the next Wikidata language */ }
   }
+  // General web discovery complements encyclopedia records. Search results are
+  // treated as leads/snippets (not as fully reviewed pages), and exact-title
+  // matching is required before the smart reviewer receives them.
+  const webQueries = [
+    `"${query}" ("television programme" OR "TV show" OR "television series")`,
+    `"${query}" (site:irib.ir OR site:tv3.ir OR site:tv4.ir OR site:tv5.ir OR site:telewebion.com OR site:ifilmtv.ir)`,
+  ];
+  const queryTokens = normalizeTitle(query).split(' ').filter(token => token.length > 1);
+  const officialDomains = ['irib.ir', 'tv3.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
+  const webResults = await Promise.all(webQueries.map(async searchQuery => {
+    try {
+      const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(searchQuery);
+      const response = await fetchRetry(endpoint, {
+        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/rss+xml, application/xml, text/xml' },
+        signal: AbortSignal.timeout(8000),
+      }, 0);
+      if (!response) return [];
+      const xml = (await response.text()).slice(0, 180000);
+      return [...xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)].map(match => {
+        const field = (name: string) => {
+          const value = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
+          return decodeHtml(value.replace(/^<!\\[CDATA\\[|\\]\\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+        };
+        const resultTitle = field('title');
+        const resultUrl = field('link');
+        const snippet = field('description').slice(0, 1200);
+        try {
+          const parsed = new URL(resultUrl);
+          if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return null;
+          const normalizedResultTitle = normalizeTitle(resultTitle);
+          if (!queryTokens.length || !queryTokens.every(token => normalizedResultTitle.includes(token))) return null;
+          const domain = parsed.hostname.replace(/^www\\./i, '').toLowerCase();
+          const official = officialDomains.some(known => domain === known || domain.endsWith('.' + known));
+          return { type: 'web_search', language: /[\\u0600-\\u06FF]/.test(resultTitle) ? 'fa' : 'en',
+            title: resultTitle.slice(0, 300), url: parsed.href, domain, sourceClass: official ? 'official_broadcaster' : 'web_reference',
+            text: snippet, evidenceNote: 'Search-result snippet only; page content has not been independently fetched.' };
+        } catch { return null; }
+      }).filter(Boolean);
+    } catch { return []; }
+  }));
+  const seenWebUrls = new Set<string>();
+  for (const result of webResults.flat()) {
+    if (!result || seenWebUrls.has(result.url)) continue;
+    seenWebUrls.add(result.url);
+    sources.push(result);
+    if (sources.filter(source => source.type === 'web_search').length >= 6) break;
+  }
+  if (seenWebUrls.size) facts.webSearchCount = String(seenWebUrls.size);
+  facts.webSearchProvider = 'Bing RSS';
   return { sources, facts };
 }
 
