@@ -5725,6 +5725,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             </button>
           </div>
           {canManageCapacity && (
+          <div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -5765,6 +5766,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               {programAnalysisPreview.note && <p className="text-[10px] leading-5" style={{ color: 'rgba(244,255,255,0.62)' }}>{programAnalysisPreview.note}</p>}
             </div>
           )}
+          </div>
           )}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
