@@ -18,6 +18,7 @@ import {
 import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from '@/lib/jalali-date';
 import type { JalaliDate } from '@/lib/jalali-date';
 import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
+import { normalizeArchiveSearchText } from '@/lib/search-normalization';
 
 // Stored media references are relative to the selected API, not the current frontend host.
 const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
@@ -3695,27 +3696,25 @@ function ProgramsView({
     if (filterStyle !== 'all') shows = shows.filter(s => s.style === filterStyle);
     if (islamicOnly) shows = shows.filter(s => detectCountries(s).length > 0);
     if (search) {
-      // Normalize search query: unify Arabic/Persian variants + remove ZWNJ
-      const normalizeFa = (text: string) =>
-        text
-          .replace(/\u064a/g, '\u06cc')  // ي (Arabic) → ی (Persian)
-          .replace(/\u0643/g, '\u06a9')  // ك (Arabic) → ک (Persian)
-          .replace(/\u0629/g, '\u0647')  // ة (Taa Marbuta) → ه
-          .replace(/\u200c/g, '')         // remove ZWNJ
-          .replace(/\u200f/g, '')         // remove RLM
-          .toLowerCase()
-          .trim();
-
-      const q = normalizeFa(search);
-      // Section-specific search: use genre.searchFields if defined, else search broadly.
-      const fields: (keyof TalkShow)[] = genre?.searchFields || ['name', 'summary', 'category', 'descriptionFa', 'materials', 'style', 'elements', 'colors'];
+      const q = normalizeArchiveSearchText(search);
+      // Keep the current genre filter, but search all useful archive metadata
+      // as well as that genre's preferred fields. This avoids hiding a show
+      // just because its country, source, tags or technical details live outside
+      // the genre's default search fields.
+      const fields = [...new Set<keyof TalkShow>([
+        ...(genre?.searchFields || []),
+        'name', 'summary', 'descriptionFa', 'category', 'country', 'source',
+        'style', 'size', 'viewers', 'effects', 'layout', 'elements',
+        'materials', 'colors', 'lighting', 'operationalCapacity', 'tags',
+        'imdb', 'wikipedia', 'youtube', 'socialPost',
+      ])];
       shows = shows.filter(s => {
         for (const f of fields) {
           const v = s[f];
           if (typeof v === 'string') {
-            if (normalizeFa(v).includes(q)) return true;
+            if (normalizeArchiveSearchText(v).includes(q)) return true;
           } else if (Array.isArray(v)) {
-            if (v.some(item => normalizeFa(String(item)).includes(q))) return true;
+            if (v.some(item => normalizeArchiveSearchText(String(item)).includes(q))) return true;
           }
         }
         return false;
