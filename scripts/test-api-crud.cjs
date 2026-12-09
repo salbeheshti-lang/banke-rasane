@@ -402,17 +402,23 @@ async function main() {
     const limitedAdminUsers = await request('/api/users', { token: limitedAdminToken });
     const viewerRowBeforeGrant = limitedAdminUsers.data.users?.find(user => user.username === 'genre_file_viewer');
     const ownAdminRow = limitedAdminUsers.data.users?.find(user => user.username === 'phone_limited_admin');
-    assert(limitedAdminUsers.status === 200 && ownAdminRow?.phone === '09120000003' && viewerRowBeforeGrant?.phone === undefined,
-      'regular admin sees their own phone but not other users’ phones by default');
-    const phoneGrant = await request('/api/users?id=' + limitedAdminCreated.data.id, {
+    assert(limitedAdminUsers.status === 200 && ownAdminRow?.phone === '09120000003' &&
+      viewerRowBeforeGrant?.phone === undefined && viewerRowBeforeGrant?.name === undefined &&
+      viewerRowBeforeGrant?.jobTitle === undefined && viewerRowBeforeGrant?.avatar === undefined &&
+      viewerRowBeforeGrant?.lastSeen === undefined,
+      'regular admin sees their own profile but not other users’ private profile details by default');
+    const profileGrant = await request('/api/users?id=' + limitedAdminCreated.data.id, {
       method: 'PUT', token,
-      body: JSON.stringify({ permissions: ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'view_activity', 'view_user_phone', 'export_reports'] }),
+      body: JSON.stringify({ permissions: ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'view_activity', 'view_user_details', 'export_reports'] }),
     });
-    assert(phoneGrant.status === 200, 'super admin can grant the dedicated view_user_phone permission');
+    assert(profileGrant.status === 200, 'manager can grant the dedicated view_user_details permission to an admin');
     const limitedAdminUsersAfterGrant = await request('/api/users', { token: limitedAdminToken });
     const viewerRowAfterGrant = limitedAdminUsersAfterGrant.data.users?.find(user => user.username === 'genre_file_viewer');
-    assert(viewerRowAfterGrant?.phone === '09120000002',
-      'regular admin sees other users’ phone numbers only after super-admin permission grant');
+    assert(viewerRowAfterGrant?.phone === '09120000002' && viewerRowAfterGrant?.name === 'Genre File Viewer' &&
+      viewerRowAfterGrant?.jobTitle === 'پژوهشگر' && viewerRowAfterGrant?.deputy === 'مرکز طرح و برنامه' &&
+      Object.hasOwn(viewerRowAfterGrant || {}, 'avatar') && Object.hasOwn(viewerRowAfterGrant || {}, 'lastSeen') &&
+      viewerRowAfterGrant?.password === undefined && viewerRowAfterGrant?.passwordHash === undefined,
+      'regular admin sees full non-secret user profile only after manager grants view_user_details; password data is never exposed');
 
     const managerCreated = await request('/api/users', {
       method: 'POST', token,
