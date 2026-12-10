@@ -40,6 +40,15 @@
       "ai": {
         "binding": "AI"
       },
+      "assets": {
+        "directory": ".open-next/assets",
+        "binding": "ASSETS"
+      },
+      "workers_dev": true,
+      "preview_urls": true,
+      "observability": {
+        "enabled": true
+      },
       "vars": {
         "BANKRESANEH_API_BASE": "https://bankresaneh-preview-api-qa-elit.onrender.com",
         "BANKRESANEH_ALLOWED_API_ORIGINS": "https://bankresaneh-preview-api-qa-elit.onrender.com",
