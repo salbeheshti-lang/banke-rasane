@@ -21,6 +21,7 @@ import { importImageFromUrl, optimizeImageBuffer } from './image-import.mjs';
 import { composeBrandedSocialCover, composeBrandedSocialVideoOverlay } from './social-cover.mjs';
 import { buildArchiveSocialCaption } from './social-post-text.mjs';
 import { mediaStorage } from './media-storage.mjs';
+import { buildMigrationManifest } from './migration-manifest.mjs';
 
 const PORT = parseInt(process.env.PORT || '3002', 10);
 // Bind to loopback by default. Public/server deployments must opt in explicitly.
@@ -1929,6 +1930,27 @@ const server = Bun.serve({
     if (pathname === '/api/health' && method === 'GET') {
       const showsCount = db.prepare('SELECT COUNT(*) AS count FROM shows').get()?.count || 0;
       return json({ status: 'ok', time: nowSec(), showsCount, mediaStorage: { ready: mediaStorageReady, limitBytes: mediaStorage.limitBytes } }, req);
+    }
+
+    // Read-only migration manifest. Requires manager session and a server-only secret.
+    // It returns hashes and counts only; never raw rows, password hashes, tokens or sessions.
+    if (pathname === '/api/internal/migration/manifest' && method === 'GET') {
+      const actor = requireRole(req, ['manager']);
+      if (!actor) return permissionFailure(req, 'فقط مدیر می‌تواند فراداده مهاجرت را دریافت کند');
+      const expectedSecret = String(process.env.BANKRESANEH_MIGRATION_SECRET || '');
+      const expectedBytes = Buffer.from(expectedSecret, 'utf8');
+      if (expectedBytes.length < 32) return json({ error: 'کلید مهاجرت باید حداقل ۳۲ بایت تصادفی باشد' }, 503, req);
+      const suppliedBytes = Buffer.from(String(req.headers.get('x-bankresaneh-migration-secret') || ''), 'utf8');
+      if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) {
+        return json({ error: 'مجوز مهاجرت معتبر نیست' }, 403, req);
+      }
+      try {
+        const mediaFiles = await mediaStorage.manifest();
+        return json({ manifest: buildMigrationManifest(db), mediaFiles }, req);
+      } catch (error) {
+        console.error('[migration-manifest] failed:', error?.name || 'Error');
+        return json({ error: 'تهیه فراداده مهاجرت ناموفق بود' }, 500, req);
+      }
     }
 
     if (pathname === '/api/rate-limit/translate' && method === 'POST') {
