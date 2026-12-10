@@ -35,8 +35,8 @@ jobs:
         shell: bash
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          API_BASE: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
-          API_ALLOWLIST: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
+          API_BASE: ${{ https://bankresaneh-preview-api-qa-elit.onrender.com }}
+          API_ALLOWLIST: ${{ https://bankresaneh-preview-api-qa-elit.onrender.com }}
         run: |
           missing=()
           [[ -n "$CF_TOKEN" ]] || missing+=("CLOUDFLARE_API_TOKEN (GitHub Secret)")
@@ -64,7 +64,7 @@ jobs:
         run: bun run cloudflare:build
         env:
           DATABASE_URL: file:./db/custom.db
-          NEXT_PUBLIC_BANKRESANEH_API_BASE: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
+          NEXT_PUBLIC_BANKRESANEH_API_BASE: ${{ https://bankresaneh-preview-api-qa-elit.onrender.com }}
 
       - name: Verify exact organization branding and required UI features in the build
         run: node scripts/test-preview-branding.cjs
@@ -140,11 +140,11 @@ jobs:
 
           # Hosted preview browser requests use the same-origin Worker proxy; verify that actual path instead of requiring upstream CORS.
           curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/api/health" -o /tmp/bankresaneh-api-health.json
-          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));if(h.status!=='ok'||h.service!=='bankresaneh')throw Error('Worker-to-Render API proxy health check failed: '+JSON.stringify(h));console.log('Live Worker API proxy ready: '+h.service);"
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));if(h.status!=='ok'||h.service!=='bankresaneh')throw Error('Worker-to-QA API proxy health check failed: '+JSON.stringify(h));console.log('Live Worker API proxy ready: '+h.service);"
           {
             echo "## Live Cloudflare Preview passed"
             echo "- Worker root, manifest, service worker, offline page, compiled CSS and both font binaries transferred successfully."
-            echo "- Connected Render test API health through the same-origin Worker proxy is verified."
+            echo "- Connected QA API health through the same-origin Worker proxy is verified."
             echo "- API service identity: $(node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));process.stdout.write(String(h.service))")."
           } >> "$GITHUB_STEP_SUMMARY"
 
