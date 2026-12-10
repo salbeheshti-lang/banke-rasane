@@ -16,9 +16,9 @@ import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, copyFil
 import { resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { validateShowVideos } from './video-validation.mjs';
-import { transcodeVideoToMp4, VIDEO_TRANSCODE_LIMITS } from './video-transcode.mjs';
+import { transcodeVideoToMp4, brandVideoForSocial, VIDEO_TRANSCODE_LIMITS } from './video-transcode.mjs';
 import { importImageFromUrl, optimizeImageBuffer } from './image-import.mjs';
-import { composeBrandedSocialCover } from './social-cover.mjs';
+import { composeBrandedSocialCover, composeBrandedSocialVideoOverlay } from './social-cover.mjs';
 import { buildArchiveSocialCaption } from './social-post-text.mjs';
 import { mediaStorage } from './media-storage.mjs';
 
@@ -1802,6 +1802,22 @@ const server = Bun.serve({
                 return json({ error: 'فایل ویدیوی ذخیره‌شده در فضای محلی پیدا نشد یا معتبر نیست' }, 404, req);
               }
             } else videoUrl = candidate;
+          }
+
+          // Burn the same official gold frame and both official logos into the
+          // video sent to social channels. The archived source remains intact.
+          if (videoBytes) {
+            try {
+              const logoStrip = await composeBrandedSocialVideoOverlay();
+              videoBytes = await brandVideoForSocial(videoBytes, logoStrip);
+            } catch (error) {
+              markAuditFailure('official social video branding failed');
+              console.error('[social-video-branding] failed:', error?.name || 'Error');
+              return json({ error: 'افزودن کادر طلایی و لوگوهای رسمی به ویدیو ناموفق بود؛ انتشار انجام نشد' }, 500, req);
+            }
+          } else if (videoUrl) {
+            markAuditFailure('remote video cannot be branded without importing the MP4');
+            return json({ error: 'برای درج کادر طلایی و لوگوهای رسمی، ابتدا فایل MP4 را در آرشیو بارگذاری کنید؛ انتشار ویدیوی لینک‌شده بدون برند انجام نمی‌شود' }, 400, req);
           }
         }
 
