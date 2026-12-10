@@ -161,7 +161,8 @@
           "media-storage.mjs",
           "backblaze-b2-storage.mjs",
           "social-cover.mjs",
-          "social-post-text.mjs"
+          "social-post-text.mjs",
+          "migration-manifest.mjs"
         ]
       },
       {
