@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import {
   authenticateCentralRequest,
   centralRowToShow,
+  hasCentralPermission,
   getCentralDatabase,
 } from '@/lib/central-d1';
 import { CENTRAL_SHOW_COLUMNS, serializeCentralShow } from '@/lib/central-shows';
@@ -77,7 +78,7 @@ export async function POST(request: Request) {
   if (!db) return jsonError('Central D1 database is not configured', 503);
   const user = await authenticateCentralRequest(request);
   if (!user) return jsonError('Unauthorized', 401);
-  if (user.role === 'viewer') return jsonError('دسترسی ویرایش ندارید', 403);
+  if (!hasCentralPermission(user, 'add_shows')) return jsonError('دسترسی ایجاد برنامه ندارید', 403);
 
   let body: unknown;
   try { body = await request.json(); } catch { return jsonError('اطلاعات برنامه نامعتبر است', 400); }
