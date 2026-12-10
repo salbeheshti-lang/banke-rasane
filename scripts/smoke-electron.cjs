@@ -20,10 +20,15 @@ if (process.env.BANKRESANEH_EXE || process.argv[2]) {
   process.stdout.write('No executable argument — falling back to win-unpacked build: ' + executable + '\n');
 }
 let spawnError = null;
-// Every smoke run must start with a clean profile. Previous acceptance runs can
-// leave a valid session in APPDATA, which hides the login form and makes this
-// fresh-install check nondeterministic.
-const smokeUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bankresaneh-smoke-userdata-'));
+// Use a caller-supplied profile when the upgrade test needs to inspect and
+// preserve the exact same AppData tree across baseline and candidate installs.
+// Ordinary smoke runs still get an isolated disposable profile.
+const suppliedSmokeUserDataDir = process.env.BANKRESANEH_SMOKE_USER_DATA_DIR;
+const ownsSmokeUserDataDir = !suppliedSmokeUserDataDir;
+const smokeUserDataDir = suppliedSmokeUserDataDir
+  ? path.resolve(suppliedSmokeUserDataDir)
+  : fs.mkdtempSync(path.join(os.tmpdir(), 'bankresaneh-smoke-userdata-'));
+fs.mkdirSync(smokeUserDataDir, { recursive: true });
 const child = spawn(executable, [`--user-data-dir=${smokeUserDataDir}`, '--disable-gpu', '--no-sandbox', '--enable-logging=stderr', '--remote-debugging-port=9229'], {
   stdio: ['ignore', 'pipe', 'pipe'],
   windowsHide: false,
@@ -183,6 +188,8 @@ async function waitFor(url, label, timeoutMs = 90000) {
         try { child.kill(); } catch {}
       }
     }
-    try { fs.rmSync(smokeUserDataDir, { recursive: true, force: true }); } catch {}
+    if (ownsSmokeUserDataDir) {
+      try { fs.rmSync(smokeUserDataDir, { recursive: true, force: true }); } catch {}
+    }
   }
 })();
