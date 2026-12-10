@@ -1839,9 +1839,11 @@ const server = Bun.serve({
           return json({ error: 'متن کامل برنامه ' + caption.length + ' نویسه است و از سقف یک پست (' + maxCaption + ') بیشتر است؛ هیچ بخشی حذف یا به پیام جداگانه تبدیل نشد' }, 400, req);
         }
         if (hasVideo && hasImage) {
+          // Keep the programme artwork first and the branded video second.
+          // Bale renders media-group items in the order supplied by the bot API.
           const media = [
-            { type: 'video', media: videoBytes ? 'attach://program_video' : videoUrl, caption },
-            { type: 'photo', media: imageBytes ? 'attach://program_image' : imageUrl },
+            { type: 'photo', media: imageBytes ? 'attach://program_image' : imageUrl, caption },
+            { type: 'video', media: videoBytes ? 'attach://program_video' : videoUrl },
           ];
           if (videoBytes || imageBytes) {
             const form = new FormData();
