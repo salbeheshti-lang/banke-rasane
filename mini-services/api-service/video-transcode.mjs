@@ -38,7 +38,7 @@ export async function transcodeVideoToMp4(input, startSeconds, endSeconds) {
       '-i', inputPath,
       '-t', (endSeconds - startSeconds).toFixed(3),
       '-filter_complex',
-      '[0:v]split=2[bgsrc][fgsrc];[bgsrc]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,boxblur=20:2,eq=brightness=-0.15:saturation=0.85[bg];[fgsrc]scale=1280:720:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30[v]',
+      '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30[v]',
       '-map', '[v]',
       '-map', '0:a?',
       '-c:v', 'libx264',
