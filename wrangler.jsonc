@@ -22,8 +22,8 @@
   "workers_dev": true,
   "preview_urls": true,
   "vars": {
-    "BANKRESANEH_API_BASE": "https://bankresaneh-preview-api.onrender.com",
-    "BANKRESANEH_ALLOWED_API_ORIGINS": "https://bankresaneh-preview-api.onrender.com",
+    "BANKRESANEH_API_BASE": "https://bankresaneh-preview-api-qa-elit.onrender.com",
+    "BANKRESANEH_ALLOWED_API_ORIGINS": "https://bankresaneh-preview-api-qa-elit.onrender.com",
     "BANKRESANEH_DB_NAME": "bankresaneh-central"
   },
   "env": {
