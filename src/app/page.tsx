@@ -5833,10 +5833,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.fullText}</p>
             </div>
           )}
-          </div>
-          )}
-
-        </div>
 
           {smartAssistantPreview && (
             <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(56,169,177,0.4)' }}>
@@ -5892,6 +5888,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               {smartAssistantPreview.note && <p className="text-[11px] leading-6" style={{ color: 'rgba(244,255,255,0.55)' }}>{smartAssistantPreview.note}</p>}
             </div>
           )}
+          </div>
+          )}
+
+        </div>
+
+
         {/* 🌐 Translate to Persian — server-side LLM translation.
             Shows a preview before applying. Original title, URLs, and other
             protected fields are preserved by the API. */}
