@@ -105,7 +105,7 @@ export async function PUT(request: Request, context: RouteContext) {
   if (body.role !== undefined) {
     if (!['admin', 'manager', 'viewer'].includes(String(body.role))) return jsonError('نقش انتخاب‌شده معتبر نیست', 400);
     newRole = String(body.role) as typeof targetRole;
-    if (Number(target.is_super_admin) === 1 && newRole !== targetRole) return jsonError('مدیر اصلی قابل تنزل سطح دسترسی نیست', 403);
+    if (Number(target.is_super_admin) === 1 && String(body.role) !== String(target.role)) return jsonError('مدیر اصلی قابل تنزل سطح دسترسی نیست', 403);
     if (newRole === 'admin' && targetRole !== 'admin' && !hasCentralPermission(actor, 'create_admins')) {
       return jsonError('شما اجازه ارتقا به مدیر را ندارید', 403);
     }
