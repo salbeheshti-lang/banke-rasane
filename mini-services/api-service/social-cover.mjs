@@ -107,3 +107,23 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
 
   return sharp(background).composite(layers).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
 }
+
+/**
+ * Transparent horizontal strip containing the same two official logos used
+ * on the static social cover. The strip is scaled proportionally to each
+ * video's width by FFmpeg, so portrait and landscape videos keep logo shape.
+ */
+export async function composeBrandedSocialVideoOverlay() {
+  const appLogo = await prepareLogo(asset('banke-rasane-logo.png'));
+  const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']));
+  if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
+  const gap = 54;
+  const width = appLogo.width + organizationLogo.width + gap;
+  const height = 84;
+  return sharp({
+    create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+  }).composite([
+    { input: appLogo.input, left: 0, top: Math.round((height - appLogo.height) / 2) },
+    { input: organizationLogo.input, left: appLogo.width + gap, top: Math.round((height - organizationLogo.height) / 2) },
+  ]).png().toBuffer();
+}
