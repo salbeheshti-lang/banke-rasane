@@ -56,6 +56,11 @@ export async function getCentralDatabase(): Promise<D1Database | null> {
   }
 }
 
+export async function hashCentralSessionToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, '0')).join('');
+}
+
 export async function authenticateCentralRequest(request: Request): Promise<CentralUser | null> {
   const authorization = request.headers.get('authorization') || '';
   if (!authorization.startsWith('Bearer ')) return null;
@@ -64,6 +69,7 @@ export async function authenticateCentralRequest(request: Request): Promise<Cent
 
   const db = await getCentralDatabase();
   if (!db) return null;
+  const tokenHash = await hashCentralSessionToken(token);
 
   const now = Math.floor(Date.now() / 1000);
   const row = await db.prepare(
@@ -72,7 +78,7 @@ export async function authenticateCentralRequest(request: Request): Promise<Cent
        JOIN users u ON u.id = s.user_id
       WHERE s.token = ? AND s.expires > ?
       LIMIT 1`,
-  ).bind(token, now).first<{
+  ).bind(tokenHash, now).first<{
     id: number;
     username: string;
     role: string;
