@@ -124,15 +124,11 @@ export async function brandVideoForSocial(input, logoStrip) {
   try {
     await writeFile(inputPath, input);
     await writeFile(overlayPath, logoStrip);
-    // Normalize every social export to a true 16:9 canvas before adding
-    // the frame and logos. Keep the complete source video undistorted in the
-    // foreground; use a blurred, cover-scaled copy only to fill any side/top
-    // gaps so portrait and 4:3 clips cannot squeeze the branded overlay.
+    // Crop the source itself to a full-bleed 16:9 frame. Do not preserve
+    // a portrait foreground over a blurred landscape background: that was
+    // the cause of the small centered Reels image seen in the published preview.
     const filter = [
-      '[0:v]split=2[bgsrc][fgsrc]',
-      '[bgsrc]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,boxblur=20:2[bg]',
-      '[fgsrc]scale=1280:720:force_original_aspect_ratio=decrease[fg]',
-      '[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[canvas]',
+      '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1[canvas]',
       '[canvas]drawbox=x=iw*0.0073:y=ih*0.013:w=iw*0.9854:h=ih*0.974:color=0xD6AE52@1:t=4[framed]',
       '[1:v][framed]scale2ref=w=main_w*0.226:h=-1[logos][base]',
       '[base][logos]overlay=x=(W-w)/2:y=H-h-H*0.015:format=auto[v]',
