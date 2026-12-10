@@ -52,20 +52,24 @@ export function buildMigrationManifest(db, options = {}) {
     }
 
     const orderBy = primaryKey.map((column) => '"' + column.replaceAll('"', '""') + '"').join(', ');
-    const rows = db.prepare('SELECT * FROM ' + quotedTable + ' ORDER BY ' + orderBy).all();
+    const rows = db.prepare('SELECT * FROM ' + quotedTable + ' ORDER BY ' + orderBy);
     const digest = createHash('sha256');
-    for (const row of rows) {
+    let rowCount = 0;
+    // Iterate one row at a time: the shows table may contain legacy image BLOBs
+    // and must never be materialized as one large in-memory export.
+    for (const row of rows.iterate()) {
+      rowCount += 1;
       const serialized = JSON.stringify(canonicalRow(row));
       digest.update(String(Buffer.byteLength(serialized, 'utf8')) + ':');
       digest.update(serialized, 'utf8');
-      digest.update('\n');
+      digest.update('\\n');
     }
     tables.push({
       name: tableName,
       columns: columns.map((column) => ({ name: column.name, type: column.type, notNull: !!column.notnull, primaryKeyOrder: Number(column.pk) || 0 })),
-      rowCount: rows.length,
+      rowCount,
       sha256: digest.digest('hex'),
-    });
+    });;
   }
 
   const digestPayload = tables.map((table) => ({
