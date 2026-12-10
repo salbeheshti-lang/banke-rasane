@@ -31,8 +31,8 @@ test('server transcoder produces a real H.264 MP4 clip from a browser-supported 
     ], { encoding: 'buffer', timeout: 60000, maxBuffer: 10 * 1024 * 1024 });
     assert.equal(frame.status, 0, frame.stderr?.toString() || 'Could not decode output MP4');
     const dimensions = await sharp(frame.stdout).metadata();
-    assert.equal(dimensions.width, 720);
-    assert.equal(dimensions.height, 1280, 'social export must be vertical 9:16');
+    assert.equal(dimensions.width, 1280);
+    assert.equal(dimensions.height, 720, 'prepared social video must be landscape 16:9');
 
   } finally {
     rmSync(dir, { recursive: true, force: true });
