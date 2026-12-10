@@ -5122,17 +5122,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetching, setFetching] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [translatePreview, setTranslatePreview] = useState<Record<string, string> | null>(null);
-  const [assistantLoading, setAssistantLoading] = useState(false);
-  const [assistantPreview, setAssistantPreview] = useState<{
-    suggestions: Record<string, string>;
-    fieldReviews: Array<{ field: string; label: string; status: 'adequate' | 'needs_update' | 'unverified' | 'missing'; reason: string; suggestion?: string }>;
-    descriptionDecision: 'keep' | 'revise' | 'insufficient_evidence';
-    descriptionReason: string;
-    warnings: string[];
-    missing: string[];
-    evidence: Array<{ field: string; source: string; note: string }>;
-    note?: string;
-  } | null>(null);
   const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
   const [programAnalysisPreview, setProgramAnalysisPreview] = useState<{
     overview: string;
@@ -5456,86 +5445,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
-  const handleSmartReview = async () => {
-    setAssistantLoading(true);
-    setAssistantPreview(null);
-    try {
-      const metadataResponse = await fetchWithSessionRecovery('/api/fetch-show-info', {
-        method: 'POST',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ url: fetchUrl, showName: form.name, category: form.category, isDecor: hasDecor(form) }),
-      });
-      if (await confirmSessionExpiry(metadataResponse)) return;
-      const metadata = await metadataResponse.json().catch(() => ({}));
-      if (!metadataResponse.ok || metadata.error) {
-        showToast(metadata.error || 'دریافت شواهد از لینک ناموفق بود؛ فرم تغییر نکرد.');
-        return;
-      }
-      const assistantSourceInfo = { ...(metadata.info || {}) };
-      let assistantSourceUrl = fetchUrl;
-      // Domestic broadcaster/local streaming links are excluded from the
-      // assistant's research evidence. Ordinary link import remains unchanged;
-      // the independent research bundle is built from international sources.
-      try {
-        const suppliedHost = new URL(fetchUrl).hostname.toLowerCase().replace(/^www\./i, '');
-        const excludedResearchHosts = ['irib.ir', 'tv3.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
-        if (suppliedHost === 'ir' || suppliedHost.endsWith('.ir') ||
-          excludedResearchHosts.some(host => suppliedHost === host || suppliedHost.endsWith('.' + host))) {
-          delete assistantSourceInfo.title;
-          delete assistantSourceInfo.description;
-          delete assistantSourceInfo.summary;
-          assistantSourceInfo.domesticSourceExcluded = true;
-          assistantSourceUrl = '';
-        }
-      } catch { /* name-only research has no supplied URL to exclude */ }
-      const reviewResponse = await fetchWithSessionRecovery('/api/smart-assistant', {
-        method: 'POST',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({
-          current: {
-            name: form.name, descriptionFa: form.descriptionFa, summary: form.summary, format: form.format,
-            category: form.category, source: form.source, country: form.country,
-            style: form.style, layout: form.layout, elements: form.elements,
-            materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
-          },
-          sourceInfo: assistantSourceInfo,
-          sourceUrl: assistantSourceUrl,
-        }),
-      });
-      if (await confirmSessionExpiry(reviewResponse)) return;
-      const result = await reviewResponse.json().catch(() => ({}));
-      if (!reviewResponse.ok || result.error) {
-        showToast(result.error || 'بررسی هوشمند ناموفق بود؛ فرم تغییر نکرد.');
-        return;
-      }
-      const researchSources = Array.isArray(metadata.info?.research?.sources) ? metadata.info.research.sources : [];
-      const modelEvidence = Array.isArray(result.evidence) ? result.evidence : [];
-      const visibleEvidence = modelEvidence.length > 0 ? modelEvidence : researchSources.map((source: any) => ({
-        field: 'منبع پژوهش',
-        source: String(source?.url || source?.domain || ''),
-        note: [String(source?.title || source?.type || 'منبع خارجی'), String(source?.evidenceNote || source?.text || '').slice(0, 420)].filter(Boolean).join(' — '),
-      })).slice(0, 12);
-      setAssistantPreview({
-        suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
-        fieldReviews: Array.isArray(result.fieldReviews) ? result.fieldReviews : [],
-        descriptionDecision: ['keep', 'revise', 'insufficient_evidence'].includes(result.descriptionDecision)
-          ? result.descriptionDecision : 'insufficient_evidence',
-        descriptionReason: typeof result.descriptionReason === 'string' ? result.descriptionReason : '',
-        warnings: Array.isArray(result.warnings) ? result.warnings : [],
-        missing: Array.isArray(result.missing) ? result.missing : [],
-        evidence: visibleEvidence,
-        note: result.note || (researchSources.length ? `بررسی بر پایهٔ ${researchSources.length} منبع خارجی انجام شد؛ خلاصه‌های جست‌وجو به‌تنهایی تأیید قطعی نیستند.` : 'منبع خارجی قابل استنادی پیدا نشد؛ اطلاعات فعلی حفظ شدند.'),
-      });
-    } catch (error) {
-      console.error('[smart-assistant] review failed', error);
-      showToast('ارتباط با دستیار هوشمند برقرار نشد؛ اطلاعات فرم حفظ شدند.');
-    } finally {
-      setAssistantLoading(false);
-    }
-  };
-
   const handleProgramAnalysis = async () => {
     setProgramAnalysisLoading(true);
     setProgramAnalysisPreview(null);
@@ -5610,12 +5519,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     showToast('متن کامل تحلیل در فیلد دائمی ثبت شد؛ برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
   };
 
-  const applyAssistantSuggestions = () => {
-    if (!assistantPreview || Object.keys(assistantPreview.suggestions).length === 0) return;
-    setForm(current => ({ ...current, ...assistantPreview.suggestions }));
-    setAssistantPreview(null);
-    showToast('پیشنهادهای انتخاب‌شده اعمال شدند؛ برای ثبت نهایی دکمه ذخیره را بزنید.');
-  };
 
   const handleSubmit = async () => {
     if (!form.name?.trim()) {
@@ -5763,7 +5666,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             <button
               type="button"
               onClick={handleProgramAnalysis}
-              disabled={programAnalysisLoading || assistantLoading || fetching}
+              disabled={programAnalysisLoading || fetching}
               className="px-4 py-2 rounded-xl text-sm font-bold"
               style={{ background: 'rgba(16,185,129,0.16)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.42)', opacity: programAnalysisLoading ? 0.6 : 1 }}
             >
