@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ffmpegPath from 'ffmpeg-static';
 import sharp from 'sharp';
-import { transcodeVideoToMp4 } from './video-transcode.mjs';
+import { brandVideoForSocial, transcodeVideoToMp4 } from './video-transcode.mjs';
 
 test('server transcoder crops portrait source video to fill a landscape 16:9 H.264 MP4 frame without padding', async () => {
   assert.ok(ffmpegPath, 'ffmpeg-static must provide a platform binary');
@@ -49,4 +49,38 @@ test('server transcoder crops portrait source video to fill a landscape 16:9 H.2
 test('server transcoder rejects invalid trim ranges before starting FFmpeg', async () => {
   await assert.rejects(() => transcodeVideoToMp4(Buffer.from('x'), -1, 1), /Clip range/);
   await assert.rejects(() => transcodeVideoToMp4(Buffer.from('x'), 0, 31), /Clip range/);
+});
+
+test('social branding crops portrait footage full-bleed instead of centering a small portrait over blur', async () => {
+  assert.ok(ffmpegPath, 'ffmpeg-static must provide a platform binary');
+  const dir = mkdtempSync(join(tmpdir(), 'bankresaneh-social-crop-test-'));
+  const input = join(dir, 'portrait.mp4');
+  try {
+    const generated = spawnSync(ffmpegPath, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'color=c=red:s=240x320:r=24:d=1',
+      '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', input,
+    ], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(generated.status, 0, generated.stderr || 'Could not generate portrait MP4 fixture');
+    const logos = await sharp({ create: { width: 160, height: 32, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 1 } } }).png().toBuffer();
+    const output = await brandVideoForSocial(readFileSync(input), logos);
+    const outputPath = join(dir, 'branded.mp4');
+    writeFileSync(outputPath, output);
+    const frame = spawnSync(ffmpegPath, [
+      '-hide_banner', '-loglevel', 'error', '-i', outputPath,
+      '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1',
+    ], { encoding: 'buffer', timeout: 60000, maxBuffer: 10 * 1024 * 1024 });
+    assert.equal(frame.status, 0, frame.stderr?.toString() || 'Could not decode branded MP4');
+    const meta = await sharp(frame.stdout).metadata();
+    assert.equal(meta.width, 1280);
+    assert.equal(meta.height, 720);
+    const { data, info } = await sharp(frame.stdout).raw().toBuffer({ resolveWithObject: true });
+    for (const [x, y] of [[24, 360], [1256, 360]]) {
+      const offset = (y * info.width + x) * info.channels;
+      assert.ok(data[offset] > 150 && data[offset + 1] < 100 && data[offset + 2] < 100,
+        'source footage must extend to both horizontal edges; no centered portrait/blur composition');
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
