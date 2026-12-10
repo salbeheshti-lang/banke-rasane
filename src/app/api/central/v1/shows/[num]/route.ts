@@ -54,7 +54,7 @@ export async function PUT(request: Request, context: RouteContext) {
   let body: unknown;
   try { body = await request.json(); } catch { return jsonError('اطلاعات برنامه نامعتبر است', 400); }
   const input = body && typeof body === 'object' && !Array.isArray(body)
-    ? { ...(body as Record<string, unknown>), num }
+    ? { ...before, ...(body as Record<string, unknown>), num }
     : null;
   const show = serializeCentralShow(input);
   if (!show) return jsonError('اطلاعات برنامه نامعتبر است', 400);
