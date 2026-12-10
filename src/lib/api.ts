@@ -1,5 +1,5 @@
 // API client for BankResaneh API
-import { centralLogin } from '@/lib/central-auth-client';
+import { centralLogin, deriveCentralPasswordCredential } from '@/lib/central-auth-client';
 
 const TOKEN_KEY = 'bankresaneh_token';
 const USER_CACHE_KEY = 'bankresaneh_user';
@@ -7,7 +7,7 @@ const USER_CACHE_KEY = 'bankresaneh_user';
 function isHostedPreview(): boolean {
   if (typeof window === 'undefined') return false;
   const hostname = window.location.hostname.toLowerCase();
-  const isPreviewHost = hostname.endsWith('.workers.dev') || hostname.endsWith('.onrender.com');
+  const isPreviewHost = hostname.endsWith('.workers.dev');
   return isPreviewHost && /bankresaneh-(?:visual-)?preview/i.test(hostname);
 }
 
@@ -16,9 +16,7 @@ function configuredHostedApiBase(): string {
 }
 
 function defaultApiBase(): string {
-  // Hosted Cloudflare preview must call its same-origin Worker proxy. Never
-  // expose the Render origin to browsers or let stale build-time API settings
-  // bypass the authenticated proxy/CORS boundary.
+  // Hosted Cloudflare preview must call its same-origin Worker API.
   if (isHostedPreview()) return typeof window !== 'undefined' ? window.location.origin : '';
 
   const configured = configuredHostedApiBase();
@@ -54,10 +52,7 @@ function getStoredApiBase(): string | null {
 }
 
 export function getApiBase(): string {
-  // Hosted previews must always use the same-origin Worker/Next proxy. An old
-  // server_url saved by a previous build must never send auth probes or feature
-  // requests directly to Render, where they could validate against a different
-  // backend/session than the request routed through the preview Worker.
+  // Hosted Cloudflare previews always use their same-origin Worker API.
   if (isHostedPreview()) return defaultApiBase();
   return getStoredApiBase() || defaultApiBase();
 }
@@ -67,8 +62,7 @@ export function getApiUrl(path: string, baseOverride?: string): string {
   const stored = getStoredApiBase();
   const selected = (isHostedPreview() ? '' : (baseOverride ?? stored ?? '')).trim();
   const base = (selected || getApiBase()).replace(/\/+$/, '');
-  // Only the Space-Z gateway uses XTransformPort. An empty browser port
-  // is normal for HTTPS Render/Cloudflare hosts and must not trigger it.
+  // Only the Space-Z gateway uses XTransformPort.
   const isGatewayHost = typeof window !== 'undefined'
     && (window.location.port === '81' || window.location.hostname.includes('space-z.ai'));
   const isCurrentGateway = typeof window !== 'undefined' && isGatewayHost && base === window.location.origin;
@@ -277,6 +271,22 @@ async function request<T = any>(url: string, options: RequestInit = {}): Promise
   return data;
 }
 
+async function centralRequest<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = typeof window !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null;
+  const response = await fetch('/api/central/v1' + path, {
+    ...options,
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      ...options.headers,
+    },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'درخواست ناموفق بود (' + response.status + ')');
+  return data;
+}
+
 export const api = {
   async login(username: string, password: string) {
     const data = await request<{ token: string; user: User }>(getApiUrl('api/auth/login'), {
@@ -292,6 +302,36 @@ export const api = {
   // have D1 parity; do not switch the UI to this method prematurely.
   async loginCentral(username: string, password: string) {
     return centralLogin(username, password);
+  },
+  async getCurrentUserCentral() {
+    return centralRequest('/auth/me');
+  },
+  async logoutCentral() {
+    try { await centralRequest('/auth/logout', { method: 'POST' }); } catch {}
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_CACHE_KEY);
+    }
+  },
+  async getUsersCentral() {
+    return centralRequest<{ users: any[] }>('/users');
+  },
+  async createUserCentral(data: { username: string; password: string; role?: string; name?: string; jobTitle?: string; deputy?: string; phone: string }) {
+    const credential = await deriveCentralPasswordCredential(data.password);
+    const { password: _password, ...profile } = data;
+    return centralRequest('/users', { method: 'POST', body: JSON.stringify({ ...profile, ...credential }) });
+  },
+  async updateUserCentral(id: number, data: Record<string, any>) {
+    const payload = { ...data };
+    if (typeof payload.newPassword === 'string') {
+      const credential = await deriveCentralPasswordCredential(payload.newPassword);
+      delete payload.newPassword;
+      Object.assign(payload, credential);
+    }
+    return centralRequest('/users/' + id, { method: 'PUT', body: JSON.stringify(payload) });
+  },
+  async deleteUserCentral(id: number) {
+    return centralRequest('/users/' + id, { method: 'DELETE' });
   },
   async logout() {
     const token = typeof window !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null;
