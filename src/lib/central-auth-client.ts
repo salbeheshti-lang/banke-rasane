@@ -20,13 +20,18 @@ function fromHex(value: string): Uint8Array {
 
 async function deriveVerifier(password: string, challenge: Challenge): Promise<Uint8Array> {
   if (challenge.scheme === 'scrypt') {
-    if (!challenge.salt || !Number.isInteger(challenge.n) || !Number.isInteger(challenge.r) || !Number.isInteger(challenge.p)) {
+    if (!challenge.salt || !/^[a-f0-9]{32}$/i.test(challenge.salt) || !Number.isInteger(challenge.n) || challenge.n! < 32768 || challenge.n! > 262144 || (challenge.n! & (challenge.n! - 1)) !== 0 || challenge.r !== 8 || challenge.p !== 1) {
       throw new Error('پارامترهای رمزنگاری سرور نامعتبر است');
     }
     return scryptAsync(encoder.encode(password), fromHex(challenge.salt), {
       N: challenge.n!, r: challenge.r!, p: challenge.p!, dkLen: 32,
       maxmem: 256 * 1024 * 1024,
     });
+  }
+  if (challenge.scheme === 'sha256-salted') {
+    if (!challenge.salt) throw new Error('نمک رمزنگاری سرور نامعتبر است');
+  } else if (challenge.scheme !== 'sha256-legacy') {
+    throw new Error('روش رمزنگاری ورود پشتیبانی نمی‌شود');
   }
   const input = challenge.scheme === 'sha256-salted' ? challenge.salt + password : password;
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(input));
