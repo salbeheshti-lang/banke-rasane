@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getCentralDatabase } from '@/lib/central-d1';
+import { getCentralDatabase, parseCentralPermissions } from '@/lib/central-d1';
 import {
   clearLoginFailures,
   getLoginBlock,
@@ -25,14 +25,6 @@ function userRole(row: { role: string; is_super_admin: number }): 'manager' | 'a
   return ['manager', 'admin', 'viewer'].includes(role) ? role as 'manager' | 'admin' | 'viewer' : null;
 }
 
-function parsePermissions(value: unknown): string[] {
-  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string');
-  if (typeof value !== 'string' || !value) return [];
-  try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
-  } catch { return []; }
-}
 
 export async function POST(request: Request) {
   const db = await getCentralDatabase();
@@ -118,7 +110,7 @@ export async function POST(request: Request) {
       mustChangePassword: Boolean(user!.must_change_password),
       isActive: Boolean(user!.is_active),
       isSuperAdmin: Boolean(user!.is_super_admin),
-      permissions: parsePermissions(user!.permissions),
+      permissions: parseCentralPermissions(user!.permissions, role),
     },
   });
 }
