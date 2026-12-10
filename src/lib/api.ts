@@ -383,6 +383,13 @@ export const api = {
   async getPermissionsCentral() {
     return centralRequest<{ permissions: string[] }>('/permissions');
   },
+  async getCentralHealth() {
+    return fetch('/api/central/v1/health', { cache: 'no-store' }).then(async (response) => {
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'مرکز داده در دسترس نیست');
+      return data;
+    });
+  },
   async getProfileCentral() {
     return centralRequest('/profile');
   },
