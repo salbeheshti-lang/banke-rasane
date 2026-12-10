@@ -5495,8 +5495,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     try {
       let sourceInfo = assistantSourceInfo;
       const existingSources = (sourceInfo as any)?.research?.sources;
-      if (!Array.isArray(existingSources) || existingSources.length === 0) {
-        const lookupUrl = String(fetchUrl || form.imdb || form.wikipedia || '').trim();
+      const lookupUrl = String(fetchUrl || form.imdb || form.wikipedia || '').trim();
+      const cachedUrl = String((sourceInfo as any)?.url || '').trim();
+      const cachedTitle = String((sourceInfo as any)?.title || '').trim();
+      const requestedTitle = String(form.name || '').trim();
+      const sourceContextMatches =
+        (!lookupUrl || !cachedUrl || lookupUrl === cachedUrl) &&
+        (!requestedTitle || !cachedTitle || requestedTitle.toLowerCase() === cachedTitle.toLowerCase());
+      if (!Array.isArray(existingSources) || existingSources.length === 0 || !sourceContextMatches) {
         const lookupResponse = await fetchWithSessionRecovery('/api/fetch-show-info', {
           method: 'POST',
           cache: 'no-store',
