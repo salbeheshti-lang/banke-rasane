@@ -323,7 +323,8 @@ export const api = {
     const all: any[] = [];
     let page = 1, totalPages = 1;
     do {
-      const result = await api.getShowsCentral(page, 500);
+      const params = new URLSearchParams({ page: String(page), limit: '500' });
+      const result = await centralRequest<{ shows: any[]; pagination: { totalPages: number } }>('/shows?' + params.toString());
       all.push(...result.shows);
       totalPages = result.pagination.totalPages;
       page++;
@@ -331,7 +332,8 @@ export const api = {
     return all;
   },
   async searchShowsCentral(query: string, page = 1, limit = 100) {
-    return api.getShowsCentral(page, limit, { q: query });
+    const params = new URLSearchParams({ page: String(page), limit: String(limit), q: query });
+    return centralRequest<{ shows: any[]; pagination: any }>('/shows?' + params.toString());
   },
   async getShowCentral(num: number) {
     return centralRequest<{ show: any }>('/shows/' + num);
