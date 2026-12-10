@@ -348,6 +348,18 @@ export const api = {
   async getShowHistoryCentral(num: number) {
     return centralRequest<{ revisions: any[] }>('/shows/' + num + '/history');
   },
+  async getGenresCentral() {
+    return centralRequest<{ genres: any[] }>('/genres');
+  },
+  async createGenreCentral(genre: any) {
+    return centralRequest('/genres', { method: 'POST', body: JSON.stringify(genre) });
+  },
+  async updateGenreCentral(id: string, genre: any) {
+    return centralRequest('/genres?id=' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify(genre) });
+  },
+  async deleteGenreCentral(id: string) {
+    return centralRequest('/genres?id=' + encodeURIComponent(id), { method: 'DELETE' });
+  },
   async getActivityCentral(limit = 100) {
     return centralRequest<{ logs: any[] }>('/activity?limit=' + limit);
   },
