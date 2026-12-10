@@ -1,0 +1,188 @@
+import { NextResponse } from 'next/server';
+import {
+  authenticateCentralRequest,
+  getCentralDatabase,
+  hasCentralPermission,
+  parseCentralPermissions,
+  type CentralUser,
+} from '@/lib/central-d1';
+import { getCentralAuthPepper, hmacHex } from '@/lib/central-auth';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+type RouteContext = { params: Promise<{ id: string }> };
+const jsonError = (error: string, status: number) => NextResponse.json({ error }, {
+  status,
+  headers: { 'Cache-Control': 'no-store, private' },
+});
+
+function normalizeRole(row: { role: string; is_super_admin: number }): 'manager' | 'admin' | 'viewer' {
+  return row.is_super_admin === 1 ? 'manager' : row.role === 'editor' ? 'viewer' : row.role as 'manager' | 'admin' | 'viewer';
+}
+
+function publicUser(row: Record<string, unknown>, viewer: CentralUser) {
+  const role = normalizeRole({ role: String(row.role || ''), is_super_admin: Number(row.is_super_admin || 0) });
+  const base: Record<string, unknown> = {
+    id: Number(row.id),
+    username: String(row.username || ''),
+    role,
+    mustChangePassword: false,
+    isActive: Number(row.is_active) === 1,
+    isSuperAdmin: Number(row.is_super_admin) === 1,
+    permissions: parseCentralPermissions(row.permissions, role),
+  };
+  const canViewProfile = viewer.id === Number(row.id) || viewer.role === 'manager' ||
+    (viewer.role === 'admin' && (viewer.permissions.includes('view_user_details') || viewer.permissions.includes('view_user_phone')));
+  if (canViewProfile) {
+    base.name = String(row.name || '');
+    base.phone = String(row.phone || '');
+    base.createdAt = Number(row.created_at || 0);
+    base.lastSeen = Number(row.last_seen || 0);
+    base.online = Number(row.last_seen || 0) > 0 && Math.floor(Date.now() / 1000) - Number(row.last_seen) < 120;
+    base.jobTitle = String(row.job_title || '');
+    base.deputy = String(row.deputy || '');
+    base.avatar = String(row.avatar || '');
+  }
+  return base;
+}
+
+export async function PUT(request: Request, context: RouteContext) {
+  const db = await getCentralDatabase();
+  if (!db) return jsonError('Central D1 database is not configured', 503);
+  const actor = await authenticateCentralRequest(request);
+  if (!actor) return jsonError('Unauthorized', 401);
+  if (!hasCentralPermission(actor, 'manage_users')) return jsonError('شما اجازه مدیریت کاربران را ندارید', 403);
+
+  const { id: rawId } = await context.params;
+  const id = Number(rawId);
+  if (!Number.isSafeInteger(id) || id < 1) return jsonError('شناسه کاربر نامعتبر است', 400);
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return jsonError('اطلاعات کاربر نامعتبر است', 400);
+    body = parsed as Record<string, unknown>;
+  } catch { return jsonError('اطلاعات کاربر نامعتبر است', 400); }
+
+  const target = await db.prepare(
+    'SELECT id, username, role, name, job_title, deputy, avatar, phone, created_at, last_seen, must_change_password, is_active, is_super_admin, permissions FROM users WHERE id = ? LIMIT 1',
+  ).bind(id).first<Record<string, unknown>>();
+  if (!target) return jsonError('کاربر یافت نشد', 404);
+  const targetRole = normalizeRole({ role: String(target.role || ''), is_super_admin: Number(target.is_super_admin || 0) });
+
+  const hasPasswordChange = typeof body.passwordKey === 'string' || typeof body.passwordSalt === 'string';
+  if (id === actor.id && (body.role !== undefined || body.isActive !== undefined || hasPasswordChange)) {
+    return jsonError('تغییر نقش، تعلیق یا بازنشانی رمز حساب خودتان از این بخش مجاز نیست', 403);
+  }
+  if (actor.role === 'admin' && targetRole === 'manager' &&
+      (body.role !== undefined || body.isActive !== undefined || body.permissions !== undefined || hasPasswordChange)) {
+    return jsonError('ادمین اجازه تغییر سطح دسترسی یا وضعیت حساب مدیر را ندارد', 403);
+  }
+
+  if (hasPasswordChange) {
+    const pepper = getCentralAuthPepper();
+    if (!pepper) return jsonError('Central authentication secret is not configured', 503);
+    if (Number(target.is_super_admin) === 1 && !actor.isSuperAdmin) return jsonError('بازنشانی رمز مدیر اصلی مجاز نیست', 403);
+    const passwordSalt = typeof body.passwordSalt === 'string' ? body.passwordSalt : '';
+    const passwordKey = typeof body.passwordKey === 'string' ? body.passwordKey : '';
+    const n = Number(body.n), r = Number(body.r), p = Number(body.p);
+    if (!/^[a-f0-9]{32}$/i.test(passwordSalt) || !/^[a-f0-9]{64}$/i.test(passwordKey) || n !== 131072 || r !== 8 || p !== 1) {
+      return jsonError('اطلاعات رمزنگاری رمز عبور نامعتبر است', 400);
+    }
+    const mac = await hmacHex(pepper, passwordKey);
+    if (!mac) return jsonError('ساخت اعتبارنامه رمز عبور ناموفق بود', 400);
+    const passwordHash = `scrypt-peppered$${n}$${r}$${p}$${passwordSalt}$${mac}`;
+    const now = Math.floor(Date.now() / 1000);
+    await db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').bind(passwordHash, id).run();
+    await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id).run();
+    await db.prepare(
+      'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).bind(actor.id, actor.username, 'reset_user_password', 'user', String(id), 'Reset password for "' + String(target.username) + '"', now).run();
+    return NextResponse.json({ success: true, message: 'رمز عبور بازنشانی شد' }, { headers: { 'Cache-Control': 'no-store' } });
+  }
+
+  let newRole = targetRole;
+  if (body.role !== undefined) {
+    if (!['admin', 'manager', 'viewer'].includes(String(body.role))) return jsonError('نقش انتخاب‌شده معتبر نیست', 400);
+    newRole = String(body.role) as typeof targetRole;
+    if (Number(target.is_super_admin) === 1 && newRole !== targetRole) return jsonError('مدیر اصلی قابل تنزل سطح دسترسی نیست', 403);
+    if (newRole === 'admin' && targetRole !== 'admin' && !hasCentralPermission(actor, 'create_admins')) {
+      return jsonError('شما اجازه ارتقا به مدیر را ندارید', 403);
+    }
+    if (targetRole === 'admin' && newRole !== 'admin' && actor.role !== 'manager') {
+      return jsonError('فقط مدیر می‌تواند نقش ادمین را تغییر دهد', 403);
+    }
+    if (newRole === 'manager' && actor.role !== 'manager') return jsonError('فقط مدیر می‌تواند حساب مدیر ایجاد کند', 403);
+  }
+
+  let newActive = Number(target.is_active) === 1;
+  if (body.isActive !== undefined) {
+    const requestedActive = body.isActive === true || body.isActive === 1 || body.isActive === 'true';
+    if (Number(target.is_super_admin) === 1 && !requestedActive) return jsonError('مدیر اصلی قابل تعلیق نیست', 403);
+    if (requestedActive !== newActive && !hasCentralPermission(actor, 'suspend_users')) {
+      return jsonError('شما اجازه تعلیق کاربران را ندارید', 403);
+    }
+    newActive = requestedActive;
+  }
+
+  let newPermissions = String(target.permissions || '');
+  if (Array.isArray(body.permissions)) {
+    const canEditTargetPermissions = targetRole === 'admin'
+      ? actor.role === 'manager' || actor.isSuperAdmin
+      : targetRole === 'viewer'
+        ? actor.role === 'admin' || actor.role === 'manager' || actor.isSuperAdmin
+        : false;
+    if (!canEditTargetPermissions) return jsonError('اجازه تغییر اختیارات این نقش را ندارید', 403);
+    const allowed = targetRole === 'viewer'
+      ? ['export_reports']
+      : ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'view_activity', 'view_user_phone', 'view_user_details', 'export_reports'];
+    newPermissions = body.permissions.filter((permission): permission is string => typeof permission === 'string' && allowed.includes(permission)).join(',');
+    if (targetRole === 'admin' && !newPermissions) newPermissions = 'NONE';
+  }
+
+  const newName = body.name === undefined ? String(target.name || '') : String(body.name || '').trim();
+  const now = Math.floor(Date.now() / 1000);
+  await db.prepare('UPDATE users SET name = ?, role = ?, is_active = ?, permissions = ? WHERE id = ?')
+    .bind(newName, newRole, newActive ? 1 : 0, newPermissions, id).run();
+  await db.prepare(
+    'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).bind(actor.id, actor.username, 'update_user', 'user', String(id), 'Updated user "' + String(target.username) + '"', now).run();
+
+  const updated = await db.prepare(
+    'SELECT id, username, role, name, job_title, deputy, avatar, phone, created_at, last_seen, must_change_password, is_active, is_super_admin, permissions FROM users WHERE id = ? LIMIT 1',
+  ).bind(id).first<Record<string, unknown>>();
+  return NextResponse.json({ success: true, user: updated ? publicUser(updated, actor) : null }, {
+    headers: { 'Cache-Control': 'no-store' },
+  });
+}
+
+export async function DELETE(request: Request, context: RouteContext) {
+  const db = await getCentralDatabase();
+  if (!db) return jsonError('Central D1 database is not configured', 503);
+  const actor = await authenticateCentralRequest(request);
+  if (!actor) return jsonError('Unauthorized', 401);
+  if (!hasCentralPermission(actor, 'manage_users')) return jsonError('شما اجازه مدیریت کاربران را ندارید', 403);
+
+  const { id: rawId } = await context.params;
+  const id = Number(rawId);
+  if (!Number.isSafeInteger(id) || id < 1) return jsonError('شناسه کاربر نامعتبر است', 400);
+  if (id === actor.id) return jsonError('نمی‌توانید حساب خودتان را حذف کنید', 400);
+
+  const target = await db.prepare('SELECT id, username, role, is_super_admin FROM users WHERE id = ? LIMIT 1')
+    .bind(id).first<{ id: number; username: string; role: string; is_super_admin: number }>();
+  if (!target) return jsonError('کاربر یافت نشد', 404);
+  const targetRole = normalizeRole(target);
+  if (target.is_super_admin === 1) return jsonError('مدیر اصلی قابل حذف نیست', 403);
+  if (actor.role === 'admin' && targetRole === 'manager' && !actor.isSuperAdmin) return jsonError('ادمین اجازه حذف حساب مدیر را ندارد', 403);
+  if (actor.role === 'manager' && targetRole === 'manager' && !actor.isSuperAdmin) return jsonError('مدیر نمی‌تواند حساب مدیر هم‌سطح را حذف کند', 403);
+
+  const now = Math.floor(Date.now() / 1000);
+  await db.prepare('DELETE FROM social_bot_credentials WHERE user_id = ?').bind(id).run();
+  await db.prepare('DELETE FROM social_official_publishers WHERE user_id = ? OR designated_by = ?').bind(id, id).run();
+  await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id).run();
+  await db.prepare('DELETE FROM users WHERE id = ?').bind(id).run();
+  await db.prepare(
+    'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).bind(actor.id, actor.username, 'delete_user', 'user', String(id), 'Deleted user "' + target.username + '"', now).run();
+  return NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
+}
