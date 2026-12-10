@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Database } from 'bun:sqlite';
-import { buildMigrationManifest } from '../mini-services/api-service/migration-manifest.mjs';
+import { buildMigrationManifest } from './migration-manifest.mjs';
 
 const db = new Database(':memory:');
 try {
-  db.exec(readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../../migrations/0001_initial.sql', import.meta.url), 'utf8'));
   db.prepare("INSERT INTO users (id, username, password_hash, role) VALUES (1, 'manifest-user', 'do-not-return-this-hash', 'manager')").run();
   db.prepare("INSERT INTO shows (num, name, category) VALUES (1001, 'نمونه', 'آزمایشی')").run();
   db.prepare("INSERT INTO genre_files (genre_id, file_name, mime_type, data, size) VALUES ('g1', 'logo.png', 'image/png', ?, 4)").run(Buffer.from([0, 1, 2, 255]));
