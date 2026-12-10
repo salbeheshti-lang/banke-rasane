@@ -3,6 +3,7 @@ const TABLES = [
   'show_revisions','social_bot_credentials','social_official_publishers','app_migrations','seeded_shows'
 ];
 const CHUNK_SIZE = 25;
+const MAX_CHUNKS_PER_INVOCATION = 10;
 const encoder = new TextEncoder();
 
 function json(data, status = 200) {
@@ -89,6 +90,10 @@ async function runMigration(env) {
   }
   await db.prepare("UPDATE central_migration_runs SET status='importing',updated_at=? WHERE migration_id=?").bind(Math.floor(Date.now()/1000),migrationId).run();
   const importedMediaManifestCount = await importMediaManifest(db, source.mediaFiles || []);
+  const completedResult = await db.prepare('SELECT table_name,chunk_number,row_count,sha256 FROM central_migration_chunks WHERE migration_id=?')
+    .bind(migrationId).all();
+  const completedChunks = new Map(completedResult.results.map(row => [row.table_name + ':' + Number(row.chunk_number), row]));
+  let processedChunks = 0;
   for (const table of TABLES) {
     const sourceTable = byName.get(table);
     const targetInfo = await db.prepare('PRAGMA table_info(' + quote(table) + ')').all();
@@ -98,6 +103,11 @@ async function runMigration(env) {
     if (targetPk.join('|') !== sourcePk.join('|')) throw new Error('Primary key mismatch in D1 table ' + table);
     let imported = 0;
     for (let offset=0,chunkNo=0; offset<sourceTable.rowCount; offset+=CHUNK_SIZE,chunkNo++) {
+      const completedChunk = completedChunks.get(table + ':' + chunkNo);
+      if (completedChunk) {
+        imported += Number(completedChunk.row_count);
+        continue;
+      }
       const payload = await sourceGet(env, '/api/internal/migration/table?table=' + encodeURIComponent(table) + '&offset=' + offset + '&limit=' + CHUNK_SIZE);
       const chunk = payload.chunk;
       if (!chunk || chunk.tableName !== table || chunk.offset !== offset || !Array.isArray(chunk.rows) || !Array.isArray(chunk.columns)) {
@@ -107,19 +117,25 @@ async function runMigration(env) {
       if (payloadHash !== chunk.payloadSha256) throw new Error('Payload checksum mismatch in ' + table + ' chunk ' + chunkNo);
       const missing = chunk.columns.filter(c=>!targetColumns.has(c.name)).map(c=>c.name);
       if (missing.length) throw new Error('D1 schema is missing columns in ' + table + ': ' + missing.join(', '));
-      const priorChunk = await db.prepare('SELECT row_count,sha256 FROM central_migration_chunks WHERE migration_id=? AND table_name=? AND chunk_number=?')
-        .bind(migrationId,table,chunkNo).first();
-      if (priorChunk) {
-        if (Number(priorChunk.row_count)!==chunk.rows.length || priorChunk.sha256!==payloadHash) throw new Error('Previously imported chunk differs: ' + table + '/' + chunkNo);
-        imported += chunk.rows.length;
-        continue;
-      }
       const statements = upsertStatements(db,table,chunk.columns,sourcePk,chunk.rows);
       for (const media of (chunk.mediaObjects || [])) statements.push(makeMediaStatement(db,media));
       statements.push(db.prepare('INSERT INTO central_migration_chunks (migration_id,table_name,chunk_number,row_count,sha256,applied_at) VALUES (?,?,?,?,?,?)')
         .bind(migrationId,table,chunkNo,chunk.rows.length,payloadHash,Math.floor(Date.now()/1000)));
       if (statements.length) await db.batch(statements);
+      completedChunks.set(table + ':' + chunkNo, { row_count: chunk.rows.length, sha256: payloadHash });
       imported += chunk.rows.length;
+      processedChunks++;
+      if (processedChunks >= MAX_CHUNKS_PER_INVOCATION) {
+        return {
+          status:'importing',
+          migrationId,
+          processedChunksThisInvocation:processedChunks,
+          completedChunks:completedChunks.size,
+          nextTable:table,
+          nextChunk:chunkNo + 1,
+          message:'Safe partial progress saved; call /run again to continue.'
+        };
+      }
     }
     const countRow = await db.prepare('SELECT COUNT(*) AS count FROM ' + quote(table)).first();
     if (Number(countRow?.count || 0) !== Number(sourceTable.rowCount)) {
