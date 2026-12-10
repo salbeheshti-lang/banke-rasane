@@ -5818,7 +5818,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             >
               {smartAssistantLoading ? '⏳ در حال بررسی منابع…' : '✦ دستیار پژوهشی و پیشنهاد اصلاح'}
             </button>
-            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل مستند ۱۲ فیلد با منابع قابل ردیابی؛ هیچ پیشنهادی بدون تأیید اعمال نمی‌شود.</span>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>۱۲ فیلد اصلی به‌علاوه فرمت برنامه و ارتباط میان آن‌ها ارزیابی می‌شوند؛ هیچ اطلاعاتی خودکار تغییر نمی‌کند.</span>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>دستیار پژوهشی ۱۲ فیلد را با منابع قابل ردیابی بررسی می‌کند؛ هیچ پیشنهادی بدون تأیید اعمال نمی‌شود.</span>
           </div>
           {programAnalysisPreview && (
             <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(16,185,129,0.35)' }}>
