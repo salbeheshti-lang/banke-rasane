@@ -5137,6 +5137,21 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     fullText: string;
   } | null>(null);
 
+  const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
+  const [smartAssistantLoading, setSmartAssistantLoading] = useState(false);
+  const [smartAssistantPreview, setSmartAssistantPreview] = useState<{
+    fieldReviews: Array<{ field: string; label: string; status: 'adequate' | 'needs_update' | 'unverified' | 'missing'; reason: string; suggestion?: string }>;
+    suggestions: Record<string, string>;
+    descriptionDecision: string;
+    descriptionReason: string;
+    warnings: string[];
+    missing: string[];
+    evidence: Array<{ field: string; source: string; note: string; quote: string }>;
+    note: string;
+    sourceTitle: string;
+    sourceUrl: string;
+  } | null>(null);
+
   // Translate text fields to Persian via the /api/translate endpoint.
   // The endpoint is server-side only (the SDK key never reaches the client).
   // We show a PREVIEW first — the user can review, edit, or discard before
@@ -5230,6 +5245,34 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     showToast('ترجمه لغو شد — هیچ تغییری اعمال نشد.');
   };
 
+  const buildAssistantSourceInfo = (info: any, sourceUrl: string) => {
+    const sources = Array.isArray(info?.research?.sources)
+      ? info.research.sources.slice(0, 6).map((source: any) => ({
+          type: String(source?.type || 'unknown').slice(0, 80),
+          url: String(source?.url || '').slice(0, 1500),
+          title: String(source?.title || '').slice(0, 300),
+          text: String(source?.text || '').slice(0, 1800),
+        }))
+      : [];
+    const rawFacts = info?.research?.facts && typeof info.research.facts === 'object'
+      ? Object.entries(info.research.facts).slice(0, 16)
+      : [];
+    const facts = Object.fromEntries(rawFacts.map(([key, value]) => [
+      String(key).slice(0, 100),
+      String(value ?? '').slice(0, 400),
+    ]));
+    const selectedUrl = String(sourceUrl || info?.imdbUrl || info?.wikiUrl || '').slice(0, 1500);
+    return {
+      title: String(info?.title || '').slice(0, 300),
+      imdbUrl: String(info?.imdbUrl || '').slice(0, 1500),
+      wikipediaUrl: String(info?.wikiUrl || info?.wikipediaUrl || '').slice(0, 1500),
+      url: selectedUrl,
+      sourceUrl: selectedUrl,
+      facts,
+      research: { sources },
+    };
+  };
+
   const handleAutoFetch = async () => {
     const nameQuery = String(form.name || '').trim();
     if (!String(fetchUrl || '').trim() && !nameQuery) {
@@ -5270,6 +5313,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
+      setAssistantSourceInfo(buildAssistantSourceInfo(info, fetchUrl));
       // Restore the established import behavior: fill missing descriptive fields
       // from IMDb/Wikipedia without overwriting existing curated programme data.
       const updated = { ...form };
@@ -5443,6 +5487,99 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     } finally {
       setFetching(false);
     }
+  };
+
+  const handleSmartAssistant = async () => {
+    setSmartAssistantLoading(true);
+    setSmartAssistantPreview(null);
+    try {
+      let sourceInfo = assistantSourceInfo;
+      const existingSources = (sourceInfo as any)?.research?.sources;
+      const lookupUrl = String(fetchUrl || form.imdb || form.wikipedia || '').trim();
+      const cachedUrl = String((sourceInfo as any)?.url || '').trim();
+      const cachedTitle = String((sourceInfo as any)?.title || '').trim();
+      const requestedTitle = String(form.name || '').trim();
+      const sourceContextMatches =
+        (!lookupUrl || lookupUrl === cachedUrl) &&
+        (!requestedTitle || requestedTitle.toLowerCase() === cachedTitle.toLowerCase());
+      if (!Array.isArray(existingSources) || existingSources.length === 0 || !sourceContextMatches) {
+        const lookupResponse = await fetchWithSessionRecovery('/api/fetch-show-info', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ url: lookupUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
+        });
+        if (await confirmSessionExpiry(lookupResponse)) return;
+        const lookupData = await lookupResponse.json().catch(() => ({}));
+        if (!lookupResponse.ok || lookupData.error) {
+          showToast(lookupData.error || 'دریافت منابع پژوهشی برای دستیار هوشمند ناموفق بود.');
+          return;
+        }
+        sourceInfo = buildAssistantSourceInfo(lookupData.info || {}, lookupUrl);
+        setAssistantSourceInfo(sourceInfo);
+      }
+
+      const sourceUrl = String(fetchUrl || form.imdb || form.wikipedia || (sourceInfo as any)?.url || '').trim();
+      const response = await fetchWithSessionRecovery('/api/smart-assistant', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          current: {
+            name: form.name, descriptionFa: form.descriptionFa, summary: form.summary,
+            category: form.category, source: form.source, country: form.country,
+            style: form.style, layout: form.layout, elements: form.elements,
+            materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
+          },
+          sourceInfo,
+          sourceUrl,
+        }),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.error) {
+        showToast(result.error || 'بررسی مستند دستیار هوشمند انجام نشد؛ اطلاعات فرم تغییر نکرد.');
+        return;
+      }
+      setSmartAssistantPreview({
+        fieldReviews: Array.isArray(result.fieldReviews) ? result.fieldReviews : [],
+        suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
+        descriptionDecision: String(result.descriptionDecision || 'insufficient_evidence'),
+        descriptionReason: String(result.descriptionReason || ''),
+        warnings: Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string') : [],
+        missing: Array.isArray(result.missing) ? result.missing.filter((item: unknown) => typeof item === 'string') : [],
+        evidence: Array.isArray(result.evidence) ? result.evidence : [],
+        note: String(result.note || ''),
+        sourceTitle: String(result.sourceTitle || ''),
+        sourceUrl: String(result.sourceUrl || sourceUrl),
+      });
+    } catch (error) {
+      console.error('[smart-assistant] request failed', error);
+      showToast('ارتباط با دستیار پژوهشی ناموفق بود؛ فرم بدون تغییر باقی ماند.');
+    } finally {
+      setSmartAssistantLoading(false);
+    }
+  };
+
+  const applySmartAssistantSuggestions = () => {
+    if (!smartAssistantPreview) return;
+    const allowedFields = new Set([
+      'name', 'descriptionFa', 'summary', 'category', 'source', 'country',
+      'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity',
+    ]);
+    const entries = Object.entries(smartAssistantPreview.suggestions || {})
+      .filter(([field, value]) => allowedFields.has(field) && typeof value === 'string' && value.trim());
+    if (!entries.length) {
+      showToast('پیشنهاد مستند و قابل اعمالی وجود ندارد؛ فیلدها بدون تغییر ماندند.');
+      return;
+    }
+    setForm(current => {
+      const next = { ...current };
+      for (const [field, value] of entries) (next as any)[field] = value;
+      return next;
+    });
+    setSmartAssistantPreview(null);
+    showToast('پیشنهادهای مستند اعمال شدند؛ برای ثبت نهایی برنامه، دکمه ذخیره را بزنید.');
   };
 
   const handleProgramAnalysis = async () => {
@@ -5672,6 +5809,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             >
               {programAnalysisLoading ? '⏳ در حال تحلیل اطلاعات برنامه…' : '✦ تحلیل هوشمند خودِ برنامه'}
             </button>
+            <button
+              type="button"
+              onClick={handleSmartAssistant}
+              disabled={smartAssistantLoading || fetching}
+              className="px-4 py-2 rounded-xl text-sm font-bold"
+              style={{ background: 'rgba(56,169,177,0.16)', color: '#b8f5f2', border: '1px solid rgba(56,169,177,0.45)', opacity: smartAssistantLoading ? 0.6 : 1 }}
+            >
+              {smartAssistantLoading ? '⏳ در حال بررسی منابع…' : '✦ دستیار پژوهشی و پیشنهاد اصلاح'}
+            </button>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>دستیار پژوهشی ۱۲ فیلد را با منابع قابل ردیابی بررسی می‌کند؛ هیچ پیشنهادی بدون تأیید اعمال نمی‌شود.</span>
             <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>۱۲ فیلد اصلی به‌علاوه فرمت برنامه و ارتباط میان آن‌ها ارزیابی می‌شوند؛ هیچ اطلاعاتی خودکار تغییر نمی‌کند.</span>
           </div>
           {programAnalysisPreview && (
@@ -5686,10 +5833,66 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.fullText}</p>
             </div>
           )}
+
+          {smartAssistantPreview && (
+            <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(56,169,177,0.4)' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h5 className="font-bold text-sm" style={{ color: '#b8f5f2' }}>نتیجه دستیار پژوهشی و پیشنهادهای مستند</h5>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setSmartAssistantPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد بررسی</button>
+                  <button type="button" onClick={applySmartAssistantSuggestions} disabled={!Object.keys(smartAssistantPreview.suggestions || {}).length} className="px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(56,169,177,0.85)', color: '#10251c' }}>تأیید و اعمال پیشنهادهای مستند ({Object.keys(smartAssistantPreview.suggestions || {}).length})</button>
+                </div>
+              </div>
+              {(smartAssistantPreview.sourceTitle || smartAssistantPreview.sourceUrl) && (
+                <p className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>
+                  منبع بررسی: {smartAssistantPreview.sourceTitle || smartAssistantPreview.sourceUrl}
+                </p>
+              )}
+              {smartAssistantPreview.descriptionReason && (
+                <p className="text-sm leading-7" style={{ color: '#f0fdf4' }}>ارزیابی توضیحات: {smartAssistantPreview.descriptionReason}</p>
+              )}
+              <div className="space-y-2">
+                {smartAssistantPreview.fieldReviews.map((review, index) => {
+                  const statusLabel = review.status === 'adequate' ? 'کافی و مستند'
+                    : review.status === 'needs_update' ? 'نیازمند اصلاح'
+                    : review.status === 'missing' ? 'فاقد اطلاعات'
+                    : 'تأییدنشده';
+                  const fieldEvidence = smartAssistantPreview.evidence.filter(item => item.field === review.field);
+                  return (
+                    <div key={review.field || index} className="rounded-lg p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(255,255,255,0.1)' }}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="text-sm" style={{ color: '#f0fdf4' }}>{review.label || review.field}</strong>
+                        <span className="text-[11px]" style={{ color: review.status === 'needs_update' ? '#fcd34d' : '#b8f5f2' }}>{statusLabel}</span>
+                      </div>
+                      <p className="text-xs leading-6 mt-1" style={{ color: 'rgba(244,255,255,0.72)' }}>{review.reason}</p>
+                      {review.suggestion && (
+                        <p className="text-sm leading-7 mt-2 whitespace-pre-wrap" style={{ color: '#d1fae5' }}>پیشنهاد: {review.suggestion}</p>
+                      )}
+                      {fieldEvidence.map((item, evidenceIndex) => (
+                        <div key={evidenceIndex} className="mt-2 text-xs leading-6" style={{ color: 'rgba(244,255,255,0.65)' }}>
+                          <a href={item.source} target="_blank" rel="noopener noreferrer" style={{ color: '#7dd3fc', textDecoration: 'underline' }}>مشاهده منبع</a>
+                          {item.note ? ' — ' + item.note : ''}
+                          {item.quote ? <blockquote className="mt-1 pr-3" style={{ borderRight: '2px solid rgba(56,169,177,0.55)' }}>{item.quote}</blockquote> : null}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+              {!!smartAssistantPreview.warnings.length && (
+                <div className="text-xs leading-6" style={{ color: '#fcd34d' }}>هشدارها: {smartAssistantPreview.warnings.join('؛ ')}</div>
+              )}
+              {!!smartAssistantPreview.missing.length && (
+                <div className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.7)' }}>مدارک یا اطلاعات موردنیاز: {smartAssistantPreview.missing.join('؛ ')}</div>
+              )}
+              {smartAssistantPreview.note && <p className="text-[11px] leading-6" style={{ color: 'rgba(244,255,255,0.55)' }}>{smartAssistantPreview.note}</p>}
+            </div>
+          )}
           </div>
           )}
 
         </div>
+
 
         {/* 🌐 Translate to Persian — server-side LLM translation.
             Shows a preview before applying. Original title, URLs, and other
