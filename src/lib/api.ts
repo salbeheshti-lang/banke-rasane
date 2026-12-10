@@ -348,6 +348,21 @@ export const api = {
   async getShowHistoryCentral(num: number) {
     return centralRequest<{ revisions: any[] }>('/shows/' + num + '/history');
   },
+  async getSuggestionsSettingsCentral() {
+    return centralRequest('/settings/suggestions');
+  },
+  async updateSuggestionsSettingsCentral(data: { enabled?: boolean; adminViewAllowed?: boolean }) {
+    return centralRequest('/settings/suggestions', { method: 'POST', body: JSON.stringify(data) });
+  },
+  async submitSuggestionCentral(data: { message: string; category?: string }) {
+    return centralRequest('/suggestions', { method: 'POST', body: JSON.stringify(data) });
+  },
+  async getSuggestionsCentral(limit = 100) {
+    return centralRequest<{ suggestions: any[] }>('/suggestions?limit=' + limit);
+  },
+  async updateSuggestionCentral(id: number, data: { status: string; adminNote?: string }) {
+    return centralRequest('/suggestions?id=' + id, { method: 'PUT', body: JSON.stringify(data) });
+  },
   async getGenresCentral() {
     return centralRequest<{ genres: any[] }>('/genres');
   },
