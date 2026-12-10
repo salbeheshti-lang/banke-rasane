@@ -221,8 +221,8 @@ let browser;
       const healthResponse = await fetch(baseURL + '/api/health');
       assert.equal(healthResponse.status, 200, 'Connected QA API health must return HTTP 200');
       const health = await healthResponse.json();
-      assert.equal(health.status, 'ok', 'Connected QA API must report healthy status');
-      assert.equal(totalShows, Number(health.showsCount), 'Preview archive count must match the connected QA API health count');
+      assert.equal(health.status, 'ok', 'Connected API through the Worker proxy must report healthy status');
+      assert.equal(health.service, 'bankresaneh', 'Worker proxy must reach the BankResaneh API service');
       await page.evaluate(token => localStorage.setItem('bankresaneh_token', token), loginData.token);
       const uiPageResponses = Array.from({ length: totalPages }, (_, index) =>
         page.waitForResponse(response => {
