@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { centralShowChangedFields, serializeCentralShow } from '../src/lib/central-shows.ts';
+import { centralShowChangedFields, serializeCentralShow } from '../src/lib/central-shows';
 
 const result = serializeCentralShow({
   num: 2048,
