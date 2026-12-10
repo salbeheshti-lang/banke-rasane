@@ -3,6 +3,7 @@
 const { spawn, execFileSync } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 const http = require('node:http');
 
 // Use the executable path passed as a CLI argument or the BANKRESANEH_EXE env
@@ -19,10 +20,19 @@ if (process.env.BANKRESANEH_EXE || process.argv[2]) {
   process.stdout.write('No executable argument — falling back to win-unpacked build: ' + executable + '\n');
 }
 let spawnError = null;
-const child = spawn(executable, ['--disable-gpu', '--no-sandbox', '--enable-logging=stderr', '--remote-debugging-port=9229'], {
+// Use a caller-supplied profile when the upgrade test needs to inspect and
+// preserve the exact same AppData tree across baseline and candidate installs.
+// Ordinary smoke runs still get an isolated disposable profile.
+const suppliedSmokeUserDataDir = process.env.BANKRESANEH_SMOKE_USER_DATA_DIR;
+const ownsSmokeUserDataDir = !suppliedSmokeUserDataDir;
+const smokeUserDataDir = suppliedSmokeUserDataDir
+  ? path.resolve(suppliedSmokeUserDataDir)
+  : fs.mkdtempSync(path.join(os.tmpdir(), 'bankresaneh-smoke-userdata-'));
+fs.mkdirSync(smokeUserDataDir, { recursive: true });
+const child = spawn(executable, [`--user-data-dir=${smokeUserDataDir}`, '--disable-gpu', '--no-sandbox', '--enable-logging=stderr', '--remote-debugging-port=9229'], {
   stdio: ['ignore', 'pipe', 'pipe'],
   windowsHide: false,
-  env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
+  env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true', BANKRESANEH_SMOKE_TEST: '1', BANKRESANEH_SMOKE_USER_DATA_DIR: smokeUserDataDir },
 });
 let childOutput = '';
 child.stdout.on('data', (data) => {
@@ -177,6 +187,9 @@ async function waitFor(url, label, timeoutMs = 90000) {
         process.stderr.write('taskkill cleanup timed out or failed: ' + error.message + '\n');
         try { child.kill(); } catch {}
       }
+    }
+    if (ownsSmokeUserDataDir) {
+      try { fs.rmSync(smokeUserDataDir, { recursive: true, force: true }); } catch {}
     }
   }
 })();

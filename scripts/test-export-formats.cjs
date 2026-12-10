@@ -15,16 +15,35 @@ async function main() {
     { header: 'دسته‌بندی', key: 'category', width: 20 },
   ];
   sheet.addRow({ num: 1, name: 'برنامه آزمایشی', category: 'گفتگو' });
+  for (let column = 4; column <= 27; column++) sheet.getColumn(column).width = 12;
+  const appLogoPath = path.join(__dirname, '..', 'public', 'banke-rasane-logo.png');
+  const appLogo = fs.readFileSync(appLogoPath);
+  const clientLogoPath = path.join(__dirname, '..', 'public', 'client-logo.png');
+  const clientLogo = fs.readFileSync(clientLogoPath);
+  for (const [label, bytes] of [['BankResaneh', appLogo], ['organization', clientLogo]]) {
+    assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', label + ' logo is a valid PNG asset');
+  }
+  const appLogoId = workbook.addImage({ base64: 'data:image/png;base64,' + appLogo.toString('base64'), extension: 'png' });
+  const orgLogoId = workbook.addImage({ base64: 'data:image/png;base64,' + clientLogo.toString('base64'), extension: 'png' });
+  sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
+  sheet.addImage(orgLogoId, { tl: { col: 23, row: 0 }, ext: { width: 112, height: 80 } });
   const xlsx = Buffer.from(await workbook.xlsx.writeBuffer());
   assert.equal(xlsx.subarray(0, 2).toString('hex'), '504b', 'XLSX is a ZIP-based OOXML package');
   const reopened = new ExcelJS.Workbook();
   await reopened.xlsx.load(xlsx);
   assert.equal(reopened.getWorksheet('آرشیو برنامه‌ها').getCell('B2').value, 'برنامه آزمایشی');
   assert.equal(reopened.getWorksheet('آرشیو برنامه‌ها').views[0].rightToLeft, true);
-  console.log('PASS real XLSX generation, Persian values, and RTL worksheet metadata');
+  const reopenedSheet = reopened.getWorksheet('آرشیو برنامه‌ها');
+  const embeddedLogos = reopenedSheet.getImages();
+  assert.equal(embeddedLogos.length, 2, 'XLSX contains both embedded official logos');
+  assert.deepEqual(embeddedLogos.map(image => image.range.tl.col).sort((a, b) => a - b), [0, 23],
+    'XLSX logo anchors remain on the left and right of the masthead after reopening');
+  for (const image of embeddedLogos) {
+    assert.equal(image.range.ext.width, 112, 'XLSX logo width survives serialization');
+    assert.equal(image.range.ext.height, 80, 'XLSX logo height survives serialization');
+  }
+  console.log('PASS real XLSX generation, Persian values, RTL metadata, and both embedded logo anchors');
 
-  const clientLogoPath = path.join(__dirname, '..', 'public', 'client-logo.png');
-  const clientLogo = fs.readFileSync(clientLogoPath);
   assert.equal(clientLogo.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'Organization logo is a valid PNG asset');
   const whiteClientLogo = fs.readFileSync(path.join(__dirname, '..', 'public', 'client-logo-white.png'));
   assert.equal(whiteClientLogo.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'White organization logo is a valid PNG asset');

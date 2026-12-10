@@ -6,6 +6,7 @@ const path = require('node:path');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const api = read('mini-services/api-service/index.js');
 const pdfFile = read('src/app/api/export-pdf-file/route.ts');
+const pdfClient = read('src/lib/pdf-client.ts');
 const pdfHtml = read('src/app/api/export-pdf/route.ts');
 const page = read('src/app/page.tsx');
 const cover = read('src/lib/social-cover.ts');
@@ -15,12 +16,17 @@ const packageJson = JSON.parse(read('package.json'));
 const afterPack = read('scripts/after-pack.cjs');
 const apiDockerfile = read('mini-services/api-service/Dockerfile');
 const publish = read('src/app/api/publish-social/route.ts');
+const serverAuth = read('src/lib/server-auth.ts');
+const renderBlueprint = read('render.yaml');
 assert(api.includes("user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS))"));
 assert(api.includes("admin.role === 'admin' && target.role === 'manager'"));
 assert(api.includes("admin.role === 'manager' || isSuperAdmin(admin)"));
 assert(!/if\s*\(!user\s*\|\|\s*user\.must_change_password\)/.test(api));
 assert(api.includes('mustChangePassword: false'));
 assert(!/user\.must_change_password/.test(api), 'legacy password flag must not gate a signed-in session');
+assert(!serverAuth.includes('password-change-required') && !/if\s*\(user\.mustChangePassword\)/.test(serverAuth), 'legacy mustChangePassword flag must not block authenticated feature permissions');
+assert(renderBlueprint.includes('plan: free') && renderBlueprint.includes('region: frankfurt'), 'Render QA services must stay on the free Frankfurt plan');
+assert(renderBlueprint.includes('generateValue: true') && renderBlueprint.includes('autoDeployTrigger: off') && !renderBlueprint.includes('disk:'), 'Render QA secrets must be generated and the QA stack must not adopt existing storage');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
 assert(api.includes('syncShowImageBlob(body.num, body.images, body.programImages, body.decorIncluded)'));
 assert(api.includes('syncShowImageBlob(num, merged.images, merged.programImages, merged.decorIncluded)'));
@@ -30,15 +36,27 @@ assert(!/s\.images\[0\]|show\.images\[0\]|programImages/.test(pdfHtml));
 assert(!/programImages|show\.images|s\.images/.test(pdfFile));
 assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('organizationLogoDataUrl'));
 const clientComposer = cover.slice(cover.indexOf('export async function composeSocialCover16x9'), cover.indexOf('/** Convenience', cover.indexOf('export async function composeSocialCover16x9')));
-assert(clientComposer.includes('goldLinearGradient') && clientComposer.includes('drawBottomBrandLockup'), 'client cover must retain the gold frame and official logo lockup');
-assert(clientComposer.includes('drawFloatingGlassFrame') && !clientComposer.includes('programName'), 'client cover must retain the approved floating frame without a programme title');
-assert(api.includes("import { composeBrandedSocialCover } from './social-cover.mjs'") && api.includes('composeBrandedSocialCover({'), 'direct Bale/Telegram publishing must use the server-composed branded cover');
-assert(serverCover.includes("asset('client-logo-white.png')") && serverCover.includes("asset('banke-rasane-logo.png')"), 'server cover must use both official logos');
-assert(serverCover.includes("asset('social-banner-template.png')") && serverCover.includes("blend: 'dest-out'"), 'server cover must retain the approved frame/film-strip asset while punching out the central banner surface');
-assert(!/titleSvg|programName/.test(serverCover), 'server cover must not draw programme-name text');
-assert(serverCover.includes('TEMPLATE_WIDTH = 2474') && serverCover.includes('frameTop = Math.round(HEIGHT * 0.54)'), 'server cover must retain the approved 16:9 floating frame placement');
-assert(apiDockerfile.includes('COPY mini-services/api-service/social-cover.mjs') && apiDockerfile.includes('COPY mini-services/api-service/social-post-text.mjs') && apiDockerfile.includes('COPY mini-services/api-service/media-storage.mjs') && apiDockerfile.includes('COPY public/banke-rasane-logo.png') && apiDockerfile.includes('COPY public/client-logo-white.png') && apiDockerfile.includes('COPY public/social-banner-template.png'), 'API container must package the cover renderer, complete caption builder, media storage and both official logos');
-assert(!apiDockerfile.includes('fonts-noto-core'), 'API cover must not depend on a programme-title font');
+assert(cover.includes('goldLinearGradient') && clientComposer.includes('drawBottomBrandLockup'), 'client cover must retain the gold frame language and official logo lockup');
+assert(clientComposer.includes('drawFloatingGlassFrame') && clientComposer.includes("throw new Error('قاب رسمی انتشار بارگذاری نشد؛ خروجی بدون قاب مجاز نیست.')") &&
+  clientComposer.includes('drawFallbackProgramName(ctx, input.programName, W, H)') &&
+  clientComposer.includes('if (!coverDrawn)'), 'client cover must require the approved frame and show the programme name only when artwork is absent');
+assert(cover.includes("if (!appMark || !organizationMark) throw new Error('هر دو لوگوی رسمی برای انتشار باید بارگذاری شوند.')"), 'client cover must fail closed unless both official logos are loaded');
+assert(page.includes('src={coverPreviewUrl}') && !page.includes('src={coverPreviewUrl || directImageUrl}'), 'social preview must never silently show raw artwork as the final branded cover');
+assert(page.includes('coverPreviewError'), 'social preview must report branded-cover composition failures');
+assert(pdfClient.includes("const summary = normalizePersianDisplay(show.summary || '').trim();") && pdfClient.includes("const description = normalizePersianDisplay(show.descriptionFa || '').trim();"), 'client PDF must render summary and description as separate compact blocks without inserting a blank paragraph');
+assert(pdfFile.includes("const summary = normalizePersianDisplay(show.summary || '').trim();") && pdfFile.includes("const description = normalizePersianDisplay(show.descriptionFa || '').trim();") && pdfFile.includes('...(summary ? [') && pdfFile.includes('...(description ? ['), 'server PDF must render summary and description as separate flowing blocks without forcing an empty paragraph');
+assert(pdfFile.includes('lineHeight: 1.18'), 'server PDF line spacing must remain compact and consistent with the client PDF');
+assert(/import \{[^}]*composeBrandedSocialCover[^}]*\} from '\.\/social-cover\.mjs'/.test(api) &&
+  api.includes('composeBrandedSocialCover({') && api.includes('programName: show.name || \'برنامه منتخب\''),
+  'direct Bale/Telegram publishing must generate a titled fallback cover when artwork is absent');
+assert(serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes("asset('banke-rasane-logo.png')"), 'server cover must use both official logos with a color-logo fallback');
+assert(serverCover.includes("stroke=\"#D6AE52\"") && serverCover.includes("asset('banke-rasane-logo.png')") && serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes('logoTop = HEIGHT - 100'), 'server cover must use the approved minimal gold outline and both official logos without a banner');
+assert(serverCover.includes('programName') && serverCover.includes('fallbackArtworkSvg(programName)') &&
+  serverCover.includes('const hasArtwork = Buffer.isBuffer(artwork) && artwork.length > 0'),
+  'server cover must add programme-name text only to the no-artwork fallback');
+assert(serverCover.includes('const WIDTH = 1920;') && serverCover.includes('const HEIGHT = 1080;') && serverCover.includes('stroke=\"#D6AE52\"'), 'server cover must retain the approved 16:9 artwork canvas and gold outline');
+assert(apiDockerfile.includes('COPY mini-services/api-service/social-cover.mjs') && apiDockerfile.includes('COPY mini-services/api-service/social-post-text.mjs') && apiDockerfile.includes('COPY mini-services/api-service/media-storage.mjs') && apiDockerfile.includes('COPY public/banke-rasane-logo.png') && apiDockerfile.includes('COPY public/client-logo-white.png') && apiDockerfile.includes('COPY public/client-logo.png') && apiDockerfile.includes('COPY public/social-banner-template.png'), 'API container must package the cover renderer, complete caption builder, media storage and both official logos');
+assert(apiDockerfile.includes('fonts-noto-core') && apiDockerfile.includes('fc-cache -f'), 'API cover must install a Persian-capable font for programme-name fallback artwork');
 assert(packageJson.build.extraResources[0].filter.includes('social-cover.mjs') && packageJson.build.extraResources[0].filter.includes('social-post-text.mjs'), 'EXE must package both social publishing modules');
 assert(afterPack.includes('socialCoverModule') && afterPack.includes('socialPostModule'), 'EXE packaging smoke test must verify both social modules');
 assert(api.includes("import { buildArchiveSocialCaption } from './social-post-text.mjs'"), 'API must use the tested shared caption builder');
@@ -72,6 +90,10 @@ assert(api.includes("getChat?chat_id=") && api.includes("getChatMember?chat_id="
 assert(api.includes('SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (')
   && api.includes('Caption is composed only from persisted archive fields'), 'published text and media must be rebuilt from all saved archive fields');
 assert(api.includes('buildArchiveSocialCaption') && api.includes('operational_capacity'), 'caption must include complete descriptions and operational capacity');
+assert(api.includes("if (rows.length === 1 && !hasImage)") &&
+  api.includes('single-program branded cover missing; text-only fallback refused') &&
+  api.includes("method=' + methodName + '; image=' + hasImage + '; video=' + hasVideo"),
+  'a single-program post must never silently degrade to text-only and its sent media method must be audited');
 assert(api.includes("platform === 'bale' ? 4096"), 'Bale must use its long single-post caption budget');
 assert(page.includes("localStorage.removeItem('bankresaneh_bot_config_v1')"), 'legacy browser-stored bot tokens must be purged');
 assert(api.includes("destination === 'official'"));

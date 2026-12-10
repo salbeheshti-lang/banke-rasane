@@ -42,8 +42,16 @@ jobs:
       - name: Test 100 GiB local media storage quota and path safety
         run: bun run test:media-storage
 
+      - name: Test Backblaze B2 S3-compatible storage adapter
+        run: |
+          node --check mini-services/api-service/backblaze-b2-storage.mjs
+          bun run test:b2-storage
+
       - name: Test Persian ZWNJ and ambiguous-word preservation
         run: bun run test:persian-text
+
+      - name: Test Persian-aware archive search normalization
+        run: bun run test:search-normalization
 
       - name: Test release role, image, PDF and social policy
         run: bun run test:release-policy
@@ -73,6 +81,18 @@ jobs:
 
       - name: Verify native XLSX and Persian PDF generation
         run: bun run test:export
+
+      - name: Verify browser PDF with real embedded logos and cover
+        run: bun run test:pdf-client
+
+      - name: Verify preview output contracts
+        run: bun run test:preview-output-contracts
+
+      - name: Test Persian translation provider fallback
+        run: bun run test:translation-provider
+
+      - name: Test partial LLM and per-field Persian translation recovery
+        run: bun run test:translation-pipeline
 
       - name: Verify backend translation rate-limit concurrency and persistence
         run: bun run test:rate-limit

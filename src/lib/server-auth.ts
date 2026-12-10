@@ -30,15 +30,25 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 //
 // IMPORTANT: this must be called per-request (not at module load) because
 // getCloudflareContext() only works inside a request handler on Workers.
+function normalizeApiBase(value: string): string {
+  const clean = value.trim().replace(/\/+$/, '');
+  if (!clean) return 'http://127.0.0.1:3002';
+  // Render Blueprint service references expose the service host without a
+  // scheme. Treat that public host as HTTPS; preserve explicit local/remote
+  // URLs exactly as configured.
+  return /^https?:\/\//i.test(clean) ? clean : `https://${clean}`;
+}
+
 function resolveApiBase(): string {
   try {
     const env = getCloudflareContext().env as { BANKRESANEH_API_BASE?: string };
     const v = env?.BANKRESANEH_API_BASE?.trim();
-    if (v) return v;
+    if (v) return normalizeApiBase(v);
   } catch {
     // Not in Cloudflare Workers runtime — fall through to process.env.
   }
-  return process.env.BANKRESANEH_API_BASE || 'http://127.0.0.1:3002';
+  const configured = process.env.BANKRESANEH_API_BASE?.trim();
+  return configured ? normalizeApiBase(configured) : 'http://127.0.0.1:3002';
 }
 
 function resolveAllowedOrigins(): string {
@@ -138,23 +148,22 @@ export function getApiBaseForRequest(req: NextRequest): string | null {
   return candidate.origin;
 }
 
-const MANAGER_OPERATIONAL_PERMISSIONS = new Set([
-  'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'view_activity', 'export_reports',
-]);
-
 function hasRolePermission(user: AuthUser, permission: string): boolean {
-  if (user.isSuperAdmin || user.role === 'admin') return true;
-  if (user.role === 'manager') return MANAGER_OPERATIONAL_PERMISSIONS.has(permission);
-  // editor and viewer access stays permission-scoped: editors carry their
-  // grants in the permissions array, viewer grants are explicitly assigned
-  // by an administrator.
-  return Array.isArray(user.permissions) && user.permissions.includes(permission);
+  // Manager is the senior operational role and retains full access. A manager
+  // may restrict ordinary admin accounts through the API permissions array;
+  // super-admin protection is absolute. Viewers remain read-only except for
+  // explicitly granted report export.
+  if (user.isSuperAdmin || user.role === 'manager') return true;
+  if (user.role === 'admin') {
+    return !Array.isArray(user.permissions) || user.permissions.includes(permission);
+  }
+  return user.role === 'viewer' && Array.isArray(user.permissions) && user.permissions.includes(permission);
 }
 
 export interface AuthUser {
   id: number;
   username: string;
-  role: 'admin' | 'manager' | 'editor' | 'viewer';
+  role: 'admin' | 'manager' | 'viewer';
   name: string;
   isSuperAdmin?: boolean;
   isActive?: boolean;
@@ -242,20 +251,17 @@ export async function requireUser(req: NextRequest): Promise<AuthUser | null> {
 
 /**
  * Validate the caller's session AND require a specific permission.
- * Returns the user object if they have the permission, or null otherwise.
- *
- * A user flagged with mustChangePassword may still authenticate (so they can
- * read the archive and reach the password-change screen) but is blocked from
- * every permission-gated action until the rotation completes.
+ * Session role/permissions are final for the authenticated session; a legacy
+ * mustChangePassword flag must never interrupt archive operations.
  */
 export async function requirePermission(
   req: NextRequest,
   permission: string
 ): Promise<AuthUser | null> {
   const user = await requireUser(req);
-  if (!user || user.mustChangePassword) return null;
-  // Admin and manager have broad operational access; editor and viewer
-  // access remains permission-scoped via the permissions array.
+  if (!user) return null;
+  // Admin and manager have broad operational access; viewers remain
+  // permission-scoped via the permissions array.
   if (hasRolePermission(user, permission)) return user;
   return null;
 }
@@ -273,7 +279,7 @@ export async function requirePermissionAny(
   ...permissions: string[]
 ): Promise<AuthUser | null> {
   const user = await requireUser(req);
-  if (!user || user.mustChangePassword) return null;
+  if (!user) return null;
   if (permissions.some(permission => hasRolePermission(user, permission))) return user;
   return null;
 }
@@ -291,8 +297,19 @@ export async function requirePermissionAny(
 export type AuthGate =
   | { ok: true; user: AuthUser }
   | { ok: false; status: 401; reason: 'unauthenticated'; debug?: string }
-  | { ok: false; status: 403; reason: 'password-change-required' | 'permission-denied'; debug?: string }
+  | { ok: false; status: 403; reason: 'permission-denied'; debug?: string }
   | { ok: false; status: 503; reason: 'auth-service-unavailable'; debug?: string };
+
+/**
+ * Check authentication without requiring a role-specific permission.
+ * Used for read-only archive exports that every signed-in role may download.
+ */
+export async function gateAuthenticated(req: NextRequest): Promise<AuthGate> {
+  const resolution = await resolveUser(req);
+  if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
+  if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
+  return { ok: true, user: resolution.user };
+}
 
 /**
  * Check authentication + a single permission, returning a gate result that
@@ -306,7 +323,6 @@ export async function gatePermission(
   if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   const user = resolution.user;
-  if (user.mustChangePassword) return { ok: false, status: 403, reason: 'password-change-required' };
   if (hasRolePermission(user, permission)) return { ok: true, user };
   return { ok: false, status: 403, reason: 'permission-denied' };
 }
@@ -324,7 +340,6 @@ export async function gatePermissionAny(
   if (resolution.kind === 'unauthenticated') return { ok: false, status: 401, reason: 'unauthenticated', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   if (resolution.kind === 'unavailable') return { ok: false, status: 503, reason: 'auth-service-unavailable', debug: `${resolution.reason};upstream=${resolution.upstreamStatus || 'none'};api=${resolution.apiHost || 'none'}` };
   const user = resolution.user;
-  if (user.mustChangePassword) return { ok: false, status: 403, reason: 'password-change-required' };
   if (permissions.some(permission => hasRolePermission(user, permission))) return { ok: true, user };
   return { ok: false, status: 403, reason: 'permission-denied' };
 }

@@ -18,6 +18,7 @@ import {
 import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from '@/lib/jalali-date';
 import type { JalaliDate } from '@/lib/jalali-date';
 import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
+import { normalizeArchiveSearchText } from '@/lib/search-normalization';
 
 // Stored media references are relative to the selected API, not the current frontend host.
 const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
@@ -30,6 +31,26 @@ if (typeof window !== 'undefined') {
     async (payload: import('@/lib/pdf-client').ReportPdfPayload) => {
       const { generateReportPdfBlob } = await import('@/lib/pdf-client');
       return generateReportPdfBlob(payload);
+    };
+}
+
+// Browser-side cover hook shared by the live acceptance test and the publish
+// preview. It exercises the exact same canvas composer as the social modal.
+if (typeof window !== 'undefined') {
+  (window as unknown as { __bankresanehComposeSocialCover?: unknown }).__bankresanehComposeSocialCover =
+    async (input: { coverDataUrl?: string; organizationLogoUrl?: string; programName?: string }) => {
+      const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new window.Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('تصویر کاور یا لوگوی سازمان بارگذاری نشد'));
+        image.src = src;
+      });
+      const [cover, organizationLogo] = await Promise.all([
+        input.coverDataUrl ? loadImage(input.coverDataUrl) : Promise.resolve(null),
+        loadImage(input.organizationLogoUrl || CLIENT_BRANDING.logoWhitePath).catch(() =>
+          loadImage(CLIENT_BRANDING.logoColorPath)),
+      ]);
+      return composeSocialCoverDataUrl({ cover, organizationLogo, programName: input.programName });
     };
 }
 
@@ -52,7 +73,9 @@ interface TalkShow {
   lighting: string;
   summary: string;
   descriptionFa: string;
+  format?: string;
   operationalCapacity?: string;
+  programAnalysis?: string;
   youtube: string;
   imdb: string;
   wikipedia: string;
@@ -1048,9 +1071,9 @@ function HomeInner() {
   const role = currentUser?.role || null;
   const hasPermission = (permission: string) =>
     currentUser?.isSuperAdmin === true ||
-    role === 'admin' ||
-    (role === 'manager' && ['add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'view_activity', 'export_reports'].includes(permission)) ||
-    (role === 'viewer' && Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission));
+    role === 'manager' ||
+    (role === 'admin' && Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission)) ||
+    (role === 'viewer' && permission === 'export_reports');
   const canEdit = hasPermission('add_shows') || hasPermission('edit_shows');
   const isAdmin = role === 'admin' || role === 'manager';
 
@@ -3675,27 +3698,25 @@ function ProgramsView({
     if (filterStyle !== 'all') shows = shows.filter(s => s.style === filterStyle);
     if (islamicOnly) shows = shows.filter(s => detectCountries(s).length > 0);
     if (search) {
-      // Normalize search query: unify Arabic/Persian variants + remove ZWNJ
-      const normalizeFa = (text: string) =>
-        text
-          .replace(/\u064a/g, '\u06cc')  // ي (Arabic) → ی (Persian)
-          .replace(/\u0643/g, '\u06a9')  // ك (Arabic) → ک (Persian)
-          .replace(/\u0629/g, '\u0647')  // ة (Taa Marbuta) → ه
-          .replace(/\u200c/g, '')         // remove ZWNJ
-          .replace(/\u200f/g, '')         // remove RLM
-          .toLowerCase()
-          .trim();
-
-      const q = normalizeFa(search);
-      // Section-specific search: use genre.searchFields if defined, else search broadly.
-      const fields: (keyof TalkShow)[] = genre?.searchFields || ['name', 'summary', 'category', 'descriptionFa', 'materials', 'style', 'elements', 'colors'];
+      const q = normalizeArchiveSearchText(search);
+      // Keep the current genre filter, but search all useful archive metadata
+      // as well as that genre's preferred fields. This avoids hiding a show
+      // just because its country, source, tags or technical details live outside
+      // the genre's default search fields.
+      const fields = [...new Set<keyof TalkShow>([
+        ...(genre?.searchFields || []),
+        'name', 'summary', 'descriptionFa', 'category', 'country', 'source',
+        'style', 'size', 'viewers', 'effects', 'layout', 'elements',
+        'materials', 'colors', 'lighting', 'operationalCapacity', 'tags',
+        'imdb', 'wikipedia', 'youtube', 'socialPost',
+      ])];
       shows = shows.filter(s => {
         for (const f of fields) {
           const v = s[f];
           if (typeof v === 'string') {
-            if (normalizeFa(v).includes(q)) return true;
+            if (normalizeArchiveSearchText(v).includes(q)) return true;
           } else if (Array.isArray(v)) {
-            if (v.some(item => normalizeFa(String(item)).includes(q))) return true;
+            if (v.some(item => normalizeArchiveSearchText(String(item)).includes(q))) return true;
           }
         }
         return false;
@@ -4397,7 +4418,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
 
         <div className="flex items-center justify-between text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
           <span className="truncate" title={show.category}>
-            {show.category.replace(/^\d+\.\s*/, '').substring(0, 18)}
+            {show.category.replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').substring(0, 18)}
           </span>
           <span className="font-bold" style={{ color: '#54D9C0' }}>#{show.num.toLocaleString('fa-IR')}</span>
         </div>
@@ -4635,7 +4656,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           {/* Persian description */}
           <div className="mb-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
             <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه</h4>
-            <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.8 }}>{normalizePersianDisplay(show.descriptionFa || '')}</p>
+            <p dir="rtl" style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap', textAlign: 'right', overflowWrap: 'anywhere' }}>{normalizePersianDisplay(show.descriptionFa || '')}</p>
           </div>
 
           <section className="mb-6 p-4 rounded-xl" style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.24)' }}>
@@ -4866,6 +4887,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           <div>
             <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>مشخصات دکور و صحنه</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <DetailField label="ساختار برنامه" value={show.format || ''} />
               <DetailField label="دسته‌بندی" value={show.category} />
               <DetailField label="سبک دکور" value={show.style} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
@@ -4886,7 +4908,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           {show.summary && show.summary !== '—' && (
             <div className="mt-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
               <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصهٔ دکور</h4>
-              <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.7 }}>{normalizePersianDisplay(show.summary || '')}</p>
+              <p dir="rtl" style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textAlign: 'right' }}>{normalizePersianDisplay(show.summary || '')}</p>
             </div>
           )}
 
@@ -5019,6 +5041,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       summary: '',
       descriptionFa: '',
       operationalCapacity: '',
+      programAnalysis: '',
       youtube: '',
       imdb: '',
       wikipedia: '',
@@ -5042,10 +5065,77 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     });
   }, [editingShow]);
 
+  const [showRevisions, setShowRevisions] = useState<Array<{ id: number; username: string; createdAt: number; changedFields: string[]; before: Record<string, any>; after: Record<string, any> }>>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [restoringField, setRestoringField] = useState('');
+  const loadShowRevisions = async () => {
+    if (!editingShow?.num) return;
+    setHistoryLoading(true);
+    try {
+      const result = await api.getShowHistory(editingShow.num);
+      setShowRevisions(result.revisions || []);
+    } catch (error: any) {
+      showToast(error?.message || 'دریافت تاریخچه تغییرات ناموفق بود');
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load revisions when the edited record changes.
+    if (editingShow?.num) void loadShowRevisions();
+    else setShowRevisions([]);
+  }, [editingShow?.num]);
+
+  const handleRestoreField = async (revisionId: number, field: string) => {
+    if (!editingShow?.num || !window.confirm('فقط همین فیلد به مقدار قبلی برگردد؟')) return;
+    setRestoringField(field);
+    try {
+      const result = await api.restoreShowField(editingShow.num, revisionId, field);
+      setForm(current => ({ ...current, ...result.show }));
+      setEditingShow({ ...editingShow, ...result.show });
+      await loadShowRevisions();
+      showToast('مقدار قبلی فیلد با موفقیت بازگردانی شد');
+    } catch (error: any) {
+      showToast(error?.message || 'بازگردانی مقدار قبلی ناموفق بود');
+    } finally {
+      setRestoringField('');
+    }
+  };
+
+  const historyFieldLabels: Record<string, string> = {
+    name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
+    style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
+    materials: 'مواد', colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
+    descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
+    imdb: 'IMDb', wikipedia: 'ویکی‌پدیا', socialPost: 'متن انتشار', images: 'تصاویر',
+    programImages: 'تصاویر برنامه', videos: 'ویدئوها', tags: 'برچسب‌ها', isFilm: 'نوع اثر',
+    country: 'کشور', decorIncluded: 'دارای دکور',
+  };
+  const completenessFields: Array<[keyof TalkShow, string]> = [
+    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه'], ['descriptionFa', 'توضیحات فارسی'],
+    ['style', 'سبک'], ['materials', 'مواد'], ['colors', 'رنگ‌آمیزی'], ['layout', 'چیدمان'], ['source', 'منبع اطلاعات'],
+  ];
+  const missingCompletenessFields = completenessFields.filter(([key]) => !String(form[key] ?? '').trim());
+  const completenessPercent = Math.round(((completenessFields.length - missingCompletenessFields.length) / completenessFields.length) * 100);
+
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [translatePreview, setTranslatePreview] = useState<Record<string, string> | null>(null);
+  const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
+  const [programAnalysisPreview, setProgramAnalysisPreview] = useState<{
+    overview: string;
+    identityAssessment: string;
+    formatAssessment: string;
+    coherenceAssessment: string;
+    productionAssessment: string;
+    recommendations: string[];
+    fieldReviews: Array<{ field: string; label: string; analysis: string; strengths: string[]; issues: string[]; confidence: string; suggestion: string }>;
+    suggestions: Record<string, string>;
+    warnings: string[];
+    note: string;
+    fullText: string;
+  } | null>(null);
 
   // Translate text fields to Persian via the /api/translate endpoint.
   // The endpoint is server-side only (the SDK key never reaches the client).
@@ -5061,7 +5151,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const translationKeys = [
         'summary', 'descriptionFa', 'elements', 'materials', 'colors',
         'lighting', 'layout', 'style', 'effects', 'viewers', 'size',
-        'category', 'country', 'operationalCapacity',
+        'category', 'country', 'operationalCapacity', 'format',
       ] as const;
       const translationFields: Record<string, string> = {};
       for (const key of translationKeys) {
@@ -5079,13 +5169,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
         return;
       }
-      const res = await fetch('/api/translate', {
+      const res = await fetchWithSessionRecovery('/api/translate', {
         method: 'POST',
         // Permission-guarded route (add_shows/edit_shows).
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ fields: translationFields }),
       });
-      const data = await res.json();
+      if (await confirmSessionExpiry(res)) return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && !data.error) {
+        showToast(`خطای ترجمه: درخواست با کد ${res.status} ناموفق بود؛ متن اصلی حفظ شد.`);
+        return;
+      }
       if (data.error) {
         showToast(`خطای ترجمه: ${data.error}`);
       } else if (data.translations) {
@@ -5175,19 +5270,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
-      // Apply text metadata first. A later image-host failure must never discard
-      // already received information or replace the existing curated artwork.
+      // Restore the established import behavior: fill missing descriptive fields
+      // from IMDb/Wikipedia without overwriting existing curated programme data.
       const updated = { ...form };
       if (info.title && !updated.name) updated.name = info.title;
       if (info.description && !updated.descriptionFa) {
-        // Machine-translated descriptions arrive with the نیم‌فاصله stripped
-        // ("تختهسیاه… میشود") — normalise once, at the entry point, so the
-        // stored text and every export start clean.
         const cleanDescription = normalizePersianDisplay(info.description);
         updated.descriptionFa = cleanDescription;
         if (!updated.summary) updated.summary = cleanDescription.substring(0, 200);
       }
       if (info.country && !updated.country) updated.country = info.country;
+      if (info.format && !updated.format) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
       if (info.titleMismatch && updated.imdb && fetchUrl && updated.imdb === fetchUrl) updated.imdb = '';
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
@@ -5308,6 +5401,35 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
       }
 
+      // When a programme is decor-enabled and both assets were found,
+      // import the decor photo separately without replacing the programme poster.
+      if (hasDecor(form) && info.decorImage && info.programImage && info.decorImage !== info.programImage) {
+        try {
+          const decorResponse = await fetchWithSessionRecovery('/api/import-image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({ url: info.decorImage }),
+          });
+          if (await confirmSessionExpiry(decorResponse)) return;
+          const decorResult = await decorResponse.json().catch(() => ({}));
+          const decorDataUrl = typeof decorResult.dataUrl === 'string' ? decorResult.dataUrl : '';
+          const decorMediaUrl = typeof decorResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(decorResult.mediaUrl)
+            ? decorResult.mediaUrl : '';
+          const decorReference = decorMediaUrl || decorDataUrl;
+          if (decorResponse.ok && (decorDataUrl.startsWith('data:image/') || decorMediaUrl)) {
+            setForm(current => {
+              const existing = Array.isArray(current.images) ? current.images : [];
+              if (existing.includes(decorReference) || existing.length >= 8) return current;
+              return { ...current, images: [...existing, decorReference] };
+            });
+          } else if (!imageFailure) {
+            imageFailure = decorResult.error || 'تصویر دکور دریافت نشد؛ تصویر برنامه حفظ شد.';
+          }
+        } catch {
+          if (!imageFailure) imageFailure = 'دریافت تصویر دکور ناموفق بود؛ تصویر برنامه حفظ شد.';
+        }
+      }
+
       if (imageFailure) {
         showToast(imageFailure);
       } else if (info.titleMismatch) {
@@ -5322,6 +5444,81 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setFetching(false);
     }
   };
+
+  const handleProgramAnalysis = async () => {
+    setProgramAnalysisLoading(true);
+    setProgramAnalysisPreview(null);
+    try {
+      const response = await fetchWithSessionRecovery('/api/program-analysis', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          current: {
+            name: form.name, descriptionFa: form.descriptionFa, summary: form.summary, format: form.format,
+            category: form.category, source: form.source, country: form.country,
+            style: form.style, layout: form.layout, elements: form.elements,
+            materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
+          },
+        }),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.error) {
+        showToast(result.error || 'تحلیل برنامه انجام نشد؛ اطلاعات فرم بدون تغییر ماند.');
+        return;
+      }
+      const overview = typeof result.overview === 'string' ? result.overview.trim() : '';
+      const identityAssessment = typeof result.identityAssessment === 'string' ? result.identityAssessment.trim() : '';
+      const formatAssessment = typeof result.formatAssessment === 'string' ? result.formatAssessment.trim() : '';
+      const coherenceAssessment = typeof result.coherenceAssessment === 'string' ? result.coherenceAssessment.trim() : '';
+      const productionAssessment = typeof result.productionAssessment === 'string' ? result.productionAssessment.trim() : '';
+      const recommendations = Array.isArray(result.recommendations) ? result.recommendations.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
+      const fieldReviews = Array.isArray(result.fieldReviews) ? result.fieldReviews : [];
+      const warnings = Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
+      const note = typeof result.note === 'string' ? result.note.trim() : '';
+      const fullText = [
+        overview,
+        identityAssessment ? 'هویت و تمایز برنامه\n' + identityAssessment : '',
+        formatAssessment ? 'ارزیابی فرمت و ساختار\n' + formatAssessment : '',
+        coherenceAssessment ? 'انسجام اطلاعات\n' + coherenceAssessment : '',
+        productionAssessment ? 'ارزیابی دکور و بهره‌برداری\n' + productionAssessment : '',
+        ...fieldReviews.map((review: any) => [
+          review.label || review.field, review.analysis,
+          review.strengths?.length ? 'نقاط قوت: ' + review.strengths.join('؛ ') : '',
+          review.issues?.length ? 'کمبودها: ' + review.issues.join('؛ ') : '',
+          review.suggestion ? 'پیشنهاد: ' + review.suggestion : '',
+          review.confidence ? 'میزان اطمینان: ' + (review.confidence === 'high' ? 'بالا' : review.confidence === 'medium' ? 'متوسط' : 'محدود') : '',
+        ].filter(Boolean).join('\n')),
+        recommendations.length ? 'اقدام‌های پیشنهادی\n' + recommendations.map((item: string, index: number) => (index + 1) + '. ' + item).join('\n') : '',
+        warnings.length ? 'هشدارها\n' + warnings.join('\n') : '',
+        note,
+      ].filter(Boolean).join('\n\n');
+      if (!fullText.trim()) {
+        showToast('تحلیل قابل ثبت تولید نشد؛ اطلاعات برنامه بدون تغییر ماند.');
+        return;
+      }
+      setProgramAnalysisPreview({
+        overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
+        recommendations, fieldReviews,
+        suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
+        warnings, note, fullText,
+      });
+    } catch (error) {
+      console.error('[program-analysis] request failed', error);
+      showToast('تحلیل متنی برنامه ناموفق بود؛ اطلاعات برنامه تغییر نکردند.');
+    } finally {
+      setProgramAnalysisLoading(false);
+    }
+  };
+
+  const approveProgramAnalysis = () => {
+    if (!programAnalysisPreview?.fullText.trim()) return;
+    setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }));
+    setProgramAnalysisPreview(null);
+    showToast('متن کامل تحلیل در فیلد دائمی ثبت شد؛ برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
+  };
+
 
   const handleSubmit = async () => {
     if (!form.name?.trim()) {
@@ -5414,14 +5611,25 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </p>
       </header>
 
+      <section className="mb-4 rounded-xl p-4" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(255,255,255,0.13)' }}>
+        <div className="flex items-center justify-between gap-3 mb-2">
+          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>وضعیت تکمیل اطلاعات</div>
+          <div className="text-sm font-bold tabular-nums" style={{ color: completenessPercent === 100 ? '#6ee7b7' : '#fbbf24' }}>{completenessPercent}٪</div>
+        </div>
+        <div className="h-2 rounded-full overflow-hidden mb-2" style={{ background: 'rgba(255,255,255,0.12)' }}>
+          <div className="h-full rounded-full" style={{ width: completenessPercent + '%', background: completenessPercent === 100 ? '#34d399' : '#d6ae52', transition: 'width 180ms ease' }} />
+        </div>
+        <p className="text-xs" style={{ color: 'rgba(244,255,255,0.68)' }}>
+          {missingCompletenessFields.length === 0 ? 'فیلدهای اصلی تکمیل شده‌اند؛ صحت اطلاعات همچنان باید با منبع معتبر بررسی شود.' : 'فیلدهای خالی: ' + missingCompletenessFields.map(([, label]) => label).join('، ')}
+        </p>
+      </section>
+
       <div className="premium-glass p-6 space-y-4">
         {/* Auto-fetch from IMDb/Wikipedia */}
         <div className="p-4 rounded-xl" style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.15)' }}>
           <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>⚡ دریافت خودکار اطلاعات</h4>
           <p className="text-xs mb-3" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-{editingShow
-              ? 'نام برنامه را در فیلد نام وارد کنید یا لینک IMDb، ویکی‌پدیا یا ویکی‌مدیا را بدهید تا فقط تصویر دریافت و به تصاویر برنامه اضافه شود؛ سایر اطلاعات تغییر نمی‌کنند.'
-              : 'نام برنامه یا لینک IMDb، ویکی‌پدیا یا ویکی‌مدیا را وارد کنید تا اطلاعات و تصویر قابل‌استخراج برای تکمیل فرم دریافت شود.'}
+لینک IMDb یا ویکی‌پدیا را وارد کنید تا نام برنامه، توضیحات، کشور و تصویر مرتبط دریافت شود. اگر برنامه اطلاعات ساختاری دارد، فیلدهای ساختاری و تصویر دکور آن حفظ می‌شوند. اطلاعات متنی موجود بدون اجازه جایگزین نمی‌شوند.
           </p>
           <div className="flex gap-2 auto-fetch-row">
             <input
@@ -5452,6 +5660,35 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               {fetching ? '⏳ در حال دریافت...' : '⚡ دریافت'}
             </button>
           </div>
+          {canManageCapacity && (
+          <div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleProgramAnalysis}
+              disabled={programAnalysisLoading || fetching}
+              className="px-4 py-2 rounded-xl text-sm font-bold"
+              style={{ background: 'rgba(16,185,129,0.16)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.42)', opacity: programAnalysisLoading ? 0.6 : 1 }}
+            >
+              {programAnalysisLoading ? '⏳ در حال تحلیل اطلاعات برنامه…' : '✦ تحلیل هوشمند خودِ برنامه'}
+            </button>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>۱۲ فیلد اصلی به‌علاوه فرمت برنامه و ارتباط میان آن‌ها ارزیابی می‌شوند؛ هیچ اطلاعاتی خودکار تغییر نمی‌کند.</span>
+          </div>
+          {programAnalysisPreview && (
+            <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(16,185,129,0.35)' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش متن کامل تحلیل هوشمند</h5>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setProgramAnalysisPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد تحلیل</button>
+                  <button type="button" onClick={approveProgramAnalysis} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>تأیید و انتقال به فیلد دائمی</button>
+                </div>
+              </div>
+              <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.fullText}</p>
+            </div>
+          )}
+          </div>
+          )}
+
         </div>
 
         {/* 🌐 Translate to Persian — server-side LLM translation.
@@ -5533,6 +5770,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         <FormField label="نام برنامه *" value={form.name || ''} onChange={v => setForm({ ...form, name: v })} placeholder="مثلاً: BBC Breakfast" />
+        <FormField label="ساختار برنامه" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="از اطلاعات ویکی‌پدیا؛ مثلاً Talk show، Reality competition" />
+        {String(form.programAnalysis || '').trim() && (
+          <div className="sm:col-span-2 rounded-xl p-4" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.28)' }}>
+            <label className="block text-sm font-bold mb-2" style={{ color: '#a7f3d0' }}>تحلیل هوشمند برنامه</label>
+            <textarea value={form.programAnalysis || ''} readOnly rows={12} className="w-full rounded-lg p-3 text-sm leading-8" style={{ background: 'rgba(0,0,0,0.22)', color: '#f0fdf4', border: '1px solid rgba(255,255,255,0.12)', resize: 'vertical' }} />
+            <p className="text-xs mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>این فیلد فقط پس از تأیید تحلیل پر می‌شود و همراه پرونده برنامه ذخیره خواهد شد.</p>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormSelect
@@ -5607,7 +5852,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             placeholder={canManageCapacity ? 'اطلاعات ظرفیت بهره‌برداری این برنامه را وارد کنید...' : 'تکمیل این بخش فقط توسط مدیر انجام می‌شود'}
             disabled={!canManageCapacity}
             rows={4}
-            maxLength={12000}
             style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.2)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', outline: 'none', resize: 'vertical' }}
           />
         </div>
@@ -5616,7 +5860,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         <div>
           <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه (فارسی)</label>
           <textarea
-            value={form.descriptionFa || ''}
+            value={normalizePersianDisplay(form.descriptionFa || '')}
             onChange={(e) => setForm({ ...form, descriptionFa: e.target.value })}
             placeholder="توضیحات فارسی دربارهٔ برنامه — چه برنامه‌ای است، چه محتوایی دارد..."
             rows={3}
@@ -5630,6 +5874,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               fontFamily: 'inherit',
               outline: 'none',
               resize: 'vertical',
+              direction: 'rtl',
+              textAlign: 'right',
+              lineHeight: 1.9,
+              whiteSpace: 'pre-wrap',
             }}
           />
         </div>
@@ -5669,8 +5917,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           onMetadata={(info) => setForm((prev) => ({
             ...prev,
             name: prev.name || info.title || '',
+            format: prev.format || info.format || '',
             descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
-            summary: prev.summary || normalizePersianDisplay((info.description || '').slice(0, 200)),
+            summary: prev.summary || normalizePersianDisplay(info.summary || (info.description || '').slice(0, 200)),
             country: prev.country || info.country || '',
             imdb: prev.imdb || info.imdbUrl || '',
             wikipedia: prev.wikipedia || info.wikiUrl || '',
@@ -5691,7 +5940,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             ...prev,
             name: prev.name || info.title || '',
             descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
-            summary: prev.summary || normalizePersianDisplay((info.description || '').slice(0, 200)),
+            summary: prev.summary || normalizePersianDisplay(info.summary || (info.description || '').slice(0, 200)),
             country: prev.country || info.country || '',
             imdb: prev.imdb || info.imdbUrl || '',
             wikipedia: prev.wikipedia || info.wikiUrl || '',
@@ -5713,6 +5962,45 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           onYoutubeChange={(url) => setForm({ ...form, youtube: url })}
         />
 
+        {editingShow && (
+          <section className="p-4 rounded-xl space-y-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(255,255,255,0.13)' }}>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h4 className="font-bold text-sm" style={{ color: '#f0fdf4' }}>تاریخچه تغییرات این برنامه</h4>
+                <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.62)' }}>مقدار قبلی هر فیلد را جداگانه بازگردانی کن؛ سایر فیلدها تغییر نمی‌کنند.</p>
+              </div>
+              <button type="button" onClick={loadShowRevisions} disabled={historyLoading} className="text-xs rounded-lg px-3 py-2" style={{ background: 'rgba(16,185,129,0.14)', color: '#a7f3d0' }}>
+                {historyLoading ? 'در حال دریافت…' : '↻ تازه‌سازی'}
+              </button>
+            </div>
+            {showRevisions.length === 0 && <p className="text-xs" style={{ color: 'rgba(244,255,255,0.62)' }}>{historyLoading ? 'در حال دریافت تاریخچه…' : 'برای این برنامه هنوز نسخه تاریخی ثبت نشده است. تغییرات بعدی از اینجا ثبت می‌شوند.'}</p>}
+            <div className="space-y-2">
+              {showRevisions.map(revision => (
+                <div key={revision.id} className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.12)' }}>
+                  <div className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>
+                    {revision.username} · {new Date(revision.createdAt * 1000).toLocaleString('fa-IR')}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {revision.changedFields.map(field => (
+                      <div key={field} className="flex items-center gap-2 rounded-md px-2 py-1" style={{ background: 'rgba(255,255,255,0.07)' }}>
+                        <span className="text-xs" style={{ color: '#f0fdf4' }}>{historyFieldLabels[field] || field}</span>
+                        <button
+                          type="button"
+                          disabled={!!restoringField}
+                          onClick={() => handleRestoreField(revision.id, field)}
+                          className="text-xs font-bold"
+                          style={{ color: '#6ee7b7', opacity: restoringField ? 0.55 : 1 }}
+                        >
+                          {restoringField === field ? 'در حال بازگردانی…' : 'بازگردانی مقدار قبلی'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
         <div className="flex gap-3 pt-4">
           <button
             onClick={handleSubmit}
@@ -7008,7 +7296,7 @@ function AddGenreModal({ onClose, onSave, editingGenre }: {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-content animate-modal-enter" style={{ maxWidth: '540px' }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal-content animate-modal-enter" style={{ width: 'min(540px, calc(100vw - 20px))', maxWidth: '540px', maxHeight: 'calc(100dvh - 20px)', overflowY: 'auto', WebkitOverflowScrolling: 'touch', boxSizing: 'border-box' }} onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="p-5 flex items-center justify-between" style={{ borderBottom: '1px solid rgba(13, 124, 74,0.1)' }}>
           <h2 className="text-xl font-bold" style={{ color: '#f0fdf4' }}>{isEditing ? '✏️ ویرایش ژانر' : '+ افزودن ژانر جدید'}</h2>
@@ -7313,15 +7601,18 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     ? resolveMediaReference(shows[0].programLogo)
     : undefined;
 
-  // Live-composed 16:9 cover preview — pixel-exact preview of the slide that
-  // will be published: full-bleed artwork + cinematic gold-frame glass banner
-  // + film reel + program name + both logos.
+  // Live-composed 16:9 cover preview — original artwork stays title-free;
+  // only image-less programmes receive the branded fallback with their name.
+  // Both variants retain the gold frame and exactly two official logos.
   const [coverPreviewUrl, setCoverPreviewUrl] = useState('');
+  const [coverPreviewError, setCoverPreviewError] = useState('');
   useEffect(() => {
     let cancelled = false;
     let objectUrl = '';
     (async () => {
       try {
+        setCoverPreviewUrl('');
+        setCoverPreviewError('');
         const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
           const image = document.createElement('img');
           image.crossOrigin = 'anonymous';
@@ -7350,13 +7641,22 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           }
           return loadImage(src).catch(() => null);
         };
+        const resolveOrganizationLogo = async (): Promise<HTMLImageElement | null> => {
+          if (organizationLogoPreviewUrl) {
+            const custom = await loadImage(organizationLogoPreviewUrl).catch(() => null);
+            if (custom) return custom;
+          }
+          return await loadImage(CLIENT_BRANDING.logoWhitePath).catch(async () =>
+            loadImage(CLIENT_BRANDING.logoColorPath).catch(() => null));
+        };
         const [cover, programLogo, organizationLogo] = await Promise.all([
           resolveImageSource(directProgramImageUrl),
           resolveImageSource(directProgramLogoUrl),
-          (organizationLogoPreviewUrl
-            ? loadImage(organizationLogoPreviewUrl).catch(() => null)
-            : loadImage(CLIENT_BRANDING.logoWhitePath).catch(() => null)),
+          resolveOrganizationLogo(),
         ]);
+        if (!organizationLogo) throw new Error('لوگوی سازمان بارگذاری نشد؛ کاور بدون نشان رسمی ساخته نمی‌شود.');
+        // Missing programme artwork is valid: the composer creates the
+        // approved branded fallback background with the gold frame and logos.
         const canvas = await composeSocialCover16x9({
           cover,
           programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
@@ -7367,8 +7667,11 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
         if (!blob) throw new Error('cover compose failed');
         objectUrl = URL.createObjectURL(blob);
         if (!cancelled) setCoverPreviewUrl(objectUrl);
-      } catch {
-        if (!cancelled) setCoverPreviewUrl('');
+      } catch (error) {
+        if (!cancelled) {
+          setCoverPreviewUrl('');
+          setCoverPreviewError(error instanceof Error ? error.message : 'ساخت تصویر قاب‌دار و لوگودار ناموفق بود.');
+        }
       }
     })();
     return () => {
@@ -7390,6 +7693,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // the read-only caption/media from the database.
   const handleDirectSend = async () => {
     if (!selectedPlatformId) return;
+    if (shows.length === 1 && !directProgramImageUrl && !window.confirm(
+      'این برنامه عکس ندارد؛ بهتر است قبل از انتشار عکس برنامه را ویرایش کنید. آیا با کاور جایگزین و درج نام برنامه ادامه می‌دهید؟'
+    )) return;
     if (!botConfig) {
       setSendResult({ ok: false, msg: 'برای این مقصد ابتدا ربات را در تنظیمات ذخیره کنید' });
       return;
@@ -7436,6 +7742,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       return;
     }
     if (!selectedPlatform) return;
+    if (shows.length === 1 && !directProgramImageUrl && !window.confirm(
+      'این برنامه عکس ندارد؛ بهتر است قبل از انتشار عکس برنامه را ویرایش کنید. آیا با کاور جایگزین و درج نام برنامه ادامه می‌دهید؟'
+    )) return;
 
     const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const image = document.createElement('img');
@@ -7460,31 +7769,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
         cover = null;
       }
     }
-    if (!cover && typeof directVideoUrl === 'string' && directVideoUrl) {
-      const video = document.createElement('video');
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = 'auto';
-      video.crossOrigin = 'anonymous';
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const timer = window.setTimeout(() => reject(new Error('video preview timeout')), 9000);
-          video.onloadeddata = () => { window.clearTimeout(timer); resolve(); };
-          video.onerror = () => { window.clearTimeout(timer); reject(new Error('video preview decode failed')); };
-          video.src = directVideoUrl;
-          video.load();
-        });
-        if (video.videoWidth > 0 && video.videoHeight > 0) cover = video;
-      } catch {
-        cover = null;
-      } finally {
-        if (cover !== video) {
-          video.removeAttribute('src');
-          video.load();
-        }
-      }
-    }
-
+    // Do not substitute a video frame for missing programme artwork:
+    // an image-less programme must receive the branded fallback with its name.
+    
     // ── Gather the two logos. ──
     let programLogoImage: HTMLImageElement | null = null;
     if (directProgramLogoUrl) {
@@ -7495,19 +7782,41 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       }
     }
     let organizationLogoImage: HTMLImageElement | null = null;
-    try {
-      organizationLogoImage = await loadImage(organizationLogoPreviewUrl || CLIENT_BRANDING.logoWhitePath);
-    } catch {
-      organizationLogoImage = null;
+    const organizationLogoCandidates = [
+      organizationLogoPreviewUrl,
+      CLIENT_BRANDING.logoWhitePath,
+      CLIENT_BRANDING.logoColorPath,
+    ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
+    for (const logoSource of organizationLogoCandidates) {
+      try {
+        organizationLogoImage = await loadImage(logoSource);
+        break;
+      } catch {
+        // Try the next official logo source; never publish an unbranded cover.
+      }
+    }
+    if (!organizationLogoImage) {
+      throw new Error('لوگوی رسمی سازمان بارگذاری نشد؛ انتشار تصویر بدون لوگوی سازمان متوقف شد.');
     }
 
     // ── Compose the cinematic 16:9 cover (1920×1080). ──
-    const canvas = await composeSocialCover16x9({
-      cover,
-      programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
-      programLogo: programLogoImage,
-      organizationLogo: organizationLogoImage,
-    });
+    let canvas: HTMLCanvasElement;
+    try {
+      // A missing programme image/video uses the branded fallback background.
+      if (!organizationLogoImage) throw new Error('لوگوی سازمان بارگذاری نشد.');
+      canvas = await composeSocialCover16x9({
+        cover,
+        programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
+        programLogo: programLogoImage,
+        organizationLogo: organizationLogoImage,
+      });
+    } catch (error) {
+      setSendResult({
+        ok: false,
+        msg: 'ساخت کاور رسمی با قاب و دو لوگو ناموفق بود: ' + (error instanceof Error ? error.message : 'خطای نامشخص'),
+      });
+      return;
+    }
 
     canvas.toBlob(async (blob) => {
       if (!blob) {
@@ -7561,7 +7870,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-4 sm:p-6 space-y-4 sm:space-y-5">
           {/* Platform selection */}
           <div>
             <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>انتخاب پلتفرم</h4>
@@ -7605,11 +7914,11 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
               {/* Slide 2 — the designed 16:9 cover (always the second slide) */}
               <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
                 <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر برنامه از آرشیو</div>
-                {directImageUrl ? (
+                {coverPreviewUrl ? (
                   <img
                     data-testid="social-post-preview-cover"
-                    src={directImageUrl}
-                    alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه') : 'پوستر برنامه‌های منتخب'}
+                    src={coverPreviewUrl}
+                    alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه با قاب و نشان رسمی') : 'پوستر برنامه‌های منتخب'}
                     style={{ width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover', background: '#000' }}
                   />
                 ) : (
@@ -7618,7 +7927,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                     className="flex items-center justify-center"
                     style={{ width: '100%', aspectRatio: '16/9', color: 'rgba(244,255,255,0.65)', fontSize: 13, background: 'linear-gradient(135deg, #0b3d2e 0%, #14532d 55%, #061a17 100%)' }}
                   >
-                    تصویر برنامه در آرشیو ثبت نشده است
+                    {coverPreviewError || (directProgramImageUrl ? 'در حال آماده‌سازی تصویر با قاب و لوگوهای رسمی…' : 'تصویر برنامه در آرشیو ثبت نشده است')}
                   </div>
                 )}
               </div>
@@ -7765,6 +8074,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const [hasSavedConfig, setHasSavedConfig] = useState(false);
   const [eligibleAdmins, setEligibleAdmins] = useState<any[]>([]);
   const [publisherIds, setPublisherIds] = useState<number[]>([]);
+  const [foundChats, setFoundChats] = useState<Array<{id:string;title:string;type:string}>>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -7781,6 +8091,30 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
       }).catch(() => {});
     return () => { cancelled = true; };
   }, [platform]);
+
+
+  const handleDiscoverChats = async () => {
+    if (!token || testing) return;
+    setTesting(true);
+    setTestResult(null);
+    setFoundChats([]);
+    try {
+      const response = await fetch(getApiUrl('api/social-bot/discover'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ platform, token }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'شناسایی کانال‌ها ناموفق بود');
+      const channels = Array.isArray(data.chats) ? data.chats : [];
+      setFoundChats(channels);
+      setTestResult({ ok: channels.length > 0, msg: channels.length ? 'کانال‌های شناسایی‌شده را انتخاب کن.' : 'هنوز کانالی در پیام‌های دریافتی ربات پیدا نشد. یک پیام تازه در کانال بفرست و دوباره تلاش کن.' });
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه در شناسایی کانال' });
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const handleSavePublishers = async () => {
     setTesting(true);
@@ -7863,7 +8197,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
             برای انتشار در کانال، یک ربات بسازید و آن را با مجوز ارسال پیام به کانال اضافه کنید:
             <ul className="mt-2 space-y-1 text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
               <li>• تلگرام: ربات <code style={{ direction: 'ltr' }}>@BotFather</code> → /newbot</li>
-              <li>• بله: ربات <code style={{ direction: 'ltr' }}>@BotFather@</code> → ساخت ربات جدید</li>
+              <li>• بله: از سازندهٔ ربات بله، ربات جدید بسازید و توکن را دریافت کنید</li>
               <li>• سپس ربات را در کانال ادمین کنید و مجوز ارسال پیام بدهید</li>
             </ul>
           </div>
@@ -7945,8 +8279,22 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
               }}
             />
             <p className="text-xs mt-1" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-              فقط شناسه یا نام کاربری کانال (مثل @mychannel) پذیرفته می‌شود؛ ربات باید در کانال مجوز انتشار داشته باشد.
+              برای کانال خصوصی هم نیازی به یوزرنیم نیست؛ با دکمهٔ شناسایی، Chat ID کانال‌هایی که ربات از آن‌ها به‌روزرسانی دریافت کرده پیدا می‌شود.
             </p>
+            <button type="button" onClick={handleDiscoverChats} disabled={!token || testing} className="w-full mt-3 rounded-xl px-4 py-3 text-sm font-bold" style={{ background: 'rgba(13,124,74,0.2)', color: '#a7f3d0', border: '1px solid rgba(13,124,74,0.35)', opacity: !token || testing ? 0.55 : 1 }}>
+              {testing ? 'در حال بررسی…' : '⌕ شناسایی کانال‌های متصل به ربات'}
+            </button>
+            {foundChats.length > 0 && (
+              <div className="mt-3 space-y-2">
+                <div className="text-xs font-bold" style={{ color: '#f0fdf4' }}>کانال‌های شناسایی‌شده</div>
+                {foundChats.map((chat) => (
+                  <button key={chat.id} type="button" onClick={() => setChatId(chat.id)} className="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-3 text-right" style={{ background: chatId === chat.id ? 'rgba(13,124,74,0.28)' : 'rgba(255,255,255,0.06)', border: chatId === chat.id ? '1px solid #34d399' : '1px solid rgba(255,255,255,0.12)', color: '#f0fdf4' }}>
+                    <span className="min-w-0"><span className="block text-sm font-bold truncate">{chat.title}</span><span className="block text-xs opacity-70" dir="ltr">{chat.id}</span></span>
+                    <span className="text-xs flex-shrink-0">{chatId === chat.id ? '✓ انتخاب شد' : 'انتخاب'}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {currentUser.role === 'manager' && (
@@ -8036,6 +8384,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const pdfObjectUrlRef = useRef<string | null>(null);
   const [savedReportSettings, setSavedReportSettings] = useState<{ title?: string; subtitle?: string; organization?: string; reportText?: string } | null>(null);
   const [excelPage, setExcelPage] = useState(0);
+  const [excelSheet, setExcelSheet] = useState<'archive' | 'details'>('archive');
   // Editable report fields — the admin/manager can tweak title, subtitle,
   // organization and the default report text right in the export modal, then
   // refresh the preview or save them as the new defaults.
@@ -8143,6 +8492,9 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         const settingsResponse = await fetch('/api/settings/report', {
           headers: authHeaders(),
           cache: 'no-store',
+          // Report preferences are optional. A stalled settings endpoint must
+          // never block the actual PDF preview from being generated.
+          signal: AbortSignal.timeout(10_000),
         });
         let saved: { title?: string; subtitle?: string; organization?: string; reportText?: string } = {};
         if (settingsResponse.ok) saved = await settingsResponse.json();
@@ -8226,10 +8578,15 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             const assetResponse = await fetch(assetPath, { signal: controller.signal, cache: 'force-cache' });
             if (!assetResponse.ok) return '';
             const assetBlob = await assetResponse.blob();
-            if (assetBlob.size < 100) return '';
+            // SPA fallbacks can return index.html with HTTP 200 for a missing
+            // logo path. Never hand HTML/JSON to pdfmake as an image.
+            if (!assetBlob.type.toLowerCase().startsWith('image/') || assetBlob.size < 100) return '';
             return await new Promise<string>((resolve) => {
               const reader = new FileReader();
-              reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+              reader.onloadend = () => {
+                const value = typeof reader.result === 'string' ? reader.result : '';
+                resolve(/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(value) ? value : '');
+              };
               reader.onerror = () => resolve('');
               reader.readAsDataURL(assetBlob);
             });
@@ -8246,10 +8603,13 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             });
             if (logoResponse.ok) {
               const logoBlob = await logoResponse.blob();
-              if (logoBlob.size >= 100) {
+              if (logoBlob.type.toLowerCase().startsWith('image/') && logoBlob.size >= 100) {
                 return await new Promise<string>((resolve) => {
                   const reader = new FileReader();
-                  reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+                  reader.onloadend = () => {
+                    const value = typeof reader.result === 'string' ? reader.result : '';
+                    resolve(/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(value) ? value : '');
+                  };
                   reader.onerror = () => resolve('');
                   reader.readAsDataURL(logoBlob);
                 });
@@ -8258,7 +8618,9 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
           } catch {
             // Use the official bundled organization logo if no custom logo is saved.
           }
-          return fetchStaticAssetDataUrl('/client-logo.png');
+          const colorLogo = await fetchStaticAssetDataUrl('/client-logo.png');
+          if (colorLogo) return colorLogo;
+          return fetchStaticAssetDataUrl('/client-logo-white.png');
         };
         if (!response.ok) {
           if (await confirmSessionExpiry(response)) return;
@@ -8276,6 +8638,9 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
               fetchStaticAssetDataUrl('/banke-rasane-logo.png'),
               fetchSettingsLogoDataUrl(),
             ]);
+            if (!appLogoDataUrl || !organizationLogoDataUrl) {
+              throw new Error('لوگوی بانک رسانه یا لوگوی سازمان از فایل‌های رسمی پریویو دریافت نشد؛ برای جلوگیری از PDF ناقص، ساخت گزارش متوقف شد.');
+            }
             const clientBlob = await generateReportPdfBlob({
               shows: preparedShows,
               title: effectiveTitle,
@@ -8342,40 +8707,20 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     if (pdfObjectUrlRef.current) URL.revokeObjectURL(pdfObjectUrlRef.current);
   }, []);
 
+  // The overview sheet is intentionally limited to essential fields so it stays readable
+  // on screen and when printed. All remaining fields are preserved in the detail sheet.
+  const cleanReportCategory = (value: string) =>
+    String(value || '').replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').trim();
+
   const excelHeaders = [
-    'ردیف', 'شماره برنامه', 'نام برنامه', 'ژانر', 'کشور', 'منبع', 'اندازه', 'تماشاگر',
-    'سبک', 'جلوه‌ها', 'چیدمان', 'عناصر', 'مصالح', 'رنگ‌ها', 'نورپردازی',
-    'ظرفیت بهره‌برداری', 'خلاصه', 'توضیحات فارسی', 'برچسب‌ها', 'لینک یوتیوب',
-    'IMDb', 'ویکی‌پدیا', 'متن انتشار', 'تصاویر', 'ویدئوها', 'فیلم', 'در ژانر دکور',
+    'اسم برنامه', 'دسته‌بندی', 'دربارهٔ برنامه', 'ظرفیت بهره‌برداری', 'خلاصهٔ دکور',
   ];
-  const excelRows = shows.map((s, index) => [
-    index + 1,
-    s.num ?? '',
+  const excelRows = shows.map((s) => [
     s.name || '',
-    (s.category || '').replace(/^\d+\.\s*/, ''),
-    s.country || '',
-    s.source || '',
-    s.size || '',
-    s.viewers || '',
-    s.style || '',
-    s.effects || '',
-    s.layout || '',
-    s.elements || '',
-    s.materials || '',
-    s.colors || '',
-    s.lighting || '',
+    cleanReportCategory(s.category || ''),
+    normalizePersianDisplay(s.descriptionFa || ''),
     normalizePersianDisplay(s.operationalCapacity || ''),
     normalizePersianDisplay(s.summary || ''),
-    normalizePersianDisplay(s.descriptionFa || ''),
-    (s.tags || []).join('، '),
-    s.youtube || '',
-    s.imdb || '',
-    s.wikipedia || '',
-    normalizePersianDisplay(s.socialPost || ''),
-    (s.images || []).map((image) => image.startsWith('data:') ? 'تصویر ذخیره‌شده' : image).join(' | ') || (s.imageSource ? 'تصویر ذخیره‌شده (' + s.imageSource + ')' : ''),
-    (s.videos || []).join(' | '),
-    s.isFilm ? 'بله' : 'خیر',
-    s.decorIncluded === undefined ? 'نامشخص' : s.decorIncluded ? 'بله' : 'خیر',
   ]);
   const excelPageSize = 20;
   const excelPageCount = Math.max(1, Math.ceil(excelRows.length / excelPageSize));
@@ -8389,6 +8734,18 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       value = Math.floor((value - 1) / 26);
     }
     return name;
+  };
+  const excelPreviewWidths = [180, 130, 360, 190, 300];
+  const excelPreviewColumnLetters = excelHeaders.map((_, index) => excelColumnName(index + 1));
+  const renderExcelLinks = (rawValue: string) => {
+    const parts = rawValue.split(/\s*\|\s*/).filter(Boolean);
+    if (!parts.length) return '—';
+    if (parts.every((part) => /^https?:\/\//i.test(part))) {
+      return <div className="flex flex-col gap-1">{parts.map((url, linkIndex) => (
+        <a key={linkIndex} href={url} target="_blank" rel="noreferrer" style={{ color: '#0563C1', textDecoration: 'underline', wordBreak: 'break-all' }}>{url}</a>
+      ))}</div>;
+    }
+    return rawValue;
   };
 
   const handleDownload = async () => {
@@ -8411,34 +8768,227 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         workbook.title = 'گزارش کامل آرشیو بانک رسانه';
         workbook.created = new Date();
         const sheet = workbook.addWorksheet('آرشیو برنامه‌ها', {
-          views: [{ state: 'frozen', ySplit: 1, rightToLeft: true }],
+          views: [{ state: 'frozen', ySplit: 5, rightToLeft: true }],
         });
         sheet.columns = excelHeaders.map((header, index) => ({
-          header,
           key: 'column' + index,
-          width: Math.min(54, Math.max(14, header.length + 4)),
+          width: [30, 24, 64, 32, 54][index] || 18,
         }));
+        // The workbook contains exactly five requested data columns.
+        // Keep the masthead entirely inside A:E so no logo is anchored off-sheet.
+        sheet.getColumn(1).width = 18;
+        sheet.getColumn(5).width = 30;
+        // Load official logos as optional assets. Missing or invalid logos
+        // must never prevent the report itself from being exported.
+        let appLogoId: number | null = null;
+        let orgLogoId: number | null = null;
+        try {
+          const [appLogoResponse, orgLogoResponse] = await Promise.all([
+            fetch('/banke-rasane-logo.png', { cache: 'no-store' }),
+            fetch(CLIENT_BRANDING.logoColorPath, { cache: 'no-store' }),
+          ]);
+          if (!appLogoResponse.ok || !orgLogoResponse.ok) throw new Error('Official logo request failed');
+          const readLogoDataUrl = async (response: Response): Promise<string> => {
+            const blob = await response.blob();
+            if (!blob.type.toLowerCase().startsWith('image/') || blob.size < 100) throw new Error('Invalid official logo asset');
+            return await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Logo read failed'));
+              reader.onerror = () => reject(new Error('Logo read failed'));
+              reader.readAsDataURL(blob);
+            });
+          };
+          const [appLogoBase64, orgLogoBase64] = await Promise.all([
+            readLogoDataUrl(appLogoResponse), readLogoDataUrl(orgLogoResponse),
+          ]);
+          appLogoId = workbook.addImage({ base64: appLogoBase64, extension: 'png' });
+          orgLogoId = workbook.addImage({ base64: orgLogoBase64, extension: 'png' });
+        } catch (logoLoadError) {
+          console.warn('[excel-export] official logos unavailable; continue without logos:', logoLoadError);
+        }
+        // A is reserved for the app logo; B:D hold the title; E holds the organization logo.
+        sheet.mergeCells('A1:A3');
+        sheet.mergeCells('B1:D1');
+        sheet.mergeCells('B2:D2');
+        sheet.mergeCells('B3:D3');
+        sheet.mergeCells('E1:E3');
+        sheet.getCell('C1').value = 'بانک رسانه';
+        sheet.getCell('C1').font = { name: 'Vazirmatn', bold: true, size: 20, color: { argb: 'FF075B3B' } };
+        sheet.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
+        sheet.getCell('C2').value = 'آرشیو تخصصی برنامه‌های تلویزیونی';
+        sheet.getCell('C2').font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF476456' } };
+        sheet.getCell('C2').alignment = { horizontal: 'center', vertical: 'middle' };
+        sheet.getCell('C3').value = 'گزارش تهیه‌شده در ' + new Date().toLocaleDateString('fa-IR') + '  |  تعداد برنامه‌ها: ' + shows.length.toLocaleString('fa-IR');
+        sheet.getCell('C3').font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF64748B' } };
+        sheet.getCell('C3').alignment = { horizontal: 'center', vertical: 'middle' };
+        // Reserve a stable masthead before adding any images. Drawings are
+        // attached only after all rows/cells are finalized below.
+        sheet.getRow(1).height = 30;
+        sheet.getRow(2).height = 25;
+        sheet.getRow(3).height = 25;
+        sheet.getRow(4).height = 10;
+        sheet.addRow(excelHeaders);
         sheet.addRows(excelRows);
-        sheet.autoFilter = { from: 'A1', to: excelColumnName(excelHeaders.length) + Math.max(1, excelRows.length + 1) };
-        sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
-        const headerRow = sheet.getRow(1);
-        headerRow.height = 34;
+        // The overview intentionally contains no raw long URLs; clickable links are kept in the detail sheet.
+        [].forEach((columnIndex) => {
+          excelRows.forEach((row, rowIndex) => {
+            const value = String(row[columnIndex] || '');
+            if (/^https?:\/\//i.test(value)) {
+              const cell = sheet.getRow(rowIndex + 6).getCell(columnIndex + 1);
+              cell.value = { text: value, hyperlink: value, tooltip: value } as any;
+              cell.font = { ...(cell.font || {}), color: { argb: 'FF0563C1' }, underline: true };
+            }
+          });
+        });
+        sheet.autoFilter = { from: 'A5', to: excelColumnName(excelHeaders.length) + Math.max(5, excelRows.length + 5) };
+        sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9, margins: { left: 0.25, right: 0.25, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } };
+        const headerRow = sheet.getRow(5);
+        headerRow.height = 38;
         headerRow.eachCell((cell) => {
-          cell.font = { name: 'Vazirmatn', bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+          cell.font = { name: 'Vazirmatn', bold: true, color: { argb: 'FFFFFFFF' }, size: 12 };
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF075B3B' } };
           cell.alignment = { horizontal: 'right', vertical: 'middle', wrapText: true };
           cell.border = { bottom: { style: 'medium', color: { argb: 'FF10B981' } } };
         });
         sheet.eachRow((row, rowNumber) => {
-          if (rowNumber === 1) return;
-          row.height = 42;
+          if (rowNumber <= 5) return;
+          const longestCellLength = Math.max(...excelHeaders.map((_, index) => String(row.getCell(index + 1).value ?? '').length));
+          row.height = Math.min(240, Math.max(42, Math.ceil(longestCellLength / 58) * 18 + 16));
           row.eachCell((cell) => {
-            cell.font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF172B22' } };
+            cell.font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF172B22' } };
             cell.alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
             cell.border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
           });
         });
-        const buffer = await workbook.xlsx.writeBuffer();
+        // Add a second, readable sheet with every field shown vertically.
+        // This keeps long Persian descriptions intact without forcing the overview
+        // sheet to use extremely tall rows or unreadably narrow columns.
+        const detailSheet = workbook.addWorksheet('جزئیات کامل برنامه‌ها', {
+          views: [{ state: 'frozen', ySplit: 5, rightToLeft: true }],
+        });
+        detailSheet.columns = [
+          { width: 18 }, { width: 18 }, { width: 27 }, { width: 27 },
+        ];
+        detailSheet.mergeCells('A1:B3');
+        detailSheet.mergeCells('C1:D1');
+        detailSheet.mergeCells('C2:D2');
+        detailSheet.mergeCells('C3:D3');
+        detailSheet.getCell('C1').value = 'بانک رسانه';
+        detailSheet.getCell('C1').font = { name: 'Vazirmatn', bold: true, size: 20, color: { argb: 'FF075B3B' } };
+        detailSheet.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
+        detailSheet.getCell('C2').value = 'جزئیات کامل آرشیو برنامه‌های تلویزیونی';
+        detailSheet.getCell('C2').font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF476456' } };
+        detailSheet.getCell('C2').alignment = { horizontal: 'center', vertical: 'middle' };
+        detailSheet.getCell('C3').value = 'تعداد برنامه‌ها: ' + shows.length.toLocaleString('fa-IR');
+        detailSheet.getCell('C3').font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF64748B' } };
+        detailSheet.getCell('C3').alignment = { horizontal: 'center', vertical: 'middle' };
+        detailSheet.getRow(1).height = 30;
+        detailSheet.getRow(2).height = 25;
+        detailSheet.getRow(3).height = 25;
+        detailSheet.getRow(4).height = 10;
+        detailSheet.addRow(['عنوان بخش', '', 'اطلاعات کامل', '']);
+        detailSheet.mergeCells('A5:B5');
+        detailSheet.mergeCells('C5:D5');
+        [['A5', 'عنوان بخش'], ['C5', 'اطلاعات کامل']].forEach(([cell, value]) => {
+          detailSheet.getCell(cell).value = value;
+        });
+        // One field per row, with the value spanning the full readable width.
+        // Excel's row-height limit is respected while preserving all source text.
+        shows.forEach((show, showIndex) => {
+          const sectionRow = detailSheet.addRow([show.name || '', 'شماره ' + String(show.num ?? ''), '', '']);
+          const sectionNumber = sectionRow.number;
+          detailSheet.mergeCells(sectionNumber, 1, sectionNumber, 4);
+          detailSheet.getCell(sectionNumber, 1).value = (showIndex + 1).toLocaleString('fa-IR') + ' ـ ' + (show.name || 'بدون نام');
+          detailSheet.getRow(sectionNumber).height = 28;
+          detailSheet.getCell(sectionNumber, 1).font = { name: 'Vazirmatn', bold: true, size: 12, color: { argb: 'FFFFFFFF' } };
+          detailSheet.getCell(sectionNumber, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF075B3B' } };
+          detailSheet.getCell(sectionNumber, 1).alignment = { horizontal: 'right', vertical: 'middle' };
+          const detailFields: Array<[string, string]> = [
+            ['اسم برنامه', show.name || ''],
+            ['دسته‌بندی', cleanReportCategory(show.category || '')],
+            ['کشور', show.country || ''],
+            ['فرمت برنامه', normalizePersianDisplay(show.format || '')],
+            ['منبع', show.source || ''],
+            ['اندازه', show.size || ''],
+            ['تماشاگر', show.viewers || ''],
+            ['سبک', show.style || ''],
+            ['جلوه‌ها', show.effects || ''],
+            ['چیدمان', show.layout || ''],
+            ['عناصر', show.elements || ''],
+            ['مصالح', show.materials || ''],
+            ['رنگ‌ها', show.colors || ''],
+            ['نورپردازی', show.lighting || ''],
+            ['ظرفیت بهره‌برداری', normalizePersianDisplay(show.operationalCapacity || '')],
+            ['خلاصهٔ دکور', normalizePersianDisplay(show.summary || '')],
+            ['دربارهٔ برنامه', normalizePersianDisplay(show.descriptionFa || '')],
+            ['برچسب‌ها', (show.tags || []).join('، ')],
+            ['لینک یوتیوب', show.youtube || ''],
+            ['IMDb', show.imdb || ''],
+            ['ویکی‌پدیا', show.wikipedia || ''],
+            ['متن انتشار', show.socialPost || ''],
+            ['ویدئوها', (show.videos || []).join(' | ')],
+            ['فیلم', show.isFilm ? 'بله' : 'خیر'],
+            ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
+          ];
+          detailFields.forEach(([label, rawValue]) => {
+            const value = String(rawValue || '');
+            const splitValues = value.split(/\s*\|\s*/).filter(Boolean);
+            const valuesToWrite = splitValues.length > 1 && splitValues.every((part) => /^https?:\/\//i.test(part)) ? splitValues : [value];
+            valuesToWrite.forEach((displayValue) => {
+              const row = detailSheet.addRow([label, displayValue]);
+              const rowNumber = row.number;
+              detailSheet.mergeCells(rowNumber, 1, rowNumber, 2);
+              detailSheet.mergeCells(rowNumber, 3, rowNumber, 4);
+              detailSheet.getCell(rowNumber, 1).value = label;
+              detailSheet.getCell(rowNumber, 3).value = displayValue;
+              const estimatedLines = Math.max(1, Math.ceil(displayValue.length / 72));
+              detailSheet.getRow(rowNumber).height = Math.min(300, Math.max(28, estimatedLines * 20 + 10));
+              detailSheet.getCell(rowNumber, 1).font = { name: 'Vazirmatn', bold: true, size: 12, color: { argb: 'FF075B3B' } };
+              detailSheet.getCell(rowNumber, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F5F2' } };
+              detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF172B22' } };
+              detailSheet.getCell(rowNumber, 1).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
+              detailSheet.getCell(rowNumber, 3).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
+              detailSheet.getCell(rowNumber, 1).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
+              detailSheet.getCell(rowNumber, 3).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
+              if (/^https?:\/\//i.test(displayValue)) {
+                detailSheet.getCell(rowNumber, 3).value = { text: displayValue, hyperlink: displayValue, tooltip: displayValue } as any;
+                detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF0563C1' }, underline: true };
+              }
+            });
+          });
+          detailSheet.addRow([]);
+        });
+        detailSheet.pageSetup = { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9, margins: { left: 0.35, right: 0.35, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } };
+        detailSheet.pageSetup.printArea = 'A1:D' + detailSheet.rowCount;
+        if (appLogoId !== null && orgLogoId !== null) {
+          detailSheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
+          detailSheet.addImage(orgLogoId, { tl: { col: 2, row: 0 }, ext: { width: 112, height: 80 } });
+        }
+        // Logos are best-effort only. The archive report must remain downloadable
+        // even if an official logo asset or ExcelJS drawing relationship fails.
+        let buffer: any;
+        try {
+          if (appLogoId !== null && orgLogoId !== null) {
+            sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 96, height: 72 } });
+            sheet.addImage(orgLogoId, { tl: { col: 4, row: 0 }, ext: { width: 96, height: 72 } });
+            buffer = await workbook.xlsx.writeBuffer();
+            const verificationWorkbook = new ExcelJS.Workbook();
+            await verificationWorkbook.xlsx.load(buffer);
+            const verificationSheet = verificationWorkbook.getWorksheet('آرشیو برنامه‌ها');
+            const logosEmbedded = !!verificationSheet && verificationSheet.getImages().length === 2;
+            if (!logosEmbedded) throw new Error('Logo verification failed');
+          }
+        } catch (logoError) {
+          console.warn('[excel-export] exporting without logos:', logoError);
+          try {
+            sheet.getImages().forEach((drawing: any) => (sheet as any).removeImage(drawing.imageId));
+          } catch { /* no drawing objects remain to remove */ }
+          buffer = undefined;
+        }
+        if (!buffer) {
+          buffer = await workbook.xlsx.writeBuffer();
+          setDownloadError('گزارش اکسل بدون لوگو ساخته شد؛ دانلود گزارش متوقف نشد.');
+        }
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
@@ -8620,61 +9170,117 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                 </div>
               )}
               {pdfReady && !pdfPreviewLoading && (
-                <iframe
-                  title="پیش‌نمایش واقعی PDF گزارش"
-                  src={pdfPreviewUrl}
-                  style={{ display: 'block', width: '100%', height: '68vh', border: 0, background: '#fff' }}
-                />
+                <>
+                  <div className="flex items-center justify-between gap-3 flex-wrap p-3" style={{ background: '#F0FDF4', borderBottom: '1px solid #D1FAE5' }}>
+                    <span className="text-sm" style={{ color: '#166534' }}>برای نمایش بهتر در موبایل، PDF را در نمایشگر خود دستگاه باز کنید.</span>
+                    <a
+                      href={pdfPreviewUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-bold"
+                      style={{ background: '#087443', color: '#fff', textDecoration: 'none' }}
+                    >
+                      بازکردن PDF
+                    </a>
+                  </div>
+                  <iframe
+                    title="پیش‌نمایش واقعی PDF گزارش"
+                    src={pdfPreviewUrl}
+                    style={{ display: 'block', width: '100%', height: '68vh', border: 0, background: '#fff' }}
+                  />
+                </>
               )}
             </div>
           )}
 
+
           {format === 'excel' && (
-            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid rgba(13,124,74,0.25)' }}>
-              <div className="p-3 flex items-center justify-between gap-3 flex-wrap" style={{ background: '#075B3B', color: '#fff' }}>
-                <div className="font-bold">پیش‌نمایش واقعی داده‌های فایل Excel</div>
-                <div className="text-xs">{excelRows.length.toLocaleString('fa-IR')} ردیف · {excelHeaders.length.toLocaleString('fa-IR')} ستون</div>
+            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid #AAB7B0', background: '#F3F5F4', color: '#202124' }}>
+              <div className="flex items-center justify-between px-4 py-2" style={{ background: '#217346', color: '#fff' }}>
+                <strong>▦ Excel · آرشیو برنامه‌ها</strong>
+                <span className="text-xs">{excelRows.length.toLocaleString('fa-IR')} ردیف · {excelHeaders.length.toLocaleString('fa-IR')} ستون</span>
               </div>
-              <div style={{ maxHeight: '55vh', overflow: 'auto', background: '#fff' }}>
-                <table style={{ minWidth: '1900px', width: '100%', borderCollapse: 'collapse', fontSize: '11px', color: '#172B22' }}>
-                  <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#E8F5EE' }}>
-                    <tr>
-                      {excelHeaders.map((header, index) => (
-                        <th key={index} className="p-2 text-right font-bold" style={{ border: '1px solid #DCE5DF', whiteSpace: 'nowrap' }}>{header}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleExcelRows.map((row, rowIndex) => (
-                      <tr key={excelPage * excelPageSize + rowIndex} style={{ background: rowIndex % 2 ? '#F8FAFC' : '#fff' }}>
-                        {row.map((value, columnIndex) => (
-                          <td key={columnIndex} className="p-2 align-top" style={{ border: '1px solid #E2E8F0', maxWidth: 280, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                            {String(value ?? '—')}
-                          </td>
-                        ))}
+              <div className="flex gap-4 px-4 py-2 text-xs" style={{ background: '#F8F9FA', borderBottom: '1px solid #D7DCE0' }}>
+                <b style={{ color: '#217346' }}>صفحه اصلی</b><span>درج</span><span>طرح صفحه</span><span>داده‌ها</span><span>بازبینی</span>
+              </div>
+              <div className="flex items-center gap-3 px-3 py-2 text-xs" style={{ background: '#fff', borderBottom: '1px solid #D7DCE0' }}>
+                <span className="px-2 py-1" style={{ border: '1px solid #C9D2CC' }}>A1</span><span style={{ color: '#64748B' }}>fx</span>
+                <span className="px-2 py-1 flex-1" style={{ border: '1px solid #DCE2DE' }}>بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی</span>
+              </div>
+              <div className="flex items-center gap-1 px-3 pt-2" style={{ background: '#F8F9FA', borderBottom: '1px solid #D7DCE0' }}>
+                <button type="button" onClick={() => setExcelSheet('archive')} className="px-3 py-2 text-xs font-bold" style={{ background: excelSheet === 'archive' ? '#fff' : 'transparent', color: '#217346', borderBottom: excelSheet === 'archive' ? '2px solid #217346' : '2px solid transparent' }}>آرشیو برنامه‌ها</button>
+                <button type="button" onClick={() => setExcelSheet('details')} className="px-3 py-2 text-xs font-bold" style={{ background: excelSheet === 'details' ? '#fff' : 'transparent', color: '#217346', borderBottom: excelSheet === 'details' ? '2px solid #217346' : '2px solid transparent' }}>جزئیات کامل برنامه‌ها</button>
+              </div>
+              <div style={{ maxHeight: '58vh', overflow: 'auto', background: '#fff' }}>
+                <div style={{ minWidth: 'max-content' }}>
+                  <div className="grid items-center" style={{ gridTemplateColumns: '42px 1fr', background: '#fff', borderBottom: '1px solid #DCE5DF' }}>
+                    <div style={{ height: 92, background: '#E8ECE9', borderRight: '1px solid #CBD5CE' }} />
+                    <div className="grid items-center px-4" style={{ gridTemplateColumns: '110px minmax(400px, 1fr) 110px', minWidth: 1000, height: 92 }}>
+                      <div className="flex items-center justify-center"><img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ maxWidth: 96, maxHeight: 72, objectFit: 'contain' }} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /></div>
+                      <div className="text-center"><div className="font-bold text-xl" style={{ color: '#075B3B' }}>بانک رسانه</div><div className="text-sm mt-1" style={{ color: '#476456' }}>آرشیو تخصصی برنامه‌های تلویزیونی</div><div className="text-xs mt-2" style={{ color: '#64748B' }}>گزارش تهیه‌شده در {new Date().toLocaleDateString('fa-IR')} · تعداد برنامه‌ها: {shows.length.toLocaleString('fa-IR')}</div></div>
+                      <div className="flex items-center justify-center"><img src={CLIENT_BRANDING.logoColorPath} alt="لوگوی سازمان" style={{ maxWidth: 96, maxHeight: 72, objectFit: 'contain' }} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /></div>
+                    </div>
+                  </div>
+                  <div style={{ height: 12, background: '#fff', borderBottom: '1px solid #E5E7EB' }} />
+                  {excelSheet === 'archive' ? (
+                  <table style={{ width: excelPreviewWidths.reduce((sum, width) => sum + width, 42), tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 11, color: '#172B22', direction: 'rtl' }}>
+                    <colgroup><col style={{ width: 42 }} />{excelPreviewWidths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>
+                    <thead>
+                      <tr style={{ position: 'sticky', top: 0, zIndex: 3 }}>
+                        <th style={{ background: '#E8ECE9', border: '1px solid #D4DAD6', height: 24 }} />
+                        {excelPreviewColumnLetters.map((letter) => <th key={letter} style={{ background: '#E8ECE9', color: '#59645D', border: '1px solid #D4DAD6', height: 24, fontWeight: 500, textAlign: 'center' }}>{letter}</th>)}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                      <tr><th style={{ background: '#E8ECE9', border: '1px solid #D4DAD6', height: 38 }}>۵</th>
+                        {excelHeaders.map((header, index) => <th key={index} className="p-2 text-right font-bold" style={{ background: '#075B3B', color: '#fff', border: '1px solid #DCE5DF', whiteSpace: 'normal', minWidth: excelPreviewWidths[index], height: 38 }}>{header}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleExcelRows.map((row, rowIndex) => {
+                        const show = shows[excelPage * excelPageSize + rowIndex];
+                        return <tr key={excelPage * excelPageSize + rowIndex} style={{ background: rowIndex % 2 ? '#F8FAFC' : '#fff' }}>
+                          <th style={{ background: '#EEF1EF', color: '#59645D', border: '1px solid #DCE2DE', fontWeight: 400 }}>{(excelPage * excelPageSize + rowIndex + 6).toLocaleString('fa-IR')}</th>
+                          {row.map((value, columnIndex) => {
+                            const raw = String(value ?? '');
+                            const parts = raw.split(/\s*\|\s*/).filter(Boolean);
+                            return <td key={columnIndex} className="p-2 align-top" style={{ border: '1px solid #E2E8F0', maxWidth: excelPreviewWidths[columnIndex], whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', verticalAlign: 'top', lineHeight: 1.6, height: 58 }}>
+                              {raw ? renderExcelLinks(raw) : '—'}
+                            </td>;
+                          })}
+                        </tr>;
+                      })}
+                    </tbody>
+                  </table>
+                  ) : (
+                    <table style={{ width: 900, tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 13, color: '#172B22', direction: 'rtl' }}>
+                      <colgroup><col style={{ width: 270 }} /><col style={{ width: 630 }} /></colgroup>
+                      <thead><tr><th style={{ background: '#075B3B', color: '#fff', padding: 10, textAlign: 'right' }}>عنوان بخش</th><th style={{ background: '#075B3B', color: '#fff', padding: 10, textAlign: 'right' }}>اطلاعات کامل برنامه‌ها</th></tr></thead>
+                      <tbody>{shows.flatMap((show, showIndex) => {
+                        const fields: Array<[string, string]> = [
+                          ['نام برنامه', show.name || ''], ['شماره برنامه', String(show.num ?? '')], ['ژانر', cleanReportCategory(show.category || '')],
+                          ['کشور', show.country || ''], ['ساختار برنامه', show.format || ''], ['منبع', show.source || ''], ['اندازه', show.size || ''],
+                          ['تماشاگر', show.viewers || ''], ['سبک', show.style || ''], ['جلوه‌ها', show.effects || ''], ['چیدمان', show.layout || ''],
+                          ['عناصر', show.elements || ''], ['مصالح', show.materials || ''], ['رنگ‌ها', show.colors || ''], ['نورپردازی', show.lighting || ''],
+                          ['ظرفیت بهره‌برداری', show.operationalCapacity || ''], ['خلاصه / توضیحات دکور', show.summary || ''], ['توضیحات فارسی', show.descriptionFa || ''],
+                          ['برچسب‌ها', (show.tags || []).join('، ')], ['لینک یوتیوب', show.youtube || ''], ['IMDb', show.imdb || ''], ['ویکی‌پدیا', show.wikipedia || ''],
+                          ['متن انتشار', show.socialPost || ''],
+                          ['ویدئوها', (show.videos || []).join(' | ')], ['فیلم', show.isFilm ? 'بله' : 'خیر'], ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
+                        ];
+                        return [<tr key={'title-' + showIndex}><td colSpan={2} style={{ background: '#E8F1EC', fontWeight: 800, padding: 10, border: '1px solid #DCE5DF' }}>{(showIndex + 1).toLocaleString('fa-IR')} ـ {show.name || 'بدون نام'}</td></tr>, ...fields.map(([label, value], fieldIndex) => <tr key={showIndex + '-' + fieldIndex}><td style={{ background: '#F0F5F2', fontWeight: 700, padding: 9, border: '1px solid #E2E8F0', verticalAlign: 'top' }}>{label}</td><td style={{ padding: 9, border: '1px solid #E2E8F0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.8, verticalAlign: 'top' }}>{value ? renderExcelLinks(value) : '—'}</td></tr>)];
+                      })}</tbody>
+                    </table>
+                  )}
+                </div>
               </div>
-              <div className="p-3 flex items-center justify-between gap-3" style={{ background: '#F8FAFC', color: '#334155' }}>
-                <button
-                  onClick={() => setExcelPage((page) => Math.max(0, page - 1))}
-                  disabled={excelPage === 0}
-                  className="px-3 py-2 rounded-lg text-xs font-bold"
-                  style={{ background: excelPage === 0 ? '#E2E8F0' : '#D1FAE5', color: '#075B3B', opacity: excelPage === 0 ? 0.5 : 1 }}
-                >صفحه قبل</button>
-                <div className="text-xs">{'صفحه ' + (excelPage + 1).toLocaleString('fa-IR') + ' از ' + excelPageCount.toLocaleString('fa-IR') + ' — همهٔ ردیف‌ها در فایل خروجی هستند'}</div>
-                <button
-                  onClick={() => setExcelPage((page) => Math.min(excelPageCount - 1, page + 1))}
-                  disabled={excelPage >= excelPageCount - 1}
-                  className="px-3 py-2 rounded-lg text-xs font-bold"
-                  style={{ background: excelPage >= excelPageCount - 1 ? '#E2E8F0' : '#D1FAE5', color: '#075B3B', opacity: excelPage >= excelPageCount - 1 ? 0.5 : 1 }}
-                >صفحه بعد</button>
+              <div className="p-2 flex items-center justify-between gap-3 text-xs" style={{ background: '#F8F9FA', color: '#334155', borderTop: '1px solid #D7DCE0' }}>
+                <span className="px-3 py-1" style={{ background: '#fff', borderBottom: '2px solid #217346' }}>{excelSheet === 'archive' ? 'آرشیو برنامه‌ها' : 'جزئیات کامل برنامه‌ها'}</span>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => setExcelPage((page) => Math.max(0, page - 1))} disabled={excelPage === 0} className="px-3 py-2 rounded-lg text-xs font-bold" style={{ background: excelPage === 0 ? '#E2E8F0' : '#D1FAE5', color: '#075B3B', opacity: excelPage === 0 ? 0.5 : 1 }}>صفحه قبل</button>
+                  <span>{'صفحه ' + (excelPage + 1).toLocaleString('fa-IR') + ' از ' + excelPageCount.toLocaleString('fa-IR') + ' — همهٔ ردیف‌ها در فایل نهایی هستند'}</span>
+                  <button onClick={() => setExcelPage((page) => Math.min(excelPageCount - 1, page + 1))} disabled={excelPage >= excelPageCount - 1} className="px-3 py-2 rounded-lg text-xs font-bold" style={{ background: excelPage >= excelPageCount - 1 ? '#E2E8F0' : '#D1FAE5', color: '#075B3B', opacity: excelPage >= excelPageCount - 1 ? 0.5 : 1 }}>صفحه بعد</button>
+                </div>
               </div>
             </div>
           )}
-
           {downloadError && (
             <p role="alert" className="mt-3 text-sm" style={{ color: '#fca5a5' }}>{downloadError}</p>
           )}
@@ -9225,7 +9831,7 @@ function SettingsModal({
 
   const tabs = [
     { key: 'profile' as const,  label: t('settings.profile.edit'), icon: '👤' },
-    { key: 'users' as const,    label: t('settings.users.title'),  icon: '👥' },
+    { key: 'users' as const,    label: currentUser.role === 'manager' ? 'کاربران و دسترسی‌ها' : t('settings.users.title'),  icon: '👥' },
     { key: 'report' as const,   label: t('view.reports'),           icon: '📄' },
     { key: 'activity' as const, label: t('settings.activity.title'),icon: '📋' },
     { key: 'server' as const,   label: t('settings.server.title'),  icon: '🖥' },
@@ -10035,6 +10641,7 @@ const PERMISSION_LABELS: Record<string, { fa: string; en: string }> = {
   view_activity:   { fa: 'مشاهده گزارش فعالیت',  en: 'View activity log' },
   export_reports:  { fa: 'خروجی گزارش',          en: 'Export reports' },
   view_user_phone: { fa: 'مشاهده شماره همراه کاربران', en: 'View users’ phone numbers' },
+  view_user_details: { fa: 'مشاهده اطلاعات کامل کاربران', en: 'View full user profiles' },
 };
 
 function PermissionsPanel({ user, currentUser, onSaved }: {
@@ -10068,7 +10675,7 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
   // Managers may explicitly restrict an admin account; manager and super-admin roles stay fixed.
   const isSuper = user.isSuperAdmin;
   const canEditAdminPermissions = currentUser.role === 'manager' && user.role === 'admin' && !isSuper;
-  const isRoleFixed = user.role !== 'viewer' && !canEditAdminPermissions;
+  const isRoleFixed = user.role === 'viewer' || !canEditAdminPermissions;
 
   return (
     <div className="p-3 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)' }}>
@@ -10076,15 +10683,12 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
         {lang === 'fa' ? 'اختیارات دسترسی' : 'Permissions'}
         {isSuper && <span className="mr-2 text-[10px]" style={{ color: '#10b981' }}>({lang === 'fa' ? 'مدیر اصلی — همه اختیارات' : 'Super admin — all permissions'})</span>}
       </div>
-      {isRoleFixed && !isSuper && (
-        <div className="text-xs mb-2" style={{ color: 'rgba(244,255,255,0.65)' }}>
-          {lang === 'fa' ? 'دسترسی این نقش به‌صورت ثابت و بر اساس سطح نقش تعیین می‌شود.' : 'Permissions are fixed by this role.'}
-        </div>
-      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {Object.keys(PERMISSION_LABELS).filter(perm => canEditAdminPermissions || (user.role === 'viewer' && perm === 'export_reports')).map(perm => {
+        {Object.keys(PERMISSION_LABELS).filter(perm => (canEditAdminPermissions && perm !== 'view_user_phone') || (user.role === 'viewer' && perm === 'export_reports')).map(perm => {
           const label = lang === 'fa' ? PERMISSION_LABELS[perm].fa : PERMISSION_LABELS[perm].en;
-          const checked = isSuper || (isRoleFixed ? (user.role === 'admin' || user.role === 'manager') : perms.has(perm));
+          const checked = isSuper || (isRoleFixed
+            ? (user.role === 'admin' || user.role === 'manager' || (user.role === 'viewer' && perm === 'export_reports'))
+            : perms.has(perm));
           return (
             <label
               key={perm}
@@ -10109,7 +10713,7 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
           );
         })}
       </div>
-      {!isSuper && (
+      {!isSuper && !isRoleFixed && (
         <button
           onClick={handleSave}
           disabled={saving}
@@ -10136,6 +10740,10 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
   const [newUser, setNewUser] = useState({ username: '', password: '', role: 'viewer', name: '', jobTitle: '', deputy: '', phone: '' });
   const [creating, setCreating] = useState(false);
   const [showPw, setShowPw] = useState(false);
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('all');
+  const [userPage, setUserPage] = useState(0);
+  const userPageSize = 10;
 
   const load = async () => {
     setLoading(true);
@@ -10251,15 +10859,36 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
   };
 
   const roleLabel: Record<string, string> = { admin: 'ادمین', manager: 'مدیر', viewer: 'کاربر مشاهده‌گر' };
+  const filteredUsers = useMemo(() => {
+    const query = userSearch.trim().toLocaleLowerCase();
+    return users.filter((u) => {
+      const matchesRole = userRoleFilter === 'all' || u.role === userRoleFilter;
+      const haystack = [u.name, u.username, u.phone, u.jobTitle, u.deputy].filter(Boolean).join(' ').toLocaleLowerCase();
+      return matchesRole && (!query || haystack.includes(query));
+    });
+  }, [users, userSearch, userRoleFilter]);
+  const userPageCount = Math.max(1, Math.ceil(filteredUsers.length / userPageSize));
+  const visibleUsers = filteredUsers.slice(userPage * userPageSize, (userPage + 1) * userPageSize);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div>
-        <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>👥 مدیریت کاربران</h3>
+        <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>
+          {currentUser.role === 'manager' ? '👑 پنل مدیریت کاربران و اطلاعات حساب‌ها' : '👥 مدیریت کاربران'}
+        </h3>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          افزودن، حذف یا تغییر نقش کاربران سیستم. نقش‌ها: ادمین و مدیر (دسترسی مدیریتی متناسب با نقش)، کاربر مشاهده‌گر (فقط امکانات مجاز مشاهده).
+          افزودن، حذف یا تغییر نقش کاربران سیستم. مدیر می‌تواند اطلاعات کامل پروفایل همه کاربران را ببیند و تعیین کند کدام ادمین اجازه مشاهده این اطلاعات را داشته باشد.
         </p>
       </div>
+      {currentUser.role === 'manager' && (
+        <div className="p-4 rounded-xl" style={{ background: 'rgba(16,185,129,0.10)', border: '1px solid rgba(110,231,183,0.25)' }}>
+          <div className="font-bold text-sm mb-1" style={{ color: '#a7f3d0' }}>🔐 کنترل محرمانگی اطلاعات کاربران</div>
+          <p className="text-xs leading-7" style={{ color: 'rgba(244,255,255,0.82)' }}>
+            مدیر اصلی به همه بخش‌ها، تنظیمات و اطلاعات غیرمحرمانه حساب‌ها دسترسی کامل دارد و اختیارش به مجوزهای ذخیره‌شده وابسته نیست. اطلاعات کامل کاربران به‌صورت پیش‌فرض برای مدیر قابل مشاهده است؛ برای هر ادمین می‌توانی از بخش «اختیارات دسترسی» گزینه «مشاهده اطلاعات کامل کاربران» را جداگانه فعال یا غیرفعال کنی.
+            رمز عبور اصلی کاربران به‌صورت هش‌شده ذخیره می‌شود و قابل مشاهده نیست؛ در صورت نیاز فقط می‌توانی آن را بازنشانی کنی.
+          </p>
+        </div>
+      )}
 
       {/* Add new user form */}
       <div
@@ -10428,9 +11057,29 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
 
       {/* Users list */}
       <div>
-        <h4 className="font-bold text-sm mb-2" style={{ color: '#f0fdf4' }}>
-          کاربران فعلی ({users.length.toLocaleString('fa-IR')})
-        </h4>
+        <div className="flex items-center justify-between gap-3 mb-2">
+          <h4 className="font-bold text-sm" style={{ color: '#f0fdf4' }}>
+            کاربران ({filteredUsers.length.toLocaleString('fa-IR')} از {users.length.toLocaleString('fa-IR')})
+          </h4>
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            className="px-3 py-1.5 rounded-lg text-xs font-bold"
+            style={{ background: 'rgba(16,185,129,0.14)', color: '#6ee7b7', border: '1px solid rgba(16,185,129,0.3)', opacity: loading ? 0.55 : 1 }}
+            aria-label="به‌روزرسانی فهرست کاربران"
+          >
+            {loading ? 'در حال دریافت…' : '↻ به‌روزرسانی'}
+          </button>
+        </div>
+        {!loading && !error && (
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_180px] gap-2 mb-3">
+            <input value={userSearch} onChange={(e) => { setUserSearch(e.target.value); setUserPage(0); }} placeholder="جست‌وجو بر اساس نام، نام کاربری، تلفن یا سمت…" aria-label="جست‌وجوی کاربران" className="w-full rounded-lg px-3 py-2 text-sm" style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.18)', color: '#f0fdf4', outline: 'none' }} />
+            <select value={userRoleFilter} onChange={(e) => { setUserRoleFilter(e.target.value); setUserPage(0); }} aria-label="فیلتر نقش کاربران" className="rounded-lg px-3 py-2 text-sm" style={{ background: '#123526', border: '1px solid rgba(255,255,255,0.18)', color: '#f0fdf4' }}>
+              <option value="all">همه نقش‌ها</option><option value="manager">مدیر</option><option value="admin">ادمین</option><option value="viewer">کاربر مشاهده‌گر</option>
+            </select>
+          </div>
+        )}
         {loading && (
           <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>در حال بارگذاری...</div>
         )}
@@ -10441,24 +11090,24 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
         )}
         {!loading && !error && (
           <div className="space-y-2">
-            {users.map((u) => (
+            {visibleUsers.map((u) => (
               <div
                 key={u.id}
-                className="p-3 rounded-xl flex items-center gap-3 flex-wrap"
+                className="p-4 rounded-xl flex items-start gap-4 flex-wrap"
                 style={{ background: u.isActive === false ? 'rgba(107, 143, 122, 0.08)' : 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.15)', opacity: u.isActive === false ? 0.6 : 1 }}
               >
                 <div
-                  className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 font-bold text-sm"
+                  className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 font-bold text-sm overflow-hidden"
                   style={{
                     background: u.role === 'admin' ? 'rgba(220, 38, 38, 0.15)' : u.role === 'manager' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(13, 124, 74, 0.15)',
                     color: u.role === 'admin' ? '#dc2626' : u.role === 'manager' ? '#d97706' : '#0d7c4a',
                     border: `1px solid ${u.role === 'admin' ? 'rgba(220, 38, 38, 0.35)' : u.role === 'manager' ? 'rgba(245, 158, 11, 0.35)' : 'rgba(13, 124, 74, 0.35)'}`,
                   }}
                 >
-                  {(u.name || u.username).charAt(0).toUpperCase()}
+                  {u.avatar ? <img src={u.avatar} alt={u.name || u.username} className="w-full h-full object-cover" /> : (u.name || u.username).charAt(0).toUpperCase()}
                 </div>
-                <div className="flex-1 min-w-0">
-                  <div className="font-bold text-sm flex items-center gap-2" style={{ color: '#f0fdf4' }} title={u.username}>
+                <div className="flex-1 min-w-[260px]">
+                  <div className="font-bold text-base leading-7 flex flex-wrap items-center gap-2" style={{ color: '#f0fdf4' }} title={u.username}>
                     {u.name || u.username}
                     {u.isSuperAdmin && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold" style={{ background: 'rgba(16, 185, 129, 0.25)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.4)' }}>👑 مدیر اصلی</span>
@@ -10471,6 +11120,16 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     )}
                   </div>
                   <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }} dir="ltr">@{u.username}</div>
+                  <div className="text-sm mt-2 leading-7 flex flex-wrap gap-x-4 gap-y-2" style={{ color: 'rgba(244, 255, 255, 0.78)' }}>
+                    {u.phone ? <span dir="ltr">📱 {u.phone}</span> : <span style={{ color: 'rgba(255,255,255,0.42)' }}>شماره تماس ثبت نشده</span>}
+                    {u.jobTitle ? <span>💼 {u.jobTitle}</span> : null}
+                    {u.deputy ? <span>🏢 {u.deputy}</span> : null}
+                  </div>
+                  <div className="text-xs mt-2 leading-6 flex flex-wrap gap-x-4 gap-y-1.5" style={{ color: 'rgba(244, 255, 255, 0.62)' }}>
+                    <span>آخرین ورود: {u.lastSeen ? new Date(u.lastSeen * 1000).toLocaleString('fa-IR') : 'ثبت نشده'}</span>
+                    <span>ایجاد حساب: {u.createdAt ? new Date(u.createdAt * 1000).toLocaleDateString('fa-IR') : 'نامشخص'}</span>
+                    <span style={{ color: u.online ? '#6ee7b7' : 'rgba(244,255,255,0.45)' }}>{u.online ? '● آنلاین' : '○ آفلاین'}</span>
+                  </div>
                   {u.permissions && u.permissions.length > 0 && u.role === 'admin' && !u.isSuperAdmin && (
                     <div className="text-[10px] mt-1" style={{ color: 'rgba(244, 255, 255, 0.5)' }}>
                       اختیارات: {u.permissions.length} مورد
@@ -10575,6 +11234,13 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
               )}
               </div>
             ))}
+            {filteredUsers.length === 0 && <div className="p-4 rounded-xl text-center text-sm" style={{ background: 'rgba(255,255,255,0.05)', color: 'rgba(244,255,255,0.7)' }}>کاربری با این مشخصات پیدا نشد.</div>}
+          </div>
+        )}
+        {!loading && !error && filteredUsers.length > userPageSize && (
+          <div className="flex items-center justify-between gap-3 mt-3 text-xs" style={{ color: 'rgba(244,255,255,0.75)' }}>
+            <span>{`نمایش ${(userPage * userPageSize + 1).toLocaleString('fa-IR')} تا ${Math.min((userPage + 1) * userPageSize, filteredUsers.length).toLocaleString('fa-IR')} از ${filteredUsers.length.toLocaleString('fa-IR')}`}</span>
+            <div className="flex items-center gap-2"><button type="button" disabled={userPage === 0} onClick={() => setUserPage((p) => Math.max(0, p - 1))} className="px-3 py-2 rounded-lg" style={{ background: 'rgba(16,185,129,0.14)', color: '#a7f3d0', opacity: userPage === 0 ? 0.4 : 1 }}>قبلی</button><span>{(userPage + 1).toLocaleString('fa-IR')} / {userPageCount.toLocaleString('fa-IR')}</span><button type="button" disabled={userPage >= userPageCount - 1} onClick={() => setUserPage((p) => Math.min(userPageCount - 1, p + 1))} className="px-3 py-2 rounded-lg" style={{ background: 'rgba(16,185,129,0.14)', color: '#a7f3d0', opacity: userPage >= userPageCount - 1 ? 0.4 : 1 }}>بعدی</button></div>
           </div>
         )}
       </div>
@@ -10587,18 +11253,23 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
   const { t } = useLang();
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activityQuery, setActivityQuery] = useState('');
 
-  useEffect(() => {
-    let cancelled = false;
-    api.getActivity(100).then((data) => {
-      if (!cancelled) setLogs(data);
-    }).catch(() => {
+  const load = async () => {
+    setLoading(true);
+    try {
+      const data = await api.getActivity(200);
+      setLogs(data);
+    } catch {
       // Non-admin users may not have access to the activity log.
-    }).finally(() => {
-      if (!cancelled) setLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, []);
+      setLogs([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize the activity panel from the API.
+  useEffect(() => { void load(); }, []);
 
   const actionLabels: Record<string, string> = {
     create_user: 'ساخت کاربر',
@@ -10606,7 +11277,23 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     delete_user: 'حذف کاربر',
     suspend_user: 'تعلیق کاربر',
     activate_user: 'فعال‌سازی کاربر',
+    login: 'ورود موفق',
+    logout: 'خروج از سامانه',
+    profile_updated: 'به‌روزرسانی پروفایل',
+    change_password: 'تغییر رمز عبور',
+    restore_show_field: 'بازیابی یک فیلد برنامه',
+    view_show: 'مشاهده برنامه',
+    open_show_details: 'مشاهده جزئیات برنامه',
+    export_pdf: 'دریافت گزارش PDF',
+    export_excel: 'دریافت گزارش Excel',
+    publish_show: 'انتشار برنامه',
   };
+
+  const filteredLogs = logs.filter((log) => {
+    const haystack = [log.user_name, log.username, log.user_role, log.action, log.details, log.target_type, log.target_id]
+      .map(value => String(value ?? '')).join(' ').toLocaleLowerCase();
+    return haystack.includes(activityQuery.trim().toLocaleLowerCase());
+  });
 
   const formatTime = (ts: number) => {
     if (!ts) return '';
@@ -10617,25 +11304,44 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div>
-        <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>📋 گزارش فعالیت</h3>
+        <div className="flex items-center justify-between gap-3 mb-1">
+          <h3 className="text-base font-bold" style={{ color: '#f0fdf4' }}>📋 گزارش فعالیت</h3>
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            className="px-3 py-1.5 rounded-lg text-xs font-bold"
+            style={{ background: 'rgba(16,185,129,0.14)', color: '#6ee7b7', border: '1px solid rgba(16,185,129,0.3)', opacity: loading ? 0.55 : 1 }}
+          >
+            {loading ? 'در حال دریافت…' : '↻ به‌روزرسانی'}
+          </button>
+        </div>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          آخرین تغییرات اعمال‌شده توسط کاربران سیستم.
+          تاریخچه ورود و خروج، مشاهده برنامه‌ها، دریافت گزارش، انتشار و تغییر اطلاعات کاربران؛ حداکثر ۲۰۰ رویداد اخیر.
         </p>
+        <input
+          type="search"
+          value={activityQuery}
+          onChange={(e) => setActivityQuery(e.target.value)}
+          placeholder="جست‌وجو در نام کاربر، عملیات، جزئیات یا شناسه هدف…"
+          className="mt-3 w-full rounded-xl px-3 py-2 text-sm"
+          style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#f0fdf4', outline: 'none' }}
+        />
       </div>
 
       {loading && (
         <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>در حال بارگذاری...</div>
       )}
 
-      {!loading && logs.length === 0 && (
+      {!loading && filteredLogs.length === 0 && (
         <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.5)' }}>
-          هیچ فعالیتی ثبت نشده است.
+          {logs.length === 0 ? 'هیچ فعالیتی ثبت نشده است.' : 'فعالیتی با این عبارت پیدا نشد.'}
         </div>
       )}
 
-      {!loading && logs.length > 0 && (
+      {!loading && filteredLogs.length > 0 && (
         <div className="space-y-2 max-h-96 overflow-y-auto" style={{ scrollbarWidth: 'thin' }}>
-          {logs.map((log) => (
+          {filteredLogs.map((log) => (
             <div
               key={log.id}
               className="p-3 rounded-xl flex items-start gap-3"
@@ -10667,7 +11373,11 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
                   {log.details}
                 </div>
                 <div className="text-[10px] mt-1" style={{ color: 'rgba(244, 255, 255, 0.4)' }}>
-                  {log.username} • {formatTime(log.created_at)}
+                  <span className="inline-flex items-center gap-2">
+                    {log.user_avatar ? <img src={log.user_avatar} alt="" className="w-5 h-5 rounded-full object-cover" /> : null}
+                    <span>{log.user_name || log.username}{log.user_role ? ' · ' + (log.user_role === 'manager' ? 'مدیر' : log.user_role === 'admin' ? 'ادمین' : 'بیننده') : ''}</span>
+                    <span>• {formatTime(log.created_at)}</span>
+                  </span>
                 </div>
               </div>
             </div>

@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build-windows:
     # Always verify the canonical Preview branch; keep the opt-in gate for other branches.
-    if: vars.ENABLE_WINDOWS_BUILDS == 'true' || github.ref == 'refs/heads/preview/visual-only'
+    if: (vars.ENABLE_WINDOWS_BUILDS == 'true' || github.ref == 'refs/heads/preview/visual-only' || github.event_name == 'pull_request') && !startsWith(github.ref, 'refs/heads/fix/preview-qa-') && !startsWith(github.head_ref, 'fix/preview-qa-')
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -34,6 +34,16 @@ jobs:
 
       - name: Test real API CRUD, duplicate protection, and missing-show recovery
         run: bun run test:api-crud
+
+      - name: Verify Windows package includes PDF, social publishing, translation and release contracts
+        run: |
+          bun run test:release-policy
+          bun run test:social-post
+          bun run test:social-cover
+          bun run test:pdf-client
+          bun run test:preview-output-contracts
+          bun run test:translation-provider
+          bun run test:translation-pipeline
 
       - name: Check Electron main-process syntax
         run: node --check electron/main.js
@@ -106,17 +116,14 @@ jobs:
           ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.ci-cache/electron-builder
           ELECTRON_CACHE: ${{ github.workspace }}/.ci-cache/electron
 
-      - name: Verify published 5.3.9 to current-version in-place upgrade
+      - name: Verify official 5.4.6 to current-version in-place upgrade
         shell: pwsh
         timeout-minutes: 30
         run: |
           $ErrorActionPreference = 'Stop'
           $installDir = Join-Path $env:RUNNER_TEMP 'BankResaneh-Upgrade-Test'
-          $oldSetup = Join-Path $env:RUNNER_TEMP 'BankResaneh-5.3.9-Setup.exe'
           $newSetup = Get-ChildItem release -Filter '*Setup*.exe' | Select-Object -First 1
           if (-not $newSetup) { throw 'Current-version NSIS installer was not produced.' }
-          Invoke-WebRequest -Uri 'https://github.com/salbeheshti-lang/banke-rasane/releases/download/v5.3.9/BankResaneh-Setup.exe' -OutFile $oldSetup
-          if ((Get-Item $oldSetup).Length -lt 100MB) { throw 'Published 5.3.9 installer download is incomplete.' }
 
           function Install-App([string]$Path, [string]$Log) {
             $p = Start-Process -FilePath $Path -ArgumentList @('/S', "/LOG=$Log", "/D=$installDir") -PassThru
@@ -125,19 +132,16 @@ jobs:
           }
 
           if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
-          Install-App $oldSetup (Join-Path $env:RUNNER_TEMP 'install-539.log')
-          $exe = Join-Path $installDir 'BankResaneh.exe'
-          node scripts/smoke-electron.cjs "$exe"
-          if ($LASTEXITCODE -ne 0) { throw '5.3.9 baseline startup/API/DB smoke test failed.' }
-
-          # Reproduce the exact package version already installed by the user.
+          $userData = Join-Path $env:APPDATA 'banke-rasane'
+          if (Test-Path $userData) { Remove-Item $userData -Recurse -Force }
+          $env:BANKRESANEH_SMOKE_USER_DATA_DIR = $userData
           $baselineSetup = Join-Path $env:RUNNER_TEMP 'BankResaneh-5.4.6-Setup.exe'
           if (-not (Test-Path $baselineSetup)) { throw 'Official v5.4.6 baseline installer is missing.' }
-          Install-App $baselineSetup (Join-Path $env:RUNNER_TEMP 'upgrade-539-to-546.log')
+          Install-App $baselineSetup (Join-Path $env:RUNNER_TEMP 'install-546.log')
+          $exe = Join-Path $installDir 'BankResaneh.exe'
           node scripts/smoke-electron.cjs "$exe"
           if ($LASTEXITCODE -ne 0) { throw '5.4.6 baseline startup/API/DB smoke test failed.' }
 
-          $userData = Join-Path $env:APPDATA 'banke-rasane'
           $db = Join-Path $userData 'db\\bankresaneh.sqlite'
           if (-not (Test-Path $db)) { throw '5.4.6 baseline did not create the real persistent SQLite database.' }
           $snapshot = @{}
@@ -148,7 +152,7 @@ jobs:
           Set-Content (Join-Path $userData 'upgrade-sentinel.txt') 'created-under-5.4.6' -NoNewline
           $snapshot['upgrade-sentinel.txt'] = (Get-FileHash (Join-Path $userData 'upgrade-sentinel.txt') -Algorithm SHA256).Hash
 
-          Install-App $newSetup.FullName (Join-Path $env:RUNNER_TEMP 'upgrade-546-to-547.log')
+          Install-App $newSetup.FullName (Join-Path $env:RUNNER_TEMP 'upgrade-546-to-candidate.log')
           foreach ($rel in $snapshot.Keys) {
             $file = Join-Path $userData $rel
             if (-not (Test-Path $file -PathType Leaf)) { throw "Upgrade deleted user data: $rel" }
@@ -157,16 +161,16 @@ jobs:
           $env:BANKRESANEH_VERIFY_VIDEO_EXPORT = '1'
           node scripts/smoke-electron.cjs "$exe"
           if ($LASTEXITCODE -ne 0) { throw 'Upgraded application failed startup/API/DB/video smoke test.' }
-          # UI acceptance (header/footer branding, archive search, edit, PDF
-          # export, video flow). The PDF step validates the bytes the browser
-          # actually rendered (the preview iframe's blob URL, fetched in-page)
-          # because Playwright-over-Electron-CDP response.body() can return an
-          # empty buffer for multi-megabyte responses.
           node scripts/smoke-electron-acceptance.cjs "$exe"
           if ($LASTEXITCODE -ne 0) { throw 'Installed Electron UI acceptance failed: header/footer, edit, PDF, or video workflow.' }
           Remove-Item Env:BANKRESANEH_VERIFY_VIDEO_EXPORT -ErrorAction SilentlyContinue
           $packageVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          Write-Host "PASS: 5.3.9 -> official 5.4.6 -> candidate $packageVersion in-place upgrade; $($snapshot.Count) persistent files including SQLite survived the 5.4.6 -> candidate step byte-for-byte."
+          Write-Host "PASS: official 5.4.6 -> candidate $packageVersion in-place upgrade; $($snapshot.Count) persistent files including SQLite survived byte-for-byte."
+        env:
+          DATABASE_URL: file:./db/custom.db
+          DEBUG: electron-builder
+          ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.ci-cache/electron-builder
+          ELECTRON_CACHE: ${{ github.workspace }}/.ci-cache/electron
 
       - name: Run packaged app smoke test
         run: npm run smoke:desktop

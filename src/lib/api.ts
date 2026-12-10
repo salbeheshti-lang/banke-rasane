@@ -66,8 +66,10 @@ export function getApiUrl(path: string, baseOverride?: string): string {
   const stored = getStoredApiBase();
   const selected = (isHostedPreview() ? '' : (baseOverride ?? stored ?? '')).trim();
   const base = (selected || getApiBase()).replace(/\/+$/, '');
+  // Only the Space-Z gateway uses XTransformPort. An empty browser port
+  // is normal for HTTPS Render/Cloudflare hosts and must not trigger it.
   const isGatewayHost = typeof window !== 'undefined'
-    && (window.location.port === '81' || window.location.port === '' || window.location.port === '443' || window.location.hostname.includes('space-z.ai'));
+    && (window.location.port === '81' || window.location.hostname.includes('space-z.ai'));
   const isCurrentGateway = typeof window !== 'undefined' && isGatewayHost && base === window.location.origin;
   if (isCurrentGateway) {
     const separator = cleanPath.includes('?') ? '&' : '?';
@@ -95,8 +97,18 @@ export function getCachedCurrentUser(): User | null {
   if (typeof window === 'undefined') return null;
   try {
     const value = JSON.parse(localStorage.getItem(USER_CACHE_KEY) || 'null');
-    if (!value || typeof value.id !== 'number' || !['admin', 'manager', 'editor', 'viewer'].includes(value.role)) return null;
-    return value as User;
+    if (!value || typeof value.id !== 'number') return null;
+    const role = value.role === 'editor' ? 'viewer' : value.role;
+    if (!['admin', 'manager', 'viewer'].includes(role)) return null;
+    const normalized = {
+      ...value,
+      role,
+      permissions: value.role === 'editor'
+        ? (Array.isArray(value.permissions) && value.permissions.includes('export_reports') ? ['export_reports'] : [])
+        : value.permissions,
+    };
+    if (value.role === 'editor') localStorage.setItem(USER_CACHE_KEY, JSON.stringify(normalized));
+    return normalized as User;
   } catch {
     return null;
   }
@@ -112,7 +124,7 @@ export function getShowImageUrl(showNum: number, imageRevision?: string | number
 export interface User {
   id: number;
   username: string;
-  role: 'admin' | 'manager' | 'editor' | 'viewer';
+  role: 'admin' | 'manager' | 'viewer';
   name: string;
   jobTitle?: string;
   deputy?: string;
@@ -322,6 +334,16 @@ export const api = {
   async updateShow(show: any) {
     return request(getApiUrl('api/shows/' + encodeURIComponent(show.num)), { method: 'PUT', body: JSON.stringify(show) });
   },
+  async getShowHistory(num: number) {
+    return request<{ revisions: Array<{ id: number; showNum: number; username: string; createdAt: number; changedFields: string[]; before: Record<string, any>; after: Record<string, any> }> }>(
+      getApiUrl('api/shows/' + encodeURIComponent(num) + '/history')
+    );
+  },
+  async restoreShowField(num: number, revisionId: number, field: string) {
+    return request<{ show: any }>(getApiUrl('api/shows/' + encodeURIComponent(num) + '/history'), {
+      method: 'POST', body: JSON.stringify({ revisionId, field }),
+    });
+  },
   async deleteShow(num: number) { return request(getApiUrl('api/shows?num=' + encodeURIComponent(num)), { method: 'DELETE' }); },
   async fetchImage(data: { num: number; imdb?: string; wikipedia?: string; name?: string }) {
     return request(getApiUrl('api/fetch-image'), { method: 'POST', body: JSON.stringify(data) });
@@ -394,7 +416,7 @@ export const api = {
       { method: 'DELETE' }
     );
   },
-  async getUsers() { const data = await request<{ users: User[] }>(getApiUrl('api/users')); return data.users || []; },
+  async getUsers() { const data = await request<{ users: User[] }>(getApiUrl('api/users'), { cache: 'no-store' }); return data.users || []; },
   async getCurrentUser(signal?: AbortSignal): Promise<User | null> {
     if (typeof window === 'undefined' || !localStorage.getItem(TOKEN_KEY)) return null;
     try {
@@ -441,7 +463,7 @@ export const api = {
   },
   async getActivity(limit?: number) {
     const url = getApiUrl('api/activity') + (limit ? '?limit=' + limit : '');
-    const data = await request<{ logs: any[] }>(url);
+    const data = await request<{ logs: any[] }>(url, { cache: 'no-store' });
     return data.logs || [];
   },
   async trackAnalytics(action: string, targetType = 'show', targetId = '', details = '') {
