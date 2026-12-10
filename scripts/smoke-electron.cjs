@@ -189,7 +189,12 @@ async function waitFor(url, label, timeoutMs = 90000) {
       }
     }
     if (ownsSmokeUserDataDir) {
+      // Caller-provided profiles belong to the caller (the upgrade test snapshots
+    // the real v5.4.6 database before installing the candidate). Only clean up
+    // profiles that this standalone smoke run created itself.
+    if (!suppliedSmokeUserDataDir) {
       try { fs.rmSync(smokeUserDataDir, { recursive: true, force: true }); } catch {}
+    }
     }
   }
 })();
