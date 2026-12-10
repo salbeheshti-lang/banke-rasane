@@ -63,7 +63,10 @@ assert.equal(overlayAlpha[3], 0, 'video logo overlay background must remain tran
 
 const videoSource = await readFile(new URL('../mini-services/api-service/video-transcode.mjs', import.meta.url), 'utf8');
 assert(videoSource.includes('export async function brandVideoForSocial'), 'video branding must be implemented as a separate social-export pass');
-assert(videoSource.includes('drawbox=x=iw*0.0073'), 'video export must burn in the proportional gold frame');
+assert(videoSource.includes('scale=1280:720:force_original_aspect_ratio=increase'), 'social video background must fill a 1280x720 16:9 canvas');
+assert(videoSource.includes('scale=1280:720:force_original_aspect_ratio=decrease'), 'social video foreground must preserve its source aspect ratio inside the 16:9 canvas');
+assert(videoSource.includes('overlay=(W-w)/2:(H-h)/2,setsar=1'), 'social video must be centered on a square-pixel 16:9 canvas without stretching');
+assert(videoSource.includes('drawbox=x=iw*0.0073'), 'video export must burn in the proportional gold frame after 16:9 normalization');
 assert(videoSource.includes('overlay=x=(W-w)/2'), 'video export must center the official logo strip at the bottom');
 assert(videoSource.includes("'-crf', '25'"), 'social video branding must re-encode video to burn in the frame and logos');
 
