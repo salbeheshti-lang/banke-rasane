@@ -42,6 +42,11 @@ jobs:
       - name: Test 100 GiB local media storage quota and path safety
         run: bun run test:media-storage
 
+      - name: Test Backblaze B2 S3-compatible storage adapter
+        run: |
+          node --check mini-services/api-service/backblaze-b2-storage.mjs
+          bun run test:b2-storage
+
       - name: Test Persian ZWNJ and ambiguous-word preservation
         run: bun run test:persian-text
 
