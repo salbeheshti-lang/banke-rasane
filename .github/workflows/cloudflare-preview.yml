@@ -25,17 +25,17 @@ concurrency:
 
 jobs:
   validate-and-deploy-preview:
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.ref == 'fix/preview-real-acceptance-2026-12-08' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
       - name: Check deployment configuration
+        if: github.event_name != 'pull_request'
         id: config
         shell: bash
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          API_BASE: https://bankresaneh-preview-api-qa-elit.onrender.com
-          API_ALLOWLIST: https://bankresaneh-preview-api-qa-elit.onrender.com
+          API_BASE: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
+          API_ALLOWLIST: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
         run: |
           missing=()
           [[ -n "$CF_TOKEN" ]] || missing+=("CLOUDFLARE_API_TOKEN (GitHub Secret)")
@@ -63,7 +63,7 @@ jobs:
         run: bun run cloudflare:build
         env:
           DATABASE_URL: file:./db/custom.db
-          NEXT_PUBLIC_BANKRESANEH_API_BASE: https://bankresaneh-preview-api-qa-elit.onrender.com
+          NEXT_PUBLIC_BANKRESANEH_API_BASE: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
 
       - name: Verify exact organization branding and required UI features in the build
         run: node scripts/test-preview-branding.cjs
@@ -78,22 +78,35 @@ jobs:
       - name: Verify real browser PDF output and cross-feature contracts
         run: bun run test:social-post && bun run test:social-cover && bun run test:pdf-client && bun run test:preview-output-contracts && bun run test:translation-provider && bun run test:translation-pipeline
 
-      - name: Deploy isolated preview Worker
-        if: steps.config.outputs.ready == 'true'
+      - name: Apply D1 migrations to the selected environment
+        if: github.event_name != 'pull_request'
         run: |
-          bunx wrangler deploy --name bankresaneh-visual-preview-qa \
-            --var "BANKRESANEH_API_BASE:${BANKRESANEH_API_BASE}" \
-            --var "BANKRESANEH_ALLOWED_API_ORIGINS:${BANKRESANEH_ALLOWED_API_ORIGINS}"
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            bunx wrangler d1 migrations apply bankresaneh-central --remote
+          else
+            bunx wrangler d1 migrations apply bankresaneh-central-qa --env qa --remote
+          fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          BANKRESANEH_API_BASE: https://bankresaneh-preview-api-qa-elit.onrender.com
-          BANKRESANEH_ALLOWED_API_ORIGINS: https://bankresaneh-preview-api-qa-elit.onrender.com
+
+      - name: Deploy the selected Cloudflare Worker
+        if: steps.config.outputs.ready == 'true' && github.event_name != 'pull_request'
+        run: |
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            bunx wrangler deploy
+          else
+            bunx wrangler deploy --env qa
+          fi
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Verify live Cloudflare Preview, static asset transfer, and connected test API
+        if: github.event_name != 'pull_request'
         shell: bash
         env:
-          WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
-          API_BASE: https://bankresaneh-preview-api-qa-elit.onrender.com
+          WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.bankresaneh.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
+          API_BASE: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
+          EXPECTED_D1_NAME: ${{ github.ref == 'refs/heads/main' && 'bankresaneh-central' || 'bankresaneh-central-qa' }}
         run: |
           set -euo pipefail
           API_BASE="${API_BASE%/}"
@@ -105,7 +118,7 @@ jobs:
           curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/offline.html" -o /tmp/bankresaneh-preview-offline.html
 
           curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/api/central/health" -o /tmp/bankresaneh-central-health.json
-          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-central-health.json','utf8'));if(h.status!=='ok'||h.provider!=='cloudflare-d1'||h.applicationTables<15||h.dataImported!==false)throw Error('Cloudflare D1 binding health check failed: '+JSON.stringify(h));console.log('Cloudflare D1 binding healthy; schema ready; no live data imported.');"
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-central-health.json','utf8'));if(h.status!=='ok'||h.provider!=='cloudflare-d1'||h.database!==process.env.EXPECTED_D1_NAME||h.applicationTables<15||h.dataImported!==false)throw Error('Cloudflare D1 binding health check failed: '+JSON.stringify(h));console.log('Cloudflare D1 binding healthy; schema ready; no live data imported.');"
 
           # Discover the actual CSS chunk referenced by the deployed HTML,
           # then download and validate CSS and both local font binaries.
@@ -140,10 +153,11 @@ jobs:
         run: bunx playwright install --with-deps chromium
 
       - name: Verify live preview in a real Chromium browser
+        if: github.event_name != 'pull_request'
         run: node scripts/test-live-preview-browser.cjs
         env:
-          WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
-          API_BASE: https://bankresaneh-preview-api-qa-elit.onrender.com
+          WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.bankresaneh.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
+          API_BASE: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
           # The isolated API bootstrap always creates this exact account.
           PREVIEW_ADMIN_USERNAME: admin
           PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
