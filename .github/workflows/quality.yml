@@ -45,6 +45,9 @@ jobs:
       - name: Test additive D1 schema parity and resumable import ledger
         run: bun run test:d1-migration
 
+      - name: Test secure SQLite migration manifest
+        run: bun run test:migration-manifest
+
       - name: Test Persian ZWNJ and ambiguous-word preservation
         run: bun run test:persian-text
 
