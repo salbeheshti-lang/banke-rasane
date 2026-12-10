@@ -1952,7 +1952,8 @@ const server = Bun.serve({
         return json({ error: 'مجوز مهاجرت معتبر نیست' }, 403, req);
       }
       try {
-        return json({ manifest: buildMigrationManifest(db) }, req);
+        const mediaFiles = await mediaStorage.manifest();
+        return json({ manifest: buildMigrationManifest(db), mediaFiles }, req);
       } catch (error) {
         console.error('[migration-manifest] failed:', error?.name || 'Error');
         return json({ error: 'تهیه فراداده مهاجرت ناموفق بود' }, 500, req);
