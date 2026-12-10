@@ -8,11 +8,8 @@ const TABLES = Object.freeze([
   ['user_suggestions', ['id']],
   ['activity_log', ['id']],
   ['show_revisions', ['id']],
-  ['login_rate_limits', ['ip_hash']],
-  ['translation_rate_buckets', ['user_id']],
   ['social_bot_credentials', ['user_id', 'platform']],
   ['social_official_publishers', ['user_id']],
-  ['social_publish_rate_limits', ['user_id']],
   ['app_migrations', ['id']],
   ['seeded_shows', ['num']],
 ]);
