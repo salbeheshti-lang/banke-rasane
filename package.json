@@ -43,6 +43,7 @@
     "test:persian-text": "bun scripts/test-persian-text.mjs",
     "test:release-policy": "node scripts/test-release-policy.cjs",
     "test:search-normalization": "bun scripts/test-search-normalization.mjs",
+    "test:migration-manifest": "bun mini-services/api-service/migration-manifest.test.mjs",
     "test:smart-assistant-ui": "node scripts/test-smart-assistant-ui.cjs"
   },
   "dependencies": {
@@ -163,7 +164,8 @@
           "media-storage.mjs",
           "backblaze-b2-storage.mjs",
           "social-cover.mjs",
-          "social-post-text.mjs"
+          "social-post-text.mjs",
+          "migration-manifest.mjs"
         ]
       },
       {
