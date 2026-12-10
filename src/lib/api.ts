@@ -1,5 +1,5 @@
 // API client for BankResaneh API
-import { centralLogin, deriveCentralPasswordCredential } from '@/lib/central-auth-client';
+import { centralChangePassword, centralLogin, deriveCentralPasswordCredential } from '@/lib/central-auth-client';
 
 const TOKEN_KEY = 'bankresaneh_token';
 const USER_CACHE_KEY = 'bankresaneh_user';
@@ -365,6 +365,15 @@ export const api = {
   },
   async getPermissionsCentral() {
     return centralRequest<{ permissions: string[] }>('/permissions');
+  },
+  async getProfileCentral() {
+    return centralRequest('/profile');
+  },
+  async updateProfileCentral(data: { username?: string; name?: string; jobTitle?: string; deputy?: string; avatar?: string; phone?: string }) {
+    return centralRequest('/profile', { method: 'PUT', body: JSON.stringify(data) });
+  },
+  async changePasswordCentral(oldPassword: string, newPassword: string) {
+    return centralChangePassword(oldPassword, newPassword);
   },
   async getUsersCentral() {
     return centralRequest<{ users: any[] }>('/users');
