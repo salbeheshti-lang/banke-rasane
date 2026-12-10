@@ -128,7 +128,7 @@ export async function brandVideoForSocial(input, logoStrip) {
     ].join(';');
     const args = [
       '-hide_banner', '-loglevel', 'error', '-y',
-      '-i', inputPath, '-i', overlayPath,
+      '-i', inputPath, '-loop', '1', '-framerate', '30', '-i', overlayPath,
       '-filter_complex', filter,
       '-map', '[v]', '-map', '0:a?',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '25',
