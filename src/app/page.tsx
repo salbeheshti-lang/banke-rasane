@@ -5500,8 +5500,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const cachedTitle = String((sourceInfo as any)?.title || '').trim();
       const requestedTitle = String(form.name || '').trim();
       const sourceContextMatches =
-        (!lookupUrl || !cachedUrl || lookupUrl === cachedUrl) &&
-        (!requestedTitle || !cachedTitle || requestedTitle.toLowerCase() === cachedTitle.toLowerCase());
+        (!lookupUrl || lookupUrl === cachedUrl) &&
+        (!requestedTitle || requestedTitle.toLowerCase() === cachedTitle.toLowerCase());
       if (!Array.isArray(existingSources) || existingSources.length === 0 || !sourceContextMatches) {
         const lookupResponse = await fetchWithSessionRecovery('/api/fetch-show-info', {
           method: 'POST',
