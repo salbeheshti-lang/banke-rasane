@@ -37,6 +37,7 @@
     "test:cloudflare-preview": "node scripts/test-cloudflare-preview.cjs",
     "test:electron-navigation": "node scripts/test-electron-navigation.cjs",
     "test:central-server": "node scripts/test-central-server.cjs",
+    "test:d1-migration": "bun scripts/test-d1-migration.mjs",
     "test:media-storage": "node --test mini-services/api-service/media-storage.test.mjs",
     "test:b2-storage": "node --test mini-services/api-service/backblaze-b2-storage.test.mjs",
     "test:persian-text": "bun scripts/test-persian-text.mjs",
