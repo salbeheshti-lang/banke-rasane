@@ -313,6 +313,41 @@ export const api = {
       localStorage.removeItem(USER_CACHE_KEY);
     }
   },
+  async getShowsCentral(page = 1, limit = 500, filters: { q?: string; category?: string } = {}) {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (filters.q) params.set('q', filters.q);
+    if (filters.category) params.set('category', filters.category);
+    return centralRequest<{ shows: any[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>('/shows?' + params.toString());
+  },
+  async getAllShowsCentral() {
+    const all: any[] = [];
+    let page = 1, totalPages = 1;
+    do {
+      const result = await api.getShowsCentral(page, 500);
+      all.push(...result.shows);
+      totalPages = result.pagination.totalPages;
+      page++;
+    } while (page <= totalPages);
+    return all;
+  },
+  async searchShowsCentral(query: string, page = 1, limit = 100) {
+    return api.getShowsCentral(page, limit, { q: query });
+  },
+  async getShowCentral(num: number) {
+    return centralRequest<{ show: any }>('/shows/' + num);
+  },
+  async createShowCentral(show: any) {
+    return centralRequest('/shows', { method: 'POST', body: JSON.stringify(show) });
+  },
+  async updateShowCentral(num: number, show: any) {
+    return centralRequest('/shows/' + num, { method: 'PUT', body: JSON.stringify(show) });
+  },
+  async deleteShowCentral(num: number) {
+    return centralRequest('/shows/' + num, { method: 'DELETE' });
+  },
+  async getShowHistoryCentral(num: number) {
+    return centralRequest<{ revisions: any[] }>('/shows/' + num + '/history');
+  },
   async getUsersCentral() {
     return centralRequest<{ users: any[] }>('/users');
   },
