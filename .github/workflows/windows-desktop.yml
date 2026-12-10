@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build-windows:
     # Always verify the canonical Preview branch; keep the opt-in gate for other branches.
-    if: (vars.ENABLE_WINDOWS_BUILDS == 'true' || github.ref == 'refs/heads/preview/visual-only') && !startsWith(github.ref, 'refs/heads/fix/preview-qa-') && !startsWith(github.head_ref, 'fix/preview-qa-')
+    if: (vars.ENABLE_WINDOWS_BUILDS == 'true' || github.ref == 'refs/heads/preview/visual-only' || github.event_name == 'pull_request') && !startsWith(github.ref, 'refs/heads/fix/preview-qa-') && !startsWith(github.head_ref, 'fix/preview-qa-')
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -132,6 +132,9 @@ jobs:
           }
 
           if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
+          $userData = Join-Path $env:APPDATA 'banke-rasane'
+          if (Test-Path $userData) { Remove-Item $userData -Recurse -Force }
+          $env:BANKRESANEH_SMOKE_USER_DATA_DIR = $userData
           $baselineSetup = Join-Path $env:RUNNER_TEMP 'BankResaneh-5.4.6-Setup.exe'
           if (-not (Test-Path $baselineSetup)) { throw 'Official v5.4.6 baseline installer is missing.' }
           Install-App $baselineSetup (Join-Path $env:RUNNER_TEMP 'install-546.log')
@@ -139,7 +142,6 @@ jobs:
           node scripts/smoke-electron.cjs "$exe"
           if ($LASTEXITCODE -ne 0) { throw '5.4.6 baseline startup/API/DB smoke test failed.' }
 
-          $userData = Join-Path $env:APPDATA 'banke-rasane'
           $db = Join-Path $userData 'db\\bankresaneh.sqlite'
           if (-not (Test-Path $db)) { throw '5.4.6 baseline did not create the real persistent SQLite database.' }
           $snapshot = @{}
