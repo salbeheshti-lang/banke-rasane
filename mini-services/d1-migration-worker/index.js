@@ -154,5 +154,10 @@ export default {
       }
     }
     return json({ error:'Not found' },404);
+  },
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(runMigration(env).catch(error => {
+      console.error('[d1-migration-qa] stopped safely:', String(error?.message || error));
+    }));
   }
 };
