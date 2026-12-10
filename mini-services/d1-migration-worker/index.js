@@ -30,8 +30,10 @@ function makeMediaStatement(db, item) {
 }
 function upsertStatements(db, table, columns, primaryKey, rows) {
   const names = columns.map(c => c.name);
+  const updates = names.filter(n=>!primaryKey.includes(n));
+  const conflictAction = updates.length ? 'DO UPDATE SET ' + updates.map(n=>quote(n)+'=excluded.'+quote(n)).join(',') : 'DO NOTHING';
   const sql = 'INSERT INTO ' + quote(table) + ' (' + names.map(quote).join(',') + ') VALUES (' + names.map(()=>'?').join(',') + ') ON CONFLICT (' +
-    primaryKey.map(quote).join(',') + ') DO UPDATE SET ' + names.filter(n=>!primaryKey.includes(n)).map(n=>quote(n)+'=excluded.'+quote(n)).join(',');
+    primaryKey.map(quote).join(',') + ') ' + conflictAction;
   const prepared = db.prepare(sql);
   return rows.map(row => prepared.bind(...names.map(name => decodeValue(row[name] ?? null))));
 }
