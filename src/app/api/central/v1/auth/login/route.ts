@@ -1,0 +1,123 @@
+import { NextResponse } from 'next/server';
+import { getCentralDatabase } from '@/lib/central-d1';
+import {
+  clearLoginFailures,
+  getLoginBlock,
+  getPasswordProofDescriptor,
+  hashClientAddress,
+  LOGIN_MAX_FAILURES,
+  LOGIN_WINDOW_SECONDS,
+  recordFailedLogin,
+  randomHex,
+  SESSION_TTL_SECONDS,
+  verifyPasswordProof,
+} from '@/lib/central-auth';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const json = (body: unknown, status = 200) => NextResponse.json(body, {
+  status,
+  headers: { 'Cache-Control': 'no-store, private', Pragma: 'no-cache' },
+});
+
+function userRole(row: { role: string; is_super_admin: number }): 'manager' | 'admin' | 'viewer' | null {
+  const role = row.is_super_admin === 1 ? 'manager' : row.role === 'editor' ? 'viewer' : row.role;
+  return ['manager', 'admin', 'viewer'].includes(role) ? role as 'manager' | 'admin' | 'viewer' : null;
+}
+
+function parsePermissions(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string');
+  if (typeof value !== 'string' || !value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch { return []; }
+}
+
+export async function POST(request: Request) {
+  const db = await getCentralDatabase();
+  if (!db) return json({ error: 'Central D1 database is not configured' }, 503);
+
+  let body: { username?: unknown; challengeId?: unknown; proof?: unknown };
+  try { body = await request.json(); } catch { return json({ error: 'درخواست نامعتبر است' }, 400); }
+  const username = typeof body.username === 'string' ? body.username.trim() : '';
+  const challengeId = typeof body.challengeId === 'string' ? body.challengeId : '';
+  const proof = typeof body.proof === 'string' ? body.proof : '';
+  if (!username || username.length > 128 || !/^[a-f0-9]{48}$/i.test(challengeId) || !/^[a-f0-9]{64}$/i.test(proof)) {
+    return json({ error: 'نام کاربری یا اطلاعات ورود نامعتبر است' }, 400);
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const ipHash = await hashClientAddress(request);
+  const lock = await getLoginBlock(db, ipHash, now);
+  if (lock.blocked) return json({ error: 'تلاش‌های ورود موقتاً محدود شده است', retryAfter: lock.retryAfter }, 429);
+
+  // Atomically consume the challenge: a proof cannot be replayed or raced.
+  const challenge = await db.prepare(
+    'UPDATE login_challenges SET used = 1 WHERE challenge_id = ? AND username = ? AND used = 0 AND expires_at > ? RETURNING nonce',
+  ).bind(challengeId, username, now).first<{ nonce: string }>();
+  if (!challenge) {
+    await recordFailedLogin(db, ipHash, now);
+    return json({ error: 'نام کاربری یا رمز عبور اشتباه است' }, 401);
+  }
+
+  const user = await db.prepare(
+    'SELECT id, username, password_hash, role, name, job_title, deputy, avatar, phone, created_at, last_seen, must_change_password, is_active, is_super_admin, permissions FROM users WHERE username = ? LIMIT 1',
+  ).bind(username).first<{
+    id: number; username: string; password_hash: string; role: string; name: string;
+    job_title: string; deputy: string; avatar: string; phone: string;
+    created_at: number; last_seen: number; must_change_password: number;
+    is_active: number; is_super_admin: number; permissions: string;
+  }>();
+
+  const descriptor = user && user.is_active === 1 ? getPasswordProofDescriptor(user.password_hash) : null;
+  let verifier = '';
+  if (descriptor?.scheme === 'scrypt') verifier = user!.password_hash.split('$')[5] || '';
+  else if (descriptor?.scheme === 'sha256-salted') verifier = user!.password_hash.split('$')[1] || '';
+  else if (descriptor?.scheme === 'sha256-legacy') verifier = user!.password_hash;
+
+  const valid = Boolean(
+    user && user.is_active === 1 && descriptor &&
+    await verifyPasswordProof(verifier, challengeId, username, challenge.nonce, proof),
+  );
+  if (!valid) {
+    await recordFailedLogin(db, ipHash, now);
+    return json({ error: 'نام کاربری یا رمز عبور اشتباه است' }, 401);
+  }
+
+  const role = userRole(user!);
+  if (!role) {
+    await recordFailedLogin(db, ipHash, now);
+    return json({ error: 'سطح دسترسی حساب معتبر نیست' }, 403);
+  }
+
+  const token = randomHex(32);
+  const expires = now + SESSION_TTL_SECONDS;
+  await db.prepare('INSERT INTO sessions (token, user_id, created, expires) VALUES (?, ?, ?, ?)')
+    .bind(token, user!.id, now, expires).run();
+  await db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').bind(now, user!.id).run();
+  await clearLoginFailures(db, ipHash);
+
+  return json({
+    success: true,
+    token,
+    expiresAt: expires,
+    user: {
+      id: Number(user!.id),
+      username: user!.username,
+      role,
+      name: user!.name || '',
+      jobTitle: user!.job_title || '',
+      deputy: user!.deputy || '',
+      avatar: user!.avatar || '',
+      phone: user!.phone || '',
+      createdAt: Number(user!.created_at || 0),
+      lastSeen: now,
+      mustChangePassword: Boolean(user!.must_change_password),
+      isActive: Boolean(user!.is_active),
+      isSuperAdmin: Boolean(user!.is_super_admin),
+      permissions: parsePermissions(user!.permissions),
+    },
+  });
+}
