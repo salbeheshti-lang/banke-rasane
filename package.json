@@ -37,6 +37,7 @@
     "test:cloudflare-preview": "node scripts/test-cloudflare-preview.cjs",
     "test:electron-navigation": "node scripts/test-electron-navigation.cjs",
     "test:central-server": "node scripts/test-central-server.cjs",
+    "test:migration-manifest": "bun mini-services/api-service/migration-manifest.test.mjs",
     "test:d1-migration": "bun scripts/test-d1-migration.mjs",
     "test:media-storage": "node --test mini-services/api-service/media-storage.test.mjs",
     "test:b2-storage": "node --test mini-services/api-service/backblaze-b2-storage.test.mjs",
@@ -162,7 +163,8 @@
           "media-storage.mjs",
           "backblaze-b2-storage.mjs",
           "social-cover.mjs",
-          "social-post-text.mjs"
+          "social-post-text.mjs",
+          "migration-manifest.mjs"
         ]
       },
       {
