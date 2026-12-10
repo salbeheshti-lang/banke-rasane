@@ -15,11 +15,7 @@ export async function GET(request: Request) {
   ).bind(auth.id).first<Record<string, unknown>>();
   if (!row || Number(row.is_active) !== 1) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  let permissions: string[] = [];
-  try {
-    const parsed = JSON.parse(String(row.permissions || '[]'));
-    if (Array.isArray(parsed)) permissions = parsed.filter((item): item is string => typeof item === 'string');
-  } catch { /* malformed legacy permissions are treated as empty */ }
+
 
   return NextResponse.json({
     id: Number(row.id),
@@ -35,6 +31,6 @@ export async function GET(request: Request) {
     mustChangePassword: Boolean(row.must_change_password),
     isActive: Boolean(row.is_active),
     isSuperAdmin: Boolean(row.is_super_admin),
-    permissions,
+    permissions: auth.permissions,
   }, { headers: { 'Cache-Control': 'no-store, private' } });
 }
