@@ -126,6 +126,10 @@ async function runMigration(env) {
       throw new Error('Row count mismatch for ' + table + ': source=' + sourceTable.rowCount + ', D1=' + countRow?.count);
     }
   }
+  const finalSource = await sourceGet(env, '/api/internal/migration/manifest');
+  if (finalSource.manifest?.manifestSha256 !== manifest.manifestSha256) {
+    throw new Error('Source SQLite changed during transfer; QA D1 is not marked verified');
+  }
   const counts = {};
   for (const table of TABLES) {
     const row = await db.prepare('SELECT COUNT(*) AS count FROM ' + quote(table)).first();

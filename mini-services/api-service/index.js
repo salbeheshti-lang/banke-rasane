@@ -1982,11 +1982,11 @@ const server = Bun.serve({
               });
               if (!stored?.ok) return json({ error: 'انتقال تصویر برنامه به فضای B2 ناموفق بود', showNum: row.num, status: stored?.status || 500 }, stored?.status || 500, req);
               row.image_key = stored.id;
-              row.image_updated_at = Number(row.image_updated_at || 0) || nowSec();
+              row.image_updated_at = Number(row.image_updated_at || row.updated_at || row.created_at || 0);
               mediaObjects.push({
                 id: stored.id, object_key: 'media/images/' + stored.fileName, media_type: 'image',
                 mime_type: stored.mime, size_bytes: stored.size, checksum_sha256: stored.sha256,
-                created_by: 0, created_at: nowSec(), deleted_at: null, show_num: Number(row.num),
+                created_by: 0, created_at: Number(row.updated_at || row.created_at || row.image_updated_at || 0), deleted_at: null, show_num: Number(row.num),
               });
             }
             delete row.image_data;
