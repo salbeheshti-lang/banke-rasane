@@ -56,8 +56,8 @@ export async function POST(request: Request) {
 
   // Atomically consume the challenge: a proof cannot be replayed or raced.
   const challenge = await db.prepare(
-    'UPDATE login_challenges SET used = 1 WHERE challenge_id = ? AND username = ? AND ip_hash = ? AND used = 0 AND expires_at > ? RETURNING nonce',
-  ).bind(challengeId, username, ipHash, now).first<{ nonce: string }>();
+    'UPDATE login_challenges SET used = 1 WHERE challenge_id = ? AND username = ? AND ip_hash = ? AND used = 0 AND expires_at > ? RETURNING challenge_id',
+  ).bind(challengeId, username, ipHash, now).first<{ challenge_id: string }>();
   if (!challenge) {
     await recordFailedLogin(db, ipHash, now);
     return json({ error: 'نام کاربری یا رمز عبور اشتباه است' }, 401);
