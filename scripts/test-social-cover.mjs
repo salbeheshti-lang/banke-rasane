@@ -69,6 +69,10 @@ assert(videoSource.includes('overlay=(W-w)/2:(H-h)/2,setsar=1'), 'social video m
 assert(videoSource.includes('drawbox=x=iw*0.0073'), 'video export must burn in the proportional gold frame after 16:9 normalization');
 assert(videoSource.includes('overlay=x=(W-w)/2'), 'video export must center the official logo strip at the bottom');
 assert(videoSource.includes("'-crf', '25'"), 'social video branding must re-encode video to burn in the frame and logos');
+assert(videoSource.includes("'-s:v', '1280x720'"), 'the final encoded video stream must be forced to landscape 1280x720');
+assert(videoSource.includes("'-aspect:v', '16:9'"), 'the final encoded video stream must declare a 16:9 display aspect ratio');
+assert(videoSource.includes("'-map_metadata', '-1'"), 'source rotation/display metadata must not override the landscape output');
+assert(videoSource.includes("'-metadata:s:v:0', 'rotate=0'"), 'the branded output must clear portrait rotation metadata');
 
 const publishSource = await readFile(new URL('../mini-services/api-service/index.js', import.meta.url), 'utf8');
 const mediaGroupStart = publishSource.indexOf('if (hasVideo && hasImage)');
