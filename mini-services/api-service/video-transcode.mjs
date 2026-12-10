@@ -98,3 +98,64 @@ export const VIDEO_TRANSCODE_LIMITS = Object.freeze({
   maxOutputBytes: MAX_OUTPUT_BYTES,
   maxClipSeconds: MAX_CLIP_SECONDS,
 });
+
+
+/**
+ * Burn the official gold frame and two-logo strip into a social video.
+ * The source archive video is not modified; this returns a separate MP4 for
+ * publishing. The logo strip keeps its aspect ratio on portrait/landscape clips.
+ */
+export async function brandVideoForSocial(input, logoStrip) {
+  if (!ffmpegPath) throw new Error('FFmpeg runtime is not installed for this platform.');
+  if (!Buffer.isBuffer(input) || input.length < 12 || input.length > 48 * 1024 * 1024 ||
+      input.subarray(4, 8).toString('ascii') !== 'ftyp') {
+    throw new Error('Social video must be a valid MP4 no larger than 48 MiB.');
+  }
+  if (!Buffer.isBuffer(logoStrip) || logoStrip.length < 100) {
+    throw new Error('Official social video logos are unavailable.');
+  }
+  const workDir = await mkdtemp(join(tmpdir(), 'bankresaneh-social-video-'));
+  const inputPath = join(workDir, 'source.mp4');
+  const overlayPath = join(workDir, 'official-logos.png');
+  const outputPath = join(workDir, 'branded-video.mp4');
+  try {
+    await writeFile(inputPath, input);
+    await writeFile(overlayPath, logoStrip);
+    const filter = [
+      '[0:v]drawbox=x=iw*0.0073:y=ih*0.013:w=iw*0.9854:h=ih*0.974:color=0xD6AE52@1:t=5[framed]',
+      '[1:v][framed]scale2ref=w=main_w*0.226:h=-1[logos][base]',
+      '[base][logos]overlay=x=(W-w)/2:y=H-h-H*0.015:format=auto[v]',
+    ].join(';');
+    const args = [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-i', inputPath, '-i', overlayPath,
+      '-filter_complex', filter,
+      '-map', '[v]', '-map', '0:a?',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '25',
+      '-pix_fmt', 'yuv420p', '-profile:v', 'high',
+      '-c:a', 'aac', '-b:a', '128k',
+      '-movflags', '+faststart', '-f', 'mp4', outputPath,
+    ];
+    let stderr = '';
+    let timedOut = false;
+    const child = spawn(ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    child.stderr.on('data', chunk => { if (stderr.length < 12000) stderr += chunk.toString(); });
+    const exitCode = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { timedOut = true; child.kill(); }, TRANSCODE_TIMEOUT_MS);
+      child.once('error', error => { clearTimeout(timer); reject(error); });
+      child.once('close', code => { clearTimeout(timer); resolve(code); });
+    });
+    if (timedOut) throw new Error('Social video branding exceeded the 180-second processing limit.');
+    if (exitCode !== 0) throw new Error('FFmpeg could not brand this social video: ' + stderr.slice(-1200));
+    const output = await readFile(outputPath);
+    if (output.length < 12 || output.subarray(4, 8).toString('ascii') !== 'ftyp') {
+      throw new Error('Branded social output is not a valid MP4 file.');
+    }
+    if (output.length > 48 * 1024 * 1024) {
+      throw new Error('Branded social video is larger than 48 MiB.');
+    }
+    return output;
+  } finally {
+    await rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
