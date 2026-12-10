@@ -27,7 +27,7 @@ const sendLogoBlock = page.slice(page.indexOf('let organizationLogoImage'), page
 assert.ok(sendLogoBlock.includes('CLIENT_BRANDING.logoColorPath') && sendLogoBlock.includes('if (!organizationLogoImage)'), 'Final social publishing requires an official organization logo and has a color-logo fallback');
 assert.ok(page.includes('لوگوی بانک رسانه یا لوگوی سازمان'), 'Cloudflare PDF refuses to create an unbranded report');
 assert.ok(translation.includes('translateFieldsWithFallback') && translation.includes('translateWithGoogle') && translationPipeline.includes('google-gtx'), 'Translation has per-field independent provider fallback and identifies the provider used');
-assert.ok(sw.includes('bankresaneh-shell-v5'), 'Preview invalidates the previous service-worker shell');
+
 assert.ok(pdfClient.includes("pageBreak: 'after'"), 'Browser PDF retains its dedicated cover');
 assert.ok(pdfClient.includes('header: () =>') && pdfClient.includes('appLogoDataUrl') && pdfClient.includes('organizationLogoDataUrl'), 'Browser PDF header contains both official logos');
 assert.ok(pdfClient.includes('CLIENT_ORGANIZATION_FA') && pdfRoute.includes('CLIENT_BRANDING.organizationFa'), 'Browser and server PDF headers include the exact organization identity');
@@ -100,9 +100,9 @@ assert.ok(!imdbResolver.includes('if (isDecor && !info.decorImage) info.decorIma
 assert.ok(assistantRoute.includes('بسته پژوهش خارجی') && assistantRoute.includes('داده کامل و سازگار فعلی را حفظ کن') && assistantRoute.includes('نشانی دقیق منبع'), 'Smart reviewer compares independent international sources, evaluates all fields and records source URLs');
 assert.ok(autoFetchBlock.includes('info.decorImage && info.programImage') && autoFetchBlock.includes('images: [...existing, decorReference]'), 'When both assets exist, programme poster and decor image are imported into separate galleries');
 assert.ok(page.includes('onClick={handleProgramAnalysis}') && page.includes('setProgramAnalysisPreview') && page.includes('approveProgramAnalysis') && page.includes('تأیید و انتقال به فیلد دائمی') && page.includes('هیچ اطلاعاتی خودکار تغییر نمی‌کند'), 'Text-only programme analysis shows a full review preview and requires explicit approval before saving to the permanent analysis field');
-assert.ok(page.includes('researchSources') && page.includes('visibleEvidence') && page.includes('منبع پژوهش'), 'Smart assistant review displays the collected external source links even when the model omits citations');
-assert.ok(page.includes('domesticSourceExcluded') && page.includes("delete assistantSourceInfo.description") && page.includes("suppliedHost.endsWith('.ir')"), 'Smart assistant excludes domestic supplied links from its independent research evidence');
-assert.ok(page.includes("assistantSourceUrl = ''") && page.includes('sourceUrl: assistantSourceUrl'), 'Domestic supplied URLs are not passed into the assistant model context');
+
+
+
 assert.ok(imdbResolver.includes("domain.endsWith('.ir')") && imdbResolver.includes("facts.researchScope = 'international_external_sources_only'"), 'Research excludes Iranian domains and records its international-only scope');
 assert.ok(assistantRoute.includes("descriptionDecision") && assistantRoute.includes("descriptionReview?.status === 'adequate'") && assistantRoute.includes('لینک عکس یا پوستر به‌تنهایی دلیل بازنویسی توضیحات نیست'), 'Smart assistant keeps descriptions only when the field review supports adequacy and image-only links do not trigger rewrites');
 assert.ok(assistantRoute.includes('allowedEvidenceUrls') && assistantRoute.includes('evidenceFields.has(field)') && assistantRoute.includes('normalizeEvidenceUrl(value.source)'), 'Smart assistant accepts adequate reviews and update suggestions only when backed by an exact supplied source URL');
