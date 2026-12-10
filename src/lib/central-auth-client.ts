@@ -1,7 +1,6 @@
 import { scryptAsync } from '@noble/hashes/scrypt.js';
 
-type Challenge = {
-  challengeId: string;
+type PasswordKdfDescriptor = {
   scheme: 'scrypt' | 'sha256-salted' | 'sha256-legacy';
   salt?: string;
   n?: number;
@@ -18,7 +17,7 @@ function fromHex(value: string): Uint8Array {
   return bytes;
 }
 
-async function deriveVerifier(password: string, challenge: Challenge): Promise<Uint8Array> {
+async function deriveVerifier(password: string, challenge: PasswordKdfDescriptor): Promise<Uint8Array> {
   if (challenge.scheme === 'scrypt') {
     if (!challenge.salt || !/^[a-f0-9]{32}$/i.test(challenge.salt) || !Number.isInteger(challenge.n) || challenge.n! < 32768 || challenge.n! > 262144 || (challenge.n! & (challenge.n! - 1)) !== 0 || challenge.r !== 8 || challenge.p !== 1) {
       throw new Error('پارامترهای رمزنگاری سرور نامعتبر است');
@@ -47,6 +46,31 @@ export async function deriveCentralPasswordCredential(password: string): Promise
     N: n, r, p, dkLen: 32, maxmem: 256 * 1024 * 1024,
   });
   return { passwordSalt: toHex(salt), passwordKey: toHex(key), n, r, p };
+}
+
+export async function centralChangePassword(oldPassword: string, newPassword: string): Promise<any> {
+  const token = localStorage.getItem('bankresaneh_token');
+  if (!token) throw new Error('ابتدا وارد حساب کاربری شوید');
+  const challengeResponse = await fetch('/api/central/v1/auth/password-challenge', {
+    method: 'GET',
+    headers: { Authorization: 'Bearer ' + token },
+    cache: 'no-store',
+  });
+  const challenge = await challengeResponse.json().catch(() => ({}));
+  if (!challengeResponse.ok) throw new Error(challenge.error || 'دریافت اطلاعات رمز فعلی ناموفق بود');
+  const oldPasswordKey = toHex(await deriveVerifier(oldPassword, challenge as PasswordKdfDescriptor));
+  const next = await deriveCentralPasswordCredential(newPassword);
+  const response = await fetch('/api/central/v1/auth/change-password', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    cache: 'no-store',
+    body: JSON.stringify({ oldPasswordKey, ...next }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.token || !data.user) throw new Error(data.error || 'تغییر رمز عبور ناموفق بود');
+  localStorage.setItem('bankresaneh_token', data.token);
+  localStorage.setItem('bankresaneh_user', JSON.stringify(data.user));
+  return data;
 }
 
 export async function centralLogin(username: string, password: string): Promise<{ token: string; user: any }> {
