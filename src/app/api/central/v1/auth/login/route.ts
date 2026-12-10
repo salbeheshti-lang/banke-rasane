@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getCentralDatabase, parseCentralPermissions } from '@/lib/central-d1';
+import { getCentralDatabase, hashCentralSessionToken, parseCentralPermissions } from '@/lib/central-d1';
 import {
   clearLoginFailures,
   getLoginBlock,
@@ -87,8 +87,9 @@ export async function POST(request: Request) {
 
   const token = randomHex(32);
   const expires = now + SESSION_TTL_SECONDS;
+  const tokenHash = await hashCentralSessionToken(token);
   await db.prepare('INSERT INTO sessions (token, user_id, created, expires) VALUES (?, ?, ?, ?)')
-    .bind(token, user!.id, now, expires).run();
+    .bind(tokenHash, user!.id, now, expires).run();
   await db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').bind(now, user!.id).run();
   await clearLoginFailures(db, ipHash);
 
