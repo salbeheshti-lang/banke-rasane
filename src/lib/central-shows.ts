@@ -85,3 +85,24 @@ export function centralShowChangedFields(before: Record<string, unknown>, after:
     : column === 'image_updated_at' ? 'imageUpdatedAt'
     : column);
 }
+
+export const CENTRAL_SHOW_REVISION_FIELDS = [
+  'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
+  'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa',
+  'operationalCapacity', 'programAnalysis', 'youtube', 'imdb', 'wikipedia',
+  'socialPost', 'images', 'programImages', 'videos', 'tags', 'isFilm',
+  'country', 'decorIncluded',
+] as const;
+
+const REVISION_FIELD_COLUMNS: Record<string, string> = {
+  operationalCapacity: 'operational_capacity',
+  programAnalysis: 'program_analysis',
+  programImages: 'program_images',
+  isFilm: 'is_film',
+  decorIncluded: 'decor_included',
+};
+
+export function centralShowRevisionColumn(field: string): string | null {
+  if (!CENTRAL_SHOW_REVISION_FIELDS.includes(field as typeof CENTRAL_SHOW_REVISION_FIELDS[number])) return null;
+  return REVISION_FIELD_COLUMNS[field] || field;
+}
