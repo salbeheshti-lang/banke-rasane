@@ -8,14 +8,14 @@ import ffmpegPath from 'ffmpeg-static';
 import sharp from 'sharp';
 import { transcodeVideoToMp4 } from './video-transcode.mjs';
 
-test('server transcoder converts portrait source video into a landscape 16:9 H.264 MP4 clip', async () => {
+test('server transcoder crops portrait source video to fill a landscape 16:9 H.264 MP4 frame without padding', async () => {
   assert.ok(ffmpegPath, 'ffmpeg-static must provide a platform binary');
   const dir = mkdtempSync(join(tmpdir(), 'bankresaneh-transcode-test-'));
   const input = join(dir, 'source.webm');
   try {
     const generated = spawnSync(ffmpegPath, [
       '-hide_banner', '-loglevel', 'error', '-y',
-      '-f', 'lavfi', '-i', 'testsrc2=size=240x320:rate=24:duration=2',
+      '-f', 'lavfi', '-i', 'color=c=red:s=240x320:r=24:d=2',
       '-an', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8',
       '-f', 'webm', input,
     ], { encoding: 'utf8', timeout: 60000 });
@@ -33,6 +33,13 @@ test('server transcoder converts portrait source video into a landscape 16:9 H.2
     const dimensions = await sharp(frame.stdout).metadata();
     assert.equal(dimensions.width, 1280);
     assert.equal(dimensions.height, 720, 'prepared social video must be landscape 16:9');
+    const pixels = await sharp(frame.stdout).raw().toBuffer();
+    const channels = dimensions.channels || 3;
+    for (const [x, y] of [[0, 0], [1279, 0], [0, 719], [1279, 719]]) {
+      const offset = (y * dimensions.width + x) * channels;
+      assert.ok(pixels[offset] > 150 && pixels[offset + 1] < 80 && pixels[offset + 2] < 80,
+        'portrait source must fill all four output corners; no black/blurred padding is allowed');
+    }
 
   } finally {
     rmSync(dir, { recursive: true, force: true });
