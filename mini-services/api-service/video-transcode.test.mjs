@@ -46,6 +46,43 @@ test('server transcoder crops portrait source video to fill a landscape 16:9 H.2
   }
 });
 
+test('landscape 16:9 source stays landscape when stale 90-degree rotation metadata is present', async () => {
+  assert.ok(ffmpegPath, 'ffmpeg-static must provide a platform binary');
+  const dir = mkdtempSync(join(tmpdir(), 'bankresaneh-landscape-rotation-test-'));
+  const input = join(dir, 'landscape-rotated-metadata.mp4');
+  const outputPath = join(dir, 'edited.mp4');
+  try {
+    const generated = spawnSync(ffmpegPath, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=24:d=2',
+      '-vf', "drawbox=x=0:y=90:w=320:h=90:color=blue:t=fill",
+      '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+      '-metadata:s:v:0', 'rotate=90', input,
+    ], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(generated.status, 0, generated.stderr || 'Could not generate landscape fixture');
+    const output = await transcodeVideoToMp4(readFileSync(input), 0, 1.5);
+    writeFileSync(outputPath, output);
+    const frame = spawnSync(ffmpegPath, [
+      '-hide_banner', '-loglevel', 'error', '-i', outputPath,
+      '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1',
+    ], { encoding: 'buffer', timeout: 60000, maxBuffer: 10 * 1024 * 1024 });
+    assert.equal(frame.status, 0, frame.stderr?.toString() || 'Could not decode landscape output');
+    const { data, info } = await sharp(frame.stdout).raw().toBuffer({ resolveWithObject: true });
+    assert.equal(info.width, 1280);
+    assert.equal(info.height, 720);
+    const sample = (x, y) => {
+      const offset = (y * info.width + x) * info.channels;
+      return [data[offset], data[offset + 1], data[offset + 2]];
+    };
+    const top = sample(640, 100);
+    const bottom = sample(640, 620);
+    assert.ok(top[0] > top[2] * 1.5, 'red upper half must remain at the top; landscape source must not be auto-rotated');
+    assert.ok(bottom[2] > bottom[0] * 1.5, 'blue lower half must remain at the bottom; landscape source must not be auto-rotated');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('server transcoder rejects invalid trim ranges before starting FFmpeg', async () => {
   await assert.rejects(() => transcodeVideoToMp4(Buffer.from('x'), -1, 1), /Clip range/);
   await assert.rejects(() => transcodeVideoToMp4(Buffer.from('x'), 0, 31), /Clip range/);
