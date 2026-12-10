@@ -13,11 +13,39 @@ type D1Database = {
 
 type CentralEnv = { BANKRESANEH_DB?: D1Database };
 
+export const CENTRAL_PERMISSION_KEYS = [
+  'manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows',
+  'delete_shows', 'manage_genres', 'manage_settings', 'view_activity',
+  'view_user_phone', 'view_user_details', 'export_reports',
+] as const;
+
+export type CentralPermission = typeof CENTRAL_PERMISSION_KEYS[number];
+
 export type CentralUser = {
   id: number;
   username: string;
   role: 'manager' | 'admin' | 'viewer';
+  permissions: CentralPermission[];
+  isSuperAdmin: boolean;
 };
+
+export function parseCentralPermissions(value: unknown, role: CentralUser['role']): CentralPermission[] {
+  if (role === 'manager') return [...CENTRAL_PERMISSION_KEYS];
+  if (role === 'viewer') return ['export_reports'];
+  const stored = Array.isArray(value)
+    ? value.join(',')
+    : typeof value === 'string' ? value.trim() : '';
+  if (stored === 'NONE') return [];
+  if (stored) {
+    return stored.split(',').map((item) => item.trim())
+      .filter((item): item is CentralPermission => CENTRAL_PERMISSION_KEYS.includes(item as CentralPermission));
+  }
+  return CENTRAL_PERMISSION_KEYS.filter((permission) => !['view_user_phone', 'view_user_details'].includes(permission));
+}
+
+export function hasCentralPermission(user: CentralUser, permission: CentralPermission): boolean {
+  return user.permissions.includes(permission);
+}
 
 export async function getCentralDatabase(): Promise<D1Database | null> {
   try {
@@ -39,7 +67,7 @@ export async function authenticateCentralRequest(request: Request): Promise<Cent
 
   const now = Math.floor(Date.now() / 1000);
   const row = await db.prepare(
-    `SELECT u.id, u.username, u.role, u.is_active, u.is_super_admin
+    `SELECT u.id, u.username, u.role, u.is_active, u.is_super_admin, u.permissions
        FROM sessions s
        JOIN users u ON u.id = s.user_id
       WHERE s.token = ? AND s.expires > ?
@@ -50,17 +78,22 @@ export async function authenticateCentralRequest(request: Request): Promise<Cent
     role: string;
     is_active: number;
     is_super_admin: number;
+    permissions: string;
   }>();
 
   if (!row || row.is_active !== 1) return null;
-  // The legacy API treats the super-admin flag as the authoritative manager
-  // marker. Preserve that rule in D1 even when the stored role is "admin".
-  const role = row.is_super_admin === 1
-    ? 'manager'
-    : row.role === 'editor' ? 'viewer' : row.role;
+  const isSuperAdmin = row.is_super_admin === 1;
+  const role = isSuperAdmin ? 'manager' : row.role === 'editor' ? 'viewer' : row.role;
   if (!['manager', 'admin', 'viewer'].includes(role)) return null;
+  const normalizedRole = role as CentralUser['role'];
 
-  return { id: Number(row.id), username: row.username, role: role as CentralUser['role'] };
+  return {
+    id: Number(row.id),
+    username: row.username,
+    role: normalizedRole,
+    permissions: parseCentralPermissions(row.permissions, normalizedRole),
+    isSuperAdmin,
+  };
 }
 
 function parseJsonArray(value: unknown): unknown[] {
