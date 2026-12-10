@@ -139,7 +139,13 @@ export async function brandVideoForSocial(input, logoStrip) {
       '-i', inputPath, '-loop', '1', '-framerate', '30', '-i', overlayPath,
       '-filter_complex', filter,
       '-map', '[v]', '-map', '0:a?',
+      // Enforce the encoded stream dimensions/aspect after the filter graph
+      // and strip source rotation/display metadata that can make clients
+      // (including Bale) present a landscape encode as portrait.
+      '-map_metadata', '-1',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '25',
+      '-s:v', '1280x720', '-aspect:v', '16:9', '-r:v', '30',
+      '-metadata:s:v:0', 'rotate=0',
       '-pix_fmt', 'yuv420p', '-profile:v', 'high',
       '-c:a', 'aac', '-b:a', '128k',
       '-movflags', '+faststart', '-f', 'mp4', outputPath,
