@@ -7908,7 +7908,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                 <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
                   <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
                   <video data-testid="social-post-preview-video" src={directVideoUrl} controls playsInline muted preload="metadata"
-                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'contain', background: '#000' }} />
+                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '16/9', objectFit: 'contain', display: 'block', background: '#000' }} />
                 </div>
               )}
               {/* Slide 2 — the designed 16:9 cover (always the second slide) */}

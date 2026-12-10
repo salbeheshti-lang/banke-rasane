@@ -8,14 +8,14 @@ import ffmpegPath from 'ffmpeg-static';
 import sharp from 'sharp';
 import { transcodeVideoToMp4 } from './video-transcode.mjs';
 
-test('server transcoder produces a real H.264 MP4 clip from a browser-supported source', async () => {
+test('server transcoder converts portrait source video into a landscape 16:9 H.264 MP4 clip', async () => {
   assert.ok(ffmpegPath, 'ffmpeg-static must provide a platform binary');
   const dir = mkdtempSync(join(tmpdir(), 'bankresaneh-transcode-test-'));
   const input = join(dir, 'source.webm');
   try {
     const generated = spawnSync(ffmpegPath, [
       '-hide_banner', '-loglevel', 'error', '-y',
-      '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=24:duration=2',
+      '-f', 'lavfi', '-i', 'testsrc2=size=240x320:rate=24:duration=2',
       '-an', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8',
       '-f', 'webm', input,
     ], { encoding: 'utf8', timeout: 60000 });
@@ -31,8 +31,8 @@ test('server transcoder produces a real H.264 MP4 clip from a browser-supported 
     ], { encoding: 'buffer', timeout: 60000, maxBuffer: 10 * 1024 * 1024 });
     assert.equal(frame.status, 0, frame.stderr?.toString() || 'Could not decode output MP4');
     const dimensions = await sharp(frame.stdout).metadata();
-    assert.equal(dimensions.width, 720);
-    assert.equal(dimensions.height, 1280, 'social export must be vertical 9:16');
+    assert.equal(dimensions.width, 1280);
+    assert.equal(dimensions.height, 720, 'prepared social video must be landscape 16:9');
 
   } finally {
     rmSync(dir, { recursive: true, force: true });
