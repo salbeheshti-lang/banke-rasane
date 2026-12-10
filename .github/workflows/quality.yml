@@ -48,6 +48,9 @@ jobs:
       - name: Test central login scrypt compatibility and pepper verification
         run: bun run test:central-auth
 
+      - name: Test central D1 show serialization and revision tracking
+        run: bun run test:central-shows
+
       - name: Test secure SQLite migration manifest
         run: bun run test:migration-manifest
 
