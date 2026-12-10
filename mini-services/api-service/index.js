@@ -1959,6 +1959,9 @@ const server = Bun.serve({
         }
         const chunk = buildMigrationTableChunk(db, tableName, offset, limit);
         const mediaObjects = [];
+        const hasLegacyImages = tableName === 'shows' && chunk.rows.some((row) => !!row.image_data?.__bankresaneh_blob_base64);
+        const b2Usage = hasLegacyImages ? await mediaStorage.stats() : null;
+        let projectedB2Usage = Number(b2Usage?.usedBytes || 0);
         if (tableName === 'shows') {
           for (const row of chunk.rows) {
             const blob = row.image_data?.__bankresaneh_blob_base64;
@@ -1970,7 +1973,13 @@ const server = Bun.serve({
               idBytes[6] = (idBytes[6] & 0x0f) | 0x50;
               idBytes[8] = (idBytes[8] & 0x3f) | 0x80;
               const stableId = [...idBytes].map((byte, index) => ([4, 6, 8, 10].includes(index) ? '-' : '') + byte.toString(16).padStart(2, '0')).join('');
-              const stored = await mediaStorage.store('images', imageBytes, row.image_mime || 'image/jpeg', { id: stableId });
+              if (b2Usage && projectedB2Usage + imageBytes.length > Number(b2Usage.limitBytes || mediaStorage.limitBytes)) {
+                return json({ error: 'سهمیهٔ ۱۰۰ گیگابایتی فضای رسانه برای انتقال تصویر کافی نیست', showNum: row.num }, 413, req);
+              }
+              projectedB2Usage += imageBytes.length;
+              const stored = await mediaStorage.store('images', imageBytes, row.image_mime || 'image/jpeg', {
+                id: stableId, skipQuotaCheck: !!b2Usage, skipStats: !!b2Usage, usedBytes: projectedB2Usage,
+              });
               if (!stored?.ok) return json({ error: 'انتقال تصویر برنامه به فضای B2 ناموفق بود', showNum: row.num, status: stored?.status || 500 }, stored?.status || 500, req);
               row.image_key = stored.id;
               row.image_updated_at = Number(row.image_updated_at || 0) || nowSec();
