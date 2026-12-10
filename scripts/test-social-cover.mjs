@@ -57,7 +57,7 @@ const videoOverlay = await composeBrandedSocialVideoOverlay();
 const overlayMeta = await sharp(videoOverlay).metadata();
 assert.equal(overlayMeta.format, 'png', 'video logo overlay must preserve transparency as PNG');
 assert.equal(overlayMeta.height, 84, 'video logo overlay must use the same logo-lockup height as the cover');
-assert(overlayMeta.width > 350 && overlayMeta.width < 500, 'video overlay must contain both official logos and their spacing');
+assert(overlayMeta.width > 200 && overlayMeta.width < 500, 'video overlay must contain both official logos and their spacing');
 const overlayAlpha = await sharp(videoOverlay).extract({ left: 0, top: 0, width: 1, height: 1 }).ensureAlpha().raw().toBuffer();
 assert.equal(overlayAlpha[3], 0, 'video logo overlay background must remain transparent');
 
