@@ -53,21 +53,6 @@ export function getPasswordProofDescriptor(stored: string): PasswordProofDescrip
   return null;
 }
 
-export async function makePasswordProof(
-  verifierHex: string,
-  challengeId: string,
-  username: string,
-  nonce: string,
-): Promise<boolean> {
-  const verifier = hexToBytes(verifierHex);
-  const nonceBytes = hexToBytes(nonce);
-  if (!verifier || !nonceBytes || verifier.length !== 32) return false;
-  const key = await crypto.subtle.importKey('raw', verifier, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-  const message = new TextEncoder().encode('bankresaneh-login-v1\n' + challengeId + '\n' + username + '\n' + nonce);
-  // The client sends the MAC; this helper is used by the login handler to verify it.
-  return false;
-}
-
 export async function verifyPasswordProof(
   verifierHex: string,
   challengeId: string,
