@@ -106,7 +106,6 @@ jobs:
         shell: bash
         env:
           WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
-          API_BASE: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
           EXPECTED_D1_NAME: ${{ github.ref == 'refs/heads/main' && 'bankresaneh-central' || 'bankresaneh-central-qa' }}
         run: |
           set -euo pipefail
@@ -140,13 +139,13 @@ jobs:
             echo "Verified $font transfer: $size bytes"
           done
 
-          curl --fail --silent --show-error --retry 3 --retry-all-errors -D /tmp/bankresaneh-api-headers.txt -H "Origin: $WORKER_URL" "$API_BASE/api/health" -o /tmp/bankresaneh-api-health.json
-          grep -Fqi "access-control-allow-origin: $WORKER_URL" /tmp/bankresaneh-api-headers.txt
-          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));if(h.status!=='ok'||!Number.isFinite(h.showsCount)||h.showsCount<1)process.exit(1);console.log('Live test API ready: '+h.showsCount+' shows; CORS verified.');"
+          # Hosted preview browser requests use the same-origin Worker proxy; verify that actual path instead of requiring upstream CORS.
+          curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/api/health" -o /tmp/bankresaneh-api-health.json
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));if(h.status!=='ok'||!Number.isFinite(h.showsCount)||h.showsCount<1)throw Error('Worker-to-Render API proxy health check failed: '+JSON.stringify(h));console.log('Live Worker API proxy ready: '+h.showsCount+' shows.');"
           {
             echo "## Live Cloudflare Preview passed"
             echo "- Worker root, manifest, service worker, offline page, compiled CSS and both font binaries transferred successfully."
-            echo "- Connected Render test API health and exact Worker CORS origin are verified."
+            echo "- Connected Render test API health through the same-origin Worker proxy is verified."
             echo "- Archive records: $(node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));process.stdout.write(String(h.showsCount))")."
           } >> "$GITHUB_STEP_SUMMARY"
 
