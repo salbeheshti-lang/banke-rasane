@@ -1,10 +1,8 @@
 name: Windows desktop build
 
+# Windows installers are built only on explicit manual dispatch until QA preview acceptance.
+# This prevents feature PRs and intermediate preview branches from producing installers.
 on:
-  push:
-    branches: [main, 'fix/**', 'feat/**', 'release/exe-ready-current-main-2026-11-27', 'preview/visual-only']
-  pull_request:
-    branches: [main, 'fix/**', 'feat/**', 'release/exe-ready-current-main-2026-11-27']
   workflow_dispatch:
 
 permissions:
