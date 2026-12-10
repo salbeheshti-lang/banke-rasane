@@ -109,7 +109,6 @@ jobs:
           EXPECTED_D1_NAME: ${{ github.ref == 'refs/heads/main' && 'bankresaneh-central' || 'bankresaneh-central-qa' }}
         run: |
           set -euo pipefail
-          API_BASE="${API_BASE%/}"
           node scripts/test-preview-branding.cjs --url "$WORKER_URL"
           curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/" -o /tmp/bankresaneh-preview-root.html
           curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/manifest.webmanifest" -o /tmp/bankresaneh-preview-manifest.json
@@ -158,7 +157,6 @@ jobs:
         run: node scripts/test-live-preview-browser.cjs
         env:
           WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
-          API_BASE: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
           # The isolated API bootstrap always creates this exact account.
           PREVIEW_ADMIN_USERNAME: admin
           PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
