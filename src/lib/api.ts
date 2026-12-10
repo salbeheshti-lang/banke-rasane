@@ -350,6 +350,12 @@ export const api = {
   async getShowHistoryCentral(num: number) {
     return centralRequest<{ revisions: any[] }>('/shows/' + num + '/history');
   },
+  async restoreShowFieldCentral(num: number, revisionId: number, field: string) {
+    return centralRequest<{ show: any; changed?: boolean }>('/shows/' + num + '/history', {
+      method: 'POST',
+      body: JSON.stringify({ revisionId, field }),
+    });
+  },
   async getSuggestionsSettingsCentral() {
     return centralRequest('/settings/suggestions');
   },
