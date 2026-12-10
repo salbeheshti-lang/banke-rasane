@@ -1,0 +1,74 @@
+import { scryptAsync } from '@noble/hashes/scrypt.js';
+
+type Challenge = {
+  challengeId: string;
+  nonce: string;
+  scheme: 'scrypt' | 'sha256-salted' | 'sha256-legacy';
+  salt?: string;
+  n?: number;
+  r?: number;
+  p?: number;
+};
+
+const encoder = new TextEncoder();
+const toHex = (bytes: Uint8Array) => [...bytes].map((value) => value.toString(16).padStart(2, '0')).join('');
+function fromHex(value: string): Uint8Array {
+  if (!/^(?:[a-f0-9]{2})+$/i.test(value)) throw new Error('پاسخ امنیتی سرور نامعتبر است');
+  const bytes = new Uint8Array(value.length / 2);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = Number.parseInt(value.slice(i * 2, i * 2 + 2), 16);
+  return bytes;
+}
+
+async function deriveVerifier(password: string, challenge: Challenge): Promise<Uint8Array> {
+  if (challenge.scheme === 'scrypt') {
+    if (!challenge.salt || !Number.isInteger(challenge.n) || !Number.isInteger(challenge.r) || !Number.isInteger(challenge.p)) {
+      throw new Error('پارامترهای رمزنگاری سرور نامعتبر است');
+    }
+    return scryptAsync(encoder.encode(password), fromHex(challenge.salt), {
+      N: challenge.n!, r: challenge.r!, p: challenge.p!, dkLen: 32,
+      maxmem: 256 * 1024 * 1024,
+    });
+  }
+  const input = challenge.scheme === 'sha256-salted' ? challenge.salt + password : password;
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(input));
+  return new Uint8Array(digest);
+}
+
+export async function centralLogin(username: string, password: string): Promise<{ token: string; user: any }> {
+  const cleanUsername = username.trim();
+  const challengeResponse = await fetch('/api/central/v1/auth/challenge', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    cache: 'no-store',
+    body: JSON.stringify({ username: cleanUsername }),
+  });
+  const challengeData = await challengeResponse.json().catch(() => ({}));
+  if (!challengeResponse.ok) {
+    const error = new Error(challengeData.error || 'دریافت چالش ورود ناموفق بود') as Error & { retryAfter?: number };
+    if (Number.isFinite(challengeData.retryAfter)) error.retryAfter = Number(challengeData.retryAfter);
+    throw error;
+  }
+  const challenge = challengeData as Challenge;
+  if (!challenge.challengeId || !challenge.nonce) throw new Error('چالش ورود ناقص است');
+
+  const verifier = await deriveVerifier(password, challenge);
+  const key = await crypto.subtle.importKey('raw', verifier, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const message = encoder.encode('bankresaneh-login-v1\n' + challenge.challengeId + '\n' + cleanUsername + '\n' + challenge.nonce);
+  const proof = toHex(new Uint8Array(await crypto.subtle.sign('HMAC', key, message)));
+
+  const response = await fetch('/api/central/v1/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    cache: 'no-store',
+    body: JSON.stringify({ username: cleanUsername, challengeId: challenge.challengeId, proof }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.token || !data.user) {
+    const error = new Error(data.error || 'نام کاربری یا رمز عبور اشتباه است') as Error & { retryAfter?: number };
+    if (Number.isFinite(data.retryAfter)) error.retryAfter = Number(data.retryAfter);
+    throw error;
+  }
+  localStorage.setItem('bankresaneh_token', data.token);
+  localStorage.setItem('bankresaneh_user', JSON.stringify(data.user));
+  return { token: data.token, user: data.user };
+}
