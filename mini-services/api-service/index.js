@@ -21,7 +21,7 @@ import { importImageFromUrl, optimizeImageBuffer } from './image-import.mjs';
 import { composeBrandedSocialCover, composeBrandedSocialVideoOverlay } from './social-cover.mjs';
 import { buildArchiveSocialCaption } from './social-post-text.mjs';
 import { mediaStorage } from './media-storage.mjs';
-import { buildMigrationManifest } from './migration-manifest.mjs';
+import { buildMigrationManifest, buildMigrationTableChunk, MIGRATION_MANIFEST_TABLES } from './migration-manifest.mjs';
 
 const PORT = parseInt(process.env.PORT || '3002', 10);
 // Bind to loopback by default. Public/server deployments must opt in explicitly.
@@ -1935,24 +1935,69 @@ const server = Bun.serve({
       return json({ status: 'ok', time: nowSec(), showsCount, mediaStorage: { ready: mediaStorageReady, limitBytes: mediaStorage.limitBytes } }, req);
     }
 
-    // Read-only migration manifest. Requires manager session and a server-only secret.
-    // It returns hashes and counts only; never raw rows, password hashes, tokens or sessions.
-    if (pathname === '/api/internal/migration/manifest' && method === 'GET') {
-      const actor = requireRole(req, ['manager']);
-      if (!actor) return permissionFailure(req, 'فقط مدیر می‌تواند فراداده مهاجرت را دریافت کند');
-      const expectedSecret = String(process.env.BANKRESANEH_MIGRATION_SECRET || '');
+    // Server-to-server QA migration bridge. The dedicated secret is never exposed to clients.
+    const migrationBridgePath = pathname === '/api/internal/migration/manifest' ||
+      pathname === '/api/internal/migration/table';
+    if (migrationBridgePath && method === 'GET') {
+      const expectedSecret = String(process.env.BANKRESANEH_D1_IMPORT_SECRET || '');
       const expectedBytes = Buffer.from(expectedSecret, 'utf8');
-      if (expectedBytes.length < 32) return json({ error: 'کلید مهاجرت باید حداقل ۳۲ بایت تصادفی باشد' }, 503, req);
+      if (expectedBytes.length < 32) return json({ error: 'کلید انتقال مرکزی تنظیم نشده است' }, 503, req);
       const suppliedBytes = Buffer.from(String(req.headers.get('x-bankresaneh-migration-secret') || ''), 'utf8');
       if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) {
-        return json({ error: 'مجوز مهاجرت معتبر نیست' }, 403, req);
+        return json({ error: 'مجوز انتقال مرکزی معتبر نیست' }, 403, req);
       }
       try {
-        const mediaFiles = await mediaStorage.manifest();
-        return json({ manifest: buildMigrationManifest(db), mediaFiles }, req);
+        if (pathname === '/api/internal/migration/manifest') {
+          const mediaFiles = await mediaStorage.manifest();
+          return json({ manifest: buildMigrationManifest(db), mediaFiles }, req);
+        }
+        const tableName = String(url.searchParams.get('table') || '');
+        const offset = Number(url.searchParams.get('offset') || 0);
+        const limit = Math.min(25, Math.max(1, Number(url.searchParams.get('limit') || 25)));
+        if (!MIGRATION_MANIFEST_TABLES.includes(tableName) || !Number.isSafeInteger(offset) || offset < 0) {
+          return json({ error: 'پارامترهای دریافت دسته‌ای معتبر نیستند' }, 400, req);
+        }
+        const chunk = buildMigrationTableChunk(db, tableName, offset, limit);
+        const mediaObjects = [];
+        if (tableName === 'shows') {
+          for (const row of chunk.rows) {
+            const blob = row.image_data?.__bankresaneh_blob_base64;
+            if (blob) {
+              const imageBytes = Buffer.from(blob, 'base64');
+              const imageHash = createHash('sha256').update(imageBytes).digest('hex');
+              const identity = createHash('sha256').update('bankresaneh-show-image:' + String(row.num) + ':' + imageHash).digest();
+              const idBytes = Buffer.from(identity.subarray(0, 16));
+              idBytes[6] = (idBytes[6] & 0x0f) | 0x50;
+              idBytes[8] = (idBytes[8] & 0x3f) | 0x80;
+              const stableId = [...idBytes].map((byte, index) => ([4, 6, 8, 10].includes(index) ? '-' : '') + byte.toString(16).padStart(2, '0')).join('');
+              const stored = await mediaStorage.store('images', imageBytes, row.image_mime || 'image/jpeg', { id: stableId });
+              if (!stored?.ok) return json({ error: 'انتقال تصویر برنامه به فضای B2 ناموفق بود', showNum: row.num, status: stored?.status || 500 }, stored?.status || 500, req);
+              row.image_key = stored.id;
+              row.image_updated_at = Number(row.image_updated_at || 0) || nowSec();
+              mediaObjects.push({
+                id: stored.id, object_key: 'media/images/' + stored.fileName, media_type: 'image',
+                mime_type: stored.mime, size_bytes: stored.size, checksum_sha256: stored.sha256,
+                created_by: 0, created_at: nowSec(), deleted_at: null, show_num: Number(row.num),
+              });
+            }
+            delete row.image_data;
+            if (row.image_key == null) row.image_key = '';
+            if (row.image_updated_at == null) row.image_updated_at = 0;
+          }
+          chunk.columns = chunk.columns.filter((column) => column.name !== 'image_data');
+          if (!chunk.columns.some((column) => column.name === 'image_key')) {
+            chunk.columns.push({ name: 'image_key', type: 'TEXT', notNull: true, primaryKeyOrder: 0 });
+          }
+          if (!chunk.columns.some((column) => column.name === 'image_updated_at')) {
+            chunk.columns.push({ name: 'image_updated_at', type: 'INTEGER', notNull: true, primaryKeyOrder: 0 });
+          }
+        }
+        chunk.mediaObjects = mediaObjects;
+        chunk.payloadSha256 = createHash('sha256').update(JSON.stringify({ rows: chunk.rows, mediaObjects })).digest('hex');
+        return json({ chunk }, req);
       } catch (error) {
-        console.error('[migration-manifest] failed:', error?.name || 'Error');
-        return json({ error: 'تهیه فراداده مهاجرت ناموفق بود' }, 500, req);
+        console.error('[migration-export] failed:', error?.name || 'Error');
+        return json({ error: 'دریافت بخش اطلاعات مهاجرت ناموفق بود' }, 500, req);
       }
     }
 

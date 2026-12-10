@@ -87,3 +87,40 @@ export function buildMigrationManifest(db, options = {}) {
 }
 
 export const MIGRATION_MANIFEST_TABLES = TABLES.map(([name]) => name);
+
+
+/** Bounded, deterministic row export for the authenticated QA migration bridge. */
+export function buildMigrationTableChunk(db, tableName, offset = 0, limit = 25) {
+  const definition = TABLES.find(([name]) => name === tableName);
+  if (!definition) throw new Error('Migration table is not allowlisted: ' + tableName);
+  const primaryKey = definition[1];
+  const quotedTable = '"' + tableName.replaceAll('"', '""') + '"';
+  const columns = db.prepare('PRAGMA table_info(' + quotedTable + ')').all();
+  if (!columns.length) throw new Error('Migration table is missing: ' + tableName);
+  const orderBy = primaryKey.map((column) => '"' + column.replaceAll('"', '""') + '"').join(', ');
+  const rows = db.prepare('SELECT * FROM ' + quotedTable + ' ORDER BY ' + orderBy + ' LIMIT ? OFFSET ?')
+    .all(limit, offset);
+  const digest = createHash('sha256');
+  const serializedRows = rows.map((row) => {
+    const serialized = JSON.stringify(canonicalRow(row));
+    digest.update(String(Buffer.byteLength(serialized, 'utf8')) + ':');
+    digest.update(serialized, 'utf8');
+    digest.update('\\n');
+    return Object.fromEntries(Object.entries(row).map(([key, value]) => {
+      if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
+        return [key, { __bankresaneh_blob_base64: Buffer.from(value).toString('base64') }];
+      }
+      return [key, value];
+    }));
+  });
+  return {
+    tableName, offset, limit, rowCount: rows.length,
+    sourceChunkSha256: digest.digest('hex'),
+    primaryKey,
+    columns: columns.map((column) => ({
+      name: column.name, type: column.type, notNull: !!column.notnull,
+      primaryKeyOrder: Number(column.pk) || 0,
+    })),
+    rows: serializedRows,
+  };
+}
