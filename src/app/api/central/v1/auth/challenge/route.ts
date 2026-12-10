@@ -96,5 +96,5 @@ export async function POST(request: Request) {
     'INSERT INTO login_challenges (challenge_id, username, ip_hash, nonce, created_at, expires_at, used) VALUES (?, ?, ?, ?, ?, ?, 0)',
   ).bind(challengeId, username, ipHash, nonce, now, now + LOGIN_CHALLENGE_SECONDS).run();
 
-  return json({ challengeId, nonce, expiresIn: LOGIN_CHALLENGE_SECONDS, ...safeDescriptor });
+  return json({ challengeId, expiresIn: LOGIN_CHALLENGE_SECONDS, ...safeDescriptor });
 }
