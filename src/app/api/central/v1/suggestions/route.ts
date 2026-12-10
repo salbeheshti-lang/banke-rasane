@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
+import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
