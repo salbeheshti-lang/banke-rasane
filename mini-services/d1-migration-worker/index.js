@@ -40,7 +40,7 @@ function upsertStatements(db, table, columns, primaryKey, rows) {
 async function sourceGet(env, path) {
   const base = String(env.BANKRESANEH_API_BASE || '').replace(/\/$/,'');
   if (!base.startsWith('https://')) throw new Error('Source API base must use HTTPS');
-  const response = await fetch(base + path, { headers: { 'x-bankresaneh-migration-secret': env.MIGRATION_SECRET, 'accept': 'application/json' }, redirect: 'error' });
+  const response = await fetch(base + path, { headers: { 'x-bankresaneh-migration-secret': env.MIGRATION_SECRET, 'accept': 'application/json' }, redirect: 'follow' });
   const body = await response.json().catch(()=>({}));
   if (!response.ok) throw new Error('Source API returned HTTP ' + response.status + ': ' + String(body.error || 'unknown error'));
   return body;
