@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getCentralDatabase } from '@/lib/central-d1';
+import { getCentralDatabase, hashCentralSessionToken } from '@/lib/central-d1';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,7 +10,8 @@ export async function POST(request: Request) {
   const authorization = request.headers.get('authorization') || '';
   const token = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
   if (token && token.length <= 512) {
-    await db.prepare('DELETE FROM sessions WHERE token = ?').bind(token).run();
+    const tokenHash = await hashCentralSessionToken(token);
+    await db.prepare('DELETE FROM sessions WHERE token = ?').bind(tokenHash).run();
   }
   return NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store, private' } });
 }
