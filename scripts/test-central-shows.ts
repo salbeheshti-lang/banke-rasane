@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { centralShowChangedFields, serializeCentralShow } from '../src/lib/central-shows';
+import { centralShowChangedFields, centralShowRevisionColumn, serializeCentralShow } from '../src/lib/central-shows';
 
 const result = serializeCentralShow({
   num: 2048,
@@ -30,5 +30,12 @@ assert.ok(changed.includes('name'));
 assert.ok(changed.includes('operationalCapacity'));
 assert.equal(serializeCentralShow({ num: 0, name: 'نامعتبر' }), null);
 assert.equal(serializeCentralShow({ num: 2, name: ' ' }), null);
+assert.equal(centralShowRevisionColumn('operationalCapacity'), 'operational_capacity');
+assert.equal(centralShowRevisionColumn('programImages'), 'program_images');
+assert.equal(centralShowRevisionColumn('isFilm'), 'is_film');
+assert.equal(centralShowRevisionColumn('decorIncluded'), 'decor_included');
+assert.equal(centralShowRevisionColumn('images'), 'images');
+assert.equal(centralShowRevisionColumn('password'), null);
+assert.equal(centralShowRevisionColumn('imageKey'), null);
 
 console.log('Central D1 show serialization and change tracking passed.');
