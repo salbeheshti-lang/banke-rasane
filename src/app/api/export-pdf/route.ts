@@ -98,7 +98,7 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
   // Group by category
   const byCategory: Record<string, any[]> = {};
   shows.forEach(s => {
-    const cat = (s.category || 'سایر').replace(/^\d+\.\s*/, '').trim() || 'سایر';
+    const cat = (s.category || 'سایر').replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').trim() || 'سایر';
     if (!byCategory[cat]) byCategory[cat] = [];
     byCategory[cat].push(s);
   });
@@ -532,7 +532,7 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
             <div class="program-card-body">
               <div class="program-card-info">
                 <div class="program-card-tags">
-                  <span class="tag">${escapeHtml((s.category || 'سایر').replace(/^\d+\.\s*/, ''))}</span>
+                  <span class="tag">${escapeHtml((s.category || 'سایر').replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, ''))}</span>
                   <span class="tag">${escapeHtml(s.style || '—')}</span>
                   <span class="tag">${escapeHtml(s.size || '—')}</span>
                   <span class="tag">${escapeHtml(s.viewers || '—')}</span>
@@ -614,7 +614,7 @@ function generatePDFHtml(shows: any[], opts: PDFOptions): string {
         ${sortedAlpha.map(s => `
           <div class="alpha-item">
             <span class="alpha-name">${escapeHtml(s.name)}</span>
-            <span class="alpha-cat">${escapeHtml((s.category || '').replace(/^\d+\.\s*/, '').substring(0, 30))}</span>
+            <span class="alpha-cat">${escapeHtml((s.category || '').replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').substring(0, 30))}</span>
             <span class="alpha-num">#${faNum((s.num || 0))}</span>
           </div>
         `).join('')}
