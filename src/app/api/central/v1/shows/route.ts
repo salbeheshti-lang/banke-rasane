@@ -91,6 +91,7 @@ export async function POST(request: Request) {
     await db.prepare(
       'INSERT INTO shows (' + columns.join(', ') + ') VALUES (' + placeholders + ')',
     ).bind(...show.values).run();
+    await db.prepare('INSERT OR IGNORE INTO seeded_shows (num) VALUES (?)').bind(show.num).run();
 
     const now = Math.floor(Date.now() / 1000);
     await db.prepare(
