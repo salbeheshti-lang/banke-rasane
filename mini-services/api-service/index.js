@@ -771,6 +771,9 @@ function getUserPermissions(user) {
   // This is a role capability, not an optional admin toggle: stale legacy
   // permission strings (including old NONE values) must not block report export.
   if (user.role === 'viewer') return new Set(['export_reports']);
+  // Unknown or malformed legacy roles fail closed rather than returning
+  // undefined and breaking a permission check.
+  return new Set();
 }
 
 // Check if a user has a specific permission.
