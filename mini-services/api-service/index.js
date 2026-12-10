@@ -1942,11 +1942,11 @@ const server = Bun.serve({
       const actor = requireRole(req, ['manager']);
       if (!actor) return permissionFailure(req, 'فقط مدیر می‌تواند فراداده مهاجرت را دریافت کند');
       const expectedSecret = String(process.env.BANKRESANEH_MIGRATION_SECRET || '');
-      if (!expectedSecret) {
-        return json({ error: 'کلید مهاجرت روی سرور تنظیم نشده است' }, 503, req);
+      const expectedBytes = Buffer.from(expectedSecret, 'utf8');
+      if (expectedBytes.length < 32) {
+        return json({ error: 'کلید مهاجرت باید حداقل ۳۲ بایت تصادفی باشد' }, 503, req);
       }
       const suppliedSecret = String(req.headers.get('x-bankresaneh-migration-secret') || '');
-      const expectedBytes = Buffer.from(expectedSecret, 'utf8');
       const suppliedBytes = Buffer.from(suppliedSecret, 'utf8');
       if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) {
         return json({ error: 'مجوز مهاجرت معتبر نیست' }, 403, req);
