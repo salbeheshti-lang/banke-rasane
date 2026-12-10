@@ -1,4 +1,5 @@
 // API client for BankResaneh API
+import { centralLogin } from '@/lib/central-auth-client';
 
 const TOKEN_KEY = 'bankresaneh_token';
 const USER_CACHE_KEY = 'bankresaneh_user';
@@ -286,6 +287,11 @@ export const api = {
       if (data.user) localStorage.setItem(USER_CACHE_KEY, JSON.stringify(data.user));
     }
     return data;
+  },
+  // Isolated central-auth entry point. The legacy login remains active until all API routes
+  // have D1 parity; do not switch the UI to this method prematurely.
+  async loginCentral(username: string, password: string) {
+    return centralLogin(username, password);
   },
   async logout() {
     const token = typeof window !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null;
