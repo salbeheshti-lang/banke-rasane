@@ -38,7 +38,7 @@ export async function authenticateCentralRequest(request: Request): Promise<Cent
 
   const now = Math.floor(Date.now() / 1000);
   const row = await db.prepare(
-    `SELECT u.id, u.username, u.role, u.is_active
+    `SELECT u.id, u.username, u.role, u.is_active, u.is_super_admin
        FROM sessions s
        JOIN users u ON u.id = s.user_id
       WHERE s.token = ? AND s.expires > ?
@@ -48,10 +48,15 @@ export async function authenticateCentralRequest(request: Request): Promise<Cent
     username: string;
     role: string;
     is_active: number;
+    is_super_admin: number;
   }>();
 
-  if (!row || row.is_active === 0) return null;
-  const role = row.role === 'editor' ? 'viewer' : row.role;
+  if (!row || row.is_active !== 1) return null;
+  // The legacy API treats the super-admin flag as the authoritative manager
+  // marker. Preserve that rule in D1 even when the stored role is "admin".
+  const role = row.is_super_admin === 1
+    ? 'manager'
+    : row.role === 'editor' ? 'viewer' : row.role;
   if (!['manager', 'admin', 'viewer'].includes(role)) return null;
 
   return { id: Number(row.id), username: row.username, role: role as CentralUser['role'] };
