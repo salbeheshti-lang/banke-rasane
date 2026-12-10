@@ -42,6 +42,9 @@ jobs:
       - name: Test 100 GiB local media storage quota and path safety
         run: bun run test:media-storage
 
+      - name: Test additive D1 schema parity and resumable import ledger
+        run: bun run test:d1-migration
+
       - name: Test Backblaze B2 S3-compatible storage adapter
         run: |
           node --check mini-services/api-service/backblaze-b2-storage.mjs
