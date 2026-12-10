@@ -70,7 +70,7 @@ function parseJsonArray(value: unknown): unknown[] {
 
 function normalizePersianPluralSpacing(value: unknown): unknown {
   if (typeof value !== 'string') return value;
-  return value.replace(/([\\u0600-\\u06FF]{2,})\\s*ها(?=$|[\\s،؛,.!?؟:)\\]])/g, '$1\\u200cها');
+  return value.replace(/([\u0600-\u06FF]{2,})\s*ها(?=$|[\s،؛,.!?؟:)\]])/g, '$1\u200cها');
 }
 
 export function centralRowToShow(row: Record<string, unknown>) {
