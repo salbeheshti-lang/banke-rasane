@@ -2,7 +2,6 @@ import { scryptAsync } from '@noble/hashes/scrypt.js';
 
 type Challenge = {
   challengeId: string;
-  nonce: string;
   scheme: 'scrypt' | 'sha256-salted' | 'sha256-legacy';
   salt?: string;
   n?: number;
@@ -49,18 +48,16 @@ export async function centralLogin(username: string, password: string): Promise<
     throw error;
   }
   const challenge = challengeData as Challenge;
-  if (!challenge.challengeId || !challenge.nonce) throw new Error('چالش ورود ناقص است');
+  if (!challenge.challengeId) throw new Error('چالش ورود ناقص است');
 
   const verifier = await deriveVerifier(password, challenge);
-  const key = await crypto.subtle.importKey('raw', verifier, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const message = encoder.encode('bankresaneh-login-v1\n' + challenge.challengeId + '\n' + cleanUsername + '\n' + challenge.nonce);
-  const proof = toHex(new Uint8Array(await crypto.subtle.sign('HMAC', key, message)));
+  const derivedKey = toHex(verifier);
 
   const response = await fetch('/api/central/v1/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     cache: 'no-store',
-    body: JSON.stringify({ username: cleanUsername, challengeId: challenge.challengeId, proof }),
+    body: JSON.stringify({ username: cleanUsername, challengeId: challenge.challengeId, derivedKey }),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.token || !data.user) {
