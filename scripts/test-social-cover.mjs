@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
-import { composeBrandedSocialCover } from '../mini-services/api-service/social-cover.mjs';
+import { composeBrandedSocialCover, composeBrandedSocialVideoOverlay } from '../mini-services/api-service/social-cover.mjs';
 
 const artwork = await sharp({ create: { width: 1920, height: 1080, channels: 3, background: { r: 20, g: 100, b: 200 } } }).png().toBuffer();
 const cover = await composeBrandedSocialCover({ artwork });
@@ -52,6 +52,20 @@ for (let i = 0; i < fallbackTopEdge.length; i += 3) {
   if (red > green * 1.05 && green > blue * 1.1 && red > 100) fallbackGoldPixels += 1;
 }
 assert(fallbackGoldPixels > 1000, 'the image-less fallback must also retain the gold frame');
+
+const videoOverlay = await composeBrandedSocialVideoOverlay();
+const overlayMeta = await sharp(videoOverlay).metadata();
+assert.equal(overlayMeta.format, 'png', 'video logo overlay must preserve transparency as PNG');
+assert.equal(overlayMeta.height, 84, 'video logo overlay must use the same logo-lockup height as the cover');
+assert(overlayMeta.width > 350 && overlayMeta.width < 500, 'video overlay must contain both official logos and their spacing');
+const overlayAlpha = await sharp(videoOverlay).extract({ left: 0, top: 0, width: 1, height: 1 }).ensureAlpha().raw().toBuffer();
+assert.equal(overlayAlpha[3], 0, 'video logo overlay background must remain transparent');
+
+const videoSource = await readFile(new URL('../mini-services/api-service/video-transcode.mjs', import.meta.url), 'utf8');
+assert(videoSource.includes('export async function brandVideoForSocial'), 'video branding must be implemented as a separate social-export pass');
+assert(videoSource.includes('drawbox=x=iw*0.0073'), 'video export must burn in the proportional gold frame');
+assert(videoSource.includes('overlay=x=(W-w)/2'), 'video export must center the official logo strip at the bottom');
+assert(videoSource.includes("'-crf', '25'"), 'social video branding must re-encode video to burn in the frame and logos');
 
 const source = await readFile(new URL('../mini-services/api-service/social-cover.mjs', import.meta.url), 'utf8');
 assert(source.includes("asset('banke-rasane-logo.png')"), 'BankResaneh logo must be included');
