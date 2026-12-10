@@ -8,6 +8,8 @@ type PasswordKdfDescriptor = {
   p?: number;
 };
 
+type LoginChallenge = PasswordKdfDescriptor & { challengeId: string; expiresIn: number };
+
 const encoder = new TextEncoder();
 const toHex = (bytes: Uint8Array) => [...bytes].map((value) => value.toString(16).padStart(2, '0')).join('');
 function fromHex(value: string): Uint8Array {
@@ -87,7 +89,7 @@ export async function centralLogin(username: string, password: string): Promise<
     if (Number.isFinite(challengeData.retryAfter)) error.retryAfter = Number(challengeData.retryAfter);
     throw error;
   }
-  const challenge = challengeData as Challenge;
+  const challenge = challengeData as LoginChallenge;
   if (!challenge.challengeId) throw new Error('چالش ورود ناقص است');
 
   const verifier = await deriveVerifier(password, challenge);
