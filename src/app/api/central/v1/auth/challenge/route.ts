@@ -29,6 +29,10 @@ export async function POST(request: Request) {
   const ipHash = await hashClientAddress(request);
   const lock = await getLoginBlock(db, ipHash, now);
   if (lock.blocked) return json({ error: 'تلاش‌های ورود موقتاً محدود شده است', retryAfter: lock.retryAfter }, 429);
+  await db.prepare('DELETE FROM login_challenges WHERE expires_at <= ? OR used = 1').bind(now).run();
+  const activeChallenges = await db.prepare('SELECT COUNT(*) AS total FROM login_challenges WHERE ip_hash = ? AND expires_at > ? AND used = 0')
+    .bind(ipHash, now).first<{ total: number }>();
+  if (Number(activeChallenges?.total || 0) >= 10) return json({ error: 'درخواست‌های ورود بیش از حد است؛ کمی بعد دوباره تلاش کنید' }, 429);
 
   const user = await db.prepare(
     'SELECT password_hash FROM users WHERE username = ? AND is_active = 1 LIMIT 1',
@@ -42,8 +46,8 @@ export async function POST(request: Request) {
   const challengeId = randomHex(24);
   const nonce = randomHex(32);
   await db.prepare(
-    'INSERT INTO login_challenges (challenge_id, username, nonce, created_at, expires_at, used) VALUES (?, ?, ?, ?, ?, 0)',
-  ).bind(challengeId, username, nonce, now, now + LOGIN_CHALLENGE_SECONDS).run();
+    'INSERT INTO login_challenges (challenge_id, username, ip_hash, nonce, created_at, expires_at, used) VALUES (?, ?, ?, ?, ?, ?, 0)',
+  ).bind(challengeId, username, ipHash, nonce, now, now + LOGIN_CHALLENGE_SECONDS).run();
 
   return json({ challengeId, nonce, expiresIn: LOGIN_CHALLENGE_SECONDS, ...safeDescriptor });
 }
