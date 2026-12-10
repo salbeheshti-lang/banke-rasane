@@ -11,6 +11,7 @@ on:
       - fix/preview-qa-cloudflare-2026-12-08
       - fix/preview-real-acceptance-2026-12-08
       - fix/qa-reports-users-activity-2026-12-09
+      - 'fix/integration-to-main-hardening-*'
   pull_request:
     branches:
       - main
@@ -29,7 +30,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - name: Check deployment configuration
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         id: config
         shell: bash
         env:
@@ -79,7 +80,7 @@ jobs:
         run: bun run test:social-post && bun run test:social-cover && bun run test:pdf-client && bun run test:preview-output-contracts && bun run test:translation-provider && bun run test:translation-pipeline
 
       - name: Apply D1 migrations to the selected environment
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         run: |
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             bunx wrangler d1 migrations apply bankresaneh-central --remote
@@ -90,7 +91,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Deploy the selected Cloudflare Worker
-        if: steps.config.outputs.ready == 'true' && github.event_name != 'pull_request'
+        if: steps.config.outputs.ready == 'true' && github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         run: |
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             bunx wrangler deploy
@@ -101,7 +102,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Verify live Cloudflare Preview, static asset transfer, and connected test API
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         shell: bash
         env:
           WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.bankresaneh.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
@@ -150,10 +151,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Chromium for live preview browser verification
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         run: bunx playwright install --with-deps chromium
 
       - name: Verify live preview in a real Chromium browser
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         run: node scripts/test-live-preview-browser.cjs
         env:
           WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.bankresaneh.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
