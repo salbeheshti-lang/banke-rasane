@@ -32,8 +32,8 @@ function canonicalRow(row) {
 /**
  * Build a data-free, deterministic manifest of the SQLite application tables.
  * Password hashes and encrypted credentials affect table digests but are
- * never returned. Sessions are intentionally omitted so users sign in again
- * after a controlled backend cutover.
+ * never returned. Sessions and transient rate-limit buckets are intentionally
+ * omitted so users sign in again and throttles reset after a controlled cutover.
  */
 export function buildMigrationManifest(db, options = {}) {
   const tables = [];
