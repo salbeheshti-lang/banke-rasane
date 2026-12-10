@@ -42,6 +42,14 @@ export function hexToBytes(value: string): Uint8Array | null {
   return bytes;
 }
 
+// Copy into a fresh, fixed ArrayBuffer so WebCrypto accepts the value under
+// TypeScript's stricter BufferSource definitions (Uint8Array may be backed by SharedArrayBuffer).
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
 export function getPasswordProofDescriptor(stored: string): PasswordProofDescriptor | null {
   if (typeof stored !== 'string') return null;
   if (stored.startsWith('scrypt-peppered$')) {
@@ -72,8 +80,8 @@ export async function hmacHex(pepperHex: string, valueHex: string): Promise<stri
   const pepper = hexToBytes(pepperHex);
   const value = hexToBytes(valueHex);
   if (!pepper || !value || pepper.length !== 32 || value.length !== 32) return null;
-  const key = await crypto.subtle.importKey('raw', pepper, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, value));
+  const key = await crypto.subtle.importKey('raw', toArrayBuffer(pepper), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, toArrayBuffer(value)));
   return [...mac].map((value) => value.toString(16).padStart(2, '0')).join('');
 }
 
@@ -86,8 +94,8 @@ export async function verifyPepperedPasswordKey(
   const candidate = hexToBytes(candidateKeyHex);
   const storedMac = hexToBytes(storedMacHex);
   if (!pepper || !candidate || !storedMac || pepper.length !== 32 || candidate.length !== 32 || storedMac.length !== 32) return false;
-  const key = await crypto.subtle.importKey('raw', pepper, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-  return crypto.subtle.verify('HMAC', key, storedMac, candidate);
+  const key = await crypto.subtle.importKey('raw', toArrayBuffer(pepper), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+  return crypto.subtle.verify('HMAC', key, toArrayBuffer(storedMac), toArrayBuffer(candidate));
 }
 
 export async function hashClientAddress(request: Request): Promise<string> {
