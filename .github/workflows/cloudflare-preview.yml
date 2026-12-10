@@ -94,7 +94,7 @@ jobs:
         if: steps.config.outputs.ready == 'true' && github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         run: |
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
-            bunx wrangler deploy
+            bunx wrangler deploy --env=""
           else
             bunx wrangler deploy --env qa
           fi
@@ -105,7 +105,7 @@ jobs:
         if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         shell: bash
         env:
-          WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.bankresaneh.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
+          WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
           API_BASE: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
           EXPECTED_D1_NAME: ${{ github.ref == 'refs/heads/main' && 'bankresaneh-central' || 'bankresaneh-central-qa' }}
         run: |
@@ -158,7 +158,7 @@ jobs:
         if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         run: node scripts/test-live-preview-browser.cjs
         env:
-          WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.bankresaneh.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
+          WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
           API_BASE: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
           # The isolated API bootstrap always creates this exact account.
           PREVIEW_ADMIN_USERNAME: admin
