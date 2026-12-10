@@ -8,7 +8,8 @@ import {
   recordFailedLogin,
   randomHex,
   SESSION_TTL_SECONDS,
-  verifyPasswordProof,
+  getCentralAuthPepper,
+  verifyPepperedPasswordKey,
 } from '@/lib/central-auth';
 
 export const runtime = 'nodejs';
@@ -37,12 +38,14 @@ export async function POST(request: Request) {
   const db = await getCentralDatabase();
   if (!db) return json({ error: 'Central D1 database is not configured' }, 503);
 
-  let body: { username?: unknown; challengeId?: unknown; proof?: unknown };
+  let body: { username?: unknown; challengeId?: unknown; derivedKey?: unknown };
   try { body = await request.json(); } catch { return json({ error: 'درخواست نامعتبر است' }, 400); }
   const username = typeof body.username === 'string' ? body.username.trim() : '';
   const challengeId = typeof body.challengeId === 'string' ? body.challengeId : '';
-  const proof = typeof body.proof === 'string' ? body.proof : '';
-  if (!username || username.length > 128 || !/^[a-f0-9]{48}$/i.test(challengeId) || !/^[a-f0-9]{64}$/i.test(proof)) {
+  const derivedKey = typeof body.derivedKey === 'string' ? body.derivedKey : '';
+  const pepper = getCentralAuthPepper();
+  if (!pepper) return json({ error: 'Central authentication secret is not configured' }, 503);
+  if (!username || username.length > 128 || !/^[a-f0-9]{48}$/i.test(challengeId) || !/^[a-f0-9]{64}$/i.test(derivedKey)) {
     return json({ error: 'نام کاربری یا اطلاعات ورود نامعتبر است' }, 400);
   }
 
@@ -70,14 +73,14 @@ export async function POST(request: Request) {
   }>();
 
   const descriptor = user && user.is_active === 1 ? getPasswordProofDescriptor(user.password_hash) : null;
-  let verifier = '';
-  if (descriptor?.scheme === 'scrypt') verifier = user!.password_hash.split('$')[5] || '';
-  else if (descriptor?.scheme === 'sha256-salted') verifier = user!.password_hash.split('$')[1] || '';
-  else if (descriptor?.scheme === 'sha256-legacy') verifier = user!.password_hash;
+  let storedMac = '';
+  if (descriptor?.scheme === 'scrypt') storedMac = user!.password_hash.split('$')[5] || '';
+  else if (descriptor?.scheme === 'sha256-salted') storedMac = user!.password_hash.split('$')[2] || '';
+  else if (descriptor?.scheme === 'sha256-legacy') storedMac = user!.password_hash.split('$')[1] || '';
 
   const valid = Boolean(
-    user && user.is_active === 1 && descriptor &&
-    await verifyPasswordProof(verifier, challengeId, username, challenge.nonce, proof),
+    user && user.is_active === 1 && descriptor && storedMac &&
+    await verifyPepperedPasswordKey(pepper, derivedKey, storedMac),
   );
   if (!valid) {
     await recordFailedLogin(db, ipHash, now);
