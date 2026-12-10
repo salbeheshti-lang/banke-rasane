@@ -19,6 +19,7 @@ COPY mini-services/api-service/media-storage.mjs ./media-storage.mjs
 COPY mini-services/api-service/backblaze-b2-storage.mjs ./backblaze-b2-storage.mjs
 COPY mini-services/api-service/social-cover.mjs ./social-cover.mjs
 COPY mini-services/api-service/social-post-text.mjs ./social-post-text.mjs
+COPY mini-services/api-service/migration-manifest.mjs ./migration-manifest.mjs
 RUN mkdir -p ./assets
 COPY public/banke-rasane-logo.png ./assets/banke-rasane-logo.png
 COPY public/client-logo-white.png ./assets/client-logo-white.png
