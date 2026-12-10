@@ -6,11 +6,13 @@ const db = new Database(':memory:');
 try {
   db.exec(readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../migrations/0002_central_import_parity.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../migrations/0003_add_program_analysis.sql', import.meta.url), 'utf8'));
 
   const columns = (table) => new Set(
     db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name)
   );
   assert.ok(columns('shows').has('image_updated_at'), 'shows.image_updated_at must exist');
+  assert.ok(columns('shows').has('program_analysis'), 'shows.program_analysis must exist');
   assert.ok(columns('media_objects').has('show_num'), 'media_objects.show_num must exist');
 
   const tables = new Set(
