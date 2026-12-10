@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Database } from 'bun:sqlite';
+
+const db = new Database(':memory:');
+try {
+  db.exec(readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../migrations/0002_central_import_parity.sql', import.meta.url), 'utf8'));
+
+  const columns = (table) => new Set(
+    db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name)
+  );
+  assert.ok(columns('shows').has('image_updated_at'), 'shows.image_updated_at must exist');
+  assert.ok(columns('media_objects').has('show_num'), 'media_objects.show_num must exist');
+
+  const tables = new Set(
+    db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((row) => row.name)
+  );
+  assert.ok(tables.has('central_migration_runs'), 'migration run ledger must exist');
+  assert.ok(tables.has('central_migration_chunks'), 'chunk idempotency ledger must exist');
+
+  const runColumns = columns('central_migration_runs');
+  for (const name of ['migration_id', 'source_counts_json', 'source_manifest_sha256', 'status']) {
+    assert.ok(runColumns.has(name), `central_migration_runs.${name} must exist`);
+  }
+  const chunkColumns = columns('central_migration_chunks');
+  for (const name of ['migration_id', 'table_name', 'chunk_number', 'row_count', 'sha256', 'applied_at']) {
+    assert.ok(chunkColumns.has(name), `central_migration_chunks.${name} must exist`);
+  }
+
+  const rows = db.prepare('SELECT COUNT(*) AS count FROM shows').get().count;
+  assert.equal(rows, 0, 'schema migrations must not seed or import application rows');
+  process.stdout.write('PASS: D1 parity/import ledger migrations are additive and leave application tables empty.\n');
+} finally {
+  db.close();
+}
