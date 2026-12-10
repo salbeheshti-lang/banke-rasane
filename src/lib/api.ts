@@ -403,9 +403,8 @@ export const api = {
     return centralRequest<{ users: any[] }>('/users');
   },
   async createUserCentral(data: { username: string; password: string; role?: string; name?: string; jobTitle?: string; deputy?: string; phone: string }) {
-    const credential = await deriveCentralPasswordCredential(data.password);
-    const profile = { ...data };
-    delete profile.password;
+    const { password, ...profile } = data;
+    const credential = await deriveCentralPasswordCredential(password);
     return centralRequest('/users', { method: 'POST', body: JSON.stringify({ ...profile, ...credential }) });
   },
   async updateUserCentral(id: number, data: Record<string, any>) {
