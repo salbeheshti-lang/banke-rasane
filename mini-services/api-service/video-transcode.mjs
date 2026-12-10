@@ -35,6 +35,9 @@ export async function transcodeVideoToMp4(input, startSeconds, endSeconds) {
     const args = [
       '-hide_banner', '-loglevel', 'error', '-y',
       '-ss', startSeconds.toFixed(3),
+      // Do not let FFmpeg auto-rotate an already-landscape source based on stale rotation metadata.
+      // The encoded frame dimensions are the source of truth for the 16:9 crop pipeline.
+      '-noautorotate',
       '-i', inputPath,
       '-t', (endSeconds - startSeconds).toFixed(3),
       '-filter_complex',
@@ -135,7 +138,7 @@ export async function brandVideoForSocial(input, logoStrip) {
     ].join(';');
     const args = [
       '-hide_banner', '-loglevel', 'error', '-y',
-      '-i', inputPath, '-loop', '1', '-framerate', '30', '-i', overlayPath,
+      '-noautorotate', '-i', inputPath, '-loop', '1', '-framerate', '30', '-i', overlayPath,
       '-filter_complex', filter,
       '-map', '[v]', '-map', '0:a?',
       // Enforce the encoded stream dimensions/aspect after the filter graph
