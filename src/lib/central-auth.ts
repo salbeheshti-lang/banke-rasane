@@ -1,3 +1,4 @@
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { getCentralDatabase } from '@/lib/central-d1';
 
 type D1Statement = {
@@ -18,6 +19,16 @@ export const LOGIN_MAX_FAILURES = 5;
 export const LOGIN_CHALLENGE_SECONDS = 120;
 export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
+export function getCentralAuthPepper(): string | null {
+  try {
+    const env = getCloudflareContext().env as { BANKRESANEH_AUTH_PEPPER?: string };
+    const pepper = env.BANKRESANEH_AUTH_PEPPER || '';
+    return /^[a-f0-9]{64}$/i.test(pepper) ? pepper : null;
+  } catch {
+    return null;
+  }
+}
+
 export function randomHex(bytes: number): string {
   const data = new Uint8Array(bytes);
   crypto.getRandomValues(data);
@@ -33,39 +44,50 @@ export function hexToBytes(value: string): Uint8Array | null {
 
 export function getPasswordProofDescriptor(stored: string): PasswordProofDescriptor | null {
   if (typeof stored !== 'string') return null;
-  if (stored.startsWith('scrypt$')) {
+  if (stored.startsWith('scrypt-peppered$')) {
     const parts = stored.split('$');
     if (parts.length !== 6) return null;
     const n = Number(parts[1]);
     const r = Number(parts[2]);
     const p = Number(parts[3]);
     if (!Number.isSafeInteger(n) || n < 32768 || n > 262144 || (n & (n - 1)) !== 0 ||
-        !Number.isSafeInteger(r) || r !== 8 || !Number.isSafeInteger(p) || p !== 1 ||
-        !/^[a-f0-9]{32}$/i.test(parts[4]) || !/^[a-f0-9]{64}$/i.test(parts[5])) return null;
+        r !== 8 || p !== 1 || !/^[a-f0-9]{32}$/i.test(parts[4]) ||
+        !/^[a-f0-9]{64}$/i.test(parts[5])) return null;
     return { scheme: 'scrypt', salt: parts[4], n, r, p };
   }
-  if (stored.includes('$')) {
+  if (stored.startsWith('sha256-salted-peppered$')) {
     const parts = stored.split('$');
-    if (parts.length !== 2 || !parts[0] || !/^[a-f0-9]{64}$/i.test(parts[1])) return null;
-    return { scheme: 'sha256-salted', salt: parts[0] };
+    if (parts.length !== 3 || !parts[1] || !/^[a-f0-9]{64}$/i.test(parts[2])) return null;
+    return { scheme: 'sha256-salted', salt: parts[1] };
   }
-  if (/^[a-f0-9]{64}$/i.test(stored)) return { scheme: 'sha256-legacy' };
+  if (stored.startsWith('sha256-legacy-peppered$')) {
+    const parts = stored.split('$');
+    if (parts.length !== 2 || !/^[a-f0-9]{64}$/i.test(parts[1])) return null;
+    return { scheme: 'sha256-legacy' };
+  }
   return null;
 }
 
-export async function verifyPasswordProof(
-  verifierHex: string,
-  challengeId: string,
-  username: string,
-  nonce: string,
-  proofHex: string,
+export async function hmacHex(pepperHex: string, valueHex: string): Promise<string | null> {
+  const pepper = hexToBytes(pepperHex);
+  const value = hexToBytes(valueHex);
+  if (!pepper || !value || pepper.length !== 32 || value.length !== 32) return null;
+  const key = await crypto.subtle.importKey('raw', pepper, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, value));
+  return [...mac].map((value) => value.toString(16).padStart(2, '0')).join('');
+}
+
+export async function verifyPepperedPasswordKey(
+  pepperHex: string,
+  candidateKeyHex: string,
+  storedMacHex: string,
 ): Promise<boolean> {
-  const verifier = hexToBytes(verifierHex);
-  const proof = hexToBytes(proofHex);
-  if (!verifier || !proof || verifier.length !== 32 || proof.length !== 32) return false;
-  const key = await crypto.subtle.importKey('raw', verifier, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-  const message = new TextEncoder().encode('bankresaneh-login-v1\n' + challengeId + '\n' + username + '\n' + nonce);
-  return crypto.subtle.verify('HMAC', key, proof, message);
+  const pepper = hexToBytes(pepperHex);
+  const candidate = hexToBytes(candidateKeyHex);
+  const storedMac = hexToBytes(storedMacHex);
+  if (!pepper || !candidate || !storedMac || pepper.length !== 32 || candidate.length !== 32 || storedMac.length !== 32) return false;
+  const key = await crypto.subtle.importKey('raw', pepper, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+  return crypto.subtle.verify('HMAC', key, storedMac, candidate);
 }
 
 export async function hashClientAddress(request: Request): Promise<string> {
