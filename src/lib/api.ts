@@ -348,6 +348,12 @@ export const api = {
   async getShowHistoryCentral(num: number) {
     return centralRequest<{ revisions: any[] }>('/shows/' + num + '/history');
   },
+  async getActivityCentral(limit = 100) {
+    return centralRequest<{ logs: any[] }>('/activity?limit=' + limit);
+  },
+  async getPermissionsCentral() {
+    return centralRequest<{ permissions: string[] }>('/permissions');
+  },
   async getUsersCentral() {
     return centralRequest<{ users: any[] }>('/users');
   },
