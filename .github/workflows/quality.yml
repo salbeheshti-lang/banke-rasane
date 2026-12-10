@@ -48,6 +48,9 @@ jobs:
       - name: Test secure SQLite migration manifest
         run: bun run test:migration-manifest
 
+      - name: Test evidence-grounded Smart Assistant UI integration
+        run: bun run test:smart-assistant-ui
+
       - name: Test Persian ZWNJ and ambiguous-word preservation
         run: bun run test:persian-text
 
