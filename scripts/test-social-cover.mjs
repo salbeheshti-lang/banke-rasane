@@ -67,6 +67,18 @@ assert(videoSource.includes('drawbox=x=iw*0.0073'), 'video export must burn in t
 assert(videoSource.includes('overlay=x=(W-w)/2'), 'video export must center the official logo strip at the bottom');
 assert(videoSource.includes("'-crf', '25'"), 'social video branding must re-encode video to burn in the frame and logos');
 
+const publishSource = await readFile(new URL('../mini-services/api-service/index.js', import.meta.url), 'utf8');
+const mediaGroupStart = publishSource.indexOf('if (hasVideo && hasImage)');
+const mediaGroupEnd = publishSource.indexOf('methodName = \'sendMediaGroup\'', mediaGroupStart);
+assert(mediaGroupStart >= 0 && mediaGroupEnd > mediaGroupStart, 'image+video must use one media group');
+const mediaGroup = publishSource.slice(mediaGroupStart, mediaGroupEnd);
+assert(mediaGroup.indexOf("{ type: 'photo'") < mediaGroup.indexOf("{ type: 'video'"),
+  'the programme photo must be sent before the video so it appears first in the album');
+assert(mediaGroup.includes("{ type: 'photo', media: imageBytes ? 'attach://program_image' : imageUrl, caption }"),
+  'the complete caption must remain attached to the first item in the single media group');
+assert(mediaGroup.includes("{ type: 'video', media: videoBytes ? 'attach://program_video' : videoUrl }"),
+  'the branded video must remain the second item in the same media group');
+
 const source = await readFile(new URL('../mini-services/api-service/social-cover.mjs', import.meta.url), 'utf8');
 assert(source.includes("asset('banke-rasane-logo.png')"), 'BankResaneh logo must be included');
 assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])"), 'organization logo must include white and color fallback variants');
