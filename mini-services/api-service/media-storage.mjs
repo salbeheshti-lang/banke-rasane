@@ -279,12 +279,28 @@ export function createMediaStorage(options = {}) {
   return { root, limitBytes, init, stats: scanUsage, store, get, getInfo, readRange, manifest, remove };
 }
 
-// B2 is opt-in: until all credentials are configured, existing local storage remains unchanged.
-const b2Configured = Boolean(
-  process.env.B2_ENDPOINT || process.env.B2_BUCKET || process.env.B2_REGION ||
-  process.env.B2_KEY_ID || process.env.B2_APPLICATION_KEY
-);
-export const mediaStorage = b2Configured
+const B2_REQUIRED_ENV = Object.freeze([
+  'B2_ENDPOINT',
+  'B2_BUCKET',
+  'B2_REGION',
+  'B2_KEY_ID',
+  'B2_APPLICATION_KEY',
+]);
+
+// Local storage remains the explicit default when no B2 setting is supplied.
+// A partial B2 configuration is an error: silently falling back to local disk
+// could split the archive across ephemeral and durable storage without warning.
+export function resolveMediaStorageProvider(env = process.env) {
+  const configured = B2_REQUIRED_ENV.filter(key => String(env[key] || '').trim());
+  if (configured.length === 0) return 'local';
+  const missing = B2_REQUIRED_ENV.filter(key => !String(env[key] || '').trim());
+  if (missing.length) {
+    throw new Error('Incomplete Backblaze B2 configuration. Missing: ' + missing.join(', '));
+  }
+  return 'b2';
+}
+
+export const mediaStorage = resolveMediaStorageProvider() === 'b2'
   ? createBackblazeB2Storage()
   : createMediaStorage();
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createMediaStorage } from './media-storage.mjs';
+import { createMediaStorage, resolveMediaStorageProvider } from './media-storage.mjs';
 
 test('stores, reads, accounts for, and deletes files inside the 100 GiB category tree', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'bankresaneh-media-'));
@@ -77,4 +77,25 @@ test('rejects symlinked category directories that escape the storage root', asyn
     await rm(root, { recursive: true, force: true });
     await rm(outside, { recursive: true, force: true });
   }
+});
+
+test('uses local storage only when no B2 configuration is supplied', () => {
+  assert.equal(resolveMediaStorageProvider({}), 'local');
+});
+
+test('rejects partial B2 configuration instead of silently falling back to local disk', () => {
+  assert.throws(
+    () => resolveMediaStorageProvider({ B2_ENDPOINT: 'https://s3.example.com' }),
+    /B2_BUCKET, B2_REGION, B2_KEY_ID, B2_APPLICATION_KEY/
+  );
+});
+
+test('selects B2 only when all required credentials are present', () => {
+  assert.equal(resolveMediaStorageProvider({
+    B2_ENDPOINT: 'https://s3.example.com',
+    B2_BUCKET: 'bankresaneh-media',
+    B2_REGION: 'us-east-005',
+    B2_KEY_ID: 'test-key',
+    B2_APPLICATION_KEY: 'test-secret',
+  }), 'b2');
 });
