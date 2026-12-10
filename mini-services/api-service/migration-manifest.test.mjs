@@ -27,6 +27,16 @@ try {
   db.prepare("UPDATE shows SET name = 'تغییر یافته' WHERE num = 1001").run();
   const changed = buildMigrationManifest(db, { generatedAt: '2026-12-10T00:00:00.000Z' });
   assert.notEqual(first.manifestSha256, changed.manifestSha256, 'any persisted row change must change the manifest digest');
+
+  const apiSource = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  const dockerfile = readFileSync(new URL('./Dockerfile', import.meta.url), 'utf8');
+  const packageJson = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+  assert.ok(apiSource.includes("pathname === '/api/internal/migration/manifest'"), 'migration manifest route must be registered');
+  assert.ok(apiSource.includes("requireRole(req, ['manager'])"), 'manifest route must require the manager role');
+  assert.ok(apiSource.includes('BANKRESANEH_MIGRATION_SECRET') && apiSource.includes('timingSafeEqual'), 'manifest route must require a constant-time server-only secret check');
+  assert.ok(apiSource.includes('mediaStorage.manifest()'), 'manifest route must include file checksums without file bytes');
+  assert.ok(dockerfile.includes('COPY mini-services/api-service/migration-manifest.mjs ./migration-manifest.mjs'), 'Render image must package the manifest module');
+  assert.ok(packageJson.build.extraResources[0].filter.includes('migration-manifest.mjs'), 'Windows EXE must package the manifest module');
   process.stdout.write('PASS: migration manifest hashes persisted rows and BLOBs without exposing secrets or session tokens.\n');
 } finally {
   db.close();
