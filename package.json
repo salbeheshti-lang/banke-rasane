@@ -45,7 +45,8 @@
     "test:search-normalization": "bun scripts/test-search-normalization.mjs",
     "test:migration-manifest": "bun mini-services/api-service/migration-manifest.test.mjs",
     "test:smart-assistant-ui": "node scripts/test-smart-assistant-ui.cjs",
-    "test:central-auth": "node scripts/test-central-auth-proof.mjs"
+    "test:central-auth": "node scripts/test-central-auth-proof.mjs",
+    "test:central-shows": "bun scripts/test-central-shows.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
