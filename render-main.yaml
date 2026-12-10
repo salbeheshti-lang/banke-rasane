@@ -1,0 +1,16 @@
+version: "1"
+
+# Main Render API only. The isolated QA stack remains managed by render.yaml
+# on the QA Blueprint and is intentionally not included here.
+services:
+  - type: web
+    name: bankresaneh-preview-api
+    runtime: docker
+    plan: free
+    region: oregon
+    repo: https://github.com/salbeheshti-lang/banke-rasane
+    branch: main
+    dockerContext: .
+    dockerfilePath: ./mini-services/api-service/Dockerfile
+    autoDeployTrigger: commit
+    healthCheckPath: /api/health
