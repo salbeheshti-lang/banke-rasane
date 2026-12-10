@@ -29,7 +29,7 @@ jobs:
         run: node --test mini-services/api-service/video-validation.test.mjs
       - name: Test real WebM to MP4 transcoding
         run: node --test mini-services/api-service/video-transcode.test.mjs
-      # These tests exercise the Sharp pipeline used by the desktop and Render API, not Cloudflare Workers.
+      # These tests exercise the Sharp pipeline used by the desktop and the transitional containerized API, not Cloudflare Workers.
       - name: Test safe image import and WebP optimization
         run: node --test mini-services/api-service/image-import.test.mjs
 
@@ -86,7 +86,7 @@ jobs:
       - name: Verify server-side branded social cover composition
         run: bun run test:social-cover
 
-      - name: Build Render API container with official cover assets
+      - name: Build API container test image with official cover assets
         run: docker build -f mini-services/api-service/Dockerfile -t bankresaneh-api-social-cover .
 
       - name: Verify native XLSX and Persian PDF generation
