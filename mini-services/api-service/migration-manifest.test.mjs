@@ -18,6 +18,7 @@ try {
   assert.equal(first.tables.find((table) => table.name === 'users').rowCount, 1);
   assert.equal(first.tables.find((table) => table.name === 'genre_files').rowCount, 1);
   assert.equal(first.tables.some((table) => table.name === 'sessions'), false, 'live sessions must not be part of a cutover');
+  assert.equal(first.tables.some((table) => /rate_limits|rate_buckets/.test(table.name)), false, 'transient rate-limit state must reset after cutover');
   const serialized = JSON.stringify(first);
   assert.equal(serialized.includes('do-not-return-this-hash'), false, 'password hashes must never be returned');
   assert.equal(serialized.includes('session-secret'), false, 'session tokens must never be returned');
