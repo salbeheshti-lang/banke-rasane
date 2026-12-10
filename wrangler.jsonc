@@ -21,9 +21,6 @@
   },
   "workers_dev": true,
   "preview_urls": true,
-  "vars": {
-    "BANKRESANEH_API_BASE": "https://bankresaneh-preview-api-qa-elit.onrender.com"
-  },
   "observability": {
     "enabled": true
   }
