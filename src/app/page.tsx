@@ -4709,7 +4709,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
                           controls
                           playsInline
                           preload="metadata"
-                          style={{ width: '100%', maxHeight: 360, borderRadius: 10, background: '#000', objectFit: 'contain' }}
+                          style={{ width: '100%', maxHeight: 360, aspectRatio: '16/9', borderRadius: 10, background: '#000', objectFit: 'contain', display: 'block' }}
                           onError={(event) => {
                             const video = event.currentTarget;
                             console.error('[show-video] playback failed', {
@@ -6895,7 +6895,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             </button>
             <button type="button" onClick={resetEditor} disabled={busy} className="px-3 py-2 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,.12)', color: '#d1fae5' }}>انصراف</button>
           </div>
-          <p className="text-[11px]" style={{ color: 'rgba(209,250,229,.75)' }}>خروجی عمودی MP4 با نسبت ۹:۱۶، کدک H.264 و صدای AAC ساخته می‌شود؛ تصویر اصلی بدون کشیدگی در مرکز می‌ماند و پس‌زمینهٔ محو از همان ویدئو قاب را پر می‌کند. فایل اصلی تغییر نمی‌کند. حجم ورودی حداکثر ۲۰۰ مگابایت و خروجی حداکثر ۸ مگابایت است.</p>
+          <p className="text-[11px]" style={{ color: 'rgba(209,250,229,.75)' }}>خروجی افقی MP4 با نسبت ۱۶:۹، کدک H.264 و صدای AAC ساخته می‌شود؛ تصویر اصلی بدون کشیدگی در مرکز می‌ماند و پس‌زمینهٔ محو از همان ویدئو قاب را پر می‌کند. فایل اصلی تغییر نمی‌کند. حجم ورودی حداکثر ۲۰۰ مگابایت و خروجی حداکثر ۸ مگابایت است.</p>
         </div>
       )}
       {exportedUrl && (
@@ -6904,7 +6904,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             <strong className="text-sm" style={{ color: '#d1fae5' }}>پیش‌نمایش خروجی نهایی</strong>
             <span className="text-xs" style={{ color: '#6ee7b7' }}>هنوز به برنامه اضافه نشده</span>
           </div>
-          <video src={exportedUrl} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: 260, borderRadius: 10, background: '#000', objectFit: 'contain' }} />
+          <video src={exportedUrl} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: 260, aspectRatio: '16/9', borderRadius: 10, background: '#000', objectFit: 'contain', display: 'block' }} />
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => { onAdd(exportedReference || exportedUrl); resetEditor(); }} className="px-4 py-2 rounded-lg text-sm font-bold" style={{ background: '#0d7c4a', color: 'white' }}>تأیید و افزودن خروجی به برنامه</button>
             <a href={exportedUrl} download="bankresaneh-edited-clip.mp4" className="px-4 py-2 rounded-lg text-sm" style={{ background: 'rgba(255,255,255,.12)', color: '#d1fae5' }}>دانلود فایل خروجی</a>
