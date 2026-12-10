@@ -6,7 +6,7 @@ import {
   parseCentralPermissions,
   type CentralUser,
 } from '@/lib/central-d1';
-import { getCentralAuthPepper, hmacHex, hexToBytes } from '@/lib/central-auth';
+import { getCentralAuthPepper, hmacHex } from '@/lib/central-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
