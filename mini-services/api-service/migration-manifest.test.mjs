@@ -34,7 +34,7 @@ try {
   const packageJson = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
   assert.ok(apiSource.includes("pathname === '/api/internal/migration/manifest'"), 'migration manifest route must be registered');
   assert.ok(apiSource.includes("requireRole(req, ['manager'])"), 'manifest route must require the manager role');
-  assert.ok(apiSource.includes('BANKRESANEH_MIGRATION_SECRET') && apiSource.includes('timingSafeEqual'), 'manifest route must require a constant-time server-only secret check');
+  assert.ok(apiSource.includes('BANKRESANEH_MIGRATION_SECRET') && apiSource.includes('timingSafeEqual') && apiSource.includes('expectedBytes.length < 32'), 'manifest route must require a 256-bit server-only secret and constant-time check');
   assert.ok(apiSource.includes('mediaStorage.manifest()'), 'manifest route must include file checksums without file bytes');
   assert.ok(dockerfile.includes('COPY mini-services/api-service/migration-manifest.mjs ./migration-manifest.mjs'), 'Render image must package the manifest module');
   assert.ok(packageJson.build.extraResources[0].filter.includes('migration-manifest.mjs'), 'Windows EXE must package the manifest module');
