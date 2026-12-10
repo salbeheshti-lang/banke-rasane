@@ -149,7 +149,7 @@ export function createMediaStorage(options = {}) {
     return null;
   }
 
-  async function store(category, input, mimeType) {
+  async function store(category, input, mimeType, options = {}) {
     if (!MEDIA_STORAGE_CATEGORIES.includes(category) || category === 'temp') {
       return { ok: false, status: 400, error: 'Invalid media category' };
     }
@@ -176,7 +176,9 @@ export function createMediaStorage(options = {}) {
       } catch {
         // Some supported filesystems do not expose statfs; the hard app quota remains enforced.
       }
-      const id = randomUUID();
+      const requestedId = String(options?.id || '');
+      if (requestedId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedId)) return { ok: false, status: 400, error: 'Invalid media id' };
+      const id = requestedId || randomUUID();
       const tempPath = path.join(canonicalRoot, 'temp', id + '.tmp');
       const targetPath = path.join(canonicalRoot, category, id + '.' + extension);
       if (!isInside(canonicalRoot, tempPath) || !isInside(canonicalRoot, targetPath)) {

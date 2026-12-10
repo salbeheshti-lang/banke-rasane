@@ -138,7 +138,7 @@ export function createBackblazeB2Storage(config = {}) {
     return { root: 'b2://' + bucket, limitBytes };
   }
 
-  async function store(category, input, mimeType) {
+  async function store(category, input, mimeType, options = {}) {
     if (!CATEGORIES.includes(category) || category === 'temp') return { ok:false, status:400, error:'Invalid media category' };
     const mime = String(mimeType || 'application/octet-stream').split(';')[0].trim().toLowerCase();
     const extension = MIME_EXTENSIONS.get(mime);
@@ -146,14 +146,18 @@ export function createBackblazeB2Storage(config = {}) {
     const bytes = Buffer.isBuffer(input) ? input : Buffer.from(input || []);
     if (!bytes.length) return { ok:false, status:400, error:'Empty media file' };
     if (bytes.length > CATEGORY_MAX[category]) return { ok:false, status:413, error:'File exceeds the per-category size limit' };
-    const usage = await stats();
-    if (usage.usedBytes + bytes.length > limitBytes) return { ok:false, status:413, error:'The 100 GiB media storage quota has been reached', usage };
-    const id = randomUUID();
+    const usage = options?.skipQuotaCheck ? null : await stats();
+    if (usage && usage.usedBytes + bytes.length > limitBytes) return { ok:false, status:413, error:'The 100 GiB media storage quota has been reached', usage };
+    const requestedId = String(options?.id || '');
+    if (requestedId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedId)) return { ok:false, status:400, error:'Invalid media id' };
+    const id = requestedId || randomUUID();
     const fileName = id + '.' + extension;
     const key = 'media/' + category + '/' + fileName;
     const digest = sha256(bytes);
     await request('PUT', key, { body:bytes, headers:{'content-type':mime,'x-amz-meta-category':category,'x-amz-meta-sha256':digest} });
-    const next = await stats();
+    const next = options?.skipStats
+      ? { usedBytes: Number(options.usedBytes || bytes.length), availableBytes: Math.max(0, limitBytes - Number(options.usedBytes || bytes.length)) }
+      : await stats();
     return { ok:true, id, category, mime, size:bytes.length, sha256:digest, url:'/api/media/' + id, fileName, usedBytes:next.usedBytes, limitBytes, availableBytes:next.availableBytes };
   }
 
