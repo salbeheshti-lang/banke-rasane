@@ -174,12 +174,18 @@ export function createBackblazeB2Storage(config = {}) {
   }
   async function manifest() {
     const objects = await listAll();
+    const candidates = objects.map((object) => ({ object, info:infoFromKey(object, {}) })).filter((entry) => entry.info);
     const entries = [];
-    for (const object of objects) {
-      const info = infoFromKey(object, {});
-      if (!info) continue;
-      const head = await request('HEAD', object.key);
-      entries.push({ id:info.id, fileName:info.fileName, category:head.headers.get('x-amz-meta-category') || info.category, mime:head.headers.get('content-type') || info.mime, size:info.size, sha256:head.headers.get('x-amz-meta-sha256') || '', modifiedAt:object.lastModified ? Date.parse(object.lastModified) : 0 });
+    // Bound HEAD concurrency so a large archive can be inventoried without
+    // serially waiting on every B2 object or flooding the bucket endpoint.
+    const batchSize = 12;
+    for (let offset = 0; offset < candidates.length; offset += batchSize) {
+      const batch = candidates.slice(offset, offset + batchSize);
+      const resolved = await Promise.all(batch.map(async ({ object, info }) => {
+        const head = await request('HEAD', object.key);
+        return { id:info.id, fileName:info.fileName, category:head.headers.get('x-amz-meta-category') || info.category, mime:head.headers.get('content-type') || info.mime, size:info.size, sha256:head.headers.get('x-amz-meta-sha256') || '', modifiedAt:object.lastModified ? Date.parse(object.lastModified) : 0 };
+      }));
+      entries.push(...resolved);
     }
     return entries.sort((a,b) => a.category.localeCompare(b.category) || a.id.localeCompare(b.id));
   }
