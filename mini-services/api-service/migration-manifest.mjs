@@ -69,7 +69,7 @@ export function buildMigrationManifest(db, options = {}) {
       columns: columns.map((column) => ({ name: column.name, type: column.type, notNull: !!column.notnull, primaryKeyOrder: Number(column.pk) || 0 })),
       rowCount,
       sha256: digest.digest('hex'),
-    });;
+    });
   }
 
   const digestPayload = tables.map((table) => ({
