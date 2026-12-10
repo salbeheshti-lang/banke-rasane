@@ -107,11 +107,21 @@ export async function POST(request: Request, context: RouteContext) {
     });
   }
 
-  const after = { ...before, [column]: restoredValue };
   const now = Math.floor(Date.now() / 1000);
+  const updatesImageRevision = column === 'images' || column === 'program_images';
+  const after = {
+    ...before,
+    [column]: restoredValue,
+    ...(updatesImageRevision ? { image_updated_at: now } : {}),
+  };
   try {
-    await db.prepare('UPDATE shows SET ' + column + ' = ? WHERE num = ?')
-      .bind(restoredValue, num).run();
+    if (updatesImageRevision) {
+      await db.prepare('UPDATE shows SET ' + column + ' = ?, image_updated_at = ? WHERE num = ?')
+        .bind(restoredValue, now, num).run();
+    } else {
+      await db.prepare('UPDATE shows SET ' + column + ' = ? WHERE num = ?')
+        .bind(restoredValue, num).run();
+    }
     await db.prepare(
       'INSERT INTO show_revisions (show_num, user_id, username, changed_fields, before_json, after_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ).bind(num, user.id, user.username, JSON.stringify([field]), JSON.stringify(before), JSON.stringify(after), now).run();
