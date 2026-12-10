@@ -38,6 +38,17 @@ async function deriveVerifier(password: string, challenge: Challenge): Promise<U
   return new Uint8Array(digest);
 }
 
+export async function deriveCentralPasswordCredential(password: string): Promise<{ passwordSalt: string; passwordKey: string; n: number; r: number; p: number }> {
+  if (password.length < 8) throw new Error('رمز عبور باید حداقل ۸ کاراکتر باشد');
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const n = 131072, r = 8, p = 1;
+  const key = await scryptAsync(encoder.encode(password), salt, {
+    N: n, r, p, dkLen: 32, maxmem: 256 * 1024 * 1024,
+  });
+  return { passwordSalt: toHex(salt), passwordKey: toHex(key), n, r, p };
+}
+
 export async function centralLogin(username: string, password: string): Promise<{ token: string; user: any }> {
   const cleanUsername = username.trim();
   const challengeResponse = await fetch('/api/central/v1/auth/challenge', {
