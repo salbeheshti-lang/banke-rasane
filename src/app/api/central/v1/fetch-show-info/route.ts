@@ -945,6 +945,7 @@ export async function POST(request: NextRequest) {
       : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
     const info: Record<string, any> = {};
     let imdbEvidenceText = '';
+    let omdbEvidenceText = '';
     let imdbSuggestionTitle = '';
 
     // ── Name-only search mode ──────────────────────────────────────────
@@ -970,6 +971,16 @@ export async function POST(request: NextRequest) {
             if (dr) {
               const record = await dr.json();
               if (record?.Response === 'True') {
+                omdbEvidenceText = [
+                  record.Title && record.Title !== 'N/A' ? 'Title: ' + record.Title : '',
+                  record.Plot && record.Plot !== 'N/A' ? 'Plot: ' + record.Plot : '',
+                  record.Genre && record.Genre !== 'N/A' ? 'Genres: ' + record.Genre : '',
+                  record.Country && record.Country !== 'N/A' ? 'Country: ' + record.Country : '',
+                  record.Year && record.Year !== 'N/A' ? 'Year: ' + record.Year : '',
+                  record.Runtime && record.Runtime !== 'N/A' ? 'Runtime: ' + record.Runtime : '',
+                  record.Director && record.Director !== 'N/A' ? 'Director: ' + record.Director : '',
+                  record.Actors && record.Actors !== 'N/A' ? 'Actors: ' + record.Actors : '',
+                ].filter(Boolean).join('\\n').slice(0, 4500);
                 if (record.Title) info.title = record.Title;
                 if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
                 if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) {
@@ -1039,6 +1050,16 @@ export async function POST(request: NextRequest) {
       const researchTitle = String(showName || info.title || '').trim();
       if (researchTitle) {
         info.research = await fetchProgramResearch(researchTitle);
+        if (omdbEvidenceText) {
+          info.research.sources.unshift({
+            type: 'omdb_title_metadata',
+            title: String(info.title || researchTitle).slice(0, 300),
+            url: 'https://www.omdbapi.com/',
+            domain: 'omdbapi.com',
+            text: omdbEvidenceText,
+            evidenceNote: 'Structured OMDb record retrieved by exact IMDb title ID; no API credential is included in the source URL.',
+          });
+        }
         if (!info.format) {
           info.format = String(info.research?.facts?.wikipediaFormatSection || info.research?.facts?.wikipediaFormat || '').trim();
         }
@@ -1139,6 +1160,16 @@ export async function POST(request: NextRequest) {
         try {
           const omdbRecord: any = await omdbResponse.json();
           if (omdbRecord?.Response === 'True') {
+            omdbEvidenceText = [
+              omdbRecord.Title && omdbRecord.Title !== 'N/A' ? 'Title: ' + omdbRecord.Title : '',
+              omdbRecord.Plot && omdbRecord.Plot !== 'N/A' ? 'Plot: ' + omdbRecord.Plot : '',
+              omdbRecord.Genre && omdbRecord.Genre !== 'N/A' ? 'Genres: ' + omdbRecord.Genre : '',
+              omdbRecord.Country && omdbRecord.Country !== 'N/A' ? 'Country: ' + omdbRecord.Country : '',
+              omdbRecord.Year && omdbRecord.Year !== 'N/A' ? 'Year: ' + omdbRecord.Year : '',
+              omdbRecord.Runtime && omdbRecord.Runtime !== 'N/A' ? 'Runtime: ' + omdbRecord.Runtime : '',
+              omdbRecord.Director && omdbRecord.Director !== 'N/A' ? 'Director: ' + omdbRecord.Director : '',
+              omdbRecord.Actors && omdbRecord.Actors !== 'N/A' ? 'Actors: ' + omdbRecord.Actors : '',
+            ].filter(Boolean).join('\\n').slice(0, 4500);
             if (!info.title && omdbRecord.Title && omdbRecord.Title !== 'N/A') info.title = omdbRecord.Title;
             if (!info.description && omdbRecord.Plot && omdbRecord.Plot !== 'N/A') info.description = omdbRecord.Plot;
             if (!info.country && omdbRecord.Country && omdbRecord.Country !== 'N/A') info.country = omdbRecord.Country;
@@ -1235,6 +1266,16 @@ export async function POST(request: NextRequest) {
     }
     if (researchTitle) {
       info.research = await fetchProgramResearch(researchTitle);
+      if (omdbEvidenceText) {
+        info.research.sources.unshift({
+          type: 'omdb_title_metadata',
+          title: String(info.title || researchTitle).slice(0, 300),
+          url: 'https://www.omdbapi.com/',
+          domain: 'omdbapi.com',
+          text: omdbEvidenceText,
+          evidenceNote: 'Structured OMDb record retrieved by exact IMDb title ID; no API credential is included in the source URL.',
+        });
+      }
       if (!info.format) {
         info.format = String(info.research?.facts?.wikipediaFormatSection || info.research?.facts?.wikipediaFormat || '').trim();
       }
