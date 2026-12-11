@@ -95,7 +95,7 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
   const organizationLogo = await prepareLogo(organizationLogoBytes);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
 
-  const logoGap = 23;
+  const logoGap = 22.572;
   const logoRowWidth = appLogo.width + organizationLogo.width + logoGap;
   const centerX = Math.round(WIDTH / 2);
   let x = Math.round(centerX - logoRowWidth / 2);
