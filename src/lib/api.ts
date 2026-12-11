@@ -386,6 +386,14 @@ export const api = {
   async getActivityCentral(limit = 100) {
     return centralRequest<{ logs: any[] }>('/activity?limit=' + limit);
   },
+  async trackAnalyticsCentral(action: string, targetType = 'show', targetId = '', details = '') {
+    return centralRequest('/analytics/track', {
+      method: 'POST', body: JSON.stringify({ action, targetType, targetId, details }),
+    });
+  },
+  async getAnalyticsReportCentral(days = 30) {
+    return centralRequest<any>('/analytics/report?days=' + encodeURIComponent(String(days)));
+  },
   async getPermissionsCentral() {
     return centralRequest<{ permissions: string[] }>('/permissions');
   },
