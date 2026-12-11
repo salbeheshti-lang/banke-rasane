@@ -18,6 +18,7 @@ const centralTranslation = read('src/app/api/central/v1/translate/route.ts');
 const centralAssistant = read('src/app/api/central/v1/smart-assistant/route.ts');
 const centralMetadata = read('src/app/api/central/v1/fetch-show-info/route.ts');
 const apiClient = read('src/lib/api.ts');
+const centralReportSettings = read('src/app/api/central/v1/settings/report/route.ts');
 
 assert.ok(pdfClient.includes('function cleanCategory') && pdfClient.includes('0-9۰-۹٠-٩'), 'Browser PDF strips all category numeral systems');
 assert.ok(pdfRoute.includes('0-9۰-۹٠-٩'), 'Server PDF strips all category numeral systems');
@@ -37,6 +38,8 @@ assert.ok(centralMetadata.includes('authenticateCentralRequest') && centralMetad
 assert.ok(centralMetadata.includes('omdbapi.com') && centralMetadata.includes('wikipedia.org') && centralMetadata.includes('tvmaze.com') && centralMetadata.includes('Bing RSS + TVmaze + Wikipedia + Wikidata') && !centralMetadata.includes('ZAI.create()'), 'Central metadata import retains IMDb/Wikipedia/catalogue research without the Render-only AI SDK');
 assert.ok(centralMetadata.includes('cloudflare-workers-ai') && centralMetadata.includes('google-gtx-fallback'), 'Central metadata import translates foreign descriptions using Workers AI and a free fallback');
 assert.ok(apiClient.includes('translateFieldsCentral') && apiClient.includes('analyzeProgramCentral') && apiClient.includes('fetchShowInfoCentral'), 'Central translation, Smart Assistant and metadata-import client methods are exposed without switching the UI');
+assert.ok(centralReportSettings.includes("setting_key = 'report_settings'") && centralReportSettings.includes("user.role !== 'manager'") && centralReportSettings.includes("hasCentralPermission(user, 'manage_settings')"), 'Central report defaults are persisted in D1 and updates honor manager-controlled settings permission');
+assert.ok(apiClient.includes('getReportSettingsCentral') && apiClient.includes('updateReportSettingsCentral'), 'Central report settings client methods are exposed without switching the UI');
 
 
 assert.ok(pdfClient.includes("pageBreak: 'after'"), 'Browser PDF retains its dedicated cover');
