@@ -7739,7 +7739,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     let objectUrl = '';
     (async () => {
       try {
-        const response = await fetch('/api/settings/logo', {
+        const response = await fetch(usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo', {
           headers: authHeaders(),
           cache: 'no-store',
         });
@@ -8690,7 +8690,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     let cancelled = false;
     (async () => {
       try {
-        const settingsResponse = await fetch('/api/settings/report', {
+        const settingsResponse = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
           headers: authHeaders(),
           cache: 'no-store',
           // Report preferences are optional. A stalled settings endpoint must
