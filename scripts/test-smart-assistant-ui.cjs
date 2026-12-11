@@ -5,6 +5,7 @@ const path = require('node:path');
 
 const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'page.tsx'), 'utf8');
 const assistant = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'smart-assistant', 'route.ts'), 'utf8');
+const centralAssistant = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'smart-assistant', 'route.ts'), 'utf8');
 
 assert.match(page, /fetchWithSessionRecovery\('\/api\/smart-assistant'/, 'Add/Edit UI must call the evidence-grounded Smart Assistant endpoint');
 assert.match(page, /buildAssistantSourceInfo\(info, fetchUrl\)/, 'metadata research sources must be retained for assistant review');
@@ -16,5 +17,11 @@ assert.match(assistant, /payload\.length > 24000/, 'the endpoint must enforce a 
 assert.match(assistant, /evidenceFields\.has\(field\)/, 'the endpoint must reject suggestions without field-specific evidence');
 assert.match(assistant, /AI_QUOTA_EXCEEDED/, 'the endpoint must report quota exhaustion without a paid fallback');
 assert.match(page, /handleProgramAnalysis/, 'the existing narrative program analysis must remain available');
+assert.match(centralAssistant, /authenticateCentralRequest/, 'central Smart Assistant must authenticate against D1 sessions');
+assert.match(centralAssistant, /hasCentralPermission\(user, 'edit_shows'\)/, 'central Smart Assistant must require edit permission');
+assert.match(centralAssistant, /smart_assistant_rate_limits/, 'central Smart Assistant must enforce a per-user D1 rate limit');
+assert.match(centralAssistant, /DEFAULT_WORKERS_AI_MODEL/, 'central Smart Assistant must retain the Cloudflare Workers AI model');
+assert.match(centralAssistant, /evidenceFields\.has\(field\)/, 'central Smart Assistant must preserve field-level evidence validation');
+
 
 process.stdout.write('PASS: Smart Assistant UI submits research evidence, shows citations, and applies suggestions only after approval.\n');
