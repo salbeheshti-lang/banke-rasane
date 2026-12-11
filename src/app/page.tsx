@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, confirmSessionExpiry, fetchWithSessionRecovery, isAuthError, getCachedCurrentUser } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, getApiFeatureUrl, usesCentralApi, User, authHeaders, confirmSessionExpiry, fetchWithSessionRecovery, isAuthError, getCachedCurrentUser } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -5184,7 +5184,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
         return;
       }
-      const res = await fetchWithSessionRecovery('/api/translate', {
+      const res = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/translate' : '/api/translate', {
         method: 'POST',
         // Permission-guarded route (add_shows/edit_shows).
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -5288,7 +5288,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }));
     try {
       const metadataStartedAt = Date.now();
-      const res = await fetchWithSessionRecovery('/api/fetch-show-info', {
+      const res = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -5503,7 +5503,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         (!lookupUrl || lookupUrl === cachedUrl) &&
         (!requestedTitle || requestedTitle.toLowerCase() === cachedTitle.toLowerCase());
       if (!Array.isArray(existingSources) || existingSources.length === 0 || !sourceContextMatches) {
-        const lookupResponse = await fetchWithSessionRecovery('/api/fetch-show-info', {
+        const lookupResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
           method: 'POST',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -5520,7 +5520,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const sourceUrl = String(fetchUrl || form.imdb || form.wikipedia || (sourceInfo as any)?.url || '').trim();
-      const response = await fetchWithSessionRecovery('/api/smart-assistant', {
+      const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/smart-assistant' : '/api/smart-assistant', {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -5586,7 +5586,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setProgramAnalysisLoading(true);
     setProgramAnalysisPreview(null);
     try {
-      const response = await fetchWithSessionRecovery('/api/program-analysis', {
+      const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/program-analysis' : '/api/program-analysis', {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -6336,7 +6336,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       // then import artwork into the gallery selected by the user.
       if (!trimmed.startsWith('data:image/')) {
         try {
-          const infoResponse = await fetchWithSessionRecovery('/api/fetch-show-info', {
+          const infoResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
             method: 'POST',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -7713,7 +7713,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     let cancelled = false;
     const loadSocialConfig = async () => {
       try {
-        const response = await fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders(), cache: 'no-store' });
+        const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), { headers: authHeaders(), cache: 'no-store' });
         if (!response.ok) return;
         const data = await response.json();
         if (!cancelled) {
@@ -7904,7 +7904,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     setSending(true);
     setSendResult(null);
     try {
-      const res = await fetch('/api/publish-social', {
+      const res = await fetch(usesCentralApi() ? '/api/central/v1/social-bot/publish' : '/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ platform: selectedPlatformId, destination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num) }),
@@ -7931,7 +7931,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     // Re-check the current server-side role/designation at click time so a
     // stale open modal cannot retain manual official-sharing access.
     try {
-      const permissionResponse = await fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders() });
+      const permissionResponse = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), { headers: authHeaders() });
       const permissionData = await permissionResponse.json().catch(() => ({}));
       if (!permissionResponse.ok || permissionData.canPublishOfficial !== true) {
         setCanPublishOfficial(false);
@@ -8279,7 +8279,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
 
   useEffect(() => {
     let cancelled = false;
-    fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders(), cache: 'no-store' })
+    fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), { headers: authHeaders(), cache: 'no-store' })
       .then((response) => response.ok ? response.json() : null)
       .then((data) => {
         if (cancelled || !data) return;
@@ -8300,7 +8300,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
     setTestResult(null);
     setFoundChats([]);
     try {
-      const response = await fetch(getApiUrl('api/social-bot/discover'), {
+      const response = await fetch(getApiFeatureUrl('api/social-bot/discover', 'api/central/v1/social-bot/discover'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ platform, token }),
@@ -8320,7 +8320,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const handleSavePublishers = async () => {
     setTesting(true);
     try {
-      const response = await fetch(getApiUrl('api/social-bot/official-publishers'), {
+      const response = await fetch(getApiFeatureUrl('api/social-bot/official-publishers', 'api/central/v1/social-bot/official-publishers'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ userIds: publisherIds }),
@@ -8341,7 +8341,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
     setTesting(true);
     setTestResult(null);
     try {
-      const response = await fetch(getApiUrl('api/social-bot/config'), {
+      const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ platform, token, chatId, isPrimary: currentUser.role === 'manager' && isPrimary }),
@@ -8363,7 +8363,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const handleClear = async () => {
     setTesting(true);
     try {
-      const response = await fetch(getApiUrl('api/social-bot/config?platform=' + platform), { method: 'DELETE', headers: authHeaders() });
+      const response = await fetch(getApiFeatureUrl('api/social-bot/config?platform=' + platform, 'api/central/v1/social-bot/config?platform=' + platform), { method: 'DELETE', headers: authHeaders() });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'حذف تنظیمات ناموفق بود');
       setToken('');
