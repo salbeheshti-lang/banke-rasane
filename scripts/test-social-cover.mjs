@@ -155,7 +155,7 @@ assert(publishRouteSource.includes("detail=' + errorDetail") &&
 assert(publishRouteSource.includes("'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی'") &&
   publishRouteSource.includes("'send-photo-to-platform': 'ارسال تصویر و کاور به سرویس انتشار'"),
   'direct publishing failures must report the failing stage instead of hiding every error behind a generic 502');
-assert(source.includes('const logoTop = HEIGHT - 100'), 'the logo lockup must sit at the bottom edge');
+assert(source.includes('const logoTop = HEIGHT - 87'), 'the logo lockup must sit at the bottom edge');
 assert.doesNotMatch(source, /social-banner-template|plaqueSvg|film-strip|titleSvg|scrimSvg|fadeSvg/,
   'social cover must not include a banner, plaque, film strip, or scrim');
 assert(source.includes('programName'), 'only the image-less fallback may render the programme name');
