@@ -91,6 +91,10 @@ function isPlausibleDecorFieldValue(value: unknown, contentValues: string[]): bo
 
 function buildRuleBasedAnalysis(current: Record<string, unknown>) {
   const values = Object.fromEntries(FIELDS.map(([key]) => [key, safeText(current[key], 1600)]));
+  const contentValues = [values.descriptionFa, values.summary].filter(Boolean);
+  for (const key of DECOR_FIELDS) {
+    if (!isPlausibleDecorFieldValue(values[key], contentValues)) values[key] = '';
+  }
   const present = FIELDS.filter(([key]) => values[key]);
   const missing = FIELDS.filter(([key]) => !values[key]);
   const fieldReviews = present.map(([field, label]) => ({
