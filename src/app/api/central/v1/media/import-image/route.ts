@@ -78,6 +78,8 @@ export async function POST(request: Request) {
   const now = Math.floor(Date.now() / 1000);
   let uploaded = false;
   let registered = false;
+  // Keep the failing stage observable without logging URLs, credentials or provider bodies.
+  let stage = 'reserve-d1';
 
   try {
     const reservation = await db.prepare(
@@ -85,7 +87,9 @@ export async function POST(request: Request) {
     ).bind(id, key, 'images', mime, bytes.byteLength, checksum, user.id, now, now + 900, now, bytes.byteLength, 100 * 1024 * 1024 * 1024).run() as { meta?: { changes?: number } };
     if (!Number(reservation.meta?.changes || 0)) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
 
+    stage = 'sign-b2-upload';
     const uploadUrl = await presignB2('PUT', key, mime, checksum, 600);
+    stage = 'put-b2-object';
     const upload = await fetch(uploadUrl, {
       method: 'PUT',
       headers: { 'Content-Type': mime, 'x-amz-meta-sha256': checksum },
@@ -99,17 +103,21 @@ export async function POST(request: Request) {
     }
     uploaded = true;
 
+    stage = 'verify-b2-head';
     const head = await b2Head(key);
+    stage = 'verify-b2-sha256';
     if (!head || head.size !== bytes.byteLength || head.mime !== mime || head.checksum !== checksum ||
         !(await verifyB2ObjectSha256(key, bytes.byteLength, checksum))) {
       throw new Error('B2_CHECKSUM_MISMATCH');
     }
 
+    stage = 'register-media-d1';
     await db.prepare(
       "INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, 'images', ?, ?, ?, ?, ?, NULL)",
     ).bind(id, key, mime, bytes.byteLength, checksum, user.id, now).run();
     registered = true;
     await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run();
+    stage = 'write-activity-log';
     await db.prepare(
       'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ).bind(user.id, user.username, 'upload', 'media', id, 'واردکردن تصویر در فضای مرکزی: ' + mime + ' (' + bytes.byteLength + ' bytes)', now).run();
@@ -128,10 +136,16 @@ export async function POST(request: Request) {
     if (uploaded) await deleteB2Object(key).catch(() => {});
     // Log only a short machine-readable code; never log presigned URLs,
     // credentials, request headers, or provider response bodies.
-    const safeErrorCode = error instanceof Error && /^[A-Z0-9_-]{1,140}$/i.test(error.message)
-      ? error.message
-      : 'UNEXPECTED_ERROR';
-    console.error('[central-media-import] upload failed', safeErrorCode);
+    const message = error instanceof Error ? error.message : '';
+    const errorName = error instanceof Error ? error.name : 'UnknownError';
+    const safeErrorCode =
+      /^B2_UPLOAD_FAILED_\d{3}_[A-Z0-9_-]{1,100}$/i.test(message) ? message :
+      /^B2 object verification failed \(\d{3}\)$/i.test(message) ? message :
+      message === 'B2_CHECKSUM_MISMATCH' ? message :
+      message === 'Backblaze B2 is not fully configured' ? 'B2_CONFIG_INCOMPLETE' :
+      message === 'A valid MIME type and SHA-256 are required for upload signing' ? 'B2_UPLOAD_SIGNING_INPUT_INVALID' :
+      'UNCLASSIFIED';
+    console.error('[central-media-import] upload failed', { stage, errorName, code: safeErrorCode });
     return fail('ثبت تصویر در فضای رسانه مرکزی ناموفق بود؛ دوباره تلاش کنید', 503);
   }
 }
