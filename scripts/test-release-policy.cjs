@@ -59,7 +59,7 @@ assert(serverCover.includes('programName') && serverCover.includes('fallbackArtw
   serverCover.includes('const hasArtwork = Buffer.isBuffer(artwork) && artwork.length > 0'),
   'server cover must add programme-name text only to the no-artwork fallback');
 assert(serverCover.includes('const WIDTH = 1920;') && serverCover.includes('const HEIGHT = 1080;') && serverCover.includes('stroke=\"#D6AE52\"'), 'server cover must retain the approved 16:9 artwork canvas and gold outline');
-assert(serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes('width: 190, height: 84, channels: 4'), 'server cover and video must use official organization assets in equal transparent slots');
+assert(serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes('width: 173, height: 60, channels: 4') && serverCover.includes('const logoGap = 24') && serverCover.includes('const gap = 16'), 'server cover and video must use official organization assets in equal transparent slots');
 assert(!api.includes('REPORT_LOGO_FILE') || !api.includes('configuredOrganizationLogo'), 'social publishing must not substitute the separate report-export logo for the official organization identity');
 assert(page.includes('(shows[0].programImages || []).slice().reverse().find') && page.includes('(shows[0].images || []).slice().reverse().find'), 'preview must select the same latest programme image as the publishing API');
 assert(page.includes('directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, shows[0]?.imageUpdatedAt, organizationLogoPreviewUrl'), 'cover preview must refresh when the selected programme name, number or archived image fallback changes');
