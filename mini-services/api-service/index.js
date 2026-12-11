@@ -1673,14 +1673,15 @@ const server = Bun.serve({
       }
 
       const rows = db.prepare(
-        'SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (' +
+        'SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, format, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (' +
         showNums.map(() => '?').join(',') + ') ORDER BY num'
       ).all(...showNums);
       if (rows.length !== showNums.length) return json({ error: 'یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد' }, 404, req);
 
       // Caption is composed only from persisted archive fields. The browser
       // cannot replace titles, descriptions, media, or the publication text.
-      const caption = rows.map(buildArchiveSocialCaption).filter(Boolean).join('\n\n').trim();
+      const captionLimit = platform === 'bale' ? 3900 : 950;
+      const caption = rows.map(row => buildArchiveSocialCaption(row, { maxLength: captionLimit })).filter(Boolean).join('\n\n').trim();
       if (!caption) return json({ error: 'برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد' }, 400, req);
 
       let auditId = null;
@@ -1757,13 +1758,16 @@ const server = Bun.serve({
             // Download only through the SSRF-guarded image importer.
             const imported = await importImageFromUrl(selectedImage);
             const decoded = imported.status === 200 ? decodeImageDataUrl(imported.body?.dataUrl) : null;
-            if (!decoded) {
-              markAuditFailure('programme poster could not be safely imported for branded cover');
-              return json({ error: 'برای ساخت کاور رسمی، تصویر باید از منبع عمومی امن وارد آرشیو شود؛ لینک تصویر را در فرم افزودن یا ویرایش ذخیره کنید' }, 400, req);
+            if (decoded) {
+              imageBytes = decoded.bytes;
+              imageMime = decoded.mime;
             }
-            imageBytes = decoded.bytes;
-            imageMime = decoded.mime;
-          } else if (show.image_data) {
+            // An unavailable remote poster must not prevent trying the archived
+            // binary image_data fallback below.
+          }
+          // If a preferred programme-image reference is stale or cannot be decoded,
+          // still try the persisted binary artwork before generating the fallback cover.
+          if (!imageBytes && show.image_data) {
             imageBytes = Buffer.from(show.image_data);
             imageMime = String(show.image_mime || 'image/jpeg');
             if (imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
