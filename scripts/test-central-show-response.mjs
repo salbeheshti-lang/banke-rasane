@@ -31,7 +31,7 @@ try {
   });
   await assert.rejects(() => api.createShowCentral(created), /پاسخ سرور پس از ثبت برنامه معتبر نیست/);
 
-  process.stdout.write('PASS: central create/update return the show object, not the {success, show} envelope; malformed success is rejected safely.\\n');
+  process.stdout.write('PASS: central create/update return the show object, not the {success, show} envelope; malformed success is rejected safely.\n');
 } finally {
   globalThis.fetch = originalFetch;
 }
