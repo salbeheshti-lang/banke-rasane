@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 type Context = { params: Promise<{ num: string }> };
-type MediaRow = { object_key: string; mime_type: string };
+type MediaRow = { object_key: string; mime_type: string; size_bytes: number };
 
 function fail(error: string, status: number) {
   return NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store, private' } });
@@ -30,9 +30,10 @@ function imageMime(bytes: Uint8Array, declared: string): string {
 }
 async function mediaResponse(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, idOrKey: string) {
   const media = await db.prepare(
-    "SELECT object_key, mime_type FROM media_objects WHERE deleted_at IS NULL AND media_type IN ('image','images') AND (id = ? OR object_key = ?) LIMIT 1",
+    "SELECT object_key, mime_type, size_bytes FROM media_objects WHERE deleted_at IS NULL AND media_type IN ('image','images') AND (id = ? OR object_key = ?) LIMIT 1",
   ).bind(idOrKey, idOrKey).first<MediaRow>();
-  if (!media) return null;
+  if (!media || !Number.isSafeInteger(Number(media.size_bytes)) || Number(media.size_bytes) <= 0 ||
+      Number(media.size_bytes) > 20 * 1024 * 1024) return null;
   // Return image bytes through this same-origin route instead of redirecting
   // the canvas preview to B2. A cross-origin redirect without bucket CORS
   // makes an otherwise valid programme poster look like a missing image.
