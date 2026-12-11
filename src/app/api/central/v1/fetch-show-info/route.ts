@@ -219,7 +219,7 @@ async function fetchWikipediaSectionText(lang: string, pageTitle: string, accept
       .split(/\\n\\s*\\n/)
       .map((paragraph: string) => stripWikipediaMarkup(paragraph))
       .filter(Boolean)
-      .join('\\n\\n')
+      .join('\n\n')
       .trim()
       .slice(0, 5000);
   } catch {
@@ -572,7 +572,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
           title: String(summary?.title || page.title),
           url,
           domain: lang + '.wikipedia.org',
-          text: [programmeFormatSection, programmeFormat, extract].filter(Boolean).join('\\n\\n').slice(0, 5000),
+          text: [programmeFormatSection, programmeFormat, extract].filter(Boolean).join('\n\n').slice(0, 5000),
           evidenceNote: 'Wikipedia article lead and programme-format material, where available.',
         });
         facts.wikipediaTitle = String(summary?.title || page.title);
