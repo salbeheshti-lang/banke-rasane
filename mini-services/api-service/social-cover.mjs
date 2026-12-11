@@ -127,7 +127,7 @@ export async function composeBrandedSocialVideoOverlay() {
   const appLogo = await prepareLogo(asset('banke-rasane-logo.png'));
   const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']));
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
-  const gap = 23;
+  const gap = 7;
   const width = appLogo.width + organizationLogo.width + gap;
   const height = 84;
   return sharp({
