@@ -31,6 +31,111 @@ const FIELD_LABELS: Record<FieldKey, string> = {
 
 const cleanText = (value: unknown, maxLength = 2000) =>
   typeof value === 'string' ? fixZwnj(value.trim()).slice(0, maxLength) : '';
+const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
+  name: ['imdb_title_metadata', 'omdb_title_metadata', 'imdb_title_suggestion', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata', 'ai_web_search', 'international_web_search'],
+  descriptionFa: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+  summary: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+  category: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+  source: ['tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+  country: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
+  format: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+  style: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  layout: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  elements: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  materials: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  colors: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  operationalCapacity: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+};
+
+type FallbackEvidence = { field: FieldKey; source: string; note: string; quote: string };
+
+async function buildEvidenceFallback(
+  current: Record<string, unknown>,
+  sourceInfo: Record<string, any>,
+  sourceUrl: string,
+) {
+  const sources = Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [];
+  const evidence: FallbackEvidence[] = [];
+  const suggestions: Record<string, string> = {};
+  const findLine = (field: FieldKey, pattern: RegExp) => {
+    for (const source of sources) {
+      if (!(FIELD_EVIDENCE_TYPES[field] || []).includes(String(source?.type || ''))) continue;
+      for (const line of cleanText(source?.text, 6000).split(/\r?\n/)) {
+        const match = line.trim().match(pattern);
+        if (match?.[1]) return { value: cleanText(match[1], 3500), source: String(source.url || ''), quote: line.trim().slice(0, 500) };
+      }
+    }
+    return null;
+  };
+  const title = findLine('name', /^(?:title|name)\s*:\s*(.+)$/i);
+  const country = findLine('country', /^(?:country(?: of origin)?|origin country)\s*:\s*(.+)$/i);
+  const network = findLine('source', /^(?:network(?:\/platform)?|platform|channel|broadcaster)\s*:\s*(.+)$/i);
+  const format = findLine('format', /^(?:format|programme format|program format|type)\s*:\s*(.+)$/i);
+  const plot = findLine('descriptionFa', /^(?:plot|description|overview|summary)\s*:\s*(.+)$/i);
+
+  const addSuggestion = (field: FieldKey, item: { value: string; source: string; quote: string } | null, note: string) => {
+    if (!item?.value || !item.source || item.quote.length < 12 || cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000)) return;
+    suggestions[field] = item.value;
+    evidence.push({ field, source: item.source, note, quote: item.quote });
+  };
+  addSuggestion('name', title, 'نام دقیق از فیلد عنوانِ منبع ساختاریافته استخراج شد.');
+  addSuggestion('country', country, 'کشور فقط از فیلد صریح کشور یا کشور مبدأ پیشنهاد شده است.');
+  addSuggestion('source', network, 'شبکه یا بستر پخش از فیلد صریح منبع استخراج شد.');
+  addSuggestion('format', format, 'قالب یا نوع برنامه از فیلد صریح منبع استخراج شد.');
+
+  let translatedPlot = '';
+  if (plot && (!cleanText(current.descriptionFa, 5000) || cleanText(current.descriptionFa, 5000).length < 120)) {
+    try {
+      const translated = await translateWithGoogle(plot.value.slice(0, 3500));
+      if (translated && /[\u0600-\u06FF]/.test(translated)) translatedPlot = fixZwnj(translated.trim()).slice(0, 5000);
+    } catch { /* translation fallback is optional; do not invent content */ }
+  }
+  if (translatedPlot && !cleanText(current.descriptionFa, 5000)) {
+    suggestions.descriptionFa = translatedPlot;
+    evidence.push({ field: 'descriptionFa', source: plot!.source, note: 'ترجمهٔ فارسی متن Plot/Description؛ نقل‌قول انگلیسی مبنای ترجمه است.', quote: plot!.quote });
+  }
+  if (translatedPlot && !cleanText(current.summary, 2000)) {
+    suggestions.summary = translatedPlot.slice(0, 220);
+    evidence.push({ field: 'summary', source: plot!.source, note: 'خلاصهٔ کوتاه‌شده از توضیح منبع؛ جزئیات تازه‌ای اضافه نشده است.', quote: plot!.quote });
+  }
+
+  const fieldReviews = ALLOWED_FIELDS.map((field) => {
+    const value = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
+    const suggestion = suggestions[field];
+    const status: ReviewStatus = suggestion ? 'needs_update' : value ? 'unverified' : 'missing';
+    return {
+      field,
+      label: FIELD_LABELS[field],
+      status,
+      reason: suggestion
+        ? 'سهمیهٔ مدل هوش مصنوعی در دسترس نبود؛ این پیشنهاد فقط از متن صریح منبع استخراج شده و پیش از ثبت باید بررسی شود.'
+        : value
+          ? 'مقدار فعلی حفظ شد؛ در حالت جایگزینِ بدون مدل، مدرک مستقیم کافی برای تأیید کفایت این فیلد پیدا نشد.'
+          : 'در منابع فعلی مدرک مستقیم کافی برای تکمیل این فیلد پیدا نشد؛ از حدس‌زدن خودداری شد.',
+      suggestion: suggestion || undefined,
+    };
+  });
+  const missing = fieldReviews
+    .filter(item => item.status === 'missing' || item.status === 'unverified')
+    .map(item => FIELD_LABELS[item.field] + ': ' + item.reason).slice(0, 13);
+  return {
+    analysisAvailable: true,
+    provider: 'evidence-fallback',
+    model: null,
+    fieldReviews,
+    suggestions,
+    descriptionDecision: suggestions.descriptionFa ? 'revise' : 'insufficient_evidence',
+    descriptionReason: suggestions.descriptionFa
+      ? 'پیشنهاد توضیحات فقط ترجمهٔ متن صریح منبع است و باید پیش از اعمال بازبینی شود.'
+      : 'مدل هوش مصنوعی در دسترس نبود و شواهد کافی برای تصمیم قطعی دربارهٔ توضیحات فراهم نشد.',
+    warnings: ['سهمیه یا دسترسی مدل هوش مصنوعی در دسترس نبود؛ نتیجه با استخراج قطعی منابع و بدون حدس تولید شد.'],
+    missing,
+    evidence,
+    sourceUrl,
+    sourceTitle: cleanText(sourceInfo.title, 300),
+    note: 'این نتیجه حالت جایگزینِ بدون مدل است. هیچ فیلدی خودکار تغییر نکرده و پیشنهادهای مستند باید پیش از اعمال بررسی شوند.',
+  };
+}
 
 type WorkersAIClient = {
   run: (model: string, input: Record<string, unknown>) => Promise<unknown>;
