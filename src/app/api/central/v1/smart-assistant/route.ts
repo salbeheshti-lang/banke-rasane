@@ -6,7 +6,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 export const runtime = 'nodejs';
 
 const ALLOWED_FIELDS = [
-  'name', 'descriptionFa', 'summary', 'category', 'source', 'country',
+  'name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'format',
   'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity',
 ] as const;
 type FieldKey = typeof ALLOWED_FIELDS[number];
@@ -19,6 +19,7 @@ const FIELD_LABELS: Record<FieldKey, string> = {
   category: 'دسته‌بندی',
   source: 'شبکه یا منبع پخش',
   country: 'کشور',
+  format: 'ساختار و قالب برنامه',
   style: 'سبک دکور',
   layout: 'چیدمان',
   elements: 'عناصر دکور',
@@ -85,7 +86,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
       result = await config.ai.run(config.model, requestBody);
     } catch (error) {
       const details = error instanceof Error ? error.message : String(error);
-      if (/quota|neurons|429|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
+      if (/quota|neurons|429|402|payment|billing|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
       throw error;
     }
   } else {
@@ -106,7 +107,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
     if (!response.ok) {
       const details = await response.text().catch(() => '');
       console.error('[smart-assistant] Workers AI REST returned HTTP', response.status);
-      if (response.status === 429 || /quota|neurons|daily limit/i.test(details)) {
+      if (response.status === 402 || response.status === 429 || /quota|neurons|payment|billing|daily limit/i.test(details)) {
         throw new Error('AI_QUOTA_EXCEEDED');
       }
       throw new Error('AI_PROVIDER_HTTP_' + response.status);
@@ -184,7 +185,7 @@ export async function POST(request: NextRequest) {
     const systemPrompt = [
       'تو دستیار پژوهشی و ارزیاب کیفیت آرشیو تخصصی برنامه‌های تلویزیونی «بانک رسانه» هستی.',
       'وظیفه تو فقط کنترل وجود یا خالی بودن فیلدها نیست؛ باید کیفیت، دقت، جزئیات، سازگاری و کفایت هر فیلد را جداگانه بررسی کنی.',
-      'تمام ۱۲ فیلد زیر باید در fieldReviews ارزیابی شوند: name, descriptionFa, summary, category, source, country, style, layout, elements, materials, colors, operationalCapacity.',
+      'تمام ۱۳ فیلد زیر باید در fieldReviews ارزیابی شوند: name, descriptionFa, summary, category, source, country, format, style, layout, elements, materials, colors, operationalCapacity.',
       'وجود متن در یک فیلد به‌تنهایی به معنی کافی یا درست بودن آن نیست. توضیحات را از نظر معرفی دقیق ماهیت برنامه، موضوع، قالب، شیوه اجرا و تمایز آن از برنامه‌های مشابه ارزیابی کن؛ اگر متن کلی، تبلیغاتی، تکراری، مبهم، بسیار کوتاه یا ناسازگار است، با شواهد کافی پیشنهاد اصلاح بده.',
       'برای سبک، چیدمان، عناصر دکور، مواد، رنگ‌ها و ظرفیت بهره‌برداری نیز وجود مقدار را کافی تلقی نکن؛ میزان مشخص‌بودن و سازگاری آن با شواهد را بررسی کن. مقدارهای تک‌واژه‌ای مانند «مدرن»، «باز»، «چوبی» یا یک نام رنگ، شرح کامل محسوب نمی‌شوند و نباید adequate شوند.',
       'اگر فیلد خالی است و شواهد معتبر برای تکمیل آن وجود دارد، status را needs_update قرار بده و پیشنهاد مستند بده. اگر خالی است و مدرک کافی نیست، missing قرار بده. اگر فیلد پر است اما شواهد مستقل برای تأیید آن وجود ندارد، unverified قرار بده؛ هرگز صرفاً به دلیل وجود متن، آن را adequate اعلام نکن.',
@@ -202,7 +203,7 @@ export async function POST(request: NextRequest) {
       'توضیحات فعلی را فقط وقتی keep کن که واقعاً دقیق، کافی و بدون تناقض باشند. لینک عکس یا پوستر به‌تنهایی دلیل بازنویسی توضیحات نیست، اما مانع ارزیابی سایر فیلدها هم نیست.',
       'پیشنهادها باید فارسی روان، بی‌طرف، دقیق و با نیم‌فاصله درست باشند. نام اصلی برنامه را بی‌دلیل ترجمه نکن.',
       'فقط JSON معتبر و بدون markdown برگردان. ساختار: {"fieldReviews":[{"field":"descriptionFa","status":"adequate|needs_update|unverified|missing","reason":"توضیح فارسی","suggestion":"متن پیشنهادی اختیاری"}],"descriptionDecision":"keep|revise|insufficient_evidence","descriptionReason":"توضیح فارسی","suggestions":{"descriptionFa":"..."},"warnings":[],"missing":[],"evidence":[{"field":"","source":"","note":"","quote":""}]}.',
-      'fieldReviews باید دقیقاً برای هر ۱۲ فیلد یک مورد داشته باشد. در suggestions فقط فیلدهای قابل اصلاح را بیاور. اگر برای فیلدی suggestion می‌دهی، status آن باید needs_update باشد و همان پیشنهاد در suggestions نیز قرار گیرد.',
+      'fieldReviews باید دقیقاً برای هر ۱۳ فیلد یک مورد داشته باشد. در suggestions فقط فیلدهای قابل اصلاح را بیاور. اگر برای فیلدی suggestion می‌دهی، status آن باید needs_update باشد و همان پیشنهاد در suggestions نیز قرار گیرد.',
       'descriptionDecision فقط بر اساس ارزیابی descriptionFa تعیین شود: adequate یعنی keep، needs_update همراه پیشنهاد مستند یعنی revise، و unverified یا missing یعنی insufficient_evidence.',
     ].join('\n');
 
@@ -262,6 +263,7 @@ export async function POST(request: NextRequest) {
       category: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
       source: ['tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
       country: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
+      format: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
       style: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
       layout: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
       elements: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
