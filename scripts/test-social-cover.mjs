@@ -126,6 +126,8 @@ const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/soc
 assert(publishRouteSource.includes('MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024') &&
   publishRouteSource.includes('readBounded(response, MAX_SOURCE_IMAGE_BYTES)'),
   'B2 programme artwork up to the supported 20 MiB import size must be eligible for social covers');
+assert(publishRouteSource.includes("'/fonts/Vazirmatn-Bold.ttf'") && !publishRouteSource.includes("'/fonts/Vazirmatn-Bold.woff2'"),
+  'social cover renderer must load a TrueType font; WOFF2 is not supported by the OpenType parser');
 assert(publishRouteSource.includes('new URL(request.url).origin') && !publishRouteSource.includes('bankresaneh-assets.invalid'),
   'cover static assets must fall back to the real QA Worker origin instead of an unreachable reserved hostname');
 assert(publishRouteSource.includes('catch { artwork = null; }') &&

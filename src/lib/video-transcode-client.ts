@@ -60,11 +60,10 @@ async function loadBitmap(path: string): Promise<ImageBitmap> {
 }
 
 async function loadOfficialOrganizationLogo(): Promise<ImageBitmap> {
-  try {
-    return await loadBitmap(CLIENT_BRANDING.logoWhitePath);
-  } catch {
-    return loadBitmap(CLIENT_BRANDING.logoColorPath);
-  }
+  // Use the exact same fixed official organization logo asset as the still
+  // social cover. A configurable client logo here made the visible mark and
+  // its transparent padding differ, despite identical outer slot dimensions.
+  return loadBitmap('/client-logo-white.png');
 }
 
 function makeLogoTile(bitmap: ImageBitmap): HTMLCanvasElement {
