@@ -5,7 +5,7 @@ import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 
 export const runtime = 'nodejs';
 
-const TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const TEXT_MODEL = '@cf/ibm-granite/granite-4.0-h-micro';
 const FIELDS = [
   ['name', 'نام برنامه'],
   ['descriptionFa', 'توضیحات فارسی'],
@@ -139,7 +139,7 @@ export async function POST(request: NextRequest) {
         { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن.' },
       ],
       temperature: 0.15,
-      max_tokens: 8000,
+      max_tokens: 3500,
     };
     let parsed = parseResponse(await requestAI(ai, input));
     let nonPersianOutputRecovered = false;
