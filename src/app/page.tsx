@@ -7917,6 +7917,16 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           }
           return loadImage(src).catch(() => null);
         };
+        const resolveCoverArtwork = async (): Promise<HTMLImageElement | null> => {
+          const preferred = await resolveImageSource(directProgramImageUrl);
+          if (preferred) return preferred;
+          // Match the API's image_data fallback when the selected gallery URL
+          // is stale, blocked, or cannot be decoded in the browser preview.
+          if (shows.length === 1 && (shows[0].hasImage === true || shows[0].imageSource)) {
+            return resolveImageSource(getShowImageUrl(shows[0].num, shows[0].imageSource || '0'));
+          }
+          return null;
+        };
         const resolveOrganizationLogo = async (): Promise<HTMLImageElement | null> => {
           if (organizationLogoPreviewUrl) {
             const custom = await loadImage(organizationLogoPreviewUrl).catch(() => null);
@@ -7926,7 +7936,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
             loadImage(CLIENT_BRANDING.logoColorPath).catch(() => null));
         };
         const [cover, programLogo, organizationLogo] = await Promise.all([
-          resolveImageSource(directProgramImageUrl),
+          resolveCoverArtwork(),
           resolveImageSource(directProgramLogoUrl),
           resolveOrganizationLogo(),
         ]);
