@@ -59,8 +59,8 @@ assert(serverCover.includes('programName') && serverCover.includes('fallbackArtw
   serverCover.includes('const hasArtwork = Buffer.isBuffer(artwork) && artwork.length > 0'),
   'server cover must add programme-name text only to the no-artwork fallback');
 assert(serverCover.includes('const WIDTH = 1920;') && serverCover.includes('const HEIGHT = 1080;') && serverCover.includes('stroke=\"#D6AE52\"'), 'server cover must retain the approved 16:9 artwork canvas and gold outline');
-assert(serverCover.includes('configuredOrganizationLogoBytes) && configuredOrganizationLogoBytes.length') && serverCover.includes('width: 190, height: 84, channels: 4'), 'server cover and video logos must use the configured organization mark and equal transparent slots');
-assert(api.includes('organizationLogo: configuredOrganizationLogo') && api.includes('composeBrandedSocialVideoOverlay(configuredOrganizationLogo)'), 'published still cover and video must both use the same uploaded organization logo');
+assert(serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes('width: 190, height: 84, channels: 4'), 'server cover and video must use official organization assets in equal transparent slots');
+assert(!api.includes('REPORT_LOGO_FILE') || !api.includes('configuredOrganizationLogo'), 'social publishing must not substitute the separate report-export logo for the official organization identity');
 assert(page.includes('(shows[0].programImages || []).slice().reverse().find') && page.includes('(shows[0].images || []).slice().reverse().find'), 'preview must select the same latest programme image as the publishing API');
 assert(page.includes('directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, organizationLogoPreviewUrl'), 'cover preview must refresh when the selected programme name, number or archived image fallback changes');
 assert(page.includes('const resolveCoverArtwork = async (): Promise<HTMLImageElement | null>') && page.includes('Match the API\'s image_data fallback'), 'cover preview must fall back to the same archived image blob as the publishing API when the selected gallery image fails');
@@ -121,11 +121,11 @@ assert(page.includes('if (!canPublishOfficial)') && page.includes('انتشار 
 assert(!/localStorage\.setItem\(BOT_CONFIG_KEY/.test(page), 'bot tokens must not be stored in browser localStorage');
 
 
-assert(centralPublish.includes("setting_key = 'report_logo_media'") && centralPublish.includes('fetchB2Image(db, mediaId)') && centralPublish.includes('orgLogo = toDataUrl(configured.bytes, configured.mime)'), 'central Cloudflare publishing must use the configured organization logo stored in D1/B2');
+assert(!centralPublish.includes('report_logo_media') && centralPublish.includes("loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl)") && centralPublish.includes('const orgLogo = staticOrgLogo'), 'central Cloudflare publishing must use the official organization asset, not the report-export logo');
 assert(centralPublish.includes('format: row.format') && centralPublish.includes('descriptionFa, format, operational_capacity'), 'central Cloudflare captions must include the saved programme format');
 assert(centralPublish.includes("inset: 9, border: '2px solid #D6AE52'") && centralPublish.includes('bottom: 18') && centralPublish.includes('gap: 16') && centralPublish.includes('width: 115, height: 40'), 'central publish cover must match the thin gold frame and compact two-logo preview layout');
 assert(!centralPublish.includes('rgba(0,0,0,0.46)'), 'central publish cover must not darken the full-brightness programme photo');
-assert(videoClient.includes('/api/central/v1/settings/logo') && videoClient.includes('loadConfiguredOrganizationLogo()'), 'central social-video branding must use the configured organization logo');
+assert(videoClient.includes('CLIENT_BRANDING.logoWhitePath') && videoClient.includes('CLIENT_BRANDING.logoColorPath') && videoClient.includes('loadOfficialOrganizationLogo()'), 'social-video branding must use the official organization logo and its color fallback');
 assert(videoClient.includes('strip.width = 398; strip.height = 84') && videoClient.includes('context.drawImage(second, 208, 0)'), 'social-video logos must use the approved close 18-pixel spacing');
 
 const configGetStart = socialConfig.indexOf('export async function GET');
