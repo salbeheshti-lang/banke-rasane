@@ -45,7 +45,7 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
   try {
     const env = getCloudflareContext().env as { AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> } };
     if (env.AI && typeof env.AI.run === 'function') {
-      const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+      const result = await env.AI.run('@cf/ibm-granite/granite-4.0-h-micro', {
         messages: [
           { role: 'system', content: [
             'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
@@ -85,7 +85,7 @@ async function ensurePersianFormat(info: Record<string, any>): Promise<void> {
   try {
     const env = getCloudflareContext().env as { AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> } };
     if (env.AI && typeof env.AI.run === 'function') {
-      const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+      const result = await env.AI.run('@cf/ibm-granite/granite-4.0-h-micro', {
         messages: [
           { role: 'system', content: [
             'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
