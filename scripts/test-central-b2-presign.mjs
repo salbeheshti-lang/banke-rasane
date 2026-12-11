@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { buildB2PresignedUrl } from '../src/lib/central-b2.ts';
+import { readFile } from 'node:fs/promises';
+
+const signerSource = await readFile(new URL('../src/lib/central-b2.ts', import.meta.url), 'utf8');
+assert.match(signerSource, /String\(env\.B2_APPLICATION_KEY \|\| ''\)\.trim\(\)/, 'B2 application key must be normalized before SigV4 signing');
+assert.match(signerSource, /String\(env\.B2_KEY_ID \|\| ''\)\.trim\(\)/, 'B2 key ID must be normalized before SigV4 signing');
 
 const encoder = new TextEncoder();
 const config = {
