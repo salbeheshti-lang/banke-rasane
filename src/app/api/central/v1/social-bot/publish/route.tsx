@@ -7,7 +7,6 @@ import { presignB2 } from '@/lib/central-b2';
 import { buildProgramPostText } from '@/lib/social-post-text';
 import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 
-export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
 
 const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
