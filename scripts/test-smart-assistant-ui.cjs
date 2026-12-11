@@ -17,6 +17,10 @@ assert.match(assistant, /payload\.length > 24000/, 'the endpoint must enforce a 
 assert.match(assistant, /evidenceFields\.has\(field\)/, 'the endpoint must reject suggestions without field-specific evidence');
 assert.match(assistant, /AI_QUOTA_EXCEEDED/, 'the endpoint must report quota exhaustion without a paid fallback');
 assert.match(page, /handleProgramAnalysis/, 'the existing narrative program analysis must remain available');
+assert.match(page, /const canEditShows = !!currentUser/, 'drawer add navigation must be permission-gated');
+assert.match(page, /\.\.\.\(canEditShows \? \[\{ key: 'add'/, 'drawer must omit the add item when the current user cannot edit');
+assert.match(page, /\{canEdit && <MobileNavBtn label="افزودن"/, 'mobile bottom navigation must hide the add button for viewers');
+assert.match(page, /canEdit=\{canEdit\}/, 'mobile bottom navigation must receive the effective edit permission');
 assert.match(centralAssistant, /authenticateCentralRequest/, 'central Smart Assistant must authenticate against D1 sessions');
 assert.match(centralAssistant, /hasCentralPermission\(user, 'edit_shows'\)/, 'central Smart Assistant must require edit permission');
 assert.match(centralAssistant, /smart_assistant_rate_limits/, 'central Smart Assistant must enforce a per-user D1 rate limit');
