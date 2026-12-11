@@ -7868,34 +7868,22 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           image.onerror = () => reject(new Error('image load failed'));
           image.src = src;
         });
-        // Remote images are normalized through the backend so the canvas
-        // stays untainted and the preview matches the published slide.
+        // Load saved references directly first. Do not POST an external URL to
+        // media/import-image here: that endpoint creates a new B2 object, and
+        // its response is a mediaUrl (not dataUrl). Importing on every preview
+        // open both duplicated media and still left cross-origin images blank.
         const resolveImageSource = async (src?: string): Promise<HTMLImageElement | null> => {
           if (!src) return null;
-          if (/^https:\/\//i.test(src)) {
-            try {
-              const normalizedResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...authHeaders() },
-                body: JSON.stringify({ url: src }),
-              });
-              const normalized = await normalizedResponse.json().catch(() => ({}));
-              if (normalizedResponse.ok && typeof normalized.dataUrl === 'string') {
-                return loadImage(normalized.dataUrl).catch(() => null);
-              }
-            } catch {
-              /* fall through to a direct attempt */
-            }
-          }
           return loadImage(src).catch(() => null);
         };
         const resolveCoverArtwork = async (): Promise<HTMLImageElement | null> => {
           const preferred = await resolveImageSource(directProgramImageUrl);
           if (preferred) return preferred;
-          // Match the API's image_data fallback when the selected gallery URL
-          // is stale, blocked, or cannot be decoded in the browser preview.
-          if (shows.length === 1 && (shows[0].hasImage === true || shows[0].imageSource)) {
-            return resolveImageSource(getShowImageUrl(shows[0].num, shows[0].imageSource || '0'));
+          // The central image route reads the saved programme artwork from D1/B2
+          // and proxies remote sources server-side, avoiding browser CORS failures.
+          // Try it for every selected programme, not only rows with legacy image_data.
+          if (shows.length === 1) {
+            return resolveImageSource(getShowImageUrl(shows[0].num, shows[0].imageUpdatedAt || shows[0].imageSource || '0'));
           }
           return null;
         };
@@ -7936,7 +7924,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [directProgramImageUrl, directProgramLogoUrl, directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, organizationLogoPreviewUrl]);
+  }, [directProgramImageUrl, directProgramLogoUrl, directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, shows[0]?.imageUpdatedAt, organizationLogoPreviewUrl]);
 
   // One post = one caption. The counter warns the operator when an edited
   // caption exceeds the platform limit: at send time the route shortens it
