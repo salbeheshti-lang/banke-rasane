@@ -1060,9 +1060,11 @@ export async function POST(request: NextRequest) {
             evidenceNote: 'Structured OMDb record retrieved by exact IMDb title ID; no API credential is included in the source URL.',
           });
         }
-        if (info.research?.facts?.wikipediaFormatSection) info._formatSectionText = String(info.research.facts.wikipediaFormatSection);
-        if (!info.format) {
-          info.format = String(info.research?.facts?.wikipediaFormatSection || info.research?.facts?.wikipediaFormat || '').trim();
+        if (info.research?.facts?.wikipediaFormatSection) {
+          info._formatSectionText = String(info.research.facts.wikipediaFormatSection);
+          info.format = info._formatSectionText;
+        } else if (!info.format) {
+          info.format = String(info.research?.facts?.wikipediaFormat || '').trim();
         }
         if (info.decorImageSource) {
           info.research.sources.push({
@@ -1282,9 +1284,11 @@ export async function POST(request: NextRequest) {
           evidenceNote: 'Structured OMDb record retrieved by exact IMDb title ID; no API credential is included in the source URL.',
         });
       }
-      if (info.research?.facts?.wikipediaFormatSection) info._formatSectionText = String(info.research.facts.wikipediaFormatSection);
-      if (!info.format) {
-        info.format = String(info.research?.facts?.wikipediaFormatSection || info.research?.facts?.wikipediaFormat || '').trim();
+      if (info.research?.facts?.wikipediaFormatSection) {
+        info._formatSectionText = String(info.research.facts.wikipediaFormatSection);
+        info.format = info._formatSectionText;
+      } else if (!info.format) {
+        info.format = String(info.research?.facts?.wikipediaFormat || '').trim();
       }
       // Attach first-party IMDb page metadata as a typed, field-level evidence
       // source. This is intentionally separate from curated emergency copy.
