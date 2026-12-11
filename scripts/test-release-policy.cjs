@@ -119,7 +119,7 @@ assert(page.includes('showNums: [...shows].sort((a, b) => a.num - b.num).map((sh
 assert(page.includes('readOnly'));
 assert(page.includes('if (!canPublishOfficial)') && page.includes('انتشار دستی برای این نقش بسته است'), 'viewers and non-designated admins must not access the unrestricted manual share flow');
 assert(!/localStorage\.setItem\(BOT_CONFIG_KEY/.test(page), 'bot tokens must not be stored in browser localStorage');
-console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
+
 
 assert(centralPublish.includes("setting_key = 'report_logo_media'") && centralPublish.includes('fetchB2Image(db, mediaId)') && centralPublish.includes('orgLogo = toDataUrl(configured.bytes, configured.mime)'), 'central Cloudflare publishing must use the configured organization logo stored in D1/B2');
 assert(centralPublish.includes('format: row.format') && centralPublish.includes('descriptionFa, format, operational_capacity'), 'central Cloudflare captions must include the saved programme format');
@@ -135,3 +135,5 @@ assert(configGetStart >= 0 && configGetEnd > configGetStart, 'central social bot
 assert(configGet.includes('social_official_publishers') && configGet.includes("user.role === 'manager'") && configGet.includes('canPublishOfficial'), 'official bot metadata must be visible only to the manager and manager-designated publishers');
 assert(configGet.includes('WHERE user_id = ? AND is_primary = 0') && configGet.includes('WHERE is_primary = 1'), 'configuration lookup must return the caller personal bot and authorised primary bot separately');
 assert(!configGet.includes('token_ciphertext') && !configGet.includes('token_iv') && !configGet.includes('token_auth_tag'), 'configuration GET must never return encrypted bot credentials');
+
+console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
