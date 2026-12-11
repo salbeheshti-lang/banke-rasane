@@ -1,0 +1,125 @@
+import { NextResponse } from 'next/server';
+import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
+import { b2Head, deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
+import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+const EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/avif': 'avif',
+};
+
+function fail(error: string, status: number) {
+  return NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store, private' } });
+}
+function detectMime(bytes: Uint8Array, declared: string): string {
+  const mime = declared.split(';')[0].trim().toLowerCase();
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v)) return 'image/png';
+  if (bytes.length >= 6 && (new TextDecoder().decode(bytes.subarray(0,6)) === 'GIF87a' || new TextDecoder().decode(bytes.subarray(0,6)) === 'GIF89a')) return 'image/gif';
+  if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(0,4)) === 'RIFF' && new TextDecoder().decode(bytes.subarray(8,12)) === 'WEBP') return 'image/webp';
+  if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(4,12)).startsWith('ftypavif')) return 'image/avif';
+  return EXTENSIONS[mime] ? mime : '';
+}
+
+export async function POST(request: Request) {
+  const db = await getCentralDatabase();
+  if (!db) return fail('پایگاه مرکزی در دسترس نیست', 503);
+  const user = await authenticateCentralRequest(request);
+  if (!user) return fail('احراز هویت لازم است', 401);
+  if (user.role === 'viewer' || (!hasCentralPermission(user, 'add_shows') && !hasCentralPermission(user, 'edit_shows'))) {
+    return fail('اجازه افزودن یا ویرایش تصویر را ندارید', 403);
+  }
+
+  let bytes: Uint8Array;
+  let declaredMime = '';
+  const contentType = (request.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('multipart/form-data')) {
+    let form: FormData;
+    try { form = await request.formData(); } catch { return fail('فرم تصویر معتبر نیست', 400); }
+    const file = form.get('file');
+    if (!(file instanceof File) || file.size <= 0) return fail('فایل تصویر ارسال نشده است', 400);
+    if (file.size > MAX_IMPORT_BYTES) return fail('حجم تصویر بیش از ۲۰ مگابایت است', 413);
+    declaredMime = file.type || '';
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } else {
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await request.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fail('درخواست تصویر نامعتبر است', 400);
+      body = parsed as Record<string, unknown>;
+    } catch { return fail('درخواست تصویر نامعتبر است', 400); }
+    const url = typeof body.url === 'string' ? body.url.trim() : '';
+    if (!url) return fail('لینک تصویر الزامی است', 400);
+    try {
+      const result = await fetchImageOnEdge(url);
+      bytes = new Uint8Array(result.buffer);
+      declaredMime = result.mime;
+    } catch (error: any) {
+      return fail(error?.message || 'دریافت تصویر از منبع ناموفق بود', Number(error?.statusCode) || 502);
+    }
+    if (bytes.byteLength > MAX_IMPORT_BYTES) return fail('حجم تصویر بیش از ۲۰ مگابایت است', 413);
+  }
+
+  if (!bytes.length || bytes.byteLength > MAX_IMPORT_BYTES) return fail('حجم تصویر معتبر نیست', 413);
+  const mime = detectMime(bytes, declaredMime);
+  const extension = EXTENSIONS[mime];
+  if (!extension) return fail('فقط تصویر معتبر JPEG، PNG، WebP، GIF یا AVIF پذیرفته می‌شود', 415);
+  const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
+    .map(value => value.toString(16).padStart(2, '0')).join('');
+  const id = crypto.randomUUID();
+  const key = 'media/images/' + id + '.' + extension;
+  const now = Math.floor(Date.now() / 1000);
+  let uploaded = false;
+
+  try {
+    const reservation = await db.prepare(
+      'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COALESCE(SUM(size_bytes), 0) FROM media_objects WHERE deleted_at IS NULL) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
+    ).bind(id, key, 'images', mime, bytes.byteLength, checksum, user.id, now, now + 900, now, bytes.byteLength, 100 * 1024 * 1024 * 1024).run() as { meta?: { changes?: number } };
+    if (!Number(reservation.meta?.changes || 0)) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
+
+    const uploadUrl = await presignB2('PUT', key, mime, checksum, 600);
+    const upload = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': mime, 'x-amz-meta-sha256': checksum },
+      body: bytes.buffer as ArrayBuffer,
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!upload.ok) throw new Error('B2_UPLOAD_FAILED');
+    uploaded = true;
+
+    const head = await b2Head(key);
+    if (!head || head.size !== bytes.byteLength || head.mime !== mime || head.checksum !== checksum ||
+        !(await verifyB2ObjectSha256(key, bytes.byteLength, checksum))) {
+      throw new Error('B2_CHECKSUM_MISMATCH');
+    }
+
+    await db.prepare(
+      "INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, 'images', ?, ?, ?, ?, ?, NULL)",
+    ).bind(id, key, mime, bytes.byteLength, checksum, user.id, now).run();
+    await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run();
+    await db.prepare(
+      'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).bind(user.id, user.username, 'upload', 'media', id, 'واردکردن تصویر در فضای مرکزی: ' + mime + ' (' + bytes.byteLength + ' bytes)', now).run();
+
+    return NextResponse.json({
+      success: true,
+      id,
+      mediaUrl: '/api/media/' + id,
+      mimeType: mime,
+      size: bytes.byteLength,
+      sha256: checksum,
+    }, { headers: { 'Cache-Control': 'no-store, private' } });
+  } catch (error) {
+    await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run().catch(() => {});
+    if (uploaded) await deleteB2Object(key).catch(() => {});
+    console.error('[central-media-import] upload failed', error);
+    return fail('ثبت تصویر در فضای رسانه مرکزی ناموفق بود؛ دوباره تلاش کنید', 503);
+  }
+}
