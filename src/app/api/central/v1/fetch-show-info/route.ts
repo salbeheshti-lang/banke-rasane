@@ -147,7 +147,7 @@ function stripWikipediaMarkup(value: string): string {
 }
 
 function extractWikipediaInfoboxFormat(wikitext: string): string {
-  const aliases = /^(?:format|formats|programme\s*format|program\s*format|broadcast\s*format|فرمت|قالب)$/i;
+  const aliases = /^(?:format|formats|programme\s*format|program\s*format|broadcast\s*format|genre|type|show\s*type|فرمت|قالب|گونه)$/i;
   // Inspect top-level parameters only, so nested list/citation templates do not
   // truncate the value before the next infobox field.
   for (let start = wikitext.indexOf('{{'); start >= 0; start = wikitext.indexOf('{{', start + 2)) {
@@ -227,9 +227,9 @@ async function fetchWikipediaIntro(lang: string, pageTitle: string): Promise<str
     const page = Array.isArray(data?.query?.pages) ? data.query.pages[0] : Object.values(data?.query?.pages || {})[0] as any;
     const extract = typeof page?.extract === 'string' ? page.extract : '';
     return extract
-      .replace(/\\r\\n?/g, '\\n')
-      .replace(/[ \\t]+\\n/g, '\\n')
-      .replace(/\\n{3,}/g, '\\n\\n')
+      .replace(/\r\n?/g, '\n')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
       .trim()
       .slice(0, 5000);
   } catch {
@@ -246,8 +246,8 @@ async function fetchWikipediaSectionText(lang: string, pageTitle: string, accept
     if (!sectionsResponse?.ok) return '';
     const sectionsData = await sectionsResponse.json();
     const sections = Array.isArray(sectionsData?.parse?.sections) ? sectionsData.parse.sections : [];
-    const accepted = new Set(acceptedTitles.map(value => value.trim().toLocaleLowerCase()));
-    const section = sections.find((item: any) => accepted.has(String(item?.line || '').trim().toLocaleLowerCase()));
+    const accepted = new Set(acceptedTitles.map(value => normalizeTitle(value)));
+    const section = sections.find((item: any) => accepted.has(normalizeTitle(String(item?.line || ''))));
     if (!section || section.index === undefined) return '';
 
     const contentUrl = `https://${lang}.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(pageTitle)}&section=${encodeURIComponent(String(section.index))}&prop=wikitext&format=json&formatversion=2`;
@@ -259,7 +259,7 @@ async function fetchWikipediaSectionText(lang: string, pageTitle: string, accept
       : typeof contentData?.parse?.wikitext?.['*'] === 'string' ? contentData.parse.wikitext['*'] : '';
     if (!wikitext) return '';
     return wikitext
-      .split(/\\n\\s*\\n/)
+      .split(/\n\s*\n/)
       .map((paragraph: string) => stripWikipediaMarkup(paragraph))
       .filter(Boolean)
       .join('\n\n')
