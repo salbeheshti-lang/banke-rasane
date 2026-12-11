@@ -79,6 +79,46 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
   } catch { /* preserve the source text if no valid Persian translation is available */ }
 }
 
+async function ensurePersianFormat(info: Record<string, any>): Promise<void> {
+  const format = typeof info?.format === 'string' ? info.format.trim() : '';
+  if (!format || PERSIAN_RE.test(format)) return;
+  try {
+    const env = getCloudflareContext().env as { AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> } };
+    if (env.AI && typeof env.AI.run === 'function') {
+      const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+        messages: [
+          { role: 'system', content: [
+            'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
+            'Translate the programme format and structure into fluent, natural Persian (فارسی).',
+            'Preserve proper nouns, person names, network names, brand names, episode counts and numbers exactly.',
+            'Use correct Persian orthography and نیم‌فاصله. Return ONLY the translated Persian text.',
+          ].join('\\n') },
+          { role: 'user', content: format.slice(0, 3500) },
+        ],
+        temperature: 0.1,
+        max_tokens: 1800,
+      });
+      const translated = typeof result === 'string' ? result
+        : typeof result?.response === 'string' ? result.response
+        : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
+      if (translated.trim() && PERSIAN_RE.test(translated)) {
+        info.format = fixZwnj(translated.trim());
+        info.formatAutoTranslated = true;
+        info.formatTranslationProvider = 'cloudflare-workers-ai';
+        return;
+      }
+    }
+  } catch { /* fall back to the no-key public translator */ }
+  try {
+    const translated = await translateWithGoogle(format.slice(0, 3500));
+    if (translated && PERSIAN_RE.test(translated)) {
+      info.format = fixZwnj(translated);
+      info.formatAutoTranslated = true;
+      info.formatTranslationProvider = 'google-gtx-fallback';
+    }
+  } catch { /* preserve the source format if no valid Persian translation is available */ }
+}
+
 // Official programme artwork fallbacks keyed by the requested programme title,
 // never by an IMDb ID that may identify a different show.
 const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
@@ -1012,6 +1052,7 @@ export async function POST(request: NextRequest) {
         }
       }
       await ensurePersianDescription(info);
+      await ensurePersianFormat(info);
       return NextResponse.json({ info });
     }
 
@@ -1229,6 +1270,7 @@ export async function POST(request: NextRequest) {
       }
     }
     await ensurePersianDescription(info);
+    await ensurePersianFormat(info);
     return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v2' } });
   } catch (e) {
     return NextResponse.json({ error: 'خطا در دریافت اطلاعات' }, { status: 500 });
