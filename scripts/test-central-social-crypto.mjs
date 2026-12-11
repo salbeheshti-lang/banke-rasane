@@ -14,7 +14,6 @@ assert.ok(encrypted.authTag.length > 0);
 assert.notEqual(encrypted.ciphertext, token);
 assert.equal(await decryptSocialToken(encrypted.ciphertext, encrypted.iv, encrypted.authTag, key), token);
 assert.equal(await socialTokenFingerprint(token), await socialTokenFingerprint(token));
-await assert.rejects(() => decryptSocialToken(encrypted.ciphertext, encrypted.iv, encrypted.authTag, await crypto.subtle.generateKey(
-  { name: 'AES-GCM', length: 256 }, false, ['decrypt'],
-)));
+const wrongKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+await assert.rejects(() => decryptSocialToken(encrypted.ciphertext, encrypted.iv, encrypted.authTag, wrongKey));
 console.log('Central social bot AES-GCM encryption, authentication-tag storage, decryption and fingerprint checks passed.');
