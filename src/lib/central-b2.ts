@@ -1,3 +1,4 @@
+import { sha256 as nobleSha256 } from '@noble/hashes/sha2.js';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 type B2Env = {
@@ -144,6 +145,32 @@ export async function deleteB2Object(key: string): Promise<void> {
   const authorization = 'AWS4-HMAC-SHA256 Credential=' + cfg.keyId + '/' + scope + ', SignedHeaders=' + names + ', Signature=' + signature;
   const response = await fetch(cfg.endpoint.origin + uri, { method: 'DELETE', headers: { Authorization: authorization, 'x-amz-date': timestamp, 'x-amz-content-sha256': payload } });
   if (!response.ok && response.status !== 404) throw new Error('B2 delete failed (' + response.status + ')');
+}
+
+
+export async function verifyB2ObjectSha256(key: string, expectedSize: number, expectedSha256: string): Promise<boolean> {
+  const url = await presignB2('GET', key, '', '', 600);
+  const response = await fetch(url, { method: 'GET' });
+  if (!response.ok || !response.body) return false;
+  const reader = response.body.getReader();
+  const hash = nobleSha256.create();
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > expectedSize) {
+        await reader.cancel();
+        return false;
+      }
+      hash.update(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const digest = [...hash.digest()].map((value) => value.toString(16).padStart(2, '0')).join('');
+  return size === expectedSize && digest === expectedSha256.toLowerCase();
 }
 
 export const CENTRAL_MEDIA_LIMIT_BYTES = LIMIT_BYTES;
