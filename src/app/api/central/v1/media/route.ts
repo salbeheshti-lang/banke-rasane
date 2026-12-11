@@ -8,6 +8,7 @@ import {
   CENTRAL_MEDIA_MIME_EXTENSIONS,
   deleteB2Object,
   presignB2,
+  verifyB2ObjectSha256,
 } from '@/lib/central-b2';
 
 export const runtime = 'nodejs';
@@ -92,6 +93,14 @@ export async function POST(request: Request) {
       const object = await b2Head(key);
       if (!object || object.size !== size || object.mime !== mime || object.checksum !== checksum) {
         return fail('فایل بارگذاری‌شده در B2 با مشخصات اعلام‌شده تطبیق ندارد', 409);
+      }
+      // B2's S3-compatible API does not validate a custom x-amz-meta checksum.
+      // Stream the object through the Worker and hash incrementally so large files
+      // are never buffered entirely in Worker memory.
+      const checksumVerified = await verifyB2ObjectSha256(key, size, checksum);
+      if (!checksumVerified) {
+        await deleteB2Object(key).catch(() => {});
+        return fail('تطبیق SHA-256 محتوای واقعی فایل ناموفق بود؛ فایل حذف شد', 422);
       }
       const now = Math.floor(Date.now() / 1000);
       await db.prepare(
