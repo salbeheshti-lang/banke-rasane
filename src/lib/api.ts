@@ -394,6 +394,9 @@ export const api = {
   async getAnalyticsReportCentral(days = 30) {
     return centralRequest<any>('/analytics/report?days=' + encodeURIComponent(String(days)));
   },
+  async translateFieldsCentral(fields: Record<string, string>) {
+    return centralRequest<any>('/translate', { method: 'POST', body: JSON.stringify({ fields }) });
+  },
   async getSocialBotConfigCentral() {
     return centralRequest<any>('/social-bot/config');
   },
