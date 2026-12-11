@@ -61,6 +61,9 @@ assert(overlayMeta.width > 200 && overlayMeta.width < 500, 'video overlay must c
 const overlayAlpha = await sharp(videoOverlay).extract({ left: 0, top: 0, width: 1, height: 1 }).ensureAlpha().raw().toBuffer();
 assert.equal(overlayAlpha[3], 0, 'video logo overlay background must remain transparent');
 
+assert.ok(cover.length > 1000, 'still cover must contain the official two-logo lockup');
+assert.ok(videoOverlay.length > 100, 'video overlay must contain the official two-logo lockup');
+
 const videoSource = await readFile(new URL('../mini-services/api-service/video-transcode.mjs', import.meta.url), 'utf8');
 assert(videoSource.includes('export async function brandVideoForSocial'), 'video branding must be implemented as a separate social-export pass');
 assert(videoSource.includes('scale=1280:720:force_original_aspect_ratio=increase'), 'social video background must fill a 1280x720 16:9 canvas');
@@ -69,6 +72,9 @@ assert(!videoSource.includes('force_original_aspect_ratio=decrease'), 'social vi
 assert(!videoSource.includes('overlay=(W-w)/2:(H-h)/2'), 'social video must not center a contained portrait foreground over a blurred background');
 assert(videoSource.includes('drawbox=x=iw*0.0073'), 'video export must burn in the proportional gold frame after 16:9 normalization');
 assert(videoSource.includes('overlay=x=(W-w)/2'), 'video export must center the official logo strip at the bottom');
+assert(videoSource.includes("'[1:v]scale=289:-1[logos]'"), 'video logos must be scaled to 289px, matching the 22.6% width of the 1280px social-video frame');
+assert(videoSource.includes("'-shortest'"), 'video branding must stop when the source video ends instead of looping forever on the still logo overlay');
+assert(videoSource.includes('shortest=1:format=auto[v]'), 'the overlay filter itself must end at the source video duration, not keep extending the final frame');
 assert(videoSource.includes("'-crf', '25'"), 'social video branding must re-encode video to burn in the frame and logos');
 assert(videoSource.includes("'-s:v', '1280x720'"), 'the final encoded video stream must be forced to landscape 1280x720');
 assert(videoSource.includes("'-aspect:v', '16:9'"), 'the final encoded video stream must declare a 16:9 display aspect ratio');

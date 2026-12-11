@@ -7,7 +7,7 @@ assert.ok(filter, 'browser video filter must be present');
 assert.ok(filter.includes('scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720'));
 assert.ok(filter.includes('[1:v]scale=289:-1[logos]'), 'logo width must be a fixed valid scale expression for 1280px output');
 assert.ok(!/scale=w=main_w/.test(filter), 'main_w is not a valid scale-filter variable');
-assert.ok(filter.includes('overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-36'));
+assert.ok(filter.includes('overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-36:shortest=1'), 'the browser video overlay must stop when the source clip ends');
 assert.ok(source.includes("'-map', '0:a?'"), 'source audio must be retained when present');
 assert.ok(source.includes("'-metadata', 'comment=bankresaneh-social-v1'"), 'branded MP4 marker must remain present');
 assert.ok(source.includes("'/api/ffmpeg'"), 'Cloudflare must load FFmpeg core from the same-origin proxy before public CDNs');
@@ -15,7 +15,9 @@ const proxy = await readFile(new URL('../src/app/api/ffmpeg/[asset]/route.ts', i
 assert.ok(proxy.includes("'ffmpeg-core.js'") && proxy.includes("'ffmpeg-core.wasm'") && proxy.includes('FFMPEG_CORE_UNAVAILABLE'), 'same-origin FFmpeg proxy must allow only the pinned core assets and report safe failures');
 
 assert.ok(source.includes("loadBitmap('/banke-rasane-logo.png')"), 'browser MP4 must use the official BankResaneh logo asset');
-assert.ok(source.includes("loadBitmap('/client-logo-white.png')"), 'browser MP4 must use the official organization logo asset');
+assert.ok(source.includes('CLIENT_BRANDING.logoWhitePath'), 'browser MP4 must use the official organization logo asset');
+assert.ok(source.includes('loadOfficialOrganizationLogo()') && source.includes('CLIENT_BRANDING.logoWhitePath') && source.includes('CLIENT_BRANDING.logoColorPath'), 'browser MP4 must use the official organization logo with the color asset as fallback');
+assert.ok(source.includes('strip.width = 398; strip.height = 84') && source.includes('context.drawImage(second, 208, 0)'), 'video logo strip must use the close 18-pixel gap between the two official marks');
 await access(new URL('../public/banke-rasane-logo.png', import.meta.url));
 await access(new URL('../public/client-logo-white.png', import.meta.url));
 

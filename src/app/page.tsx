@@ -7772,7 +7772,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const [destination, setDestination] = useState<'personal' | 'official'>('personal');
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
+  const [organizationLogoPreviewUrl] = useState(CLIENT_BRANDING.logoWhitePath);
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
   const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
   const hasPrimaryBot = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
@@ -7807,41 +7807,13 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     };
   }, []);
 
-  // Use the same organization logo as the final composed post, not a placeholder.
-  useEffect(() => {
-    let cancelled = false;
-    let objectUrl = '';
-    (async () => {
-      try {
-        const response = await fetch(usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo', {
-          headers: authHeaders(),
-          cache: 'no-store',
-        });
-        if (!response.ok) throw new Error('Organization logo is unavailable');
-        const blob = await response.blob();
-        objectUrl = URL.createObjectURL(blob);
-        if (cancelled) {
-          URL.revokeObjectURL(objectUrl);
-          return;
-        }
-        setOrganizationLogoPreviewUrl(objectUrl);
-      } catch {
-        // The banner's glass is dark — the white organisation mark is the
-        // right static fallback there (the uploaded logo is used when set).
-        if (!cancelled) setOrganizationLogoPreviewUrl(CLIENT_BRANDING.logoWhitePath);
-      }
-    })();
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, []);
+  // Social covers always use the official organization identity, never the report-export logo.
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageReference = shows.length === 1
-    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
+    ? ((shows[0].programImages || []).slice().reverse().find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
         || (shows[0].decorIncluded !== true
-          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
+          ? (shows[0].images || []).slice().reverse().find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
           : undefined)
         || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
           ? getShowImageUrl(shows[0].num, shows[0].imageSource || '0')
@@ -7862,15 +7834,16 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     : undefined;
   const directVideoUrl = directVideoReference ? resolveMediaReference(directVideoReference) : undefined;
   const directProgramImageReference = shows.length === 1
-    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
+    ? ((shows[0].programImages || []).slice().reverse().find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
         || (shows[0].decorIncluded !== true
-          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
+          ? (shows[0].images || []).slice().reverse().find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
           : undefined)
         || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
           ? getShowImageUrl(shows[0].num, shows[0].imageSource || '0')
           : undefined))
     : undefined;
   const directProgramImageUrl = directProgramImageReference ? resolveMediaReference(directProgramImageReference) : undefined;
+  const directProgramName = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
   const directProgramLogoUrl = shows.length === 1 && typeof shows[0].programLogo === 'string'
     && (/^data:image\//i.test(shows[0].programLogo) || /^https:\/\//i.test(shows[0].programLogo) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(shows[0].programLogo))
     ? resolveMediaReference(shows[0].programLogo)
@@ -7916,6 +7889,16 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           }
           return loadImage(src).catch(() => null);
         };
+        const resolveCoverArtwork = async (): Promise<HTMLImageElement | null> => {
+          const preferred = await resolveImageSource(directProgramImageUrl);
+          if (preferred) return preferred;
+          // Match the API's image_data fallback when the selected gallery URL
+          // is stale, blocked, or cannot be decoded in the browser preview.
+          if (shows.length === 1 && (shows[0].hasImage === true || shows[0].imageSource)) {
+            return resolveImageSource(getShowImageUrl(shows[0].num, shows[0].imageSource || '0'));
+          }
+          return null;
+        };
         const resolveOrganizationLogo = async (): Promise<HTMLImageElement | null> => {
           if (organizationLogoPreviewUrl) {
             const custom = await loadImage(organizationLogoPreviewUrl).catch(() => null);
@@ -7925,7 +7908,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
             loadImage(CLIENT_BRANDING.logoColorPath).catch(() => null));
         };
         const [cover, programLogo, organizationLogo] = await Promise.all([
-          resolveImageSource(directProgramImageUrl),
+          resolveCoverArtwork(),
           resolveImageSource(directProgramLogoUrl),
           resolveOrganizationLogo(),
         ]);
@@ -7934,7 +7917,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
         // approved branded fallback background with the gold frame and logos.
         const canvas = await composeSocialCover16x9({
           cover,
-          programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
+          programName: directProgramName,
           programLogo,
           organizationLogo,
         });
@@ -7953,7 +7936,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [directProgramImageUrl, directProgramLogoUrl, organizationLogoPreviewUrl]);
+  }, [directProgramImageUrl, directProgramLogoUrl, directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, organizationLogoPreviewUrl]);
 
   // One post = one caption. The counter warns the operator when an edited
   // caption exceeds the platform limit: at send time the route shortens it
@@ -8057,11 +8040,11 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       }
     }
     let organizationLogoImage: HTMLImageElement | null = null;
-    const organizationLogoCandidates = [
+    const organizationLogoCandidates: string[] = [
       organizationLogoPreviewUrl,
       CLIENT_BRANDING.logoWhitePath,
       CLIENT_BRANDING.logoColorPath,
-    ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
+    ].filter((value, index, values) => Boolean(value) && values.indexOf(value) === index);
     for (const logoSource of organizationLogoCandidates) {
       try {
         organizationLogoImage = await loadImage(logoSource);

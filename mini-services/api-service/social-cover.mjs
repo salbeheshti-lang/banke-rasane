@@ -37,10 +37,20 @@ function escapeXml(value) {
 async function prepareLogo(bytes) {
   if (!bytes?.length) return null;
   try {
-    const trimmed = await sharp(bytes).rotate().trim({ background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    const fitted = await sharp(bytes).rotate().trim({ background: { r: 0, g: 0, b: 0, alpha: 0 } })
       .resize({ width: 190, height: 84, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
-    const meta = await sharp(trimmed).metadata();
-    return meta.width && meta.height ? { input: trimmed, width: meta.width, height: meta.height } : null;
+    const meta = await sharp(fitted).metadata();
+    if (!meta.width || !meta.height) return null;
+    // Both official marks occupy the same transparent 190×84 slot. This keeps
+    // their alignment and visual footprint consistent on still covers and video.
+    const normalized = await sharp({
+      create: { width: 190, height: 84, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    }).composite([{
+      input: fitted,
+      left: Math.floor((190 - meta.width) / 2),
+      top: Math.floor((84 - meta.height) / 2),
+    }]).png().toBuffer();
+    return { input: normalized, width: 190, height: 84 };
   } catch {
     return null;
   }

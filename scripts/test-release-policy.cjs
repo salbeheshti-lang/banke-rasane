@@ -11,6 +11,9 @@ const pdfHtml = read('src/app/api/export-pdf/route.ts');
 const page = read('src/app/page.tsx');
 const cover = read('src/lib/social-cover.ts');
 const serverCover = read('mini-services/api-service/social-cover.mjs');
+const centralPublish = read('src/app/api/central/v1/social-bot/publish/route.tsx');
+const videoClient = read('src/lib/video-transcode-client.ts');
+const socialConfig = read('src/app/api/central/v1/social-bot/config/route.ts');
 const socialPost = read('mini-services/api-service/social-post-text.mjs');
 const packageJson = JSON.parse(read('package.json'));
 const afterPack = read('scripts/after-pack.cjs');
@@ -56,6 +59,12 @@ assert(serverCover.includes('programName') && serverCover.includes('fallbackArtw
   serverCover.includes('const hasArtwork = Buffer.isBuffer(artwork) && artwork.length > 0'),
   'server cover must add programme-name text only to the no-artwork fallback');
 assert(serverCover.includes('const WIDTH = 1920;') && serverCover.includes('const HEIGHT = 1080;') && serverCover.includes('stroke=\"#D6AE52\"'), 'server cover must retain the approved 16:9 artwork canvas and gold outline');
+assert(serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes('width: 190, height: 84, channels: 4'), 'server cover and video must use official organization assets in equal transparent slots');
+assert(!api.includes('REPORT_LOGO_FILE') || !api.includes('configuredOrganizationLogo'), 'social publishing must not substitute the separate report-export logo for the official organization identity');
+assert(page.includes('(shows[0].programImages || []).slice().reverse().find') && page.includes('(shows[0].images || []).slice().reverse().find'), 'preview must select the same latest programme image as the publishing API');
+assert(page.includes('directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, organizationLogoPreviewUrl'), 'cover preview must refresh when the selected programme name, number or archived image fallback changes');
+assert(page.includes('const [organizationLogoPreviewUrl] = useState(CLIENT_BRANDING.logoWhitePath)') && page.includes('CLIENT_BRANDING.logoWhitePath,\n      CLIENT_BRANDING.logoColorPath'), 'social preview must use the official organization identity, not the separate report-export logo endpoint');
+assert(page.includes('const resolveCoverArtwork = async (): Promise<HTMLImageElement | null>') && page.includes('Match the API\'s image_data fallback'), 'cover preview must fall back to the same archived image blob as the publishing API when the selected gallery image fails');
 assert(apiDockerfile.includes('COPY mini-services/api-service/social-cover.mjs') && apiDockerfile.includes('COPY mini-services/api-service/social-post-text.mjs') && apiDockerfile.includes('COPY mini-services/api-service/media-storage.mjs') && apiDockerfile.includes('COPY public/banke-rasane-logo.png') && apiDockerfile.includes('COPY public/client-logo-white.png') && apiDockerfile.includes('COPY public/client-logo.png') && apiDockerfile.includes('COPY public/social-banner-template.png'), 'API container must package the cover renderer, complete caption builder, media storage and both official logos');
 assert(apiDockerfile.includes('fonts-noto-core') && apiDockerfile.includes('fc-cache -f'), 'API cover must install a Persian-capable font for programme-name fallback artwork');
 assert(packageJson.build.extraResources[0].filter.includes('social-cover.mjs') && packageJson.build.extraResources[0].filter.includes('social-post-text.mjs'), 'EXE must package both social publishing modules');
@@ -111,4 +120,22 @@ assert(page.includes('showNums: [...shows].sort((a, b) => a.num - b.num).map((sh
 assert(page.includes('readOnly'));
 assert(page.includes('if (!canPublishOfficial)') && page.includes('انتشار دستی برای این نقش بسته است'), 'viewers and non-designated admins must not access the unrestricted manual share flow');
 assert(!/localStorage\.setItem\(BOT_CONFIG_KEY/.test(page), 'bot tokens must not be stored in browser localStorage');
+
+
+assert(!centralPublish.includes('report_logo_media') && centralPublish.includes("loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl)") && centralPublish.includes('const orgLogo = staticOrgLogo'), 'central Cloudflare publishing must use the official organization asset, not the report-export logo');
+assert(centralPublish.includes('format: row.format') && centralPublish.includes('descriptionFa, format, operational_capacity'), 'central Cloudflare captions must include the saved programme format');
+assert(centralPublish.includes("inset: 9, border: '2px solid #D6AE52'") && centralPublish.includes('bottom: 18') && centralPublish.includes('gap: 16') && centralPublish.includes('width: 115, height: 40'), 'central publish cover must match the thin gold frame and compact two-logo preview layout');
+assert(!centralPublish.includes('rgba(0,0,0,0.46)'), 'central publish cover must not darken the full-brightness programme photo');
+assert(videoClient.includes('CLIENT_BRANDING.logoWhitePath') && videoClient.includes('CLIENT_BRANDING.logoColorPath') && videoClient.includes('loadOfficialOrganizationLogo()'), 'social-video branding must use the official organization logo and its color fallback');
+assert(videoClient.includes('strip.width = 398; strip.height = 84') && videoClient.includes('context.drawImage(second, 208, 0)'), 'social-video logos must use the approved close 18-pixel spacing');
+
+const configGetStart = socialConfig.indexOf('export async function GET');
+const configGetEnd = socialConfig.indexOf('export async function POST', configGetStart);
+const configGet = socialConfig.slice(configGetStart, configGetEnd);
+assert(configGetStart >= 0 && configGetEnd > configGetStart, 'central social bot configuration must expose the GET endpoint used by the publish UI');
+assert(configGet.includes('social_official_publishers') && configGet.includes("user.role === 'manager'") && configGet.includes('canPublishOfficial'), 'official bot metadata must be visible only to the manager and manager-designated publishers');
+assert(configGet.includes('WHERE user_id = ? ORDER BY platform') && configGet.includes('WHERE is_primary = 1'), 'configuration lookup must return the caller saved bot and authorised primary bot separately');
+assert(configGet.includes('canDesignatePrimary') && configGet.includes('eligibleAdmins') && configGet.includes('officialPublishers'), 'manager bot settings must receive primary designation and official-publisher management metadata');
+assert(!configGet.includes('token_ciphertext') && !configGet.includes('token_iv') && !configGet.includes('token_auth_tag'), 'configuration GET must never return encrypted bot credentials');
+
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
