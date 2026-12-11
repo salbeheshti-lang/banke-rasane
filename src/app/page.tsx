@@ -5256,14 +5256,23 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const buildAssistantSourceInfo = (info: any, sourceUrl: string) => {
-    const sources = Array.isArray(info?.research?.sources)
-      ? info.research.sources.slice(0, 6).map((source: any) => ({
-          type: String(source?.type || 'unknown').slice(0, 80),
-          url: String(source?.url || '').slice(0, 1500),
-          title: String(source?.title || '').slice(0, 300),
-          text: String(source?.text || '').slice(0, 1400),
-        }))
+    // Prioritize structured records so search snippets cannot crowd them out.
+    const sourcePriority: Record<string, number> = {
+      imdb_title_metadata: 0, omdb_title_metadata: 1, tv_catalogue: 2,
+      wikipedia: 3, wikidata: 4, international_page_reader: 5,
+      international_page_metadata: 6, wikimedia_commons_decor: 7,
+      ai_web_search: 8, international_web_search: 9,
+    };
+    const rankedSources = Array.isArray(info?.research?.sources)
+      ? [...info.research.sources].sort((a: any, b: any) =>
+          (sourcePriority[String(a?.type || '')] ?? 50) - (sourcePriority[String(b?.type || '')] ?? 50))
       : [];
+    const sources = rankedSources.slice(0, 8).map((source: any) => ({
+      type: String(source?.type || 'unknown').slice(0, 80),
+      url: String(source?.url || '').slice(0, 1500),
+      title: String(source?.title || '').slice(0, 300),
+      text: String(source?.text || '').slice(0, 2200),
+    }));
     const rawFacts = info?.research?.facts && typeof info.research.facts === 'object'
       ? Object.entries(info.research.facts).slice(0, 16)
       : [];
@@ -5277,9 +5286,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (!url || !text) return;
       const existing = sources.find((source: any) => source.type === type && source.url === url);
       if (existing) {
-        existing.text = [text, existing.text].filter(Boolean).join('\n\n').slice(0, 1400);
-      } else if (sources.length < 8) {
-        sources.push({ type, url, title: title.slice(0, 300), text: text.slice(0, 1400) });
+        existing.text = [text, existing.text].filter(Boolean).join('\n\n').slice(0, 2200);
+      } else if (sources.length < 10) {
+        sources.push({ type, url, title: title.slice(0, 300), text: text.slice(0, 2200) });
       }
     };
     const researchFacts = info?.research?.facts || {};
