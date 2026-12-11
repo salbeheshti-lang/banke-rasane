@@ -82,6 +82,13 @@ function hasUnsupportedDecorClaim(value: string): boolean {
   return /دکور|چیدمان|استودیو|صحنه|مصالح|ظرفیت|نورپردازی|studio|stage set|set design|decor/i.test(value);
 }
 
+function isPlausibleDecorFieldValue(value: unknown, contentValues: string[]): boolean {
+  const text = safeText(value, 1600);
+  if (!text || text.length > 700 || copiesSourceText(text, contentValues)) return false;
+  if (/برنامه تلویزیونی.{0,100}(?:از سال|شبکه|پخش|میزبانی)|شبکه\\s*NBC|از سال\\s*\\d{4}|hosted by|aired on|since 19\\d{2}/i.test(text)) return false;
+  return true;
+}
+
 function buildRuleBasedAnalysis(current: Record<string, unknown>) {
   const values = Object.fromEntries(FIELDS.map(([key]) => [key, safeText(current[key], 1600)]));
   const present = FIELDS.filter(([key]) => values[key]);
@@ -183,7 +190,14 @@ export async function POST(request: NextRequest) {
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     fallbackCurrent = current as Record<string, unknown>;
-    const availableFields = FIELDS.filter(([key]) => safeText(current[key], 1600));
+    const contentValues = [safeText(current.descriptionFa, 1600), safeText(current.summary, 1600)].filter(Boolean);
+    const availableFields = FIELDS.filter(([key]) => {
+      if (!safeText(current[key], 1600)) return false;
+      if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[number])) {
+        return isPlausibleDecorFieldValue(current[key], contentValues);
+      }
+      return true;
+    });
     if (availableFields.length === 0) {
       return NextResponse.json({ error: 'برای تحلیل، ابتدا اطلاعات قابل استناد برنامه را در فرم وارد یا از لینک دریافت کنید.' }, { status: 422 });
     }
@@ -202,7 +216,7 @@ export async function POST(request: NextRequest) {
     const decorSourceEvidence = researchSources.some((source: any) =>
       /decor|studio|stage|set/i.test(source.type) && source.text.length >= 50
     );
-    const hasDecorEvidence = DECOR_FIELDS.some(key => safeText(current[key], 1600)) || decorSourceEvidence;
+    const hasDecorEvidence = DECOR_FIELDS.some(key => availableFields.some(([availableKey]) => availableKey === key)) || decorSourceEvidence;
     const formatSourceEvidence = researchSources.some((source: any) =>
       /catalogue|wikipedia|international_page_reader|tvmaze/i.test(source.type) &&
       /format|programme type|program type|episode structure|segment|round|قالب|ساختار|بخش/i.test(source.text)
