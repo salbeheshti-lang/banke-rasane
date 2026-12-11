@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { ImageResponse } from 'next/og';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
 import { decryptSocialToken, getSocialEncryptionKey, socialTokenFingerprint } from '@/lib/central-social-crypto';
 import { presignB2 } from '@/lib/central-b2';
@@ -112,20 +113,32 @@ async function fetchB2Image(db: NonNullable<Awaited<ReturnType<typeof import('@/
   if (row?.checksum_sha256 && checksum !== row.checksum_sha256) return null;
   return { bytes, mime: media.mime_type };
 }
-async function loadStaticAsset(url: URL, mime: string) {
-  const response = await fetch(url);
+async function loadStaticAsset(path: string, mime: string, baseUrl: string) {
+  const assetUrl = new URL(path, baseUrl);
+  let response: Response;
+  try {
+    const env = getCloudflareContext().env as { ASSETS?: { fetch: (request: Request) => Promise<Response> } };
+    response = env.ASSETS
+      ? await env.ASSETS.fetch(new Request(assetUrl))
+      : await fetch(assetUrl);
+  } catch {
+    response = await fetch(assetUrl);
+  }
   if (!response.ok) throw new Error('brand_asset_unavailable');
   const bytes = new Uint8Array(await response.arrayBuffer());
   return toDataUrl(bytes, mime);
 }
 async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any): Promise<Uint8Array> {
-  const appLogoUrl = new URL('../../../../../../../public/banke-rasane-logo.png', import.meta.url);
-  const orgLogoUrl = new URL('../../../../../../../public/client-logo-white.png', import.meta.url);
-  const fontUrl = new URL('../../../../../../../public/fonts/Vazirmatn-Bold.woff2', import.meta.url);
+  const baseUrl = 'https://bankresaneh-assets.invalid/';
   const [appLogo, staticOrgLogo, fontResponse] = await Promise.all([
-    loadStaticAsset(appLogoUrl, 'image/png'),
-    loadStaticAsset(orgLogoUrl, 'image/png'),
-    fetch(fontUrl),
+    loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
+    loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
+    (async () => {
+      const env = getCloudflareContext().env as { ASSETS?: { fetch: (request: Request) => Promise<Response> } };
+      return env.ASSETS
+        ? env.ASSETS.fetch(new Request(new URL('/fonts/Vazirmatn-Bold.woff2', baseUrl)))
+        : fetch(new URL('/fonts/Vazirmatn-Bold.woff2', baseUrl));
+    })(),
   ]);
   if (!fontResponse.ok) throw new Error('brand_font_unavailable');
   const fontData = await fontResponse.arrayBuffer();
