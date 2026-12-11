@@ -154,7 +154,19 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   ]);
   if (!fontResponse.ok) throw new Error('brand_font_unavailable');
   const fontData = await fontResponse.arrayBuffer();
-  const orgLogo = staticOrgLogo;
+  let orgLogo = staticOrgLogo;
+  // Match the exact organisation logo shown in the publish preview and stored
+  // by /api/central/v1/settings/logo. Keep the bundled white mark as a safe fallback.
+  try {
+    const savedLogo = await db.prepare(
+      "SELECT setting_json FROM app_settings WHERE setting_key = 'report_logo_media' LIMIT 1",
+    ).first<{ setting_json: string }>();
+    const mediaId = String(JSON.parse(savedLogo?.setting_json || '{}').mediaId || '');
+    if (mediaId) {
+      const configured = await fetchB2Image(db, mediaId);
+      if (configured) orgLogo = toDataUrl(configured.bytes, configured.mime);
+    }
+  } catch { /* use the official bundled organisation mark */ }
 
   let artwork: { bytes: Uint8Array; mime: string } | null = null;
   const candidates: string[] = [];
@@ -181,14 +193,13 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   const title = String(show.name || 'برنامه منتخب').slice(0, 160);
   const hasArtwork = Boolean(artworkData);
   const image = new ImageResponse(
-    <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg, #073F3B 0%, #006B50 55%, #159C9C 100%)', overflow: 'hidden', fontFamily: 'Vazirmatn' }}>
+    <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'radial-gradient(circle at 86% 22%, rgba(72,220,166,0.10), transparent 38%), radial-gradient(circle at 8% 86%, rgba(15,90,105,0.18), transparent 44%), linear-gradient(135deg, #08291e 0%, #0d7c4a 52%, #061a17 100%)', overflow: 'hidden', fontFamily: 'Vazirmatn' }}>
       {hasArtwork ? <img src={artworkData} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', background: hasArtwork ? 'linear-gradient(180deg, rgba(0,0,0,0.05) 35%, rgba(0,0,0,0.46) 100%)' : 'linear-gradient(135deg, rgba(7,63,59,0.2), rgba(0,0,0,0.12))' }} />
-      {!hasArtwork ? <div style={{ position: 'absolute', top: 150, left: 90, right: 90, display: 'flex', justifyContent: 'center', textAlign: 'center', color: '#FFFFFF', fontSize: 68, fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
-      <div style={{ position: 'absolute', inset: 20, border: '4px solid #D8B36A', display: 'flex' }} />
-      <div style={{ position: 'absolute', bottom: 34, left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 38 }}>
-        <img src={appLogo} style={{ width: 150, height: 72, objectFit: 'contain' }} />
-        <img src={orgLogo} style={{ width: 150, height: 72, objectFit: 'contain' }} />
+      {!hasArtwork ? <div style={{ position: 'absolute', top: 0, bottom: 0, left: 90, right: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFF3C4', fontSize: 68, fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
+      <div style={{ position: 'absolute', inset: 9, border: '2px solid #D6AE52', display: 'flex' }} />
+      <div style={{ position: 'absolute', bottom: 18, left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 16 }}>
+        <img src={appLogo} style={{ width: 115, height: 40, objectFit: 'contain' }} />
+        <img src={orgLogo} style={{ width: 115, height: 40, objectFit: 'contain' }} />
       </div>
     </div>,
     { width: 1280, height: 720, fonts: [{ name: 'Vazirmatn', data: fontData, weight: 700, style: 'normal' }] },
@@ -259,14 +270,14 @@ export async function POST(request: Request) {
   } catch { return fail('بازیابی امن توکن ربات ناموفق بود؛ تنظیمات ربات را دوباره ذخیره کنید', 500); }
 
   const placeholders = showNums.map(() => '?').join(',');
-  const rows = await db.prepare(`SELECT num, name, category, country, source, size, viewers, style, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_key FROM shows WHERE num IN (${placeholders}) ORDER BY num`)
+  const rows = await db.prepare(`SELECT num, name, category, country, source, size, viewers, style, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, format, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_key FROM shows WHERE num IN (${placeholders}) ORDER BY num`)
     .bind(...showNums).all<any>();
   if (!rows.results || rows.results.length !== showNums.length) return fail('یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد', 404);
   const posts = rows.results.map((row: any) => buildProgramPostText({
     name: row.name, category: row.category, source: row.source, socialPost: row.socialPost, country: row.country,
     style: row.style, size: row.size, viewers: row.viewers, effects: row.effects, layout: row.layout,
     lighting: row.lighting, elements: row.elements, materials: row.materials, colors: row.colors,
-    summary: row.summary, descriptionFa: row.descriptionFa, operationalCapacity: row.operational_capacity,
+    format: row.format, summary: row.summary, descriptionFa: row.descriptionFa, operationalCapacity: row.operational_capacity,
     imdb: row.imdb, wikipedia: row.wikipedia, youtube: row.youtube,
     tags: Array.isArray(row.tags) ? row.tags : (() => { try { return JSON.parse(row.tags || '[]'); } catch { return []; } })(),
   }).text);
