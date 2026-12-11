@@ -5,6 +5,9 @@ const TOKEN_KEY = 'bankresaneh_token';
 const USER_CACHE_KEY = 'bankresaneh_user';
 
 export function usesCentralApi(): boolean { return isHostedPreview(); }
+export function getApiFeatureUrl(legacyPath: string, centralPath: string): string {
+  return getApiUrl(usesCentralApi() ? centralPath : legacyPath);
+}
 
 function isHostedPreview(): boolean {
   if (typeof window === 'undefined') return false;
@@ -204,7 +207,7 @@ export async function confirmSessionExpiry(res: Response): Promise<boolean> {
   const token = localStorage.getItem(TOKEN_KEY);
   if (!token) return handleAuthFailure(res);
   try {
-    const sessionUrl = isHostedPreview() ? '/api/auth/me' : getApiUrl('api/auth/me');
+    const sessionUrl = isHostedPreview() ? '/api/central/v1/auth/me' : getApiUrl('api/auth/me');
     const sessionResponse = await fetch(sessionUrl, {
       headers: authHeaders(),
       cache: 'no-store',
