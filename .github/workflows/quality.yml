@@ -69,6 +69,9 @@ jobs:
       - name: Test browser FFmpeg branding filter
         run: bun run test:video-transcode-client
 
+      - name: Verify permanent secrets stay server-side
+        run: bun run test:client-secret-boundary
+
       - name: Test secure SQLite migration manifest
         run: bun run test:migration-manifest
 
