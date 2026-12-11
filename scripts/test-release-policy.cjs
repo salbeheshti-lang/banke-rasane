@@ -54,7 +54,7 @@ assert(/import \{[^}]*composeBrandedSocialCover[^}]*\} from '\.\/social-cover\.m
   api.includes('composeBrandedSocialCover({') && api.includes('programName: show.name || \'برنامه منتخب\''),
   'direct Bale/Telegram publishing must generate a titled fallback cover when artwork is absent');
 assert(serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes("asset('banke-rasane-logo.png')"), 'server cover must use both official logos with a color-logo fallback');
-assert(serverCover.includes("stroke=\"#D6AE52\"") && serverCover.includes("asset('banke-rasane-logo.png')") && serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes('logoTop = HEIGHT - 100'), 'server cover must use the approved minimal gold outline and both official logos without a banner');
+assert(serverCover.includes("stroke=\"#D6AE52\"") && serverCover.includes("asset('banke-rasane-logo.png')") && serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes('logoTop = HEIGHT - 87'), 'server cover must use the approved minimal gold outline and both official logos without a banner');
 assert(serverCover.includes('programName') && serverCover.includes('fallbackArtworkSvg(programName)') &&
   serverCover.includes('const hasArtwork = Buffer.isBuffer(artwork) && artwork.length > 0'),
   'server cover must add programme-name text only to the no-artwork fallback');
