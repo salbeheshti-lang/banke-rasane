@@ -127,7 +127,7 @@ assert(centralPublish.includes('category: row.category') && centralPublish.inclu
 assert(centralPublish.includes("inset: 9, border: '2px solid #D6AE52'") && centralPublish.includes('bottom: 18') && centralPublish.includes('gap: 16') && centralPublish.includes('width: 115, height: 40'), 'central publish cover must match the thin gold frame and compact two-logo preview layout');
 assert(!centralPublish.includes('rgba(0,0,0,0.46)'), 'central publish cover must not darken the full-brightness programme photo');
 assert(videoClient.includes("return loadBitmap('/client-logo-white.png')") && !videoClient.includes('CLIENT_BRANDING.logoWhitePath') && !videoClient.includes('CLIENT_BRANDING.logoColorPath'), 'social-video branding must use the exact same fixed organization logo asset as the still cover');
-assert(videoClient.includes('strip.width = 246; strip.height = 40') && videoClient.includes('context.drawImage(second, 131, 0)'), 'social-video logos must use the same 115×40 slots and 16-pixel spacing as the still cover');
+assert(videoClient.includes('strip.width = 245; strip.height = 40') && videoClient.includes('context.drawImage(second, 130, 0)') && videoClient.includes('[1:v]scale=245:-1[logos]'), 'social-video logos must use the same 115×40 slots and 15-pixel gap as the still cover at 1280×720');
 
 const configGetStart = socialConfig.indexOf('export async function GET');
 const configGetEnd = socialConfig.indexOf('export async function POST', configGetStart);
