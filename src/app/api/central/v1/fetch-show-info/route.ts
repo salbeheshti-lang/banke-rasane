@@ -560,12 +560,24 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       const extract = String(summary?.extract || '').trim();
       const url = String(summary?.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, '_'))}`);
       const programmeFormat = await fetchWikipediaFormat(lang, String(page.title));
+      const programmeFormatSection = await fetchWikipediaSectionText(lang, String(page.title), [
+        'Format', 'Programme format', 'Program format', 'Format and structure',
+      ]);
       if (programmeFormat) facts.wikipediaFormat = programmeFormat;
-      if (extract) {
-        pushSource({ type: 'wikipedia', language: lang, title: String(summary?.title || page.title), url, domain: lang + '.wikipedia.org', text: extract.slice(0, 2200) });
+      if (programmeFormatSection) facts.wikipediaFormatSection = programmeFormatSection.slice(0, 3500);
+      if (extract || programmeFormatSection || programmeFormat) {
+        pushSource({
+          type: 'wikipedia',
+          language: lang,
+          title: String(summary?.title || page.title),
+          url,
+          domain: lang + '.wikipedia.org',
+          text: [programmeFormatSection, programmeFormat, extract].filter(Boolean).join('\\n\\n').slice(0, 5000),
+          evidenceNote: 'Wikipedia article lead and programme-format material, where available.',
+        });
         facts.wikipediaTitle = String(summary?.title || page.title);
         facts.wikipediaUrl = url;
-        facts.wikipediaExtract = extract.slice(0, 2200);
+        if (extract) facts.wikipediaExtract = extract.slice(0, 2200);
       }
       break;
     } catch { /* encyclopedia unavailable: continue with other sources */ }
@@ -671,10 +683,16 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
   }));
   for (const page of inspectedPages) if (page) pushSource(page);
 
+  // Prefer sources whose page metadata was actually read over search-result
+  // snippets. This keeps the strongest evidence inside the assistant payload.
+  const prioritizedSources = [
+    ...sources.filter(source => source.type !== 'international_web_search'),
+    ...sources.filter(source => source.type === 'international_web_search'),
+  ];
   facts.webSearchCount = String(sources.filter(source => ['international_web_search', 'ai_web_search'].includes(source.type)).length);
   facts.webSearchProvider = 'Bing RSS + TVmaze + Wikipedia + Wikidata';
   facts.researchScope = 'international_external_sources_only';
-  return { sources: sources.slice(0, 10), facts };
+  return { sources: prioritizedSources.slice(0, 10), facts };
 }
 
 async function fetchCommonsFileDetails(fileTitle: string): Promise<{ image: string; sourceUrl: string; description: string; artist: string; date: string; license: string } | null> {
@@ -945,7 +963,12 @@ export async function POST(request: NextRequest) {
             const intro = await fetchWikipediaIntro(lang, pageTitle);
             if (!info.description && intro) info.description = intro;
             else if (!info.description && d.extract) info.description = d.extract;
-            if (!info.format) info.format = await fetchWikipediaFormat(lang, pageTitle);
+            if (!info.format) {
+              const formatSection = await fetchWikipediaSectionText(lang, pageTitle, [
+                'Format', 'Programme format', 'Program format', 'Format and structure',
+              ]);
+              info.format = formatSection || await fetchWikipediaFormat(lang, pageTitle);
+            }
             if (!info.programImage) {
               const programmeImage = d.originalimage?.source || d.thumbnail?.source;
               if (programmeImage) {
@@ -976,6 +999,9 @@ export async function POST(request: NextRequest) {
       const researchTitle = String(showName || info.title || '').trim();
       if (researchTitle) {
         info.research = await fetchProgramResearch(researchTitle);
+        if (!info.format) {
+          info.format = String(info.research?.facts?.wikipediaFormatSection || info.research?.facts?.wikipediaFormat || '').trim();
+        }
         if (info.decorImageSource) {
           info.research.sources.push({
             type: 'wikimedia_commons_decor',
@@ -1168,6 +1194,9 @@ export async function POST(request: NextRequest) {
     }
     if (researchTitle) {
       info.research = await fetchProgramResearch(researchTitle);
+      if (!info.format) {
+        info.format = String(info.research?.facts?.wikipediaFormatSection || info.research?.facts?.wikipediaFormat || '').trim();
+      }
       // Attach first-party IMDb page metadata as a typed, field-level evidence
       // source. This is intentionally separate from curated emergency copy.
       if (typeof imdbEvidenceText !== 'undefined' && imdbEvidenceText) {
