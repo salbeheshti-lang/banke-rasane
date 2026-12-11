@@ -1694,6 +1694,7 @@ const server = Bun.serve({
       }
 
       const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
+      let publishStage = 'verify-bot-token';
       const markAuditFailure = message => {
         try {
           db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
@@ -1701,18 +1702,21 @@ const server = Bun.serve({
         } catch {}
       };
       try {
+        publishStage = 'verify-bot-token';
         const meRes = await fetch(apiBase + '/bot' + token + '/getMe', { signal: AbortSignal.timeout(15000) });
         const me = await meRes.json();
         if (!me?.ok) {
           markAuditFailure('bot token invalid');
           return json({ error: 'توکن ربات دیگر معتبر نیست' }, 400, req);
         }
+        publishStage = 'verify-channel';
         const chatRes = await fetch(apiBase + '/bot' + token + '/getChat?chat_id=' + encodeURIComponent(credential.chat_id), { signal: AbortSignal.timeout(15000) });
         const chat = await chatRes.json();
         if (!chat?.ok || chat.result?.type !== 'channel') {
           markAuditFailure('destination is not an accessible channel');
           return json({ error: 'دسترسی ربات به کانال مقصد تأیید نشد' }, 403, req);
         }
+        publishStage = 'verify-channel-permissions';
         const memberRes = await fetch(apiBase + '/bot' + token + '/getChatMember?chat_id=' + encodeURIComponent(credential.chat_id) + '&user_id=' + encodeURIComponent(me.result.id), { signal: AbortSignal.timeout(15000) });
         const member = await memberRes.json();
         if (!member?.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
@@ -1734,36 +1738,37 @@ const server = Bun.serve({
           const isImageSource = value => typeof value === 'string' && (/^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value) || (() => {
             try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
           })());
-          const selectedImage = (Array.isArray(programImages) ? [...programImages].reverse().find(isImageSource) : null)
-            || (show.decor_included !== 1 && Array.isArray(legacyImages) ? [...legacyImages].reverse().find(isImageSource) : null);
+          const imageCandidates = [
+            ...(Array.isArray(programImages) ? [...programImages].reverse().filter(isImageSource) : []),
+            ...(show.decor_included !== 1 && Array.isArray(legacyImages) ? [...legacyImages].reverse().filter(isImageSource) : []),
+          ];
           const decodeImageDataUrl = value => {
             const match = typeof value === 'string' ? value.match(/^data:(image\/(?:jpeg|png|webp|gif|avif));base64,([A-Za-z0-9+/=\r\n]+)$/i) : null;
             if (!match) return null;
             const bytes = Buffer.from(match[2], 'base64');
             return bytes.length > 0 && bytes.length <= 5 * 1024 * 1024 ? { bytes, mime: match[1].toLowerCase() } : null;
           };
-          if (selectedImage && selectedImage.startsWith('data:')) {
-            const decoded = decodeImageDataUrl(selectedImage);
-            if (decoded) {
-              imageBytes = decoded.bytes;
-              imageMime = decoded.mime;
-            }
-          } else if (selectedImage && /^\/api\/media\/[0-9a-f-]{36}$/i.test(selectedImage)) {
-            const storedImage = await mediaStorage.get(selectedImage.split('/').pop());
-            if (storedImage?.category === 'images') {
-              imageBytes = storedImage.bytes;
-              imageMime = storedImage.mime;
-            }
-          } else if (selectedImage) {
-            // Download only through the SSRF-guarded image importer.
-            const imported = await importImageFromUrl(selectedImage);
-            const decoded = imported.status === 200 ? decodeImageDataUrl(imported.body?.dataUrl) : null;
-            if (decoded) {
-              imageBytes = decoded.bytes;
-              imageMime = decoded.mime;
-            }
-            // An unavailable remote poster must not prevent trying the archived
-            // binary image_data fallback below.
+          // Try every saved image from newest to oldest. A stale first URL or
+          // missing B2 object must not hide an older valid programme photo.
+          for (const selectedImage of imageCandidates) {
+            try {
+              if (selectedImage.startsWith('data:')) {
+                const decoded = decodeImageDataUrl(selectedImage);
+                if (decoded) { imageBytes = decoded.bytes; imageMime = decoded.mime; }
+              } else if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(selectedImage)) {
+                const storedImage = await mediaStorage.get(selectedImage.split('/').pop());
+                if (storedImage?.category === 'images' && storedImage.bytes?.length) {
+                  imageBytes = storedImage.bytes;
+                  imageMime = storedImage.mime;
+                }
+              } else {
+                // Download only through the SSRF-guarded image importer.
+                const imported = await importImageFromUrl(selectedImage);
+                const decoded = imported.status === 200 ? decodeImageDataUrl(imported.body?.dataUrl) : null;
+                if (decoded) { imageBytes = decoded.bytes; imageMime = decoded.mime; }
+              }
+            } catch { /* try the next saved image reference */ }
+            if (imageBytes) break;
           }
           // If a preferred programme-image reference is stale or cannot be decoded,
           // still try the persisted binary artwork before generating the fallback cover.
@@ -1777,6 +1782,7 @@ const server = Bun.serve({
           // use its artwork when present, otherwise create an emerald fallback
           // carrying the programme name. This keeps Bale's post media complete.
           try {
+            publishStage = 'create-official-cover';
             imageBytes = await composeBrandedSocialCover({
               artwork: imageBytes,
               programName: show.name || 'برنامه منتخب',
@@ -1816,6 +1822,7 @@ const server = Bun.serve({
           // video sent to social channels. The archived source remains intact.
           if (videoBytes) {
             try {
+              publishStage = 'brand-social-video';
               const logoStrip = await composeBrandedSocialVideoOverlay();
               videoBytes = await brandVideoForSocial(videoBytes, logoStrip);
             } catch (error) {
@@ -1847,6 +1854,7 @@ const server = Bun.serve({
           return json({ error: 'متن کامل برنامه ' + caption.length + ' نویسه است و از سقف یک پست (' + maxCaption + ') بیشتر است؛ هیچ بخشی حذف یا به پیام جداگانه تبدیل نشد' }, 400, req);
         }
         if (hasVideo && hasImage) {
+          publishStage = 'send-video-and-cover-to-platform';
           // Keep the programme artwork first and the branded video second.
           // Bale renders media-group items in the order supplied by the bot API.
           const media = [
@@ -1869,6 +1877,7 @@ const server = Bun.serve({
           }
           methodName = 'sendMediaGroup';
         } else if (videoBytes || videoUrl) {
+          publishStage = 'send-video-to-platform';
           if (videoBytes) {
             const form = new FormData();
             form.set('chat_id', credential.chat_id);
@@ -1884,6 +1893,7 @@ const server = Bun.serve({
           }
           methodName = 'sendVideo';
         } else if (imageBytes || imageUrl) {
+          publishStage = 'send-photo-to-platform';
           if (imageBytes) {
             const form = new FormData();
             form.set('chat_id', credential.chat_id);
@@ -1899,6 +1909,7 @@ const server = Bun.serve({
           }
           methodName = 'sendPhoto';
         } else {
+          publishStage = 'send-text-to-platform';
           response = await fetch(apiBase + '/bot' + token + '/sendMessage', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ chat_id: credential.chat_id, text: caption }),
@@ -1928,8 +1939,21 @@ const server = Bun.serve({
           db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
             .run('publish_social_post_failed', 'platform=' + platform + '; destination=' + credential.chat_id + '; error=' + (error?.name || 'network'), auditId);
         } catch {}
-        console.warn('[social-publish] failed:', error?.name || 'Error');
-        return json({ error: 'ارتباط با سرویس انتشار یا بررسی مجوز کانال ناموفق بود' }, 502, req);
+        const errorName = error?.name || 'UnknownError';
+        const stageLabels = {
+          'verify-bot-token': 'بررسی توکن ربات',
+          'verify-channel': 'بررسی کانال مقصد',
+          'verify-channel-permissions': 'بررسی مجوز انتشار ربات',
+          'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی',
+          'brand-social-video': 'افزودن لوگوها و قاب به ویدئو',
+          'send-video-and-cover-to-platform': 'ارسال ویدئو و کاور به بله',
+          'send-video-to-platform': 'ارسال ویدئو به بله',
+          'send-photo-to-platform': 'ارسال تصویر به بله',
+          'send-text-to-platform': 'ارسال متن به بله',
+        };
+        markAuditFailure('stage=' + publishStage + '; error=' + errorName);
+        console.warn('[social-publish] failed:', { stage: publishStage, error: errorName });
+        return json({ error: 'انتشار در مرحلهٔ «' + (stageLabels[publishStage] || 'ارتباط با سرویس انتشار') + '» ناموفق بود؛ جزئیات فنی بدون افشای توکن در گزارش فعالیت ثبت شد.' }, 502, req);
       }
     }
 
