@@ -18,6 +18,7 @@ import {
 import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from '@/lib/jalali-date';
 import type { JalaliDate } from '@/lib/jalali-date';
 import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
+import { cleanReportCategory } from '@/lib/report-category';
 import { normalizeArchiveSearchText } from '@/lib/search-normalization';
 
 // Stored media references are relative to the selected API, not the current frontend host.
@@ -8934,9 +8935,6 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
 
   // The overview sheet is intentionally limited to essential fields so it stays readable
   // on screen and when printed. All remaining fields are preserved in the detail sheet.
-  const cleanReportCategory = (value: string) =>
-    String(value || '').replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').trim();
-
   const excelHeaders = [
     'اسم برنامه', 'دسته‌بندی', 'دربارهٔ برنامه', 'ظرفیت بهره‌برداری', 'خلاصهٔ دکور',
   ];
