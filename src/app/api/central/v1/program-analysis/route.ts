@@ -228,10 +228,11 @@ export async function POST(request: NextRequest) {
         .filter(([key, value]) => key && value),
     );
     const researchFactText = Object.values(researchFacts).join('\n');
+    const decorEvidenceTextPattern = /دکور|چیدمان|میز|صندلی|مبل|پیشخوان|نورپردازی|رنگ|مصالح|چوب|پارچه|فلز|سکو|جایگاه|desk|chair|sofa|counter|wood|fabric|upholstery|metal|lighting|backdrop|set design|stage layout/i;
     const decorSourceEvidence = researchSources.some((source: any) =>
-      /decor|studio|stage|set/i.test(source.type) && source.text.length >= 50
+      /decor|studio|stage|set/i.test(source.type) && source.text.length >= 50 && decorEvidenceTextPattern.test(source.text)
     ) || Object.entries(researchFacts).some(([key, value]) =>
-      /decor|studio|stage|set/i.test(key) && String(value).length >= 50
+      /decor|studio|stage|set/i.test(key) && String(value).length >= 50 && decorEvidenceTextPattern.test(String(value))
     );
     const hasDecorEvidence = DECOR_FIELDS.some(key => availableFields.some(([availableKey]) => availableKey === key)) || decorSourceEvidence;
     const formatSourceEvidence = researchSources.some((source: any) =>
