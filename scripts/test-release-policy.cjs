@@ -70,7 +70,7 @@ assert(apiDockerfile.includes('fonts-noto-core') && apiDockerfile.includes('fc-c
 assert(packageJson.build.extraResources[0].filter.includes('social-cover.mjs') && packageJson.build.extraResources[0].filter.includes('social-post-text.mjs'), 'EXE must package both social publishing modules');
 assert(afterPack.includes('socialCoverModule') && afterPack.includes('socialPostModule'), 'EXE packaging smoke test must verify both social modules');
 assert(api.includes("import { buildArchiveSocialCaption } from './social-post-text.mjs'"), 'API must use the tested shared caption builder');
-assert(socialPost.includes('operational_capacity') && socialPost.includes('ظرفیت بهره‌برداری') && socialPost.includes('ساختار برنامه') && socialPost.includes('show.format'), 'shared caption builder must include operating capacity and programme format');
+assert(socialPost.includes('operational_capacity') && socialPost.includes('ظرفیت بهره‌برداری') && socialPost.includes('🗂 دسته‌بندی') && !socialPost.includes('ساختار برنامه'), 'shared caption builder must include operating capacity and category instead of programme format');
 assert(socialPost.includes("blocks.join('\\n\\n')") && socialPost.includes('maxLength') && !socialPost.includes('slice(0, 4096)'), 'caption builder must keep real paragraph breaks and fit long descriptions without dropping required sections');
 // Social publishing security regression checks for the manager-controlled channel model.
 // Social publishing must be a narrow ID-only proxy. The API owns role checks,
@@ -123,7 +123,7 @@ assert(!/localStorage\.setItem\(BOT_CONFIG_KEY/.test(page), 'bot tokens must not
 
 
 assert(!centralPublish.includes('report_logo_media') && centralPublish.includes("loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl)") && centralPublish.includes('const orgLogo = staticOrgLogo'), 'central Cloudflare publishing must use the official organization asset, not the report-export logo');
-assert(centralPublish.includes('format: row.format') && centralPublish.includes('descriptionFa, format, operational_capacity'), 'central Cloudflare captions must include the saved programme format');
+assert(centralPublish.includes('category: row.category') && centralPublish.includes('descriptionFa, format, operational_capacity'), 'central Cloudflare captions must build the category section from the saved programme category');
 assert(centralPublish.includes("inset: 9, border: '2px solid #D6AE52'") && centralPublish.includes('bottom: 18') && centralPublish.includes('gap: 16') && centralPublish.includes('width: 115, height: 40'), 'central publish cover must match the thin gold frame and compact two-logo preview layout');
 assert(!centralPublish.includes('rgba(0,0,0,0.46)'), 'central publish cover must not darken the full-brightness programme photo');
 assert(videoClient.includes('CLIENT_BRANDING.logoWhitePath') && videoClient.includes('CLIENT_BRANDING.logoColorPath') && videoClient.includes('loadOfficialOrganizationLogo()'), 'social-video branding must use the official organization logo and its color fallback');
