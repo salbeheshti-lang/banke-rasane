@@ -37,10 +37,20 @@ function escapeXml(value) {
 async function prepareLogo(bytes) {
   if (!bytes?.length) return null;
   try {
-    const trimmed = await sharp(bytes).rotate().trim({ background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    const fitted = await sharp(bytes).rotate().trim({ background: { r: 0, g: 0, b: 0, alpha: 0 } })
       .resize({ width: 190, height: 84, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
-    const meta = await sharp(trimmed).metadata();
-    return meta.width && meta.height ? { input: trimmed, width: meta.width, height: meta.height } : null;
+    const meta = await sharp(fitted).metadata();
+    if (!meta.width || !meta.height) return null;
+    // Both official marks occupy the same transparent 190×84 slot. This keeps
+    // their alignment and visual footprint consistent on still covers and video.
+    const normalized = await sharp({
+      create: { width: 190, height: 84, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    }).composite([{
+      input: fitted,
+      left: Math.floor((190 - meta.width) / 2),
+      top: Math.floor((84 - meta.height) / 2),
+    }]).png().toBuffer();
+    return { input: normalized, width: 190, height: 84 };
   } catch {
     return null;
   }
@@ -69,7 +79,7 @@ function fallbackArtworkSvg(programName) {
  * a branded emerald fallback with the programme name. Both variants retain
  * the thin gold outline and exactly two official logos.
  */
-export async function composeBrandedSocialCover({ artwork, programName }) {
+export async function composeBrandedSocialCover({ artwork, programName, organizationLogo }) {
   const hasArtwork = Buffer.isBuffer(artwork) && artwork.length > 0;
   const background = hasArtwork
     ? await sharp(artwork, { failOn: 'error' })
@@ -79,7 +89,9 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
 
   const [appLogoBytes, organizationLogoBytes] = [
     asset('banke-rasane-logo.png'),
-    assetFirstAvailable(['client-logo-white.png', 'client-logo.png']),
+    Buffer.isBuffer(organizationLogo) && organizationLogo.length
+      ? organizationLogo
+      : assetFirstAvailable(['client-logo-white.png', 'client-logo.png']),
   ];
   const appLogo = await prepareLogo(appLogoBytes);
   const organizationLogo = await prepareLogo(organizationLogoBytes);
@@ -113,9 +125,13 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
  * on the static social cover. The strip is scaled proportionally to each
  * video's width by FFmpeg, so portrait and landscape videos keep logo shape.
  */
-export async function composeBrandedSocialVideoOverlay() {
+export async function composeBrandedSocialVideoOverlay(organizationLogoBytes) {
   const appLogo = await prepareLogo(asset('banke-rasane-logo.png'));
-  const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']));
+  const organizationLogo = await prepareLogo(
+    Buffer.isBuffer(organizationLogoBytes) && organizationLogoBytes.length
+      ? organizationLogoBytes
+      : assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])
+  );
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
   const gap = 18;
   const width = appLogo.width + organizationLogo.width + gap;
