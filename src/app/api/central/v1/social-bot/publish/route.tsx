@@ -129,15 +129,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   ]);
   if (!fontResponse.ok) throw new Error('brand_font_unavailable');
   const fontData = await fontResponse.arrayBuffer();
-  let orgLogo = staticOrgLogo;
-  const customSetting = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'report_logo_media'").first<{ setting_json: string }>();
-  try {
-    const customId = String(JSON.parse(customSetting?.setting_json || '{}').mediaId || '');
-    if (customId) {
-      const custom = await fetchB2Image(db, customId);
-      if (custom) orgLogo = toDataUrl(custom.bytes, custom.mime);
-    }
-  } catch { /* official static logo is the safe fallback */ }
+  const orgLogo = staticOrgLogo;
 
   let artwork: { bytes: Uint8Array; mime: string } | null = null;
   const candidates: string[] = [];
