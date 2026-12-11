@@ -126,32 +126,31 @@ async function fetchB2SocialVideo(db: NonNullable<Awaited<ReturnType<typeof impo
   if (checksum !== media.checksum_sha256) return null;
   return bytes;
 }
-async function loadStaticAsset(path: string, mime: string, baseUrl: string) {
+async function fetchStaticAsset(path: string, baseUrl: string): Promise<Response> {
   const assetUrl = new URL(path, baseUrl);
-  let response: Response;
+  let response: Response | null = null;
   try {
     const env = getCloudflareContext().env as { ASSETS?: { fetch: (request: Request) => Promise<Response> } };
-    response = env.ASSETS
-      ? await env.ASSETS.fetch(new Request(assetUrl))
-      : await fetch(assetUrl);
-  } catch {
-    response = await fetch(assetUrl);
-  }
-  if (!response.ok) throw new Error('brand_asset_unavailable');
+    if (env.ASSETS) response = await env.ASSETS.fetch(new Request(assetUrl));
+  } catch { /* retry through the request's real origin below */ }
+  // The old fallback used the reserved .invalid hostname, so it could never
+  // recover when the ASSETS binding failed. baseUrl is now the actual Worker
+  // origin, allowing the normal static-asset route to serve the same file.
+  if (!response?.ok) response = await fetch(assetUrl).catch(() => null);
+  if (!response?.ok) throw new Error('brand_asset_unavailable:' + path + ':' + (response?.status || 'network'));
+  return response;
+}
+async function loadStaticAsset(path: string, mime: string, baseUrl: string) {
+  const response = await fetchStaticAsset(path, baseUrl);
   const bytes = new Uint8Array(await response.arrayBuffer());
+  if (!bytes.byteLength) throw new Error('brand_asset_empty:' + path);
   return toDataUrl(bytes, mime);
 }
-async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any): Promise<Uint8Array> {
-  const baseUrl = 'https://bankresaneh-assets.invalid/';
+async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string): Promise<Uint8Array> {
   const [appLogo, staticOrgLogo, fontResponse] = await Promise.all([
     loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
     loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
-    (async () => {
-      const env = getCloudflareContext().env as { ASSETS?: { fetch: (request: Request) => Promise<Response> } };
-      return env.ASSETS
-        ? env.ASSETS.fetch(new Request(new URL('/fonts/Vazirmatn-Bold.woff2', baseUrl)))
-        : fetch(new URL('/fonts/Vazirmatn-Bold.woff2', baseUrl));
-    })(),
+    fetchStaticAsset('/fonts/Vazirmatn-Bold.woff2', baseUrl),
   ]);
   if (!fontResponse.ok) throw new Error('brand_font_unavailable');
   const fontData = await fontResponse.arrayBuffer();
@@ -172,14 +171,24 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
     } catch {}
   }
   for (const candidate of candidates) {
-    if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(candidate)) {
-      artwork = await fetchB2Image(db, candidate.split('/').pop() || '');
-    } else {
-      artwork = await fetchSafeImage(candidate);
+    try {
+      if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(candidate)) {
+        artwork = await fetchB2Image(db, candidate.split('/').pop() || '');
+      } else {
+        artwork = await fetchSafeImage(candidate);
+      }
+    } catch {
+      // A stale B2 reference or temporary storage/signing failure must not
+      // abort publication. Continue to older references, then the branded
+      // no-photo fallback with the programme name.
+      artwork = null;
     }
     if (artwork) break;
   }
-  if (!artwork && show.image_key) artwork = await fetchB2Image(db, String(show.image_key));
+  if (!artwork && show.image_key) {
+    try { artwork = await fetchB2Image(db, String(show.image_key)); }
+    catch { artwork = null; }
+  }
   const artworkData = artwork ? toDataUrl(artwork.bytes, artwork.mime) : '';
   const title = String(show.name || 'برنامه منتخب').slice(0, 160);
   const hasArtwork = Boolean(artworkData);
@@ -321,7 +330,7 @@ export async function POST(request: Request) {
     let methodName: 'sendPhoto' | 'sendMessage' | 'sendMediaGroup';
     if (hasImage) {
       publishStage = 'create-official-cover';
-      const cover = await createBrandedCover(db, rows.results[0]);
+      const cover = await createBrandedCover(db, rows.results[0], new URL(request.url).origin);
       if (cover.byteLength > MAX_MEDIA_BYTES) return fail('حجم کاور رسمی از سقف ۵ مگابایت بیشتر شد', 413);
       if (videoId) {
         publishStage = 'load-branded-video';
@@ -373,8 +382,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, method: methodName, messageIds, destination, platform }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
     const errorName = error instanceof Error ? error.name : 'UnknownError';
-    console.error('[central-social-publish] failed', { stage: publishStage, errorName });
-    await markAudit(false, 'stage=' + publishStage + '; error=' + errorName);
+    const rawMessage = error instanceof Error ? error.message : String(error || 'unknown');
+    const errorDetail = rawMessage
+      .replace(/https?:\/\/\S+/gi, '[url]')
+      .replace(/bot\d+:[A-Za-z0-9_-]+/g, '[bot-token]')
+      .replace(/(token|secret|password|authorization|signature)=?[^\s;&]*/gi, '$1=[redacted]')
+      .replace(/[\r\n;]+/g, ' ')
+      .slice(0, 220) || errorName;
+    console.error('[central-social-publish] failed', { stage: publishStage, errorName, errorDetail });
+    await markAudit(false, 'stage=' + publishStage + '; error=' + errorName + '; detail=' + errorDetail);
     const stageLabels: Record<string, string> = {
       'verify-bot-token': 'بررسی توکن ربات',
       'verify-channel': 'بررسی کانال مقصد',
