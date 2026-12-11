@@ -35,8 +35,8 @@ for (const required of [
   'در این برنامه موضوعات فرهنگی و اجتماعی بررسی می‌شود.',
   'متن تکمیلی ویژه انتشار در شبکه اجتماعی.',
   'ظرفیت بهره‌برداری',
-  'ساختار برنامه',
-  'گفت‌وگوی استودیویی با ساختار مجله‌ای',
+  'دسته‌بندی',
+  'گفتگو',
   'قابلیت پخش روزانه و تولید چند قسمت در هفته.',
   'ویژگی‌های دکور و صحنه',
   'منبع: وب‌سایت رسمی',
@@ -44,6 +44,7 @@ for (const required of [
   'ویکی‌پدیا:',
   'YouTube:',
 ]) assert(caption.includes(required), 'caption must retain: ' + required);
+assert(!caption.includes('ساختار برنامه') && !caption.includes('گفت‌وگوی استودیویی با ساختار مجله‌ای'), 'programme format must not be published in place of category');
 assert(caption.includes('\n\n'), 'caption sections must be separated by real paragraph breaks');
 assert(!caption.includes('\\n'), 'caption must not contain literal backslash-n separators');
 

@@ -239,11 +239,10 @@ export function buildProgramPostText(
   let customBlockIndex = -1;
   if (title) blocks.push('🎬 ' + title);
   const meta = [
-    category ? '🗂 دسته‌بندی: ' + category : '',
     country ? '🌍 کشور: ' + country : '',
   ].filter(Boolean);
   if (meta.length) blocks.push(meta.join(' | '));
-  if (format) blocks.push('📺 ساختار برنامه\n' + format);
+  if (category) blocks.push('🗂 دسته‌بندی\n' + category);
   if (about) { aboutBlockIndex = blocks.length; blocks.push('📝 معرفی و توضیحات برنامه\n' + about); }
   if (customPost && customPost !== about && (!about || (!about.includes(customPost) && !customPost.includes(about)))) {
     customBlockIndex = blocks.length;

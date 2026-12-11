@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 type Context = { params: Promise<{ num: string }> };
-type MediaRow = { object_key: string; mime_type: string };
+type MediaRow = { object_key: string; mime_type: string; size_bytes: number };
 
 function fail(error: string, status: number) {
   return NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store, private' } });
@@ -28,16 +28,30 @@ function imageMime(bytes: Uint8Array, declared: string): string {
   if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(4,12)).startsWith('ftypavif')) return 'image/avif';
   return /^image\//i.test(declared) ? declared : '';
 }
-async function mediaRedirect(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, idOrKey: string) {
+async function mediaResponse(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, idOrKey: string) {
   const media = await db.prepare(
-    "SELECT object_key, mime_type FROM media_objects WHERE deleted_at IS NULL AND media_type IN ('image','images') AND (id = ? OR object_key = ?) LIMIT 1",
+    "SELECT object_key, mime_type, size_bytes FROM media_objects WHERE deleted_at IS NULL AND media_type IN ('image','images') AND (id = ? OR object_key = ?) LIMIT 1",
   ).bind(idOrKey, idOrKey).first<MediaRow>();
-  if (!media) return null;
-  const url = await presignB2('GET', media.object_key, '', '', 300);
-  return NextResponse.redirect(url, {
-    status: 302,
+  if (!media || !Number.isSafeInteger(Number(media.size_bytes)) || Number(media.size_bytes) <= 0 ||
+      Number(media.size_bytes) > 20 * 1024 * 1024) return null;
+  // Return image bytes through this same-origin route instead of redirecting
+  // the canvas preview to B2. A cross-origin redirect without bucket CORS
+  // makes an otherwise valid programme poster look like a missing image.
+  const url = await presignB2('GET', media.object_key, '', '', 120);
+  const response = await fetch(url, { signal: AbortSignal.timeout(20000), cache: 'no-store' }).catch(() => null);
+  if (!response?.ok || !response.body) return null;
+  const declared = (response.headers.get('content-type') || media.mime_type || '').split(';')[0].trim();
+  const length = Number(response.headers.get('content-length') || 0);
+  if (length > 20 * 1024 * 1024) return null;
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const mime = imageMime(bytes, declared);
+  if (!bytes.byteLength || bytes.byteLength > 20 * 1024 * 1024 || !mime) return null;
+  return new Response(bytes, {
+    status: 200,
     headers: {
-      'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600',
+      'Content-Type': mime,
+      'Content-Length': String(bytes.byteLength),
+      'Cache-Control': 'private, max-age=60',
       'X-Content-Type-Options': 'nosniff',
     },
   });
@@ -58,7 +72,7 @@ export async function GET(_request: Request, context: Context) {
   const imageKey = String(show.image_key || '').trim();
   if (imageKey) {
     try {
-      const redirect = await mediaRedirect(db, imageKey);
+      const redirect = await mediaResponse(db, imageKey);
       if (redirect) return redirect;
     } catch { return fail('دریافت تصویر از فضای رسانه ناموفق بود', 503); }
   }
@@ -68,7 +82,7 @@ export async function GET(_request: Request, context: Context) {
     const mediaPath = candidate.match(/^\/api\/media\/([0-9a-f-]{36})$/i);
     if (mediaPath) {
       try {
-        const redirect = await mediaRedirect(db, mediaPath[1]);
+        const redirect = await mediaResponse(db, mediaPath[1]);
         if (redirect) return redirect;
       } catch { /* try the next explicitly stored candidate */ }
       continue;

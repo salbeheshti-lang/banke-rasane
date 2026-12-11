@@ -10,6 +10,7 @@ import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 export const dynamic = 'force-dynamic';
 
 const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
+const MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 12 * 1024 * 1024;
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 function fail(error: string, status: number, retryAfter?: number) {
@@ -34,12 +35,12 @@ function parseDataImage(value: string): { bytes: Uint8Array; mime: string } | nu
     return { bytes: Uint8Array.from(binary, ch => ch.charCodeAt(0)), mime: match[1].toLowerCase() };
   } catch { return null; }
 }
-async function readBounded(response: Response): Promise<Uint8Array | null> {
+async function readBounded(response: Response, maxBytes = MAX_MEDIA_BYTES): Promise<Uint8Array | null> {
   if (!response.ok || !response.body) return null;
   const mime = (response.headers.get('content-type') || '').split(';')[0].toLowerCase();
   if (!IMAGE_MIMES.has(mime)) return null;
   const length = Number(response.headers.get('content-length') || 0);
-  if (length > MAX_MEDIA_BYTES) return null;
+  if (length > maxBytes) return null;
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -48,7 +49,7 @@ async function readBounded(response: Response): Promise<Uint8Array | null> {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_MEDIA_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel();
         return null;
       }
@@ -76,10 +77,10 @@ async function fetchSafeImage(value: string): Promise<{ bytes: Uint8Array; mime:
 async function fetchB2Image(db: NonNullable<Awaited<ReturnType<typeof import('@/lib/central-d1').getCentralDatabase>>>, idOrKey: string) {
   const media = await db.prepare("SELECT object_key, mime_type, size_bytes FROM media_objects WHERE (id = ? OR object_key = ?) AND media_type IN ('image','images') AND deleted_at IS NULL LIMIT 1")
     .bind(idOrKey, idOrKey).first<{ object_key: string; mime_type: string; size_bytes: number }>();
-  if (!media || media.size_bytes <= 0 || media.size_bytes > MAX_MEDIA_BYTES || !IMAGE_MIMES.has(media.mime_type)) return null;
+  if (!media || media.size_bytes <= 0 || media.size_bytes > MAX_SOURCE_IMAGE_BYTES || !IMAGE_MIMES.has(media.mime_type)) return null;
   const signed = await presignB2('GET', media.object_key, '', '', 120);
   const response = await fetch(signed, { signal: AbortSignal.timeout(12000), cache: 'no-store' }).catch(() => null);
-  const bytes = response ? await readBounded(response) : null;
+  const bytes = response ? await readBounded(response, MAX_SOURCE_IMAGE_BYTES) : null;
   if (!bytes || bytes.byteLength !== media.size_bytes) return null;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer));
   const checksum = [...digest].map(v => v.toString(16).padStart(2, '0')).join('');
@@ -299,13 +300,16 @@ export async function POST(request: Request) {
   };
 
   const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
+  let publishStage = 'verify-bot-token';
   try {
     const meResponse = await fetch(apiBase + '/bot' + token + '/getMe', { signal: AbortSignal.timeout(15000) });
     const me = await meResponse.json() as any;
     if (!me.ok || !me.result?.id) { await markAudit(false, 'invalid bot token'); return fail('توکن ربات دیگر معتبر نیست', 400); }
+    publishStage = 'verify-channel';
     const chatResponse = await fetch(apiBase + '/bot' + token + '/getChat?chat_id=' + encodeURIComponent(String(credential.chat_id)), { signal: AbortSignal.timeout(15000) });
     const chat = await chatResponse.json() as any;
     if (!chat.ok || chat.result?.type !== 'channel') { await markAudit(false, 'destination not accessible'); return fail('دسترسی ربات به کانال مقصد تأیید نشد', 403); }
+    publishStage = 'verify-channel-permissions';
     const memberResponse = await fetch(apiBase + '/bot' + token + '/getChatMember?chat_id=' + encodeURIComponent(String(credential.chat_id)) + '&user_id=' + encodeURIComponent(String(me.result.id)), { signal: AbortSignal.timeout(15000) });
     const member = await memberResponse.json() as any;
     if (!member.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
@@ -316,9 +320,11 @@ export async function POST(request: Request) {
     let response: Response;
     let methodName: 'sendPhoto' | 'sendMessage' | 'sendMediaGroup';
     if (hasImage) {
+      publishStage = 'create-official-cover';
       const cover = await createBrandedCover(db, rows.results[0]);
       if (cover.byteLength > MAX_MEDIA_BYTES) return fail('حجم کاور رسمی از سقف ۵ مگابایت بیشتر شد', 413);
       if (videoId) {
+        publishStage = 'load-branded-video';
         const videoBytes = await fetchB2SocialVideo(db, videoId);
         if (!videoBytes) {
           await markAudit(false, 'branded video missing, too large or checksum mismatch');
@@ -328,6 +334,7 @@ export async function POST(request: Request) {
           { type: 'photo', media: 'attach://program_image', caption },
           { type: 'video', media: 'attach://program_video', supports_streaming: true },
         ];
+        publishStage = 'send-video-and-cover-to-platform';
         const form = new FormData();
         form.set('chat_id', String(credential.chat_id));
         form.set('media', JSON.stringify(media));
@@ -336,6 +343,7 @@ export async function POST(request: Request) {
         response = await fetch(apiBase + '/bot' + token + '/sendMediaGroup', { method: 'POST', body: form, signal: AbortSignal.timeout(120000) });
         methodName = 'sendMediaGroup';
       } else {
+        publishStage = 'send-photo-to-platform';
         const form = new FormData();
         form.set('chat_id', String(credential.chat_id));
         form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: 'image/png' }), 'bankresaneh-cover.png');
@@ -344,6 +352,7 @@ export async function POST(request: Request) {
         methodName = 'sendPhoto';
       }
     } else {
+      publishStage = 'send-text-to-platform';
       response = await fetch(apiBase + '/bot' + token + '/sendMessage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chat_id: String(credential.chat_id), text: caption }),
@@ -363,7 +372,19 @@ export async function POST(request: Request) {
     await markAudit(true, 'method=' + methodName + '; image=' + hasImage + '; video=' + Boolean(videoId) + '; messageIds=' + messageIds.join(','));
     return NextResponse.json({ ok: true, method: methodName, messageIds, destination, platform }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
-    await markAudit(false, 'error=' + (error instanceof Error ? error.name : 'network'));
-    return fail('ارتباط با سرویس انتشار یا ساخت کاور رسمی ناموفق بود', 502);
+    const errorName = error instanceof Error ? error.name : 'UnknownError';
+    console.error('[central-social-publish] failed', { stage: publishStage, errorName });
+    await markAudit(false, 'stage=' + publishStage + '; error=' + errorName);
+    const stageLabels: Record<string, string> = {
+      'verify-bot-token': 'بررسی توکن ربات',
+      'verify-channel': 'بررسی کانال مقصد',
+      'verify-channel-permissions': 'بررسی مجوز انتشار ربات',
+      'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی',
+      'load-branded-video': 'دریافت ویدئوی آماده انتشار',
+      'send-photo-to-platform': 'ارسال تصویر و کاور به سرویس انتشار',
+      'send-video-and-cover-to-platform': 'ارسال ویدئو و کاور به سرویس انتشار',
+      'send-text-to-platform': 'ارسال متن به سرویس انتشار',
+    };
+    return fail('انتشار در مرحلهٔ «' + (stageLabels[publishStage] || 'ارتباط با سرویس انتشار') + '» ناموفق بود. جزئیات فنی در گزارش فعالیت ثبت شد.', 502);
   }
 }
