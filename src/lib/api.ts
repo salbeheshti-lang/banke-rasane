@@ -422,6 +422,12 @@ export const api = {
       method: 'PUT', body: JSON.stringify({ userIds }),
     });
   },
+  async getReportSettingsCentral() {
+    return centralRequest<any>('/settings/report');
+  },
+  async updateReportSettingsCentral(data: { title?: string; subtitle?: string; organization?: string; reportText?: string }) {
+    return centralRequest<any>('/settings/report', { method: 'POST', body: JSON.stringify(data) });
+  },
   async getPermissionsCentral() {
     return centralRequest<{ permissions: string[] }>('/permissions');
   },
