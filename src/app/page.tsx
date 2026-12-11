@@ -5267,7 +5267,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (!url || !text) return;
       const existing = sources.find((source: any) => source.type === type && source.url === url);
       if (existing) {
-        existing.text = [text, existing.text].filter(Boolean).join('\\n\\n').slice(0, 1400);
+        existing.text = [text, existing.text].filter(Boolean).join('\n\n').slice(0, 1400);
       } else if (sources.length < 8) {
         sources.push({ type, url, title: title.slice(0, 300), text: text.slice(0, 1400) });
       }
@@ -5275,7 +5275,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     const researchFacts = info?.research?.facts || {};
     addStructuredEvidence(
       'wikipedia', researchFacts.wikipediaUrl, 'اطلاعات ساختاریافته ویکی‌پدیا',
-      [researchFacts.wikipediaFormatSection, researchFacts.wikipediaFormat, researchFacts.wikipediaExtract].filter(Boolean).join('\\n\\n'),
+      [researchFacts.wikipediaFormatSection, researchFacts.wikipediaFormat, researchFacts.wikipediaExtract].filter(Boolean).join('\n\n'),
     );
     addStructuredEvidence('wikidata', researchFacts.wikidataUrl, 'توضیح ساختاریافته ویکی‌داده', researchFacts.wikidataDescription);
     const selectedUrl = String(sourceUrl || info?.imdbUrl || info?.wikiUrl || '').slice(0, 1500);
