@@ -311,7 +311,7 @@ async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, an
     result.country ? 'Country of origin: ' + result.country : '',
     result.director ? 'Director: ' + result.director : '',
     result.actors ? 'Cast: ' + result.actors : '',
-  ].filter(Boolean).join('\\n').slice(0, 4500);
+  ].filter(Boolean).join('\n').slice(0, 4500);
   if (!result.title) {
     const suggestion = await fetchRetry('https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(imdbId) + '.json', { headers: { 'User-Agent': UA, Accept: 'application/json' } }, 2);
     if (suggestion) { try { const data: any = await suggestion.json(); const entry = Array.isArray(data?.d) ? data.d.find((item: any) => item?.id === imdbId) : null; if (entry?.l) { result.title = entry.l; result.suggestionTitle = entry.l; } if (entry?.y) result.year = String(entry.y); } catch { /* optional IMDb fallback */ } }
@@ -980,7 +980,7 @@ export async function POST(request: NextRequest) {
                   record.Runtime && record.Runtime !== 'N/A' ? 'Runtime: ' + record.Runtime : '',
                   record.Director && record.Director !== 'N/A' ? 'Director: ' + record.Director : '',
                   record.Actors && record.Actors !== 'N/A' ? 'Actors: ' + record.Actors : '',
-                ].filter(Boolean).join('\\n').slice(0, 4500);
+                ].filter(Boolean).join('\n').slice(0, 4500);
                 if (record.Title) info.title = record.Title;
                 if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
                 if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) {
@@ -1169,7 +1169,7 @@ export async function POST(request: NextRequest) {
               omdbRecord.Runtime && omdbRecord.Runtime !== 'N/A' ? 'Runtime: ' + omdbRecord.Runtime : '',
               omdbRecord.Director && omdbRecord.Director !== 'N/A' ? 'Director: ' + omdbRecord.Director : '',
               omdbRecord.Actors && omdbRecord.Actors !== 'N/A' ? 'Actors: ' + omdbRecord.Actors : '',
-            ].filter(Boolean).join('\\n').slice(0, 4500);
+            ].filter(Boolean).join('\n').slice(0, 4500);
             if (!info.title && omdbRecord.Title && omdbRecord.Title !== 'N/A') info.title = omdbRecord.Title;
             if (!info.description && omdbRecord.Plot && omdbRecord.Plot !== 'N/A') info.description = omdbRecord.Plot;
             if (!info.country && omdbRecord.Country && omdbRecord.Country !== 'N/A') info.country = omdbRecord.Country;
