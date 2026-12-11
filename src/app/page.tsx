@@ -5562,7 +5562,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         body: JSON.stringify({
           current: {
             name: form.name, descriptionFa: form.descriptionFa, summary: form.summary,
-            category: form.category, source: form.source, country: form.country,
+            category: form.category, source: form.source, country: form.country, format: form.format,
             style: form.style, layout: form.layout, elements: form.elements,
             materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
           },
@@ -5599,7 +5599,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const applySmartAssistantSuggestions = () => {
     if (!smartAssistantPreview) return;
     const allowedFields = new Set([
-      'name', 'descriptionFa', 'summary', 'category', 'source', 'country',
+      'name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'format',
       'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity',
     ]);
     const entries = Object.entries(smartAssistantPreview.suggestions || {})
