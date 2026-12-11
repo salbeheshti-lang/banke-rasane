@@ -10,6 +10,7 @@ import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 export const dynamic = 'force-dynamic';
 
 const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
+const MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 12 * 1024 * 1024;
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 function fail(error: string, status: number, retryAfter?: number) {
@@ -34,12 +35,12 @@ function parseDataImage(value: string): { bytes: Uint8Array; mime: string } | nu
     return { bytes: Uint8Array.from(binary, ch => ch.charCodeAt(0)), mime: match[1].toLowerCase() };
   } catch { return null; }
 }
-async function readBounded(response: Response): Promise<Uint8Array | null> {
+async function readBounded(response: Response, maxBytes = MAX_MEDIA_BYTES): Promise<Uint8Array | null> {
   if (!response.ok || !response.body) return null;
   const mime = (response.headers.get('content-type') || '').split(';')[0].toLowerCase();
   if (!IMAGE_MIMES.has(mime)) return null;
   const length = Number(response.headers.get('content-length') || 0);
-  if (length > MAX_MEDIA_BYTES) return null;
+  if (length > maxBytes) return null;
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -48,7 +49,7 @@ async function readBounded(response: Response): Promise<Uint8Array | null> {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_MEDIA_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel();
         return null;
       }
@@ -76,10 +77,10 @@ async function fetchSafeImage(value: string): Promise<{ bytes: Uint8Array; mime:
 async function fetchB2Image(db: NonNullable<Awaited<ReturnType<typeof import('@/lib/central-d1').getCentralDatabase>>>, idOrKey: string) {
   const media = await db.prepare("SELECT object_key, mime_type, size_bytes FROM media_objects WHERE (id = ? OR object_key = ?) AND media_type IN ('image','images') AND deleted_at IS NULL LIMIT 1")
     .bind(idOrKey, idOrKey).first<{ object_key: string; mime_type: string; size_bytes: number }>();
-  if (!media || media.size_bytes <= 0 || media.size_bytes > MAX_MEDIA_BYTES || !IMAGE_MIMES.has(media.mime_type)) return null;
+  if (!media || media.size_bytes <= 0 || media.size_bytes > MAX_SOURCE_IMAGE_BYTES || !IMAGE_MIMES.has(media.mime_type)) return null;
   const signed = await presignB2('GET', media.object_key, '', '', 120);
   const response = await fetch(signed, { signal: AbortSignal.timeout(12000), cache: 'no-store' }).catch(() => null);
-  const bytes = response ? await readBounded(response) : null;
+  const bytes = response ? await readBounded(response, MAX_SOURCE_IMAGE_BYTES) : null;
   if (!bytes || bytes.byteLength !== media.size_bytes) return null;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer));
   const checksum = [...digest].map(v => v.toString(16).padStart(2, '0')).join('');
@@ -333,6 +334,7 @@ export async function POST(request: Request) {
           { type: 'photo', media: 'attach://program_image', caption },
           { type: 'video', media: 'attach://program_video', supports_streaming: true },
         ];
+        publishStage = 'send-video-and-cover-to-platform';
         const form = new FormData();
         form.set('chat_id', String(credential.chat_id));
         form.set('media', JSON.stringify(media));
@@ -380,6 +382,7 @@ export async function POST(request: Request) {
       'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی',
       'load-branded-video': 'دریافت ویدئوی آماده انتشار',
       'send-photo-to-platform': 'ارسال تصویر و کاور به سرویس انتشار',
+      'send-video-and-cover-to-platform': 'ارسال ویدئو و کاور به سرویس انتشار',
       'send-text-to-platform': 'ارسال متن به سرویس انتشار',
     };
     return fail('انتشار در مرحلهٔ «' + (stageLabels[publishStage] || 'ارتباط با سرویس انتشار') + '» ناموفق بود. جزئیات فنی در گزارش فعالیت ثبت شد.', 502);
