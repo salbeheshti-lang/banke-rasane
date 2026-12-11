@@ -103,6 +103,7 @@ export async function presignB2(method: 'GET' | 'PUT', key: string, mime = '', c
 
 export async function b2Head(key: string): Promise<{ size: number; mime: string; checksum: string } | null> {
   const cfg = await getB2Config();
+  const url = cfg.endpoint.origin + '/' + awsEncode(cfg.bucket) + '/' + key.split('/').map(awsEncode).join('/');
   // HEAD uses a short-lived signed URL; no server-side file buffering.
   const signedHeaders = await signHeaderRequest('HEAD', key, cfg);
   const response = await fetch(url, { method: 'HEAD', headers: signedHeaders });
