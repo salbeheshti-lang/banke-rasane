@@ -672,7 +672,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
   for (const page of inspectedPages) if (page) pushSource(page);
 
   facts.webSearchCount = String(sources.filter(source => ['international_web_search', 'ai_web_search'].includes(source.type)).length);
-  facts.webSearchProvider = (zaiSearchCount ? 'Z.AI web_search + page_reader + ' : '') + 'Bing RSS + TVmaze + Wikipedia + Wikidata';
+  facts.webSearchProvider = 'Bing RSS + TVmaze + Wikipedia + Wikidata';
   facts.researchScope = 'international_external_sources_only';
   return { sources: sources.slice(0, 10), facts };
 }
