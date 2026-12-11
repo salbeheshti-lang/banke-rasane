@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 interface TranslateRequest { fields: Record<string, string> }
 type AIClient = { run: (model: string, input: Record<string, unknown>) => Promise<any> };
-const TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const TEXT_MODEL = '@cf/ibm-granite/granite-4.0-h-micro';
 const PRESERVED_FIELDS = new Set([
   'youtube', 'imdb', 'wikipedia', 'socialPost', 'num', 'source', 'images',
   'videos', 'tags', 'isFilm', 'imageSource', 'country',
@@ -49,7 +49,7 @@ async function translateWithCloudflareAI(values: Record<string, string>): Promis
         { role: 'user', content: JSON.stringify(values) },
       ],
       temperature: 0.1,
-      max_tokens: 6000,
+      max_tokens: 4500,
     });
     const raw = typeof result === 'string' ? result
       : typeof result?.response === 'string' ? result.response
