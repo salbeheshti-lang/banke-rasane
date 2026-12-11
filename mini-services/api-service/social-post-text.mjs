@@ -55,9 +55,9 @@ export function buildArchiveSocialCaption(show, options = {}) {
   let aboutIndex = -1;
   let customIndex = -1;
   if (title) blocks.push('🎬 ' + title);
-  const meta = [category ? '🗂 دسته‌بندی: ' + category : '', country ? '🌍 کشور: ' + country : ''].filter(Boolean);
+  const meta = [country ? '🌍 کشور: ' + country : ''].filter(Boolean);
   if (meta.length) blocks.push(meta.join(' | '));
-  if (format) blocks.push('📺 ساختار برنامه\n' + format);
+  if (category) blocks.push('🗂 دسته‌بندی\n' + category);
   if (about) { aboutIndex = blocks.length; blocks.push('📝 معرفی و توضیحات برنامه\n' + about); }
   if (customPost && customPost !== about && (!about || (!about.includes(customPost) && !customPost.includes(about)))) {
     customIndex = blocks.length;
