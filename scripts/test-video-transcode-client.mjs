@@ -11,4 +11,4 @@ assert.ok(filter.includes('overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-36'
 assert.ok(source.includes("'-map', '0:a?'"), 'source audio must be retained when present');
 assert.ok(source.includes("'-metadata', 'comment=bankresaneh-social-v1'"), 'branded MP4 marker must remain present');
 
-process.stdout.write('PASS: browser FFmpeg uses valid 16:9 logo scaling and retains audio and the branded marker.\\n');
+process.stdout.write('PASS: browser FFmpeg uses valid 16:9 logo scaling and retains audio and the branded marker.\n');
