@@ -19,8 +19,8 @@ export async function GET(request: Request) {
   if (!user) return fail('Unauthorized', 401);
 
   const personalResult = await db.prepare(
-    'SELECT platform, chat_id, updated_at FROM social_bot_credentials WHERE user_id = ? AND is_primary = 0 ORDER BY platform',
-  ).bind(user.id).all<{ platform: string; chat_id: string; updated_at: number }>();
+    'SELECT platform, chat_id, is_primary, updated_at FROM social_bot_credentials WHERE user_id = ? ORDER BY platform',
+  ).bind(user.id).all<{ platform: string; chat_id: string; is_primary: number; updated_at: number }>();
 
   let canPublishOfficial = user.role === 'manager';
   if (!canPublishOfficial) {
@@ -34,18 +34,33 @@ export async function GET(request: Request) {
   // admins who have not been designated by the manager.
   const primaryResult = canPublishOfficial
     ? await db.prepare(
-        'SELECT platform, chat_id, updated_at FROM social_bot_credentials WHERE is_primary = 1 ORDER BY platform',
-      ).all<{ platform: string; chat_id: string; updated_at: number }>()
-    : { results: [] as Array<{ platform: string; chat_id: string; updated_at: number }> };
+        'SELECT platform, chat_id, user_id, updated_at FROM social_bot_credentials WHERE is_primary = 1 ORDER BY platform',
+      ).all<{ platform: string; chat_id: string; user_id: number; updated_at: number }>()
+    : { results: [] as Array<{ platform: string; chat_id: string; user_id: number; updated_at: number }> };
+
+  let eligibleAdmins: Array<{ id: number; username: string; name: string }> = [];
+  let officialPublishers: Array<{ id: number; username: string; name: string }> = [];
+  if (user.role === 'manager') {
+    const [eligible, designated] = await Promise.all([
+      db.prepare("SELECT id, username, name FROM users WHERE role = 'admin' AND is_active = 1 ORDER BY id")
+        .all<{ id: number; username: string; name: string }>(),
+      db.prepare("SELECT u.id, u.username, u.name FROM social_official_publishers p JOIN users u ON u.id = p.user_id WHERE u.role = 'admin' ORDER BY u.id")
+        .all<{ id: number; username: string; name: string }>(),
+    ]);
+    eligibleAdmins = eligible.results || [];
+    officialPublishers = designated.results || [];
+  }
 
   return NextResponse.json({
     personal: (personalResult.results || []).map(row => ({
-      platform: row.platform, chatId: row.chat_id, isPrimary: false, updatedAt: row.updated_at,
+      platform: row.platform, chatId: row.chat_id, isPrimary: Boolean(row.is_primary), updatedAt: row.updated_at,
     })),
     primary: (primaryResult.results || []).map(row => ({
-      platform: row.platform, chatId: row.chat_id, isPrimary: true, updatedAt: row.updated_at,
+      platform: row.platform, chatId: row.chat_id, isPrimary: true, ownerUserId: row.user_id, updatedAt: row.updated_at,
     })),
+    canDesignatePrimary: user.role === 'manager',
     canPublishOfficial,
+    ...(user.role === 'manager' ? { eligibleAdmins, officialPublishers } : {}),
   }, { headers: { 'Cache-Control': 'no-store, private' } });
 }
 function validToken(value: string) {
