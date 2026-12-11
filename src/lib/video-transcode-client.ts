@@ -1,7 +1,7 @@
 'use client';
 
 import type { FFmpeg } from '@ffmpeg/ffmpeg';
-import { authHeaders, usesCentralApi } from '@/lib/api';
+import { CLIENT_BRANDING } from '@/lib/branding';
 
 const MAX_INPUT_BYTES = 200 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 12 * 1024 * 1024;
@@ -59,13 +59,12 @@ async function loadBitmap(path: string): Promise<ImageBitmap> {
   return createImageBitmap(await response.blob());
 }
 
-async function loadConfiguredOrganizationLogo(): Promise<ImageBitmap> {
-  const endpoint = usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo';
+async function loadOfficialOrganizationLogo(): Promise<ImageBitmap> {
   try {
-    const response = await fetch(endpoint, { headers: authHeaders(), cache: 'no-store' });
-    if (response.ok) return createImageBitmap(await response.blob());
-  } catch { /* use the same bundled fallback as the still-cover renderer */ }
-  return loadBitmap('/client-logo-white.png');
+    return await loadBitmap(CLIENT_BRANDING.logoWhitePath);
+  } catch {
+    return loadBitmap(CLIENT_BRANDING.logoColorPath);
+  }
 }
 
 function makeLogoTile(bitmap: ImageBitmap): HTMLCanvasElement {
@@ -104,7 +103,7 @@ function makeLogoTile(bitmap: ImageBitmap): HTMLCanvasElement {
 async function createLogoStrip(): Promise<Blob> {
   const [mainLogo, organizationLogo] = await Promise.all([
     loadBitmap('/banke-rasane-logo.png'),
-    loadConfiguredOrganizationLogo(),
+    loadOfficialOrganizationLogo(),
   ]);
   const first = makeLogoTile(mainLogo);
   const second = makeLogoTile(organizationLogo);
