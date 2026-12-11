@@ -194,7 +194,7 @@ export async function POST(request: NextRequest) {
       'برای هر evidence علاوه بر field/source/note، یک quote کوتاه و عیناً کپی‌شده از متن همان منبع در sourceInfo.research.sources[].text ارائه کن. quote باید گزاره مورد ادعا را مستقیماً پشتیبانی کند؛ نقل‌قول کلی یا عبارت نامرتبط پذیرفته نیست. برای هر فیلد بدون quote مستقیم، evidence نساز و آن را adequate یا needs_update نکن.',
       'برای descriptionFa و summary اگر منبع انگلیسی است، quote باید متن انگلیسی مبنای ترجمه را نشان دهد؛ صریحاً آن را «مبنای محتوایی ترجمه» بنام، نه متن فارسی استخراج‌شده از IMDb. اگر توضیح فارسی فعلی جزئیاتی فراتر از quote دارد، آن جزئیات را تأییدشده اعلام نکن.',
       'برای فیلدهای خالی که مدرک کافی ندارند، به‌جای ساختن متن پیشنهادی، در reason دقیقاً نوع منبع/مدرک موردنیاز را مشخص کن؛ مثلاً مشخصات رسمی تولید برای شبکه، صفحه اطلاعات تولید برای کشور، تصویر پشت‌صحنه یا توضیح رسمی استودیو برای دکور. هرگز وضعیت missing را با حدس به needs_update تبدیل نکن.',
-      'بسته پژوهش خارجی ممکن است شامل رکورد ساختاریافته TVmaze، ویکی‌پدیا، ویکی‌داده، فرادادهٔ صفحه‌های عمومی و نتایج جست‌وجوی بین‌المللی باشد؛ منابع صداوسیما و رسانه‌ها یا پخش‌کننده‌های داخلی خارج از دامنه پژوهش‌اند. خلاصه جست‌وجو را متن کامل صفحه یا تأیید مستقل معرفی نکن و فقط منابع واقعاً موجود در ورودی را ذکر کن.',
+      'بسته پژوهش خارجی ممکن است شامل رکورد ساختاریافته OMDb و TVmaze، ویکی‌پدیا، ویکی‌داده، فرادادهٔ صفحه‌های عمومی و نتایج جست‌وجوی بین‌المللی باشد؛ منابع صداوسیما و رسانه‌ها یا پخش‌کننده‌های داخلی خارج از دامنه پژوهش‌اند. خلاصه جست‌وجو را متن کامل صفحه یا تأیید مستقل معرفی نکن و فقط منابع واقعاً موجود در ورودی را ذکر کن.',
       'نتیجهٔ جست‌وجو فقط سرنخ است و به‌تنهایی برای تأیید جزئیات فنی دکور، مصالح، رنگ یا ظرفیت کافی نیست. برای این فیلدها فقط از متن صفحهٔ خوانده‌شده، رکورد ساختاریافته یا شرح/فرادادهٔ مستقیم تصویر استفاده کن؛ اگر چنین مدرکی نیست، دقیقاً بگو چه مدرکی لازم است و وضعیت را unverified یا missing بگذار.',
       'برای هر فیلد جداگانه جست‌وجو و استدلال کن؛ اطلاعات یک فیلد را به فیلد دیگر تعمیم نده. ژانر یا قالب برنامه، شبکهٔ پخش، کشور تولید و ویژگی‌های استودیو مفاهیم جداگانه‌اند.',
       'اگر یک فیلد ناقص است اما منبع موجود فقط بخشی از آن را ثابت می‌کند، فقط همان بخش محدود را پیشنهاد بده و بقیه را صریحاً نامعلوم نگه دار. پیشنهادها باید قابل انتقال مستقیم به فرم باشند، نه توصیه‌های کلی مانند «اطلاعات بیشتر اضافه شود».',
@@ -256,12 +256,12 @@ export async function POST(request: NextRequest) {
       }
     }
     const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
-      name: ['imdb_title_metadata', 'imdb_title_suggestion', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata', 'ai_web_search', 'international_web_search'],
-      descriptionFa: ['imdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      summary: ['imdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      category: ['imdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+      name: ['imdb_title_metadata', 'omdb_title_metadata', 'imdb_title_suggestion', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata', 'ai_web_search', 'international_web_search'],
+      descriptionFa: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+      summary: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+      category: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
       source: ['tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      country: ['imdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
+      country: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
       style: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
       layout: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
       elements: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
