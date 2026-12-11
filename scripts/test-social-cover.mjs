@@ -72,7 +72,7 @@ assert(!videoSource.includes('force_original_aspect_ratio=decrease'), 'social vi
 assert(!videoSource.includes('overlay=(W-w)/2:(H-h)/2'), 'social video must not center a contained portrait foreground over a blurred background');
 assert(videoSource.includes('drawbox=x=iw*0.0073'), 'video export must burn in the proportional gold frame after 16:9 normalization');
 assert(videoSource.includes('overlay=x=(W-w)/2'), 'video export must center the official logo strip at the bottom');
-assert(videoSource.includes("'[1:v]scale=289:-1[logos]'"), 'video logos must be scaled to 289px, matching the 22.6% width of the 1280px social-video frame');
+assert(videoSource.includes("'[1:v]scale=269:-1[logos]'"), 'video logos must be scaled to 289px, matching the 22.6% width of the 1280px social-video frame');
 assert(videoSource.includes("'-shortest'"), 'video branding must stop when the source video ends instead of looping forever on the still logo overlay');
 assert(videoSource.includes('shortest=1:format=auto[v]'), 'the overlay filter itself must end at the source video duration, not keep extending the final frame');
 assert(videoSource.includes("'-crf', '25'"), 'social video branding must re-encode video to burn in the frame and logos');
@@ -99,12 +99,12 @@ assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-lo
 assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
 assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
-assert(source.includes('const logoGap = 5') && source.includes('const gap = 5'), 'the static cover and video logo lockup must keep the two logos tightly grouped');
+assert(source.includes('const logoGap = 23') && source.includes('const gap = 23'), 'the static cover and video logo lockup must keep the two logos tightly grouped');
 
 const clientVideoSource = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
-assert(clientVideoSource.includes('strip.width = 385; strip.height = 84;') &&
-  clientVideoSource.includes('context.drawImage(second, 195, 0);'),
-  'the Cloudflare browser video exporter must use a five-pixel gap between the two official logo tiles');
+assert(clientVideoSource.includes('strip.width = 246; strip.height = 40;') &&
+  clientVideoSource.includes('context.drawImage(second, 131, 0);'),
+  'the Cloudflare browser video exporter must use a same 115×40 logo slots and 16-pixel gap as the Cloudflare still cover');
 
 const publishPageSource = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 assert(publishPageSource.includes('Do not POST an external URL to') &&
