@@ -154,19 +154,9 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   ]);
   if (!fontResponse.ok) throw new Error('brand_font_unavailable');
   const fontData = await fontResponse.arrayBuffer();
-  let orgLogo = staticOrgLogo;
-  // Match the exact organisation logo shown in the publish preview and stored
-  // by /api/central/v1/settings/logo. Keep the bundled white mark as a safe fallback.
-  try {
-    const savedLogo = await db.prepare(
-      "SELECT setting_json FROM app_settings WHERE setting_key = 'report_logo_media' LIMIT 1",
-    ).first<{ setting_json: string }>();
-    const mediaId = String(JSON.parse(savedLogo?.setting_json || '{}').mediaId || '');
-    if (mediaId) {
-      const configured = await fetchB2Image(db, mediaId);
-      if (configured) orgLogo = toDataUrl(configured.bytes, configured.mime);
-    }
-  } catch { /* use the official bundled organisation mark */ }
+  // Social publishing always uses the official organisation identity,
+  // not the separately configurable report-export logo.
+  const orgLogo = staticOrgLogo;
 
   let artwork: { bytes: Uint8Array; mime: string } | null = null;
   const candidates: string[] = [];
