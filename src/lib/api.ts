@@ -425,6 +425,9 @@ export const api = {
       method: 'PUT', body: JSON.stringify({ userIds }),
     });
   },
+  async publishSocialCentral(input: { platform: 'telegram' | 'bale'; destination: 'official' | 'personal'; showNums: number[] }) {
+    return centralRequest<any>('/social-bot/publish', { method: 'POST', body: JSON.stringify(input) });
+  },
   async getReportSettingsCentral() {
     return centralRequest<any>('/settings/report');
   },
