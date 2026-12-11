@@ -57,7 +57,7 @@ const FIELD_EVIDENCE_TERMS: Partial<Record<FieldKey, RegExp>> = {
   elements: /desk|table|sofa|chair|bar|counter|stage|music area|screen|backdrop|podium|میز|صندلی|مبل|پیشخوان|صحنه|سکو|جایگاه|صفحه نمایش|گروه موسیقی/i,
   materials: /wood|timber|fabric|upholstery|metal|steel|glass|stone|marble|plastic|چوب|پارچه|روکش|فلز|فولاد|شیشه|سنگ|مرمر|پلاستیک/i,
   colors: /colou?r|red|blue|green|gold|black|white|purple|yellow|orange|silver|رنگ|قرمز|آبی|سبز|طلایی|مشکی|سفید|بنفش|زرد|نارنجی|نقره‌ای/i,
-  operationalCapacity: /capacity|seating capacity|seats|audience of \\d+|holds \\d+ people|accommodates \\d+|studio size|ظرفیت|گنجایش|تعداد صندلی|\\d+ نفر|تماشاگران \\d+ نفر/i,
+  operationalCapacity: /capacity|seating capacity|seats|audience of \d+|holds \d+ people|accommodates \d+|studio size|ظرفیت|گنجایش|تعداد صندلی|\d+ نفر|تماشاگران \d+ نفر/i,
 };
 
 
