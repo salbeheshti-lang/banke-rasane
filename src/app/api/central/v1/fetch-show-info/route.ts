@@ -601,7 +601,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       const url = String(summary?.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, '_'))}`);
       const programmeFormat = await fetchWikipediaFormat(lang, String(page.title));
       const programmeFormatSection = await fetchWikipediaSectionText(lang, String(page.title), [
-        'Format', 'Programme format', 'Program format', 'Format and structure',
+        'Format', 'Programme format', 'Program format', 'Format and structure', 'Format and production', 'Format and content',
       ]);
       if (programmeFormat) facts.wikipediaFormat = programmeFormat;
       if (programmeFormatSection) facts.wikipediaFormatSection = programmeFormatSection.slice(0, 3500);
@@ -1016,7 +1016,7 @@ export async function POST(request: NextRequest) {
             else if (!info.description && d.extract) info.description = d.extract;
             if (!info.format) {
               const formatSection = await fetchWikipediaSectionText(lang, pageTitle, [
-                'Format', 'Programme format', 'Program format', 'Format and structure',
+                'Format', 'Programme format', 'Program format', 'Format and structure', 'Format and production', 'Format and content',
               ]);
               info.format = formatSection || await fetchWikipediaFormat(lang, pageTitle);
             }
@@ -1213,7 +1213,7 @@ export async function POST(request: NextRequest) {
           if (d.title) info.title = d.title;
           const intro = await fetchWikipediaIntro(lang, pageTitle);
           const formatSection = await fetchWikipediaSectionText(lang, pageTitle, [
-            'Format', 'Programme format', 'Program format', 'Format and structure',
+            'Format', 'Programme format', 'Program format', 'Format and structure', 'Format and production', 'Format and content',
           ]);
           const baseDescription = intro || d.extract || '';
           info.description = baseDescription;
