@@ -61,8 +61,8 @@ assert(apiDockerfile.includes('fonts-noto-core') && apiDockerfile.includes('fc-c
 assert(packageJson.build.extraResources[0].filter.includes('social-cover.mjs') && packageJson.build.extraResources[0].filter.includes('social-post-text.mjs'), 'EXE must package both social publishing modules');
 assert(afterPack.includes('socialCoverModule') && afterPack.includes('socialPostModule'), 'EXE packaging smoke test must verify both social modules');
 assert(api.includes("import { buildArchiveSocialCaption } from './social-post-text.mjs'"), 'API must use the tested shared caption builder');
-assert(socialPost.includes('operational_capacity') && socialPost.includes('ظرفیت بهره‌برداری'), 'shared caption builder must include operational capacity');
-assert(socialPost.includes("blocks.join('\\n\\n')") && !socialPost.includes('slice(0, 4096)'), 'caption builder must keep full text and real paragraph breaks without truncation');
+assert(socialPost.includes('operational_capacity') && socialPost.includes('ظرفیت بهره‌برداری') && socialPost.includes('ساختار برنامه') && socialPost.includes('show.format'), 'shared caption builder must include operating capacity and programme format');
+assert(socialPost.includes("blocks.join('\\n\\n')") && socialPost.includes('maxLength') && !socialPost.includes('slice(0, 4096)'), 'caption builder must keep real paragraph breaks and fit long descriptions without dropping required sections');
 // Social publishing security regression checks for the manager-controlled channel model.
 // Social publishing must be a narrow ID-only proxy. The API owns role checks,
 // credential decryption, destination selection, caption construction and audit.
@@ -88,9 +88,9 @@ assert(api.includes("SELECT platform, chat_id, is_primary, updated_at FROM socia
 assert(api.includes("requestPrimary && user.role !== 'manager'"), 'only the manager may configure the official bot');
 assert(api.includes("getChat?chat_id=") && api.includes("getChatMember?chat_id=")
   && api.includes("member.result?.can_post_messages === false"), 'bot destination and posting rights must be verified before saving');
-assert(api.includes('SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (')
+assert(api.includes('SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, format, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (')
   && api.includes('Caption is composed only from persisted archive fields'), 'published text and media must be rebuilt from all saved archive fields');
-assert(api.includes('buildArchiveSocialCaption') && api.includes('operational_capacity'), 'caption must include complete descriptions and operational capacity');
+assert(api.includes('buildArchiveSocialCaption') && api.includes('operational_capacity') && api.includes('captionLimit'), 'caption must include archive fields and use a platform-aware readable length');
 assert(api.includes("if (rows.length === 1 && !hasImage)") &&
   api.includes('single-program branded cover missing; text-only fallback refused') &&
   api.includes("method=' + methodName + '; image=' + hasImage + '; video=' + hasVideo"),
