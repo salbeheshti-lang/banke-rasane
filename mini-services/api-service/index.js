@@ -1758,12 +1758,12 @@ const server = Bun.serve({
             // Download only through the SSRF-guarded image importer.
             const imported = await importImageFromUrl(selectedImage);
             const decoded = imported.status === 200 ? decodeImageDataUrl(imported.body?.dataUrl) : null;
-            if (!decoded) {
-              markAuditFailure('programme poster could not be safely imported for branded cover');
-              return json({ error: 'برای ساخت کاور رسمی، تصویر باید از منبع عمومی امن وارد آرشیو شود؛ لینک تصویر را در فرم افزودن یا ویرایش ذخیره کنید' }, 400, req);
+            if (decoded) {
+              imageBytes = decoded.bytes;
+              imageMime = decoded.mime;
             }
-            imageBytes = decoded.bytes;
-            imageMime = decoded.mime;
+            // An unavailable remote poster must not prevent trying the archived
+            // binary image_data fallback below.
           }
           // If a preferred programme-image reference is stale or cannot be decoded,
           // still try the persisted binary artwork before generating the fallback cover.
