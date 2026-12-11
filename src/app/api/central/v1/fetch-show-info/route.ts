@@ -92,7 +92,7 @@ async function ensurePersianFormat(info: Record<string, any>): Promise<void> {
             'Translate the programme format and structure into fluent, natural Persian (فارسی).',
             'Preserve proper nouns, person names, network names, brand names, episode counts and numbers exactly.',
             'Use correct Persian orthography and نیم‌فاصله. Return ONLY the translated Persian text.',
-          ].join('\\n') },
+          ].join('\n') },
           { role: 'user', content: format.slice(0, 3500) },
         ],
         temperature: 0.1,
