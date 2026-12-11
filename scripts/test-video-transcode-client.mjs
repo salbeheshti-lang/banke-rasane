@@ -17,7 +17,9 @@ assert.ok(proxy.includes("'ffmpeg-core.js'") && proxy.includes("'ffmpeg-core.was
 assert.ok(source.includes("loadBitmap('/banke-rasane-logo.png')"), 'browser MP4 must use the official BankResaneh logo asset');
 assert.ok(source.includes('CLIENT_BRANDING.logoWhitePath'), 'browser MP4 must use the official organization logo asset');
 assert.ok(source.includes('loadOfficialOrganizationLogo()') && source.includes('CLIENT_BRANDING.logoWhitePath') && source.includes('CLIENT_BRANDING.logoColorPath'), 'browser MP4 must use the official organization logo with the color asset as fallback');
-assert.ok(source.includes('strip.width = 246; strip.height = 40') && source.includes('context.drawImage(second, 131, 0)'), 'video logo strip must use a tight same logo-slot dimensions and 16-pixel gap as the still cover');
+assert.ok(source.includes('strip.width = 246; strip.height = 40') && source.includes('context.drawImage(second, 131, 0)'), 'video logo strip must use the same 115×40 slots and 16-pixel gap as the still cover');
+assert.ok(source.includes('const scale = Math.min(115 / bitmap.width, 40 / bitmap.height)') && source.includes('context.drawImage(bitmap, (115 - width) / 2, (40 - height) / 2, width, height)'), 'video logo tiles must preserve the original transparent canvas and match object-fit:contain on the still cover');
+assert.ok(!source.includes('getImageData(') && !source.includes('const cropWidth = maxX - minX + 1'), 'video logo tiles must not crop transparent padding and enlarge the visible marks');
 await access(new URL('../public/banke-rasane-logo.png', import.meta.url));
 await access(new URL('../public/client-logo-white.png', import.meta.url));
 

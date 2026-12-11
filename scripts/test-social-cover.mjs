@@ -126,6 +126,14 @@ const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/soc
 assert(publishRouteSource.includes('MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024') &&
   publishRouteSource.includes('readBounded(response, MAX_SOURCE_IMAGE_BYTES)'),
   'B2 programme artwork up to the supported 20 MiB import size must be eligible for social covers');
+assert(publishRouteSource.includes('new URL(request.url).origin') && !publishRouteSource.includes('bankresaneh-assets.invalid'),
+  'cover static assets must fall back to the real QA Worker origin instead of an unreachable reserved hostname');
+assert(publishRouteSource.includes('catch { artwork = null; }') &&
+  publishRouteSource.includes('no-photo fallback with the programme name'),
+  'temporary B2 artwork retrieval failures must fall back to the official branded cover instead of aborting publication');
+assert(publishRouteSource.includes("detail=' + errorDetail") &&
+  publishRouteSource.includes("replace(/https?:\\/\\/\\S+/gi, '[url]')"),
+  'cover failures must record a sanitized technical reason without leaking signed URLs or bot tokens');
 assert(publishRouteSource.includes("'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی'") &&
   publishRouteSource.includes("'send-photo-to-platform': 'ارسال تصویر و کاور به سرویس انتشار'"),
   'direct publishing failures must report the failing stage instead of hiding every error behind a generic 502');

@@ -68,34 +68,18 @@ async function loadOfficialOrganizationLogo(): Promise<ImageBitmap> {
 }
 
 function makeLogoTile(bitmap: ImageBitmap): HTMLCanvasElement {
-  const source = document.createElement('canvas');
-  source.width = bitmap.width;
-  source.height = bitmap.height;
-  const sourceContext = source.getContext('2d', { willReadFrequently: true });
-  if (!sourceContext) throw new Error('پردازش لوگوی رسمی در مرورگر ممکن نشد');
-  sourceContext.drawImage(bitmap, 0, 0);
-  const pixels = sourceContext.getImageData(0, 0, source.width, source.height);
-  let minX = source.width, minY = source.height, maxX = -1, maxY = -1;
-  for (let y = 0; y < source.height; y++) {
-    for (let x = 0; x < source.width; x++) {
-      if (pixels.data[(y * source.width + x) * 4 + 3] > 8) {
-        minX = Math.min(minX, x); minY = Math.min(minY, y);
-        maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
-      }
-    }
-  }
-  if (maxX < minX || maxY < minY) throw new Error('فایل لوگوی رسمی خالی است');
-  const cropWidth = maxX - minX + 1;
-  const cropHeight = maxY - minY + 1;
-  const scale = Math.min(115 / cropWidth, 40 / cropHeight);
-  const width = Math.max(1, Math.round(cropWidth * scale));
-  const height = Math.max(1, Math.round(cropHeight * scale));
+  // Match the still-cover <img width="115" height="40" object-fit="contain">.
+  // Keep the source canvas, including transparent padding: cropping alpha here
+  // enlarged the marks and made their visible size differ from the photo cover.
   const tile = document.createElement('canvas');
-  tile.width = 115; tile.height = 40;
+  tile.width = 115;
+  tile.height = 40;
   const context = tile.getContext('2d');
   if (!context) throw new Error('ساخت نوار لوگو ممکن نشد');
-  context.drawImage(source, minX, minY, cropWidth, cropHeight,
-    Math.round((115 - width) / 2), Math.round((40 - height) / 2), width, height);
+  const scale = Math.min(115 / bitmap.width, 40 / bitmap.height);
+  const width = bitmap.width * scale;
+  const height = bitmap.height * scale;
+  context.drawImage(bitmap, (115 - width) / 2, (40 - height) / 2, width, height);
   bitmap.close();
   return tile;
 }
