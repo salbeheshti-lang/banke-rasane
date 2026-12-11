@@ -77,6 +77,7 @@ assert(!videoSource.includes('force_original_aspect_ratio=decrease'), 'social vi
 assert(!videoSource.includes('overlay=(W-w)/2:(H-h)/2'), 'social video must not center a contained portrait foreground over a blurred background');
 assert(videoSource.includes('drawbox=x=iw*0.0073'), 'video export must burn in the proportional gold frame after 16:9 normalization');
 assert(videoSource.includes('overlay=x=(W-w)/2'), 'video export must center the official logo strip at the bottom');
+assert(videoSource.includes('[1:v][framed]scale2ref=w=ref_w*0.226:h=-1[logos][base]'), 'video logos must scale against the video frame width, not against their own small logo-strip width');
 assert(videoSource.includes("'-crf', '25'"), 'social video branding must re-encode video to burn in the frame and logos');
 assert(videoSource.includes("'-s:v', '1280x720'"), 'the final encoded video stream must be forced to landscape 1280x720');
 assert(videoSource.includes("'-aspect:v', '16:9'"), 'the final encoded video stream must declare a 16:9 display aspect ratio');
