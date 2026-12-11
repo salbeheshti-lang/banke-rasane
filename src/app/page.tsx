@@ -5056,6 +5056,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       imdb: '',
       wikipedia: '',
       country: '',
+      format: '',
       decorIncluded: presetGenre?.id === 'decor',
       tags: [],
     }
@@ -5756,6 +5757,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
 #بانک_رسانه #تاک‌شو`;
     }
+    // Normalize the programme format field for both new and legacy records.
+    if (typeof finalForm.format !== 'string') finalForm.format = '';
     // Ensure images and tags arrays exist
     if (!finalForm.images) finalForm.images = [];
     if (!finalForm.programImages) finalForm.programImages = [];
