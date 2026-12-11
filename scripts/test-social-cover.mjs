@@ -114,11 +114,14 @@ for (const pdfSource of [clientPdfSource, serverPdfSource]) {
 }
 
 const clientVideoSource = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
-assert(clientVideoSource.includes('const gap = 23') &&
-  clientVideoSource.includes('strip.width = 190 + 190 + gap') &&
-  clientVideoSource.includes('context.drawImage(second, 190 + gap') &&
-  clientVideoSource.includes('getImageData(0, 0, source.width, source.height)') && clientVideoSource.includes('[1:v]scale=269:-1[logos]'),
-  'the Cloudflare browser video exporter must trim transparent logo padding and keep the visible marks scaled to match the still-cover logo spacing');
+assert(clientVideoSource.includes('const gap = 16') &&
+  clientVideoSource.includes('strip.width = 115 + 115 + gap') &&
+  clientVideoSource.includes('strip.height = 40') &&
+  clientVideoSource.includes('context.drawImage(second, 115 + gap') &&
+  clientVideoSource.includes('Math.min(115 / bitmap.width, 40 / bitmap.height)') &&
+  clientVideoSource.includes('y=main_h-overlay_h-18') &&
+  !clientVideoSource.includes('scale=269'),
+  'the Cloudflare browser video exporter must match the central still-cover logo slots, gap, image fit and bottom position exactly');
 
 const publishPageSource = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 assert(publishPageSource.includes('Do not POST an external URL to') &&
@@ -132,6 +135,10 @@ assert(showImageRouteSource.includes('async function mediaResponse') &&
   'central archive image route must proxy B2 bytes same-origin so canvas cover previews are not blocked by bucket CORS');
 
 const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/social-bot/publish/route.tsx', import.meta.url), 'utf8');
+assert(publishRouteSource.includes("gap: 16") &&
+  publishRouteSource.includes("width: 115, height: 40") &&
+  publishRouteSource.includes("bottom: 18"),
+  'central still cover dimensions and spacing are the reference layout for browser video branding');
 assert(publishRouteSource.includes('MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024') &&
   publishRouteSource.includes('readBounded(response, MAX_SOURCE_IMAGE_BYTES)'),
   'B2 programme artwork up to the supported 20 MiB import size must be eligible for social covers');
