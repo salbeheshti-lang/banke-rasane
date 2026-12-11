@@ -133,8 +133,8 @@ export async function brandVideoForSocial(input, logoStrip) {
     const filter = [
       '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1[canvas]',
       '[canvas]drawbox=x=iw*0.0073:y=ih*0.013:w=iw*0.9854:h=ih*0.974:color=0xD6AE52@1:t=4[framed]',
-      '[1:v][framed]scale2ref=w=ref_w*0.226:h=-1[logos][base]',
-      '[base][logos]overlay=x=(W-w)/2:y=H-h-H*0.015:format=auto[v]',
+      '[1:v]scale=289:-1[logos]',
+      '[framed][logos]overlay=x=(W-w)/2:y=H-h-H*0.015:format=auto[v]',
     ].join(';');
     const args = [
       '-hide_banner', '-loglevel', 'error', '-y',
