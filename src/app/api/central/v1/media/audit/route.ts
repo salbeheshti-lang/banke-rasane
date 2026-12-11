@@ -26,7 +26,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const verify = url.searchParams.get('verify') === '1';
   const requestedLimit = Number.parseInt(url.searchParams.get('limit') || (verify ? '3' : '10'), 10);
-  const limit = Math.max(1, Math.min(verify ? 3 : 10, Number.isFinite(requestedLimit) ? requestedLimit : (verify ? 3 : 10)));
+  const limit = Math.max(1, Math.min(verify ? 1 : 10, Number.isFinite(requestedLimit) ? requestedLimit : (verify ? 1 : 10)));
   const requestedOffset = Number.parseInt(url.searchParams.get('offset') || '0', 10);
   const offset = Number.isSafeInteger(requestedOffset) ? Math.max(0, requestedOffset) : 0;
 
@@ -47,13 +47,16 @@ export async function GET(request: Request) {
       const metadataMatches = head.size === Number(row.size_bytes) &&
         head.mime === row.mime_type && head.checksum === row.checksum_sha256;
       let sha256Verified: boolean | null = null;
-      if (verify) {
+      let status: string;
+      if (verify && Number(row.size_bytes) <= 10 * 1024 * 1024) {
         sha256Verified = /^[a-f0-9]{64}$/i.test(row.checksum_sha256 || '') &&
           await verifyB2ObjectSha256(row.object_key, Number(row.size_bytes), row.checksum_sha256);
+        status = sha256Verified ? 'verified' : 'checksum_mismatch';
+      } else if (verify) {
+        status = 'too_large_for_inline_sha256';
+      } else {
+        status = metadataMatches ? 'metadata_match' : 'metadata_mismatch';
       }
-      const status = verify
-        ? (sha256Verified ? 'verified' : 'checksum_mismatch')
-        : (metadataMatches ? 'metadata_match' : 'metadata_mismatch');
       return {
         id: row.id, mediaType: row.media_type, showNum: row.show_num,
         expectedBytes: Number(row.size_bytes), actualBytes: head.size,
