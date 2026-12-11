@@ -22,6 +22,9 @@ const centralReportSettings = read('src/app/api/central/v1/settings/report/route
 const centralReportLogo = read('src/app/api/central/v1/settings/logo/route.ts');
 const centralProgramAnalysis = read('src/app/api/central/v1/program-analysis/route.ts');
 const centralSocialPublish = read('src/app/api/central/v1/social-bot/publish/route.tsx');
+const centralMediaImport = read('src/app/api/central/v1/media/import-image/route.ts');
+const centralMediaFile = read('src/app/api/media/[id]/route.ts');
+const centralShowImage = read('src/app/api/central/v1/shows/[num]/image/route.ts');
 
 assert.ok(pdfClient.includes('function cleanCategory') && pdfClient.includes('0-9۰-۹٠-٩'), 'Browser PDF strips all category numeral systems');
 assert.ok(pdfRoute.includes('0-9۰-۹٠-٩'), 'Server PDF strips all category numeral systems');
@@ -138,4 +141,12 @@ assert.ok(apiService.includes('CREATE TABLE IF NOT EXISTS show_revisions') && ap
 assert.ok(apiService.includes('const showHistoryMatch = pathname.match(') && apiService.includes('history$/)') && apiService.includes("method === 'POST'") && apiService.includes('Restored field'), 'API exposes authenticated field-level history and restore endpoints');
 assert.ok(page.includes('تاریخچه تغییرات این برنامه') && page.includes('بازگردانی مقدار قبلی') && page.includes('api.restoreShowField'), 'Program editor displays history and restores one selected field');
 assert.ok(page.includes('وضعیت تکمیل اطلاعات') && page.includes('missingCompletenessFields'), 'Program editor displays an explicit completeness indicator without auto-filling data');
+assert.ok(apiClient.includes('usesCentralApi()') && apiClient.includes('getStoredApiBase()') && apiClient.includes('centralLogin(username, password)'), 'Cloudflare uses central D1 auth by default while preserving an explicit server URL override');
+assert.ok(page.includes("usesCentralApi() ? '/api/central/v1/translate' : '/api/translate'") && page.includes("usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info'") && page.includes("usesCentralApi() ? '/api/central/v1/program-analysis' : '/api/program-analysis'"), 'Translation, metadata import and programme analysis use central routes on Cloudflare');
+assert.ok(page.includes("usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image'") && page.includes("usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report'") && page.includes("usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo'"), 'Image import and shared report settings use central D1/B2 routes on Cloudflare');
+assert.ok(centralMediaImport.includes('fetchImageOnEdge') && centralMediaImport.includes('verifyB2ObjectSha256') && centralMediaImport.includes('media_upload_reservations'), 'Cloudflare image import validates source bytes and verifies the stored B2 checksum');
+assert.ok(centralMediaFile.includes("media_type IN ('image','images')") && centralMediaFile.includes('presignB2'), 'Central media references serve both legacy and new B2 image records');
+assert.ok(centralShowImage.includes('fetchImageOnEdge') && centralShowImage.includes('program_images') && centralShowImage.includes('imageMime'), 'Archive thumbnails resolve only stored artwork references with guarded remote fetching and MIME validation');
+assert.ok(pdfRoute.includes('authenticateCentralRequest') && pdfRoute.includes('useCentralAuth'), 'Cloudflare PDF client-mode export authenticates against D1');
+
 console.log('PASS preview output contracts: PDF cover/header, logo fallback, Persian category numbering, social caption, translation fallback, and cache invalidation.');
