@@ -7754,15 +7754,17 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
   // Preview the complete archive description, including operational capacity
   // and all recorded programme characteristics. Never silently omit sections.
-  const initialPost = useMemo(() => ({
-    text: [...shows].sort((a, b) => a.num - b.num)
-      .map((show) => buildProgramPostText(show, 3900).text)
-      .filter(Boolean)
-      .join('\n\n')
-      .trim(),
-  }), [shows]);
+  const initialPost = useMemo(() => {
+    const results = [...shows].sort((a, b) => a.num - b.num)
+      .map((show) => buildProgramPostText(show, 3900));
+    return {
+      text: results.map((result) => result.text).filter(Boolean).join('\n\n').trim(),
+      aboutTruncated: results.some((result) => result.aboutTruncated),
+      droppedSections: results.flatMap((result) => result.droppedSections),
+    };
+  }, [shows]);
   const [postText, setPostText] = useState(initialPost.text);
-  const postNotes = { droppedSections: [] as string[], aboutTruncated: false };
+  const postNotes = { droppedSections: initialPost.droppedSections, aboutTruncated: initialPost.aboutTruncated };
 
   // Server-backed metadata only. Bot tokens never enter browser state.
   const [botConfigs, setBotConfigs] = useState<SocialBotConfig[]>([]);
@@ -8234,7 +8236,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                     <div>برای جا شدن متن کامل در یک پست، این بخش‌ها حذف شدند: {postNotes.droppedSections.join('، ')}.</div>
                   )}
                   {postNotes.aboutTruncated && (
-                    <div>متن توضیحات در دادهٔ منبع ناقص ذخیره شده است؛ جملهٔ ناتمامِ انتهایی حذف یا با «…» علامت‌گذاری شد تا پست با جملهٔ کامل بسته شود — متن کامل در آرشیو بانک رسانه موجود است.</div>
+                    <div>برای رعایت سقف یک پست، بخشی از توضیحات بلند با حفظ مرز جمله کوتاه شده است؛ متن کامل در آرشیو بانک رسانه موجود است.</div>
                   )}
                 </div>
               )}
