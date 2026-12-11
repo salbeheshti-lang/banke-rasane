@@ -79,7 +79,7 @@ function fallbackArtworkSvg(programName) {
  * a branded emerald fallback with the programme name. Both variants retain
  * the thin gold outline and exactly two official logos.
  */
-export async function composeBrandedSocialCover({ artwork, programName, organizationLogo }) {
+export async function composeBrandedSocialCover({ artwork, programName, organizationLogo: configuredOrganizationLogoBytes }) {
   const hasArtwork = Buffer.isBuffer(artwork) && artwork.length > 0;
   const background = hasArtwork
     ? await sharp(artwork, { failOn: 'error' })
@@ -89,8 +89,8 @@ export async function composeBrandedSocialCover({ artwork, programName, organiza
 
   const [appLogoBytes, organizationLogoBytes] = [
     asset('banke-rasane-logo.png'),
-    Buffer.isBuffer(organizationLogo) && organizationLogo.length
-      ? organizationLogo
+    Buffer.isBuffer(configuredOrganizationLogoBytes) && configuredOrganizationLogoBytes.length
+      ? configuredOrganizationLogoBytes
       : assetFirstAvailable(['client-logo-white.png', 'client-logo.png']),
   ];
   const appLogo = await prepareLogo(appLogoBytes);
