@@ -6,6 +6,7 @@ const db = new Database(':memory:');
 try {
   db.exec(readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../migrations/0002_central_import_parity.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../migrations/0005_media_upload_reservations.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../migrations/0006_social_discovery_rate_limits.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../migrations/0007_smart_assistant_rate_limits.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../migrations/0008_fetch_show_info_rate_limits.sql', import.meta.url), 'utf8'));
@@ -26,6 +27,14 @@ try {
   assert.ok(tables.has('smart_assistant_rate_limits'), 'Smart Assistant rate limits must exist');
   assert.ok(tables.has('fetch_show_info_rate_limits'), 'metadata import rate limits must exist');
   assert.ok(tables.has('program_analysis_rate_limits'), 'narrative programme analysis rate limits must exist');
+  assert.ok(tables.has('media_upload_reservations'), 'B2 upload quota reservations must exist');
+  const reservationColumns = columns('media_upload_reservations');
+  for (const name of ['id', 'object_key', 'media_type', 'mime_type', 'size_bytes', 'checksum_sha256', 'created_by', 'created_at', 'expires_at']) {
+    assert.ok(reservationColumns.has(name), `media_upload_reservations.${name} must exist`);
+  }
+  const reservationIndexes = new Set(db.prepare('PRAGMA index_list(media_upload_reservations)').all().map((row) => row.name));
+  assert.ok(reservationIndexes.has('idx_media_upload_reservations_expiry'), 'expired B2 reservations must be indexed');
+  assert.ok(reservationIndexes.has('idx_media_upload_reservations_user'), 'B2 reservation user history must be indexed');
 
   const runColumns = columns('central_migration_runs');
   for (const name of ['migration_id', 'source_counts_json', 'source_manifest_sha256', 'status']) {
