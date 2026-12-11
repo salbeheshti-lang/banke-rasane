@@ -118,7 +118,7 @@ async function loadStaticAsset(url: URL, mime: string) {
   const bytes = new Uint8Array(await response.arrayBuffer());
   return toDataUrl(bytes, mime);
 }
-async function createBrandedCover(db: any, show: any): Promise<Uint8Array> {
+async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any): Promise<Uint8Array> {
   const appLogoUrl = new URL('../../../../../../../public/banke-rasane-logo.png', import.meta.url);
   const orgLogoUrl = new URL('../../../../../../../public/client-logo-white.png', import.meta.url);
   const fontUrl = new URL('../../../../../../../public/fonts/Vazirmatn-Bold.woff2', import.meta.url);
