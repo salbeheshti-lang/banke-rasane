@@ -267,7 +267,7 @@ export async function POST(request: Request) {
   if (caption.length > captionLimit) return fail('متن کامل برنامه ' + caption.length + ' نویسه است و از سقف یک پست (' + captionLimit + ') بیشتر است؛ متن کوتاه یا چندپیامی ارسال نشد', 400);
 
   const audit = await db.prepare('INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(user.id, user.username, 'publish_social_post_attempt', destination, showNums.join(','), 'platform=' + platform + '; destination=' + credential.chat_id + '; status=attempt', now).run();
+    .bind(user.id, user.username, 'publish_social_post_attempt', destination, showNums.join(','), 'platform=' + platform + '; destination=' + credential.chat_id + '; status=attempt', now).run() as { meta?: { last_row_id?: number } };
   const auditId = Number(audit.meta?.last_row_id || 0);
   if (!auditId) return fail('ثبت رویداد انتشار در گزارش امنیتی ناموفق بود؛ ارسال انجام نشد', 500);
   const markAudit = async (success: boolean, details: string) => {
