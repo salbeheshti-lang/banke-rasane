@@ -58,5 +58,3 @@ export async function POST(request: Request) {
   return json({ success: true, account: 'admin', passwordUpdated: true, previousSessionsRevoked: true });
 }
 
-// Comment-only trigger for the isolated QA recovery workflow.
-}
