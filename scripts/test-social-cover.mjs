@@ -104,14 +104,14 @@ assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-lo
 assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
 assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
-assert(source.includes('const logoGap = 23') && source.includes('const gap = 7'), 'the static cover and video logo lockup must keep the two logos tightly grouped');
+assert(source.includes('const logoGap = 23') && source.includes('const gap = 23'), 'the static cover and video logo lockup must keep the two logos tightly grouped');
 
 const clientVideoSource = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
-assert(clientVideoSource.includes('const gap = 5') &&
+assert(clientVideoSource.includes('const gap = 14') &&
   clientVideoSource.includes('strip.width = first.width + second.width + gap') &&
   clientVideoSource.includes('context.drawImage(second, first.width + gap') &&
   clientVideoSource.includes('getImageData(0, 0, tile.width, tile.height)'),
-  'the Cloudflare browser video exporter must trim transparent logo padding and keep the visible marks exactly 5 pixels apart');
+  'the Cloudflare browser video exporter must trim transparent logo padding and keep the visible marks scaled to match the still-cover logo spacing');
 
 const publishPageSource = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 assert(publishPageSource.includes('Do not POST an external URL to') &&
