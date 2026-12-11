@@ -1,3 +1,5 @@
+'use client';
+
 import type { FFmpeg } from '@ffmpeg/ffmpeg';
 
 const MAX_INPUT_BYTES = 200 * 1024 * 1024;
