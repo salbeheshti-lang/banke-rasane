@@ -1,0 +1,144 @@
+import { NextResponse } from 'next/server';
+import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
+import { encryptSocialToken, getSocialEncryptionKey, socialTokenFingerprint } from '@/lib/central-social-crypto';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+type BoundStatement = { bind: (...values: unknown[]) => BoundStatement };
+type BatchDb = { prepare: (sql: string) => BoundStatement; batch: (items: BoundStatement[]) => Promise<unknown> };
+
+function fail(error: string, status: number) {
+  return NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store, private' } });
+}
+function validToken(value: string) {
+  return /^[0-9]+:[A-Za-z0-9_-]{20,}$/.test(value);
+}
+function apiBase(platform: string) {
+  return platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
+}
+async function platformJson(url: string) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  return response.json() as Promise<Record<string, any>>;
+}
+
+export async function POST(request: Request) {
+  const db = await getCentralDatabase();
+  if (!db) return fail('Central D1 database is not configured', 503);
+  const user = await authenticateCentralRequest(request);
+  if (!user) return fail('Unauthorized', 401);
+
+  let body: unknown;
+  try { body = await request.json(); } catch { return fail('درخواست نامعتبر است', 400); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('درخواست نامعتبر است', 400);
+  const input = body as Record<string, unknown>;
+  if (Object.keys(input).some(key => !['platform', 'token', 'chatId', 'isPrimary'].includes(key))) {
+    return fail('فقط پلتفرم، توکن، شناسه کانال و وضعیت ربات اصلی پذیرفته می‌شود', 400);
+  }
+  const platform = String(input.platform || '');
+  const token = String(input.token || '').trim();
+  const chatId = String(input.chatId || '').trim();
+  const requestPrimary = input.isPrimary === true;
+  if (!['telegram', 'bale'].includes(platform) || !validToken(token) || !chatId || chatId.length > 200) {
+    return fail('پلتفرم، توکن یا شناسه مقصد معتبر نیست', 400);
+  }
+  if (requestPrimary && user.role !== 'manager') return fail('فقط مدیر می‌تواند ربات اصلی سازمان را تعیین کند', 403);
+
+  const key = await getSocialEncryptionKey();
+  if (!key) return fail('کلید رمزگذاری پایدار توکن‌های انتشار روی Worker تنظیم نشده است', 503);
+  const legacy = await db.prepare("SELECT COUNT(*) AS count FROM social_bot_credentials WHERE token_fingerprint = ''")
+    .first<{ count: number }>();
+  if (Number(legacy?.count || 0) > 0) {
+    return fail('توکن‌های قدیمی هنوز با کلید اصلی تطبیق داده نشده‌اند؛ تا بازیابی کلید قبلی، تغییر تنظیمات مسدود است', 503);
+  }
+
+  const fingerprint = await socialTokenFingerprint(token);
+  const duplicate = await db.prepare(
+    'SELECT user_id, platform FROM social_bot_credentials WHERE token_fingerprint = ? AND NOT (user_id = ? AND platform = ?) LIMIT 1',
+  ).bind(fingerprint, user.id, platform).first<{ user_id: number; platform: string }>();
+  if (duplicate) return fail('این توکن قبلاً به حساب دیگری اختصاص یافته است', 403);
+
+  try {
+    const base = apiBase(platform);
+    const me = await platformJson(base + '/bot' + token + '/getMe');
+    if (!me.ok || !me.result?.id) return fail('توکن ربات معتبر نیست', 400);
+    const chat = await platformJson(base + '/bot' + token + '/getChat?chat_id=' + encodeURIComponent(chatId));
+    if (!chat.ok || chat.result?.type !== 'channel') {
+      return fail('کانال پیدا نشد یا ربات به آن دسترسی ندارد؛ شناسه کانال را بررسی کنید و ربات را به کانال بیفزایید', 400);
+    }
+    const member = await platformJson(base + '/bot' + token + '/getChatMember?chat_id=' +
+      encodeURIComponent(chatId) + '&user_id=' + encodeURIComponent(String(me.result.id)));
+    if (!member.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
+      return fail('ربات باید در کانال مقصد مدیر و دارای مجوز انتشار باشد', 400);
+    }
+
+    const verifiedChatId = String(chat.result.id || chatId);
+    if (requestPrimary) {
+      const personal = await db.prepare(
+        'SELECT user_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 0 AND chat_id = ? AND user_id != ? LIMIT 1',
+      ).bind(platform, verifiedChatId, user.id).first();
+      if (personal) return fail('این کانال قبلاً به‌عنوان مقصد شخصی کاربر دیگری ثبت شده است', 409);
+    } else {
+      const official = await db.prepare(
+        'SELECT chat_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 1 LIMIT 1',
+      ).bind(platform).first<{ chat_id: string }>();
+      if (official && String(official.chat_id) === verifiedChatId) {
+        return fail('کانال رسمی سازمان را نمی‌توان به‌عنوان مقصد شخصی ثبت کرد', 403);
+      }
+    }
+
+    const encrypted = await encryptSocialToken(token, key);
+    const now = Math.floor(Date.now() / 1000);
+    const batchDb = db as unknown as BatchDb;
+    const statements: BoundStatement[] = [];
+    if (requestPrimary) {
+      statements.push(batchDb.prepare(
+        'UPDATE social_bot_credentials SET is_primary = 0 WHERE platform = ? AND is_primary = 1',
+      ).bind(platform));
+    }
+    statements.push(batchDb.prepare(`INSERT INTO social_bot_credentials
+      (user_id, platform, chat_id, token_ciphertext, token_iv, token_auth_tag, token_fingerprint, is_primary, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, platform) DO UPDATE SET chat_id=excluded.chat_id,
+      token_ciphertext=excluded.token_ciphertext, token_iv=excluded.token_iv,
+      token_auth_tag=excluded.token_auth_tag, token_fingerprint=excluded.token_fingerprint,
+      is_primary=excluded.is_primary, updated_at=excluded.updated_at`).bind(
+        user.id, platform, verifiedChatId, encrypted.ciphertext, encrypted.iv, encrypted.authTag, fingerprint, requestPrimary ? 1 : 0, now,
+      ));
+    statements.push(batchDb.prepare(
+      "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, 'social_bot', ?, ?, ?)",
+    ).bind(user.id, user.username, requestPrimary ? 'set_official_social_bot' : 'save_personal_social_bot',
+      platform, 'destination=' + verifiedChatId, now));
+    await batchDb.batch(statements);
+    return NextResponse.json({ success: true, platform, chatId: verifiedChatId, isPrimary: requestPrimary, tokenStoredEncrypted: true },
+      { headers: { 'Cache-Control': 'no-store, private' } });
+  } catch {
+    return fail('بررسی دسترسی ربات یا ذخیره امن تنظیمات ناموفق بود', 502);
+  }
+}
+
+export async function DELETE(request: Request) {
+  const db = await getCentralDatabase();
+  if (!db) return fail('Central D1 database is not configured', 503);
+  const user = await authenticateCentralRequest(request);
+  if (!user) return fail('Unauthorized', 401);
+  const platform = new URL(request.url).searchParams.get('platform') || '';
+  if (!['telegram', 'bale'].includes(platform)) return fail('پلتفرم نامعتبر است', 400);
+
+  const existing = await db.prepare(
+    'SELECT is_primary FROM social_bot_credentials WHERE user_id = ? AND platform = ?',
+  ).bind(user.id, platform).first<{ is_primary: number }>();
+  if (!existing) return NextResponse.json({ success: true });
+  if (existing.is_primary === 1 && user.role !== 'manager') {
+    return fail('فقط مدیر می‌تواند ربات اصلی سازمان را حذف کند', 403);
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const batchDb = db as unknown as BatchDb;
+  await batchDb.batch([
+    batchDb.prepare('DELETE FROM social_bot_credentials WHERE user_id = ? AND platform = ?').bind(user.id, platform),
+    batchDb.prepare(
+      "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'delete_social_bot', 'social_bot', ?, 'Removed own bot configuration', ?)",
+    ).bind(user.id, user.username, platform, now),
+  ]);
+  return NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store, private' } });
+}

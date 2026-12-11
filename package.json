@@ -44,7 +44,16 @@
     "test:release-policy": "node scripts/test-release-policy.cjs",
     "test:search-normalization": "bun scripts/test-search-normalization.mjs",
     "test:migration-manifest": "bun mini-services/api-service/migration-manifest.test.mjs",
-    "test:smart-assistant-ui": "node scripts/test-smart-assistant-ui.cjs"
+    "test:smart-assistant-ui": "node scripts/test-smart-assistant-ui.cjs",
+    "test:central-auth": "node scripts/test-central-auth-proof.mjs",
+    "test:central-shows": "bun scripts/test-central-shows.ts",
+    "test:central-social-crypto": "bun scripts/test-central-social-crypto.mjs",
+    "test:central-b2-presign": "bun scripts/test-central-b2-presign.mjs",
+    "test:central-show-response": "bun scripts/test-central-show-response.mjs",
+    "test:ai-output-sanitizer": "bun scripts/test-ai-output-sanitizer.mjs",
+    "test:video-transcode-client": "bun scripts/test-video-transcode-client.mjs",
+    "test:client-secret-boundary": "bun scripts/test-client-secret-boundary.mjs",
+    "test:report-category-cleanup": "bun scripts/test-report-category-cleanup.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -115,7 +124,9 @@
     "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0",
     "@digicole/pdfmake-rtl": "^2.1.2",
-    "ffmpeg-static": "^5.2.0"
+    "ffmpeg-static": "^5.2.0",
+    "@noble/hashes": "^1.8.0",
+    "@ffmpeg/ffmpeg": "^0.12.15"
   },
   "devDependencies": {
     "@oven/bun-windows-x64": "1.4.4",

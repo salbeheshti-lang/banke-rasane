@@ -1,12 +1,18 @@
 // API client for BankResaneh API
+import { centralChangePassword, centralLogin, deriveCentralPasswordCredential } from '@/lib/central-auth-client';
 
 const TOKEN_KEY = 'bankresaneh_token';
 const USER_CACHE_KEY = 'bankresaneh_user';
 
+export function usesCentralApi(): boolean { return isHostedPreview() && !getStoredApiBase(); }
+export function getApiFeatureUrl(legacyPath: string, centralPath: string): string {
+  return getApiUrl(usesCentralApi() ? centralPath : legacyPath);
+}
+
 function isHostedPreview(): boolean {
   if (typeof window === 'undefined') return false;
   const hostname = window.location.hostname.toLowerCase();
-  const isPreviewHost = hostname.endsWith('.workers.dev') || hostname.endsWith('.onrender.com');
+  const isPreviewHost = hostname.endsWith('.workers.dev');
   return isPreviewHost && /bankresaneh-(?:visual-)?preview/i.test(hostname);
 }
 
@@ -15,9 +21,7 @@ function configuredHostedApiBase(): string {
 }
 
 function defaultApiBase(): string {
-  // Hosted Cloudflare preview must call its same-origin Worker proxy. Never
-  // expose the Render origin to browsers or let stale build-time API settings
-  // bypass the authenticated proxy/CORS boundary.
+  // Hosted Cloudflare preview must call its same-origin Worker API.
   if (isHostedPreview()) return typeof window !== 'undefined' ? window.location.origin : '';
 
   const configured = configuredHostedApiBase();
@@ -53,21 +57,17 @@ function getStoredApiBase(): string | null {
 }
 
 export function getApiBase(): string {
-  // Hosted previews must always use the same-origin Worker/Next proxy. An old
-  // server_url saved by a previous build must never send auth probes or feature
-  // requests directly to Render, where they could validate against a different
-  // backend/session than the request routed through the preview Worker.
-  if (isHostedPreview()) return defaultApiBase();
+  // Hosted Cloudflare previews use central D1 by default, but an explicitly
+  // configured server URL remains selectable for a future VPS migration.
   return getStoredApiBase() || defaultApiBase();
 }
 
 export function getApiUrl(path: string, baseOverride?: string): string {
   const cleanPath = path.replace(/^\/+/, '');
   const stored = getStoredApiBase();
-  const selected = (isHostedPreview() ? '' : (baseOverride ?? stored ?? '')).trim();
+  const selected = (usesCentralApi() ? '' : (baseOverride ?? stored ?? '')).trim();
   const base = (selected || getApiBase()).replace(/\/+$/, '');
-  // Only the Space-Z gateway uses XTransformPort. An empty browser port
-  // is normal for HTTPS Render/Cloudflare hosts and must not trigger it.
+  // Only the Space-Z gateway uses XTransformPort.
   const isGatewayHost = typeof window !== 'undefined'
     && (window.location.port === '81' || window.location.hostname.includes('space-z.ai'));
   const isCurrentGateway = typeof window !== 'undefined' && isGatewayHost && base === window.location.origin;
@@ -116,7 +116,7 @@ export function getCachedCurrentUser(): User | null {
 
 export function getApiBaseUrl(): string { return getApiBase(); }
 export function getShowImageUrl(showNum: number, imageRevision?: string | number): string {
-  const base = getApiUrl('api/image/' + showNum);
+  const base = getApiUrl(usesCentralApi() ? 'api/central/v1/shows/' + showNum + '/image' : 'api/image/' + showNum);
   if (imageRevision === undefined || imageRevision === null || imageRevision === '') return base;
   return base + (base.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(String(imageRevision));
 }
@@ -207,7 +207,7 @@ export async function confirmSessionExpiry(res: Response): Promise<boolean> {
   const token = localStorage.getItem(TOKEN_KEY);
   if (!token) return handleAuthFailure(res);
   try {
-    const sessionUrl = isHostedPreview() ? '/api/auth/me' : getApiUrl('api/auth/me');
+    const sessionUrl = usesCentralApi() ? '/api/central/v1/auth/me' : getApiUrl('api/auth/me');
     const sessionResponse = await fetch(sessionUrl, {
       headers: authHeaders(),
       cache: 'no-store',
@@ -276,8 +276,30 @@ async function request<T = any>(url: string, options: RequestInit = {}): Promise
   return data;
 }
 
+async function centralRequest<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = typeof window !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null;
+  const response = await fetch('/api/central/v1' + path, {
+    ...options,
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      ...options.headers,
+    },
+  });
+  if (response.status === 401 && await confirmSessionExpiry(response)) {
+    const error = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
+    error.isAuthExpired = true;
+    throw error;
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'درخواست ناموفق بود (' + response.status + ')');
+  return data;
+}
+
 export const api = {
   async login(username: string, password: string) {
+    if (usesCentralApi()) return centralLogin(username, password);
     const data = await request<{ token: string; user: User }>(getApiUrl('api/auth/login'), {
       method: 'POST', body: JSON.stringify({ username, password }),
     });
@@ -288,22 +310,198 @@ export const api = {
     return data;
   },
   async logout() {
-    const token = typeof window !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null;
-    if (token) {
-      try {
-        await fetch(getApiUrl('api/auth/logout'), {
-          method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ token }),
-        });
-      } catch {}
-    }
+    if (usesCentralApi()) return api.logoutCentral();
+    try { await request(getApiUrl('api/auth/logout'), { method: 'POST' }); } catch {}
     if (typeof window !== 'undefined') {
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_CACHE_KEY);
     }
   },
-  async getShows() { return request<{ shows: any[]; pagination?: { totalPages?: number } }>(getApiUrl('api/shows?page=1&limit=500')); },
+  // Central authentication is used by the Cloudflare QA preview; local and
+  // explicitly selected VPS backends keep their existing login flow.
+  async loginCentral(username: string, password: string) {
+    return centralLogin(username, password);
+  },
+  async getCurrentUserCentral() {
+    return centralRequest('/auth/me');
+  },
+  async logoutCentral() {
+    try { await centralRequest('/auth/logout', { method: 'POST' }); } catch {}
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_CACHE_KEY);
+    }
+  },
+  async getShowsCentral(page = 1, limit = 500, filters: { q?: string; category?: string } = {}) {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (filters.q) params.set('q', filters.q);
+    if (filters.category) params.set('category', filters.category);
+    return centralRequest<{ shows: any[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>('/shows?' + params.toString());
+  },
+  async getAllShowsCentral() {
+    const all: any[] = [];
+    let page = 1, totalPages = 1;
+    do {
+      const params = new URLSearchParams({ page: String(page), limit: '500' });
+      const result = await centralRequest<{ shows: any[]; pagination: { totalPages: number } }>('/shows?' + params.toString());
+      all.push(...result.shows);
+      totalPages = result.pagination.totalPages;
+      page++;
+    } while (page <= totalPages);
+    return all;
+  },
+  async searchShowsCentral(query: string, page = 1, limit = 100) {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit), q: query });
+    return centralRequest<{ shows: any[]; pagination: any }>('/shows?' + params.toString());
+  },
+  async getShowCentral(num: number) {
+    return centralRequest<{ show: any }>('/shows/' + num);
+  },
+  async createShowCentral(show: any) {
+    const result = await centralRequest<{ show?: any }>('/shows', { method: 'POST', body: JSON.stringify(show) });
+    if (!result.show || typeof result.show !== 'object' || !Number.isSafeInteger(Number(result.show.num))) {
+      throw new Error('پاسخ سرور پس از ثبت برنامه معتبر نیست؛ وضعیت آرشیو را دوباره بررسی کنید.');
+    }
+    return result.show;
+  },
+  async updateShowCentral(num: number, show: any) {
+    const result = await centralRequest<{ show?: any }>('/shows/' + num, { method: 'PUT', body: JSON.stringify(show) });
+    if (!result.show || typeof result.show !== 'object' || Number(result.show.num) !== num) {
+      throw new Error('پاسخ سرور پس از ویرایش برنامه معتبر نیست؛ وضعیت آرشیو را دوباره بررسی کنید.');
+    }
+    return result.show;
+  },
+  async deleteShowCentral(num: number) {
+    return centralRequest('/shows/' + num, { method: 'DELETE' });
+  },
+  async getShowHistoryCentral(num: number) {
+    return centralRequest<{ revisions: any[] }>('/shows/' + num + '/history');
+  },
+  async restoreShowFieldCentral(num: number, revisionId: number, field: string) {
+    return centralRequest<{ show: any; changed?: boolean }>('/shows/' + num + '/history', {
+      method: 'POST',
+      body: JSON.stringify({ revisionId, field }),
+    });
+  },
+  async getSuggestionsSettingsCentral() {
+    return centralRequest('/settings/suggestions');
+  },
+  async updateSuggestionsSettingsCentral(data: { enabled?: boolean; adminViewAllowed?: boolean }) {
+    return centralRequest('/settings/suggestions', { method: 'POST', body: JSON.stringify(data) });
+  },
+  async submitSuggestionCentral(data: { message: string; category?: string }) {
+    return centralRequest('/suggestions', { method: 'POST', body: JSON.stringify(data) });
+  },
+  async getSuggestionsCentral(limit = 100) {
+    return centralRequest<{ suggestions: any[] }>('/suggestions?limit=' + limit);
+  },
+  async updateSuggestionCentral(id: number, data: { status: string; adminNote?: string }) {
+    return centralRequest('/suggestions?id=' + id, { method: 'PUT', body: JSON.stringify(data) });
+  },
+  async getGenresCentral() {
+    return centralRequest<{ genres: any[] }>('/genres');
+  },
+  async createGenreCentral(genre: any) {
+    return centralRequest('/genres', { method: 'POST', body: JSON.stringify(genre) });
+  },
+  async updateGenreCentral(id: string, genre: any) {
+    return centralRequest('/genres?id=' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify(genre) });
+  },
+  async deleteGenreCentral(id: string) {
+    return centralRequest('/genres?id=' + encodeURIComponent(id), { method: 'DELETE' });
+  },
+  async getActivityCentral(limit = 100) {
+    return centralRequest<{ logs: any[] }>('/activity?limit=' + limit);
+  },
+  async trackAnalyticsCentral(action: string, targetType = 'show', targetId = '', details = '') {
+    return centralRequest('/analytics/track', {
+      method: 'POST', body: JSON.stringify({ action, targetType, targetId, details }),
+    });
+  },
+  async getAnalyticsReportCentral(days = 30) {
+    return centralRequest<any>('/analytics/report?days=' + encodeURIComponent(String(days)));
+  },
+  async translateFieldsCentral(fields: Record<string, string>) {
+    return centralRequest<any>('/translate', { method: 'POST', body: JSON.stringify({ fields }) });
+  },
+  async analyzeProgramCentral(input: { current: Record<string, unknown>; sourceInfo?: Record<string, unknown>; sourceUrl?: string }) {
+    return centralRequest<any>('/smart-assistant', { method: 'POST', body: JSON.stringify(input) });
+  },
+  async fetchShowInfoCentral(input: { url?: string; showName?: string; category?: string; isDecor?: boolean }) {
+    return centralRequest<any>('/fetch-show-info', { method: 'POST', body: JSON.stringify(input) });
+  },
+  async analyzeProgramNarrativeCentral(input: { current: Record<string, unknown> }) {
+    return centralRequest<any>('/program-analysis', { method: 'POST', body: JSON.stringify(input) });
+  },
+  async getSocialBotConfigCentral() {
+    return centralRequest<any>('/social-bot/config');
+  },
+  async discoverSocialBotDestinationsCentral(platform: 'telegram' | 'bale', token: string) {
+    return centralRequest<any>('/social-bot/discover', {
+      method: 'POST', body: JSON.stringify({ platform, token }),
+    });
+  },
+  async saveSocialBotConfigCentral(data: { platform: 'telegram' | 'bale'; token: string; chatId: string; isPrimary?: boolean }) {
+    return centralRequest<any>('/social-bot/config', { method: 'POST', body: JSON.stringify(data) });
+  },
+  async deleteSocialBotConfigCentral(platform: 'telegram' | 'bale') {
+    return centralRequest('/social-bot/config?platform=' + encodeURIComponent(platform), { method: 'DELETE' });
+  },
+  async designateOfficialPublishersCentral(userIds: number[]) {
+    return centralRequest('/social-bot/official-publishers', {
+      method: 'PUT', body: JSON.stringify({ userIds }),
+    });
+  },
+  async publishSocialCentral(input: { platform: 'telegram' | 'bale'; destination: 'official' | 'personal'; showNums: number[] }) {
+    return centralRequest<any>('/social-bot/publish', { method: 'POST', body: JSON.stringify(input) });
+  },
+  async getReportSettingsCentral() {
+    return centralRequest<any>('/settings/report');
+  },
+  async updateReportSettingsCentral(data: { title?: string; subtitle?: string; organization?: string; reportText?: string }) {
+    return centralRequest<any>('/settings/report', { method: 'POST', body: JSON.stringify(data) });
+  },
+  async getPermissionsCentral() {
+    return centralRequest<{ permissions: string[] }>('/permissions');
+  },
+  async getCentralHealth() {
+    return fetch('/api/central/v1/health', { cache: 'no-store' }).then(async (response) => {
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'مرکز داده در دسترس نیست');
+      return data;
+    });
+  },
+  async getProfileCentral() {
+    return centralRequest('/profile');
+  },
+  async updateProfileCentral(data: { username?: string; name?: string; jobTitle?: string; deputy?: string; avatar?: string; phone?: string }) {
+    return centralRequest('/profile', { method: 'PUT', body: JSON.stringify(data) });
+  },
+  async changePasswordCentral(oldPassword: string, newPassword: string) {
+    return centralChangePassword(oldPassword, newPassword);
+  },
+  async getUsersCentral() {
+    return centralRequest<{ users: any[] }>('/users');
+  },
+  async createUserCentral(data: { username: string; password: string; role?: string; name?: string; jobTitle?: string; deputy?: string; phone: string }) {
+    const { password, ...profile } = data;
+    const credential = await deriveCentralPasswordCredential(password);
+    return centralRequest('/users', { method: 'POST', body: JSON.stringify({ ...profile, ...credential }) });
+  },
+  async updateUserCentral(id: number, data: Record<string, any>) {
+    const payload = { ...data };
+    if (typeof payload.newPassword === 'string') {
+      const credential = await deriveCentralPasswordCredential(payload.newPassword);
+      delete payload.newPassword;
+      Object.assign(payload, credential);
+    }
+    return centralRequest('/users/' + id, { method: 'PUT', body: JSON.stringify(payload) });
+  },
+  async deleteUserCentral(id: number) {
+    return centralRequest('/users/' + id, { method: 'DELETE' });
+  },
   async getAllShows() {
+    if (usesCentralApi()) return api.getAllShowsCentral();
     const all: any[] = [];
     let page = 1;
     let totalPages = 1;
@@ -319,6 +517,14 @@ export const api = {
     return all;
   },
   async searchShows(params: { query?: string; category?: string; page?: number; limit?: number }) {
+    if (usesCentralApi()) {
+      const query = new URLSearchParams();
+      if (params.query) query.set('q', params.query);
+      if (params.category) query.set('category', params.category);
+      query.set('page', String(Math.max(1, params.page || 1)));
+      query.set('limit', String(Math.min(100, Math.max(1, params.limit || 30))));
+      return centralRequest('/shows?' + query.toString());
+    }
     const query = new URLSearchParams();
     if (params.query) query.set('q', params.query);
     if (params.category) query.set('category', params.category);
@@ -330,27 +536,34 @@ export const api = {
       query: string;
     }>(getApiUrl('api/shows/search?' + query.toString()));
   },
-  async saveShow(show: any) { return request(getApiUrl('api/shows'), { method: 'POST', body: JSON.stringify(show) }); },
+  async saveShow(show: any) { return usesCentralApi() ? api.createShowCentral(show) : request(getApiUrl('api/shows'), { method: 'POST', body: JSON.stringify(show) }); },
   async updateShow(show: any) {
+    if (usesCentralApi()) return api.updateShowCentral(Number(show.num), show);
     return request(getApiUrl('api/shows/' + encodeURIComponent(show.num)), { method: 'PUT', body: JSON.stringify(show) });
   },
   async getShowHistory(num: number) {
+    if (usesCentralApi()) return api.getShowHistoryCentral(num);
     return request<{ revisions: Array<{ id: number; showNum: number; username: string; createdAt: number; changedFields: string[]; before: Record<string, any>; after: Record<string, any> }> }>(
       getApiUrl('api/shows/' + encodeURIComponent(num) + '/history')
     );
   },
   async restoreShowField(num: number, revisionId: number, field: string) {
+    if (usesCentralApi()) return api.restoreShowFieldCentral(num, revisionId, field);
     return request<{ show: any }>(getApiUrl('api/shows/' + encodeURIComponent(num) + '/history'), {
       method: 'POST', body: JSON.stringify({ revisionId, field }),
     });
   },
-  async deleteShow(num: number) { return request(getApiUrl('api/shows?num=' + encodeURIComponent(num)), { method: 'DELETE' }); },
+  async deleteShow(num: number) { return usesCentralApi() ? api.deleteShowCentral(num) : request(getApiUrl('api/shows?num=' + encodeURIComponent(num)), { method: 'DELETE' }); },
   async fetchImage(data: { num: number; imdb?: string; wikipedia?: string; name?: string }) {
     return request(getApiUrl('api/fetch-image'), { method: 'POST', body: JSON.stringify(data) });
   },
-  async getProfile() { return request<User>(getApiUrl('api/profile')); },
-  async updateProfile(data: Partial<User>) { return request<User>(getApiUrl('api/profile'), { method: 'PUT', body: JSON.stringify(data) }); },
+  async getProfile() { return usesCentralApi() ? centralRequest<User>('/profile') : request<User>(getApiUrl('api/profile')); },
+  async updateProfile(data: Partial<User>) {
+    if (usesCentralApi()) { const result = await api.updateProfileCentral(data); return (result as any).user as User; }
+    return request<User>(getApiUrl('api/profile'), { method: 'PUT', body: JSON.stringify(data) });
+  },
   async changePassword(oldPassword: string, newPassword: string) {
+    if (usesCentralApi()) return api.changePasswordCentral(oldPassword, newPassword);
     const data = await request<{ success: boolean; token?: string; user?: User }>(
       getApiUrl('api/auth/change-password'),
       { method: 'PUT', body: JSON.stringify({ oldPassword, newPassword }) }
@@ -365,15 +578,19 @@ export const api = {
     return data;
   },
   async getCustomGenres() {
+    if (usesCentralApi()) return api.getGenresCentral();
     return request<{ genres: Array<{ id: string; nameFa: string; name?: string; color: string; description: string; aliases?: string[]; isActive?: boolean }> }>(getApiUrl('api/genres'));
   },
   async createCustomGenre(genre: { id: string; nameFa: string; name?: string; color: string; description: string; aliases?: string[] }) {
+    if (usesCentralApi()) return api.createGenreCentral(genre);
     return request<{ genre: typeof genre }>(getApiUrl('api/genres'), { method: 'POST', body: JSON.stringify(genre) });
   },
   async updateCustomGenre(genre: { id: string; nameFa: string; name?: string; color: string; description: string; aliases?: string[] }) {
+    if (usesCentralApi()) return api.updateGenreCentral(genre.id, genre);
     return request<{ genre: typeof genre; migratedCount?: number }>(getApiUrl('api/genres?id=' + encodeURIComponent(genre.id)), { method: 'PUT', body: JSON.stringify(genre) });
   },
   async deleteCustomGenre(id: string) {
+    if (usesCentralApi()) return api.deleteGenreCentral(id);
     return request<{ success: boolean; affectedShows?: number }>(getApiUrl('api/genres?id=' + encodeURIComponent(id)), { method: 'DELETE' });
   },
 
@@ -416,9 +633,18 @@ export const api = {
       { method: 'DELETE' }
     );
   },
-  async getUsers() { const data = await request<{ users: User[] }>(getApiUrl('api/users'), { cache: 'no-store' }); return data.users || []; },
+  async getUsers() { const data = usesCentralApi() ? await api.getUsersCentral() : await request<{ users: User[] }>(getApiUrl('api/users'), { cache: 'no-store' }); return data.users || []; },
   async getCurrentUser(signal?: AbortSignal): Promise<User | null> {
     if (typeof window === 'undefined' || !localStorage.getItem(TOKEN_KEY)) return null;
+    if (usesCentralApi()) {
+      try {
+        const response = await fetch('/api/central/v1/auth/me', { headers: authHeaders(), cache: 'no-store', signal });
+        if (!response.ok) { if (response.status === 401) handleAuthFailure(response); return null; }
+        const user = await response.json() as User;
+        localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+        return user;
+      } catch { return null; }
+    }
     try {
       const response = await fetch(getApiUrl('api/auth/me'), {
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -440,33 +666,40 @@ export const api = {
       return null;
     }
   },
-  async updateUser(id: number, data: any) { return request(getApiUrl('api/users?id=' + encodeURIComponent(id)), { method: 'PUT', body: JSON.stringify(data) }); },
-  async deleteUser(id: number) { return request(getApiUrl('api/users?id=' + encodeURIComponent(id)), { method: 'DELETE' }); },
-  async createUser(data: any) { return request(getApiUrl('api/users'), { method: 'POST', body: JSON.stringify(data) }); },
+  async updateUser(id: number, data: any) { return usesCentralApi() ? api.updateUserCentral(id, data) : request(getApiUrl('api/users?id=' + encodeURIComponent(id)), { method: 'PUT', body: JSON.stringify(data) }); },
+  async deleteUser(id: number) { return usesCentralApi() ? api.deleteUserCentral(id) : request(getApiUrl('api/users?id=' + encodeURIComponent(id)), { method: 'DELETE' }); },
+  async createUser(data: any) { return usesCentralApi() ? api.createUserCentral(data) : request(getApiUrl('api/users'), { method: 'POST', body: JSON.stringify(data) }); },
   async submitSuggestion(data: { message: string; category?: string }) {
+    if (usesCentralApi()) return api.submitSuggestionCentral(data);
     return request<{ success: boolean; id: number; message: string }>(getApiUrl('api/suggestions'), { method: 'POST', body: JSON.stringify(data) });
   },
   async getSuggestions(limit = 100) {
+    if (usesCentralApi()) return api.getSuggestionsCentral(limit);
     return request<{ suggestions: Array<{ id: number; userId: number; username: string; message: string; category: string; status: string; adminNote: string; createdAt: number; updatedAt: number }> }>(getApiUrl('api/suggestions?limit=' + limit));
   },
   async updateSuggestion(id: number, data: { status: string; adminNote?: string }) {
+    if (usesCentralApi()) return api.updateSuggestionCentral(id, data);
     return request<{ success: boolean }>(getApiUrl('api/suggestions?id=' + encodeURIComponent(id)), { method: 'PUT', body: JSON.stringify(data) });
   },
   async getSuggestionsSettings() {
+    if (usesCentralApi()) return api.getSuggestionsSettingsCentral();
     return request<{ enabled: boolean; adminViewAllowed?: boolean; canViewInbox?: boolean; updatedAt?: string }>(getApiUrl('api/settings/suggestions'));
   },
   async updateSuggestionsSettings(data: { enabled?: boolean; adminViewAllowed?: boolean }) {
+    if (usesCentralApi()) return api.updateSuggestionsSettingsCentral(data);
     return request<{ ok: boolean; settings: { enabled: boolean; adminViewAllowed: boolean; updatedAt: string } }>(
       getApiUrl('api/settings/suggestions'),
       { method: 'POST', body: JSON.stringify(data) },
     );
   },
   async getActivity(limit?: number) {
+    if (usesCentralApi()) { const data = await api.getActivityCentral(limit || 100); return data.logs || []; }
     const url = getApiUrl('api/activity') + (limit ? '?limit=' + limit : '');
     const data = await request<{ logs: any[] }>(url, { cache: 'no-store' });
     return data.logs || [];
   },
   async trackAnalytics(action: string, targetType = 'show', targetId = '', details = '') {
+    if (usesCentralApi()) { try { await api.trackAnalyticsCentral(action, targetType, targetId, details); } catch {} return; }
     try {
       await request(getApiUrl('api/analytics/track'), {
         method: 'POST', body: JSON.stringify({ action, targetType, targetId, details }),
@@ -474,6 +707,28 @@ export const api = {
     } catch { /* non-critical — analytics should never block UX */ }
   },
   async getAnalyticsReport(days = 30) {
-    return request<any>(getApiUrl('api/analytics/report?days=' + days));
+    return usesCentralApi() ? api.getAnalyticsReportCentral(days) : request<any>(getApiUrl('api/analytics/report?days=' + days));
+  },
+  async uploadCentralMedia(file: File, category: 'social-videos' | 'videos' | 'images' = 'social-videos') {
+    if (!usesCentralApi()) throw new Error('بارگذاری مرکزی رسانه در این سرور فعال نیست');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
+      .map(value => value.toString(16).padStart(2, '0')).join('');
+    const created = await centralRequest<{ id: string; uploadUrl: string; headers: Record<string, string> }>('/media', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'create-upload', category, mimeType: file.type, size: file.size, sha256: checksum }),
+    });
+    const upload = await fetch(created.uploadUrl, {
+      method: 'PUT',
+      headers: created.headers,
+      body: bytes.buffer as ArrayBuffer,
+    });
+    if (!upload.ok) throw new Error('بارگذاری فایل در Backblaze B2 ناموفق بود');
+    const completed = await centralRequest<{ success: boolean; id: string }>('/media', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'complete-upload', id: created.id, category, mimeType: file.type, size: file.size, sha256: checksum }),
+    });
+    if (!completed.success) throw new Error('تأیید نهایی رسانه در پایگاه مرکزی ناموفق بود');
+    return { ...completed, mediaUrl: '/api/media/' + created.id, sha256: checksum };
   },
 };

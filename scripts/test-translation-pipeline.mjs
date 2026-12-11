@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { translateFieldsWithFallback } from '../src/lib/translation-pipeline.ts';
 
 const fields = {
@@ -48,5 +49,15 @@ assert.equal(failed.translations.summary, 'No translation service available',
   'Failed providers must preserve the original text');
 assert.equal(failed.serviceError, true);
 assert.equal(failed.warnings.length, 1);
+
+const centralRoute = readFileSync(new URL('../src/app/api/central/v1/translate/route.ts', import.meta.url), 'utf8');
+assert.ok(centralRoute.includes('authenticateCentralRequest') && centralRoute.includes("hasCentralPermission(user, 'edit_shows')"),
+  'central translation must authenticate and require edit permission');
+assert.ok(centralRoute.includes('translation_rate_buckets') && centralRoute.includes('RETURNING count, reset_at'),
+  'central translation must enforce an atomic per-user D1 quota');
+assert.ok(centralRoute.includes('getCloudflareContext') && centralRoute.includes('env.AI'),
+  'central translation must use the Cloudflare Workers AI binding');
+assert.ok(!centralRoute.includes('getApiBaseForRequest') && !centralRoute.includes('/api/rate-limit/translate'),
+  'central translation must not depend on a legacy remote API');
 
 console.log('PASS translation pipeline: partial LLM, non-Persian output, per-field MyMemory/Google fallback, and safe preservation.');

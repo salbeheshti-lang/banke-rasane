@@ -29,7 +29,7 @@ jobs:
         run: node --test mini-services/api-service/video-validation.test.mjs
       - name: Test real WebM to MP4 transcoding
         run: node --test mini-services/api-service/video-transcode.test.mjs
-      # These tests exercise the Sharp pipeline used by the desktop and Render API, not Cloudflare Workers.
+      # These tests exercise the Sharp pipeline used by the desktop and the transitional containerized API, not Cloudflare Workers.
       - name: Test safe image import and WebP optimization
         run: node --test mini-services/api-service/image-import.test.mjs
 
@@ -42,8 +42,38 @@ jobs:
       - name: Test 100 GiB local media storage quota and path safety
         run: bun run test:media-storage
 
+      - name: Test Backblaze B2 adapter with mocked S3 API
+        run: bun run test:b2-storage
+
       - name: Test additive D1 schema parity and resumable import ledger
         run: bun run test:d1-migration
+
+      - name: Test central login scrypt compatibility and pepper verification
+        run: bun run test:central-auth
+
+      - name: Test central D1 show serialization and revision tracking
+        run: bun run test:central-shows
+
+      - name: Test central social bot token encryption and authentication tag
+        run: bun run test:central-social-crypto
+
+      - name: Test central Backblaze B2 presigned upload signatures
+        run: bun run test:central-b2-presign
+
+      - name: Test central show save response normalization
+        run: bun run test:central-show-response
+
+      - name: Test Persian AI output sanitization
+        run: bun run test:ai-output-sanitizer
+
+      - name: Test browser FFmpeg branding filter
+        run: bun run test:video-transcode-client
+
+      - name: Verify permanent secrets stay server-side
+        run: bun run test:client-secret-boundary
+
+      - name: Verify numbered category cleanup in PDF and Excel
+        run: bun run test:report-category-cleanup
 
       - name: Test secure SQLite migration manifest
         run: bun run test:migration-manifest
@@ -80,7 +110,7 @@ jobs:
       - name: Verify server-side branded social cover composition
         run: bun run test:social-cover
 
-      - name: Build Render API container with official cover assets
+      - name: Build API container test image with official cover assets
         run: docker build -f mini-services/api-service/Dockerfile -t bankresaneh-api-social-cover .
 
       - name: Verify native XLSX and Persian PDF generation
@@ -129,6 +159,8 @@ jobs:
           bun-version: 1.4.4
       - name: Install dependencies
         run: bun install --no-save
+      - name: Remove blocked Microsoft apt source from the ephemeral runner
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
       - name: Install Chromium for Playwright
         run: bunx playwright install --with-deps chromium
       - name: Run PWA and browser login flows

@@ -19,11 +19,13 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
+  "vars": {
+    "B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
+    "B2_BUCKET": "bankresaneh-media-test",
+    "B2_REGION": "us-east-005"
+  },
   "workers_dev": true,
   "preview_urls": true,
-  "vars": {
-    "BANKRESANEH_API_BASE": "https://bankresaneh-preview-api-qa-elit.onrender.com"
-  },
   "observability": {
     "enabled": true
   }

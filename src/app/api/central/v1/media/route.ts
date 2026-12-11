@@ -1,0 +1,187 @@
+import { NextResponse } from 'next/server';
+import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
+import {
+  b2Head,
+  CENTRAL_MEDIA_CATEGORIES,
+  CENTRAL_MEDIA_LIMIT_BYTES,
+  CENTRAL_MEDIA_MAX_BYTES,
+  CENTRAL_MEDIA_MIME_EXTENSIONS,
+  deleteB2Object,
+  presignB2,
+  verifyB2ObjectSha256,
+} from '@/lib/central-b2';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+function fail(error: string, status: number) {
+  return NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store, private' } });
+}
+function validId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+function validSha(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value);
+}
+
+export async function POST(request: Request) {
+  const db = await getCentralDatabase();
+  if (!db) return fail('Central D1 database is not configured', 503);
+  const user = await authenticateCentralRequest(request);
+  if (!user) return fail('Unauthorized', 401);
+  if (user.role === 'viewer' || (!hasCentralPermission(user, 'add_shows') && !hasCentralPermission(user, 'edit_shows'))) {
+    return fail('اجازه بارگذاری رسانه ندارید', 403);
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fail('درخواست نامعتبر است', 400);
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return fail('درخواست نامعتبر است', 400);
+  }
+
+  const action = String(body.action || '');
+  if (action === 'create-upload') {
+    const category = String(body.category || '');
+    const mime = String(body.mimeType || '').split(';')[0].trim().toLowerCase();
+    const size = Number(body.size);
+    const checksum = String(body.sha256 || '').toLowerCase();
+    const extension = CENTRAL_MEDIA_MIME_EXTENSIONS[mime];
+    if (!CENTRAL_MEDIA_CATEGORIES.includes(category as typeof CENTRAL_MEDIA_CATEGORIES[number]) ||
+        !extension || !Number.isSafeInteger(size) || size < 1 ||
+        size > CENTRAL_MEDIA_MAX_BYTES[category] || !validSha(checksum)) {
+      return fail('نوع، حجم یا checksum فایل معتبر نیست', 400);
+    }
+
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      const usage = await db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS used FROM media_objects WHERE deleted_at IS NULL')
+        .first<{ used: number }>();
+      const reservedUsage = await db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS reserved FROM media_upload_reservations WHERE expires_at > ?')
+        .bind(now).first<{ reserved: number }>();
+      const usedBytes = Number(usage?.used || 0);
+      const reservedBytes = Number(reservedUsage?.reserved || 0);
+      const id = crypto.randomUUID();
+      const key = 'media/' + category + '/' + id + '.' + extension;
+      const reserveResult = await db.prepare(
+        'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COALESCE(SUM(size_bytes), 0) FROM media_objects WHERE deleted_at IS NULL) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
+      ).bind(id, key, category, mime, size, checksum, user.id, now, now + 900, now, size, CENTRAL_MEDIA_LIMIT_BYTES).run() as { meta?: { changes?: number } };
+      if (!Number(reserveResult.meta?.changes || 0)) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
+      try {
+        const uploadUrl = await presignB2('PUT', key, mime, checksum, 600);
+        return NextResponse.json({
+          id, key, uploadUrl, method: 'PUT',
+          headers: { 'Content-Type': mime, 'x-amz-meta-category': category, 'x-amz-meta-sha256': checksum },
+          expiresIn: 600, size, quota: { usedBytes: usedBytes + reservedBytes, limitBytes: CENTRAL_MEDIA_LIMIT_BYTES, availableBytes: Math.max(0, CENTRAL_MEDIA_LIMIT_BYTES - usedBytes - reservedBytes - size) },
+        }, { headers: { 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run();
+        throw error;
+      }
+    } catch (error) {
+      console.error('[central-b2] create upload URL failed', error);
+      return fail('ساخت لینک بارگذاری B2 ناموفق بود', 503);
+    }
+  }
+
+  if (action === 'complete-upload') {
+    const id = body.id;
+    const category = String(body.category || '');
+    const mime = String(body.mimeType || '').split(';')[0].trim().toLowerCase();
+    const size = Number(body.size);
+    const checksum = String(body.sha256 || '').toLowerCase();
+    if (!validId(id) || !CENTRAL_MEDIA_CATEGORIES.includes(category as typeof CENTRAL_MEDIA_CATEGORIES[number]) ||
+        !CENTRAL_MEDIA_MIME_EXTENSIONS[mime] || !Number.isSafeInteger(size) || size < 1 ||
+        size > CENTRAL_MEDIA_MAX_BYTES[category] || !validSha(checksum)) {
+      return fail('مشخصات فایل معتبر نیست', 400);
+    }
+    const extension = CENTRAL_MEDIA_MIME_EXTENSIONS[mime];
+    const key = 'media/' + category + '/' + id + '.' + extension;
+    try {
+      const existing = await db.prepare('SELECT id FROM media_objects WHERE id = ? AND deleted_at IS NULL').bind(id).first();
+      if (existing) return NextResponse.json({ success: true, id, alreadyRegistered: true });
+      const reservation = await db.prepare(
+        'SELECT object_key, media_type, mime_type, size_bytes, checksum_sha256 FROM media_upload_reservations WHERE id = ? AND created_by = ? AND expires_at > ? LIMIT 1',
+      ).bind(id, user.id, Math.floor(Date.now() / 1000)).first<{ object_key: string; media_type: string; mime_type: string; size_bytes: number; checksum_sha256: string }>();
+      if (!reservation || reservation.object_key !== key || reservation.media_type !== category ||
+          reservation.mime_type !== mime || Number(reservation.size_bytes) !== size || reservation.checksum_sha256 !== checksum) {
+        return fail('رزرو بارگذاری پیدا نشد یا مشخصات فایل تغییر کرده است', 409);
+      }
+      const object = await b2Head(key);
+      if (!object || object.size !== size || object.mime !== mime || object.checksum !== checksum) {
+        return fail('فایل بارگذاری‌شده در B2 با مشخصات اعلام‌شده تطبیق ندارد', 409);
+      }
+      // B2's S3-compatible API does not validate a custom x-amz-meta checksum.
+      // Stream the object through the Worker and hash incrementally so large files
+      // are never buffered entirely in Worker memory.
+      const checksumVerified = await verifyB2ObjectSha256(key, size, checksum);
+      if (!checksumVerified) {
+        await deleteB2Object(key).catch(() => {});
+        return fail('تطبیق SHA-256 محتوای واقعی فایل ناموفق بود؛ فایل حذف شد', 422);
+      }
+      const now = Math.floor(Date.now() / 1000);
+      await db.prepare(
+        'INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)',
+      ).bind(id, key, category, mime, size, checksum, user.id, now).run();
+      await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run();
+      await db.prepare(
+        'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ).bind(user.id, user.username, 'upload', 'media', id, 'بارگذاری رسانه: ' + category + ' (' + size + ' bytes)', now).run();
+      return NextResponse.json({ success: true, id, size, mimeType: mime, sha256: checksum });
+    } catch (error) {
+      console.error('[central-b2] complete upload failed', error);
+      return fail('ثبت رسانه در پایگاه مرکزی ناموفق بود', 503);
+    }
+  }
+
+  return fail('عملیات رسانه ناشناخته است', 400);
+}
+
+export async function GET(request: Request) {
+  const db = await getCentralDatabase();
+  if (!db) return fail('Central D1 database is not configured', 503);
+  const user = await authenticateCentralRequest(request);
+  if (!user) return fail('Unauthorized', 401);
+  const id = new URL(request.url).searchParams.get('id') || '';
+  if (!validId(id)) return fail('شناسه رسانه معتبر نیست', 400);
+  const row = await db.prepare(
+    'SELECT object_key, mime_type, size_bytes, checksum_sha256 FROM media_objects WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+  ).bind(id).first<{ object_key: string; mime_type: string; size_bytes: number; checksum_sha256: string }>();
+  if (!row) return fail('رسانه پیدا نشد', 404);
+  try {
+    const url = await presignB2('GET', row.object_key, '', '', 300);
+    return NextResponse.json({ id, url, mimeType: row.mime_type, size: row.size_bytes, sha256: row.checksum_sha256, expiresIn: 300 }, {
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  } catch (error) {
+    console.error('[central-b2] create download URL failed', error);
+    return fail('ساخت لینک دریافت رسانه ناموفق بود', 503);
+  }
+}
+
+export async function DELETE(request: Request) {
+  const db = await getCentralDatabase();
+  if (!db) return fail('Central D1 database is not configured', 503);
+  const user = await authenticateCentralRequest(request);
+  if (!user) return fail('Unauthorized', 401);
+  if (!hasCentralPermission(user, 'delete_shows')) return fail('اجازه حذف رسانه ندارید', 403);
+  const id = new URL(request.url).searchParams.get('id') || '';
+  if (!validId(id)) return fail('شناسه رسانه معتبر نیست', 400);
+  const row = await db.prepare('SELECT object_key FROM media_objects WHERE id = ? AND deleted_at IS NULL LIMIT 1')
+    .bind(id).first<{ object_key: string }>();
+  if (!row) return fail('رسانه پیدا نشد', 404);
+  try {
+    await deleteB2Object(row.object_key);
+    const now = Math.floor(Date.now() / 1000);
+    await db.prepare('UPDATE media_objects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').bind(now, id).run();
+    await db.prepare(
+      'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).bind(user.id, user.username, 'delete', 'media', id, 'حذف رسانه از B2', now).run();
+    return NextResponse.json({ success: true, id });
+  } catch (error) {
+    console.error('[central-b2] delete media failed', error);
+    return fail('حذف رسانه ناموفق بود', 503);
+  }
+}

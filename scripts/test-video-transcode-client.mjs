@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const source = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
+const filter = source.match(/const filter = '([^']+)';/)?.[1] || '';
+assert.ok(filter, 'browser video filter must be present');
+assert.ok(filter.includes('scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720'));
+assert.ok(filter.includes('[1:v]scale=289:-1[logos]'), 'logo width must be a fixed valid scale expression for 1280px output');
+assert.ok(!/scale=w=main_w/.test(filter), 'main_w is not a valid scale-filter variable');
+assert.ok(filter.includes('overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-36'));
+assert.ok(source.includes("'-map', '0:a?'"), 'source audio must be retained when present');
+assert.ok(source.includes("'-metadata', 'comment=bankresaneh-social-v1'"), 'branded MP4 marker must remain present');
+
+process.stdout.write('PASS: browser FFmpeg uses valid 16:9 logo scaling and retains audio and the branded marker.\n');
