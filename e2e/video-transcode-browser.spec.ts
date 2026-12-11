@@ -27,7 +27,12 @@ test('browser FFmpeg produces a playable branded MP4 using the official logo ass
     await page.goto('/e2e/video-transcode');
     await page.locator('[data-testid="video-source"]').setInputFiles(inputPath);
     await page.locator('[data-testid="convert-video"]').click();
-    await expect(page.locator('[data-testid="video-status"]')).toHaveText('success', { timeout: 180_000 });
+    const status = page.locator('[data-testid="video-status"]');
+    await expect.poll(async () => {
+      const value = (await status.textContent()) || '';
+      return value === 'success' || (value && value !== 'waiting' && value !== 'processing') ? value : null;
+    }, { timeout: 180_000 }).not.toBeNull();
+    await expect(status).toHaveText('success');
     await expect(page.locator('[data-testid="video-output-size"]')).not.toHaveText('0');
 
     const [download] = await Promise.all([
