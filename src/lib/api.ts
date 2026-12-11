@@ -701,4 +701,26 @@ export const api = {
   async getAnalyticsReport(days = 30) {
     return usesCentralApi() ? api.getAnalyticsReportCentral(days) : request<any>(getApiUrl('api/analytics/report?days=' + days));
   },
+  async uploadCentralMedia(file: File, category: 'social-videos' | 'videos' | 'images' = 'social-videos') {
+    if (!usesCentralApi()) throw new Error('بارگذاری مرکزی رسانه در این سرور فعال نیست');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
+      .map(value => value.toString(16).padStart(2, '0')).join('');
+    const created = await centralRequest<{ id: string; uploadUrl: string; headers: Record<string, string> }>('/media', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'create-upload', category, mimeType: file.type, size: file.size, sha256: checksum }),
+    });
+    const upload = await fetch(created.uploadUrl, {
+      method: 'PUT',
+      headers: created.headers,
+      body: bytes.buffer as ArrayBuffer,
+    });
+    if (!upload.ok) throw new Error('بارگذاری فایل در Backblaze B2 ناموفق بود');
+    const completed = await centralRequest<{ success: boolean; id: string }>('/media', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'complete-upload', id: created.id, category, mimeType: file.type, size: file.size, sha256: checksum }),
+    });
+    if (!completed.success) throw new Error('تأیید نهایی رسانه در پایگاه مرکزی ناموفق بود');
+    return { ...completed, mediaUrl: '/api/media/' + created.id, sha256: checksum };
+  },
 };
