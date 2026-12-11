@@ -438,11 +438,35 @@ function drawBottomBrandLockup(
 }
 
 /**
- * Render the exact two-logo lockup used by still social covers, on a transparent
- * canvas at the requested output resolution. Video export calls this same
- * renderer so alpha trimming, equal visible height, glow, spacing and placement
- * cannot drift between still and moving artwork.
+ * The central Cloudflare publisher uses two fixed 115×40 contain slots,
+ * a 16px gap and an 18px bottom offset. Keep this one primitive shared by
+ * the browser still-cover preview and the video overlay so all three outputs
+ * use identical source pixels, slot geometry and visible placement.
  */
+function drawOfficialPublishLockup(
+  ctx: CanvasRenderingContext2D,
+  appLogo: HTMLImageElement,
+  organizationLogo: HTMLImageElement,
+  width: number,
+  height: number,
+) {
+  const slotWidth = 115;
+  const slotHeight = 40;
+  const gap = 16;
+  const totalWidth = slotWidth * 2 + gap;
+  const left = (width - totalWidth) / 2;
+  const top = height - 18 - slotHeight;
+  const drawContained = (logo: HTMLImageElement, x: number) => {
+    const scale = Math.min(slotWidth / logo.naturalWidth, slotHeight / logo.naturalHeight);
+    const drawWidth = logo.naturalWidth * scale;
+    const drawHeight = logo.naturalHeight * scale;
+    ctx.drawImage(logo, x + (slotWidth - drawWidth) / 2, top + (slotHeight - drawHeight) / 2, drawWidth, drawHeight);
+  };
+  drawContained(appLogo, left);
+  drawContained(organizationLogo, left + slotWidth + gap);
+}
+
+/** Render the exact fixed-slot logo row used by the central Cloudflare cover. */
 export async function composeSocialBrandLockup(
   organizationLogo: HTMLImageElement,
   width = 1280,
@@ -454,10 +478,10 @@ export async function composeSocialBrandLockup(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('آماده‌سازی لوگوهای رسمی برای ویدئو ممکن نشد');
   const appLogo = await loadAppLogo();
-  const appMark = appLogo ? prepareLogo(appLogo) : null;
-  const organizationMark = organizationLogo ? prepareLogo(organizationLogo) : null;
-  if (!appMark || !organizationMark) throw new Error('هر دو لوگوی رسمی برای ویدئو باید بارگذاری شوند.');
-  drawBottomBrandLockup(ctx, [appMark, organizationMark], width * 0.5, height * 0.975, height * 0.055, width * 0.32);
+  if (!appLogo || !organizationLogo?.naturalWidth || !organizationLogo.naturalHeight) {
+    throw new Error('هر دو لوگوی رسمی برای ویدئو باید بارگذاری شوند.');
+  }
+  drawOfficialPublishLockup(ctx, appLogo, organizationLogo, width, height);
   return canvas;
 }
 
@@ -489,22 +513,13 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
   const frameDrawn = drawFloatingGlassFrame(ctx, W, H);
   if (!frameDrawn) throw new Error('قاب رسمی انتشار بارگذاری نشد؛ خروجی بدون قاب مجاز نیست.');
 
-  // Exactly two official logos, side-by-side and centred at the bottom.
-  let appMark: PreparedLogo | null = null;
-  try {
-    const appLogo = await loadAppLogo();
-    if (appLogo) appMark = prepareLogo(appLogo);
-  } catch { /* keep the post available if an optional asset cannot load */ }
-  const organizationMark = input.organizationLogo ? prepareLogo(input.organizationLogo) : null;
-  if (!appMark || !organizationMark) throw new Error('هر دو لوگوی رسمی برای انتشار باید بارگذاری شوند.');
-  drawBottomBrandLockup(
-    ctx,
-    [appMark, organizationMark],
-    W * 0.5,
-    H * 0.975,
-    H * 0.055,
-    W * 0.32,
-  );
+  // Match the exact fixed contain slots used by the central publisher.
+  const appLogo = await loadAppLogo();
+  const organizationLogo = input.organizationLogo;
+  if (!appLogo || !organizationLogo?.naturalWidth || !organizationLogo.naturalHeight) {
+    throw new Error('هر دو لوگوی رسمی برای انتشار باید بارگذاری شوند.');
+  }
+  drawOfficialPublishLockup(ctx, appLogo, organizationLogo, W, H);
 
   return canvas;
 }
