@@ -16,7 +16,7 @@ function fail(error: string, status: number) {
  * image_key accepts either a media_objects UUID or its exact object_key;
  * arbitrary bucket paths are never signed directly from user input.
  */
-export async function GET(request: Request, context: Context) {
+export async function GET(_request: Request, context: Context) {
   const db = await getCentralDatabase();
   if (!db) return fail('Central D1 database is not configured', 503);
   const { num: rawNum } = await context.params;
