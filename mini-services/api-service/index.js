@@ -1773,13 +1773,6 @@ const server = Bun.serve({
             if (imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
           }
 
-          // Use the same organisation logo that the preview reads from
-          // /api/settings/logo, so the real cover and video cannot fall back
-          // to a different bundled mark when a custom logo is configured.
-          const configuredOrganizationLogo = existsSync(REPORT_LOGO_FILE)
-            ? readFileSync(REPORT_LOGO_FILE)
-            : null;
-
           // A single selected programme always gets a branded image:
           // use its artwork when present, otherwise create an emerald fallback
           // carrying the programme name. This keeps Bale's post media complete.
@@ -1787,7 +1780,6 @@ const server = Bun.serve({
             imageBytes = await composeBrandedSocialCover({
               artwork: imageBytes,
               programName: show.name || 'برنامه منتخب',
-              organizationLogo: configuredOrganizationLogo,
             });
             imageMime = 'image/jpeg';
             imageUrl = '';
@@ -1824,10 +1816,7 @@ const server = Bun.serve({
           // video sent to social channels. The archived source remains intact.
           if (videoBytes) {
             try {
-              const configuredOrganizationLogo = existsSync(REPORT_LOGO_FILE)
-                ? readFileSync(REPORT_LOGO_FILE)
-                : null;
-              const logoStrip = await composeBrandedSocialVideoOverlay(configuredOrganizationLogo);
+              const logoStrip = await composeBrandedSocialVideoOverlay();
               videoBytes = await brandVideoForSocial(videoBytes, logoStrip);
             } catch (error) {
               markAuditFailure('official social video branding failed');
