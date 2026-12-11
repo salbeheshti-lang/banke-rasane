@@ -127,7 +127,10 @@ export async function composeBrandedSocialVideoOverlay() {
   const appLogo = await prepareLogo(asset('banke-rasane-logo.png'));
   const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']));
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
-  const gap = 7;
+  // Match the still-cover lockup: 23px at 190px logo-slot scale.
+  // FFmpeg scales the complete 403px strip to 269px, yielding the same
+  // proportional gap (about 15px) as the 1920px still cover at 1280px video width.
+  const gap = 23;
   const width = appLogo.width + organizationLogo.width + gap;
   const height = 84;
   return sharp({
