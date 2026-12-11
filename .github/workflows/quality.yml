@@ -54,6 +54,9 @@ jobs:
       - name: Test central D1 show serialization and revision tracking
         run: bun run test:central-shows
 
+      - name: Test central social bot token encryption and authentication tag
+        run: bun run test:central-social-crypto
+
       - name: Test secure SQLite migration manifest
         run: bun run test:migration-manifest
 
