@@ -81,12 +81,11 @@ assert(videoSource.includes("'-aspect:v', '16:9'"), 'the final encoded video str
 assert(videoSource.includes("'-map_metadata', '-1'"), 'source rotation/display metadata must not override the landscape output');
 assert(videoSource.includes("'-metadata:s:v:0', 'rotate=0'"), 'the branded output must clear portrait rotation metadata');
 
-const legacyPublishSource = await readFile(new URL('../mini-services/api-service/index.js', import.meta.url), 'utf8');
-const legacyPublishSource = await readFile(new URL('../mini-services/api-service/index.js', import.meta.url), 'utf8');
-assert(legacyPublishSource.includes('const imageCandidates = [') &&
-  legacyPublishSource.includes('for (const selectedImage of imageCandidates)') &&
-  legacyPublishSource.includes("publishStage = 'create-official-cover'") &&
-  legacyPublishSource.includes("stageLabels[publishStage]"),
+const publishSource = await readFile(new URL('../mini-services/api-service/index.js', import.meta.url), 'utf8');
+assert(publishSource.includes('const imageCandidates = [') &&
+  publishSource.includes('for (const selectedImage of imageCandidates)') &&
+  publishSource.includes("publishStage = 'create-official-cover'") &&
+  publishSource.includes("stageLabels[publishStage]"),
   'legacy API publishing must try every saved image and return the actual failed publishing stage');
 const mediaGroupStart = publishSource.indexOf('if (hasVideo && hasImage)');
 const mediaGroupEnd = publishSource.indexOf('methodName = \'sendMediaGroup\'', mediaGroupStart);
