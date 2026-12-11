@@ -140,7 +140,7 @@ export async function b2Head(key: string): Promise<{ size: number; mime: string;
     throw new Error('B2 object verification failed (' + response.status + ')');
   }
   const contentRange = response.headers.get('content-range') || '';
-  const rangeMatch = contentRange.match(/\\/(\\d+)$/);
+  const rangeMatch = contentRange.match(/\/(\d+)$/);
   const size = rangeMatch ? Number(rangeMatch[1]) : Number(response.headers.get('content-length') || 0);
   const result = {
     size,
