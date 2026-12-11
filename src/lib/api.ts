@@ -287,6 +287,11 @@ async function centralRequest<T = any>(path: string, options: RequestInit = {}):
       ...options.headers,
     },
   });
+  if (response.status === 401 && await confirmSessionExpiry(response)) {
+    const error = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
+    error.isAuthExpired = true;
+    throw error;
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'درخواست ناموفق بود (' + response.status + ')');
   return data;
