@@ -4,20 +4,28 @@ import { readFile, access } from 'node:fs/promises';
 const source = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
 const filter = source.match(/const filter = '([^']+)';/)?.[1] || '';
 assert.ok(filter, 'browser video filter must be present');
-assert.ok(filter.includes('scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720'));
-assert.ok(!filter.includes('scale=269'), 'browser video must not rescale the logo strip away from the still-cover dimensions');
+assert.ok(filter.includes('scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720'), 'video output must keep its own 16:9 frame');
 assert.ok(!/scale=w=main_w/.test(filter), 'main_w is not a valid scale-filter variable');
-assert.ok(filter.includes('overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-18:shortest=1'), 'the browser video overlay must use the exact 18px bottom offset of the central still-cover lockup');
+assert.ok(filter.includes('overlay=x=0:y=0:shortest=1:format=auto[v]'), 'transparent full-frame logo canvas must be composited without shifting its bottom-centred marks');
 assert.ok(source.includes("'-map', '0:a?'"), 'source audio must be retained when present');
 assert.ok(source.includes("'-metadata', 'comment=bankresaneh-social-v1'"), 'branded MP4 marker must remain present');
 assert.ok(source.includes("'/api/ffmpeg'"), 'Cloudflare must load FFmpeg core from the same-origin proxy before public CDNs');
+
+// Video branding is intentionally independent from the still-cover renderer.
+assert.ok(!source.includes("from '@/lib/social-cover'"), 'video must not import or reuse the still-cover design');
+assert.ok(source.includes('async function createLogoStrip()'), 'video must build its own transparent logo canvas');
+assert.ok(source.includes('const width = 1280') && source.includes('const height = 720'), 'video logo canvas must match the video frame');
+assert.ok(source.includes('const slotWidth = 115') && source.includes('const slotHeight = 40') && source.includes('const gap = 16'), 'the two video logos must have equal side-by-side slots');
+assert.ok(source.includes('const left = (width - totalWidth) / 2'), 'the pair of logos must be horizontally centred');
+assert.ok(source.includes('const top = height - bottom - slotHeight') && source.includes('const bottom = 18'), 'the logo pair must sit at the bottom of the video frame');
+assert.ok(source.includes('drawContained(appLogo, left)') && source.includes('drawContained(organizationLogo, left + slotWidth + gap)'), 'both official logos must be drawn side by side');
+assert.ok(source.includes("image.src = '/client-logo-white.png'"), 'video must use the official organization logo asset');
+assert.ok(source.includes("image.src = '/banke-rasane-logo.png'"), 'video must use the official Banke Rasane logo asset');
+assert.ok(!source.includes('composeSocialBrandLockup'), 'video must not reuse the still-cover lockup renderer');
+
 const proxy = await readFile(new URL('../src/app/api/ffmpeg/[asset]/route.ts', import.meta.url), 'utf8');
 assert.ok(proxy.includes("'ffmpeg-core.js'") && proxy.includes("'ffmpeg-core.wasm'") && proxy.includes('FFMPEG_CORE_UNAVAILABLE'), 'same-origin FFmpeg proxy must allow only the pinned core assets and report safe failures');
-
-assert.ok(source.includes("import { composeSocialBrandLockup } from '@/lib/social-cover'") && source.includes('composeSocialBrandLockup(organizationLogo, 1280, 720)'), 'browser MP4 must reuse the exact same lockup renderer as the visible still cover');
-assert.ok(source.includes("image.src = '/client-logo-white.png'"), 'browser MP4 must use the official organization logo asset');
-assert.ok(!source.includes('makeLogoSlot') && !source.includes('const gap = 16'), 'video exporter must not maintain a separate logo sizing or spacing implementation');
 await access(new URL('../public/banke-rasane-logo.png', import.meta.url));
 await access(new URL('../public/client-logo-white.png', import.meta.url));
 
-process.stdout.write('PASS: browser FFmpeg uses valid 16:9 logo scaling and retains audio and the branded marker.\n');
+process.stdout.write('PASS: video uses its own transparent full-frame canvas with two official logos side by side at bottom centre; still-cover renderer remains separate.\\n');
