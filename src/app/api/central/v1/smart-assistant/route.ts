@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { fixZwnj } from '@/lib/persian-text';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { translateWithGoogle } from '@/lib/translation-fallback';
+import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 
 export const runtime = 'nodejs';
 
 const ALLOWED_FIELDS = [
-  'name', 'descriptionFa', 'summary', 'category', 'source', 'country',
+  'name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'format',
   'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity',
 ] as const;
 type FieldKey = typeof ALLOWED_FIELDS[number];
@@ -19,6 +21,7 @@ const FIELD_LABELS: Record<FieldKey, string> = {
   category: 'دسته‌بندی',
   source: 'شبکه یا منبع پخش',
   country: 'کشور',
+  format: 'ساختار و قالب برنامه',
   style: 'سبک دکور',
   layout: 'چیدمان',
   elements: 'عناصر دکور',
@@ -29,6 +32,113 @@ const FIELD_LABELS: Record<FieldKey, string> = {
 
 const cleanText = (value: unknown, maxLength = 2000) =>
   typeof value === 'string' ? fixZwnj(value.trim()).slice(0, maxLength) : '';
+const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
+  name: ['imdb_title_metadata', 'omdb_title_metadata', 'imdb_title_suggestion', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata', 'ai_web_search', 'international_web_search'],
+  descriptionFa: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+  summary: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+  category: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+  source: ['tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+  country: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
+  format: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+  style: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  layout: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  elements: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  materials: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  colors: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  operationalCapacity: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+};
+
+type FallbackEvidence = { field: FieldKey; source: string; note: string; quote: string };
+
+async function buildEvidenceFallback(
+  current: Record<string, unknown>,
+  sourceInfo: Record<string, any>,
+  sourceUrl: string,
+) {
+  const sources = Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [];
+  const evidence: FallbackEvidence[] = [];
+  const suggestions: Record<string, string> = {};
+  const findLine = (field: FieldKey, pattern: RegExp) => {
+    for (const source of sources) {
+      if (!(FIELD_EVIDENCE_TYPES[field] || []).includes(String(source?.type || ''))) continue;
+      for (const line of cleanText(source?.text, 6000).split(/\r?\n/)) {
+        const match = line.trim().match(pattern);
+        if (match?.[1]) return { value: cleanText(match[1], 3500), source: String(source.url || ''), quote: line.trim().slice(0, 500) };
+      }
+    }
+    return null;
+  };
+  const title = findLine('name', /^(?:title|name)\s*:\s*(.+)$/i);
+  const country = findLine('country', /^(?:country(?: of origin)?|origin country)\s*:\s*(.+)$/i);
+  const network = findLine('source', /^(?:network(?:\/platform)?|platform|channel|broadcaster)\s*:\s*(.+)$/i);
+  const format = findLine('format', /^(?:format|programme format|program format|type)\s*:\s*(.+)$/i);
+  const plot = findLine('descriptionFa', /^(?:plot|description|overview|summary)\s*:\s*(.+)$/i);
+
+  const addSuggestion = (field: FieldKey, item: { value: string; source: string; quote: string } | null, note: string) => {
+    if (!item?.value || !item.source || item.quote.length < 12 || cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000)) return;
+    suggestions[field] = item.value;
+    evidence.push({ field, source: item.source, note, quote: item.quote });
+  };
+  addSuggestion('name', title, 'نام دقیق از فیلد عنوانِ منبع ساختاریافته استخراج شد.');
+  addSuggestion('country', country, 'کشور فقط از فیلد صریح کشور یا کشور مبدأ پیشنهاد شده است.');
+  addSuggestion('source', network, 'شبکه یا بستر پخش از فیلد صریح منبع استخراج شد.');
+  addSuggestion('format', format, 'قالب یا نوع برنامه از فیلد صریح منبع استخراج شد.');
+
+  let translatedPlot = '';
+  if (plot && (!cleanText(current.descriptionFa, 5000) || cleanText(current.descriptionFa, 5000).length < 120)) {
+    try {
+      const translated = await translateWithGoogle(plot.value.slice(0, 3500));
+      if (translated && /[\u0600-\u06FF]/.test(translated) && !containsCjkText(translated)) {
+        translatedPlot = fixZwnj(stripCjkText(translated).trim()).slice(0, 5000);
+      }
+    } catch { /* translation fallback is optional; do not invent content */ }
+  }
+  if (translatedPlot && cleanText(current.descriptionFa, 5000).length < 120) {
+    suggestions.descriptionFa = translatedPlot;
+    evidence.push({ field: 'descriptionFa', source: plot!.source, note: 'ترجمهٔ فارسی متن Plot/Description؛ نقل‌قول انگلیسی مبنای ترجمه است.', quote: plot!.quote });
+  }
+  if (translatedPlot && !cleanText(current.summary, 2000)) {
+    suggestions.summary = translatedPlot.slice(0, 220);
+    evidence.push({ field: 'summary', source: plot!.source, note: 'خلاصهٔ کوتاه‌شده از توضیح منبع؛ جزئیات تازه‌ای اضافه نشده است.', quote: plot!.quote });
+  }
+
+  const fieldReviews = ALLOWED_FIELDS.map((field) => {
+    const value = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
+    const suggestion = suggestions[field];
+    const status: ReviewStatus = suggestion ? 'needs_update' : value ? 'unverified' : 'missing';
+    return {
+      field,
+      label: FIELD_LABELS[field],
+      status,
+      reason: suggestion
+        ? 'سهمیهٔ مدل هوش مصنوعی در دسترس نبود؛ این پیشنهاد فقط از متن صریح منبع استخراج شده و پیش از ثبت باید بررسی شود.'
+        : value
+          ? 'مقدار فعلی حفظ شد؛ در حالت جایگزینِ بدون مدل، مدرک مستقیم کافی برای تأیید کفایت این فیلد پیدا نشد.'
+          : 'در منابع فعلی مدرک مستقیم کافی برای تکمیل این فیلد پیدا نشد؛ از حدس‌زدن خودداری شد.',
+      suggestion: suggestion || undefined,
+    };
+  });
+  const missing = fieldReviews
+    .filter(item => item.status === 'missing' || item.status === 'unverified')
+    .map(item => FIELD_LABELS[item.field] + ': ' + item.reason).slice(0, 13);
+  return {
+    analysisAvailable: true,
+    provider: 'evidence-fallback',
+    model: null,
+    fieldReviews,
+    suggestions,
+    descriptionDecision: suggestions.descriptionFa ? 'revise' : 'insufficient_evidence',
+    descriptionReason: suggestions.descriptionFa
+      ? 'پیشنهاد توضیحات فقط ترجمهٔ متن صریح منبع است و باید پیش از اعمال بازبینی شود.'
+      : 'مدل هوش مصنوعی در دسترس نبود و شواهد کافی برای تصمیم قطعی دربارهٔ توضیحات فراهم نشد.',
+    warnings: ['سهمیه یا دسترسی مدل هوش مصنوعی در دسترس نبود؛ نتیجه با استخراج قطعی منابع و بدون حدس تولید شد.'],
+    missing,
+    evidence,
+    sourceUrl,
+    sourceTitle: cleanText(sourceInfo.title, 300),
+    note: 'این نتیجه حالت جایگزینِ بدون مدل است. هیچ فیلدی خودکار تغییر نکرده و پیشنهادهای مستند باید پیش از اعمال بررسی شوند.',
+  };
+}
 
 type WorkersAIClient = {
   run: (model: string, input: Record<string, unknown>) => Promise<unknown>;
@@ -38,7 +148,7 @@ type ModelConfiguration =
   | { kind: 'binding'; ai: WorkersAIClient; model: string }
   | { kind: 'rest'; accountId: string; apiToken: string; model: string };
 
-const DEFAULT_WORKERS_AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const DEFAULT_WORKERS_AI_MODEL = '@cf/ibm-granite/granite-4.0-h-micro';
 
 function getModelConfiguration(): ModelConfiguration | null {
   const model = String(process.env.BANKRESANEH_AI_MODEL || DEFAULT_WORKERS_AI_MODEL).trim();
@@ -75,7 +185,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
   const requestBody: Record<string, unknown> = {
     messages,
     temperature: 0.1,
-    max_tokens: 12000,
+    max_tokens: 4500,
     response_format: { type: 'json_object' },
   };
 
@@ -85,7 +195,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
       result = await config.ai.run(config.model, requestBody);
     } catch (error) {
       const details = error instanceof Error ? error.message : String(error);
-      if (/quota|neurons|429|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
+      if (/quota|neurons|429|402|payment|billing|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
       throw error;
     }
   } else {
@@ -106,7 +216,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
     if (!response.ok) {
       const details = await response.text().catch(() => '');
       console.error('[smart-assistant] Workers AI REST returned HTTP', response.status);
-      if (response.status === 429 || /quota|neurons|daily limit/i.test(details)) {
+      if (response.status === 402 || response.status === 429 || /quota|neurons|payment|billing|daily limit/i.test(details)) {
         throw new Error('AI_QUOTA_EXCEEDED');
       }
       throw new Error('AI_PROVIDER_HTTP_' + response.status);
@@ -114,7 +224,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
     const payload = await response.json() as { result?: unknown; success?: boolean; errors?: unknown[] };
     if (payload.success === false) {
       const details = JSON.stringify(payload.errors || []);
-      if (/quota|neurons|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
+      if (/quota|neurons|402|payment|billing|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
       throw new Error('AI_PROVIDER_REQUEST_FAILED');
     }
     result = payload.result;
@@ -166,13 +276,14 @@ export async function POST(request: NextRequest) {
   }
 
   const config = getModelConfiguration();
+  let fallbackInput: { current: Record<string, unknown>; sourceInfo: Record<string, any>; sourceUrl: string } | null = null;
 
   try {
-    if (!config) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
     const body = await request.json();
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.slice(0, 1500) : '';
+    fallbackInput = { current, sourceInfo, sourceUrl };
     const payload = JSON.stringify({ current, sourceInfo, sourceUrl });
     if (payload.length > 24000) {
       return NextResponse.json({ error: 'حجم اطلاعات برای بررسی زیاد است؛ توضیحات را کوتاه‌تر کنید.' }, { status: 413 });
@@ -180,11 +291,12 @@ export async function POST(request: NextRequest) {
     if (!String(current.name || '').trim() && !String(sourceInfo.title || '').trim()) {
       return NextResponse.json({ error: 'ابتدا نام برنامه یا لینک معتبر منبع را وارد کنید.' }, { status: 400 });
     }
+    if (!config) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
 
     const systemPrompt = [
       'تو دستیار پژوهشی و ارزیاب کیفیت آرشیو تخصصی برنامه‌های تلویزیونی «بانک رسانه» هستی.',
       'وظیفه تو فقط کنترل وجود یا خالی بودن فیلدها نیست؛ باید کیفیت، دقت، جزئیات، سازگاری و کفایت هر فیلد را جداگانه بررسی کنی.',
-      'تمام ۱۲ فیلد زیر باید در fieldReviews ارزیابی شوند: name, descriptionFa, summary, category, source, country, style, layout, elements, materials, colors, operationalCapacity.',
+      'تمام ۱۳ فیلد زیر باید در fieldReviews ارزیابی شوند: name, descriptionFa, summary, category, source, country, format, style, layout, elements, materials, colors, operationalCapacity.',
       'وجود متن در یک فیلد به‌تنهایی به معنی کافی یا درست بودن آن نیست. توضیحات را از نظر معرفی دقیق ماهیت برنامه، موضوع، قالب، شیوه اجرا و تمایز آن از برنامه‌های مشابه ارزیابی کن؛ اگر متن کلی، تبلیغاتی، تکراری، مبهم، بسیار کوتاه یا ناسازگار است، با شواهد کافی پیشنهاد اصلاح بده.',
       'برای سبک، چیدمان، عناصر دکور، مواد، رنگ‌ها و ظرفیت بهره‌برداری نیز وجود مقدار را کافی تلقی نکن؛ میزان مشخص‌بودن و سازگاری آن با شواهد را بررسی کن. مقدارهای تک‌واژه‌ای مانند «مدرن»، «باز»، «چوبی» یا یک نام رنگ، شرح کامل محسوب نمی‌شوند و نباید adequate شوند.',
       'اگر فیلد خالی است و شواهد معتبر برای تکمیل آن وجود دارد، status را needs_update قرار بده و پیشنهاد مستند بده. اگر خالی است و مدرک کافی نیست، missing قرار بده. اگر فیلد پر است اما شواهد مستقل برای تأیید آن وجود ندارد، unverified قرار بده؛ هرگز صرفاً به دلیل وجود متن، آن را adequate اعلام نکن.',
@@ -202,7 +314,7 @@ export async function POST(request: NextRequest) {
       'توضیحات فعلی را فقط وقتی keep کن که واقعاً دقیق، کافی و بدون تناقض باشند. لینک عکس یا پوستر به‌تنهایی دلیل بازنویسی توضیحات نیست، اما مانع ارزیابی سایر فیلدها هم نیست.',
       'پیشنهادها باید فارسی روان، بی‌طرف، دقیق و با نیم‌فاصله درست باشند. نام اصلی برنامه را بی‌دلیل ترجمه نکن.',
       'فقط JSON معتبر و بدون markdown برگردان. ساختار: {"fieldReviews":[{"field":"descriptionFa","status":"adequate|needs_update|unverified|missing","reason":"توضیح فارسی","suggestion":"متن پیشنهادی اختیاری"}],"descriptionDecision":"keep|revise|insufficient_evidence","descriptionReason":"توضیح فارسی","suggestions":{"descriptionFa":"..."},"warnings":[],"missing":[],"evidence":[{"field":"","source":"","note":"","quote":""}]}.',
-      'fieldReviews باید دقیقاً برای هر ۱۲ فیلد یک مورد داشته باشد. در suggestions فقط فیلدهای قابل اصلاح را بیاور. اگر برای فیلدی suggestion می‌دهی، status آن باید needs_update باشد و همان پیشنهاد در suggestions نیز قرار گیرد.',
+      'fieldReviews باید دقیقاً برای هر ۱۳ فیلد یک مورد داشته باشد. در suggestions فقط فیلدهای قابل اصلاح را بیاور. اگر برای فیلدی suggestion می‌دهی، status آن باید needs_update باشد و همان پیشنهاد در suggestions نیز قرار گیرد.',
       'descriptionDecision فقط بر اساس ارزیابی descriptionFa تعیین شود: adequate یعنی keep، needs_update همراه پیشنهاد مستند یعنی revise، و unverified یا missing یعنی insufficient_evidence.',
     ].join('\n');
 
@@ -255,20 +367,6 @@ export async function POST(request: NextRequest) {
         if (!sourcesByUrl.has(url)) sourcesByUrl.set(url, [{ type: 'supplied_source_page', text: '' }]);
       }
     }
-    const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
-      name: ['imdb_title_metadata', 'omdb_title_metadata', 'imdb_title_suggestion', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata', 'ai_web_search', 'international_web_search'],
-      descriptionFa: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      summary: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      category: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      source: ['tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      country: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
-      style: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-      layout: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-      elements: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-      materials: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-      colors: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-      operationalCapacity: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-    };
     const normalizeQuote = (value: unknown) => cleanText(value, 500)
       .toLocaleLowerCase()
       .replace(/[“”"'‘’]/g, '')
@@ -371,7 +469,7 @@ export async function POST(request: NextRequest) {
       evidence,
       sourceUrl,
       sourceTitle: cleanText(sourceInfo.title, 300),
-      note: 'هر ۱۲ فیلد جداگانه ارزیابی شدند. وضعیت «تأییدنشده» به معنی درست یا کافی بودن اطلاعات نیست؛ پیشنهادها فقط با شواهد قابل مشاهده ارائه می‌شوند و هیچ تغییری خودکار اعمال نشده است.',
+      note: 'هر ۱۳ فیلد شامل قالب برنامه جداگانه ارزیابی شدند. وضعیت «تأییدنشده» به معنی درست یا کافی بودن اطلاعات نیست؛ پیشنهادها فقط با شواهد قابل مشاهده ارائه می‌شوند و هیچ تغییری خودکار اعمال نشده است.',
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[smart-assistant] analysis failed', error instanceof Error ? error.message : 'unknown');
@@ -382,6 +480,10 @@ export async function POST(request: NextRequest) {
         ? 'AI_QUOTA_EXCEEDED'
         : 'AI_ANALYSIS_FAILED';
     const status = code === 'AI_PROVIDER_NOT_CONFIGURED' ? 503 : code === 'AI_QUOTA_EXCEEDED' ? 429 : 502;
+    if (fallbackInput && ['AI_PROVIDER_NOT_CONFIGURED', 'AI_QUOTA_EXCEEDED', 'AI_INVALID_JSON', 'AI_EMPTY_RESPONSE', 'AI_REQUEST_FAILED', 'AI_CONTEXT_TOO_LARGE'].includes(code)) {
+      const fallback = await buildEvidenceFallback(fallbackInput.current, fallbackInput.sourceInfo, fallbackInput.sourceUrl);
+      return NextResponse.json(fallback, { headers: { 'Cache-Control': 'no-store' } });
+    }
     return NextResponse.json({
       error: code === 'AI_PROVIDER_NOT_CONFIGURED'
         ? 'اتصال رایگان Cloudflare Workers AI در این محیط تنظیم نشده است.'

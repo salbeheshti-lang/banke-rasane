@@ -68,7 +68,7 @@ const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
  * Returns the parsed map, or null when the LLM is unavailable / returned
  * something unparseable. Never throws.
  */
-const TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const TEXT_MODEL = '@cf/ibm-granite/granite-4.0-h-micro';
 type AIClient = { run: (model: string, input: Record<string, unknown>) => Promise<any> };
 
 function getAI() {
@@ -110,7 +110,7 @@ async function translateWithCloudflareAI(toTranslate: Record<string, string>): P
         { role: 'user', content: JSON.stringify(toTranslate) },
       ],
       temperature: 0.1,
-      max_tokens: 6000,
+      max_tokens: 4500,
     };
     let result: any;
     if (ai.kind === 'binding') {

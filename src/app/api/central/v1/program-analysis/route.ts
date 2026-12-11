@@ -5,7 +5,7 @@ import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 
 export const runtime = 'nodejs';
 
-const TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const TEXT_MODEL = '@cf/ibm-granite/granite-4.0-h-micro';
 const FIELDS = [
   ['name', 'نام برنامه'],
   ['descriptionFa', 'توضیحات فارسی'],
@@ -54,13 +54,62 @@ function parseResponse(result: any) {
 
 type AIConfiguration = NonNullable<ReturnType<typeof getAI>>;
 
+function buildRuleBasedAnalysis(current: Record<string, unknown>) {
+  const values = Object.fromEntries(FIELDS.map(([key]) => [key, safeText(current[key], 1600)]));
+  const present = FIELDS.filter(([key]) => values[key]);
+  const missing = FIELDS.filter(([key]) => !values[key]);
+  const fieldReviews = present.map(([field, label]) => ({
+    field,
+    label,
+    analysis: 'مقدار این فیلد ثبت شده است؛ در حالت جایگزینِ بدون مدل، فقط وجود داده بررسی شده و صحت محتوایی آن تأیید نشده است.',
+    strengths: [],
+    issues: [],
+    confidence: 'low',
+    suggestion: '',
+  }));
+  const recommendations: string[] = [];
+  if (!values.format) recommendations.push('قالب و ساختار برنامه را با ترتیب بخش‌ها و شیوه اجرای آن ثبت کنید؛ فعلاً اطلاعات کافی برای ارزیابی فرمت وجود ندارد.');
+  if (!values.source) recommendations.push('شبکه یا بستر پخش را از منبع معتبر تکمیل کنید.');
+  if (!values.country) recommendations.push('کشور مبدأ برنامه را با منبع معتبر مشخص کنید.');
+  if (!values.descriptionFa) recommendations.push('توضیحات فارسی مستند برنامه را تکمیل کنید.');
+  if (!values.summary) recommendations.push('خلاصه‌ای کوتاه و مستقل از توضیحات برنامه ثبت کنید.');
+  if (['style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity'].some(key => !values[key])) {
+    recommendations.push('برای ارزیابی دکور و بهره‌برداری، سبک، چیدمان، عناصر، مصالح، رنگ‌ها و ظرفیت را با داده واقعی تکمیل کنید.');
+  }
+  const productionReady = ['style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity'].every(key => !!values[key]);
+  return {
+    analysisAvailable: true,
+    provider: 'rule-based-fallback',
+    model: null,
+    overview: values.name
+      ? 'برنامه «' + values.name + '» در آرشیو ثبت شده است. این گزارش فقط کامل‌بودن اطلاعات و نقاط نیازمند تکمیل را بررسی می‌کند و جایگزین ارزیابی مدل هوش مصنوعی نیست.'
+      : 'اطلاعات برنامه دریافت شد، اما نام برنامه برای ارزیابی هویت آن ثبت نشده است.',
+    identityAssessment: values.name && values.descriptionFa
+      ? 'نام و توضیحات برنامه موجود است؛ تطبیق محتوایی و تمایز برنامه بدون مدل هوش مصنوعی تأیید نشده است.'
+      : 'برای شناخت هویت برنامه، نام و توضیحات فارسی معتبر لازم است.',
+    formatAssessment: values.format
+      ? 'فیلد فرمت ثبت شده است؛ جزئیات ترتیب بخش‌ها و سازوکار اجرا هنوز به ارزیابی محتوایی نیاز دارد.'
+      : 'فیلد فرمت خالی است؛ ساختار برنامه قابل ارزیابی نیست و نباید حدس زده شود.',
+    coherenceAssessment: 'در این حالت جایگزین، تناقض معنایی میان فیلدها ارزیابی نشده است؛ فقط وجود یا نبود داده بررسی شده است.',
+    productionAssessment: productionReady
+      ? 'اطلاعات پایه دکور و ظرفیت ثبت شده است؛ ارزیابی طراحی و امکان بهره‌برداری نیازمند تحلیل مدل است.'
+      : 'اطلاعات دکور یا ظرفیت ناقص است؛ درباره طراحی و امکان بهره‌برداری نتیجه‌گیری نمی‌شود.',
+    recommendations: recommendations.slice(0, 5),
+    fieldReviews,
+    suggestions: {},
+    warnings: ['سهمیه یا دسترسی رایگان مدل هوش مصنوعی در دسترس نبود؛ این گزارش یک چک‌لیست قطعیِ کامل‌بودن داده است، نه تحلیل هوش مصنوعی.'],
+    missing: missing.map(([key, label]) => label + ' ثبت نشده است.'),
+    note: 'هیچ فیلدی خودکار تغییر نکرده است. برای دریافت ارزیابی محتوایی کامل، پس از بازنشانی سهمیه رایگان دوباره تحلیل را اجرا کنید.',
+  };
+}
+
 async function requestAI(ai: AIConfiguration, input: Record<string, unknown>) {
   if (ai.kind === 'binding') {
     try {
       return await ai.ai.run(TEXT_MODEL, input);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (/quota|neurons|429|daily limit/i.test(message)) throw new Error('AI_QUOTA_EXCEEDED');
+      if (/quota|neurons|402|429|payment|billing|daily limit/i.test(message)) throw new Error('AI_QUOTA_EXCEEDED');
       throw error;
     }
   }
@@ -71,7 +120,7 @@ async function requestAI(ai: AIConfiguration, input: Record<string, unknown>) {
     cache: 'no-store',
     signal: AbortSignal.timeout(90_000),
   });
-  if (response.status === 429) throw new Error('AI_QUOTA_EXCEEDED');
+  if (response.status === 402 || response.status === 429) throw new Error('AI_QUOTA_EXCEEDED');
   if (!response.ok) throw new Error('AI_HTTP_' + response.status);
   const payload = await response.json() as any;
   if (payload.success === false) throw new Error('AI_REQUEST_FAILED');
@@ -100,9 +149,11 @@ export async function POST(request: NextRequest) {
   if (!rate) return NextResponse.json({ error: 'تعداد درخواست‌های تحلیل زیاد است؛ یک دقیقه دیگر دوباره تلاش کنید' },
     { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store, private' } });
 
+  let fallbackCurrent: Record<string, unknown> = {};
   try {
     const body = await request.json();
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
+    fallbackCurrent = current as Record<string, unknown>;
     const availableFields = FIELDS.filter(([key]) => safeText(current[key], 1600));
     if (availableFields.length === 0) {
       return NextResponse.json({ error: 'برای تحلیل، ابتدا اطلاعات قابل استناد برنامه را در فرم وارد یا از لینک دریافت کنید.' }, { status: 422 });
@@ -111,10 +162,7 @@ export async function POST(request: NextRequest) {
       key, { label, value: safeText(current[key], 1600) },
     ]));
     const ai = getAI();
-    if (!ai) return NextResponse.json({
-      error: 'اتصال Cloudflare Workers AI در این محیط تنظیم نشده است.',
-      code: 'AI_PROVIDER_NOT_CONFIGURED',
-    }, { status: 503 });
+    if (!ai) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
 
     const system = [
       'تو سرپرست ارزیابی محتوایی و تولید برنامه‌های تلویزیونی در سامانه تخصصی بانک رسانه هستی.',
@@ -139,7 +187,7 @@ export async function POST(request: NextRequest) {
         { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن.' },
       ],
       temperature: 0.15,
-      max_tokens: 8000,
+      max_tokens: 3500,
     };
     let parsed = parseResponse(await requestAI(ai, input));
     let nonPersianOutputRecovered = false;
@@ -217,11 +265,14 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     console.error('[program-analysis] failed', message);
+    if (/AI_QUOTA_EXCEEDED|AI_PROVIDER_NOT_CONFIGURED|AI_NON_PERSIAN_OUTPUT_UNSANITIZED|AI_INVALID_JSON|AI_EMPTY_RESPONSE|AI_REQUEST_FAILED/.test(message)) {
+      return NextResponse.json(buildRuleBasedAnalysis(fallbackCurrent), {
+        headers: { 'Cache-Control': 'no-store, private' },
+      });
+    }
     return NextResponse.json({
-      error: /quota|429/i.test(message)
-        ? 'سهمیه هوش مصنوعی در دسترس نیست یا به پایان رسیده است.'
-        : 'تحلیل متنی برنامه انجام نشد. تنظیمات اتصال هوش مصنوعی یا پاسخ مدل را بررسی کنید.',
+      error: 'تحلیل متنی برنامه انجام نشد. تنظیمات اتصال هوش مصنوعی یا پاسخ مدل را بررسی کنید.',
       code: 'AI_ANALYSIS_FAILED',
-    }, { status: /quota|429/i.test(message) ? 429 : 502 });
+    }, { status: 502 });
   }
 }

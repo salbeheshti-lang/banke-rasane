@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, access } from 'node:fs/promises';
 
 const source = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
 const filter = source.match(/const filter = '([^']+)';/)?.[1] || '';
@@ -10,5 +10,10 @@ assert.ok(!/scale=w=main_w/.test(filter), 'main_w is not a valid scale-filter va
 assert.ok(filter.includes('overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-36'));
 assert.ok(source.includes("'-map', '0:a?'"), 'source audio must be retained when present');
 assert.ok(source.includes("'-metadata', 'comment=bankresaneh-social-v1'"), 'branded MP4 marker must remain present');
+
+assert.ok(source.includes("loadBitmap('/banke-rasane-logo.png')"), 'browser MP4 must use the official BankResaneh logo asset');
+assert.ok(source.includes("loadBitmap('/client-logo-white.png')"), 'browser MP4 must use the official organization logo asset');
+await access(new URL('../public/banke-rasane-logo.png', import.meta.url));
+await access(new URL('../public/client-logo-white.png', import.meta.url));
 
 process.stdout.write('PASS: browser FFmpeg uses valid 16:9 logo scaling and retains audio and the branded marker.\n');

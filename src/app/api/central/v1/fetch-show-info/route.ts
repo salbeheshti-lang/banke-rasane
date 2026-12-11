@@ -3,6 +3,7 @@ import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } 
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { fixZwnj } from '@/lib/persian-text';
 import { translateWithGoogle } from '@/lib/translation-fallback';
+import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -41,11 +42,11 @@ const PERSIAN_RE = /[\u0600-\u06FF]/;
  */
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
-  if (!description || PERSIAN_RE.test(description)) return;
+  if (!description || (PERSIAN_RE.test(description) && !containsCjkText(description))) return;
   try {
     const env = getCloudflareContext().env as { AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> } };
     if (env.AI && typeof env.AI.run === 'function') {
-      const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+      const result = await env.AI.run('@cf/ibm-granite/granite-4.0-h-micro', {
         messages: [
           { role: 'system', content: [
             'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
@@ -61,7 +62,7 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
       const translated = typeof result === 'string' ? result
         : typeof result?.response === 'string' ? result.response
         : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
-      if (translated.trim() && PERSIAN_RE.test(translated)) {
+      if (translated.trim() && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
         info.description = fixZwnj(translated.trim());
         info.descriptionAutoTranslated = true;
         info.descriptionTranslationProvider = 'cloudflare-workers-ai';
@@ -71,21 +72,22 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
   } catch { /* fall back to the no-key public translator */ }
   try {
     const translated = await translateWithGoogle(description.slice(0, 5000));
-    if (translated && PERSIAN_RE.test(translated)) {
+    if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
       info.description = fixZwnj(translated);
       info.descriptionAutoTranslated = true;
       info.descriptionTranslationProvider = 'google-gtx-fallback';
     }
   } catch { /* preserve the source text if no valid Persian translation is available */ }
+  if (containsCjkText(info.description)) info.description = fixZwnj(stripCjkText(info.description));
 }
 
 async function ensurePersianFormat(info: Record<string, any>): Promise<void> {
   const format = typeof info?.format === 'string' ? info.format.trim() : '';
-  if (!format || PERSIAN_RE.test(format)) return;
+  if (!format || (PERSIAN_RE.test(format) && !containsCjkText(format))) return;
   try {
     const env = getCloudflareContext().env as { AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> } };
     if (env.AI && typeof env.AI.run === 'function') {
-      const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+      const result = await env.AI.run('@cf/ibm-granite/granite-4.0-h-micro', {
         messages: [
           { role: 'system', content: [
             'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
@@ -101,7 +103,7 @@ async function ensurePersianFormat(info: Record<string, any>): Promise<void> {
       const translated = typeof result === 'string' ? result
         : typeof result?.response === 'string' ? result.response
         : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
-      if (translated.trim() && PERSIAN_RE.test(translated)) {
+      if (translated.trim() && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
         info.format = fixZwnj(translated.trim());
         info.formatAutoTranslated = true;
         info.formatTranslationProvider = 'cloudflare-workers-ai';
@@ -111,12 +113,13 @@ async function ensurePersianFormat(info: Record<string, any>): Promise<void> {
   } catch { /* fall back to the no-key public translator */ }
   try {
     const translated = await translateWithGoogle(format.slice(0, 3500));
-    if (translated && PERSIAN_RE.test(translated)) {
+    if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
       info.format = fixZwnj(translated);
       info.formatAutoTranslated = true;
       info.formatTranslationProvider = 'google-gtx-fallback';
     }
   } catch { /* preserve the source format if no valid Persian translation is available */ }
+  if (containsCjkText(info.format)) info.format = fixZwnj(stripCjkText(info.format));
 }
 
 // Official programme artwork fallbacks keyed by the requested programme title,
@@ -144,7 +147,7 @@ function stripWikipediaMarkup(value: string): string {
 }
 
 function extractWikipediaInfoboxFormat(wikitext: string): string {
-  const aliases = /^(?:format|formats|programme\s*format|program\s*format|broadcast\s*format|فرمت|قالب)$/i;
+  const aliases = /^(?:format|formats|programme\s*format|program\s*format|broadcast\s*format|genre|type|show\s*type|فرمت|قالب|گونه)$/i;
   // Inspect top-level parameters only, so nested list/citation templates do not
   // truncate the value before the next infobox field.
   for (let start = wikitext.indexOf('{{'); start >= 0; start = wikitext.indexOf('{{', start + 2)) {
@@ -224,9 +227,9 @@ async function fetchWikipediaIntro(lang: string, pageTitle: string): Promise<str
     const page = Array.isArray(data?.query?.pages) ? data.query.pages[0] : Object.values(data?.query?.pages || {})[0] as any;
     const extract = typeof page?.extract === 'string' ? page.extract : '';
     return extract
-      .replace(/\\r\\n?/g, '\\n')
-      .replace(/[ \\t]+\\n/g, '\\n')
-      .replace(/\\n{3,}/g, '\\n\\n')
+      .replace(/\r\n?/g, '\n')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
       .trim()
       .slice(0, 5000);
   } catch {
@@ -243,8 +246,8 @@ async function fetchWikipediaSectionText(lang: string, pageTitle: string, accept
     if (!sectionsResponse?.ok) return '';
     const sectionsData = await sectionsResponse.json();
     const sections = Array.isArray(sectionsData?.parse?.sections) ? sectionsData.parse.sections : [];
-    const accepted = new Set(acceptedTitles.map(value => value.trim().toLocaleLowerCase()));
-    const section = sections.find((item: any) => accepted.has(String(item?.line || '').trim().toLocaleLowerCase()));
+    const accepted = new Set(acceptedTitles.map(value => normalizeTitle(value)));
+    const section = sections.find((item: any) => accepted.has(normalizeTitle(String(item?.line || ''))));
     if (!section || section.index === undefined) return '';
 
     const contentUrl = `https://${lang}.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(pageTitle)}&section=${encodeURIComponent(String(section.index))}&prop=wikitext&format=json&formatversion=2`;
@@ -256,7 +259,7 @@ async function fetchWikipediaSectionText(lang: string, pageTitle: string, accept
       : typeof contentData?.parse?.wikitext?.['*'] === 'string' ? contentData.parse.wikitext['*'] : '';
     if (!wikitext) return '';
     return wikitext
-      .split(/\\n\\s*\\n/)
+      .split(/\n\s*\n/)
       .map((paragraph: string) => stripWikipediaMarkup(paragraph))
       .filter(Boolean)
       .join('\n\n')

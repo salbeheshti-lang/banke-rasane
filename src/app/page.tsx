@@ -1444,6 +1444,7 @@ function HomeInner() {
           onOpenDrawer={() => setDrawerOpen(true)}
           talkShows={talkShows}
           genres={genres}
+          canEdit={canEdit}
         />
       )}
 
@@ -2110,10 +2111,16 @@ function DrawerMenu({
   const { t, lang } = useLang();
   const [genresExpanded, setGenresExpanded] = useState(true);
 
+  const canEditShows = !!currentUser && (
+    currentUser.isSuperAdmin === true ||
+    currentUser.role === 'manager' ||
+    (currentUser.role === 'admin' && Array.isArray(currentUser.permissions) &&
+      (currentUser.permissions.includes('add_shows') || currentUser.permissions.includes('edit_shows')))
+  );
   const navItems = [
     { key: 'dashboard', label: t('view.dashboard'), icon: 'home', desc: t('view.dashboard.desc') },
     { key: 'programs', label: t('view.programs'), icon: 'grid', desc: t('view.programs.desc') + ' — ' + (talkShows.length).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') + ' ' + t('dashboard.programs') },
-    { key: 'add', label: t('view.add'), icon: 'plus', desc: t('view.add.desc') },
+    ...(canEditShows ? [{ key: 'add', label: t('view.add'), icon: 'plus', desc: t('view.add.desc') }] : []),
     { key: 'reports', label: t('view.reports'), icon: 'reports', desc: t('view.reports.desc') },
     { key: 'suggestions', label: 'پیام به مدیر', icon: 'mail', desc: isAdmin ? 'مشاهده و پیگیری پیشنهادهای کاربران' : 'ارسال پیشنهاد و پیام به مدیر یا ادمین' },
   ] as const;
@@ -2419,6 +2426,7 @@ function MobileBottomNav({
   onOpenDrawer,
   talkShows,
   genres = GENRES,
+  canEdit,
 }: {
   currentView: string;
   onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions') => void;
@@ -2427,6 +2435,7 @@ function MobileBottomNav({
   onOpenDrawer: () => void;
   talkShows: TalkShow[];
   genres?: Genre[];
+  canEdit: boolean;
 }) {
   const { t, lang } = useLang();
   const [showGenres, setShowGenres] = useState(false);
@@ -2526,7 +2535,7 @@ function MobileBottomNav({
           <MobileNavBtn label="آرشیو" icon="home" active={currentView === 'dashboard'} onClick={() => onNavigate('dashboard')} />
           <MobileNavBtn label="برنامه‌ها" icon="grid" active={currentView === 'programs'} onClick={() => onNavigate('programs')} />
           <MobileNavBtn label={t('drawer.genres')} icon="genre" active={showGenres} onClick={() => setShowGenres(!showGenres)} highlight />
-          <MobileNavBtn label="افزودن" icon="plus" active={currentView === 'add'} onClick={() => onNavigate('add')} />
+          {canEdit && <MobileNavBtn label="افزودن" icon="plus" active={currentView === 'add'} onClick={() => onNavigate('add')} />}
           <MobileNavBtn label="خروج" icon="exit" active={false} onClick={onLogout} />
         </div>
       </nav>
@@ -5047,6 +5056,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       imdb: '',
       wikipedia: '',
       country: '',
+      format: '',
       decorIncluded: presetGenre?.id === 'decor',
       tags: [],
     }
@@ -5247,14 +5257,23 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const buildAssistantSourceInfo = (info: any, sourceUrl: string) => {
-    const sources = Array.isArray(info?.research?.sources)
-      ? info.research.sources.slice(0, 6).map((source: any) => ({
-          type: String(source?.type || 'unknown').slice(0, 80),
-          url: String(source?.url || '').slice(0, 1500),
-          title: String(source?.title || '').slice(0, 300),
-          text: String(source?.text || '').slice(0, 1400),
-        }))
+    // Prioritize structured records so search snippets cannot crowd them out.
+    const sourcePriority: Record<string, number> = {
+      imdb_title_metadata: 0, omdb_title_metadata: 1, tv_catalogue: 2,
+      wikipedia: 3, wikidata: 4, international_page_reader: 5,
+      international_page_metadata: 6, wikimedia_commons_decor: 7,
+      ai_web_search: 8, international_web_search: 9,
+    };
+    const rankedSources = Array.isArray(info?.research?.sources)
+      ? [...info.research.sources].sort((a: any, b: any) =>
+          (sourcePriority[String(a?.type || '')] ?? 50) - (sourcePriority[String(b?.type || '')] ?? 50))
       : [];
+    const sources = rankedSources.slice(0, 8).map((source: any) => ({
+      type: String(source?.type || 'unknown').slice(0, 80),
+      url: String(source?.url || '').slice(0, 1500),
+      title: String(source?.title || '').slice(0, 300),
+      text: String(source?.text || '').slice(0, 2200),
+    }));
     const rawFacts = info?.research?.facts && typeof info.research.facts === 'object'
       ? Object.entries(info.research.facts).slice(0, 16)
       : [];
@@ -5268,9 +5287,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (!url || !text) return;
       const existing = sources.find((source: any) => source.type === type && source.url === url);
       if (existing) {
-        existing.text = [text, existing.text].filter(Boolean).join('\n\n').slice(0, 1400);
-      } else if (sources.length < 8) {
-        sources.push({ type, url, title: title.slice(0, 300), text: text.slice(0, 1400) });
+        existing.text = [text, existing.text].filter(Boolean).join('\n\n').slice(0, 2200);
+      } else if (sources.length < 10) {
+        sources.push({ type, url, title: title.slice(0, 300), text: text.slice(0, 2200) });
       }
     };
     const researchFacts = info?.research?.facts || {};
@@ -5279,16 +5298,26 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       [researchFacts.wikipediaFormatSection, researchFacts.wikipediaFormat, researchFacts.wikipediaExtract].filter(Boolean).join('\n\n'),
     );
     addStructuredEvidence('wikidata', researchFacts.wikidataUrl, 'توضیح ساختاریافته ویکی‌داده', researchFacts.wikidataDescription);
-    const selectedUrl = String(sourceUrl || info?.imdbUrl || info?.wikiUrl || '').slice(0, 1500);
-    return {
+    sources.sort((a: any, b: any) =>
+      (sourcePriority[String(a?.type || '')] ?? 50) - (sourcePriority[String(b?.type || '')] ?? 50));
+    const selectedUrl = String(sourceUrl || info?.imdbUrl || info?.wikiUrl || '').slice(0, 1000);
+    const result = {
       title: String(info?.title || '').slice(0, 300),
-      imdbUrl: String(info?.imdbUrl || '').slice(0, 1500),
-      wikipediaUrl: String(info?.wikiUrl || info?.wikipediaUrl || '').slice(0, 1500),
+      imdbUrl: String(info?.imdbUrl || '').slice(0, 1000),
+      wikipediaUrl: String(info?.wikiUrl || info?.wikipediaUrl || '').slice(0, 1000),
       url: selectedUrl,
       sourceUrl: selectedUrl,
       facts,
       research: { sources },
     };
+    // Keep source context below the API payload ceiling even when a show has
+    // unusually long descriptions and many imported reference pages.
+    const sourceInfoSize = () => new TextEncoder().encode(JSON.stringify(result)).byteLength;
+    while (sourceInfoSize() > 10_000 && result.research.sources.length > 3) result.research.sources.pop();
+    if (sourceInfoSize() > 10_000) {
+      for (const source of result.research.sources) source.text = String(source.text || '').slice(0, 800);
+    }
+    return result;
   };
   const handleAutoFetch = async () => {
     const nameQuery = String(form.name || '').trim();
@@ -5544,7 +5573,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         body: JSON.stringify({
           current: {
             name: form.name, descriptionFa: form.descriptionFa, summary: form.summary,
-            category: form.category, source: form.source, country: form.country,
+            category: form.category, source: form.source, country: form.country, format: form.format,
             style: form.style, layout: form.layout, elements: form.elements,
             materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
           },
@@ -5581,7 +5610,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const applySmartAssistantSuggestions = () => {
     if (!smartAssistantPreview) return;
     const allowedFields = new Set([
-      'name', 'descriptionFa', 'summary', 'category', 'source', 'country',
+      'name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'format',
       'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity',
     ]);
     const entries = Object.entries(smartAssistantPreview.suggestions || {})
@@ -5738,6 +5767,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
 #بانک_رسانه #تاک‌شو`;
     }
+    // Normalize the programme format field for both new and legacy records.
+    if (typeof finalForm.format !== 'string') finalForm.format = '';
     // Ensure images and tags arrays exist
     if (!finalForm.images) finalForm.images = [];
     if (!finalForm.programImages) finalForm.programImages = [];
