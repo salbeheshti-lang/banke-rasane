@@ -7,7 +7,7 @@ const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'page.tsx'
 const assistant = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'smart-assistant', 'route.ts'), 'utf8');
 const centralAssistant = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'smart-assistant', 'route.ts'), 'utf8');
 
-assert.match(page, /fetchWithSessionRecovery\('\/api\/smart-assistant'/, 'Add/Edit UI must call the evidence-grounded Smart Assistant endpoint');
+assert.match(page, /fetchWithSessionRecovery\(usesCentralApi\(\) \? '\/api\/central\/v1\/smart-assistant' : '\/api\/smart-assistant'/, 'Add/Edit UI must use central D1 Smart Assistant on Cloudflare and preserve the legacy endpoint elsewhere');
 assert.match(page, /buildAssistantSourceInfo\(info, fetchUrl\)/, 'metadata research sources must be retained for assistant review');
 assert.match(page, /sourceInfo,\s*sourceUrl/, 'the UI must send source evidence and the selected source URL');
 assert.match(page, /applySmartAssistantSuggestions/, 'suggestions must require an explicit user approval action');
