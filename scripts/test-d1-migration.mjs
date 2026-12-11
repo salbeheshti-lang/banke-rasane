@@ -6,6 +6,7 @@ const db = new Database(':memory:');
 try {
   db.exec(readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../migrations/0002_central_import_parity.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../migrations/0006_social_discovery_rate_limits.sql', import.meta.url), 'utf8'));
 
   const columns = (table) => new Set(
     db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name)
@@ -18,6 +19,7 @@ try {
   );
   assert.ok(tables.has('central_migration_runs'), 'migration run ledger must exist');
   assert.ok(tables.has('central_migration_chunks'), 'chunk idempotency ledger must exist');
+  assert.ok(tables.has('social_discovery_rate_limits'), 'social channel discovery rate limits must exist');
 
   const runColumns = columns('central_migration_runs');
   for (const name of ['migration_id', 'source_counts_json', 'source_manifest_sha256', 'status']) {
