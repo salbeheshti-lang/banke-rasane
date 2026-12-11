@@ -48,7 +48,8 @@
     "test:central-auth": "node scripts/test-central-auth-proof.mjs",
     "test:central-shows": "bun scripts/test-central-shows.ts",
     "test:central-social-crypto": "bun scripts/test-central-social-crypto.mjs",
-    "test:central-b2-presign": "bun scripts/test-central-b2-presign.mjs"
+    "test:central-b2-presign": "bun scripts/test-central-b2-presign.mjs",
+    "test:central-show-response": "bun scripts/test-central-show-response.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
