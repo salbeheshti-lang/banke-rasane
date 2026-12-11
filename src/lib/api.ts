@@ -492,21 +492,6 @@ export const api = {
   async deleteUserCentral(id: number) {
     return centralRequest('/users/' + id, { method: 'DELETE' });
   },
-undefined
-    if (token) {
-      try {
-        await fetch(getApiUrl('api/auth/logout'), {
-          method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ token }),
-        });
-      } catch {}
-    }
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem(USER_CACHE_KEY);
-    }
-  },
-undefined
   async getAllShows() {
     if (usesCentralApi()) return api.getAllShowsCentral();
     const all: any[] = [];
