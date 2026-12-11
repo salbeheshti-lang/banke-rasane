@@ -21,6 +21,7 @@ const apiClient = read('src/lib/api.ts');
 const centralReportSettings = read('src/app/api/central/v1/settings/report/route.ts');
 const centralReportLogo = read('src/app/api/central/v1/settings/logo/route.ts');
 const centralProgramAnalysis = read('src/app/api/central/v1/program-analysis/route.ts');
+const centralSocialPublish = read('src/app/api/central/v1/social-bot/publish/route.tsx');
 
 assert.ok(pdfClient.includes('function cleanCategory') && pdfClient.includes('0-9۰-۹٠-٩'), 'Browser PDF strips all category numeral systems');
 assert.ok(pdfRoute.includes('0-9۰-۹٠-٩'), 'Server PDF strips all category numeral systems');
@@ -44,6 +45,11 @@ assert.ok(centralReportSettings.includes("setting_key = 'report_settings'") && c
 assert.ok(apiClient.includes('getReportSettingsCentral') && apiClient.includes('updateReportSettingsCentral'), 'Central report settings client methods are exposed without switching the UI');
 assert.ok(centralProgramAnalysis.includes('authenticateCentralRequest') && centralProgramAnalysis.includes("user.role !== 'manager'") && centralProgramAnalysis.includes('program_analysis_rate_limits') && centralProgramAnalysis.includes("'@cf/meta/llama-3.3-70b-instruct-fp8-fast'"), 'Central narrative analysis uses D1 auth, manager/admin authorization, per-user quota and Workers AI');
 assert.ok(apiClient.includes('analyzeProgramNarrativeCentral'), 'Central narrative programme analysis client method is exposed without switching the UI');
+assert.ok(centralSocialPublish.includes('authenticateCentralRequest') && centralSocialPublish.includes('social_official_publishers') && centralSocialPublish.includes('social_publish_rate_limits'), 'Central social publishing authenticates, enforces official publisher designation and applies rate limits');
+assert.ok(centralSocialPublish.includes('decryptSocialToken') && centralSocialPublish.includes('socialTokenFingerprint') && centralSocialPublish.includes('getSocialEncryptionKey'), 'Central social publishing decrypts only the caller-authorized encrypted bot credential and verifies its fingerprint');
+assert.ok(centralSocialPublish.includes('ImageResponse') && centralSocialPublish.includes('D8B36A') && centralSocialPublish.includes('banke-rasane-logo.png') && centralSocialPublish.includes('client-logo-white.png'), 'Central social publishing creates a Worker-native branded 16:9 cover with the two official logos and gold frame');
+assert.ok(centralSocialPublish.includes("'/sendPhoto'") && centralSocialPublish.includes("'/sendMessage'") && centralSocialPublish.includes('captionLimit') && centralSocialPublish.includes('501'), 'Central social publishing sends one photo or one text post, enforces platform caption limits and refuses unbranded video fallback');
+assert.ok(apiClient.includes('publishSocialCentral'), 'Central social publishing client method is exposed without switching the UI');
 assert.ok(centralReportLogo.includes('presignB2') && centralReportLogo.includes('verifyB2ObjectSha256') && centralReportLogo.includes('MAX_LOGO_BYTES') && centralReportLogo.includes("media_type = 'images'"), 'Central report logo is size-limited, stored in B2 and verified by actual SHA-256 before use');
 assert.ok(centralReportLogo.includes("hasCentralPermission(user, 'export_reports')") && centralReportLogo.includes("hasCentralPermission(user, 'manage_settings')"), 'Central report logo reads preserve viewer export access while writes require manager-controlled settings permission');
 
