@@ -14,8 +14,11 @@ const json = (body: unknown, status = 200) => Response.json(body, {
 });
 
 export async function POST(request: Request) {
-  const env = getCloudflareContext().env as { BANKRESANEH_QA_RESET_TOKEN?: string };
-  const expected = env.BANKRESANEH_QA_RESET_TOKEN || '';
+  const context = getCloudflareContext();
+  const env = context.env as { BANKRESANEH_QA_RESET_TOKEN?: string };
+  // OpenNext exposes Worker bindings through context.env. The compatibility flag
+  // also mirrors bindings into process.env; use it as a defensive fallback.
+  const expected = env.BANKRESANEH_QA_RESET_TOKEN || process.env.BANKRESANEH_QA_RESET_TOKEN || '';
   const supplied = request.headers.get('x-qa-reset-token') || '';
   if (!/^[a-f0-9]{64}$/i.test(expected) || !/^[a-f0-9]{64}$/i.test(supplied) ||
       !timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(supplied, 'hex'))) {
