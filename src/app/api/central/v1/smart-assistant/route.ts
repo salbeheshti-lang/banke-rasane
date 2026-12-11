@@ -90,7 +90,7 @@ async function buildEvidenceFallback(
       if (translated && /[\u0600-\u06FF]/.test(translated)) translatedPlot = fixZwnj(translated.trim()).slice(0, 5000);
     } catch { /* translation fallback is optional; do not invent content */ }
   }
-  if (translatedPlot && !cleanText(current.descriptionFa, 5000)) {
+  if (translatedPlot && cleanText(current.descriptionFa, 5000).length < 120) {
     suggestions.descriptionFa = translatedPlot;
     evidence.push({ field: 'descriptionFa', source: plot!.source, note: 'ترجمهٔ فارسی متن Plot/Description؛ نقل‌قول انگلیسی مبنای ترجمه است.', quote: plot!.quote });
   }
@@ -221,7 +221,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
     const payload = await response.json() as { result?: unknown; success?: boolean; errors?: unknown[] };
     if (payload.success === false) {
       const details = JSON.stringify(payload.errors || []);
-      if (/quota|neurons|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
+      if (/quota|neurons|402|payment|billing|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
       throw new Error('AI_PROVIDER_REQUEST_FAILED');
     }
     result = payload.result;
@@ -276,7 +276,6 @@ export async function POST(request: NextRequest) {
   let fallbackInput: { current: Record<string, unknown>; sourceInfo: Record<string, any>; sourceUrl: string } | null = null;
 
   try {
-    if (!config) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
     const body = await request.json();
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
@@ -289,6 +288,7 @@ export async function POST(request: NextRequest) {
     if (!String(current.name || '').trim() && !String(sourceInfo.title || '').trim()) {
       return NextResponse.json({ error: 'ابتدا نام برنامه یا لینک معتبر منبع را وارد کنید.' }, { status: 400 });
     }
+    if (!config) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
 
     const systemPrompt = [
       'تو دستیار پژوهشی و ارزیاب کیفیت آرشیو تخصصی برنامه‌های تلویزیونی «بانک رسانه» هستی.',
