@@ -23,6 +23,9 @@ jobs:
       WORKER_NAME: bankresaneh-visual-preview-qa
       WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Verify target is isolated QA only
         shell: bash
         run: |
@@ -30,9 +33,6 @@ jobs:
           test "$GITHUB_REF" = "refs/heads/feat/d1-central-api-first-slice-2026-12-11"
           test -n "$CLOUDFLARE_API_TOKEN"
           node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));if(c.name!=='bankresaneh-visual-preview-qa'||c.d1_databases?.[0]?.database_name!=='bankresaneh-central-qa'||c.d1_databases?.[0]?.database_id!=='aba67e74-fc32-4d6c-b24e-d63df652d733')throw Error('Refusing deployment: Wrangler config is not the approved isolated QA target');console.log('Verified QA Worker and QA D1 target.');"
-
-      - name: Checkout
-        uses: actions/checkout@v4
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
