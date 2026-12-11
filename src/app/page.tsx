@@ -1444,6 +1444,7 @@ function HomeInner() {
           onOpenDrawer={() => setDrawerOpen(true)}
           talkShows={talkShows}
           genres={genres}
+          canEdit={canEdit}
         />
       )}
 
@@ -2110,10 +2111,16 @@ function DrawerMenu({
   const { t, lang } = useLang();
   const [genresExpanded, setGenresExpanded] = useState(true);
 
+  const canEditShows = !!currentUser && (
+    currentUser.isSuperAdmin === true ||
+    currentUser.role === 'manager' ||
+    (currentUser.role === 'admin' && Array.isArray(currentUser.permissions) &&
+      (currentUser.permissions.includes('add_shows') || currentUser.permissions.includes('edit_shows')))
+  );
   const navItems = [
     { key: 'dashboard', label: t('view.dashboard'), icon: 'home', desc: t('view.dashboard.desc') },
     { key: 'programs', label: t('view.programs'), icon: 'grid', desc: t('view.programs.desc') + ' — ' + (talkShows.length).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') + ' ' + t('dashboard.programs') },
-    { key: 'add', label: t('view.add'), icon: 'plus', desc: t('view.add.desc') },
+    ...(canEditShows ? [{ key: 'add', label: t('view.add'), icon: 'plus', desc: t('view.add.desc') }] : []),
     { key: 'reports', label: t('view.reports'), icon: 'reports', desc: t('view.reports.desc') },
     { key: 'suggestions', label: 'پیام به مدیر', icon: 'mail', desc: isAdmin ? 'مشاهده و پیگیری پیشنهادهای کاربران' : 'ارسال پیشنهاد و پیام به مدیر یا ادمین' },
   ] as const;
@@ -2419,6 +2426,7 @@ function MobileBottomNav({
   onOpenDrawer,
   talkShows,
   genres = GENRES,
+  canEdit,
 }: {
   currentView: string;
   onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions') => void;
@@ -2427,6 +2435,7 @@ function MobileBottomNav({
   onOpenDrawer: () => void;
   talkShows: TalkShow[];
   genres?: Genre[];
+  canEdit: boolean;
 }) {
   const { t, lang } = useLang();
   const [showGenres, setShowGenres] = useState(false);
@@ -2526,7 +2535,7 @@ function MobileBottomNav({
           <MobileNavBtn label="آرشیو" icon="home" active={currentView === 'dashboard'} onClick={() => onNavigate('dashboard')} />
           <MobileNavBtn label="برنامه‌ها" icon="grid" active={currentView === 'programs'} onClick={() => onNavigate('programs')} />
           <MobileNavBtn label={t('drawer.genres')} icon="genre" active={showGenres} onClick={() => setShowGenres(!showGenres)} highlight />
-          <MobileNavBtn label="افزودن" icon="plus" active={currentView === 'add'} onClick={() => onNavigate('add')} />
+          {canEdit && <MobileNavBtn label="افزودن" icon="plus" active={currentView === 'add'} onClick={() => onNavigate('add')} />}
           <MobileNavBtn label="خروج" icon="exit" active={false} onClick={onLogout} />
         </div>
       </nav>
