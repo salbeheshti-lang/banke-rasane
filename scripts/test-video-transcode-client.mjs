@@ -16,7 +16,7 @@ assert.ok(proxy.includes("'ffmpeg-core.js'") && proxy.includes("'ffmpeg-core.was
 
 assert.ok(source.includes("loadBitmap('/banke-rasane-logo.png')"), 'browser MP4 must use the official BankResaneh logo asset');
 assert.ok(source.includes("loadBitmap('/client-logo-white.png')"), 'browser MP4 must use the official organization logo asset');
-assert.ok(source.includes('loadConfiguredOrganizationLogo()') && source.includes('/api/central/v1/settings/logo'), 'browser MP4 must use the same configured organization logo as the still cover when central storage is active');
+assert.ok(source.includes('loadOfficialOrganizationLogo()') && source.includes('CLIENT_BRANDING.logoWhitePath') && source.includes('CLIENT_BRANDING.logoColorPath'), 'browser MP4 must use the official organization logo with the color asset as fallback');
 assert.ok(source.includes('strip.width = 398; strip.height = 84') && source.includes('context.drawImage(second, 208, 0)'), 'video logo strip must use the close 18-pixel gap between the two official marks');
 await access(new URL('../public/banke-rasane-logo.png', import.meta.url));
 await access(new URL('../public/client-logo-white.png', import.meta.url));
