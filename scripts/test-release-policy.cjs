@@ -127,7 +127,7 @@ assert(centralPublish.includes('format: row.format') && centralPublish.includes(
 assert(centralPublish.includes("inset: 9, border: '2px solid #D6AE52'") && centralPublish.includes('bottom: 18') && centralPublish.includes('gap: 16') && centralPublish.includes('width: 115, height: 40'), 'central publish cover must match the thin gold frame and compact two-logo preview layout');
 assert(!centralPublish.includes('rgba(0,0,0,0.46)'), 'central publish cover must not darken the full-brightness programme photo');
 assert(videoClient.includes('CLIENT_BRANDING.logoWhitePath') && videoClient.includes('CLIENT_BRANDING.logoColorPath') && videoClient.includes('loadOfficialOrganizationLogo()'), 'social-video branding must use the official organization logo and its color fallback');
-assert(videoClient.includes('strip.width = 398; strip.height = 84') && videoClient.includes('context.drawImage(second, 208, 0)'), 'social-video logos must use the approved close 18-pixel spacing');
+assert(videoClient.includes('strip.width = 385; strip.height = 84') && videoClient.includes('context.drawImage(second, 195, 0)'), 'social-video logos must use the tighter five-pixel spacing');
 
 const configGetStart = socialConfig.indexOf('export async function GET');
 const configGetEnd = socialConfig.indexOf('export async function POST', configGetStart);
