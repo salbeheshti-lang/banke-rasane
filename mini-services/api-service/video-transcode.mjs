@@ -150,6 +150,7 @@ export async function brandVideoForSocial(input, logoStrip) {
       '-metadata:s:v:0', 'rotate=0',
       '-pix_fmt', 'yuv420p', '-profile:v', 'high',
       '-c:a', 'aac', '-b:a', '128k',
+      '-shortest',
       '-movflags', '+faststart', '-f', 'mp4', outputPath,
     ];
     let stderr = '';
