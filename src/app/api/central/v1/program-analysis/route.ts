@@ -85,7 +85,7 @@ function hasUnsupportedDecorClaim(value: string): boolean {
 function isPlausibleDecorFieldValue(value: unknown, contentValues: string[]): boolean {
   const text = safeText(value, 1600);
   if (!text || text.length > 700 || copiesSourceText(text, contentValues)) return false;
-  if (/برنامه تلویزیونی.{0,100}(?:از سال|شبکه|پخش|میزبانی)|شبکه\s*NBC|از سال\s*\d{4}|hosted by|aired on|since 19\\d{2}/i.test(text)) return false;
+  if (/برنامه تلویزیونی.{0,100}(?:از سال|شبکه|پخش|میزبانی)|شبکه\s*NBC|از سال\s*\d{4}|hosted by|aired on|since 19\d{2}/i.test(text)) return false;
   return true;
 }
 
