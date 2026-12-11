@@ -77,6 +77,7 @@ export async function POST(request: Request) {
   const key = 'media/images/' + id + '.' + extension;
   const now = Math.floor(Date.now() / 1000);
   let uploaded = false;
+  let registered = false;
 
   try {
     const reservation = await db.prepare(
@@ -103,6 +104,7 @@ export async function POST(request: Request) {
     await db.prepare(
       "INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, 'images', ?, ?, ?, ?, ?, NULL)",
     ).bind(id, key, mime, bytes.byteLength, checksum, user.id, now).run();
+    registered = true;
     await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run();
     await db.prepare(
       'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -118,6 +120,7 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
     await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run().catch(() => {});
+    if (registered) await db.prepare('UPDATE media_objects SET deleted_at = ? WHERE id = ?').bind(Math.floor(Date.now() / 1000), id).run().catch(() => {});
     if (uploaded) await deleteB2Object(key).catch(() => {});
     console.error('[central-media-import] upload failed', error);
     return fail('ثبت تصویر در فضای رسانه مرکزی ناموفق بود؛ دوباره تلاش کنید', 503);
