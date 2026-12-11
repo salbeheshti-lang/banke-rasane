@@ -14,12 +14,9 @@ assert.ok(source.includes("'/api/ffmpeg'"), 'Cloudflare must load FFmpeg core fr
 const proxy = await readFile(new URL('../src/app/api/ffmpeg/[asset]/route.ts', import.meta.url), 'utf8');
 assert.ok(proxy.includes("'ffmpeg-core.js'") && proxy.includes("'ffmpeg-core.wasm'") && proxy.includes('FFMPEG_CORE_UNAVAILABLE'), 'same-origin FFmpeg proxy must allow only the pinned core assets and report safe failures');
 
-assert.ok(source.includes("loadBitmap('/banke-rasane-logo.png')"), 'browser MP4 must use the official BankResaneh logo asset');
-assert.ok(source.includes("return loadBitmap('/client-logo-white.png')"), 'browser MP4 must use the exact same organization logo asset as the still cover');
-assert.ok(!source.includes('CLIENT_BRANDING.logoWhitePath') && !source.includes('CLIENT_BRANDING.logoColorPath'), 'browser MP4 must not substitute a configurable organization logo that changes visible spacing');
-assert.ok(source.includes('const gap = 16') && source.includes('strip.width = 115 + 115 + gap') && source.includes('strip.height = 40') && source.includes('context.drawImage(second, 115 + gap'), 'browser video must use the exact two 115×40 slots and 16px gap of the central still cover');
-assert.ok(source.includes('Math.min(115 / bitmap.width, 40 / bitmap.height)'), 'video logo images must use the same object-fit:contain sizing as the central still cover');
-assert.ok(!source.includes('getImageData') && !source.includes('minX = Math.min'), 'video logos must retain the source transparent padding, matching the still-cover renderer');
+assert.ok(source.includes("import { composeSocialBrandLockup } from '@/lib/social-cover'") && source.includes('composeSocialBrandLockup(organizationLogo, 1280, 720)'), 'browser MP4 must reuse the exact same lockup renderer as the visible still cover');
+assert.ok(source.includes("image.src = '/client-logo-white.png'"), 'browser MP4 must use the official organization logo asset');
+assert.ok(!source.includes('makeLogoSlot') && !source.includes('const gap = 16'), 'video exporter must not maintain a separate logo sizing or spacing implementation');
 await access(new URL('../public/banke-rasane-logo.png', import.meta.url));
 await access(new URL('../public/client-logo-white.png', import.meta.url));
 
