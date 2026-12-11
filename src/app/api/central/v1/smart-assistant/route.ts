@@ -3,6 +3,7 @@ import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } 
 import { fixZwnj } from '@/lib/persian-text';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { translateWithGoogle } from '@/lib/translation-fallback';
+import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 
 export const runtime = 'nodejs';
 
@@ -87,7 +88,9 @@ async function buildEvidenceFallback(
   if (plot && (!cleanText(current.descriptionFa, 5000) || cleanText(current.descriptionFa, 5000).length < 120)) {
     try {
       const translated = await translateWithGoogle(plot.value.slice(0, 3500));
-      if (translated && /[\u0600-\u06FF]/.test(translated)) translatedPlot = fixZwnj(translated.trim()).slice(0, 5000);
+      if (translated && /[\u0600-\u06FF]/.test(translated) && !containsCjkText(translated)) {
+        translatedPlot = fixZwnj(stripCjkText(translated).trim()).slice(0, 5000);
+      }
     } catch { /* translation fallback is optional; do not invent content */ }
   }
   if (translatedPlot && cleanText(current.descriptionFa, 5000).length < 120) {
