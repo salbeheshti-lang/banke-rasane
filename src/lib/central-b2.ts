@@ -74,9 +74,15 @@ async function signatureKey(secret: string, date: string, region: string): Promi
   return hmac(serviceKey, 'aws4_request');
 }
 
-export async function presignB2(method: 'GET' | 'PUT', key: string, mime = '', checksum = '', expiresSeconds = 600): Promise<string> {
-  const cfg = await getB2Config();
-  const now = new Date();
+export async function buildB2PresignedUrl(
+  method: 'GET' | 'PUT',
+  key: string,
+  mime: string,
+  checksum: string,
+  expiresSeconds: number,
+  cfg: { endpoint: URL; bucket: string; region: string; keyId: string; applicationKey: string },
+  now = new Date(),
+): Promise<{ url: string; canonicalRequest: string; signedHeaders: string }> {
   const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, '');
   const timestamp = amzDate(now);
   const scope = dateStamp + '/' + cfg.region + '/s3/aws4_request';
@@ -89,17 +95,31 @@ export async function presignB2(method: 'GET' | 'PUT', key: string, mime = '', c
     ['X-Amz-Expires', String(expiresSeconds)],
     ['X-Amz-SignedHeaders', signedHeaders],
   ];
-  // Metadata and content type are bound into the URL so the browser cannot
-  // silently upload an object with a different declared checksum or MIME type.
+  let canonicalHeaders = 'host:' + cfg.endpoint.host + '\\n';
   if (method === 'PUT') {
-    if (!mime || !checksum) throw new Error('MIME type and SHA-256 are required for upload signing');
-    entries.push(['response-content-type', mime]);
+    const normalizedMime = mime.trim().toLowerCase();
+    const normalizedChecksum = checksum.trim().toLowerCase();
+    if (!normalizedMime || !/^[a-f0-9]{64}$/.test(normalizedChecksum)) {
+      throw new Error('A valid MIME type and SHA-256 are required for upload signing');
+    }
+    // SigV4 requires a canonical value for every header named in
+    // X-Amz-SignedHeaders, in the same sorted order. Omitting either value
+    // produces a presigned URL that B2 rejects with SignatureDoesNotMatch.
+    canonicalHeaders = 'content-type:' + normalizedMime + '\\n' +
+      'host:' + cfg.endpoint.host + '\\n' +
+      'x-amz-meta-sha256:' + normalizedChecksum + '\\n';
   }
   const query = canonicalQuery(entries);
-  const canonicalRequest = [method, uri, query, 'host:' + cfg.endpoint.host + '\n', signedHeaders, 'UNSIGNED-PAYLOAD'].join('\n');
-  const stringToSign = ['AWS4-HMAC-SHA256', timestamp, scope, await sha256(canonicalRequest)].join('\n');
+  const canonicalRequest = [method, uri, query, canonicalHeaders, signedHeaders, 'UNSIGNED-PAYLOAD'].join('\\n');
+  const stringToSign = ['AWS4-HMAC-SHA256', timestamp, scope, await sha256(canonicalRequest)].join('\\n');
   const signature = hex(await hmac(await signatureKey(cfg.applicationKey, dateStamp, cfg.region), stringToSign));
-  return cfg.endpoint.origin + uri + '?' + query + '&X-Amz-Signature=' + signature;
+  return { url: cfg.endpoint.origin + uri + '?' + query + '&X-Amz-Signature=' + signature, canonicalRequest, signedHeaders };
+}
+
+export async function presignB2(method: 'GET' | 'PUT', key: string, mime = '', checksum = '', expiresSeconds = 600): Promise<string> {
+  const cfg = await getB2Config();
+  const result = await buildB2PresignedUrl(method, key, mime, checksum, expiresSeconds, cfg);
+  return result.url;
 }
 
 export async function b2Head(key: string): Promise<{ size: number; mime: string; checksum: string } | null> {
