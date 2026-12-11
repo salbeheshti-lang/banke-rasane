@@ -133,7 +133,8 @@ const configGetEnd = socialConfig.indexOf('export async function POST', configGe
 const configGet = socialConfig.slice(configGetStart, configGetEnd);
 assert(configGetStart >= 0 && configGetEnd > configGetStart, 'central social bot configuration must expose the GET endpoint used by the publish UI');
 assert(configGet.includes('social_official_publishers') && configGet.includes("user.role === 'manager'") && configGet.includes('canPublishOfficial'), 'official bot metadata must be visible only to the manager and manager-designated publishers');
-assert(configGet.includes('WHERE user_id = ? AND is_primary = 0') && configGet.includes('WHERE is_primary = 1'), 'configuration lookup must return the caller personal bot and authorised primary bot separately');
+assert(configGet.includes('WHERE user_id = ? ORDER BY platform') && configGet.includes('WHERE is_primary = 1'), 'configuration lookup must return the caller saved bot and authorised primary bot separately');
+assert(configGet.includes('canDesignatePrimary') && configGet.includes('eligibleAdmins') && configGet.includes('officialPublishers'), 'manager bot settings must receive primary designation and official-publisher management metadata');
 assert(!configGet.includes('token_ciphertext') && !configGet.includes('token_iv') && !configGet.includes('token_auth_tag'), 'configuration GET must never return encrypted bot credentials');
 
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
