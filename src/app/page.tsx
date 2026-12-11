@@ -8040,11 +8040,11 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       }
     }
     let organizationLogoImage: HTMLImageElement | null = null;
-    const organizationLogoCandidates = [
+    const organizationLogoCandidates: string[] = [
       organizationLogoPreviewUrl,
       CLIENT_BRANDING.logoWhitePath,
       CLIENT_BRANDING.logoColorPath,
-    ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
+    ].filter((value, index, values) => Boolean(value) && values.indexOf(value) === index);
     for (const logoSource of organizationLogoCandidates) {
       try {
         organizationLogoImage = await loadImage(logoSource);
