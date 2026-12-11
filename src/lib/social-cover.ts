@@ -122,10 +122,9 @@ function goldLinearGradient(ctx: CanvasRenderingContext2D, x0: number, y0: numbe
 }
 
 /**
- * The central Cloudflare publisher uses two fixed 115×40 contain slots,
- * a 16px gap and an 18px bottom offset. Keep this one primitive shared by
- * the browser still-cover preview and the video overlay so all three outputs
- * use identical source pixels, slot geometry and visible placement.
+ * The central Cloudflare publisher renders at 1280×720 with two fixed 115×40
+ * contain slots, a 16px gap and an 18px bottom offset. The full-frame browser
+ * preview and video overlay must use this same 1280×720 coordinate space.
  */
 function drawOfficialPublishLockup(
   ctx: CanvasRenderingContext2D,
@@ -170,8 +169,8 @@ export async function composeSocialBrandLockup(
 }
 
 export async function composeSocialCover16x9(input: SocialCoverInput): Promise<HTMLCanvasElement> {
-  const W = input.width ?? 1920;
-  const H = input.height ?? 1080;
+  const W = input.width ?? 1280;
+  const H = input.height ?? 720;
   try {
     if (typeof document !== 'undefined' && document.fonts?.ready) await document.fonts.ready;
   } catch { /* use the available font */ }
