@@ -66,47 +66,19 @@ async function loadOfficialOrganizationLogo(): Promise<ImageBitmap> {
 }
 
 function makeLogoSlot(bitmap: ImageBitmap): HTMLCanvasElement {
-  // Mirror prepareLogo() in social-cover.mjs exactly: trim source alpha,
-  // fit the visible mark inside a 190×84 transparent slot, and center it.
-  const source = document.createElement('canvas');
-  source.width = bitmap.width;
-  source.height = bitmap.height;
-  const sourceContext = source.getContext('2d', { willReadFrequently: true });
-  if (!sourceContext) throw new Error('آماده‌سازی لوگوی رسمی ممکن نشد');
-  sourceContext.drawImage(bitmap, 0, 0);
-  bitmap.close();
-
-  const pixels = sourceContext.getImageData(0, 0, source.width, source.height).data;
-  let minX = source.width;
-  let minY = source.height;
-  let maxX = -1;
-  let maxY = -1;
-  for (let y = 0; y < source.height; y++) {
-    for (let x = 0; x < source.width; x++) {
-      if (pixels[(y * source.width + x) * 4 + 3] === 0) continue;
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x);
-      maxY = Math.max(maxY, y);
-    }
-  }
-  if (maxX < minX || maxY < minY) throw new Error('لوگوی رسمی خالی است');
-
-  const visibleWidth = maxX - minX + 1;
-  const visibleHeight = maxY - minY + 1;
-  const scale = Math.min(190 / visibleWidth, 84 / visibleHeight);
-  const fittedWidth = visibleWidth * scale;
-  const fittedHeight = visibleHeight * scale;
+  // Match createBrandedCover() in the central Cloudflare publish route:
+  // object-fit: contain inside an exact 115×40 logo box. Keep source
+  // transparency intact so the visible mark has the same footprint as the cover.
   const slot = document.createElement('canvas');
-  slot.width = 190;
-  slot.height = 84;
-  const slotContext = slot.getContext('2d');
-  if (!slotContext) throw new Error('ساخت قاب لوگوی رسمی ممکن نشد');
-  slotContext.drawImage(
-    source,
-    minX, minY, visibleWidth, visibleHeight,
-    (190 - fittedWidth) / 2, (84 - fittedHeight) / 2, fittedWidth, fittedHeight,
-  );
+  slot.width = 115;
+  slot.height = 40;
+  const context = slot.getContext('2d');
+  if (!context) throw new Error('آماده‌سازی لوگوی رسمی ممکن نشد');
+  const scale = Math.min(115 / bitmap.width, 40 / bitmap.height);
+  const width = bitmap.width * scale;
+  const height = bitmap.height * scale;
+  context.drawImage(bitmap, (115 - width) / 2, (40 - height) / 2, width, height);
+  bitmap.close();
   return slot;
 }
 
@@ -117,15 +89,15 @@ async function createLogoStrip(): Promise<Blob> {
   ]);
   const first = makeLogoSlot(mainLogo);
   const second = makeLogoSlot(organizationLogo);
-  // Identical to the still-cover lockup: two 190×84 slots and a 23px gap.
-  const gap = 23;
+  // Identical to the central still-cover lockup: two 115×40 slots and a 16px gap.
+  const gap = 16;
   const strip = document.createElement('canvas');
-  strip.width = 190 + 190 + gap;
-  strip.height = 84;
+  strip.width = 115 + 115 + gap;
+  strip.height = 40;
   const context = strip.getContext('2d');
   if (!context) throw new Error('ساخت نوار لوگو ممکن نشد');
   context.drawImage(first, 0, 0);
-  context.drawImage(second, 190 + gap, 0);
+  context.drawImage(second, 115 + gap, 0);
   return new Promise((resolve, reject) => {
     strip.toBlob((blob) => blob ? resolve(blob) : reject(new Error('تولید لوگوی ویدئو ناموفق بود')), 'image/png');
   });
@@ -157,7 +129,7 @@ export async function transcodeAndBrandSocialVideo(
     const logoStrip = await createLogoStrip();
     await ffmpeg.writeFile(inputName, new Uint8Array(await file.arrayBuffer()));
     await ffmpeg.writeFile(logoName, new Uint8Array(await logoStrip.arrayBuffer()));
-    const filter = '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,drawbox=x=8:y=8:w=iw-16:h=ih-16:color=0xD7B56D@0.96:t=4[base];[1:v]scale=269:-1[logos];[base][logos]overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-main_h*0.015:shortest=1:format=auto[v]';
+    const filter = '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,drawbox=x=8:y=8:w=iw-16:h=ih-16:color=0xD7B56D@0.96:t=4[base];[base][1:v]overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-18:shortest=1:format=auto[v]';
     const exitCode = await ffmpeg.exec([
       '-hide_banner', '-loglevel', 'error', '-y',
       '-ss', start.toFixed(3), '-noautorotate', '-i', inputName,
