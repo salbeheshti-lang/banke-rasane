@@ -40,11 +40,11 @@ assert(!/s\.images\[0\]|show\.images\[0\]|programImages/.test(pdfHtml));
 assert(!/programImages|show\.images|s\.images/.test(pdfFile));
 assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('organizationLogoDataUrl'));
 const clientComposer = cover.slice(cover.indexOf('export async function composeSocialCover16x9'), cover.indexOf('/** Convenience', cover.indexOf('export async function composeSocialCover16x9')));
-assert(cover.includes('goldLinearGradient') && clientComposer.includes('drawBottomBrandLockup'), 'client cover must retain the gold frame language and official logo lockup');
+assert(clientComposer.includes('drawFloatingGlassFrame') && clientComposer.includes('drawOfficialPublishLockup'), 'client cover must retain the approved gold frame and the shared official-publisher logo lockup');
 assert(clientComposer.includes('drawFloatingGlassFrame') && clientComposer.includes("throw new Error('قاب رسمی انتشار بارگذاری نشد؛ خروجی بدون قاب مجاز نیست.')") &&
   clientComposer.includes('drawFallbackProgramName(ctx, input.programName, W, H)') &&
   clientComposer.includes('if (!coverDrawn)'), 'client cover must require the approved frame and show the programme name only when artwork is absent');
-assert(cover.includes("if (!appMark || !organizationMark) throw new Error('هر دو لوگوی رسمی برای انتشار باید بارگذاری شوند.')"), 'client cover must fail closed unless both official logos are loaded');
+assert(clientComposer.includes("if (!appLogo || !organizationLogo?.naturalWidth || !organizationLogo.naturalHeight)"), 'client cover must fail closed unless both official logos are loaded');
 assert(page.includes('src={coverPreviewUrl}') && !page.includes('src={coverPreviewUrl || directImageUrl}'), 'social preview must never silently show raw artwork as the final branded cover');
 assert(page.includes('coverPreviewError'), 'social preview must report branded-cover composition failures');
 assert(pdfClient.includes("const summary = normalizePersianDisplay(show.summary || '').trim();") && pdfClient.includes("const description = normalizePersianDisplay(show.descriptionFa || '').trim();"), 'client PDF must render summary and description as separate compact blocks without inserting a blank paragraph');
