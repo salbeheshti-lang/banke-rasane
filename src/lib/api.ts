@@ -309,8 +309,8 @@ export const api = {
     }
     return data;
   },
-  // Isolated central-auth entry point. The legacy login remains active until all API routes
-  // have D1 parity; do not switch the UI to this method prematurely.
+  // Central authentication is used by the Cloudflare QA preview; local and
+  // explicitly selected VPS backends keep their existing login flow.
   async loginCentral(username: string, password: string) {
     return centralLogin(username, password);
   },
