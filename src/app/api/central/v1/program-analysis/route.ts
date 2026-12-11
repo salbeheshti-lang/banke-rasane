@@ -151,8 +151,8 @@ export async function POST(request: NextRequest) {
         ...input,
         temperature: 0,
         messages: [
-          { role: 'system', content: system + '\\n\\nخروجی قبلی دارای نویسه‌های غیر فارسی است. همان JSON را بدون افزودن هیچ واقعیت تازه، فقط با متن فارسی روان بازنویسی کن؛ کلیدهای JSON را دقیقاً حفظ کن و هیچ نویسه چینی یا ژاپنی به کار نبر.' },
-          { role: 'user', content: 'JSON نیازمند اصلاح:\\n' + JSON.stringify(parsed) },
+          { role: 'system', content: system + '\n\nخروجی قبلی دارای نویسه‌های غیر فارسی است. همان JSON را بدون افزودن هیچ واقعیت تازه، فقط با متن فارسی روان بازنویسی کن؛ کلیدهای JSON را دقیقاً حفظ کن و هیچ نویسه چینی یا ژاپنی به کار نبر.' },
+          { role: 'user', content: 'JSON نیازمند اصلاح:\n' + JSON.stringify(parsed) },
         ],
       };
       try {
