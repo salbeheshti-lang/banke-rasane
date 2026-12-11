@@ -400,6 +400,9 @@ export const api = {
   async analyzeProgramCentral(input: { current: Record<string, unknown>; sourceInfo?: Record<string, unknown>; sourceUrl?: string }) {
     return centralRequest<any>('/smart-assistant', { method: 'POST', body: JSON.stringify(input) });
   },
+  async fetchShowInfoCentral(input: { url?: string; showName?: string; category?: string; isDecor?: boolean }) {
+    return centralRequest<any>('/fetch-show-info', { method: 'POST', body: JSON.stringify(input) });
+  },
   async getSocialBotConfigCentral() {
     return centralRequest<any>('/social-bot/config');
   },
