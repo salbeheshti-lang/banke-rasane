@@ -1,7 +1,6 @@
 'use client';
 
 import type { FFmpeg } from '@ffmpeg/ffmpeg';
-import { composeSocialBrandLockup } from '@/lib/social-cover';
 
 const MAX_INPUT_BYTES = 200 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 12 * 1024 * 1024;
@@ -62,9 +61,40 @@ async function loadOrganizationLogo(): Promise<HTMLImageElement> {
   });
 }
 
+async function loadVideoAppLogo(): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => image.naturalWidth > 0 ? resolve(image) : reject(new Error('لوگوی بانک رسانه معتبر نیست'));
+    image.onerror = () => reject(new Error('لوگوی بانک رسانه برای ساخت ویدئو پیدا نشد'));
+    image.src = '/banke-rasane-logo.png';
+  });
+}
+
+/** Video-only branding: two independent official marks, side by side at bottom centre. */
 async function createLogoStrip(): Promise<Blob> {
-  const organizationLogo = await loadOrganizationLogo();
-  const lockup = await composeSocialBrandLockup(organizationLogo, 1280, 720);
+  const [appLogo, organizationLogo] = await Promise.all([loadVideoAppLogo(), loadOrganizationLogo()]);
+  const width = 1280;
+  const height = 720;
+  const slotWidth = 115;
+  const slotHeight = 40;
+  const gap = 16;
+  const bottom = 18;
+  const totalWidth = slotWidth * 2 + gap;
+  const left = (width - totalWidth) / 2;
+  const top = height - bottom - slotHeight;
+  const lockup = document.createElement('canvas');
+  lockup.width = width;
+  lockup.height = height;
+  const ctx = lockup.getContext('2d');
+  if (!ctx) throw new Error('آماده‌سازی لوگوهای ویدئو ممکن نشد');
+  const drawContained = (logo: HTMLImageElement, x: number) => {
+    const scale = Math.min(slotWidth / logo.naturalWidth, slotHeight / logo.naturalHeight);
+    const drawWidth = logo.naturalWidth * scale;
+    const drawHeight = logo.naturalHeight * scale;
+    ctx.drawImage(logo, x + (slotWidth - drawWidth) / 2, top + (slotHeight - drawHeight) / 2, drawWidth, drawHeight);
+  };
+  drawContained(appLogo, left);
+  drawContained(organizationLogo, left + slotWidth + gap);
   return new Promise((resolve, reject) => {
     lockup.toBlob((blob) => blob ? resolve(blob) : reject(new Error('تولید لوگوی ویدئو ناموفق بود')), 'image/png');
   });
