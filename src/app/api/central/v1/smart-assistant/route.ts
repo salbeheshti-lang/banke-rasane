@@ -38,7 +38,7 @@ type ModelConfiguration =
   | { kind: 'binding'; ai: WorkersAIClient; model: string }
   | { kind: 'rest'; accountId: string; apiToken: string; model: string };
 
-const DEFAULT_WORKERS_AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const DEFAULT_WORKERS_AI_MODEL = '@cf/ibm-granite/granite-4.0-h-micro';
 
 function getModelConfiguration(): ModelConfiguration | null {
   const model = String(process.env.BANKRESANEH_AI_MODEL || DEFAULT_WORKERS_AI_MODEL).trim();
@@ -75,7 +75,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
   const requestBody: Record<string, unknown> = {
     messages,
     temperature: 0.1,
-    max_tokens: 12000,
+    max_tokens: 4500,
     response_format: { type: 'json_object' },
   };
 
