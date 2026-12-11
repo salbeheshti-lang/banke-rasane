@@ -10,6 +10,9 @@ assert.ok(!/scale=w=main_w/.test(filter), 'main_w is not a valid scale-filter va
 assert.ok(filter.includes('overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-36'));
 assert.ok(source.includes("'-map', '0:a?'"), 'source audio must be retained when present');
 assert.ok(source.includes("'-metadata', 'comment=bankresaneh-social-v1'"), 'branded MP4 marker must remain present');
+assert.ok(source.includes("'/api/ffmpeg'"), 'Cloudflare must load FFmpeg core from the same-origin proxy before public CDNs');
+const proxy = await readFile(new URL('../src/app/api/ffmpeg/[asset]/route.ts', import.meta.url), 'utf8');
+assert.ok(proxy.includes("'ffmpeg-core.js'") && proxy.includes("'ffmpeg-core.wasm'") && proxy.includes('FFMPEG_CORE_UNAVAILABLE'), 'same-origin FFmpeg proxy must allow only the pinned core assets and report safe failures');
 
 assert.ok(source.includes("loadBitmap('/banke-rasane-logo.png')"), 'browser MP4 must use the official BankResaneh logo asset');
 assert.ok(source.includes("loadBitmap('/client-logo-white.png')"), 'browser MP4 must use the official organization logo asset');

@@ -125,33 +125,30 @@ export async function presignB2(method: 'GET' | 'PUT', key: string, mime = '', c
 }
 
 export async function b2Head(key: string): Promise<{ size: number; mime: string; checksum: string } | null> {
-  const cfg = await getB2Config();
-  const url = cfg.endpoint.origin + '/' + awsEncode(cfg.bucket) + '/' + key.split('/').map(awsEncode).join('/');
-  // HEAD uses a short-lived signed URL; no server-side file buffering.
-  const signedHeaders = await signHeaderRequest('HEAD', key, cfg);
-  const response = await fetch(url, { method: 'HEAD', headers: signedHeaders });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error('B2 object verification failed (' + response.status + ')');
-  return {
-    size: Number(response.headers.get('content-length') || 0),
+  // Backblaze's S3-compatible HEAD authorization has returned 403 in the QA
+  // Worker even though the same credentials can PUT and GET the object.
+  // Use a short-lived presigned GET with a one-byte range instead. This checks
+  // the real object metadata without downloading the full image/video.
+  const url = await presignB2('GET', key, '', '', 60);
+  const response = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-0' } });
+  if (response.status === 404) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error('B2 object verification failed (' + response.status + ')');
+  }
+  const contentRange = response.headers.get('content-range') || '';
+  const rangeMatch = contentRange.match(/\/(\d+)$/);
+  const size = rangeMatch ? Number(rangeMatch[1]) : Number(response.headers.get('content-length') || 0);
+  const result = {
+    size,
     mime: response.headers.get('content-type') || 'application/octet-stream',
     checksum: response.headers.get('x-amz-meta-sha256') || '',
   };
-}
-
-async function signHeaderRequest(method: string, key: string, cfg: Awaited<ReturnType<typeof getB2Config>>): Promise<Record<string, string>> {
-  const now = new Date();
-  const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, '');
-  const timestamp = amzDate(now);
-  const uri = '/' + awsEncode(cfg.bucket) + '/' + key.split('/').map(awsEncode).join('/');
-  const payload = await sha256('');
-  const headers = 'host:' + cfg.endpoint.host + '\n' + 'x-amz-content-sha256:' + payload + '\n' + 'x-amz-date:' + timestamp + '\n';
-  const names = 'host;x-amz-content-sha256;x-amz-date';
-  const canonical = [method, uri, '', headers, names, payload].join('\n');
-  const scope = dateStamp + '/' + cfg.region + '/s3/aws4_request';
-  const toSign = ['AWS4-HMAC-SHA256', timestamp, scope, await sha256(canonical)].join('\n');
-  const signature = hex(await hmac(await signatureKey(cfg.applicationKey, dateStamp, cfg.region), toSign));
-  return { Authorization: 'AWS4-HMAC-SHA256 Credential=' + cfg.keyId + '/' + scope + ', SignedHeaders=' + names + ', Signature=' + signature, 'x-amz-date': timestamp, 'x-amz-content-sha256': payload };
+  await response.body?.cancel().catch(() => {});
+  return result;
 }
 
 export async function deleteB2Object(key: string): Promise<void> {

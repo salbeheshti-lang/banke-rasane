@@ -5,6 +5,7 @@ import type { FFmpeg } from '@ffmpeg/ffmpeg';
 const MAX_INPUT_BYTES = 200 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 12 * 1024 * 1024;
 const CORE_BASES = [
+  '/api/ffmpeg',
   'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd',
   'https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd',
 ];

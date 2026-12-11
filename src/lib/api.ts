@@ -278,14 +278,14 @@ async function request<T = any>(url: string, options: RequestInit = {}): Promise
 
 async function centralRequest<T = any>(path: string, options: RequestInit = {}): Promise<T> {
   const token = typeof window !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null;
+  const headers = new Headers(options.headers || {});
+  const isMultipart = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  if (!isMultipart && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  if (token && !headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + token);
   const response = await fetch('/api/central/v1' + path, {
     ...options,
     cache: 'no-store',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: 'Bearer ' + token } : {}),
-      ...options.headers,
-    },
+    headers,
   });
   if (response.status === 401 && await confirmSessionExpiry(response)) {
     const error = new Error('نشست شما منقضی شده است') as Error & { isAuthExpired: boolean };
@@ -711,24 +711,14 @@ export const api = {
   },
   async uploadCentralMedia(file: File, category: 'social-videos' | 'videos' | 'images' = 'social-videos') {
     if (!usesCentralApi()) throw new Error('بارگذاری مرکزی رسانه در این سرور فعال نیست');
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
-      .map(value => value.toString(16).padStart(2, '0')).join('');
-    const created = await centralRequest<{ id: string; uploadUrl: string; headers: Record<string, string> }>('/media', {
+    // Keep the browser on the same origin. Uploading directly to the
+    // presigned B2 URL depends on bucket CORS and was surfacing as "Failed to fetch".
+    const form = new FormData();
+    form.set('file', file, file.name);
+    form.set('category', category);
+    return centralRequest<{ success: boolean; id: string; mediaUrl: string; mimeType: string; size: number; sha256: string }>('/media', {
       method: 'POST',
-      body: JSON.stringify({ action: 'create-upload', category, mimeType: file.type, size: file.size, sha256: checksum }),
+      body: form,
     });
-    const upload = await fetch(created.uploadUrl, {
-      method: 'PUT',
-      headers: created.headers,
-      body: bytes.buffer as ArrayBuffer,
-    });
-    if (!upload.ok) throw new Error('بارگذاری فایل در Backblaze B2 ناموفق بود');
-    const completed = await centralRequest<{ success: boolean; id: string }>('/media', {
-      method: 'POST',
-      body: JSON.stringify({ action: 'complete-upload', id: created.id, category, mimeType: file.type, size: file.size, sha256: checksum }),
-    });
-    if (!completed.success) throw new Error('تأیید نهایی رسانه در پایگاه مرکزی ناموفق بود');
-    return { ...completed, mediaUrl: '/api/media/' + created.id, sha256: checksum };
   },
 };

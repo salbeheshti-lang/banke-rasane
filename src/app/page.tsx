@@ -5643,6 +5643,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             style: form.style, layout: form.layout, elements: form.elements,
             materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
           },
+          sourceInfo: assistantSourceInfo || undefined,
         }),
       });
       if (await confirmSessionExpiry(response)) return;
@@ -5662,10 +5663,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const note = typeof result.note === 'string' ? result.note.trim() : '';
       const fullText = [
         overview,
-        identityAssessment ? 'هویت و تمایز برنامه\n' + identityAssessment : '',
-        formatAssessment ? 'ارزیابی فرمت و ساختار\n' + formatAssessment : '',
+        identityAssessment ? 'تحلیل محتوایی و هویت برنامه\n' + identityAssessment : '',
+        formatAssessment ? 'تحلیل ساختار و فرمت برنامه\n' + formatAssessment : '',
         coherenceAssessment ? 'انسجام اطلاعات\n' + coherenceAssessment : '',
-        productionAssessment ? 'ارزیابی دکور و بهره‌برداری\n' + productionAssessment : '',
+        productionAssessment ? 'تحلیل دکور و بهره‌برداری\n' + productionAssessment : '',
         ...fieldReviews.map((review: any) => [
           review.label || review.field, review.analysis,
           review.strengths?.length ? 'نقاط قوت: ' + review.strengths.join('؛ ') : '',
@@ -5872,7 +5873,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           {programAnalysisPreview && (
             <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(16,185,129,0.35)' }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش متن کامل تحلیل هوشمند</h5>
+                <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش تحلیل محتوایی، ساختار و دکور برنامه</h5>
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setProgramAnalysisPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد تحلیل</button>
                   <button type="button" onClick={approveProgramAnalysis} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>تأیید و انتقال به فیلد دائمی</button>
@@ -6480,12 +6481,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     const fileArr = Array.from(files);
     const remaining = Math.max(0, MAX_IMAGES - imagesRef.current.length);
     const toAdd = fileArr.slice(0, remaining);
+    const failures: string[] = [];
+    let successCount = 0;
     if (toAdd.length < fileArr.length) {
       showToast(`فقط ${toAdd.length.toLocaleString('fa-IR')} تصویر اضافه می‌شود (حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')})`);
     }
 
-    // Process sequentially so the selected API backend optimizes each source
-    // format safely without relying on the browser's image decoder.
+    // Upload through the selected server; never send image bytes directly to B2 from the browser.
     for (const file of toAdd) {
       try {
         const formData = new FormData();
@@ -6502,17 +6504,24 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           ? result.mediaUrl : '';
         const imageReference = mediaUrl || dataUrl;
         if (!response.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
-          throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
+          const diagnostic = [result.stage, result.code].filter((value: unknown) => typeof value === 'string' && value).join('/');
+          throw new Error((result.error || `پردازش تصویر ${file.name} ناموفق بود`) + (diagnostic ? ` [${diagnostic}]` : ''));
         }
         const current = imagesRef.current;
         if (current.length < MAX_IMAGES && !current.includes(imageReference)) {
           onChange([...current, imageReference]);
+          successCount++;
         }
       } catch (error) {
-        showToast(error instanceof Error ? error.message : `خطا در پردازش تصویر: ${file.name}`);
+        failures.push(error instanceof Error ? error.message : `خطا در پردازش تصویر: ${file.name}`);
       }
     }
-    showToast('تصاویر در سرور انتخاب‌شده به WebP بهینه شدند؛ نسبت تصویر حفظ شده است.');
+    if (successCount > 0) {
+      showToast(`${successCount.toLocaleString('fa-IR')} تصویر با موفقیت در فضای رسانه مرکزی ذخیره شد.`);
+    }
+    if (failures.length > 0) {
+      showToast(failures.slice(0, 2).join('؛ '));
+    }
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 

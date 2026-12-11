@@ -50,6 +50,18 @@ const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
 
 type FallbackEvidence = { field: FieldKey; source: string; note: string; quote: string };
 
+const FIELD_EVIDENCE_TERMS: Partial<Record<FieldKey, RegExp>> = {
+  format: /format|programme format|program format|episode structure|segment|round|interview|game|competition|talk show|talk-show|قالب|ساختار|بخش|مصاحبه|مسابقه|آیتم/i,
+  style: /style|aesthetic|visual identity|decor style|modern|classic|traditional|industrial|minimalist|contemporary|سبک|مدرن|کلاسیک|سنتی|صنعتی|مینیمال|معاصر/i,
+  layout: /layout|arrangement|seating|position|desk|table|sofa|chair|roundtable|u-shaped|چیدمان|میز|صندلی|مبل|میزگرد|جایگاه|سکو/i,
+  elements: /desk|table|sofa|chair|bar|counter|stage|music area|screen|backdrop|podium|میز|صندلی|مبل|پیشخوان|صحنه|سکو|جایگاه|صفحه نمایش|گروه موسیقی/i,
+  materials: /wood|timber|fabric|upholstery|metal|steel|glass|stone|marble|plastic|چوب|پارچه|روکش|فلز|فولاد|شیشه|سنگ|مرمر|پلاستیک/i,
+  colors: /colou?r|red|blue|green|gold|black|white|purple|yellow|orange|silver|رنگ|قرمز|آبی|سبز|طلایی|مشکی|سفید|بنفش|زرد|نارنجی|نقره‌ای/i,
+  operationalCapacity: /capacity|seating capacity|seats|audience of \d+|holds \d+ people|accommodates \d+|studio size|ظرفیت|گنجایش|تعداد صندلی|\d+ نفر|تماشاگران \d+ نفر/i,
+};
+
+
+
 async function buildEvidenceFallback(
   current: Record<string, unknown>,
   sourceInfo: Record<string, any>,
@@ -148,7 +160,7 @@ type ModelConfiguration =
   | { kind: 'binding'; ai: WorkersAIClient; model: string }
   | { kind: 'rest'; accountId: string; apiToken: string; model: string };
 
-const DEFAULT_WORKERS_AI_MODEL = '@cf/ibm-granite/granite-4.0-h-micro';
+const DEFAULT_WORKERS_AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
 function getModelConfiguration(): ModelConfiguration | null {
   const model = String(process.env.BANKRESANEH_AI_MODEL || DEFAULT_WORKERS_AI_MODEL).trim();
@@ -308,6 +320,8 @@ export async function POST(request: NextRequest) {
       'برای فیلدهای خالی که مدرک کافی ندارند، به‌جای ساختن متن پیشنهادی، در reason دقیقاً نوع منبع/مدرک موردنیاز را مشخص کن؛ مثلاً مشخصات رسمی تولید برای شبکه، صفحه اطلاعات تولید برای کشور، تصویر پشت‌صحنه یا توضیح رسمی استودیو برای دکور. هرگز وضعیت missing را با حدس به needs_update تبدیل نکن.',
       'بسته پژوهش خارجی ممکن است شامل رکورد ساختاریافته OMDb و TVmaze، ویکی‌پدیا، ویکی‌داده، فرادادهٔ صفحه‌های عمومی و نتایج جست‌وجوی بین‌المللی باشد؛ منابع صداوسیما و رسانه‌ها یا پخش‌کننده‌های داخلی خارج از دامنه پژوهش‌اند. خلاصه جست‌وجو را متن کامل صفحه یا تأیید مستقل معرفی نکن و فقط منابع واقعاً موجود در ورودی را ذکر کن.',
       'نتیجهٔ جست‌وجو فقط سرنخ است و به‌تنهایی برای تأیید جزئیات فنی دکور، مصالح، رنگ یا ظرفیت کافی نیست. برای این فیلدها فقط از متن صفحهٔ خوانده‌شده، رکورد ساختاریافته یا شرح/فرادادهٔ مستقیم تصویر استفاده کن؛ اگر چنین مدرکی نیست، دقیقاً بگو چه مدرکی لازم است و وضعیت را unverified یا missing بگذار.',
+      'خلاصه داستان، معرفی شخصیت‌ها، زندگی‌نامه، تاریخچه پخش و متن عمومی معرفی برنامه هرگز مدرک دکور نیست؛ حتی اگر در آن از مجری، مهمان یا استودیو نام برده شود. برای style/layout/elements/materials/colors/operationalCapacity نقل‌قول باید جزئیات اختصاصی همان فیلد را داشته باشد؛ متن Plot را به هیچ فیلد دکور منتقل یا بازنویسی نکن.',
+      'برای format نیز فقط متن صریح درباره قالب، ترتیب بخش‌ها، آیتم‌های تکرارشونده، قواعد مسابقه یا روند اجرای قسمت مدرک محسوب می‌شود؛ عبارت کلی talk show یا interview به‌تنهایی ترتیب و ساختار کامل را ثابت نمی‌کند.',
       'برای هر فیلد جداگانه جست‌وجو و استدلال کن؛ اطلاعات یک فیلد را به فیلد دیگر تعمیم نده. ژانر یا قالب برنامه، شبکهٔ پخش، کشور تولید و ویژگی‌های استودیو مفاهیم جداگانه‌اند.',
       'اگر یک فیلد ناقص است اما منبع موجود فقط بخشی از آن را ثابت می‌کند، فقط همان بخش محدود را پیشنهاد بده و بقیه را صریحاً نامعلوم نگه دار. پیشنهادها باید قابل انتقال مستقیم به فرم باشند، نه توصیه‌های کلی مانند «اطلاعات بیشتر اضافه شود».',
       'داده کامل و سازگار فعلی را حفظ کن، اما صرف وجود متن به معنای کفایت نیست. برای هر پیشنهاد، نشانی دقیق منبع را در evidence ثبت کن؛ evidence باید به یکی از منبع‌های واقعی sourceInfo.research.sources اشاره کند؛ داده‌های facts فقط وقتی قابل استنادند که متنشان در منبع متناظر sources قرار گرفته باشد و توضیح دهد کدام گزاره را پشتیبانی می‌کند. اگر مدرک کافی نیست، پیشنهاد نساز و فیلد را unverified یا missing ثبت کن.',
@@ -380,6 +394,8 @@ export async function POST(request: NextRequest) {
           const allowedTypes = FIELD_EVIDENCE_TYPES[value.field as FieldKey] || [];
           const quote = normalizeQuote(value.quote);
           if (quote.length < 12) return false;
+          const fieldTerms = FIELD_EVIDENCE_TERMS[value.field as FieldKey];
+          if (fieldTerms && !fieldTerms.test(cleanText(value.quote, 500))) return false;
           return (sourcesByUrl.get(url) || []).some((source) =>
             allowedTypes.includes(source.type) && normalizeQuote(source.text).includes(quote)
           );
