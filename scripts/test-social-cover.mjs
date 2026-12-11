@@ -99,7 +99,20 @@ assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-lo
 assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
 assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
-assert(source.includes('const logoGap = 18') && source.includes('const gap = 18'), 'the static cover and video logo lockup must keep the two logos close together');
+assert(source.includes('const logoGap = 5') && source.includes('const gap = 5'), 'the static cover and video logo lockup must keep the two logos tightly grouped');
+
+const clientVideoSource = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
+assert(clientVideoSource.includes('strip.width = 385; strip.height = 84;') &&
+  clientVideoSource.includes('context.drawImage(second, 195, 0);'),
+  'the Cloudflare browser video exporter must use a five-pixel gap between the two official logo tiles');
+
+const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/social-bot/publish/route.tsx', import.meta.url), 'utf8');
+assert(publishRouteSource.includes('MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024') &&
+  publishRouteSource.includes('readBounded(response, MAX_SOURCE_IMAGE_BYTES)'),
+  'B2 programme artwork up to the supported 20 MiB import size must be eligible for social covers');
+assert(publishRouteSource.includes("'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی'") &&
+  publishRouteSource.includes("'send-photo-to-platform': 'ارسال تصویر و کاور به سرویس انتشار'"),
+  'direct publishing failures must report the failing stage instead of hiding every error behind a generic 502');
 assert(source.includes('const logoTop = HEIGHT - 100'), 'the logo lockup must sit at the bottom edge');
 assert.doesNotMatch(source, /social-banner-template|plaqueSvg|film-strip|titleSvg|scrimSvg|fadeSvg/,
   'social cover must not include a banner, plaque, film strip, or scrim');
