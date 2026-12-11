@@ -56,18 +56,30 @@ export async function POST(request: Request) {
     }
 
     try {
+      const now = Math.floor(Date.now() / 1000);
       const usage = await db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS used FROM media_objects WHERE deleted_at IS NULL')
         .first<{ used: number }>();
+      const reservedUsage = await db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS reserved FROM media_upload_reservations WHERE expires_at > ?')
+        .bind(now).first<{ reserved: number }>();
       const usedBytes = Number(usage?.used || 0);
-      if (usedBytes + size > CENTRAL_MEDIA_LIMIT_BYTES) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
+      const reservedBytes = Number(reservedUsage?.reserved || 0);
       const id = crypto.randomUUID();
       const key = 'media/' + category + '/' + id + '.' + extension;
-      const uploadUrl = await presignB2('PUT', key, mime, checksum, 600);
-      return NextResponse.json({
-        id, key, uploadUrl, method: 'PUT',
-        headers: { 'Content-Type': mime, 'x-amz-meta-category': category, 'x-amz-meta-sha256': checksum },
-        expiresIn: 600, size, quota: { usedBytes, limitBytes: CENTRAL_MEDIA_LIMIT_BYTES, availableBytes: CENTRAL_MEDIA_LIMIT_BYTES - usedBytes },
-      }, { headers: { 'Cache-Control': 'no-store' } });
+      const reserveResult = await db.prepare(
+        'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COALESCE(SUM(size_bytes), 0) FROM media_objects WHERE deleted_at IS NULL) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
+      ).bind(id, key, category, mime, size, checksum, user.id, now, now + 900, now, size, CENTRAL_MEDIA_LIMIT_BYTES).run() as { meta?: { changes?: number } };
+      if (!Number(reserveResult.meta?.changes || 0)) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
+      try {
+        const uploadUrl = await presignB2('PUT', key, mime, checksum, 600);
+        return NextResponse.json({
+          id, key, uploadUrl, method: 'PUT',
+          headers: { 'Content-Type': mime, 'x-amz-meta-category': category, 'x-amz-meta-sha256': checksum },
+          expiresIn: 600, size, quota: { usedBytes: usedBytes + reservedBytes, limitBytes: CENTRAL_MEDIA_LIMIT_BYTES, availableBytes: Math.max(0, CENTRAL_MEDIA_LIMIT_BYTES - usedBytes - reservedBytes - size) },
+        }, { headers: { 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run();
+        throw error;
+      }
     } catch (error) {
       console.error('[central-b2] create upload URL failed', error);
       return fail('ساخت لینک بارگذاری B2 ناموفق بود', 503);
@@ -90,6 +102,13 @@ export async function POST(request: Request) {
     try {
       const existing = await db.prepare('SELECT id FROM media_objects WHERE id = ? AND deleted_at IS NULL').bind(id).first();
       if (existing) return NextResponse.json({ success: true, id, alreadyRegistered: true });
+      const reservation = await db.prepare(
+        'SELECT object_key, media_type, mime_type, size_bytes, checksum_sha256 FROM media_upload_reservations WHERE id = ? AND created_by = ? AND expires_at > ? LIMIT 1',
+      ).bind(id, user.id, Math.floor(Date.now() / 1000)).first<{ object_key: string; media_type: string; mime_type: string; size_bytes: number; checksum_sha256: string }>();
+      if (!reservation || reservation.object_key !== key || reservation.media_type !== category ||
+          reservation.mime_type !== mime || Number(reservation.size_bytes) !== size || reservation.checksum_sha256 !== checksum) {
+        return fail('رزرو بارگذاری پیدا نشد یا مشخصات فایل تغییر کرده است', 409);
+      }
       const object = await b2Head(key);
       if (!object || object.size !== size || object.mime !== mime || object.checksum !== checksum) {
         return fail('فایل بارگذاری‌شده در B2 با مشخصات اعلام‌شده تطبیق ندارد', 409);
@@ -106,6 +125,7 @@ export async function POST(request: Request) {
       await db.prepare(
         'INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)',
       ).bind(id, key, category, mime, size, checksum, user.id, now).run();
+      await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run();
       await db.prepare(
         'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       ).bind(user.id, user.username, 'upload', 'media', id, 'بارگذاری رسانه: ' + category + ' (' + size + ' bytes)', now).run();
