@@ -20,6 +20,7 @@ const centralMetadata = read('src/app/api/central/v1/fetch-show-info/route.ts');
 const apiClient = read('src/lib/api.ts');
 const centralReportSettings = read('src/app/api/central/v1/settings/report/route.ts');
 const centralReportLogo = read('src/app/api/central/v1/settings/logo/route.ts');
+const centralProgramAnalysis = read('src/app/api/central/v1/program-analysis/route.ts');
 
 assert.ok(pdfClient.includes('function cleanCategory') && pdfClient.includes('0-9۰-۹٠-٩'), 'Browser PDF strips all category numeral systems');
 assert.ok(pdfRoute.includes('0-9۰-۹٠-٩'), 'Server PDF strips all category numeral systems');
@@ -41,6 +42,8 @@ assert.ok(centralMetadata.includes('cloudflare-workers-ai') && centralMetadata.i
 assert.ok(apiClient.includes('translateFieldsCentral') && apiClient.includes('analyzeProgramCentral') && apiClient.includes('fetchShowInfoCentral'), 'Central translation, Smart Assistant and metadata-import client methods are exposed without switching the UI');
 assert.ok(centralReportSettings.includes("setting_key = 'report_settings'") && centralReportSettings.includes("user.role !== 'manager'") && centralReportSettings.includes("hasCentralPermission(user, 'manage_settings')"), 'Central report defaults are persisted in D1 and updates honor manager-controlled settings permission');
 assert.ok(apiClient.includes('getReportSettingsCentral') && apiClient.includes('updateReportSettingsCentral'), 'Central report settings client methods are exposed without switching the UI');
+assert.ok(centralProgramAnalysis.includes('authenticateCentralRequest') && centralProgramAnalysis.includes("user.role !== 'manager'") && centralProgramAnalysis.includes('program_analysis_rate_limits') && centralProgramAnalysis.includes('DEFAULT_WORKERS_AI_MODEL'), 'Central narrative analysis uses D1 auth, manager/admin authorization, per-user quota and Workers AI');
+assert.ok(apiClient.includes('analyzeProgramNarrativeCentral'), 'Central narrative programme analysis client method is exposed without switching the UI');
 assert.ok(centralReportLogo.includes('presignB2') && centralReportLogo.includes('verifyB2ObjectSha256') && centralReportLogo.includes('MAX_LOGO_BYTES') && centralReportLogo.includes("media_type = 'images'"), 'Central report logo is size-limited, stored in B2 and verified by actual SHA-256 before use');
 assert.ok(centralReportLogo.includes("hasCentralPermission(user, 'export_reports')") && centralReportLogo.includes("hasCentralPermission(user, 'manage_settings')"), 'Central report logo reads preserve viewer export access while writes require manager-controlled settings permission');
 
