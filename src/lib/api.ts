@@ -403,6 +403,9 @@ export const api = {
   async fetchShowInfoCentral(input: { url?: string; showName?: string; category?: string; isDecor?: boolean }) {
     return centralRequest<any>('/fetch-show-info', { method: 'POST', body: JSON.stringify(input) });
   },
+  async analyzeProgramNarrativeCentral(input: { current: Record<string, unknown> }) {
+    return centralRequest<any>('/program-analysis', { method: 'POST', body: JSON.stringify(input) });
+  },
   async getSocialBotConfigCentral() {
     return centralRequest<any>('/social-bot/config');
   },
