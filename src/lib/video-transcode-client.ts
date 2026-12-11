@@ -66,20 +66,42 @@ async function loadOfficialOrganizationLogo(): Promise<ImageBitmap> {
 }
 
 function makeLogoTile(bitmap: ImageBitmap): HTMLCanvasElement {
-  // Match the still-cover <img width="115" height="40" object-fit="contain">.
-  // Keep the source canvas, including transparent padding: cropping alpha here
-  // enlarged the marks and made their visible size differ from the photo cover.
+  // Fit each official logo into the same 115×40 visual slot, then trim only
+  // fully transparent padding. Keeping that padding made a nominal 5px gap
+  // render as roughly 17px between the visible marks in the encoded video.
   const tile = document.createElement('canvas');
   tile.width = 115;
   tile.height = 40;
-  const context = tile.getContext('2d');
+  const context = tile.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('ساخت نوار لوگو ممکن نشد');
   const scale = Math.min(115 / bitmap.width, 40 / bitmap.height);
   const width = bitmap.width * scale;
   const height = bitmap.height * scale;
   context.drawImage(bitmap, (115 - width) / 2, (40 - height) / 2, width, height);
   bitmap.close();
-  return tile;
+
+  const pixels = context.getImageData(0, 0, tile.width, tile.height).data;
+  let minX = tile.width;
+  let minY = tile.height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < tile.height; y++) {
+    for (let x = 0; x < tile.width; x++) {
+      if (pixels[(y * tile.width + x) * 4 + 3] === 0) continue;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  if (maxX < minX || maxY < minY) throw new Error('لوگوی رسمی خالی است');
+  const trimmed = document.createElement('canvas');
+  trimmed.width = maxX - minX + 1;
+  trimmed.height = maxY - minY + 1;
+  const trimmedContext = trimmed.getContext('2d');
+  if (!trimmedContext) throw new Error('برش فضای شفاف لوگو ممکن نشد');
+  trimmedContext.drawImage(tile, minX, minY, trimmed.width, trimmed.height, 0, 0, trimmed.width, trimmed.height);
+  return trimmed;
 }
 
 async function createLogoStrip(): Promise<Blob> {
@@ -89,12 +111,14 @@ async function createLogoStrip(): Promise<Blob> {
   ]);
   const first = makeLogoTile(mainLogo);
   const second = makeLogoTile(organizationLogo);
+  const gap = 5;
   const strip = document.createElement('canvas');
-  strip.width = 235; strip.height = 40;
+  strip.width = first.width + second.width + gap;
+  strip.height = 40;
   const context = strip.getContext('2d');
   if (!context) throw new Error('ساخت نوار لوگو ممکن نشد');
-  context.drawImage(first, 0, 0);
-  context.drawImage(second, 120, 0);
+  context.drawImage(first, 0, Math.round((40 - first.height) / 2));
+  context.drawImage(second, first.width + gap, Math.round((40 - second.height) / 2));
   return new Promise((resolve, reject) => {
     strip.toBlob((blob) => blob ? resolve(blob) : reject(new Error('تولید لوگوی ویدئو ناموفق بود')), 'image/png');
   });
@@ -126,7 +150,7 @@ export async function transcodeAndBrandSocialVideo(
     const logoStrip = await createLogoStrip();
     await ffmpeg.writeFile(inputName, new Uint8Array(await file.arrayBuffer()));
     await ffmpeg.writeFile(logoName, new Uint8Array(await logoStrip.arrayBuffer()));
-    const filter = '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,drawbox=x=8:y=8:w=iw-16:h=ih-16:color=0xD7B56D@0.96:t=4[base];[1:v]scale=235:-1[logos];[base][logos]overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-36:shortest=1:format=auto[v]';
+    const filter = '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,drawbox=x=8:y=8:w=iw-16:h=ih-16:color=0xD7B56D@0.96:t=4[base];[1:v]format=rgba[logos];[base][logos]overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-36:shortest=1:format=auto[v]';
     const exitCode = await ffmpeg.exec([
       '-hide_banner', '-loglevel', 'error', '-y',
       '-ss', start.toFixed(3), '-noautorotate', '-i', inputName,
