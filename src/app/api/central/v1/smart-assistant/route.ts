@@ -477,7 +477,7 @@ export async function POST(request: NextRequest) {
         ? 'AI_QUOTA_EXCEEDED'
         : 'AI_ANALYSIS_FAILED';
     const status = code === 'AI_PROVIDER_NOT_CONFIGURED' ? 503 : code === 'AI_QUOTA_EXCEEDED' ? 429 : 502;
-    if (fallbackInput && (code === 'AI_PROVIDER_NOT_CONFIGURED' || code === 'AI_QUOTA_EXCEEDED')) {
+    if (fallbackInput && ['AI_PROVIDER_NOT_CONFIGURED', 'AI_QUOTA_EXCEEDED', 'AI_INVALID_JSON', 'AI_EMPTY_RESPONSE', 'AI_REQUEST_FAILED'].includes(code)) {
       const fallback = await buildEvidenceFallback(fallbackInput.current, fallbackInput.sourceInfo, fallbackInput.sourceUrl);
       return NextResponse.json(fallback, { headers: { 'Cache-Control': 'no-store' } });
     }
