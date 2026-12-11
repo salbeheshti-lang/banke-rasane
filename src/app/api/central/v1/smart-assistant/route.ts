@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { fixZwnj } from '@/lib/persian-text';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { translateWithGoogle } from '@/lib/translation-fallback';
 
 export const runtime = 'nodejs';
 
@@ -167,6 +168,7 @@ export async function POST(request: NextRequest) {
   }
 
   const config = getModelConfiguration();
+  let fallbackInput: { current: Record<string, unknown>; sourceInfo: Record<string, any>; sourceUrl: string } | null = null;
 
   try {
     if (!config) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
@@ -174,6 +176,7 @@ export async function POST(request: NextRequest) {
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.slice(0, 1500) : '';
+    fallbackInput = { current, sourceInfo, sourceUrl };
     const payload = JSON.stringify({ current, sourceInfo, sourceUrl });
     if (payload.length > 24000) {
       return NextResponse.json({ error: 'حجم اطلاعات برای بررسی زیاد است؛ توضیحات را کوتاه‌تر کنید.' }, { status: 413 });
@@ -256,21 +259,6 @@ export async function POST(request: NextRequest) {
         if (!sourcesByUrl.has(url)) sourcesByUrl.set(url, [{ type: 'supplied_source_page', text: '' }]);
       }
     }
-    const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
-      name: ['imdb_title_metadata', 'omdb_title_metadata', 'imdb_title_suggestion', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata', 'ai_web_search', 'international_web_search'],
-      descriptionFa: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      summary: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      category: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      source: ['tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      country: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
-      format: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-      style: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-      layout: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-      elements: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-      materials: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-      colors: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-      operationalCapacity: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-    };
     const normalizeQuote = (value: unknown) => cleanText(value, 500)
       .toLocaleLowerCase()
       .replace(/[“”"'‘’]/g, '')
@@ -384,6 +372,10 @@ export async function POST(request: NextRequest) {
         ? 'AI_QUOTA_EXCEEDED'
         : 'AI_ANALYSIS_FAILED';
     const status = code === 'AI_PROVIDER_NOT_CONFIGURED' ? 503 : code === 'AI_QUOTA_EXCEEDED' ? 429 : 502;
+    if (fallbackInput && (code === 'AI_PROVIDER_NOT_CONFIGURED' || code === 'AI_QUOTA_EXCEEDED')) {
+      const fallback = await buildEvidenceFallback(fallbackInput.current, fallbackInput.sourceInfo, fallbackInput.sourceUrl);
+      return NextResponse.json(fallback, { headers: { 'Cache-Control': 'no-store' } });
+    }
     return NextResponse.json({
       error: code === 'AI_PROVIDER_NOT_CONFIGURED'
         ? 'اتصال رایگان Cloudflare Workers AI در این محیط تنظیم نشده است.'
