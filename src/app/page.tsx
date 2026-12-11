@@ -5643,6 +5643,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             style: form.style, layout: form.layout, elements: form.elements,
             materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
           },
+          sourceInfo: assistantSourceInfo || undefined,
         }),
       });
       if (await confirmSessionExpiry(response)) return;
