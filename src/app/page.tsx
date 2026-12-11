@@ -6945,22 +6945,30 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     setBusy(true);
     setError('');
     try {
-      const form = new FormData();
-      form.set('file', file, file.name);
-      form.set('start', String(start));
-      form.set('end', String(end));
-      const response = await fetch(getApiUrl('api/video/transcode'), {
-        method: 'POST',
-        headers: authHeaders(),
-        body: form,
-      });
-      const result = await response.json().catch(() => ({}));
-      const reference = typeof result.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
-        ? result.mediaUrl
-        : result.dataUrl;
-      if (!response.ok || typeof reference !== 'string' ||
-          (!reference.startsWith('data:video/mp4;base64,') && !/^\/api\/media\/[0-9a-f-]{36}$/i.test(reference))) {
-        throw new Error(result.error || 'تبدیل ویدیو به MP4 ناموفق بود.');
+      let reference: string;
+      if (usesCentralApi()) {
+        const { transcodeAndBrandSocialVideo } = await import('@/lib/video-transcode-client');
+        const brandedFile = await transcodeAndBrandSocialVideo(file, start, end);
+        const uploaded = await api.uploadCentralMedia(brandedFile, 'social-videos');
+        reference = uploaded.mediaUrl;
+      } else {
+        const form = new FormData();
+        form.set('file', file, file.name);
+        form.set('start', String(start));
+        form.set('end', String(end));
+        const response = await fetch(getApiUrl('api/video/transcode'), {
+          method: 'POST',
+          headers: authHeaders(),
+          body: form,
+        });
+        const result = await response.json().catch(() => ({}));
+        reference = typeof result.mediaUrl === 'string' && /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
+          ? result.mediaUrl
+          : result.dataUrl;
+        if (!response.ok || typeof reference !== 'string' ||
+            (!reference.startsWith('data:video/mp4;base64,') && !/^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(reference))) {
+          throw new Error(result.error || 'تبدیل ویدیو به MP4 ناموفق بود.');
+        }
       }
       setExportedReference(reference);
       setExportedUrl(reference.startsWith('/api/media/') ? getApiUrl(reference.slice(1)) : reference);
