@@ -7774,16 +7774,14 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
-  const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (destination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
-
-  // If only the organization's primary bot is configured, select that destination automatically.
-  useEffect(() => {
-    if (!selectedPlatformId) return;
-    const hasPersonal = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
-    const hasPrimary = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
-    if (destination === 'personal' && !hasPersonal && hasPrimary) setDestination('official');
-    else if (destination === 'official' && !hasPrimary && hasPersonal) setDestination('personal');
-  }, [botConfigs, selectedPlatformId, destination]);
+  const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
+  const hasPrimaryBot = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
+  const effectiveDestination = !hasPersonalBot && hasPrimaryBot
+    ? 'official'
+    : !hasPrimaryBot && hasPersonalBot
+      ? 'personal'
+      : destination;
+  const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
 
   useEffect(() => {
     let cancelled = false;
@@ -7983,7 +7981,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       const res = await fetch(usesCentralApi() ? '/api/central/v1/social-bot/publish' : '/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform: selectedPlatformId, destination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num) }),
+        body: JSON.stringify({ platform: selectedPlatformId, destination: effectiveDestination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num) }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.ok) {
@@ -8260,7 +8258,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>📡 ارسال مستقیم به {selectedPlatform}</div>
                     <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-                      {destination === 'official'
+                      {effectiveDestination === 'official'
                         ? (botConfig ? 'ربات اصلی سازمان — مقصد: ' + botConfig.chatId : 'توکن اصلی سازمان تنظیم نشده است')
                         : (botConfig ? 'ربات شخصی شما — مقصد: ' + botConfig.chatId : 'برای ارسال شخصی، ربات و کانال خود را تنظیم کنید')}
                     </div>
@@ -8275,8 +8273,8 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                 </div>
                 {canPublishOfficial && (
                   <div className="flex gap-2 mt-3">
-                    <button onClick={() => setDestination('personal')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: destination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>
-                    <button onClick={() => setDestination('official')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: destination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
+                    <button onClick={() => setDestination('personal')} disabled={!hasPersonalBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>
+                    <button onClick={() => setDestination('official')} disabled={!hasPrimaryBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
                   </div>
                 )}
                 <button
