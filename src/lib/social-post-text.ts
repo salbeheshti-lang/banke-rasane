@@ -20,6 +20,7 @@ export interface ProgramPostShow {
   source?: string;
   socialPost?: string;
   country?: string;
+  format?: string;
   style?: string;
   size?: string;
   viewers?: string;
@@ -193,12 +194,13 @@ function pickAboutText(show: ProgramPostShow): string {
  */
 export function buildProgramPostText(
   show: ProgramPostShow,
-  _limit: number = TELEGRAM_MESSAGE_LIMIT
+  limit: number = TELEGRAM_MESSAGE_LIMIT
 ): ProgramPostResult {
   const droppedSections: string[] = [];
   const title = normalizePersianProse(show.name || '');
   const category = normalizePersianProse(cleanCategory(show.category));
   const country = normalizePersianProse(cleanLabel(show.country));
+  const format = normalizePersianProse(cleanLabel(show.format));
   const description = normalizePersianProse(show.descriptionFa || '');
   const summary = normalizePersianProse(show.summary || '');
   let about = '';
@@ -233,14 +235,18 @@ export function buildProgramPostText(
   ].filter(([, value]) => hasValue(value))
     .map(([label, value]) => '• ' + label + ': ' + cleanLabel(value));
   const blocks: string[] = [];
+  let aboutBlockIndex = -1;
+  let customBlockIndex = -1;
   if (title) blocks.push('🎬 ' + title);
   const meta = [
     category ? '🗂 دسته‌بندی: ' + category : '',
     country ? '🌍 کشور: ' + country : '',
   ].filter(Boolean);
   if (meta.length) blocks.push(meta.join(' | '));
-  if (about) blocks.push('📝 معرفی و توضیحات برنامه\n' + about);
+  if (format) blocks.push('📺 ساختار برنامه\n' + format);
+  if (about) { aboutBlockIndex = blocks.length; blocks.push('📝 معرفی و توضیحات برنامه\n' + about); }
   if (customPost && customPost !== about && (!about || (!about.includes(customPost) && !customPost.includes(about)))) {
+    customBlockIndex = blocks.length;
     blocks.push('✍️ توضیح تکمیلی انتشار\n' + customPost);
   }
   if (capacity) blocks.push('⚙️ ظرفیت بهره‌برداری\n' + capacity);
@@ -249,7 +255,23 @@ export function buildProgramPostText(
   if (links.length) blocks.push('🔗 منابع\n' + links.join('\n'));
   blocks.push('#بانک_رسانه #برنامه_تلویزیونی');
 
-  return { text: blocks.join('\n\n').trim(), aboutTruncated: false, droppedSections };
+  let text = blocks.join('\n\n').trim();
+  let aboutTruncated = false;
+  if (text.length > limit && aboutBlockIndex >= 0) {
+    const fixedLength = text.length - about.length;
+    const fitted = fitProseToBudget(about, Math.max(0, limit - fixedLength - 1));
+    blocks[aboutBlockIndex] = '📝 معرفی و توضیحات برنامه\n' + fitted.text;
+    aboutTruncated = fitted.trimmed;
+    text = blocks.join('\n\n').trim();
+  }
+  if (text.length > limit && customBlockIndex >= 0) {
+    const currentCustom = blocks[customBlockIndex].replace(/^✍️ توضیح تکمیلی انتشار\n/, '');
+    const fixedLength = text.length - currentCustom.length;
+    const fitted = fitProseToBudget(currentCustom, Math.max(0, limit - fixedLength - 1));
+    blocks[customBlockIndex] = '✍️ توضیح تکمیلی انتشار\n' + fitted.text;
+    text = blocks.join('\n\n').trim();
+  }
+  return { text, aboutTruncated, droppedSections };
 }
 
 // ---------------------------------------------------------------------------
