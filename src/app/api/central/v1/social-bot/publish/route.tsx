@@ -150,7 +150,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   const [appLogo, staticOrgLogo, fontResponse] = await Promise.all([
     loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
     loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
-    fetchStaticAsset('/fonts/Vazirmatn-Bold.woff2', baseUrl),
+    fetchStaticAsset('/fonts/Vazirmatn-Bold.ttf', baseUrl),
   ]);
   if (!fontResponse.ok) throw new Error('brand_font_unavailable');
   const fontData = await fontResponse.arrayBuffer();
