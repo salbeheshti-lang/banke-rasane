@@ -72,7 +72,7 @@ assert(!videoSource.includes('force_original_aspect_ratio=decrease'), 'social vi
 assert(!videoSource.includes('overlay=(W-w)/2:(H-h)/2'), 'social video must not center a contained portrait foreground over a blurred background');
 assert(videoSource.includes('drawbox=x=iw*0.0073'), 'video export must burn in the proportional gold frame after 16:9 normalization');
 assert(videoSource.includes('overlay=x=(W-w)/2'), 'video export must center the official logo strip at the bottom');
-assert(videoSource.includes("'[1:v]scale=269:-1[logos]'") && videoSource.includes('const gap = 31'), 'video logo slots must be scaled to 269px so their size and spacing match the still cover after 1920×1080 to 1280×720 downscaling');
+assert(videoSource.includes("'[1:v]scale=269:-1[logos]'") && videoSource.includes('const gap = 23'), 'video logo slots must be scaled to 269px so their size and spacing match the still cover after 1920×1080 to 1280×720 downscaling');
 assert(videoSource.includes("'-shortest'"), 'video branding must stop when the source video ends instead of looping forever on the still logo overlay');
 assert(videoSource.includes('shortest=1:format=auto[v]'), 'the overlay filter itself must end at the source video duration, not keep extending the final frame');
 assert(videoSource.includes("'-crf', '25'"), 'social video branding must re-encode video to burn in the frame and logos');
@@ -104,10 +104,17 @@ assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-lo
 assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
 assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
-assert(source.includes('const logoGap = 23') && source.includes('const gap = 31'), 'the static cover and video logo lockup must keep the two logos tightly grouped');
+assert(source.includes('const logoGap = 23') && source.includes('const gap = 23'), 'the server video logo strip must use the same 23px gap as the still cover before proportional scaling');
+
+const clientPdfSource = await readFile(new URL('../src/lib/pdf-client.ts', import.meta.url), 'utf8');
+const serverPdfSource = await readFile(new URL('../src/app/api/export-pdf-file/route.ts', import.meta.url), 'utf8');
+for (const pdfSource of [clientPdfSource, serverPdfSource]) {
+  assert(!pdfSource.includes("['فیلم', show.isFilm ? 'بله' : 'خیر']"), 'PDF details must omit the Film yes/no field');
+  assert(!pdfSource.includes("['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر']"), 'PDF details must omit the decor-genre yes/no field');
+}
 
 const clientVideoSource = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
-assert(clientVideoSource.includes('const gap = 20') &&
+assert(clientVideoSource.includes('const gap = 14') &&
   clientVideoSource.includes('strip.width = first.width + second.width + gap') &&
   clientVideoSource.includes('context.drawImage(second, first.width + gap') &&
   clientVideoSource.includes('getImageData(0, 0, tile.width, tile.height)'),
