@@ -5298,16 +5298,24 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       [researchFacts.wikipediaFormatSection, researchFacts.wikipediaFormat, researchFacts.wikipediaExtract].filter(Boolean).join('\n\n'),
     );
     addStructuredEvidence('wikidata', researchFacts.wikidataUrl, 'توضیح ساختاریافته ویکی‌داده', researchFacts.wikidataDescription);
-    const selectedUrl = String(sourceUrl || info?.imdbUrl || info?.wikiUrl || '').slice(0, 1500);
-    return {
+    const selectedUrl = String(sourceUrl || info?.imdbUrl || info?.wikiUrl || '').slice(0, 1000);
+    const result = {
       title: String(info?.title || '').slice(0, 300),
-      imdbUrl: String(info?.imdbUrl || '').slice(0, 1500),
-      wikipediaUrl: String(info?.wikiUrl || info?.wikipediaUrl || '').slice(0, 1500),
+      imdbUrl: String(info?.imdbUrl || '').slice(0, 1000),
+      wikipediaUrl: String(info?.wikiUrl || info?.wikipediaUrl || '').slice(0, 1000),
       url: selectedUrl,
       sourceUrl: selectedUrl,
       facts,
       research: { sources },
     };
+    // Keep source context below the API payload ceiling even when a show has
+    // unusually long descriptions and many imported reference pages.
+    const sourceInfoSize = () => new TextEncoder().encode(JSON.stringify(result)).byteLength;
+    while (sourceInfoSize() > 10_000 && result.research.sources.length > 3) result.research.sources.pop();
+    if (sourceInfoSize() > 10_000) {
+      for (const source of result.research.sources) source.text = String(source.text || '').slice(0, 800);
+    }
+    return result;
   };
   const handleAutoFetch = async () => {
     const nameQuery = String(form.name || '').trim();
