@@ -36,7 +36,7 @@ async function sha256(value: string): Promise<string> {
   return hex(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
 }
 async function hmac(key: ArrayBuffer | Uint8Array, value: string): Promise<ArrayBuffer> {
-  const imported = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const rawKey = key instanceof Uint8Array ? Uint8Array.from(key).buffer as ArrayBuffer : key;\n  const imported = await crypto.subtle.importKey('raw', rawKey, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return crypto.subtle.sign('HMAC', imported, encoder.encode(value));
 }
 function awsEncode(value: string): string {
