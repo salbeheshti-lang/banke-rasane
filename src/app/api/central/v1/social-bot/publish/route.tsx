@@ -325,7 +325,7 @@ export async function POST(request: Request) {
         }
         const media = [
           { type: 'photo', media: 'attach://program_image', caption },
-          { type: 'video', media: 'attach://program_video' },
+          { type: 'video', media: 'attach://program_video', supports_streaming: true },
         ];
         const form = new FormData();
         form.set('chat_id', String(credential.chat_id));
