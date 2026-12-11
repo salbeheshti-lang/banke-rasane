@@ -86,6 +86,9 @@ function isPlausibleDecorFieldValue(value: unknown, contentValues: string[]): bo
   const text = safeText(value, 1600);
   if (!text || text.length > 700 || /^(?:not specified|unknown|n\/?a|none|نامشخص|ثبت نشده|مشخص نیست|ندارد)$/i.test(text) ||
       copiesSourceText(text, contentValues)) return false;
+  const decorSpecificTerms = /دکور|چیدمان|میز|صندلی|مبل|پیشخوان|نورپردازی|رنگ|مصالح|چوب|پارچه|فلز|سکو|جایگاه|desk|chair|sofa|counter|wood|fabric|upholstery|metal|lighting|backdrop|set design|stage layout/i;
+  const genericProgrammeText = /برنامه تلویزیونی|television (?:program|show)|talk show|hosted by|comedian|cast members|میزبانی|کمدین|بازیگر|مجری|مهمان|از سال|شبکه|پخش/i;
+  if (genericProgrammeText.test(text) && !decorSpecificTerms.test(text)) return false;
   if (/برنامه تلویزیونی.{0,100}(?:از سال|شبکه|پخش|میزبانی)|شبکه\s*NBC|از سال\s*\d{4}|hosted by|aired on|since 19\d{2}/i.test(text)) return false;
   return true;
 }
