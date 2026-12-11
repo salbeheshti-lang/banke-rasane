@@ -30,7 +30,7 @@ export async function GET(_request: Request, context: Context) {
   if (!imageKey) return fail('تصویر اصلی برای این برنامه ثبت نشده است', 404);
 
   const media = await db.prepare(
-    "SELECT object_key, mime_type FROM media_objects WHERE deleted_at IS NULL AND media_type = 'image' AND (id = ? OR object_key = ?) LIMIT 1",
+    "SELECT object_key, mime_type FROM media_objects WHERE deleted_at IS NULL AND media_type = 'images' AND (id = ? OR object_key = ?) LIMIT 1",
   ).bind(imageKey, imageKey).first<{ object_key: string; mime_type: string }>();
   if (!media) return fail('رکورد تصویر در فضای رسانه پیدا نشد', 404);
 
