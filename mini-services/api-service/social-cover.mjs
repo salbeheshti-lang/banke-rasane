@@ -95,7 +95,7 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
   const organizationLogo = await prepareLogo(organizationLogoBytes);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
 
-  const logoGap = 18;
+  const logoGap = 5;
   const logoRowWidth = appLogo.width + organizationLogo.width + logoGap;
   const centerX = Math.round(WIDTH / 2);
   let x = Math.round(centerX - logoRowWidth / 2);
@@ -127,7 +127,7 @@ export async function composeBrandedSocialVideoOverlay() {
   const appLogo = await prepareLogo(asset('banke-rasane-logo.png'));
   const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']));
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
-  const gap = 18;
+  const gap = 5;
   const width = appLogo.width + organizationLogo.width + gap;
   const height = 84;
   return sharp({
