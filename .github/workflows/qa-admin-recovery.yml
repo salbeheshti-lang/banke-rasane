@@ -69,7 +69,7 @@ jobs:
           bunx wrangler deploy --config wrangler.jsonc
 
           RESET_PASSWORD="$RESET_PASSWORD" RESET_TOKEN="$RESET_TOKEN" WORKER_URL="$WORKER_URL" node --input-type=module <<'NODE'
-          import { scryptSync } from 'node:crypto';
+          import { scryptAsync } from '@noble/hashes/scrypt.js';
           const password = process.env.RESET_PASSWORD;
           const token = process.env.RESET_TOKEN;
           const base = process.env.WORKER_URL;
@@ -90,9 +90,10 @@ jobs:
           const challengeResponse = await post('/api/central/v1/auth/challenge', {username:'admin'});
           if (!challengeResponse.ok) throw new Error('Challenge request failed: ' + challengeResponse.status);
           const challenge = await challengeResponse.json();
-          const derivedKey = scryptSync(password, Buffer.from(challenge.salt, 'hex'), 32, {
-            N: challenge.n, r: challenge.r, p: challenge.p, maxmem: 256 * 1024 * 1024
-          }).toString('hex');
+          const derivedBytes = await scryptAsync(new TextEncoder().encode(password), new Uint8Array(Buffer.from(challenge.salt, 'hex')), {
+            N: challenge.n, r: challenge.r, p: challenge.p, dkLen: 32, maxmem: 256 * 1024 * 1024
+          });
+          const derivedKey = Buffer.from(derivedBytes).toString('hex');
           const loginResponse = await post('/api/central/v1/auth/login', {
             username:'admin', challengeId:challenge.challengeId, derivedKey
           });
