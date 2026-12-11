@@ -1060,6 +1060,7 @@ export async function POST(request: NextRequest) {
             evidenceNote: 'Structured OMDb record retrieved by exact IMDb title ID; no API credential is included in the source URL.',
           });
         }
+        if (info.research?.facts?.wikipediaFormatSection) info._formatSectionText = String(info.research.facts.wikipediaFormatSection);
         if (!info.format) {
           info.format = String(info.research?.facts?.wikipediaFormatSection || info.research?.facts?.wikipediaFormat || '').trim();
         }
@@ -1074,6 +1075,8 @@ export async function POST(request: NextRequest) {
       }
       await ensurePersianDescription(info);
       await ensurePersianFormat(info);
+      if (info._formatSectionText && info.format) info.description = [info.description, info.format].filter(Boolean).join('\n\n');
+      delete info._formatSectionText;
       return NextResponse.json({ info });
     }
 
@@ -1207,10 +1210,13 @@ export async function POST(request: NextRequest) {
           const d = await r.json();
           if (d.title) info.title = d.title;
           const intro = await fetchWikipediaIntro(lang, pageTitle);
-          const formatSection = await fetchWikipediaSectionText(lang, pageTitle, ['Format', 'Programme format', 'Program format']);
+          const formatSection = await fetchWikipediaSectionText(lang, pageTitle, [
+            'Format', 'Programme format', 'Program format', 'Format and structure',
+          ]);
           const baseDescription = intro || d.extract || '';
-          info.description = [baseDescription, formatSection].filter(Boolean).join('\n\n');
-          info.format = await fetchWikipediaFormat(lang, pageTitle);
+          info.description = baseDescription;
+          if (formatSection) info._formatSectionText = formatSection;
+          info.format = formatSection || await fetchWikipediaFormat(lang, pageTitle);
           if (d.originalimage?.source) { info.programImage = d.originalimage.source; info.image = d.originalimage.source; }
           else if (d.thumbnail?.source) { info.programImage = d.thumbnail.source; info.image = d.thumbnail.source; }
           info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
@@ -1276,6 +1282,7 @@ export async function POST(request: NextRequest) {
           evidenceNote: 'Structured OMDb record retrieved by exact IMDb title ID; no API credential is included in the source URL.',
         });
       }
+      if (info.research?.facts?.wikipediaFormatSection) info._formatSectionText = String(info.research.facts.wikipediaFormatSection);
       if (!info.format) {
         info.format = String(info.research?.facts?.wikipediaFormatSection || info.research?.facts?.wikipediaFormat || '').trim();
       }
@@ -1312,6 +1319,8 @@ export async function POST(request: NextRequest) {
     }
     await ensurePersianDescription(info);
     await ensurePersianFormat(info);
+    if (info._formatSectionText && info.format) info.description = [info.description, info.format].filter(Boolean).join('\n\n');
+    delete info._formatSectionText;
     return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v2' } });
   } catch (e) {
     return NextResponse.json({ error: 'خطا در دریافت اطلاعات' }, { status: 500 });
