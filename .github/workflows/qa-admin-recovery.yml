@@ -6,7 +6,6 @@ on:
       - feat/d1-central-api-first-slice-2026-12-11
     paths:
       - 'src/app/api/central/v1/auth/qa-reset/route.ts'
-      - '.github/workflows/qa-admin-recovery.yml'
 
 permissions:
   contents: read
@@ -24,7 +23,6 @@ jobs:
       WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
     steps:
       - uses: actions/checkout@v4
-
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
@@ -48,70 +46,63 @@ jobs:
       - name: Deploy guarded recovery route to QA only
         run: bunx wrangler deploy --config wrangler.jsonc
 
-      - name: Generate one-time credentials
-        id: credentials
+      - name: Generate one-time reset token
+        id: token
         shell: bash
         run: |
           set -euo pipefail
-          password="$(node -e "process.stdout.write(require('node:crypto').randomBytes(24).toString('base64url'))")"
           token="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")"
-          echo "::add-mask::$password"
           echo "::add-mask::$token"
-          mkdir -p /tmp/qa-recovery
-          printf 'username=admin\npassword=%s\n' "$password" > /tmp/qa-recovery/credentials.txt
-          chmod 600 /tmp/qa-recovery/credentials.txt
-          printf 'password=%s\n' "$password" >> "$GITHUB_OUTPUT"
           printf 'token=%s\n' "$token" >> "$GITHUB_OUTPUT"
 
-      - name: Set one-time Worker secret, reset only QA admin, and verify login
+      - name: Reset QA admin and verify live login
         shell: bash
         env:
-          RESET_PASSWORD: ${{ steps.credentials.outputs.password }}
-          RESET_TOKEN: ${{ steps.credentials.outputs.token }}
+          RESET_PASSWORD: ${{ secrets.BANKRESANEH_QA_ADMIN_NEW_PASSWORD }}
+          RESET_TOKEN: ${{ steps.token.outputs.token }}
         run: |
           set -euo pipefail
+          test "${#RESET_PASSWORD}" -ge 20
           cleanup() {
             bunx wrangler secret delete BANKRESANEH_QA_RESET_TOKEN --config wrangler.jsonc >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
-
           printf '%s' "$RESET_TOKEN" | bunx wrangler secret put BANKRESANEH_QA_RESET_TOKEN --config wrangler.jsonc >/dev/null
-          node -e "require('fs').writeFileSync('/tmp/qa-recovery/request.json', JSON.stringify({password:process.env.RESET_PASSWORD}), {mode:0o600})"
-          code="$(curl --silent --show-error --output /tmp/qa-recovery/reset.json --write-out '%{http_code}'             -X POST "$WORKER_URL/api/central/v1/auth/qa-reset"             -H "content-type: application/json"             -H "x-qa-reset-token: $RESET_TOKEN"             --data-binary @/tmp/qa-recovery/request.json)"
-          test "$code" = "200"
-          node -e "const r=JSON.parse(require('fs').readFileSync('/tmp/qa-recovery/reset.json','utf8'));if(r.success!==true||r.account!=='admin'||r.passwordUpdated!==true||r.previousSessionsRevoked!==true)throw Error('QA admin reset did not confirm');console.log('QA admin password updated; previous sessions revoked.');"
 
-          RESET_PASSWORD="$RESET_PASSWORD" WORKER_URL="$WORKER_URL" node --input-type=module <<'NODE'
+          RESET_PASSWORD="$RESET_PASSWORD" RESET_TOKEN="$RESET_TOKEN" WORKER_URL="$WORKER_URL" node --input-type=module <<'NODE'
           import { scryptSync } from 'node:crypto';
           const password = process.env.RESET_PASSWORD;
+          const token = process.env.RESET_TOKEN;
           const base = process.env.WORKER_URL;
-          const challengeResponse = await fetch(base + '/api/central/v1/auth/challenge', {
-            method: 'POST', headers: {'content-type':'application/json'},
-            body: JSON.stringify({username:'admin'})
+          const post = (path, body, headers = {}) => fetch(base + path, {
+            method: 'POST',
+            headers: {'content-type':'application/json', ...headers},
+            body: JSON.stringify(body)
           });
+
+          const resetResponse = await post('/api/central/v1/auth/qa-reset', {password}, {'x-qa-reset-token': token});
+          const reset = await resetResponse.json();
+          if (!resetResponse.ok || reset.success !== true || reset.account !== 'admin' ||
+              reset.passwordUpdated !== true || reset.previousSessionsRevoked !== true) {
+            throw new Error('QA admin reset failed: HTTP ' + resetResponse.status);
+          }
+          console.log('QA admin password updated; previous sessions revoked.');
+
+          const challengeResponse = await post('/api/central/v1/auth/challenge', {username:'admin'});
           if (!challengeResponse.ok) throw new Error('Challenge request failed: ' + challengeResponse.status);
           const challenge = await challengeResponse.json();
           const derivedKey = scryptSync(password, Buffer.from(challenge.salt, 'hex'), 32, {
             N: challenge.n, r: challenge.r, p: challenge.p, maxmem: 256 * 1024 * 1024
           }).toString('hex');
-          const loginResponse = await fetch(base + '/api/central/v1/auth/login', {
-            method: 'POST', headers: {'content-type':'application/json'},
-            body: JSON.stringify({username:'admin', challengeId:challenge.challengeId, derivedKey})
+          const loginResponse = await post('/api/central/v1/auth/login', {
+            username:'admin', challengeId:challenge.challengeId, derivedKey
           });
           const login = await loginResponse.json();
           if (!loginResponse.ok || login.success !== true || login.user?.role !== 'manager') {
-            throw new Error('Live QA login verification failed: ' + loginResponse.status);
+            throw new Error('Live QA login verification failed: HTTP ' + loginResponse.status);
           }
           console.log('Live QA login verified: admin authenticated with manager role.');
+          const health = await fetch(base + '/api/central/v1/health');
+          if (!health.ok) throw new Error('QA health check failed: HTTP ' + health.status);
+          console.log('QA Worker health check passed.');
           NODE
-
-          curl --fail --silent --show-error "$WORKER_URL/api/central/v1/health" >/tmp/qa-recovery/health.json
-          echo "QA Worker health check passed."
-
-      - name: Publish one-day private credential artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: bankresaneh-qa-admin-credentials
-          path: /tmp/qa-recovery/credentials.txt
-          retention-days: 1
-          if-no-files-found: error
