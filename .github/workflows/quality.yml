@@ -63,6 +63,9 @@ jobs:
       - name: Test central show save response normalization
         run: bun run test:central-show-response
 
+      - name: Test Persian AI output sanitization
+        run: bun run test:ai-output-sanitizer
+
       - name: Test secure SQLite migration manifest
         run: bun run test:migration-manifest
 
