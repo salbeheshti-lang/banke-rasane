@@ -5,7 +5,7 @@ const source = await readFile(new URL('../src/lib/video-transcode-client.ts', im
 const filter = source.match(/const filter = '([^']+)';/)?.[1] || '';
 assert.ok(filter, 'browser video filter must be present');
 assert.ok(filter.includes('scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720'));
-assert.ok(filter.includes('[1:v]scale=235:-1[logos]'), 'logo strip must scale to its exact 235px source width for the 5px inter-logo gap');
+assert.ok(filter.includes('[1:v]format=rgba[logos]'), 'logo strip must retain native dimensions so the visible 5px gap is not rescaled');
 assert.ok(!/scale=w=main_w/.test(filter), 'main_w is not a valid scale-filter variable');
 assert.ok(filter.includes('overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-36:shortest=1'), 'the browser video overlay must stop when the source clip ends');
 assert.ok(source.includes("'-map', '0:a?'"), 'source audio must be retained when present');
@@ -17,9 +17,9 @@ assert.ok(proxy.includes("'ffmpeg-core.js'") && proxy.includes("'ffmpeg-core.was
 assert.ok(source.includes("loadBitmap('/banke-rasane-logo.png')"), 'browser MP4 must use the official BankResaneh logo asset');
 assert.ok(source.includes("return loadBitmap('/client-logo-white.png')"), 'browser MP4 must use the exact same organization logo asset as the still cover');
 assert.ok(!source.includes('CLIENT_BRANDING.logoWhitePath') && !source.includes('CLIENT_BRANDING.logoColorPath'), 'browser MP4 must not substitute a configurable organization logo that changes visible spacing');
-assert.ok(source.includes('strip.width = 235; strip.height = 40') && source.includes('context.drawImage(second, 120, 0)'), 'video logo strip must use the same 115×40 slots and 5-pixel gap as the approved video lockup');
-assert.ok(source.includes('const scale = Math.min(115 / bitmap.width, 40 / bitmap.height)') && source.includes('context.drawImage(bitmap, (115 - width) / 2, (40 - height) / 2, width, height)'), 'video logo tiles must preserve the original transparent canvas and match object-fit:contain on the still cover');
-assert.ok(!source.includes('getImageData(') && !source.includes('const cropWidth = maxX - minX + 1'), 'video logo tiles must not crop transparent padding and enlarge the visible marks');
+assert.ok(source.includes('const gap = 5') && source.includes('strip.width = first.width + second.width + gap') && source.includes('context.drawImage(second, first.width + gap'), 'video logo strip must place the visible logo bounds exactly five pixels apart');
+assert.ok(source.includes('const pixels = context.getImageData(0, 0, tile.width, tile.height).data') && source.includes('const trimmed = document.createElement(\'canvas\')'), 'video logo tiles must trim transparent padding without enlarging the visible marks');
+assert.ok(source.includes('minX = Math.min(minX, x)') && source.includes('maxX = Math.max(maxX, x)'), 'video logo crop must be based on actual non-transparent pixels');
 await access(new URL('../public/banke-rasane-logo.png', import.meta.url));
 await access(new URL('../public/client-logo-white.png', import.meta.url));
 
