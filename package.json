@@ -50,7 +50,8 @@
     "test:central-social-crypto": "bun scripts/test-central-social-crypto.mjs",
     "test:central-b2-presign": "bun scripts/test-central-b2-presign.mjs",
     "test:central-show-response": "bun scripts/test-central-show-response.mjs",
-    "test:ai-output-sanitizer": "bun scripts/test-ai-output-sanitizer.mjs"
+    "test:ai-output-sanitizer": "bun scripts/test-ai-output-sanitizer.mjs",
+    "test:video-transcode-client": "bun scripts/test-video-transcode-client.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
