@@ -22,4 +22,4 @@ for (const path of [
 const serverPdf = await readFile(new URL('../src/app/api/export-pdf-file/route.ts', import.meta.url), 'utf8');
 assert.ok(!serverPdf.includes(String.raw`replace(/^\\s*[0-9۰-۹٠-٩]+`), 'server PDF must not use a double-escaped whitespace regex');
 
-process.stdout.write('PASS: numbered category prefixes are removed consistently in PDF, Excel and multi-category values.\\n');
+process.stdout.write('PASS: numbered category prefixes are removed consistently in PDF, Excel and multi-category values.\n');
