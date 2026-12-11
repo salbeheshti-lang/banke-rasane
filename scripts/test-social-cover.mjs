@@ -107,9 +107,11 @@ assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos mus
 assert(source.includes('const logoGap = 23') && source.includes('const gap = 7'), 'the static cover and video logo lockup must keep the two logos tightly grouped');
 
 const clientVideoSource = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
-assert(clientVideoSource.includes('strip.width = 235; strip.height = 40;') &&
-  clientVideoSource.includes('context.drawImage(second, 120, 0);'),
-  'the Cloudflare browser video exporter must use the same 115×40 logo slots and 5-pixel gap in the Cloudflare browser video');
+assert(clientVideoSource.includes('const gap = 5') &&
+  clientVideoSource.includes('strip.width = first.width + second.width + gap') &&
+  clientVideoSource.includes('context.drawImage(second, first.width + gap') &&
+  clientVideoSource.includes('getImageData(0, 0, tile.width, tile.height)'),
+  'the Cloudflare browser video exporter must trim transparent logo padding and keep the visible marks exactly 5 pixels apart');
 
 const publishPageSource = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 assert(publishPageSource.includes('Do not POST an external URL to') &&
