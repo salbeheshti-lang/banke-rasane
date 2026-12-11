@@ -5251,7 +5251,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           type: String(source?.type || 'unknown').slice(0, 80),
           url: String(source?.url || '').slice(0, 1500),
           title: String(source?.title || '').slice(0, 300),
-          text: String(source?.text || '').slice(0, 1800),
+          text: String(source?.text || '').slice(0, 1400),
         }))
       : [];
     const rawFacts = info?.research?.facts && typeof info.research.facts === 'object'
@@ -5259,7 +5259,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       : [];
     const facts = Object.fromEntries(rawFacts.map(([key, value]) => [
       String(key).slice(0, 100),
-      String(value ?? '').slice(0, 400),
+      String(value ?? '').slice(0, 250),
     ]));
     const selectedUrl = String(sourceUrl || info?.imdbUrl || info?.wikiUrl || '').slice(0, 1500);
     return {
