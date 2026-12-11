@@ -6,6 +6,9 @@ import {
   CENTRAL_MEDIA_LIMIT_BYTES,
   CENTRAL_MEDIA_MAX_BYTES,
   CENTRAL_MEDIA_MIME_EXTENSIONS,
+  CENTRAL_MEDIA_LIMIT_BYTES,
+  CENTRAL_MEDIA_MAX_BYTES,
+  CENTRAL_MEDIA_MIME_EXTENSIONS,
   deleteB2Object,
   presignB2,
   verifyB2ObjectSha256,
@@ -24,6 +27,101 @@ function validSha(value: unknown): value is string {
   return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value);
 }
 
+type CentralDb = NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>;
+type CentralMediaUser = NonNullable<Awaited<ReturnType<typeof authenticateCentralRequest>>>;
+
+async function uploadMultipartMedia(request: Request, db: CentralDb, user: CentralMediaUser) {
+  let id = '';
+  let key = '';
+  let uploaded = false;
+  let registered = false;
+  let stage = 'read-form';
+  try {
+    const form = await request.formData();
+    const file = form.get('file');
+    const category = String(form.get('category') || '');
+    if (!(file instanceof File) || file.size < 1) return fail('فایل رسانه انتخاب نشده یا خالی است', 400);
+    if (!CENTRAL_MEDIA_CATEGORIES.includes(category as typeof CENTRAL_MEDIA_CATEGORIES[number])) {
+      return fail('دسته‌بندی رسانه معتبر نیست', 400);
+    }
+    const mime = (file.type || '').split(';')[0].trim().toLowerCase();
+    const extension = CENTRAL_MEDIA_MIME_EXTENSIONS[mime];
+    const maxBytes = CENTRAL_MEDIA_MAX_BYTES[category as keyof typeof CENTRAL_MEDIA_MAX_BYTES];
+    if (!extension || !Number.isSafeInteger(file.size) || file.size > maxBytes) {
+      return fail('نوع یا حجم فایل برای این دسته‌بندی مجاز نیست', 413);
+    }
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.byteLength !== file.size || bytes.byteLength < 1) return fail('خواندن فایل رسانه ناموفق بود', 400);
+    const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
+      .map(value => value.toString(16).padStart(2, '0')).join('');
+    id = crypto.randomUUID();
+    key = 'media/' + category + '/' + id + '.' + extension;
+    const now = Math.floor(Date.now() / 1000);
+
+    stage = 'reserve-d1';
+    const reservation = await db.prepare(
+      'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COALESCE(SUM(size_bytes), 0) FROM media_objects WHERE deleted_at IS NULL) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
+    ).bind(id, key, category, mime, bytes.byteLength, checksum, user.id, now, now + 900, now, bytes.byteLength, CENTRAL_MEDIA_LIMIT_BYTES).run() as { meta?: { changes?: number } };
+    if (!Number(reservation.meta?.changes || 0)) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
+
+    stage = 'sign-b2-upload';
+    const uploadUrl = await presignB2('PUT', key, mime, checksum, 600);
+    stage = 'put-b2-object';
+    const upload = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': mime, 'x-amz-meta-sha256': checksum },
+      body: bytes.buffer as ArrayBuffer,
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!upload.ok) {
+      const responseBody = (await upload.text().catch(() => '')).slice(0, 4000);
+      const providerCode = responseBody.match(/<Code>([^<]{1,100})<\/Code>/i)?.[1] || 'UNKNOWN';
+      throw new Error('B2_UPLOAD_FAILED_' + upload.status + '_' + providerCode.replace(/[^A-Za-z0-9_-]/g, ''));
+    }
+    uploaded = true;
+
+    stage = 'verify-b2-head';
+    const head = await b2Head(key);
+    stage = 'verify-b2-sha256';
+    if (!head || head.size !== bytes.byteLength || head.mime !== mime || head.checksum !== checksum ||
+        !(await verifyB2ObjectSha256(key, bytes.byteLength, checksum))) {
+      throw new Error('B2_CHECKSUM_MISMATCH');
+    }
+
+    stage = 'register-media-d1';
+    await db.prepare(
+      "INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+    ).bind(id, key, category, mime, bytes.byteLength, checksum, user.id, now).run();
+    registered = true;
+    await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run();
+    stage = 'write-activity-log';
+    await db.prepare(
+      'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).bind(user.id, user.username, 'upload', 'media', id, 'بارگذاری رسانه: ' + category + ' (' + bytes.byteLength + ' bytes)', now).run();
+
+    return NextResponse.json({
+      success: true, id, mediaUrl: '/api/media/' + id,
+      mimeType: mime, size: bytes.byteLength, sha256: checksum,
+    }, { headers: { 'Cache-Control': 'no-store, private' } });
+  } catch (error) {
+    if (id) await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run().catch(() => {});
+    if (registered && id) await db.prepare('UPDATE media_objects SET deleted_at = ? WHERE id = ?').bind(Math.floor(Date.now() / 1000), id).run().catch(() => {});
+    if (uploaded && key) await deleteB2Object(key).catch(() => {});
+    const message = error instanceof Error ? error.message : '';
+    const errorName = error instanceof Error ? error.name : 'UnknownError';
+    const code = /^B2_UPLOAD_FAILED_\d{3}_[A-Z0-9_-]{1,100}$/i.test(message) ? message
+      : message === 'B2_CHECKSUM_MISMATCH' ? message
+      : message === 'Backblaze B2 is not fully configured' ? 'B2_CONFIG_INCOMPLETE'
+      : /^B2 object verification failed \(\d{3}\)$/i.test(message) ? message
+      : 'UNCLASSIFIED';
+    console.error('[central-media-upload] failed', { stage, errorName, code });
+    return NextResponse.json({ error: 'بارگذاری رسانه در فضای مرکزی ناموفق بود', code, stage }, {
+      status: 503, headers: { 'Cache-Control': 'no-store, private' },
+    });
+  }
+}
+
 export async function POST(request: Request) {
   const db = await getCentralDatabase();
   if (!db) return fail('Central D1 database is not configured', 503);
@@ -31,6 +129,10 @@ export async function POST(request: Request) {
   if (!user) return fail('Unauthorized', 401);
   if (user.role === 'viewer' || (!hasCentralPermission(user, 'add_shows') && !hasCentralPermission(user, 'edit_shows'))) {
     return fail('اجازه بارگذاری رسانه ندارید', 403);
+  }
+
+  if ((request.headers.get('content-type') || '').toLowerCase().includes('multipart/form-data')) {
+    return uploadMultipartMedia(request, db, user);
   }
 
   let body: Record<string, unknown>;
