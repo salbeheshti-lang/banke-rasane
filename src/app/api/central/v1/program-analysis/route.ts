@@ -223,7 +223,7 @@ export async function POST(request: NextRequest) {
         .map(([key, value]) => [safeText(key, 100), safeText(value, 600)])
         .filter(([key, value]) => key && value),
     );
-    const researchFactText = Object.values(researchFacts).join('\\n');
+    const researchFactText = Object.values(researchFacts).join('\n');
     const decorSourceEvidence = researchSources.some((source: any) =>
       /decor|studio|stage|set/i.test(source.type) && source.text.length >= 50
     ) || Object.entries(researchFacts).some(([key, value]) =>
