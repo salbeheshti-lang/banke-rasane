@@ -4,6 +4,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { getCentralDatabase } from '@/lib/central-d1';
 import { getCentralAuthPepper, hmacHex, randomHex } from '@/lib/central-auth';
 
+// QA-only recovery endpoint; the one-time token is provisioned and removed by the recovery workflow.
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
