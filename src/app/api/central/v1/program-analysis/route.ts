@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 
 export const runtime = 'nodejs';
 
@@ -49,6 +50,32 @@ function parseResponse(result: any) {
   const end = cleaned.lastIndexOf('}');
   if (start < 0 || end <= start) throw new Error('AI_INVALID_JSON');
   return JSON.parse(cleaned.slice(start, end + 1));
+}
+
+type AIConfiguration = NonNullable<ReturnType<typeof getAI>>;
+
+async function requestAI(ai: AIConfiguration, input: Record<string, unknown>) {
+  if (ai.kind === 'binding') {
+    try {
+      return await ai.ai.run(TEXT_MODEL, input);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/quota|neurons|429|daily limit/i.test(message)) throw new Error('AI_QUOTA_EXCEEDED');
+      throw error;
+    }
+  }
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(ai.accountId)}/ai/run/${TEXT_MODEL.split('/').map(encodeURIComponent).join('/')}`, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + ai.apiToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(90_000),
+  });
+  if (response.status === 429) throw new Error('AI_QUOTA_EXCEEDED');
+  if (!response.ok) throw new Error('AI_HTTP_' + response.status);
+  const payload = await response.json() as any;
+  if (payload.success === false) throw new Error('AI_REQUEST_FAILED');
+  return payload.result;
 }
 
 export async function POST(request: NextRequest) {
@@ -114,25 +141,33 @@ export async function POST(request: NextRequest) {
       temperature: 0.15,
       max_tokens: 8000,
     };
-    let result: any;
-    if (ai.kind === 'binding') {
-      result = await ai.ai.run(TEXT_MODEL, input);
-    } else {
-      const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(ai.accountId)}/ai/run/${TEXT_MODEL.split('/').map(encodeURIComponent).join('/')}`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + ai.apiToken, 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-        cache: 'no-store',
-        signal: AbortSignal.timeout(90_000),
-      });
-      if (response.status === 429) return NextResponse.json({ error: 'سهمیه هوش مصنوعی در دسترس نیست یا به پایان رسیده است.', code: 'AI_QUOTA_EXCEEDED' }, { status: 429 });
-      if (!response.ok) throw new Error('AI_HTTP_' + response.status);
-      const payload = await response.json() as any;
-      if (payload.success === false) throw new Error('AI_REQUEST_FAILED');
-      result = payload.result;
+    let parsed = parseResponse(await requestAI(ai, input));
+    let nonPersianOutputRecovered = false;
+    if (containsCjkText(parsed)) {
+      // The model occasionally inserts stray CJK characters in an otherwise
+      // useful Persian analysis. Ask once for a Persian-only correction before
+      // discarding only the remaining non-Persian characters.
+      const repairInput = {
+        ...input,
+        temperature: 0,
+        messages: [
+          { role: 'system', content: system + '\\n\\nخروجی قبلی دارای نویسه‌های غیر فارسی است. همان JSON را بدون افزودن هیچ واقعیت تازه، فقط با متن فارسی روان بازنویسی کن؛ کلیدهای JSON را دقیقاً حفظ کن و هیچ نویسه چینی یا ژاپنی به کار نبر.' },
+          { role: 'user', content: 'JSON نیازمند اصلاح:\\n' + JSON.stringify(parsed) },
+        ],
+      };
+      try {
+        const repaired = parseResponse(await requestAI(ai, repairInput));
+        if (containsCjkText(repaired)) {
+          parsed = stripCjkText(repaired);
+          nonPersianOutputRecovered = true;
+        } else {
+          parsed = repaired;
+        }
+      } catch {
+        parsed = stripCjkText(parsed);
+        nonPersianOutputRecovered = true;
+      }
     }
-
-    const parsed = parseResponse(result);
     const rawReviews = Array.isArray(parsed?.fieldReviews) ? parsed.fieldReviews : [];
     const fieldReviews = rawReviews.flatMap((review: any) => {
       if (!review || !availableFields.some(([key]) => key === review.field)) return [];
@@ -155,13 +190,15 @@ export async function POST(request: NextRequest) {
     const productionAssessment = safeText(parsed?.productionAssessment, 1400);
     const recommendations = Array.isArray(parsed?.recommendations)
       ? parsed.recommendations.map((v: unknown) => safeText(v, 500)).filter(Boolean).slice(0, 5) : [];
-    const warnings = Array.isArray(parsed?.warnings)
-      ? parsed.warnings.map((v: unknown) => safeText(v, 400)).filter(Boolean).slice(0, 8) : [];
+    const warnings = [
+      ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => safeText(v, 400)).filter(Boolean) : []),
+      ...(nonPersianOutputRecovered ? ['بخش‌های غیر فارسی پاسخ مدل حذف شدند؛ برای دریافت نسخه کامل‌تر می‌توانید تحلیل را دوباره اجرا کنید.'] : []),
+    ].slice(0, 8);
     const outputText = [overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
       ...fieldReviews.flatMap((item: any) => [item.analysis, ...item.strengths, ...item.issues, item.suggestion]),
       ...recommendations, ...warnings].filter(Boolean).join(' ');
-    if (/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(outputText)) {
-      throw new Error('AI_NON_PERSIAN_OUTPUT');
+    if (containsCjkText(outputText)) {
+      throw new Error('AI_NON_PERSIAN_OUTPUT_UNSANITIZED');
     }
     if (fieldReviews.length === 0 && !overview && !identityAssessment && !formatAssessment && !coherenceAssessment && !productionAssessment && recommendations.length === 0) {
       return NextResponse.json({ error: 'مدل نتوانست از اطلاعات فعلی تحلیل مستدل و قابل استفاده‌ای ارائه کند؛ اطلاعات برنامه تغییر نکرد.' }, { status: 422 });
