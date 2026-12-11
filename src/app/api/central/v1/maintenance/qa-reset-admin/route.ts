@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { getCentralDatabase } from '@/lib/central-d1';
 import { getCentralAuthPepper, hmacHex } from '@/lib/central-auth';
 
@@ -13,7 +14,8 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 export async function POST(request: Request) {
-  const expected = process.env.BANKRESANEH_QA_RESET_TOKEN || '';
+  let expected = '';
+  try { expected = String((getCloudflareContext().env as { BANKRESANEH_QA_RESET_TOKEN?: string }).BANKRESANEH_QA_RESET_TOKEN || ''); } catch { expected = ''; }
   const supplied = request.headers.get('x-qa-reset-token') || '';
   if (!/^[a-f0-9]{64}$/i.test(expected) || !safeEqual(supplied, expected)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
