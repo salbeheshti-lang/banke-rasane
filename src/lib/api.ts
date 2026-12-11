@@ -397,6 +397,9 @@ export const api = {
   async translateFieldsCentral(fields: Record<string, string>) {
     return centralRequest<any>('/translate', { method: 'POST', body: JSON.stringify({ fields }) });
   },
+  async analyzeProgramCentral(input: { current: Record<string, unknown>; sourceInfo?: Record<string, unknown>; sourceUrl?: string }) {
+    return centralRequest<any>('/smart-assistant', { method: 'POST', body: JSON.stringify(input) });
+  },
   async getSocialBotConfigCentral() {
     return centralRequest<any>('/social-bot/config');
   },
