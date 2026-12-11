@@ -5298,6 +5298,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       [researchFacts.wikipediaFormatSection, researchFacts.wikipediaFormat, researchFacts.wikipediaExtract].filter(Boolean).join('\n\n'),
     );
     addStructuredEvidence('wikidata', researchFacts.wikidataUrl, 'توضیح ساختاریافته ویکی‌داده', researchFacts.wikidataDescription);
+    sources.sort((a: any, b: any) =>
+      (sourcePriority[String(a?.type || '')] ?? 50) - (sourcePriority[String(b?.type || '')] ?? 50));
     const selectedUrl = String(sourceUrl || info?.imdbUrl || info?.wikiUrl || '').slice(0, 1000);
     const result = {
       title: String(info?.title || '').slice(0, 300),
