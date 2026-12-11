@@ -94,7 +94,7 @@ export async function POST(request: Request) {
     });
     if (!upload.ok) {
       const responseBody = (await upload.text().catch(() => '')).slice(0, 4000);
-      const providerCode = responseBody.match(/<Code>([^<]{1,100})<\\/Code>/i)?.[1] || 'UNKNOWN';
+      const providerCode = responseBody.match(/<Code>([^<]{1,100})<\/Code>/i)?.[1] || 'UNKNOWN';
       throw new Error('B2_UPLOAD_FAILED_' + upload.status + '_' + providerCode.replace(/[^A-Za-z0-9_-]/g, ''));
     }
     uploaded = true;
