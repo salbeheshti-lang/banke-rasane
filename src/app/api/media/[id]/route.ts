@@ -16,11 +16,11 @@ export async function GET(_request: Request, context: Context) {
   const db = await getCentralDatabase();
   if (!db) return NextResponse.json({ error: 'فضای رسانه مرکزی در دسترس نیست' }, { status: 503 });
   const media = await db.prepare(
-    "SELECT object_key, mime_type, media_type FROM media_objects WHERE id = ? AND media_type IN ('image','images','social-videos') AND deleted_at IS NULL LIMIT 1",
+    "SELECT object_key, mime_type, media_type FROM media_objects WHERE id = ? AND media_type IN ('image','images','video','videos','social-videos') AND deleted_at IS NULL LIMIT 1",
   ).bind(id).first<MediaRow>();
   if (!media) return NextResponse.json({ error: 'تصویر پیدا نشد' }, { status: 404 });
   try {
-    const signedUrl = await presignB2('GET', media.object_key, '', '', media.media_type === 'social-videos' ? 3600 : 300);
+    const signedUrl = await presignB2('GET', media.object_key, '', '', ['video', 'videos', 'social-videos'].includes(media.media_type) ? 3600 : 300);
     return NextResponse.redirect(signedUrl, {
       status: 302,
       headers: {
