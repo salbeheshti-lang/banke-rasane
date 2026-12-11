@@ -5,6 +5,7 @@ import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1
 import { decryptSocialToken, getSocialEncryptionKey, socialTokenFingerprint } from '@/lib/central-social-crypto';
 import { presignB2 } from '@/lib/central-b2';
 import { buildProgramPostText } from '@/lib/social-post-text';
+import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -15,21 +16,6 @@ function fail(error: string, status: number, retryAfter?: number) {
   const headers = new Headers({ 'Cache-Control': 'no-store, private' });
   if (retryAfter) headers.set('Retry-After', String(retryAfter));
   return NextResponse.json({ error }, { status, headers });
-}
-function isPrivateHost(host: string) {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
-  if (h === 'localhost' || h.endsWith('.localhost') || h === 'metadata' || h === 'metadata.google.internal') return true;
-  const ip = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (ip) {
-    const a = Number(ip[1]), b = Number(ip[2]);
-    if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-  }
-  if (h === '::1' || h === '::' || h.startsWith('fe80') || h.startsWith('fc') || h.startsWith('fd')) return true;
-  return false;
 }
 function toDataUrl(bytes: Uint8Array, mime: string) {
   let binary = '';
@@ -77,27 +63,15 @@ async function readBounded(response: Response): Promise<Uint8Array | null> {
 async function fetchSafeImage(value: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
   const data = parseDataImage(value);
   if (data) return data;
-  let url: URL;
-  try { url = new URL(value); } catch { return null; }
-  if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443') || isPrivateHost(url.hostname)) return null;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(12000), headers: { Accept: 'image/jpeg,image/png,image/webp' }, cache: 'no-store' }).catch(() => null);
-    if (!response) return null;
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
-      const location = response.headers.get('location');
-      if (!location) return null;
-      try {
-        const next = new URL(location, url);
-        if (next.protocol !== 'https:' || next.username || next.password || isPrivateHost(next.hostname)) return null;
-        url = next;
-      } catch { return null; }
-      continue;
-    }
-    const mime = (response.headers.get('content-type') || '').split(';')[0].toLowerCase();
-    const bytes = await readBounded(response);
-    return bytes && IMAGE_MIMES.has(mime) ? { bytes, mime } : null;
+  try {
+    const imported = await fetchImageOnEdge(value);
+    const mime = imported.mime.toLowerCase();
+    const bytes = new Uint8Array(imported.buffer);
+    if (!IMAGE_MIMES.has(mime) || bytes.byteLength <= 0 || bytes.byteLength > MAX_MEDIA_BYTES) return null;
+    return { bytes, mime };
+  } catch {
+    return null;
   }
-  return null;
 }
 async function fetchB2Image(db: NonNullable<Awaited<ReturnType<typeof import('@/lib/central-d1').getCentralDatabase>>>, idOrKey: string) {
   const media = await db.prepare("SELECT object_key, mime_type, size_bytes FROM media_objects WHERE (id = ? OR object_key = ?) AND media_type = 'images' AND deleted_at IS NULL LIMIT 1")
