@@ -43,9 +43,6 @@ jobs:
         env:
           DATABASE_URL: file:./db/custom.db
 
-      - name: Deploy guarded recovery route to QA only
-        run: bunx wrangler deploy --config wrangler.jsonc
-
       - name: Generate one-time reset token
         id: token
         shell: bash
@@ -67,7 +64,9 @@ jobs:
             bunx wrangler secret delete BANKRESANEH_QA_RESET_TOKEN --config wrangler.jsonc >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
+          # Set the one-time token before publishing the route version.
           printf '%s' "$RESET_TOKEN" | bunx wrangler secret put BANKRESANEH_QA_RESET_TOKEN --config wrangler.jsonc >/dev/null
+          bunx wrangler deploy --config wrangler.jsonc
 
           RESET_PASSWORD="$RESET_PASSWORD" RESET_TOKEN="$RESET_TOKEN" WORKER_URL="$WORKER_URL" node --input-type=module <<'NODE'
           import { scryptSync } from 'node:crypto';
@@ -84,7 +83,7 @@ jobs:
           const reset = await resetResponse.json();
           if (!resetResponse.ok || reset.success !== true || reset.account !== 'admin' ||
               reset.passwordUpdated !== true || reset.previousSessionsRevoked !== true) {
-            throw new Error('QA admin reset failed: HTTP ' + resetResponse.status);
+            throw new Error('QA admin reset failed: HTTP ' + resetResponse.status + '; response=' + JSON.stringify(reset));
           }
           console.log('QA admin password updated; previous sessions revoked.');
 
