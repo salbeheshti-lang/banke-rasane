@@ -91,6 +91,8 @@ assert(api.includes("getChat?chat_id=") && api.includes("getChatMember?chat_id="
 assert(api.includes('SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, format, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (')
   && api.includes('Caption is composed only from persisted archive fields'), 'published text and media must be rebuilt from all saved archive fields');
 assert(api.includes('buildArchiveSocialCaption') && api.includes('operational_capacity') && api.includes('captionLimit'), 'caption must include archive fields and use a platform-aware readable length');
+assert(api.includes('if (!imageBytes && show.image_data)') && api.includes('still try the persisted binary artwork'), 'failed programme-image references must fall back to the saved binary artwork');
+assert(page.includes('const effectiveDestination = !hasPersonalBot && hasPrimaryBot') && page.includes('destination: effectiveDestination') && page.includes('disabled={!hasPersonalBot}'), 'direct publishing must automatically use the configured primary bot when no personal bot exists');
 assert(api.includes("if (rows.length === 1 && !hasImage)") &&
   api.includes('single-program branded cover missing; text-only fallback refused') &&
   api.includes("method=' + methodName + '; image=' + hasImage + '; video=' + hasVideo"),
