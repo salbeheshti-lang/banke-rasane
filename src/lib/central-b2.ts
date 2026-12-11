@@ -95,7 +95,7 @@ export async function buildB2PresignedUrl(
     ['X-Amz-Expires', String(expiresSeconds)],
     ['X-Amz-SignedHeaders', signedHeaders],
   ];
-  let canonicalHeaders = 'host:' + cfg.endpoint.host + '\\n';
+  let canonicalHeaders = 'host:' + cfg.endpoint.host + '\n';
   if (method === 'PUT') {
     const normalizedMime = mime.trim().toLowerCase();
     const normalizedChecksum = checksum.trim().toLowerCase();
@@ -105,13 +105,13 @@ export async function buildB2PresignedUrl(
     // SigV4 requires a canonical value for every header named in
     // X-Amz-SignedHeaders, in the same sorted order. Omitting either value
     // produces a presigned URL that B2 rejects with SignatureDoesNotMatch.
-    canonicalHeaders = 'content-type:' + normalizedMime + '\\n' +
-      'host:' + cfg.endpoint.host + '\\n' +
-      'x-amz-meta-sha256:' + normalizedChecksum + '\\n';
+    canonicalHeaders = 'content-type:' + normalizedMime + '\n' +
+      'host:' + cfg.endpoint.host + '\n' +
+      'x-amz-meta-sha256:' + normalizedChecksum + '\n';
   }
   const query = canonicalQuery(entries);
-  const canonicalRequest = [method, uri, query, canonicalHeaders, signedHeaders, 'UNSIGNED-PAYLOAD'].join('\\n');
-  const stringToSign = ['AWS4-HMAC-SHA256', timestamp, scope, await sha256(canonicalRequest)].join('\\n');
+  const canonicalRequest = [method, uri, query, canonicalHeaders, signedHeaders, 'UNSIGNED-PAYLOAD'].join('\n');
+  const stringToSign = ['AWS4-HMAC-SHA256', timestamp, scope, await sha256(canonicalRequest)].join('\n');
   const signature = hex(await hmac(await signatureKey(cfg.applicationKey, dateStamp, cfg.region), stringToSign));
   return { url: cfg.endpoint.origin + uri + '?' + query + '&X-Amz-Signature=' + signature, canonicalRequest, signedHeaders };
 }
