@@ -112,7 +112,7 @@ async function createLogoStrip(): Promise<Blob> {
   const first = makeLogoTile(mainLogo);
   const second = makeLogoTile(organizationLogo);
   // Scale the still-cover's 23px gap (190px logo slot) to this 115px slot.
-  const gap = 14;
+  const gap = 20;
   const strip = document.createElement('canvas');
   strip.width = first.width + second.width + gap;
   strip.height = 40;
