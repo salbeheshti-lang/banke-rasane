@@ -119,9 +119,12 @@ assert(clientVideoSource.includes("import { composeSocialBrandLockup } from '@/l
   clientVideoSource.includes('composeSocialBrandLockup(organizationLogo, 1280, 720)') &&
   !clientVideoSource.includes('makeLogoSlot'),
   'the Cloudflare video exporter must call the exact same logo-lockup renderer as the visible still cover');
-assert(clientCoverSource.includes('export async function composeSocialBrandLockup') &&
-  clientCoverSource.includes('drawBottomBrandLockup(ctx, [appMark, organizationMark], width * 0.5, height * 0.975, height * 0.055, width * 0.32)'),
-  'the shared lockup must preserve the still cover visible-crop sizing, glow, equal logo height, spacing and bottom placement');
+assert(clientCoverSource.includes('function drawOfficialPublishLockup(') &&
+  clientCoverSource.includes('const slotWidth = 115') && clientCoverSource.includes('const slotHeight = 40') &&
+  clientCoverSource.includes('const gap = 16') && clientCoverSource.includes('height - 18 - slotHeight') &&
+  clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, width, height)') &&
+  clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, W, H)'),
+  'still preview and video must share the exact central-publisher 115×40 contain slots, 16px gap and 18px bottom offset');
 
 const publishPageSource = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 assert(publishPageSource.includes('Do not POST an external URL to') &&
@@ -137,8 +140,10 @@ assert(showImageRouteSource.includes('async function mediaResponse') &&
 const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/social-bot/publish/route.tsx', import.meta.url), 'utf8');
 assert(publishRouteSource.includes("gap: 16") &&
   publishRouteSource.includes("width: 115, height: 40") &&
-  publishRouteSource.includes("bottom: 18"),
-  'central still cover dimensions and spacing are the reference layout for browser video branding');
+  publishRouteSource.includes("bottom: 18") &&
+  clientCoverSource.includes('const slotWidth = 115') && clientCoverSource.includes('const slotHeight = 40') &&
+  clientCoverSource.includes('const gap = 16') && clientCoverSource.includes('height - 18 - slotHeight'),
+  'central still cover, browser still preview and video must share identical logo slot geometry');
 assert(publishRouteSource.includes('MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024') &&
   publishRouteSource.includes('readBounded(response, MAX_SOURCE_IMAGE_BYTES)'),
   'B2 programme artwork up to the supported 20 MiB import size must be eligible for social covers');
