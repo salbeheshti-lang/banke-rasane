@@ -265,7 +265,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     console.error('[program-analysis] failed', message);
-    if (/AI_QUOTA_EXCEEDED|AI_PROVIDER_NOT_CONFIGURED|AI_NON_PERSIAN_OUTPUT_UNSANITIZED/.test(message)) {
+    if (/AI_QUOTA_EXCEEDED|AI_PROVIDER_NOT_CONFIGURED|AI_NON_PERSIAN_OUTPUT_UNSANITIZED|AI_INVALID_JSON|AI_EMPTY_RESPONSE|AI_REQUEST_FAILED/.test(message)) {
       return NextResponse.json(buildRuleBasedAnalysis(fallbackCurrent), {
         headers: { 'Cache-Control': 'no-store, private' },
       });
