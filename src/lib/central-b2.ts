@@ -151,21 +151,6 @@ export async function b2Head(key: string): Promise<{ size: number; mime: string;
   return result;
 }
 
-async function signHeaderRequest(method: string, key: string, cfg: Awaited<ReturnType<typeof getB2Config>>): Promise<Record<string, string>> {
-  const now = new Date();
-  const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, '');
-  const timestamp = amzDate(now);
-  const uri = '/' + awsEncode(cfg.bucket) + '/' + key.split('/').map(awsEncode).join('/');
-  const payload = await sha256('');
-  const headers = 'host:' + cfg.endpoint.host + '\n' + 'x-amz-content-sha256:' + payload + '\n' + 'x-amz-date:' + timestamp + '\n';
-  const names = 'host;x-amz-content-sha256;x-amz-date';
-  const canonical = [method, uri, '', headers, names, payload].join('\n');
-  const scope = dateStamp + '/' + cfg.region + '/s3/aws4_request';
-  const toSign = ['AWS4-HMAC-SHA256', timestamp, scope, await sha256(canonical)].join('\n');
-  const signature = hex(await hmac(await signatureKey(cfg.applicationKey, dateStamp, cfg.region), toSign));
-  return { Authorization: 'AWS4-HMAC-SHA256 Credential=' + cfg.keyId + '/' + scope + ', SignedHeaders=' + names + ', Signature=' + signature, 'x-amz-date': timestamp, 'x-amz-content-sha256': payload };
-}
-
 export async function deleteB2Object(key: string): Promise<void> {
   const cfg = await getB2Config();
   const uri = '/' + awsEncode(cfg.bucket) + '/' + key.split('/').map(awsEncode).join('/');
