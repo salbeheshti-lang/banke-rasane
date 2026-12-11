@@ -1,6 +1,7 @@
 'use client';
 
 import type { FFmpeg } from '@ffmpeg/ffmpeg';
+import { composeSocialBrandLockup } from '@/lib/social-cover';
 
 const MAX_INPUT_BYTES = 200 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 12 * 1024 * 1024;
@@ -52,54 +53,20 @@ async function loadFFmpeg(): Promise<FFmpeg> {
   return ffmpegPromise;
 }
 
-async function loadBitmap(path: string): Promise<ImageBitmap> {
-  const response = await fetch(path, { cache: 'force-cache' });
-  if (!response.ok) throw new Error('لوگوی رسمی برای ساخت ویدئوی برندشده پیدا نشد');
-  return createImageBitmap(await response.blob());
-}
-
-async function loadOfficialOrganizationLogo(): Promise<ImageBitmap> {
-  // Use the exact same fixed official organization logo asset as the still
-  // social cover. A configurable client logo here made the visible mark and
-  // its transparent padding differ, despite identical outer slot dimensions.
-  return loadBitmap('/client-logo-white.png');
-}
-
-function makeLogoSlot(bitmap: ImageBitmap): HTMLCanvasElement {
-  // Match createBrandedCover() in the central Cloudflare publish route:
-  // object-fit: contain inside an exact 115×40 logo box. Keep source
-  // transparency intact so the visible mark has the same footprint as the cover.
-  const slot = document.createElement('canvas');
-  slot.width = 115;
-  slot.height = 40;
-  const context = slot.getContext('2d');
-  if (!context) throw new Error('آماده‌سازی لوگوی رسمی ممکن نشد');
-  const scale = Math.min(115 / bitmap.width, 40 / bitmap.height);
-  const width = bitmap.width * scale;
-  const height = bitmap.height * scale;
-  context.drawImage(bitmap, (115 - width) / 2, (40 - height) / 2, width, height);
-  bitmap.close();
-  return slot;
+async function loadOrganizationLogo(): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => image.naturalWidth > 0 ? resolve(image) : reject(new Error('لوگوی سازمان معتبر نیست'));
+    image.onerror = () => reject(new Error('لوگوی رسمی سازمان برای ساخت ویدئو پیدا نشد'));
+    image.src = '/client-logo-white.png';
+  });
 }
 
 async function createLogoStrip(): Promise<Blob> {
-  const [mainLogo, organizationLogo] = await Promise.all([
-    loadBitmap('/banke-rasane-logo.png'),
-    loadOfficialOrganizationLogo(),
-  ]);
-  const first = makeLogoSlot(mainLogo);
-  const second = makeLogoSlot(organizationLogo);
-  // Identical to the central still-cover lockup: two 115×40 slots and a 16px gap.
-  const gap = 16;
-  const strip = document.createElement('canvas');
-  strip.width = 115 + 115 + gap;
-  strip.height = 40;
-  const context = strip.getContext('2d');
-  if (!context) throw new Error('ساخت نوار لوگو ممکن نشد');
-  context.drawImage(first, 0, 0);
-  context.drawImage(second, 115 + gap, 0);
+  const organizationLogo = await loadOrganizationLogo();
+  const lockup = await composeSocialBrandLockup(organizationLogo, 1280, 720);
   return new Promise((resolve, reject) => {
-    strip.toBlob((blob) => blob ? resolve(blob) : reject(new Error('تولید لوگوی ویدئو ناموفق بود')), 'image/png');
+    lockup.toBlob((blob) => blob ? resolve(blob) : reject(new Error('تولید لوگوی ویدئو ناموفق بود')), 'image/png');
   });
 }
 
