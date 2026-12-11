@@ -100,7 +100,7 @@ export async function POST(request: Request) {
     const saved = {
       mediaId: id,
       contentType: mime,
-      name: String(file.name || 'report-logo').replace(/[\\/\0-\x1f]/g, '_').slice(0, 120),
+      name: String(file.name || 'report-logo').replaceAll('/', '_').replaceAll('\\', '_').replace(/[\u0000-\u001f]/g, '_').slice(0, 120),
       updatedAt: new Date().toISOString(),
       size: bytes.byteLength,
     };
