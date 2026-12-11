@@ -34,23 +34,23 @@ function escapeXml(value) {
   })[char]);
 }
 
-async function prepareLogo(bytes) {
+async function prepareLogo(bytes, width, height) {
   if (!bytes?.length) return null;
   try {
-    const fitted = await sharp(bytes).rotate().trim({ background: { r: 0, g: 0, b: 0, alpha: 0 } })
-      .resize({ width: 190, height: 84, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+    // Preserve the original transparent padding and use the same contain-fit
+    // behavior as the central ImageResponse and browser canvas exporters.
+    const fitted = await sharp(bytes).rotate()
+      .resize({ width, height, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
     const meta = await sharp(fitted).metadata();
     if (!meta.width || !meta.height) return null;
-    // Both official marks occupy the same transparent 190×84 slot. This keeps
-    // their alignment and visual footprint consistent on still covers and video.
     const normalized = await sharp({
-      create: { width: 190, height: 84, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+      create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
     }).composite([{
       input: fitted,
-      left: Math.floor((190 - meta.width) / 2),
-      top: Math.floor((84 - meta.height) / 2),
+      left: Math.floor((width - meta.width) / 2),
+      top: Math.floor((height - meta.height) / 2),
     }]).png().toBuffer();
-    return { input: normalized, width: 190, height: 84 };
+    return { input: normalized, width, height };
   } catch {
     return null;
   }
@@ -91,15 +91,15 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
     asset('banke-rasane-logo.png'),
     assetFirstAvailable(['client-logo-white.png', 'client-logo.png']),
   ];
-  const appLogo = await prepareLogo(appLogoBytes);
-  const organizationLogo = await prepareLogo(organizationLogoBytes);
+  const appLogo = await prepareLogo(appLogoBytes, 173, 60);
+  const organizationLogo = await prepareLogo(organizationLogoBytes, 173, 60);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
 
-  const logoGap = 23;
+  const logoGap = 24;
   const logoRowWidth = appLogo.width + organizationLogo.width + logoGap;
   const centerX = Math.round(WIDTH / 2);
   let x = Math.round(centerX - logoRowWidth / 2);
-  const logoTop = HEIGHT - 100;
+  const logoTop = HEIGHT - 87;
   const layers = [{
     // Apply the same frame as a final compositing layer for both the real-photo
     // and no-photo variants, so neither branch can silently lose the gold edge.
@@ -110,7 +110,7 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
     top: 0,
   }];
   for (const logo of [appLogo, organizationLogo]) {
-    const y = logoTop + Math.round((84 - logo.height) / 2);
+    const y = logoTop + Math.round((60 - logo.height) / 2);
     layers.push({ input: logo.input, left: x, top: y });
     x += logo.width + logoGap;
   }
@@ -124,15 +124,15 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
  * video's width by FFmpeg, so portrait and landscape videos keep logo shape.
  */
 export async function composeBrandedSocialVideoOverlay() {
-  const appLogo = await prepareLogo(asset('banke-rasane-logo.png'));
-  const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']));
+  const appLogo = await prepareLogo(asset('banke-rasane-logo.png'), 115, 40);
+  const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']), 115, 40);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
-  // Match the still-cover lockup: 23px at 190px logo-slot scale.
-  // FFmpeg scales the complete 403px strip to 269px, yielding the same
-  // proportional gap (about 15px) as the 1920px still cover at 1280px video width.
-  const gap = 23;
+  // Match the central still-cover composition at 1280×720 exactly:
+  // 115×40 contain slots with a 16px gap; the 1920×1080 still
+  // cover uses the same composition scaled proportionally by 1.5×.
+  const gap = 16;
   const width = appLogo.width + organizationLogo.width + gap;
-  const height = 84;
+  const height = 40;
   return sharp({
     create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
   }).composite([
