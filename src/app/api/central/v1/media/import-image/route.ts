@@ -92,7 +92,11 @@ export async function POST(request: Request) {
       body: bytes.buffer as ArrayBuffer,
       signal: AbortSignal.timeout(30000),
     });
-    if (!upload.ok) throw new Error('B2_UPLOAD_FAILED');
+    if (!upload.ok) {
+      const responseBody = (await upload.text().catch(() => '')).slice(0, 4000);
+      const providerCode = responseBody.match(/<Code>([^<]{1,100})<\\/Code>/i)?.[1] || 'UNKNOWN';
+      throw new Error('B2_UPLOAD_FAILED_' + upload.status + '_' + providerCode.replace(/[^A-Za-z0-9_-]/g, ''));
+    }
     uploaded = true;
 
     const head = await b2Head(key);
@@ -122,7 +126,12 @@ export async function POST(request: Request) {
     await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run().catch(() => {});
     if (registered) await db.prepare('UPDATE media_objects SET deleted_at = ? WHERE id = ?').bind(Math.floor(Date.now() / 1000), id).run().catch(() => {});
     if (uploaded) await deleteB2Object(key).catch(() => {});
-    console.error('[central-media-import] upload failed', error);
+    // Log only a short machine-readable code; never log presigned URLs,
+    // credentials, request headers, or provider response bodies.
+    const safeErrorCode = error instanceof Error && /^[A-Z0-9_-]{1,140}$/i.test(error.message)
+      ? error.message
+      : 'UNEXPECTED_ERROR';
+    console.error('[central-media-import] upload failed', safeErrorCode);
     return fail('ثبت تصویر در فضای رسانه مرکزی ناموفق بود؛ دوباره تلاش کنید', 503);
   }
 }
