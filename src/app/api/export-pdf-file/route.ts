@@ -472,8 +472,6 @@ export async function POST(request: NextRequest) {
             ['یوتیوب', text(show.youtube, '')],
             ['IMDb', text(show.imdb, '')],
             ['ویکی‌پدیا', text(show.wikipedia, '')],
-            ['فیلم', show.isFilm ? 'بله' : 'خیر'],
-            ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
           ] as Array<[string, string]>).filter(([, value]) => value.trim() !== '');
           const summary = normalizePersianDisplay(show.summary || '').trim();
           const description = normalizePersianDisplay(show.descriptionFa || '').trim();
