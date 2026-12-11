@@ -20,6 +20,14 @@ function parseArray(value: unknown): string[] {
     return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
   } catch { return []; }
 }
+function imageMime(bytes: Uint8Array, declared: string): string {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v)) return 'image/png';
+  if (bytes.length >= 6 && /^GIF8[79]a$/.test(new TextDecoder().decode(bytes.subarray(0,6)))) return 'image/gif';
+  if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(0,4)) === 'RIFF' && new TextDecoder().decode(bytes.subarray(8,12)) === 'WEBP') return 'image/webp';
+  if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(4,12)).startsWith('ftypavif')) return 'image/avif';
+  return /^image\//i.test(declared) ? declared : '';
+}
 async function mediaRedirect(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, idOrKey: string) {
   const media = await db.prepare(
     "SELECT object_key, mime_type FROM media_objects WHERE deleted_at IS NULL AND media_type IN ('image','images') AND (id = ? OR object_key = ?) LIMIT 1",
@@ -73,7 +81,7 @@ export async function GET(_request: Request, context: Context) {
       return new Response(bytes, {
         status: 200,
         headers: {
-          'Content-Type': imported.mime,
+          'Content-Type': mime,
           'Content-Length': String(bytes.byteLength),
           'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600',
           'X-Content-Type-Options': 'nosniff',
