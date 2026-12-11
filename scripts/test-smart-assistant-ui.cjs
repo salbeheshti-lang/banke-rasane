@@ -9,6 +9,8 @@ const centralAssistant = fs.readFileSync(path.join(__dirname, '..', 'src', 'app'
 
 assert.match(page, /fetchWithSessionRecovery\(usesCentralApi\(\) \? '\/api\/central\/v1\/smart-assistant' : '\/api\/smart-assistant'/, 'Add/Edit UI must use central D1 Smart Assistant on Cloudflare and preserve the legacy endpoint elsewhere');
 assert.match(page, /buildAssistantSourceInfo\(info, fetchUrl\)/, 'metadata research sources must be retained for assistant review');
+assert.match(page, /sourcePriority: Record<string, number>/, 'structured programme evidence must be prioritized over search snippets');
+assert.match(page, /rankedSources\.slice\(0, 8\)/, 'the assistant must receive enough ranked sources for field-level review');
 assert.match(page, /sourceInfo,\s*sourceUrl/, 'the UI must send source evidence and the selected source URL');
 assert.match(page, /applySmartAssistantSuggestions/, 'suggestions must require an explicit user approval action');
 assert.match(page, /مشاهده منبع/, 'the preview must expose source links');
