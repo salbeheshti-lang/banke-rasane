@@ -20,6 +20,7 @@ assert.match(assistant, /payload\.length > 24000/, 'the endpoint must enforce a 
 assert.match(assistant, /evidenceFields\.has\(field\)/, 'the endpoint must reject suggestions without field-specific evidence');
 assert.match(assistant, /AI_QUOTA_EXCEEDED/, 'the endpoint must report quota exhaustion without a paid fallback');
 assert.match(page, /handleProgramAnalysis/, 'the existing narrative program analysis must remain available');
+assert.match(page, /sourceInfo: assistantSourceInfo \|\| undefined/, 'narrative programme analysis must receive the researched sources as context');
 assert.match(page, /const canEditShows = !!currentUser/, 'drawer add navigation must be permission-gated');
 assert.match(page, /\.\.\.\(canEditShows \? \[\{ key: 'add'/, 'drawer must omit the add item when the current user cannot edit');
 assert.match(page, /\{canEdit && <MobileNavBtn label="افزودن"/, 'mobile bottom navigation must hide the add button for viewers');
