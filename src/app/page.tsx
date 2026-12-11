@@ -7772,7 +7772,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const [destination, setDestination] = useState<'personal' | 'official'>('personal');
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
+  const [organizationLogoPreviewUrl] = useState(CLIENT_BRANDING.logoWhitePath);
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
   const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
   const hasPrimaryBot = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
@@ -7807,35 +7807,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     };
   }, []);
 
-  // Use the same organization logo as the final composed post, not a placeholder.
-  useEffect(() => {
-    let cancelled = false;
-    let objectUrl = '';
-    (async () => {
-      try {
-        const response = await fetch(usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo', {
-          headers: authHeaders(),
-          cache: 'no-store',
-        });
-        if (!response.ok) throw new Error('Organization logo is unavailable');
-        const blob = await response.blob();
-        objectUrl = URL.createObjectURL(blob);
-        if (cancelled) {
-          URL.revokeObjectURL(objectUrl);
-          return;
-        }
-        setOrganizationLogoPreviewUrl(objectUrl);
-      } catch {
-        // The banner's glass is dark — the white organisation mark is the
-        // right static fallback there (the uploaded logo is used when set).
-        if (!cancelled) setOrganizationLogoPreviewUrl(CLIENT_BRANDING.logoWhitePath);
-      }
-    })();
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, []);
+  // Social covers always use the official organization identity, never the report-export logo.
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageReference = shows.length === 1
