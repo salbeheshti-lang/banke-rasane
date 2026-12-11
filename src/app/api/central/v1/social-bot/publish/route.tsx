@@ -119,7 +119,7 @@ async function fetchB2SocialVideo(db: NonNullable<Awaited<ReturnType<typeof impo
   const signed = await presignB2('GET', media.object_key, '', '', 120);
   const response = await fetch(signed, { signal: AbortSignal.timeout(30000), cache: 'no-store' }).catch(() => null);
   const bytes = response ? await readBoundedVideo(response) : null;
-  if (!bytes || bytes.byteLength !== media.size_bytes || new TextDecoder().decode(bytes.subarray(4, 8)) !== 'ftyp') return null;
+  if (!bytes || bytes.byteLength !== media.size_bytes || new TextDecoder().decode(bytes.subarray(4, 8)) !== 'ftyp' || !new TextDecoder().decode(bytes).includes('bankresaneh-social-v1')) return null;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer));
   const checksum = [...digest].map(v => v.toString(16).padStart(2, '0')).join('');
   if (checksum !== media.checksum_sha256) return null;
