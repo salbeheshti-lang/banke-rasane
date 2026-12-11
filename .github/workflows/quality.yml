@@ -57,6 +57,9 @@ jobs:
       - name: Test central social bot token encryption and authentication tag
         run: bun run test:central-social-crypto
 
+      - name: Test central Backblaze B2 presigned upload signatures
+        run: bun run test:central-b2-presign
+
       - name: Test secure SQLite migration manifest
         run: bun run test:migration-manifest
 
