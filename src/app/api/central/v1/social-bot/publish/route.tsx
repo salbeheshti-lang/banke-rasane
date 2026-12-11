@@ -10,6 +10,7 @@ import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 export const dynamic = 'force-dynamic';
 
 const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 12 * 1024 * 1024;
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 function fail(error: string, status: number, retryAfter?: number) {
   const headers = new Headers({ 'Cache-Control': 'no-store, private' });
@@ -85,6 +86,44 @@ async function fetchB2Image(db: NonNullable<Awaited<ReturnType<typeof import('@/
   const row = await db.prepare("SELECT checksum_sha256 FROM media_objects WHERE object_key = ?").bind(media.object_key).first<{ checksum_sha256: string }>();
   if (row?.checksum_sha256 && checksum !== row.checksum_sha256) return null;
   return { bytes, mime: media.mime_type };
+}
+async function readBoundedVideo(response: Response): Promise<Uint8Array | null> {
+  if (!response.ok || !response.body) return null;
+  const mime = (response.headers.get('content-type') || '').split(';')[0].toLowerCase();
+  if (mime !== 'video/mp4') return null;
+  const length = Number(response.headers.get('content-length') || 0);
+  if (length > MAX_VIDEO_BYTES) return null;
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_VIDEO_BYTES) { await reader.cancel(); return null; }
+      chunks.push(value);
+    }
+  } catch { return null; }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const part of chunks) { bytes.set(part, offset); offset += part.byteLength; }
+  return bytes;
+}
+async function fetchB2SocialVideo(db: NonNullable<Awaited<ReturnType<typeof import('@/lib/central-d1').getCentralDatabase>>>, id: string) {
+  const media = await db.prepare(
+    "SELECT object_key, mime_type, size_bytes, checksum_sha256 FROM media_objects WHERE id = ? AND media_type = 'social-videos' AND deleted_at IS NULL LIMIT 1",
+  ).bind(id).first<{ object_key: string; mime_type: string; size_bytes: number; checksum_sha256: string }>();
+  if (!media || !media.object_key.startsWith('media/social-videos/') || media.mime_type !== 'video/mp4' ||
+      media.size_bytes <= 0 || media.size_bytes > MAX_VIDEO_BYTES || !/^[a-f0-9]{64}$/i.test(media.checksum_sha256 || '')) return null;
+  const signed = await presignB2('GET', media.object_key, '', '', 120);
+  const response = await fetch(signed, { signal: AbortSignal.timeout(30000), cache: 'no-store' }).catch(() => null);
+  const bytes = response ? await readBoundedVideo(response) : null;
+  if (!bytes || bytes.byteLength !== media.size_bytes || new TextDecoder().decode(bytes.subarray(4, 8)) !== 'ftyp') return null;
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer));
+  const checksum = [...digest].map(v => v.toString(16).padStart(2, '0')).join('');
+  if (checksum !== media.checksum_sha256) return null;
+  return bytes;
 }
 async function loadStaticAsset(path: string, mime: string, baseUrl: string) {
   const assetUrl = new URL(path, baseUrl);
@@ -234,12 +273,16 @@ export async function POST(request: Request) {
   const caption = posts.join('\n\n').trim();
   if (!caption) return fail('برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد', 400);
   const hasImage = rows.results.length === 1;
-  if (hasImage) {
-    let videos: unknown[] = [];
-    try { videos = Array.isArray(rows.results[0].videos) ? rows.results[0].videos : JSON.parse(rows.results[0].videos || '[]'); } catch {}
-    if (Array.isArray(videos) && videos.some(value => typeof value === 'string' && (/^data:video\/mp4;base64,/i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value) || /^https:\/\/.*\.mp4(?:$|[?#])/i.test(value)))) {
-      return fail('انتشار ویدئوی برندشده هنوز به مسیر مرکزی منتقل نشده است؛ برای جلوگیری از ارسال نسخه بدون کادر و لوگو، این برنامه منتشر نشد', 501);
-    }
+  let videoId: string | null = null;
+  const videosByShow = rows.results.map((row: any) => {
+    try { return Array.isArray(row.videos) ? row.videos : JSON.parse(row.videos || '[]'); } catch { return []; }
+  });
+  const videoReferences = videosByShow.flat().filter((value: unknown) => typeof value === 'string' && value.trim());
+  if (videoReferences.length) {
+    if (!hasImage || videoReferences.length !== 1) return fail('برای انتشار ویدئو، هر بار فقط یک برنامه و یک کلیپ انتخاب کنید', 400);
+    const match = String(videoReferences[0]).match(/^\/api\/media\/([0-9a-f-]{36})$/i);
+    if (!match) return fail('ویدئوی انتخاب‌شده باید از ویرایشگر ویدئوی برندشدهٔ نسخه مرکزی صادر شده باشد', 400);
+    videoId = match[1];
   }
   const captionLimit = hasImage && platform === 'telegram' ? 1024 : 4096;
   if (caption.length > captionLimit) return fail('متن کامل برنامه ' + caption.length + ' نویسه است و از سقف یک پست (' + captionLimit + ') بیشتر است؛ متن کوتاه یا چندپیامی ارسال نشد', 400);
@@ -270,16 +313,35 @@ export async function POST(request: Request) {
     }
 
     let response: Response;
-    let methodName: 'sendPhoto' | 'sendMessage';
+    let methodName: 'sendPhoto' | 'sendMessage' | 'sendMediaGroup';
     if (hasImage) {
       const cover = await createBrandedCover(db, rows.results[0]);
       if (cover.byteLength > MAX_MEDIA_BYTES) return fail('حجم کاور رسمی از سقف ۵ مگابایت بیشتر شد', 413);
-      const form = new FormData();
-      form.set('chat_id', String(credential.chat_id));
-      form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: 'image/png' }), 'bankresaneh-cover.png');
-      form.set('caption', caption);
-      response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(60000) });
-      methodName = 'sendPhoto';
+      if (videoId) {
+        const videoBytes = await fetchB2SocialVideo(db, videoId);
+        if (!videoBytes) {
+          await markAudit(false, 'branded video missing, too large or checksum mismatch');
+          return fail('ویدئوی برندشده در B2 پیدا نشد یا تطبیق SHA-256 آن ناموفق بود؛ انتشار انجام نشد', 422);
+        }
+        const media = [
+          { type: 'photo', media: 'attach://program_image', caption },
+          { type: 'video', media: 'attach://program_video' },
+        ];
+        const form = new FormData();
+        form.set('chat_id', String(credential.chat_id));
+        form.set('media', JSON.stringify(media));
+        form.set('program_video', new Blob([videoBytes.buffer as ArrayBuffer], { type: 'video/mp4' }), 'bankresaneh-social.mp4');
+        form.set('program_image', new Blob([cover.buffer as ArrayBuffer], { type: 'image/png' }), 'bankresaneh-cover.png');
+        response = await fetch(apiBase + '/bot' + token + '/sendMediaGroup', { method: 'POST', body: form, signal: AbortSignal.timeout(120000) });
+        methodName = 'sendMediaGroup';
+      } else {
+        const form = new FormData();
+        form.set('chat_id', String(credential.chat_id));
+        form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: 'image/png' }), 'bankresaneh-cover.png');
+        form.set('caption', caption);
+        response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(60000) });
+        methodName = 'sendPhoto';
+      }
     } else {
       response = await fetch(apiBase + '/bot' + token + '/sendMessage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -297,7 +359,7 @@ export async function POST(request: Request) {
     const messageIds = Array.isArray(result.result)
       ? result.result.map((item: any) => item.message_id).filter(Number.isSafeInteger)
       : [result.result?.message_id].filter(Number.isSafeInteger);
-    await markAudit(true, 'method=' + methodName + '; image=' + hasImage + '; messageIds=' + messageIds.join(','));
+    await markAudit(true, 'method=' + methodName + '; image=' + hasImage + '; video=' + Boolean(videoId) + '; messageIds=' + messageIds.join(','));
     return NextResponse.json({ ok: true, method: methodName, messageIds, destination, platform }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
     await markAudit(false, 'error=' + (error instanceof Error ? error.name : 'network'));
