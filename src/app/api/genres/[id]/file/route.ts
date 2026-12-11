@@ -58,7 +58,7 @@ export async function GET(request: Request, context: Context) {
       if (!upstream.ok || !upstream.body) return jsonError('دریافت فایل از B2 ناموفق بود', 503);
       body = upstream.body;
     } else if (file.data) {
-      body = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data);
+      body = file.data instanceof Uint8Array ? Uint8Array.from(file.data).buffer as ArrayBuffer : file.data;
     } else {
       return jsonError('محتوای فایل پیدا نشد', 503);
     }
@@ -92,7 +92,7 @@ export async function POST(request: Request, context: Context) {
   let form: FormData;
   try { form = await request.formData(); } catch { return jsonError('فرم بارگذاری نامعتبر است', 400); }
   const file = form.get('file');
-  if (!file || typeof file.arrayBuffer !== 'function' || typeof file.size !== 'number') {
+  if (!(file instanceof File)) {
     return jsonError('فایلی برای بارگذاری انتخاب نشده است', 400);
   }
   if (file.size < 1 || file.size > MAX_FILE_BYTES) return jsonError('حجم فایل باید حداکثر ۵ مگابایت باشد', 413);
