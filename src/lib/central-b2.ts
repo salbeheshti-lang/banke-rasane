@@ -78,7 +78,7 @@ export async function presignB2(method: 'GET' | 'PUT', key: string, mime = '', c
   const timestamp = amzDate(now);
   const scope = dateStamp + '/' + cfg.region + '/s3/aws4_request';
   const uri = '/' + awsEncode(cfg.bucket) + '/' + key.split('/').map(awsEncode).join('/');
-  const signedHeaders = 'host';
+  const signedHeaders = method === 'PUT' ? 'content-type;host;x-amz-meta-sha256' : 'host';
   const entries: Array<[string, string]> = [
     ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
     ['X-Amz-Credential', cfg.keyId + '/' + scope],
@@ -103,10 +103,8 @@ export async function b2Head(key: string): Promise<{ size: number; mime: string;
   const cfg = await getB2Config();
   const url = cfg.endpoint.origin + '/' + awsEncode(cfg.bucket) + '/' + key.split('/').map(awsEncode).join('/');
   // HEAD uses a short-lived signed URL; no server-side file buffering.
-  const signed = await presignB2('GET', key, '', '', 60);
-  const signedUrl = new URL(signed);
-  signedUrl.searchParams.set('X-Amz-SignedHeaders', 'host');
-  const response = await fetch(url, { method: 'HEAD', headers: { Authorization: await signHeaderRequest('HEAD', key, cfg) } });
+  const signedHeaders = await signHeaderRequest('HEAD', key, cfg);
+  const response = await fetch(url, { method: 'HEAD', headers: signedHeaders });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error('B2 object verification failed (' + response.status + ')');
   return {
@@ -116,7 +114,7 @@ export async function b2Head(key: string): Promise<{ size: number; mime: string;
   };
 }
 
-async function signHeaderRequest(method: string, key: string, cfg: Awaited<ReturnType<typeof getB2Config>>): Promise<string> {
+async function signHeaderRequest(method: string, key: string, cfg: Awaited<ReturnType<typeof getB2Config>>): Promise<Record<string, string>> {
   const now = new Date();
   const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, '');
   const timestamp = amzDate(now);
@@ -128,7 +126,7 @@ async function signHeaderRequest(method: string, key: string, cfg: Awaited<Retur
   const scope = dateStamp + '/' + cfg.region + '/s3/aws4_request';
   const toSign = ['AWS4-HMAC-SHA256', timestamp, scope, await sha256(canonical)].join('\n');
   const signature = hex(await hmac(await signatureKey(cfg.applicationKey, dateStamp, cfg.region), toSign));
-  return 'AWS4-HMAC-SHA256 Credential=' + cfg.keyId + '/' + scope + ', SignedHeaders=' + names + ', Signature=' + signature;
+  return { Authorization: 'AWS4-HMAC-SHA256 Credential=' + cfg.keyId + '/' + scope + ', SignedHeaders=' + names + ', Signature=' + signature, 'x-amz-date': timestamp, 'x-amz-content-sha256': payload };
 }
 
 export async function deleteB2Object(key: string): Promise<void> {
