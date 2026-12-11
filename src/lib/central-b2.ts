@@ -55,11 +55,13 @@ function canonicalQuery(entries: Array<[string, string]>): string {
 
 export async function getB2Config(): Promise<{ endpoint: URL; bucket: string; region: string; keyId: string; applicationKey: string }> {
   const env = getCloudflareContext().env as B2Env;
-  const endpoint = new URL(String(env.B2_ENDPOINT || ''));
-  const bucket = String(env.B2_BUCKET || '');
-  const region = String(env.B2_REGION || '');
-  const keyId = String(env.B2_KEY_ID || '');
-  const applicationKey = String(env.B2_APPLICATION_KEY || '');
+  // Cloudflare secrets can be pasted with surrounding whitespace; trim every
+  // credential/config value before constructing SigV4 requests.
+  const endpoint = new URL(String(env.B2_ENDPOINT || '').trim());
+  const bucket = String(env.B2_BUCKET || '').trim();
+  const region = String(env.B2_REGION || '').trim();
+  const keyId = String(env.B2_KEY_ID || '').trim();
+  const applicationKey = String(env.B2_APPLICATION_KEY || '').trim();
   if (endpoint.protocol !== 'https:' || endpoint.pathname !== '/' || endpoint.search || endpoint.hash ||
       !bucket || !region || !keyId || !applicationKey) {
     throw new Error('Backblaze B2 is not fully configured');
