@@ -13,6 +13,7 @@ const cover = read('src/lib/social-cover.ts');
 const serverCover = read('mini-services/api-service/social-cover.mjs');
 const centralPublish = read('src/app/api/central/v1/social-bot/publish/route.tsx');
 const videoClient = read('src/lib/video-transcode-client.ts');
+const socialConfig = read('src/app/api/central/v1/social-bot/config/route.ts');
 const socialPost = read('mini-services/api-service/social-post-text.mjs');
 const packageJson = JSON.parse(read('package.json'));
 const afterPack = read('scripts/after-pack.cjs');
@@ -126,3 +127,11 @@ assert(centralPublish.includes("inset: 9, border: '2px solid #D6AE52'") && centr
 assert(!centralPublish.includes('rgba(0,0,0,0.46)'), 'central publish cover must not darken the full-brightness programme photo');
 assert(videoClient.includes('/api/central/v1/settings/logo') && videoClient.includes('loadConfiguredOrganizationLogo()'), 'central social-video branding must use the configured organization logo');
 assert(videoClient.includes('strip.width = 398; strip.height = 84') && videoClient.includes('context.drawImage(second, 208, 0)'), 'social-video logos must use the approved close 18-pixel spacing');
+
+const configGetStart = socialConfig.indexOf('export async function GET');
+const configGetEnd = socialConfig.indexOf('export async function POST', configGetStart);
+const configGet = socialConfig.slice(configGetStart, configGetEnd);
+assert(configGetStart >= 0 && configGetEnd > configGetStart, 'central social bot configuration must expose the GET endpoint used by the publish UI');
+assert(configGet.includes('social_official_publishers') && configGet.includes("user.role === 'manager'") && configGet.includes('canPublishOfficial'), 'official bot metadata must be visible only to the manager and manager-designated publishers');
+assert(configGet.includes('WHERE user_id = ? AND is_primary = 0') && configGet.includes('WHERE is_primary = 1'), 'configuration lookup must return the caller personal bot and authorised primary bot separately');
+assert(!configGet.includes('token_ciphertext') && !configGet.includes('token_iv') && !configGet.includes('token_auth_tag'), 'configuration GET must never return encrypted bot credentials');
