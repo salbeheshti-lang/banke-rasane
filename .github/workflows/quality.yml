@@ -72,6 +72,9 @@ jobs:
       - name: Verify permanent secrets stay server-side
         run: bun run test:client-secret-boundary
 
+      - name: Verify numbered category cleanup in PDF and Excel
+        run: bun run test:report-category-cleanup
+
       - name: Test secure SQLite migration manifest
         run: bun run test:migration-manifest
 
