@@ -109,7 +109,7 @@ assert(source.includes('const logoGap = 23') && source.includes('const gap = 23'
 const clientVideoSource = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
 assert(clientVideoSource.includes('strip.width = 245; strip.height = 40;') &&
   clientVideoSource.includes('context.drawImage(second, 130, 0);'),
-  'the Cloudflare browser video exporter must use the same 115×40 logo slots and 16-pixel gap as the Cloudflare still cover');
+  'the Cloudflare browser video exporter must use the same 115×40 logo slots and 15-pixel gap as the Cloudflare still cover at 1280×720');
 
 const publishPageSource = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 assert(publishPageSource.includes('Do not POST an external URL to') &&
