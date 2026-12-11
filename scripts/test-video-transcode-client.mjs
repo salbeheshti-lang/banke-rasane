@@ -5,9 +5,9 @@ const source = await readFile(new URL('../src/lib/video-transcode-client.ts', im
 const filter = source.match(/const filter = '([^']+)';/)?.[1] || '';
 assert.ok(filter, 'browser video filter must be present');
 assert.ok(filter.includes('scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720'));
-assert.ok(filter.includes('[1:v]scale=269:-1[logos]'), 'browser video must scale the exact 403px still-cover logo strip to 269px for 1280px output');
+assert.ok(!filter.includes('scale=269'), 'browser video must not rescale the logo strip away from the still-cover dimensions');
 assert.ok(!/scale=w=main_w/.test(filter), 'main_w is not a valid scale-filter variable');
-assert.ok(filter.includes('overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-main_h*0.015:shortest=1'), 'the browser video overlay must use the same bottom offset as the still-cover lockup');
+assert.ok(filter.includes('overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-18:shortest=1'), 'the browser video overlay must use the exact 18px bottom offset of the central still-cover lockup');
 assert.ok(source.includes("'-map', '0:a?'"), 'source audio must be retained when present');
 assert.ok(source.includes("'-metadata', 'comment=bankresaneh-social-v1'"), 'branded MP4 marker must remain present');
 assert.ok(source.includes("'/api/ffmpeg'"), 'Cloudflare must load FFmpeg core from the same-origin proxy before public CDNs');
@@ -17,9 +17,9 @@ assert.ok(proxy.includes("'ffmpeg-core.js'") && proxy.includes("'ffmpeg-core.was
 assert.ok(source.includes("loadBitmap('/banke-rasane-logo.png')"), 'browser MP4 must use the official BankResaneh logo asset');
 assert.ok(source.includes("return loadBitmap('/client-logo-white.png')"), 'browser MP4 must use the exact same organization logo asset as the still cover');
 assert.ok(!source.includes('CLIENT_BRANDING.logoWhitePath') && !source.includes('CLIENT_BRANDING.logoColorPath'), 'browser MP4 must not substitute a configurable organization logo that changes visible spacing');
-assert.ok(source.includes('const gap = 23') && source.includes('strip.width = 190 + 190 + gap') && source.includes('context.drawImage(second, 190 + gap'), 'browser video must build the same two 190×84 logo slots and 23px gap as the still cover');
-assert.ok(source.includes('const pixels = context.getImageData(0, 0, tile.width, tile.height).data') && source.includes('const trimmed = document.createElement(\'canvas\')'), 'video logo tiles must trim transparent padding without enlarging the visible marks');
-assert.ok(source.includes('minX = Math.min(minX, x)') && source.includes('maxX = Math.max(maxX, x)'), 'video logo crop must be based on actual non-transparent pixels');
+assert.ok(source.includes('const gap = 16') && source.includes('strip.width = 115 + 115 + gap') && source.includes('strip.height = 40') && source.includes('context.drawImage(second, 115 + gap'), 'browser video must use the exact two 115×40 slots and 16px gap of the central still cover');
+assert.ok(source.includes('Math.min(115 / bitmap.width, 40 / bitmap.height)'), 'video logo images must use the same object-fit:contain sizing as the central still cover');
+assert.ok(!source.includes('getImageData') && !source.includes('minX = Math.min'), 'video logos must retain the source transparent padding, matching the still-cover renderer');
 await access(new URL('../public/banke-rasane-logo.png', import.meta.url));
 await access(new URL('../public/client-logo-white.png', import.meta.url));
 
