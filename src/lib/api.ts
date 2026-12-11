@@ -293,7 +293,9 @@ async function centralRequest<T = any>(path: string, options: RequestInit = {}):
 }
 
 export const api = {
-undefined
+  async login(username: string, password: string) {
+    if (isHostedPreview()) return centralLogin(username, password);
+    const data = await request<{ token: string; user: User }>(getApiUrl('api/auth/login'), {
       method: 'POST', body: JSON.stringify({ username, password }),
     });
     if (typeof window !== 'undefined') {
