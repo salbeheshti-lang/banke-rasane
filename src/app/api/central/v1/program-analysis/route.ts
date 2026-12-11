@@ -217,8 +217,17 @@ export async function POST(request: NextRequest) {
         text: safeText(source?.text, 1800),
       }))
       .filter((source: any) => source.text || source.title);
+    const researchFacts = Object.fromEntries(
+      Object.entries(sourceInfo?.facts && typeof sourceInfo.facts === 'object' ? sourceInfo.facts : {})
+        .slice(0, 16)
+        .map(([key, value]) => [safeText(key, 100), safeText(value, 600)])
+        .filter(([key, value]) => key && value),
+    );
+    const researchFactText = Object.values(researchFacts).join('\\n');
     const decorSourceEvidence = researchSources.some((source: any) =>
       /decor|studio|stage|set/i.test(source.type) && source.text.length >= 50
+    ) || Object.entries(researchFacts).some(([key, value]) =>
+      /decor|studio|stage|set/i.test(key) && String(value).length >= 50
     );
     const hasDecorEvidence = DECOR_FIELDS.some(key => availableFields.some(([availableKey]) => availableKey === key)) || decorSourceEvidence;
     const formatSourceEvidence = researchSources.some((source: any) =>
@@ -227,11 +236,12 @@ export async function POST(request: NextRequest) {
     );
     const hasFormatEvidence = !!safeText(current.format, 1600) || formatSourceEvidence ||
       /قالب|فرمت|ساختار|بخش ثابت|مرحله|دور مسابقه|مصاحبه|میزبان|مهمان|آیتم/i.test(
-        safeText(current.descriptionFa, 1600) + ' ' + safeText(current.summary, 1600)
+        safeText(current.descriptionFa, 1600) + ' ' + safeText(current.summary, 1600) + ' ' + researchFactText
       );
     const sourceValues = [
       ...Object.values(currentFields).map((field: any) => String(field.value || '')),
       ...researchSources.map((source: any) => source.text),
+      ...Object.values(researchFacts),
     ];
     const ai = getAI();
     if (!ai) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
@@ -258,7 +268,7 @@ export async function POST(request: NextRequest) {
     const input = {
       messages: [
         { role: 'system', content: system },
-        { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nمنابع پژوهشیِ بازیابی‌شده:\n' + JSON.stringify(researchSources) + '\nوجود شواهد دکور: ' + (hasDecorEvidence ? 'بله' : 'خیر') + '\nوجود شواهد فرمت: ' + (hasFormatEvidence ? 'بله' : 'خیر') + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن؛ توضیحات را تکرار نکن.' },
+        { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nمنابع پژوهشیِ بازیابی‌شده:\n' + JSON.stringify(researchSources) + '\nاطلاعات ساختاریافته منابع:\n' + JSON.stringify(researchFacts) + '\nوجود شواهد دکور: ' + (hasDecorEvidence ? 'بله' : 'خیر') + '\nوجود شواهد فرمت: ' + (hasFormatEvidence ? 'بله' : 'خیر') + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن؛ توضیحات را تکرار نکن.' },
       ],
       temperature: 0.15,
       max_tokens: 3500,
