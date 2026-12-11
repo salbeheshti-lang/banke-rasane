@@ -106,6 +106,17 @@ assert(clientVideoSource.includes('strip.width = 385; strip.height = 84;') &&
   clientVideoSource.includes('context.drawImage(second, 195, 0);'),
   'the Cloudflare browser video exporter must use a five-pixel gap between the two official logo tiles');
 
+const publishPageSource = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+assert(publishPageSource.includes('Do not POST an external URL to') &&
+  publishPageSource.includes('return resolveImageSource(getShowImageUrl(shows[0].num, shows[0].imageUpdatedAt || shows[0].imageSource || \'0\'));'),
+  'cover preview must use the same-origin archive image proxy when a saved external poster cannot be loaded directly');
+
+const showImageRouteSource = await readFile(new URL('../src/app/api/central/v1/shows/[num]/image/route.ts', import.meta.url), 'utf8');
+assert(showImageRouteSource.includes('async function mediaResponse') &&
+  showImageRouteSource.includes('return new Response(bytes') &&
+  !showImageRouteSource.includes('NextResponse.redirect(url'),
+  'central archive image route must proxy B2 bytes same-origin so canvas cover previews are not blocked by bucket CORS');
+
 const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/social-bot/publish/route.tsx', import.meta.url), 'utf8');
 assert(publishRouteSource.includes('MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024') &&
   publishRouteSource.includes('readBounded(response, MAX_SOURCE_IMAGE_BYTES)'),
