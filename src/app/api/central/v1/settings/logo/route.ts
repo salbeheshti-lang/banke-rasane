@@ -75,6 +75,9 @@ export async function POST(request: Request) {
   const checksum = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer)));
   const id = crypto.randomUUID();
   const objectKey = 'media/images/' + id + '.' + extension;
+  let mediaRegistered = false;
+  let settingSaved = false;
+  const now = Math.floor(Date.now() / 1000);
   try {
     const uploadUrl = await presignB2('PUT', objectKey, mime, checksum, 300);
     const upload = await fetch(uploadUrl, {
@@ -90,13 +93,13 @@ export async function POST(request: Request) {
       await deleteB2Object(objectKey).catch(() => {});
       return fail('تطبیق محتوای لوگوی بارگذاری‌شده ناموفق بود', 422);
     }
-    const now = Math.floor(Date.now() / 1000);
     const oldSetting = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'report_logo_media'").first<{ setting_json: string }>();
     let oldMediaId = '';
     try { oldMediaId = String(JSON.parse(oldSetting?.setting_json || '{}').mediaId || ''); } catch {}
     await db.prepare(
       "INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, 'images', ?, ?, ?, ?, ?, NULL)",
     ).bind(id, objectKey, mime, bytes.byteLength, checksum, user.id, now).run();
+    mediaRegistered = true;
     const saved = {
       mediaId: id,
       contentType: mime,
@@ -110,10 +113,10 @@ export async function POST(request: Request) {
       updated_by=excluded.updated_by, updated_at=excluded.updated_at`).bind(JSON.stringify(saved), user.id, now).run();
     await db.prepare(
       "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'update_report_logo', 'settings', 'report_logo', ?, ?)",
-    ).bind(user.id, user.username, 'Updated shared report logo: ' + mime + ' (' + bytes.byteLength + ' bytes)', now).run();
+    ).bind(user.id, user.username, 'Updated shared report logo: ' + mime + ' (' + bytes.byteLength + ' bytes)', now).run().catch(() => {});
     if (oldMediaId && oldMediaId !== id) {
       const old = await db.prepare('SELECT object_key FROM media_objects WHERE id = ? AND deleted_at IS NULL').bind(oldMediaId).first<{ object_key: string }>();
-      await db.prepare('UPDATE media_objects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').bind(now, oldMediaId).run();
+      await db.prepare('UPDATE media_objects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').bind(now, oldMediaId).run().catch(() => {});
       if (old?.object_key) await deleteB2Object(old.object_key).catch(() => {});
     }
     return NextResponse.json({ ok: true, url: '/api/central/v1/settings/logo', size: bytes.byteLength }, {
@@ -121,7 +124,10 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error('[central-report-logo] upload failed', error);
-    await deleteB2Object(objectKey).catch(() => {});
+    if (!settingSaved && mediaRegistered) {
+      await db.prepare('UPDATE media_objects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').bind(now, id).run().catch(() => {});
+    }
+    if (!settingSaved) await deleteB2Object(objectKey).catch(() => {});
     return fail('ذخیره لوگوی گزارش ناموفق بود', 503);
   }
 }
