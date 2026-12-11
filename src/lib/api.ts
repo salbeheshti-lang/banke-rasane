@@ -116,7 +116,7 @@ export function getCachedCurrentUser(): User | null {
 
 export function getApiBaseUrl(): string { return getApiBase(); }
 export function getShowImageUrl(showNum: number, imageRevision?: string | number): string {
-  const base = getApiUrl(isHostedPreview() ? 'api/central/v1/shows/' + showNum + '/image' : 'api/image/' + showNum);
+  const base = getApiUrl(usesCentralApi() ? 'api/central/v1/shows/' + showNum + '/image' : 'api/image/' + showNum);
   if (imageRevision === undefined || imageRevision === null || imageRevision === '') return base;
   return base + (base.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(String(imageRevision));
 }
@@ -299,7 +299,7 @@ async function centralRequest<T = any>(path: string, options: RequestInit = {}):
 
 export const api = {
   async login(username: string, password: string) {
-    if (isHostedPreview()) return centralLogin(username, password);
+    if (usesCentralApi()) return centralLogin(username, password);
     const data = await request<{ token: string; user: User }>(getApiUrl('api/auth/login'), {
       method: 'POST', body: JSON.stringify({ username, password }),
     });
@@ -500,7 +500,7 @@ undefined
   },
 undefined
   async getAllShows() {
-    if (isHostedPreview()) return api.getAllShowsCentral();
+    if (usesCentralApi()) return api.getAllShowsCentral();
     const all: any[] = [];
     let page = 1;
     let totalPages = 1;
@@ -516,7 +516,7 @@ undefined
     return all;
   },
   async searchShows(params: { query?: string; category?: string; page?: number; limit?: number }) {
-    if (isHostedPreview()) {
+    if (usesCentralApi()) {
       const query = new URLSearchParams();
       if (params.query) query.set('q', params.query);
       if (params.category) query.set('category', params.category);
@@ -535,34 +535,34 @@ undefined
       query: string;
     }>(getApiUrl('api/shows/search?' + query.toString()));
   },
-  async saveShow(show: any) { return isHostedPreview() ? api.createShowCentral(show) : request(getApiUrl('api/shows'), { method: 'POST', body: JSON.stringify(show) }); },
+  async saveShow(show: any) { return usesCentralApi() ? api.createShowCentral(show) : request(getApiUrl('api/shows'), { method: 'POST', body: JSON.stringify(show) }); },
   async updateShow(show: any) {
-    if (isHostedPreview()) return api.updateShowCentral(Number(show.num), show);
+    if (usesCentralApi()) return api.updateShowCentral(Number(show.num), show);
     return request(getApiUrl('api/shows/' + encodeURIComponent(show.num)), { method: 'PUT', body: JSON.stringify(show) });
   },
   async getShowHistory(num: number) {
-    if (isHostedPreview()) return api.getShowHistoryCentral(num);
+    if (usesCentralApi()) return api.getShowHistoryCentral(num);
     return request<{ revisions: Array<{ id: number; showNum: number; username: string; createdAt: number; changedFields: string[]; before: Record<string, any>; after: Record<string, any> }> }>(
       getApiUrl('api/shows/' + encodeURIComponent(num) + '/history')
     );
   },
   async restoreShowField(num: number, revisionId: number, field: string) {
-    if (isHostedPreview()) return api.restoreShowFieldCentral(num, revisionId, field);
+    if (usesCentralApi()) return api.restoreShowFieldCentral(num, revisionId, field);
     return request<{ show: any }>(getApiUrl('api/shows/' + encodeURIComponent(num) + '/history'), {
       method: 'POST', body: JSON.stringify({ revisionId, field }),
     });
   },
-  async deleteShow(num: number) { return isHostedPreview() ? api.deleteShowCentral(num) : request(getApiUrl('api/shows?num=' + encodeURIComponent(num)), { method: 'DELETE' }); },
+  async deleteShow(num: number) { return usesCentralApi() ? api.deleteShowCentral(num) : request(getApiUrl('api/shows?num=' + encodeURIComponent(num)), { method: 'DELETE' }); },
   async fetchImage(data: { num: number; imdb?: string; wikipedia?: string; name?: string }) {
     return request(getApiUrl('api/fetch-image'), { method: 'POST', body: JSON.stringify(data) });
   },
-  async getProfile() { return isHostedPreview() ? centralRequest<User>('/profile') : request<User>(getApiUrl('api/profile')); },
+  async getProfile() { return usesCentralApi() ? centralRequest<User>('/profile') : request<User>(getApiUrl('api/profile')); },
   async updateProfile(data: Partial<User>) {
-    if (isHostedPreview()) { const result = await api.updateProfileCentral(data); return (result as any).user as User; }
+    if (usesCentralApi()) { const result = await api.updateProfileCentral(data); return (result as any).user as User; }
     return request<User>(getApiUrl('api/profile'), { method: 'PUT', body: JSON.stringify(data) });
   },
   async changePassword(oldPassword: string, newPassword: string) {
-    if (isHostedPreview()) return api.changePasswordCentral(oldPassword, newPassword);
+    if (usesCentralApi()) return api.changePasswordCentral(oldPassword, newPassword);
     const data = await request<{ success: boolean; token?: string; user?: User }>(
       getApiUrl('api/auth/change-password'),
       { method: 'PUT', body: JSON.stringify({ oldPassword, newPassword }) }
@@ -577,19 +577,19 @@ undefined
     return data;
   },
   async getCustomGenres() {
-    if (isHostedPreview()) return api.getGenresCentral();
+    if (usesCentralApi()) return api.getGenresCentral();
     return request<{ genres: Array<{ id: string; nameFa: string; name?: string; color: string; description: string; aliases?: string[]; isActive?: boolean }> }>(getApiUrl('api/genres'));
   },
   async createCustomGenre(genre: { id: string; nameFa: string; name?: string; color: string; description: string; aliases?: string[] }) {
-    if (isHostedPreview()) return api.createGenreCentral(genre);
+    if (usesCentralApi()) return api.createGenreCentral(genre);
     return request<{ genre: typeof genre }>(getApiUrl('api/genres'), { method: 'POST', body: JSON.stringify(genre) });
   },
   async updateCustomGenre(genre: { id: string; nameFa: string; name?: string; color: string; description: string; aliases?: string[] }) {
-    if (isHostedPreview()) return api.updateGenreCentral(genre.id, genre);
+    if (usesCentralApi()) return api.updateGenreCentral(genre.id, genre);
     return request<{ genre: typeof genre; migratedCount?: number }>(getApiUrl('api/genres?id=' + encodeURIComponent(genre.id)), { method: 'PUT', body: JSON.stringify(genre) });
   },
   async deleteCustomGenre(id: string) {
-    if (isHostedPreview()) return api.deleteGenreCentral(id);
+    if (usesCentralApi()) return api.deleteGenreCentral(id);
     return request<{ success: boolean; affectedShows?: number }>(getApiUrl('api/genres?id=' + encodeURIComponent(id)), { method: 'DELETE' });
   },
 
@@ -632,10 +632,10 @@ undefined
       { method: 'DELETE' }
     );
   },
-  async getUsers() { const data = isHostedPreview() ? await api.getUsersCentral() : await request<{ users: User[] }>(getApiUrl('api/users'), { cache: 'no-store' }); return data.users || []; },
+  async getUsers() { const data = usesCentralApi() ? await api.getUsersCentral() : await request<{ users: User[] }>(getApiUrl('api/users'), { cache: 'no-store' }); return data.users || []; },
   async getCurrentUser(signal?: AbortSignal): Promise<User | null> {
     if (typeof window === 'undefined' || !localStorage.getItem(TOKEN_KEY)) return null;
-    if (isHostedPreview()) {
+    if (usesCentralApi()) {
       try {
         const response = await fetch('/api/central/v1/auth/me', { headers: authHeaders(), cache: 'no-store', signal });
         if (!response.ok) { if (response.status === 401) handleAuthFailure(response); return null; }
@@ -665,40 +665,40 @@ undefined
       return null;
     }
   },
-  async updateUser(id: number, data: any) { return isHostedPreview() ? api.updateUserCentral(id, data) : request(getApiUrl('api/users?id=' + encodeURIComponent(id)), { method: 'PUT', body: JSON.stringify(data) }); },
-  async deleteUser(id: number) { return isHostedPreview() ? api.deleteUserCentral(id) : request(getApiUrl('api/users?id=' + encodeURIComponent(id)), { method: 'DELETE' }); },
-  async createUser(data: any) { return isHostedPreview() ? api.createUserCentral(data) : request(getApiUrl('api/users'), { method: 'POST', body: JSON.stringify(data) }); },
+  async updateUser(id: number, data: any) { return usesCentralApi() ? api.updateUserCentral(id, data) : request(getApiUrl('api/users?id=' + encodeURIComponent(id)), { method: 'PUT', body: JSON.stringify(data) }); },
+  async deleteUser(id: number) { return usesCentralApi() ? api.deleteUserCentral(id) : request(getApiUrl('api/users?id=' + encodeURIComponent(id)), { method: 'DELETE' }); },
+  async createUser(data: any) { return usesCentralApi() ? api.createUserCentral(data) : request(getApiUrl('api/users'), { method: 'POST', body: JSON.stringify(data) }); },
   async submitSuggestion(data: { message: string; category?: string }) {
-    if (isHostedPreview()) return api.submitSuggestionCentral(data);
+    if (usesCentralApi()) return api.submitSuggestionCentral(data);
     return request<{ success: boolean; id: number; message: string }>(getApiUrl('api/suggestions'), { method: 'POST', body: JSON.stringify(data) });
   },
   async getSuggestions(limit = 100) {
-    if (isHostedPreview()) return api.getSuggestionsCentral(limit);
+    if (usesCentralApi()) return api.getSuggestionsCentral(limit);
     return request<{ suggestions: Array<{ id: number; userId: number; username: string; message: string; category: string; status: string; adminNote: string; createdAt: number; updatedAt: number }> }>(getApiUrl('api/suggestions?limit=' + limit));
   },
   async updateSuggestion(id: number, data: { status: string; adminNote?: string }) {
-    if (isHostedPreview()) return api.updateSuggestionCentral(id, data);
+    if (usesCentralApi()) return api.updateSuggestionCentral(id, data);
     return request<{ success: boolean }>(getApiUrl('api/suggestions?id=' + encodeURIComponent(id)), { method: 'PUT', body: JSON.stringify(data) });
   },
   async getSuggestionsSettings() {
-    if (isHostedPreview()) return api.getSuggestionsSettingsCentral();
+    if (usesCentralApi()) return api.getSuggestionsSettingsCentral();
     return request<{ enabled: boolean; adminViewAllowed?: boolean; canViewInbox?: boolean; updatedAt?: string }>(getApiUrl('api/settings/suggestions'));
   },
   async updateSuggestionsSettings(data: { enabled?: boolean; adminViewAllowed?: boolean }) {
-    if (isHostedPreview()) return api.updateSuggestionsSettingsCentral(data);
+    if (usesCentralApi()) return api.updateSuggestionsSettingsCentral(data);
     return request<{ ok: boolean; settings: { enabled: boolean; adminViewAllowed: boolean; updatedAt: string } }>(
       getApiUrl('api/settings/suggestions'),
       { method: 'POST', body: JSON.stringify(data) },
     );
   },
   async getActivity(limit?: number) {
-    if (isHostedPreview()) { const data = await api.getActivityCentral(limit || 100); return data.logs || []; }
+    if (usesCentralApi()) { const data = await api.getActivityCentral(limit || 100); return data.logs || []; }
     const url = getApiUrl('api/activity') + (limit ? '?limit=' + limit : '');
     const data = await request<{ logs: any[] }>(url, { cache: 'no-store' });
     return data.logs || [];
   },
   async trackAnalytics(action: string, targetType = 'show', targetId = '', details = '') {
-    if (isHostedPreview()) { try { await api.trackAnalyticsCentral(action, targetType, targetId, details); } catch {} return; }
+    if (usesCentralApi()) { try { await api.trackAnalyticsCentral(action, targetType, targetId, details); } catch {} return; }
     try {
       await request(getApiUrl('api/analytics/track'), {
         method: 'POST', body: JSON.stringify({ action, targetType, targetId, details }),
@@ -706,6 +706,6 @@ undefined
     } catch { /* non-critical — analytics should never block UX */ }
   },
   async getAnalyticsReport(days = 30) {
-    return isHostedPreview() ? api.getAnalyticsReportCentral(days) : request<any>(getApiUrl('api/analytics/report?days=' + days));
+    return usesCentralApi() ? api.getAnalyticsReportCentral(days) : request<any>(getApiUrl('api/analytics/report?days=' + days));
   },
 };
