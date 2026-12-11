@@ -4,7 +4,7 @@ import { centralChangePassword, centralLogin, deriveCentralPasswordCredential } 
 const TOKEN_KEY = 'bankresaneh_token';
 const USER_CACHE_KEY = 'bankresaneh_user';
 
-export function usesCentralApi(): boolean { return isHostedPreview(); }
+export function usesCentralApi(): boolean { return isHostedPreview() && !getStoredApiBase(); }
 export function getApiFeatureUrl(legacyPath: string, centralPath: string): string {
   return getApiUrl(usesCentralApi() ? centralPath : legacyPath);
 }
@@ -57,15 +57,15 @@ function getStoredApiBase(): string | null {
 }
 
 export function getApiBase(): string {
-  // Hosted Cloudflare previews always use their same-origin Worker API.
-  if (isHostedPreview()) return defaultApiBase();
+  // Hosted Cloudflare previews use central D1 by default, but an explicitly
+  // configured server URL remains selectable for a future VPS migration.
   return getStoredApiBase() || defaultApiBase();
 }
 
 export function getApiUrl(path: string, baseOverride?: string): string {
   const cleanPath = path.replace(/^\/+/, '');
   const stored = getStoredApiBase();
-  const selected = (isHostedPreview() ? '' : (baseOverride ?? stored ?? '')).trim();
+  const selected = (usesCentralApi() ? '' : (baseOverride ?? stored ?? '')).trim();
   const base = (selected || getApiBase()).replace(/\/+$/, '');
   // Only the Space-Z gateway uses XTransformPort.
   const isGatewayHost = typeof window !== 'undefined'
@@ -207,7 +207,7 @@ export async function confirmSessionExpiry(res: Response): Promise<boolean> {
   const token = localStorage.getItem(TOKEN_KEY);
   if (!token) return handleAuthFailure(res);
   try {
-    const sessionUrl = isHostedPreview() ? '/api/central/v1/auth/me' : getApiUrl('api/auth/me');
+    const sessionUrl = usesCentralApi() ? '/api/central/v1/auth/me' : getApiUrl('api/auth/me');
     const sessionResponse = await fetch(sessionUrl, {
       headers: authHeaders(),
       cache: 'no-store',
