@@ -24,7 +24,7 @@ test('browser FFmpeg produces a playable branded MP4 using the official logo ass
     ], { encoding: 'utf8' });
     expect(generated.status, generated.stderr || generated.stdout).toBe(0);
 
-    await page.goto('/__e2e/video-transcode');
+    await page.goto('/e2e/video-transcode');
     await page.locator('[data-testid="video-source"]').setInputFiles(inputPath);
     await page.locator('[data-testid="convert-video"]').click();
     await expect(page.locator('[data-testid="video-status"]')).toHaveText('success', { timeout: 180_000 });
