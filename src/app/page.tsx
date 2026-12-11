@@ -6962,11 +6962,11 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
           body: form,
         });
         const result = await response.json().catch(() => ({}));
-        reference = typeof result.mediaUrl === 'string' && /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
+        reference = typeof result.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
           ? result.mediaUrl
           : result.dataUrl;
         if (!response.ok || typeof reference !== 'string' ||
-            (!reference.startsWith('data:video/mp4;base64,') && !/^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(reference))) {
+            (!reference.startsWith('data:video/mp4;base64,') && !/^\/api\/media\/[0-9a-f-]{36}$/i.test(reference))) {
           throw new Error(result.error || 'تبدیل ویدیو به MP4 ناموفق بود.');
         }
       }
