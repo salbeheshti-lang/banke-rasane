@@ -1,4 +1,4 @@
-const CJK_TEXT = /[\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF]/;
+const CJK_TEXT = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
 
 export function containsCjkText(value: unknown): boolean {
   if (typeof value === 'string') return CJK_TEXT.test(value);
@@ -10,9 +10,9 @@ export function containsCjkText(value: unknown): boolean {
 export function stripCjkText<T>(value: T): T {
   if (typeof value === 'string') {
     return value
-      .replace(/[\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF]/g, '')
-      .replace(/[ \\t]{2,}/g, ' ')
-      .replace(/ *\\n */g, '\\n')
+      .replace(/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/ *\n */g, '\n')
       .trim() as T;
   }
   if (Array.isArray(value)) return value.map(stripCjkText) as T;
