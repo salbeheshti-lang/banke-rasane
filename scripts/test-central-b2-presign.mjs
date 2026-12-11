@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import { buildB2PresignedUrl } from '../src/lib/central-b2.ts';
+
+const encoder = new TextEncoder();
+const config = {
+  endpoint: new URL('https://s3.us-east-005.backblazeb2.com'),
+  bucket: 'bankresaneh-media-test',
+  region: 'us-east-005',
+  keyId: 'test-key-id',
+  applicationKey: 'test-application-key-only',
+};
+const mime = 'image/png';
+const checksum = 'a'.repeat(64);
+const now = new Date('2026-12-11T12:00:00.000Z');
+
+async function hmac(key, value) {
+  const raw = key instanceof Uint8Array ? key : encoder.encode(key);
+  const imported = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', imported, encoder.encode(value)));
+}
+async function digest(value) {
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)))]
+    .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+function toHex(bytes) {
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+const result = await buildB2PresignedUrl('PUT', 'media/images/test.png', mime, checksum, 600, config, now);
+assert.equal(result.signedHeaders, 'content-type;host;x-amz-meta-sha256');
+assert.ok(result.canonicalRequest.includes('content-type:image/png\\nhost:s3.us-east-005.backblazeb2.com\\nx-amz-meta-sha256:' + checksum + '\\n'));
+const url = new URL(result.url);
+assert.equal(url.searchParams.get('X-Amz-SignedHeaders'), result.signedHeaders);
+assert.equal(url.searchParams.has('response-content-type'), false);
+
+const dateStamp = '20261211';
+const scope = dateStamp + '/us-east-005/s3/aws4_request';
+const dateKey = await hmac('AWS4' + config.applicationKey, dateStamp);
+const regionKey = await hmac(dateKey, config.region);
+const serviceKey = await hmac(regionKey, 's3');
+const signingKey = await hmac(serviceKey, 'aws4_request');
+const stringToSign = [
+  'AWS4-HMAC-SHA256',
+  '20261211T120000Z',
+  scope,
+  await digest(result.canonicalRequest),
+].join('\\n');
+const expectedSignature = toHex(await hmac(signingKey, stringToSign));
+assert.equal(url.searchParams.get('X-Amz-Signature'), expectedSignature, 'URL signature must cover the exact canonical headers');
+
+const get = await buildB2PresignedUrl('GET', 'media/images/test.png', '', '', 600, config, now);
+assert.equal(get.signedHeaders, 'host');
+assert.ok(get.canonicalRequest.includes('host:s3.us-east-005.backblazeb2.com\\n'));
+
+process.stdout.write('PASS: B2 PUT presigning canonically signs Content-Type and x-amz-meta-sha256; GET signing remains host-only.\\n');
