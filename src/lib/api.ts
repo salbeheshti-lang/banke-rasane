@@ -309,6 +309,14 @@ export const api = {
     }
     return data;
   },
+  async logout() {
+    if (usesCentralApi()) return api.logoutCentral();
+    try { await request(getApiUrl('api/auth/logout'), { method: 'POST' }); } catch {}
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_CACHE_KEY);
+    }
+  },
   // Central authentication is used by the Cloudflare QA preview; local and
   // explicitly selected VPS backends keep their existing login flow.
   async loginCentral(username: string, password: string) {
