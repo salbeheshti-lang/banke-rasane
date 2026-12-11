@@ -46,7 +46,7 @@ function amzDate(date: Date): string {
 }
 function canonicalQuery(entries: Array<[string, string]>): string {
   return entries.map(([k, v]) => [awsEncode(k), awsEncode(v)] as const)
-    .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]))
+    .sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)
     .map(([k, v]) => k + '=' + v).join('&');
 }
 
