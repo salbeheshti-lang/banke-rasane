@@ -358,10 +358,18 @@ export const api = {
     return centralRequest<{ show: any }>('/shows/' + num);
   },
   async createShowCentral(show: any) {
-    return centralRequest('/shows', { method: 'POST', body: JSON.stringify(show) });
+    const result = await centralRequest<{ show?: any }>('/shows', { method: 'POST', body: JSON.stringify(show) });
+    if (!result.show || typeof result.show !== 'object' || !Number.isSafeInteger(Number(result.show.num))) {
+      throw new Error('پاسخ سرور پس از ثبت برنامه معتبر نیست؛ وضعیت آرشیو را دوباره بررسی کنید.');
+    }
+    return result.show;
   },
   async updateShowCentral(num: number, show: any) {
-    return centralRequest('/shows/' + num, { method: 'PUT', body: JSON.stringify(show) });
+    const result = await centralRequest<{ show?: any }>('/shows/' + num, { method: 'PUT', body: JSON.stringify(show) });
+    if (!result.show || typeof result.show !== 'object' || Number(result.show.num) !== num) {
+      throw new Error('پاسخ سرور پس از ویرایش برنامه معتبر نیست؛ وضعیت آرشیو را دوباره بررسی کنید.');
+    }
+    return result.show;
   },
   async deleteShowCentral(num: number) {
     return centralRequest('/shows/' + num, { method: 'DELETE' });
