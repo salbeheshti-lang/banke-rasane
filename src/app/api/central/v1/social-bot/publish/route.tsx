@@ -73,7 +73,7 @@ async function fetchSafeImage(value: string): Promise<{ bytes: Uint8Array; mime:
   }
 }
 async function fetchB2Image(db: NonNullable<Awaited<ReturnType<typeof import('@/lib/central-d1').getCentralDatabase>>>, idOrKey: string) {
-  const media = await db.prepare("SELECT object_key, mime_type, size_bytes FROM media_objects WHERE (id = ? OR object_key = ?) AND media_type = 'images' AND deleted_at IS NULL LIMIT 1")
+  const media = await db.prepare("SELECT object_key, mime_type, size_bytes FROM media_objects WHERE (id = ? OR object_key = ?) AND media_type IN ('image','images') AND deleted_at IS NULL LIMIT 1")
     .bind(idOrKey, idOrKey).first<{ object_key: string; mime_type: string; size_bytes: number }>();
   if (!media || media.size_bytes <= 0 || media.size_bytes > MAX_MEDIA_BYTES || !IMAGE_MIMES.has(media.mime_type)) return null;
   const signed = await presignB2('GET', media.object_key, '', '', 120);
