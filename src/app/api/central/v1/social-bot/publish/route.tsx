@@ -16,7 +16,7 @@ function fail(error: string, status: number, retryAfter?: number) {
   return NextResponse.json({ error }, { status, headers });
 }
 function isPrivateHost(host: string) {
-  const h = host.toLowerCase().replace(/^\\[|\\]$/g, '');
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
   if (h === 'localhost' || h.endsWith('.localhost') || h === 'metadata' || h === 'metadata.google.internal') return true;
   const ip = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ip) {
@@ -259,7 +259,7 @@ export async function POST(request: Request) {
   if (hasImage) {
     let videos: unknown[] = [];
     try { videos = Array.isArray(rows.results[0].videos) ? rows.results[0].videos : JSON.parse(rows.results[0].videos || '[]'); } catch {}
-    if (Array.isArray(videos) && videos.some(value => typeof value === 'string' && (/^data:video\\/mp4;base64,/i.test(value) || /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(value) || /^https:\\/\\/.*\\.mp4(?:$|[?#])/i.test(value)))) {
+    if (Array.isArray(videos) && videos.some(value => typeof value === 'string' && (/^data:video\/mp4;base64,/i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value) || /^https:\/\/.*\.mp4(?:$|[?#])/i.test(value)))) {
       return fail('انتشار ویدئوی برندشده هنوز به مسیر مرکزی منتقل نشده است؛ برای جلوگیری از ارسال نسخه بدون کادر و لوگو، این برنامه منتشر نشد', 501);
     }
   }
