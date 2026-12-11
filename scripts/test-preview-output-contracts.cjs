@@ -35,7 +35,7 @@ assert.ok(centralTranslation.includes('authenticateCentralRequest') && centralTr
 assert.ok(centralAssistant.includes('authenticateCentralRequest') && centralAssistant.includes('smart_assistant_rate_limits') && centralAssistant.includes('evidenceFields.has(field)'), 'Central Smart Assistant uses D1 auth/quota and preserves evidence-gated suggestions');
 assert.ok(centralMetadata.includes('authenticateCentralRequest') && centralMetadata.includes('fetch_show_info_rate_limits') && centralMetadata.includes('isPrivateOrReservedHost'), 'Central metadata import uses D1 auth/quota and SSRF protections');
 assert.ok(centralMetadata.includes('omdbapi.com') && centralMetadata.includes('wikipedia.org') && centralMetadata.includes('tvmaze.com') && centralMetadata.includes('Bing RSS + TVmaze + Wikipedia + Wikidata') && !centralMetadata.includes('ZAI.create()'), 'Central metadata import retains IMDb/Wikipedia/catalogue research without the Render-only AI SDK');
-assert.ok(centralMetadata.includes('Cloudflare Workers AI') && centralMetadata.includes('google-gtx-fallback'), 'Central metadata import translates foreign descriptions using Workers AI and a free fallback');
+assert.ok(centralMetadata.includes('cloudflare-workers-ai') && centralMetadata.includes('google-gtx-fallback'), 'Central metadata import translates foreign descriptions using Workers AI and a free fallback');
 assert.ok(apiClient.includes('translateFieldsCentral') && apiClient.includes('analyzeProgramCentral') && apiClient.includes('fetchShowInfoCentral'), 'Central translation, Smart Assistant and metadata-import client methods are exposed without switching the UI');
 
 
