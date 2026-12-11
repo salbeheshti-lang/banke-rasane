@@ -17,6 +17,7 @@ export async function POST(request: Request) {
   const context = getCloudflareContext();
   const env = context.env as { BANKRESANEH_QA_RESET_TOKEN?: string };
   // OpenNext exposes Worker bindings through context.env. The compatibility flag
+  // This recovery endpoint is restricted to the QA-only workflow.
   // also mirrors bindings into process.env; use it as a defensive fallback.
   const expected = env.BANKRESANEH_QA_RESET_TOKEN || process.env.BANKRESANEH_QA_RESET_TOKEN || '';
   const supplied = request.headers.get('x-qa-reset-token') || '';
