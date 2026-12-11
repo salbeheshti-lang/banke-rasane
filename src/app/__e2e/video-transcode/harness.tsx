@@ -15,7 +15,7 @@ export default function BrowserVideoTranscodeHarness() {
     setStatus('processing');
     setDownloadUrl('');
     try {
-      const output = await transcodeAndBrandSocialVideo(file, { durationSeconds: 1 });
+      const output = await transcodeAndBrandSocialVideo(file, 0, 1);
       const url = URL.createObjectURL(output);
       setDownloadUrl(url);
       setDownloadName(output.name || 'bankresaneh-branded.mp4');
