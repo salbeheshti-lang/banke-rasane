@@ -5,6 +5,7 @@ import { getCentralDatabase } from '@/lib/central-d1';
 import { getCentralAuthPepper, hmacHex, randomHex } from '@/lib/central-auth';
 
 // QA-only recovery endpoint; the one-time token is provisioned and removed by the recovery workflow.
+// The recovery workflow verifies login with the same @noble scrypt implementation used by the browser.
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
