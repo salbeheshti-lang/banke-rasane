@@ -130,7 +130,7 @@ export async function composeBrandedSocialVideoOverlay() {
   // Match the still-cover lockup: 23px at 190px logo-slot scale.
   // FFmpeg scales the complete 403px strip to 269px, yielding the same
   // proportional gap (about 15px) as the 1920px still cover at 1280px video width.
-  const gap = 23;
+  const gap = 31;
   const width = appLogo.width + organizationLogo.width + gap;
   const height = 84;
   return sharp({
