@@ -299,13 +299,16 @@ export async function POST(request: Request) {
   };
 
   const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
+  let publishStage = 'verify-bot-token';
   try {
     const meResponse = await fetch(apiBase + '/bot' + token + '/getMe', { signal: AbortSignal.timeout(15000) });
     const me = await meResponse.json() as any;
     if (!me.ok || !me.result?.id) { await markAudit(false, 'invalid bot token'); return fail('توکن ربات دیگر معتبر نیست', 400); }
+    publishStage = 'verify-channel';
     const chatResponse = await fetch(apiBase + '/bot' + token + '/getChat?chat_id=' + encodeURIComponent(String(credential.chat_id)), { signal: AbortSignal.timeout(15000) });
     const chat = await chatResponse.json() as any;
     if (!chat.ok || chat.result?.type !== 'channel') { await markAudit(false, 'destination not accessible'); return fail('دسترسی ربات به کانال مقصد تأیید نشد', 403); }
+    publishStage = 'verify-channel-permissions';
     const memberResponse = await fetch(apiBase + '/bot' + token + '/getChatMember?chat_id=' + encodeURIComponent(String(credential.chat_id)) + '&user_id=' + encodeURIComponent(String(me.result.id)), { signal: AbortSignal.timeout(15000) });
     const member = await memberResponse.json() as any;
     if (!member.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
@@ -316,9 +319,11 @@ export async function POST(request: Request) {
     let response: Response;
     let methodName: 'sendPhoto' | 'sendMessage' | 'sendMediaGroup';
     if (hasImage) {
+      publishStage = 'create-official-cover';
       const cover = await createBrandedCover(db, rows.results[0]);
       if (cover.byteLength > MAX_MEDIA_BYTES) return fail('حجم کاور رسمی از سقف ۵ مگابایت بیشتر شد', 413);
       if (videoId) {
+        publishStage = 'load-branded-video';
         const videoBytes = await fetchB2SocialVideo(db, videoId);
         if (!videoBytes) {
           await markAudit(false, 'branded video missing, too large or checksum mismatch');
@@ -336,6 +341,7 @@ export async function POST(request: Request) {
         response = await fetch(apiBase + '/bot' + token + '/sendMediaGroup', { method: 'POST', body: form, signal: AbortSignal.timeout(120000) });
         methodName = 'sendMediaGroup';
       } else {
+        publishStage = 'send-photo-to-platform';
         const form = new FormData();
         form.set('chat_id', String(credential.chat_id));
         form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: 'image/png' }), 'bankresaneh-cover.png');
@@ -344,6 +350,7 @@ export async function POST(request: Request) {
         methodName = 'sendPhoto';
       }
     } else {
+      publishStage = 'send-text-to-platform';
       response = await fetch(apiBase + '/bot' + token + '/sendMessage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chat_id: String(credential.chat_id), text: caption }),
@@ -363,7 +370,18 @@ export async function POST(request: Request) {
     await markAudit(true, 'method=' + methodName + '; image=' + hasImage + '; video=' + Boolean(videoId) + '; messageIds=' + messageIds.join(','));
     return NextResponse.json({ ok: true, method: methodName, messageIds, destination, platform }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
-    await markAudit(false, 'error=' + (error instanceof Error ? error.name : 'network'));
-    return fail('ارتباط با سرویس انتشار یا ساخت کاور رسمی ناموفق بود', 502);
+    const errorName = error instanceof Error ? error.name : 'UnknownError';
+    console.error('[central-social-publish] failed', { stage: publishStage, errorName });
+    await markAudit(false, 'stage=' + publishStage + '; error=' + errorName);
+    const stageLabels: Record<string, string> = {
+      'verify-bot-token': 'بررسی توکن ربات',
+      'verify-channel': 'بررسی کانال مقصد',
+      'verify-channel-permissions': 'بررسی مجوز انتشار ربات',
+      'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی',
+      'load-branded-video': 'دریافت ویدئوی آماده انتشار',
+      'send-photo-to-platform': 'ارسال تصویر و کاور به سرویس انتشار',
+      'send-text-to-platform': 'ارسال متن به سرویس انتشار',
+    };
+    return fail('انتشار در مرحلهٔ «' + (stageLabels[publishStage] || 'ارتباط با سرویس انتشار') + '» ناموفق بود. جزئیات فنی در گزارش فعالیت ثبت شد.', 502);
   }
 }
