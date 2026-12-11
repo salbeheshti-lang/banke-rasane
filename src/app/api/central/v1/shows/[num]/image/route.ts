@@ -77,7 +77,8 @@ export async function GET(_request: Request, context: Context) {
     try {
       const imported = await fetchImageOnEdge(candidate);
       const bytes = new Uint8Array(imported.buffer);
-      if (!bytes.byteLength || bytes.byteLength > 20 * 1024 * 1024 || !/^image\//i.test(imported.mime)) continue;
+      const mime = imageMime(bytes, imported.mime);
+      if (!bytes.byteLength || bytes.byteLength > 20 * 1024 * 1024 || !mime) continue;
       return new Response(bytes, {
         status: 200,
         headers: {
