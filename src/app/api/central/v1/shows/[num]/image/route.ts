@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
+import { getCentralDatabase } from '@/lib/central-d1';
 import { presignB2 } from '@/lib/central-b2';
 
 export const runtime = 'nodejs';
@@ -12,16 +12,13 @@ function fail(error: string, status: number) {
 }
 
 /**
- * Resolve the primary artwork attached to an archive record.
+ * Resolve public archive artwork, matching the legacy /api/image/:num behavior.
  * image_key accepts either a media_objects UUID or its exact object_key;
  * arbitrary bucket paths are never signed directly from user input.
  */
 export async function GET(request: Request, context: Context) {
   const db = await getCentralDatabase();
   if (!db) return fail('Central D1 database is not configured', 503);
-  const user = await authenticateCentralRequest(request);
-  if (!user) return fail('Unauthorized', 401);
-
   const { num: rawNum } = await context.params;
   const num = Number(rawNum);
   if (!Number.isSafeInteger(num) || num < 1) return fail('شماره برنامه معتبر نیست', 400);
