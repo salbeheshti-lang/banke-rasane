@@ -104,7 +104,12 @@ assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-lo
 assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
 assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
-assert(source.includes('const logoGap = 24') && source.includes('const gap = 16') && source.includes('prepareLogo(appLogoBytes, 173, 60)') && source.includes("prepareLogo(asset('banke-rasane-logo.png'), 115, 40)"), 'server still and video must use the same two-logo composition at their respective 1.5× canvas scales');
+assert(source.includes('const logoGap = 24') &&
+  source.includes('prepareLogo(appLogoBytes, 173, 60)') &&
+  source.includes("prepareLogo(asset('banke-rasane-logo.png'), 115, 40)") &&
+  source.includes('const gap = 16') &&
+  source.includes('export async function composeBrandedSocialVideoOverlay'),
+  'server still cover and server video must each render both official logos with independent layout logic');
 
 const clientPdfSource = await readFile(new URL('../src/lib/pdf-client.ts', import.meta.url), 'utf8');
 const serverPdfSource = await readFile(new URL('../src/app/api/export-pdf-file/route.ts', import.meta.url), 'utf8');
@@ -115,10 +120,14 @@ for (const pdfSource of [clientPdfSource, serverPdfSource]) {
 
 const clientVideoSource = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
 const clientCoverSource = await readFile(new URL('../src/lib/social-cover.ts', import.meta.url), 'utf8');
-assert(clientVideoSource.includes("import { composeSocialBrandLockup } from '@/lib/social-cover'") &&
-  clientVideoSource.includes('composeSocialBrandLockup(organizationLogo, 1280, 720)') &&
-  !clientVideoSource.includes('makeLogoSlot'),
-  'the Cloudflare video exporter must call the exact same logo-lockup renderer as the visible still cover');
+assert(!clientVideoSource.includes("from '@/lib/social-cover'") &&
+  clientVideoSource.includes('async function createLogoStrip()') &&
+  clientVideoSource.includes('const left = (width - totalWidth) / 2') &&
+  clientVideoSource.includes('const top = height - bottom - slotHeight') &&
+  clientVideoSource.includes('const bottom = 18') &&
+  clientVideoSource.includes('drawContained(appLogo, left)') &&
+  clientVideoSource.includes('drawContained(organizationLogo, left + slotWidth + gap)'),
+  'the Cloudflare video exporter must independently place both official logos side by side at the bottom centre');
 assert(clientCoverSource.includes('function drawOfficialPublishLockup(') &&
   clientCoverSource.includes('const slotWidth = 115') && clientCoverSource.includes('const slotHeight = 40') &&
   clientCoverSource.includes('const gap = 16') && clientCoverSource.includes('height - 18 - slotHeight') &&
@@ -141,9 +150,8 @@ const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/soc
 assert(publishRouteSource.includes("gap: 16") &&
   publishRouteSource.includes("width: 115, height: 40") &&
   publishRouteSource.includes("bottom: 18") &&
-  clientCoverSource.includes('const slotWidth = 115') && clientCoverSource.includes('const slotHeight = 40') &&
-  clientCoverSource.includes('const gap = 16') && clientCoverSource.includes('height - 18 - slotHeight'),
-  'central still cover, browser still preview and video must share identical logo slot geometry');
+  clientCoverSource.includes('function drawOfficialPublishLockup('),
+  'the still-cover renderer keeps its own design and the central publishing geometry remains intact');
 assert(publishRouteSource.includes('MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024') &&
   publishRouteSource.includes('readBounded(response, MAX_SOURCE_IMAGE_BYTES)'),
   'B2 programme artwork up to the supported 20 MiB import size must be eligible for social covers');
