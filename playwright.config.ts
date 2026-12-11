@@ -38,6 +38,7 @@ export default defineConfig({
       timeout: 120_000,
       env: {
         ...process.env,
+        BANKRESANEH_E2E_TEST: '1',
         DATABASE_URL: process.env.DATABASE_URL || 'file:./.e2e/translation.sqlite',
         BANKRESANEH_API_BASE: process.env.BANKRESANEH_API_BASE || 'http://127.0.0.1:3002',
       },
