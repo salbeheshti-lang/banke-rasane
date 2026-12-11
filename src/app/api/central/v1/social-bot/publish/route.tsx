@@ -16,7 +16,7 @@ function fail(error: string, status: number, retryAfter?: number) {
   return NextResponse.json({ error }, { status, headers });
 }
 function isPrivateHost(host: string) {
-  const h = host.toLowerCase();
+  const h = host.toLowerCase().replace(/^\\[|\\]$/g, '');
   if (h === 'localhost' || h.endsWith('.localhost') || h === 'metadata' || h === 'metadata.google.internal') return true;
   const ip = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ip) {
@@ -118,7 +118,7 @@ async function loadStaticAsset(url: URL, mime: string) {
   const bytes = new Uint8Array(await response.arrayBuffer());
   return toDataUrl(bytes, mime);
 }
-async function createBrandedCover(request: Request, db: any, show: any): Promise<Uint8Array> {
+async function createBrandedCover(db: any, show: any): Promise<Uint8Array> {
   const appLogoUrl = new URL('../../../../../../../public/banke-rasane-logo.png', import.meta.url);
   const orgLogoUrl = new URL('../../../../../../../public/client-logo-white.png', import.meta.url);
   const fontUrl = new URL('../../../../../../../public/fonts/Vazirmatn-Bold.woff2', import.meta.url);
@@ -194,8 +194,9 @@ export async function POST(request: Request) {
   const platform = String(body.platform || '');
   const destination = String(body.destination || '');
   if (!['telegram', 'bale'].includes(platform) || !['official', 'personal'].includes(destination)) return fail('پلتفرم یا مقصد انتشار نامعتبر است', 400);
-  const showNums = Array.isArray(body.showNums) ? [...new Set(body.showNums.map(Number).filter(n => Number.isSafeInteger(n) && n > 0))].slice(0, 10) : [];
-  if (!showNums.length || showNums.length !== body.showNums?.length) return fail('حداقل یک برنامه معتبر از آرشیو انتخاب کنید', 400);
+  const requestedNums = Array.isArray(body.showNums) ? body.showNums : [];
+  const showNums = [...new Set(requestedNums.map(Number).filter(n => Number.isSafeInteger(n) && n > 0))].slice(0, 10);
+  if (!showNums.length || showNums.length !== requestedNums.length) return fail('حداقل یک برنامه معتبر از آرشیو انتخاب کنید', 400);
 
   let credential: any = null;
   if (destination === 'official') {
@@ -255,6 +256,13 @@ export async function POST(request: Request) {
   const caption = posts.join('\n\n').trim();
   if (!caption) return fail('برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد', 400);
   const hasImage = rows.results.length === 1;
+  if (hasImage) {
+    let videos: unknown[] = [];
+    try { videos = Array.isArray(rows.results[0].videos) ? rows.results[0].videos : JSON.parse(rows.results[0].videos || '[]'); } catch {}
+    if (Array.isArray(videos) && videos.some(value => typeof value === 'string' && (/^data:video\\/mp4;base64,/i.test(value) || /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(value) || /^https:\\/\\/.*\\.mp4(?:$|[?#])/i.test(value)))) {
+      return fail('انتشار ویدئوی برندشده هنوز به مسیر مرکزی منتقل نشده است؛ برای جلوگیری از ارسال نسخه بدون کادر و لوگو، این برنامه منتشر نشد', 501);
+    }
+  }
   const captionLimit = hasImage && platform === 'telegram' ? 1024 : 4096;
   if (caption.length > captionLimit) return fail('متن کامل برنامه ' + caption.length + ' نویسه است و از سقف یک پست (' + captionLimit + ') بیشتر است؛ متن کوتاه یا چندپیامی ارسال نشد', 400);
 
@@ -286,7 +294,8 @@ export async function POST(request: Request) {
     let response: Response;
     let methodName: 'sendPhoto' | 'sendMessage';
     if (hasImage) {
-      const cover = await createBrandedCover(request, db, rows.results[0]);
+      const cover = await createBrandedCover(db, rows.results[0]);
+      if (cover.byteLength > MAX_MEDIA_BYTES) return fail('حجم کاور رسمی از سقف ۵ مگابایت بیشتر شد', 413);
       const form = new FormData();
       form.set('chat_id', String(credential.chat_id));
       form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: 'image/png' }), 'bankresaneh-cover.png');
