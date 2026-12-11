@@ -11,10 +11,11 @@ type B2Env = {
 
 const encoder = new TextEncoder();
 const LIMIT_BYTES = 100 * 1024 * 1024 * 1024;
-const CATEGORIES = ['images', 'videos', 'pdf', 'documents', 'backups'] as const;
+const CATEGORIES = ['images', 'videos', 'social-videos', 'pdf', 'documents', 'backups'] as const;
 const MAX_BYTES: Record<string, number> = {
   images: 50 * 1024 * 1024,
   videos: 200 * 1024 * 1024,
+  'social-videos': 12 * 1024 * 1024,
   pdf: 100 * 1024 * 1024,
   documents: 200 * 1024 * 1024,
   backups: 10 * 1024 * 1024 * 1024,
