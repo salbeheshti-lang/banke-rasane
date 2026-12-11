@@ -14,6 +14,10 @@ const translationPipeline = read('src/lib/translation-pipeline.ts');
 const serverAuth = read('src/lib/server-auth.ts');
 const sw = read('public/sw.js');
 const apiService = read('mini-services/api-service/index.js');
+const centralTranslation = read('src/app/api/central/v1/translate/route.ts');
+const centralAssistant = read('src/app/api/central/v1/smart-assistant/route.ts');
+const centralMetadata = read('src/app/api/central/v1/fetch-show-info/route.ts');
+const apiClient = read('src/lib/api.ts');
 
 assert.ok(pdfClient.includes('function cleanCategory') && pdfClient.includes('0-9۰-۹٠-٩'), 'Browser PDF strips all category numeral systems');
 assert.ok(pdfRoute.includes('0-9۰-۹٠-٩'), 'Server PDF strips all category numeral systems');
@@ -27,6 +31,13 @@ const sendLogoBlock = page.slice(page.indexOf('let organizationLogoImage'), page
 assert.ok(sendLogoBlock.includes('CLIENT_BRANDING.logoColorPath') && sendLogoBlock.includes('if (!organizationLogoImage)'), 'Final social publishing requires an official organization logo and has a color-logo fallback');
 assert.ok(page.includes('لوگوی بانک رسانه یا لوگوی سازمان'), 'Cloudflare PDF refuses to create an unbranded report');
 assert.ok(translation.includes('translateFieldsWithFallback') && translation.includes('translateWithGoogle') && translationPipeline.includes('google-gtx'), 'Translation has per-field independent provider fallback and identifies the provider used');
+assert.ok(centralTranslation.includes('authenticateCentralRequest') && centralTranslation.includes('translation_rate_buckets') && centralTranslation.includes('getCloudflareContext') && centralTranslation.includes('translateWithGoogle'), 'Central translation uses D1 auth/quota and Workers AI with free fallbacks');
+assert.ok(centralAssistant.includes('authenticateCentralRequest') && centralAssistant.includes('smart_assistant_rate_limits') && centralAssistant.includes('evidenceFields.has(field)'), 'Central Smart Assistant uses D1 auth/quota and preserves evidence-gated suggestions');
+assert.ok(centralMetadata.includes('authenticateCentralRequest') && centralMetadata.includes('fetch_show_info_rate_limits') && centralMetadata.includes('isPrivateOrReservedHost'), 'Central metadata import uses D1 auth/quota and SSRF protections');
+assert.ok(centralMetadata.includes('omdbapi.com') && centralMetadata.includes('wikipedia.org') && centralMetadata.includes('tvmaze.com') && centralMetadata.includes('Bing RSS + TVmaze + Wikipedia + Wikidata') && !centralMetadata.includes('ZAI.create()'), 'Central metadata import retains IMDb/Wikipedia/catalogue research without the Render-only AI SDK');
+assert.ok(centralMetadata.includes('Cloudflare Workers AI') && centralMetadata.includes('google-gtx-fallback'), 'Central metadata import translates foreign descriptions using Workers AI and a free fallback');
+assert.ok(apiClient.includes('translateFieldsCentral') && apiClient.includes('analyzeProgramCentral') && apiClient.includes('fetchShowInfoCentral'), 'Central translation, Smart Assistant and metadata-import client methods are exposed without switching the UI');
+
 
 assert.ok(pdfClient.includes("pageBreak: 'after'"), 'Browser PDF retains its dedicated cover');
 assert.ok(pdfClient.includes('header: () =>') && pdfClient.includes('appLogoDataUrl') && pdfClient.includes('organizationLogoDataUrl'), 'Browser PDF header contains both official logos');
