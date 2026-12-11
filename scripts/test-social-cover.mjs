@@ -114,10 +114,10 @@ for (const pdfSource of [clientPdfSource, serverPdfSource]) {
 }
 
 const clientVideoSource = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
-assert(clientVideoSource.includes('const gap = 14') &&
-  clientVideoSource.includes('strip.width = first.width + second.width + gap') &&
-  clientVideoSource.includes('context.drawImage(second, first.width + gap') &&
-  clientVideoSource.includes('getImageData(0, 0, tile.width, tile.height)'),
+assert(clientVideoSource.includes('const gap = 23') &&
+  clientVideoSource.includes('strip.width = 190 + 190 + gap') &&
+  clientVideoSource.includes('context.drawImage(second, 190 + gap') &&
+  clientVideoSource.includes('getImageData(0, 0, source.width, source.height)') && clientVideoSource.includes('[1:v]scale=269:-1[logos]'),
   'the Cloudflare browser video exporter must trim transparent logo padding and keep the visible marks scaled to match the still-cover logo spacing');
 
 const publishPageSource = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
