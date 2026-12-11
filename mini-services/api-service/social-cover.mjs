@@ -40,7 +40,7 @@ async function prepareLogo(bytes, width, height) {
     // Preserve the original transparent padding and use the same contain-fit
     // behavior as the central ImageResponse and browser canvas exporters.
     const fitted = await sharp(bytes).rotate()
-      .resize({ width, height, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+      .resize({ width, height, fit: 'inside' }).png().toBuffer();
     const meta = await sharp(fitted).metadata();
     if (!meta.width || !meta.height) return null;
     const normalized = await sharp({
