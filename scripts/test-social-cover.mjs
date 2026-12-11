@@ -56,7 +56,8 @@ assert(fallbackGoldPixels > 1000, 'the image-less fallback must also retain the 
 const videoOverlay = await composeBrandedSocialVideoOverlay();
 const overlayMeta = await sharp(videoOverlay).metadata();
 assert.equal(overlayMeta.format, 'png', 'video logo overlay must preserve transparency as PNG');
-assert.equal(overlayMeta.height, 84, 'video logo overlay must use the same logo-lockup height as the cover');
+assert.equal(overlayMeta.height, 40, 'video logo overlay must use the central 40px logo-lockup height');
+assert.equal(overlayMeta.width, 246, 'video logo overlay must use two 115px slots and a 16px gap');
 assert(overlayMeta.width > 200 && overlayMeta.width < 500, 'video overlay must contain both official logos and their spacing');
 const overlayAlpha = await sharp(videoOverlay).extract({ left: 0, top: 0, width: 1, height: 1 }).ensureAlpha().raw().toBuffer();
 assert.equal(overlayAlpha[3], 0, 'video logo overlay background must remain transparent');
@@ -71,8 +72,7 @@ assert(videoSource.includes('scale=1280:720:force_original_aspect_ratio=increase
 assert(!videoSource.includes('force_original_aspect_ratio=decrease'), 'social video must not preserve a small portrait foreground inside the landscape canvas');
 assert(!videoSource.includes('overlay=(W-w)/2:(H-h)/2'), 'social video must not center a contained portrait foreground over a blurred background');
 assert(videoSource.includes('drawbox=x=iw*0.0073'), 'video export must burn in the proportional gold frame after 16:9 normalization');
-assert(videoSource.includes('overlay=x=(W-w)/2'), 'video export must center the official logo strip at the bottom');
-assert(videoSource.includes("'[1:v]scale=269:-1[logos]'") && videoSource.includes('const gap = 23'), 'video logo slots must be scaled to 269px so their size and spacing match the still cover after 1920×1080 to 1280×720 downscaling');
+assert(videoSource.includes('overlay=x=(W-w)/2:y=H-h-18') && !videoSource.includes('scale=269'), 'video export must overlay the unscaled 115×40 logo strip at the exact 18px bottom offset');
 assert(videoSource.includes("'-shortest'"), 'video branding must stop when the source video ends instead of looping forever on the still logo overlay');
 assert(videoSource.includes('shortest=1:format=auto[v]'), 'the overlay filter itself must end at the source video duration, not keep extending the final frame');
 assert(videoSource.includes("'-crf', '25'"), 'social video branding must re-encode video to burn in the frame and logos');
@@ -104,7 +104,7 @@ assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-lo
 assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
 assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
-assert(source.includes('const logoGap = 23') && source.includes('const gap = 23'), 'the server video logo strip must use the same 23px gap as the still cover before proportional scaling');
+assert(source.includes('const logoGap = 24') && source.includes('const gap = 16') && source.includes('prepareLogo(appLogoBytes, 173, 60)') && source.includes("prepareLogo(asset('banke-rasane-logo.png'), 115, 40)"), 'server still and video must use the same two-logo composition at their respective 1.5× canvas scales');
 
 const clientPdfSource = await readFile(new URL('../src/lib/pdf-client.ts', import.meta.url), 'utf8');
 const serverPdfSource = await readFile(new URL('../src/app/api/export-pdf-file/route.ts', import.meta.url), 'utf8');
