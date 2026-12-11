@@ -57,3 +57,6 @@ export async function POST(request: Request) {
   await db.prepare("DELETE FROM login_challenges WHERE username = 'admin'").run();
   return json({ success: true, account: 'admin', passwordUpdated: true, previousSessionsRevoked: true });
 }
+
+// No behavior change: this comment-only commit retriggers the isolated QA recovery workflow.
+}
