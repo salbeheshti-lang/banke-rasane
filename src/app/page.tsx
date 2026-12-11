@@ -5663,10 +5663,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const note = typeof result.note === 'string' ? result.note.trim() : '';
       const fullText = [
         overview,
-        identityAssessment ? 'هویت و تمایز برنامه\n' + identityAssessment : '',
-        formatAssessment ? 'ارزیابی فرمت و ساختار\n' + formatAssessment : '',
+        identityAssessment ? 'تحلیل محتوایی و هویت برنامه\n' + identityAssessment : '',
+        formatAssessment ? 'تحلیل ساختار و فرمت برنامه\n' + formatAssessment : '',
         coherenceAssessment ? 'انسجام اطلاعات\n' + coherenceAssessment : '',
-        productionAssessment ? 'ارزیابی دکور و بهره‌برداری\n' + productionAssessment : '',
+        productionAssessment ? 'تحلیل دکور و بهره‌برداری\n' + productionAssessment : '',
         ...fieldReviews.map((review: any) => [
           review.label || review.field, review.analysis,
           review.strengths?.length ? 'نقاط قوت: ' + review.strengths.join('؛ ') : '',
@@ -5873,7 +5873,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           {programAnalysisPreview && (
             <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(16,185,129,0.35)' }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش متن کامل تحلیل هوشمند</h5>
+                <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش تحلیل محتوایی، ساختار و دکور برنامه</h5>
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setProgramAnalysisPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد تحلیل</button>
                   <button type="button" onClick={approveProgramAnalysis} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>تأیید و انتقال به فیلد دائمی</button>
