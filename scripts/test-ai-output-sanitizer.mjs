@@ -14,4 +14,4 @@ assert.equal(cleaned.fieldReviews[0].issues[0], 'ابهام در ساختار');
 assert.equal(sample.overview.includes('中文'), true, 'sanitizer must not mutate its input');
 assert.equal(containsCjkText({ overview: 'تحلیل فارسی' }), false);
 
-process.stdout.write('PASS: CJK detection and recursive sanitization preserve the input and remove non-Persian glyphs.\\n');
+process.stdout.write('PASS: CJK detection and recursive sanitization preserve the input and remove non-Persian glyphs.\n');
