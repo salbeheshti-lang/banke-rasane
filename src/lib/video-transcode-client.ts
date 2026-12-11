@@ -87,15 +87,15 @@ function makeLogoTile(bitmap: ImageBitmap): HTMLCanvasElement {
   if (maxX < minX || maxY < minY) throw new Error('فایل لوگوی رسمی خالی است');
   const cropWidth = maxX - minX + 1;
   const cropHeight = maxY - minY + 1;
-  const scale = Math.min(190 / cropWidth, 84 / cropHeight);
+  const scale = Math.min(115 / cropWidth, 40 / cropHeight);
   const width = Math.max(1, Math.round(cropWidth * scale));
   const height = Math.max(1, Math.round(cropHeight * scale));
   const tile = document.createElement('canvas');
-  tile.width = 190; tile.height = 84;
+  tile.width = 115; tile.height = 40;
   const context = tile.getContext('2d');
   if (!context) throw new Error('ساخت نوار لوگو ممکن نشد');
   context.drawImage(source, minX, minY, cropWidth, cropHeight,
-    Math.round((190 - width) / 2), Math.round((84 - height) / 2), width, height);
+    Math.round((115 - width) / 2), Math.round((40 - height) / 2), width, height);
   bitmap.close();
   return tile;
 }
@@ -108,11 +108,11 @@ async function createLogoStrip(): Promise<Blob> {
   const first = makeLogoTile(mainLogo);
   const second = makeLogoTile(organizationLogo);
   const strip = document.createElement('canvas');
-  strip.width = 385; strip.height = 84;
+  strip.width = 246; strip.height = 40;
   const context = strip.getContext('2d');
   if (!context) throw new Error('ساخت نوار لوگو ممکن نشد');
   context.drawImage(first, 0, 0);
-  context.drawImage(second, 195, 0);
+  context.drawImage(second, 131, 0);
   return new Promise((resolve, reject) => {
     strip.toBlob((blob) => blob ? resolve(blob) : reject(new Error('تولید لوگوی ویدئو ناموفق بود')), 'image/png');
   });
@@ -144,7 +144,7 @@ export async function transcodeAndBrandSocialVideo(
     const logoStrip = await createLogoStrip();
     await ffmpeg.writeFile(inputName, new Uint8Array(await file.arrayBuffer()));
     await ffmpeg.writeFile(logoName, new Uint8Array(await logoStrip.arrayBuffer()));
-    const filter = '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,drawbox=x=8:y=8:w=iw-16:h=ih-16:color=0xD7B56D@0.96:t=4[base];[1:v]scale=289:-1[logos];[base][logos]overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-36:shortest=1:format=auto[v]';
+    const filter = '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,drawbox=x=8:y=8:w=iw-16:h=ih-16:color=0xD7B56D@0.96:t=4[base];[1:v]scale=246:-1[logos];[base][logos]overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-36:shortest=1:format=auto[v]';
     const exitCode = await ffmpeg.exec([
       '-hide_banner', '-loglevel', 'error', '-y',
       '-ss', start.toFixed(3), '-noautorotate', '-i', inputName,
