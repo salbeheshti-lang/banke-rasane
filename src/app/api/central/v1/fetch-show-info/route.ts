@@ -619,7 +619,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
         facts.wikipediaUrl = url;
         if (extract) facts.wikipediaExtract = extract.slice(0, 2200);
       }
-      break;
+      if (programmeFormatSection || programmeFormat) break;
     } catch { /* encyclopedia unavailable: continue with other sources */ }
   }
 
