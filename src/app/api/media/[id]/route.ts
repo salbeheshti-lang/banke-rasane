@@ -15,7 +15,7 @@ export async function GET(_request: Request, context: Context) {
   const db = await getCentralDatabase();
   if (!db) return NextResponse.json({ error: 'فضای رسانه مرکزی در دسترس نیست' }, { status: 503 });
   const media = await db.prepare(
-    "SELECT object_key, mime_type FROM media_objects WHERE id = ? AND media_type = 'images' AND deleted_at IS NULL LIMIT 1",
+    "SELECT object_key, mime_type FROM media_objects WHERE id = ? AND media_type IN ('image','images') AND deleted_at IS NULL LIMIT 1",
   ).bind(id).first<{ object_key: string; mime_type: string }>();
   if (!media) return NextResponse.json({ error: 'تصویر پیدا نشد' }, { status: 404 });
   try {
