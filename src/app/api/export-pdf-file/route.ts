@@ -118,7 +118,9 @@ export async function POST(request: NextRequest) {
   let user: any;
   let isCloudflareWorker = false;
   try { getCloudflareContext(); isCloudflareWorker = true; } catch {}
-  if (isCloudflareWorker) {
+  const selectedApiBase = (request.headers.get('x-bankresaneh-api-base') || '').trim();
+  const useCentralAuth = isCloudflareWorker && (!selectedApiBase || selectedApiBase === request.nextUrl.origin);
+  if (useCentralAuth) {
     const db = await getCentralDatabase();
     if (!db) return NextResponse.json({ error: 'پایگاه مرکزی در دسترس نیست' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
     user = await authenticateCentralRequest(request);
