@@ -11,6 +11,43 @@ type BatchDb = { prepare: (sql: string) => BoundStatement; batch: (items: BoundS
 function fail(error: string, status: number) {
   return NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store, private' } });
 }
+
+export async function GET(request: Request) {
+  const db = await getCentralDatabase();
+  if (!db) return fail('Central D1 database is not configured', 503);
+  const user = await authenticateCentralRequest(request);
+  if (!user) return fail('Unauthorized', 401);
+
+  const personalResult = await db.prepare(
+    'SELECT platform, chat_id, updated_at FROM social_bot_credentials WHERE user_id = ? AND is_primary = 0 ORDER BY platform',
+  ).bind(user.id).all<{ platform: string; chat_id: string; updated_at: number }>();
+
+  let canPublishOfficial = user.role === 'manager';
+  if (!canPublishOfficial) {
+    const designation = await db.prepare(
+      'SELECT 1 AS allowed FROM social_official_publishers WHERE user_id = ? LIMIT 1',
+    ).bind(user.id).first<{ allowed: number }>();
+    canPublishOfficial = Boolean(designation);
+  }
+
+  // Never expose the organisation's destination metadata to viewers or
+  // admins who have not been designated by the manager.
+  const primaryResult = canPublishOfficial
+    ? await db.prepare(
+        'SELECT platform, chat_id, updated_at FROM social_bot_credentials WHERE is_primary = 1 ORDER BY platform',
+      ).all<{ platform: string; chat_id: string; updated_at: number }>()
+    : { results: [] as Array<{ platform: string; chat_id: string; updated_at: number }> };
+
+  return NextResponse.json({
+    personal: (personalResult.results || []).map(row => ({
+      platform: row.platform, chatId: row.chat_id, isPrimary: false, updatedAt: row.updated_at,
+    })),
+    primary: (primaryResult.results || []).map(row => ({
+      platform: row.platform, chatId: row.chat_id, isPrimary: true, updatedAt: row.updated_at,
+    })),
+    canPublishOfficial,
+  }, { headers: { 'Cache-Control': 'no-store, private' } });
+}
 function validToken(value: string) {
   return /^[0-9]+:[A-Za-z0-9_-]{20,}$/.test(value);
 }
