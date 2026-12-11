@@ -437,6 +437,30 @@ function drawBottomBrandLockup(
   }
 }
 
+/**
+ * Render the exact two-logo lockup used by still social covers, on a transparent
+ * canvas at the requested output resolution. Video export calls this same
+ * renderer so alpha trimming, equal visible height, glow, spacing and placement
+ * cannot drift between still and moving artwork.
+ */
+export async function composeSocialBrandLockup(
+  organizationLogo: HTMLImageElement,
+  width = 1280,
+  height = 720,
+): Promise<HTMLCanvasElement> {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('آماده‌سازی لوگوهای رسمی برای ویدئو ممکن نشد');
+  const appLogo = await loadAppLogo();
+  const appMark = appLogo ? prepareLogo(appLogo) : null;
+  const organizationMark = organizationLogo ? prepareLogo(organizationLogo) : null;
+  if (!appMark || !organizationMark) throw new Error('هر دو لوگوی رسمی برای ویدئو باید بارگذاری شوند.');
+  drawBottomBrandLockup(ctx, [appMark, organizationMark], width * 0.5, height * 0.975, height * 0.055, width * 0.32);
+  return canvas;
+}
+
 export async function composeSocialCover16x9(input: SocialCoverInput): Promise<HTMLCanvasElement> {
   const W = input.width ?? 1920;
   const H = input.height ?? 1080;
