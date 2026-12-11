@@ -6481,12 +6481,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     const fileArr = Array.from(files);
     const remaining = Math.max(0, MAX_IMAGES - imagesRef.current.length);
     const toAdd = fileArr.slice(0, remaining);
+    const failures: string[] = [];
+    let successCount = 0;
     if (toAdd.length < fileArr.length) {
       showToast(`فقط ${toAdd.length.toLocaleString('fa-IR')} تصویر اضافه می‌شود (حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')})`);
     }
 
-    // Process sequentially so the selected API backend optimizes each source
-    // format safely without relying on the browser's image decoder.
+    // Upload through the selected server; never send image bytes directly to B2 from the browser.
     for (const file of toAdd) {
       try {
         const formData = new FormData();
@@ -6503,17 +6504,24 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           ? result.mediaUrl : '';
         const imageReference = mediaUrl || dataUrl;
         if (!response.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
-          throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
+          const diagnostic = [result.stage, result.code].filter((value: unknown) => typeof value === 'string' && value).join('/');
+          throw new Error((result.error || `پردازش تصویر ${file.name} ناموفق بود`) + (diagnostic ? ` [${diagnostic}]` : ''));
         }
         const current = imagesRef.current;
         if (current.length < MAX_IMAGES && !current.includes(imageReference)) {
           onChange([...current, imageReference]);
+          successCount++;
         }
       } catch (error) {
-        showToast(error instanceof Error ? error.message : `خطا در پردازش تصویر: ${file.name}`);
+        failures.push(error instanceof Error ? error.message : `خطا در پردازش تصویر: ${file.name}`);
       }
     }
-    showToast('تصاویر در سرور انتخاب‌شده به WebP بهینه شدند؛ نسبت تصویر حفظ شده است.');
+    if (successCount > 0) {
+      showToast(`${successCount.toLocaleString('fa-IR')} تصویر با موفقیت در فضای رسانه مرکزی ذخیره شد.`);
+    }
+    if (failures.length > 0) {
+      showToast(failures.slice(0, 2).join('؛ '));
+    }
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
