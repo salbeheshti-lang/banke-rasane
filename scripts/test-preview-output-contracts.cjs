@@ -25,6 +25,7 @@ const centralSocialPublish = read('src/app/api/central/v1/social-bot/publish/rou
 const centralMediaImport = read('src/app/api/central/v1/media/import-image/route.ts');
 const centralMediaFile = read('src/app/api/media/[id]/route.ts');
 const centralShowImage = read('src/app/api/central/v1/shows/[num]/image/route.ts');
+const centralMediaAudit = read('src/app/api/central/v1/media/audit/route.ts');
 
 assert.ok(pdfClient.includes('function cleanCategory') && pdfClient.includes('0-9۰-۹٠-٩'), 'Browser PDF strips all category numeral systems');
 assert.ok(pdfRoute.includes('0-9۰-۹٠-٩'), 'Server PDF strips all category numeral systems');
@@ -148,5 +149,6 @@ assert.ok(centralMediaImport.includes('fetchImageOnEdge') && centralMediaImport.
 assert.ok(centralMediaFile.includes("media_type IN ('image','images')") && centralMediaFile.includes('presignB2'), 'Central media references serve both legacy and new B2 image records');
 assert.ok(centralShowImage.includes('fetchImageOnEdge') && centralShowImage.includes('program_images') && centralShowImage.includes('imageMime'), 'Archive thumbnails resolve only stored artwork references with guarded remote fetching and MIME validation');
 assert.ok(pdfRoute.includes('authenticateCentralRequest') && pdfRoute.includes('useCentralAuth'), 'Cloudflare PDF client-mode export authenticates against D1');
+assert.ok(centralMediaAudit.includes("user.role !== 'manager'") && centralMediaAudit.includes('b2Head') && centralMediaAudit.includes('verifyB2ObjectSha256') && centralMediaAudit.includes('too_large_for_inline_sha256'), 'B2 integrity audit is manager-only, read-only and bounded per request');
 
 console.log('PASS preview output contracts: PDF cover/header, logo fallback, Persian category numbering, social caption, translation fallback, and cache invalidation.');
