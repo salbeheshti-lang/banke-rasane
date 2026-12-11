@@ -79,7 +79,7 @@ function fallbackArtworkSvg(programName) {
  * a branded emerald fallback with the programme name. Both variants retain
  * the thin gold outline and exactly two official logos.
  */
-export async function composeBrandedSocialCover({ artwork, programName, organizationLogo: configuredOrganizationLogoBytes }) {
+export async function composeBrandedSocialCover({ artwork, programName }) {
   const hasArtwork = Buffer.isBuffer(artwork) && artwork.length > 0;
   const background = hasArtwork
     ? await sharp(artwork, { failOn: 'error' })
@@ -89,9 +89,7 @@ export async function composeBrandedSocialCover({ artwork, programName, organiza
 
   const [appLogoBytes, organizationLogoBytes] = [
     asset('banke-rasane-logo.png'),
-    Buffer.isBuffer(configuredOrganizationLogoBytes) && configuredOrganizationLogoBytes.length
-      ? configuredOrganizationLogoBytes
-      : assetFirstAvailable(['client-logo-white.png', 'client-logo.png']),
+    assetFirstAvailable(['client-logo-white.png', 'client-logo.png']),
   ];
   const appLogo = await prepareLogo(appLogoBytes);
   const organizationLogo = await prepareLogo(organizationLogoBytes);
@@ -125,13 +123,9 @@ export async function composeBrandedSocialCover({ artwork, programName, organiza
  * on the static social cover. The strip is scaled proportionally to each
  * video's width by FFmpeg, so portrait and landscape videos keep logo shape.
  */
-export async function composeBrandedSocialVideoOverlay(organizationLogoBytes) {
+export async function composeBrandedSocialVideoOverlay() {
   const appLogo = await prepareLogo(asset('banke-rasane-logo.png'));
-  const organizationLogo = await prepareLogo(
-    Buffer.isBuffer(organizationLogoBytes) && organizationLogoBytes.length
-      ? organizationLogoBytes
-      : assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])
-  );
+  const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']));
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
   const gap = 18;
   const width = appLogo.width + organizationLogo.width + gap;
