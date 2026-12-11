@@ -114,14 +114,14 @@ for (const pdfSource of [clientPdfSource, serverPdfSource]) {
 }
 
 const clientVideoSource = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
-assert(clientVideoSource.includes('const gap = 16') &&
-  clientVideoSource.includes('strip.width = 115 + 115 + gap') &&
-  clientVideoSource.includes('strip.height = 40') &&
-  clientVideoSource.includes('context.drawImage(second, 115 + gap') &&
-  clientVideoSource.includes('Math.min(115 / bitmap.width, 40 / bitmap.height)') &&
-  clientVideoSource.includes('y=main_h-overlay_h-18') &&
-  !clientVideoSource.includes('scale=269'),
-  'the Cloudflare browser video exporter must match the central still-cover logo slots, gap, image fit and bottom position exactly');
+const clientCoverSource = await readFile(new URL('../src/lib/social-cover.ts', import.meta.url), 'utf8');
+assert(clientVideoSource.includes("import { composeSocialBrandLockup } from '@/lib/social-cover'") &&
+  clientVideoSource.includes('composeSocialBrandLockup(organizationLogo, 1280, 720)') &&
+  !clientVideoSource.includes('makeLogoSlot'),
+  'the Cloudflare video exporter must call the exact same logo-lockup renderer as the visible still cover');
+assert(clientCoverSource.includes('export async function composeSocialBrandLockup') &&
+  clientCoverSource.includes('drawBottomBrandLockup(ctx, [appMark, organizationMark], width * 0.5, height * 0.975, height * 0.055, width * 0.32)'),
+  'the shared lockup must preserve the still cover visible-crop sizing, glow, equal logo height, spacing and bottom placement');
 
 const publishPageSource = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 assert(publishPageSource.includes('Do not POST an external URL to') &&
