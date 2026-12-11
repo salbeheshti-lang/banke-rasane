@@ -95,7 +95,7 @@ async function createLogoStrip(): Promise<Blob> {
   const context = strip.getContext('2d');
   if (!context) throw new Error('ساخت نوار لوگو ممکن نشد');
   context.drawImage(first, 0, 0);
-  context.drawImage(second, 131, 0);
+  context.drawImage(second, 130, 0);
   return new Promise((resolve, reject) => {
     strip.toBlob((blob) => blob ? resolve(blob) : reject(new Error('تولید لوگوی ویدئو ناموفق بود')), 'image/png');
   });
