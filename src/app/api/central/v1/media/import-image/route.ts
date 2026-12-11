@@ -146,6 +146,10 @@ export async function POST(request: Request) {
       message === 'A valid MIME type and SHA-256 are required for upload signing' ? 'B2_UPLOAD_SIGNING_INPUT_INVALID' :
       'UNCLASSIFIED';
     console.error('[central-media-import] upload failed', { stage, errorName, code: safeErrorCode });
-    return fail('ثبت تصویر در فضای رسانه مرکزی ناموفق بود؛ دوباره تلاش کنید', 503);
+    return NextResponse.json({
+      error: 'ثبت تصویر در فضای رسانه مرکزی ناموفق بود؛ دوباره تلاش کنید',
+      code: safeErrorCode,
+      stage,
+    }, { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
   }
 }
