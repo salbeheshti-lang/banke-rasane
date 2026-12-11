@@ -66,6 +66,9 @@ jobs:
       - name: Test Persian AI output sanitization
         run: bun run test:ai-output-sanitizer
 
+      - name: Test browser FFmpeg branding filter
+        run: bun run test:video-transcode-client
+
       - name: Test secure SQLite migration manifest
         run: bun run test:migration-manifest
 
