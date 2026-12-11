@@ -397,6 +397,17 @@ export const api = {
   async getSocialBotConfigCentral() {
     return centralRequest<any>('/social-bot/config');
   },
+  async discoverSocialBotDestinationsCentral(platform: 'telegram' | 'bale', token: string) {
+    return centralRequest<any>('/social-bot/discover', {
+      method: 'POST', body: JSON.stringify({ platform, token }),
+    });
+  },
+  async saveSocialBotConfigCentral(data: { platform: 'telegram' | 'bale'; token: string; chatId: string; isPrimary?: boolean }) {
+    return centralRequest<any>('/social-bot/config', { method: 'POST', body: JSON.stringify(data) });
+  },
+  async deleteSocialBotConfigCentral(platform: 'telegram' | 'bale') {
+    return centralRequest('/social-bot/config?platform=' + encodeURIComponent(platform), { method: 'DELETE' });
+  },
   async designateOfficialPublishersCentral(userIds: number[]) {
     return centralRequest('/social-bot/official-publishers', {
       method: 'PUT', body: JSON.stringify({ userIds }),
