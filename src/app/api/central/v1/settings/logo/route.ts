@@ -83,7 +83,7 @@ export async function POST(request: Request) {
     const upload = await fetch(uploadUrl, {
       method: 'PUT',
       headers: { 'Content-Type': mime, 'x-amz-meta-sha256': checksum },
-      body: bytes,
+      body: bytes.buffer as ArrayBuffer,
       signal: AbortSignal.timeout(15000),
     });
     if (!upload.ok) return fail('بارگذاری لوگو در B2 ناموفق بود', 502);
