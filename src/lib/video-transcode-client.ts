@@ -108,11 +108,11 @@ async function createLogoStrip(): Promise<Blob> {
   const first = makeLogoTile(mainLogo);
   const second = makeLogoTile(organizationLogo);
   const strip = document.createElement('canvas');
-  strip.width = 398; strip.height = 84;
+  strip.width = 385; strip.height = 84;
   const context = strip.getContext('2d');
   if (!context) throw new Error('ساخت نوار لوگو ممکن نشد');
   context.drawImage(first, 0, 0);
-  context.drawImage(second, 208, 0);
+  context.drawImage(second, 195, 0);
   return new Promise((resolve, reject) => {
     strip.toBlob((blob) => blob ? resolve(blob) : reject(new Error('تولید لوگوی ویدئو ناموفق بود')), 'image/png');
   });
