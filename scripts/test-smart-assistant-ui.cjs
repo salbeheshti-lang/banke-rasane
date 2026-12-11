@@ -30,7 +30,7 @@ assert.match(centralAssistant, /hasCentralPermission\(user, 'edit_shows'\)/, 'ce
 assert.match(centralAssistant, /smart_assistant_rate_limits/, 'central Smart Assistant must enforce a per-user D1 rate limit');
 assert.match(centralAssistant, /DEFAULT_WORKERS_AI_MODEL/, 'central Smart Assistant must retain the Cloudflare Workers AI model');
 assert.match(centralAssistant, /evidenceFields\.has\(field\)/, 'central Smart Assistant must preserve field-level evidence validation');
-assert.match(centralAssistant, /@cf\\/meta\\/llama-3\\.3-70b-instruct-fp8-fast/, 'central Smart Assistant must use the stronger Workers AI model');
+assert.match(centralAssistant, /@cf\/meta\/llama-3\.3-70b-instruct-fp8-fast/, 'central Smart Assistant must use the stronger Workers AI model');
 assert.match(centralAssistant, /FIELD_EVIDENCE_TERMS/, 'decor and format evidence must be checked against field-specific vocabulary');
 assert.match(centralAssistant, /fieldTerms\.test/, 'a source quote must contain terms relevant to the field it is used to support');
 assert.match(centralAssistant, /خلاصه داستان، معرفی شخصیت‌ها، زندگی‌نامه، تاریخچه پخش و متن عمومی معرفی برنامه هرگز مدرک دکور نیست/, 'plot and biography text must never be accepted as decor evidence');
