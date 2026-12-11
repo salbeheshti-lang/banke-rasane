@@ -394,6 +394,14 @@ export const api = {
   async getAnalyticsReportCentral(days = 30) {
     return centralRequest<any>('/analytics/report?days=' + encodeURIComponent(String(days)));
   },
+  async getSocialBotConfigCentral() {
+    return centralRequest<any>('/social-bot/config');
+  },
+  async designateOfficialPublishersCentral(userIds: number[]) {
+    return centralRequest('/social-bot/official-publishers', {
+      method: 'PUT', body: JSON.stringify({ userIds }),
+    });
+  },
   async getPermissionsCentral() {
     return centralRequest<{ permissions: string[] }>('/permissions');
   },
