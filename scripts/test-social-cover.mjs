@@ -72,7 +72,7 @@ assert(!videoSource.includes('force_original_aspect_ratio=decrease'), 'social vi
 assert(!videoSource.includes('overlay=(W-w)/2:(H-h)/2'), 'social video must not center a contained portrait foreground over a blurred background');
 assert(videoSource.includes('drawbox=x=iw*0.0073'), 'video export must burn in the proportional gold frame after 16:9 normalization');
 assert(videoSource.includes('overlay=x=(W-w)/2'), 'video export must center the official logo strip at the bottom');
-assert(videoSource.includes("'[1:v]scale=269:-1[logos]'"), 'video logo slots must be scaled to 269px so their size and spacing match the still cover after 1920×1080 to 1280×720 downscaling');
+assert(videoSource.includes("'[1:v]scale=269:-1[logos]'") && videoSource.includes('const gap = 31'), 'video logo slots must be scaled to 269px so their size and spacing match the still cover after 1920×1080 to 1280×720 downscaling');
 assert(videoSource.includes("'-shortest'"), 'video branding must stop when the source video ends instead of looping forever on the still logo overlay');
 assert(videoSource.includes('shortest=1:format=auto[v]'), 'the overlay filter itself must end at the source video duration, not keep extending the final frame');
 assert(videoSource.includes("'-crf', '25'"), 'social video branding must re-encode video to burn in the frame and logos');
@@ -107,7 +107,7 @@ assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos mus
 assert(source.includes('const logoGap = 23') && source.includes('const gap = 23'), 'the static cover and video logo lockup must keep the two logos tightly grouped');
 
 const clientVideoSource = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
-assert(clientVideoSource.includes('const gap = 14') &&
+assert(clientVideoSource.includes('const gap = 20') &&
   clientVideoSource.includes('strip.width = first.width + second.width + gap') &&
   clientVideoSource.includes('context.drawImage(second, first.width + gap') &&
   clientVideoSource.includes('getImageData(0, 0, tile.width, tile.height)'),
