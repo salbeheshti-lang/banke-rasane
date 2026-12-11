@@ -7756,7 +7756,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // and all recorded programme characteristics. Never silently omit sections.
   const initialPost = useMemo(() => ({
     text: [...shows].sort((a, b) => a.num - b.num)
-      .map((show) => buildProgramPostText(show, TELEGRAM_MESSAGE_LIMIT).text)
+      .map((show) => buildProgramPostText(show, 3900).text)
       .filter(Boolean)
       .join('\n\n')
       .trim(),
@@ -7773,6 +7773,15 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
   const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (destination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
+
+  // If only the organization's primary bot is configured, select that destination automatically.
+  useEffect(() => {
+    if (!selectedPlatformId) return;
+    const hasPersonal = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
+    const hasPrimary = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
+    if (destination === 'personal' && !hasPersonal && hasPrimary) setDestination('official');
+    else if (destination === 'official' && !hasPrimary && hasPersonal) setDestination('personal');
+  }, [botConfigs, selectedPlatformId, destination]);
 
   useEffect(() => {
     let cancelled = false;
