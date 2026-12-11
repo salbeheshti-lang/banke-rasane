@@ -1,6 +1,7 @@
 'use client';
 
 import type { FFmpeg } from '@ffmpeg/ffmpeg';
+import { authHeaders, usesCentralApi } from '@/lib/api';
 
 const MAX_INPUT_BYTES = 200 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 12 * 1024 * 1024;
@@ -58,6 +59,15 @@ async function loadBitmap(path: string): Promise<ImageBitmap> {
   return createImageBitmap(await response.blob());
 }
 
+async function loadConfiguredOrganizationLogo(): Promise<ImageBitmap> {
+  const endpoint = usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo';
+  try {
+    const response = await fetch(endpoint, { headers: authHeaders(), cache: 'no-store' });
+    if (response.ok) return createImageBitmap(await response.blob());
+  } catch { /* use the same bundled fallback as the still-cover renderer */ }
+  return loadBitmap('/client-logo-white.png');
+}
+
 function makeLogoTile(bitmap: ImageBitmap): HTMLCanvasElement {
   const source = document.createElement('canvas');
   source.width = bitmap.width;
@@ -94,16 +104,16 @@ function makeLogoTile(bitmap: ImageBitmap): HTMLCanvasElement {
 async function createLogoStrip(): Promise<Blob> {
   const [mainLogo, organizationLogo] = await Promise.all([
     loadBitmap('/banke-rasane-logo.png'),
-    loadBitmap('/client-logo-white.png'),
+    loadConfiguredOrganizationLogo(),
   ]);
   const first = makeLogoTile(mainLogo);
   const second = makeLogoTile(organizationLogo);
   const strip = document.createElement('canvas');
-  strip.width = 434; strip.height = 84;
+  strip.width = 398; strip.height = 84;
   const context = strip.getContext('2d');
   if (!context) throw new Error('ساخت نوار لوگو ممکن نشد');
   context.drawImage(first, 0, 0);
-  context.drawImage(second, 244, 0);
+  context.drawImage(second, 208, 0);
   return new Promise((resolve, reject) => {
     strip.toBlob((blob) => blob ? resolve(blob) : reject(new Error('تولید لوگوی ویدئو ناموفق بود')), 'image/png');
   });
