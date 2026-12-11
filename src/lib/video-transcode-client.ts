@@ -146,7 +146,7 @@ export async function transcodeAndBrandSocialVideo(
       '-c:v', 'libx264', '-preset', 'veryfast',
       '-b:v', '1400k', '-maxrate', '1600k', '-bufsize', '2800k',
       '-s:v', '1280x720', '-aspect:v', '16:9', '-r:v', '30',
-      '-metadata:s:v:0', 'rotate=0', '-pix_fmt', 'yuv420p', '-profile:v', 'baseline', '-level:v', '3.1',
+      '-metadata:s:v:0', 'rotate=0', '-metadata', 'comment=bankresaneh-social-v1', '-pix_fmt', 'yuv420p', '-profile:v', 'baseline', '-level:v', '3.1',
       '-c:a', 'aac', '-b:a', '96k', '-ac', '2',
       '-movflags', '+faststart', '-shortest', '-f', 'mp4', outputName,
     ]);
