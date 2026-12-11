@@ -5,7 +5,7 @@ const source = await readFile(new URL('../src/lib/video-transcode-client.ts', im
 const filter = source.match(/const filter = '([^']+)';/)?.[1] || '';
 assert.ok(filter, 'browser video filter must be present');
 assert.ok(filter.includes('scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720'));
-assert.ok(filter.includes('[1:v]scale=289:-1[logos]'), 'logo width must be a fixed valid scale expression for 1280px output');
+assert.ok(filter.includes('[1:v]scale=246:-1[logos]'), 'logo width must be a fixed valid scale expression for 1280px output');
 assert.ok(!/scale=w=main_w/.test(filter), 'main_w is not a valid scale-filter variable');
 assert.ok(filter.includes('overlay=x=(main_w-overlay_w)/2:y=main_h-overlay_h-36:shortest=1'), 'the browser video overlay must stop when the source clip ends');
 assert.ok(source.includes("'-map', '0:a?'"), 'source audio must be retained when present');
@@ -17,7 +17,7 @@ assert.ok(proxy.includes("'ffmpeg-core.js'") && proxy.includes("'ffmpeg-core.was
 assert.ok(source.includes("loadBitmap('/banke-rasane-logo.png')"), 'browser MP4 must use the official BankResaneh logo asset');
 assert.ok(source.includes('CLIENT_BRANDING.logoWhitePath'), 'browser MP4 must use the official organization logo asset');
 assert.ok(source.includes('loadOfficialOrganizationLogo()') && source.includes('CLIENT_BRANDING.logoWhitePath') && source.includes('CLIENT_BRANDING.logoColorPath'), 'browser MP4 must use the official organization logo with the color asset as fallback');
-assert.ok(source.includes('strip.width = 385; strip.height = 84') && source.includes('context.drawImage(second, 195, 0)'), 'video logo strip must use a tight five-pixel gap between the two official marks');
+assert.ok(source.includes('strip.width = 246; strip.height = 40') && source.includes('context.drawImage(second, 131, 0)'), 'video logo strip must use a tight same logo-slot dimensions and 16-pixel gap as the still cover');
 await access(new URL('../public/banke-rasane-logo.png', import.meta.url));
 await access(new URL('../public/client-logo-white.png', import.meta.url));
 
