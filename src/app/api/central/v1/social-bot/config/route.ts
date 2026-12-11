@@ -103,7 +103,7 @@ export async function POST(request: Request) {
       token_ciphertext=excluded.token_ciphertext, token_iv=excluded.token_iv,
       token_auth_tag=excluded.token_auth_tag, token_fingerprint=excluded.token_fingerprint,
       is_primary=excluded.is_primary, updated_at=excluded.updated_at`).bind(
-        user.id, platform, verifiedChatId, encrypted.ciphertext, encrypted.iv, '', fingerprint, requestPrimary ? 1 : 0, now,
+        user.id, platform, verifiedChatId, encrypted.ciphertext, encrypted.iv, encrypted.authTag, fingerprint, requestPrimary ? 1 : 0, now,
       ));
     statements.push(batchDb.prepare(
       "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, 'social_bot', ?, ?, ?)",
