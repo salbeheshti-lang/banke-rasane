@@ -27,7 +27,7 @@ export async function POST(request: Request) {
 
   const now = Math.floor(Date.now() / 1000);
   const windowStart = Math.floor(now / 60) * 60;
-  const allowed = await db.prepare(`INSERT INTO social_discovery_rate_limits (user_id, window_start, window_count)
+  const rateLimitResult = await db.prepare(`INSERT INTO social_discovery_rate_limits (user_id, window_start, window_count)
     VALUES (?, ?, 1)
     ON CONFLICT(user_id) DO UPDATE SET
       window_start = excluded.window_start,
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     WHERE social_discovery_rate_limits.window_start <> excluded.window_start
        OR social_discovery_rate_limits.window_count < 5
     RETURNING window_count`).bind(user.id, windowStart).first<{ window_count: number }>();
-  if (!allowed) return fail('تعداد درخواست‌های شناسایی مقصد زیاد است؛ یک دقیقه دیگر دوباره تلاش کنید', 429);
+  if (!rateLimitResult) return fail('تعداد درخواست‌های شناسایی مقصد زیاد است؛ یک دقیقه دیگر دوباره تلاش کنید', 429);
 
   const api = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
   try {
