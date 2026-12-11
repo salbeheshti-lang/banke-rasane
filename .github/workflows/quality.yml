@@ -60,6 +60,9 @@ jobs:
       - name: Test central Backblaze B2 presigned upload signatures
         run: bun run test:central-b2-presign
 
+      - name: Test central show save response normalization
+        run: bun run test:central-show-response
+
       - name: Test secure SQLite migration manifest
         run: bun run test:migration-manifest
 
