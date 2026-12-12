@@ -4901,6 +4901,9 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
             <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>مشخصات دکور و صحنه</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <DetailField label="ساختار برنامه" value={show.format || ''} />
+              <DetailField label="موضوع‌ها" value={(show.topicTags || []).join('، ')} />
+              <DetailField label="هدف و کارکرد" value={(show.purposeTags || []).join('، ')} />
+              <DetailField label="ویژگی‌ها" value={(show.featureTags || []).join('، ')} />
               <DetailField label="دسته‌بندی" value={show.category} />
               <DetailField label="سبک دکور" value={show.style} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
@@ -5121,6 +5124,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const historyFieldLabels: Record<string, string> = {
     name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
+    topicTags: 'موضوع‌ها', purposeTags: 'هدف و کارکرد', featureTags: 'ویژگی‌ها',
     style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
     materials: 'مواد', colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
     descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
