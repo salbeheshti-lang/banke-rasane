@@ -183,14 +183,12 @@ export interface AuthUser {
 }
 
 /**
- * Validate the caller's session by proxying to the Bun API service.
- *
- * A timeout / network failure / 5xx from the auth backend is NOT evidence
- * that the user's token is invalid — free hosted API instances can need
- * longer than five seconds to wake (Render cold starts). Those cases return
- * kind:'unavailable' so routes can answer 503 "try again" instead of 401,
- * which previously force-logged users out mid-action (PDF, image import,
- * fetch-from-link) whenever the backend was slow.
+ * Validate the caller's session against the canonical store for the active
+ * deployment. Cloudflare Main authenticates directly against D1. Local
+ * Electron/Node mode and explicitly selected, allow-listed VPS origins retain
+ * the Bun API session check. A timeout/network/5xx from that remote backend is
+ * not evidence that the user's token is invalid, so it remains distinct from
+ * a genuine 401 and never forces a logout by itself.
  */
 type UserResolution =
   | { kind: 'authenticated'; user: AuthUser }
