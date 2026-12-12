@@ -181,6 +181,7 @@ jobs:
         run: node scripts/test-live-preview-browser.cjs
         env:
           WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
+          API_BASE: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
           # The isolated API bootstrap always creates this exact account.
           PREVIEW_ADMIN_USERNAME: admin
           PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}

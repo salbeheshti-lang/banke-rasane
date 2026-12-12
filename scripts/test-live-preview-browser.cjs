@@ -218,12 +218,12 @@ let browser;
       }
       assert.equal(loadedNumbers.size, totalShows, 'Archive pages must contain unique program records');
       const apiBase = (process.env.API_BASE || '').replace(/\/$/, '');
-      assert.ok(apiBase, 'API_BASE must identify the connected QA API health endpoint');
+      assert.ok(apiBase, 'API_BASE must identify the connected Main or QA API health endpoint');
       const healthResponse = await fetch(apiBase + '/api/health');
-      assert.equal(healthResponse.status, 200, 'Connected QA API health must return HTTP 200');
+      assert.equal(healthResponse.status, 200, 'Connected Main/QA API health must return HTTP 200');
       const health = await healthResponse.json();
-      assert.equal(health.status, 'ok', 'Connected QA API must report healthy status');
-      assert.equal(totalShows, Number(health.showsCount), 'Preview archive count must match the connected QA API health count');
+      assert.equal(health.status, 'ok', 'Connected Main/QA API must report healthy status');
+      assert.equal(totalShows, Number(health.showsCount), 'Preview archive count must match the connected Main/QA API health count');
       await page.evaluate(token => localStorage.setItem('bankresaneh_token', token), loginData.token);
       const uiPageResponses = Array.from({ length: totalPages }, (_, index) =>
         page.waitForResponse(response => {
