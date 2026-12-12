@@ -5371,7 +5371,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       if (info.country && !updated.country) updated.country = info.country;
       if (info.format) updated.isFilm = Boolean(info.isFilm);
-      if (info.format && !updated.format) updated.format = normalizePersianDisplay(info.format);
+      // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
       if (info.titleMismatch && updated.imdb && fetchUrl && updated.imdb === fetchUrl) updated.imdb = '';
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
