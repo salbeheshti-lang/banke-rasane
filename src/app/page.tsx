@@ -2705,7 +2705,7 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
                   onClick={() => { if (isCenter) onShowClick(show); else scrollToCard(idx); }}>
                   {isAdmin && <button className="featured-card-remove" onClick={(e) => { e.stopPropagation(); removeShow(show.num); }} title="حذف">×</button>}
                   {thumb.image ? <img className="featured-card-thumb" src={thumb.image} alt={show.name} /> : <div className="featured-card-thumb-placeholder" style={{ background: thumb.gradient }}>{show.name.charAt(0).toUpperCase()}</div>}
-                  <div className="featured-card-info"><div className="featured-card-name">{show.name}</div><div className="featured-card-cat">{show.category}</div></div>
+                  <div className="featured-card-info"><div className="featured-card-name">{show.name}</div><div className="featured-card-cat">{cleanReportCategory(show.category)}</div></div>
                 </div>
               );
             })}
@@ -4396,7 +4396,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
         </h3>
 
         <p className="text-xs line-clamp-2 mb-3" style={{ color: '#99f6e4' }}>
-          {show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : show.category}
+          {show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : cleanReportCategory(show.category)}
         </p>
 
         {/* Section-specific genre tags (emerald badges) */}
@@ -4430,8 +4430,8 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
         )}
 
         <div className="flex items-center justify-between text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          <span className="truncate" title={show.category}>
-            {show.category.replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').substring(0, 18)}
+          <span className="truncate" title={cleanReportCategory(show.category)}>
+            {cleanReportCategory(show.category).substring(0, 18)}
           </span>
           <span className="font-bold" style={{ color: '#54D9C0' }}>#{show.num.toLocaleString('fa-IR')}</span>
         </div>
@@ -4531,7 +4531,7 @@ function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, o
           )}
         </div>
         <h3 className="font-bold text-sm mb-1 truncate" style={{ direction: 'rtl', textAlign: 'right', color: '#f0fdf4' }}>{show.name}</h3>
-        <p className="text-xs truncate" style={{ color: '#99f6e4' }}>{show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : show.category}</p>
+        <p className="text-xs truncate" style={{ color: '#99f6e4' }}>{show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : cleanReportCategory(show.category)}</p>
         {(genreTags.length > 0 || userTags.length > 0) && (
           <div className="flex items-center gap-1 flex-wrap mt-1.5">
             {genreTags.map(t => (
@@ -4904,7 +4904,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
               <DetailField label="موضوع‌ها" value={(show.topicTags || []).join('، ')} />
               <DetailField label="هدف و کارکرد" value={(show.purposeTags || []).join('، ')} />
               <DetailField label="ویژگی‌ها" value={(show.featureTags || []).join('، ')} />
-              <DetailField label="دسته‌بندی" value={show.category} />
+              <DetailField label="دسته‌بندی" value={cleanReportCategory(show.category)} />
               <DetailField label="سبک دکور" value={show.style} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
               <DetailField label="تماشاگر" value={show.viewers} />
@@ -4998,7 +4998,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
                       </div>
                       <div className="p-2">
                         <div className="text-xs font-bold text-white truncate" style={{ direction: 'ltr', textAlign: 'right', textShadow: '0 1px 3px rgba(0,0,0,0.3)' }}>{r.name}</div>
-                        <div className="text-[10px] mt-1" style={{ color: 'rgba(255,255,255,0.75)' }}>{r.category.replace(/^\d+\.\s*/, '').substring(0, 18)}</div>
+                        <div className="text-[10px] mt-1" style={{ color: 'rgba(255,255,255,0.75)' }}>{cleanReportCategory(r.category).substring(0, 18)}</div>
                       </div>
                     </button>
                   );
@@ -6049,7 +6049,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormSelect
             label="دسته‌بندی"
-            value={form.category || ''}
+            value={cleanReportCategory(form.category || '')}
             onChange={v => setForm({ ...form, category: v })}
             options={genres.map(g => ({ value: g.nameFa, label: g.nameFa }))}
           />
