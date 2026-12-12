@@ -25,7 +25,7 @@ try {
     const url = new URL(String(input));
     assert.ok(url.searchParams.get('q').length <= 850, 'Google requests must stay within the safe chunk size');
     longCalls += 1;
-    return new Response(JSON.stringify([[['ترجمه فارسی کامل', 'chunk']]]), {
+    return new Response(JSON.stringify([[['ترجمه فارسی کامل ترجمه فارسی کامل ترجمه فارسی کامل ترجمه فارسی کامل ترجمه فارسی کامل', 'chunk']]]), {
       status: 200,
       headers: { 'content-type': 'application/json' },
     });
@@ -33,7 +33,7 @@ try {
   const longTranslation = await translateWithGoogle(longSource);
   assert.equal(longCalls, 4, 'both long source paragraphs must be fully translated in bounded chunks');
   assert.equal(longTranslation.split('\\n\\n').length, 2, 'source paragraph boundaries must be preserved');
-  assert.equal(longTranslation.split('ترجمه فارسی کامل').length - 1, 4, 'every source chunk must appear in the assembled translation');
+  assert.equal(longTranslation.split('ترجمه فارسی کامل').length - 1, 20, 'every source chunk must appear in the assembled translation');
 
   globalThis.fetch = async () => new Response(JSON.stringify([[['English only output', 'test']]]), {
     status: 200,
