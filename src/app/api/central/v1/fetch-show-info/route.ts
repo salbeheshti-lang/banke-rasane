@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { fixZwnj } from '@/lib/persian-text';
+import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 export const runtime = 'nodejs';
@@ -147,7 +148,7 @@ function stripWikipediaMarkup(value: string): string {
 }
 
 function extractWikipediaInfoboxFormat(wikitext: string): string {
-  const aliases = /^(?:format|formats|programme\s*format|program\s*format|broadcast\s*format|genre|type|show\s*type|فرمت|قالب|گونه)$/i;
+  const aliases = /^(?:format|formats|programme\s*format|program\s*format|broadcast\s*format|فرمت|قالب)$/i;
   // Inspect top-level parameters only, so nested list/citation templates do not
   // truncate the value before the next infobox field.
   for (let start = wikitext.indexOf('{{'); start >= 0; start = wikitext.indexOf('{{', start + 2)) {
@@ -190,6 +191,50 @@ function extractWikipediaInfoboxFormat(wikitext: string): string {
       if (value) return value.slice(0, 700);
     }
   }
+  return '';
+}
+
+async function fetchWikipediaInfoboxProgramType(lang: string, pageTitle: string): Promise<string> {
+  try {
+    const endpoint = `https://${lang}.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&titles=${encodeURIComponent(pageTitle)}&format=json&formatversion=2`;
+    const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (!response?.ok) return '';
+    const data = await response.json();
+    const page = Array.isArray(data?.query?.pages) ? data.query.pages[0] : Object.values(data?.query?.pages || {})[0] as any;
+    const revision = page?.revisions?.[0];
+    const wikitext = typeof revision?.slots?.main?.content === 'string'
+      ? revision.slots.main.content
+      : typeof revision?.slots?.main?.['*'] === 'string'
+        ? revision.slots.main['*']
+        : typeof revision?.['*'] === 'string' ? revision['*'] : '';
+    if (!wikitext) return '';
+    for (let start = wikitext.indexOf('{{'); start >= 0; start = wikitext.indexOf('{{', start + 2)) {
+      let depth = 1, cursor = start + 2, segmentStart = cursor;
+      const parameters: string[] = [];
+      while (cursor < wikitext.length) {
+        if (wikitext.startsWith('{{', cursor)) { depth++; cursor += 2; continue; }
+        if (wikitext.startsWith('}}', cursor)) {
+          depth--;
+          if (depth === 0) { if (segmentStart < cursor) parameters.push(wikitext.slice(segmentStart, cursor)); break; }
+          cursor += 2; continue;
+        }
+        if (wikitext[cursor] === '|' && depth === 1) {
+          if (segmentStart < cursor) parameters.push(wikitext.slice(segmentStart, cursor));
+          segmentStart = cursor + 1;
+        }
+        cursor++;
+      }
+      if (!parameters.length || !/^infobox(?:\\s|$)/i.test(parameters.shift()!.trim())) continue;
+      for (const parameter of parameters) {
+        const equals = parameter.indexOf('=');
+        if (equals < 0) continue;
+        const key = parameter.slice(0, equals).replace(/<!--([\\s\\S]*?)-->/g, '').trim();
+        if (!/^(?:type|show\\s*type|programme\\s*type|program\\s*type|genre|kind|گونه|نوع(?:\\s*برنامه)?)$/i.test(key)) continue;
+        const value = stripWikipediaMarkup(parameter.slice(equals + 1));
+        if (value) return value.slice(0, 400);
+      }
+    }
+  } catch { /* optional classification evidence */ }
   return '';
 }
 
@@ -287,6 +332,10 @@ async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, an
     const candidates: any[] = [];
     for (const match of scripts) { try { const parsed = JSON.parse(match[1]); if (Array.isArray(parsed)) candidates.push(...parsed); else if (Array.isArray(parsed?.['@graph'])) candidates.push(...parsed['@graph']); else candidates.push(parsed); } catch { /* ignore malformed JSON-LD */ } }
     const record = candidates.find((item) => { const types = Array.isArray(item?.['@type']) ? item['@type'] : [item?.['@type']]; return types.some((type: string) => /Movie|TVSeries|TVEpisode|TVMiniSeries|CreativeWork/i.test(String(type || ''))) && item?.name; }) || candidates.find((item) => item?.name);
+    if (record) {
+      const schemaTypes = Array.isArray(record?.['@type']) ? record['@type'] : [record?.['@type']];
+      result.imdbContentType = schemaTypes.filter(Boolean).map(String).join(', ');
+    }
     const meta = (property: string) => {
       const a = html.match(new RegExp("<meta[^>]+(?:property|name)=[\"']" + property + "[\"'][^>]+content=[\"']([^\"']*)[\"']", 'i'));
       const b = html.match(new RegExp("<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+(?:property|name)=[\"']" + property + "[\"']", 'i'));
@@ -525,6 +574,24 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
  * Collect independent, title-matched reference evidence for the smart reviewer.
  * Broad/ambiguous search hits are excluded to avoid facts from similarly named shows.
  */
+function applyProgramStructure(info: Record<string, any>): void {
+  const evidence = info?.research?.facts || {};
+  const structure = inferProgramStructure({
+    imdbContentType: info.imdbContentType,
+    imdbGenres: info.genres,
+    tvmazeType: evidence.tvmazeType,
+    tvmazeGenres: evidence.tvmazeGenres,
+    wikipediaType: evidence.wikipediaType,
+  });
+  // This is the broad programme form, never the archive's user-defined category.
+  if (structure) {
+    info.format = structure.label;
+    if (structure.isFilm) info.isFilm = true;
+  } else {
+    delete info.format;
+  }
+}
+
 async function fetchProgramResearch(title: string): Promise<{ sources: any[]; facts: Record<string, string> }> {
   const query = cleanQuery(title);
   const sources: any[] = [];
@@ -578,6 +645,8 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
           evidenceNote: 'Structured entry from the public TVmaze catalogue; verify regional titles and dates against another source.',
         });
         facts.tvmazeUrl = String(show.url);
+        if (show.type) facts.tvmazeType = String(show.type);
+        if (Array.isArray(show.genres) && show.genres.length) facts.tvmazeGenres = show.genres.join(', ');
       }
     }
   } catch { /* continue with independent sources */ }
@@ -603,6 +672,8 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       const extract = String(summary?.extract || '').trim();
       const url = String(summary?.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, '_'))}`);
       const programmeFormat = await fetchWikipediaFormat(lang, String(page.title));
+      const programmeType = await fetchWikipediaInfoboxProgramType(lang, String(page.title));
+      if (programmeType) facts.wikipediaType = programmeType;
       const programmeFormatSection = await fetchWikipediaSectionText(lang, String(page.title), [
         'Format', 'Programme format', 'Program format', 'Format and structure', 'Format and production', 'Format and content',
       ]);
@@ -1078,10 +1149,9 @@ export async function POST(request: NextRequest) {
           });
         }
       }
+      applyProgramStructure(info);
+      applyProgramStructure(info);
       await ensurePersianDescription(info);
-      await ensurePersianFormat(info);
-      if (info._formatSectionText && info.format) info.description = [info.description, info.format].filter(Boolean).join('\n\n');
-      delete info._formatSectionText;
       return NextResponse.json({ info });
     }
 
