@@ -13,12 +13,16 @@ try {
   db.exec(readFileSync(new URL('../migrations/0007_smart_assistant_rate_limits.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../migrations/0008_fetch_show_info_rate_limits.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../migrations/0009_program_analysis_rate_limits.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../migrations/0010_program_metadata_dimensions.sql', import.meta.url), 'utf8'));
 
   const columns = (table) => new Set(
     db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name)
   );
   assert.ok(columns('shows').has('image_updated_at'), 'shows.image_updated_at must exist');
   assert.ok(columns('shows').has('program_analysis'), 'shows.program_analysis must exist');
+  for (const name of ['topic_tags', 'purpose_tags', 'feature_tags']) {
+    assert.ok(columns('shows').has(name), `shows.${name} must exist`);
+  }
   assert.ok(columns('media_objects').has('show_num'), 'media_objects.show_num must exist');
 
   const tables = new Set(
