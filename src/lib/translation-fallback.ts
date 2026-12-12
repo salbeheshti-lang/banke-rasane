@@ -2,35 +2,37 @@ import { fixZwnj } from '@/lib/persian-text';
 
 const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
 
-function splitForGoogle(value: string, maxLength = 850): string[] {
+function splitForGoogle(value: string, maxLength = 850): string[][] {
   const paragraphs = value.replace(/\r\n?/g, '\n').split(/\n\s*\n/);
-  const chunks: string[] = [];
+  const chunks: string[][] = [];
   for (const paragraph of paragraphs) {
     const text = paragraph.trim();
     if (!text) continue;
     if (text.length <= maxLength) {
-      chunks.push(text);
+      chunks.push([text]);
       continue;
     }
+    const paragraphChunks: string[] = [];
     const sentences = text.match(/[^.!?]+[.!?]+(?:["')\]]*)|[^.!?]+$/g) || [text];
     let current = '';
     for (const sentence of sentences) {
       const part = sentence.trim();
       if (!part) continue;
       if (current && (current.length + part.length + 1 > maxLength)) {
-        chunks.push(current);
+        paragraphChunks.push(current);
         current = '';
       }
       if (part.length > maxLength) {
-        if (current) chunks.push(current);
+        if (current) paragraphChunks.push(current);
         for (let offset = 0; offset < part.length; offset += maxLength) {
-          chunks.push(part.slice(offset, offset + maxLength));
+          paragraphChunks.push(part.slice(offset, offset + maxLength));
         }
       } else {
         current = current ? current + ' ' + part : part;
       }
     }
-    if (current) chunks.push(current);
+    if (current) paragraphChunks.push(current);
+    if (paragraphChunks.length) chunks.push(paragraphChunks);
   }
   return chunks;
 }
@@ -93,10 +95,14 @@ export async function translateWithGoogle(value: string): Promise<string | null>
   const chunks = splitForGoogle(String(value || '').trim());
   if (!chunks.length) return null;
   const translated: string[] = [];
-  for (const chunk of chunks) {
-    const result = await translateGoogleChunk(chunk);
-    if (!result) return null;
-    translated.push(result);
+  for (const paragraph of chunks) {
+    const translatedParagraph: string[] = [];
+    for (const chunk of paragraph) {
+      const result = await translateGoogleChunk(chunk);
+      if (!result) return null;
+      translatedParagraph.push(result);
+    }
+    translated.push(translatedParagraph.join(' '));
   }
   return translated.join('\n\n');
 }
