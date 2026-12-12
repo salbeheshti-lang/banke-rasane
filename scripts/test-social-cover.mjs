@@ -129,8 +129,11 @@ assert(!clientVideoSource.includes("from '@/lib/social-cover'") &&
   clientVideoSource.includes('drawContained(organizationLogo, left + slotWidth + gap)'),
   'the Cloudflare video exporter must independently place both official logos side by side at the bottom centre');
 assert(clientCoverSource.includes('function drawOfficialPublishLockup(') &&
-  clientCoverSource.includes('const slotWidth = 138') && clientCoverSource.includes('const slotHeight = 48') &&
-  clientCoverSource.includes('const gap = 18') && clientCoverSource.includes('height - 18 - slotHeight') &&
+  clientCoverSource.includes('const scaleFactor = width / 1280') &&
+  clientCoverSource.includes('const slotWidth = Math.round(138 * scaleFactor)') &&
+  clientCoverSource.includes('const slotHeight = Math.round(48 * scaleFactor)') &&
+  clientCoverSource.includes('const gap = Math.round(18 * scaleFactor)') &&
+  clientCoverSource.includes('height - bottom - slotHeight') &&
   clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, width, height)') &&
   clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, W, H)'),
   'still preview and video must share the exact central-publisher 138×48 contain slots, 18px gap and 18px bottom offset');
