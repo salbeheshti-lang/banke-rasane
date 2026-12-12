@@ -19,7 +19,7 @@ try {
 
   // Long multi-paragraph descriptions must be split into bounded requests,
   // translated in source order, and reassembled without dropping paragraphs.
-  const longSource = 'A'.repeat(900) + '\\n\\n' + 'B'.repeat(900);
+  const longSource = 'A'.repeat(900) + '\n\n' + 'B'.repeat(900);
   let longCalls = 0;
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
@@ -32,7 +32,7 @@ try {
   };
   const longTranslation = await translateWithGoogle(longSource);
   assert.equal(longCalls, 4, 'both long source paragraphs must be fully translated in bounded chunks');
-  assert.equal(longTranslation.split('\\n\\n').length, 2, 'source paragraph boundaries must be preserved');
+  assert.equal(longTranslation.split('\n\n').length, 2, 'source paragraph boundaries must be preserved');
   assert.equal(longTranslation.split('ترجمه فارسی کامل').length - 1, 20, 'every source chunk must appear in the assembled translation');
 
   globalThis.fetch = async () => new Response(JSON.stringify([[['English only output', 'test']]]), {
