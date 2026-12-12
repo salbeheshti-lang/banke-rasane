@@ -1,6 +1,6 @@
 import { fixZwnj } from '@/lib/persian-text';
 
-const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
+const PERSIAN_RE = /[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/;
 
 type TranslationMap = Record<string, string>;
 type PrimaryProvider = (fields: TranslationMap) => Promise<TranslationMap | null>;
@@ -16,9 +16,9 @@ export interface TranslationPipelineResult {
 }
 
 /**
- * Accept only Persian output from the primary model. Recover each missing,
- * partial or non-Persian field independently. A small worker pool prevents
- * slow provider fallbacks from serially blocking the entire form.
+ * Prefer the dedicated translation engine for fidelity. The small language
+ * model is a recovery provider, not a quality oracle: Persian-script output
+ * alone is not proof of a correct translation. MyMemory is the last fallback.
  */
 export async function translateFieldsWithFallback(
   fields: TranslationMap,
@@ -26,7 +26,6 @@ export async function translateFieldsWithFallback(
   myMemoryProvider: MyMemoryProvider,
   googleProvider: GoogleProvider,
 ): Promise<TranslationPipelineResult> {
-  const primary = await primaryProvider(fields);
   const entries = Object.entries(fields);
   const results: Array<{
     key: string;
@@ -36,38 +35,56 @@ export async function translateFieldsWithFallback(
   } | undefined> = new Array(entries.length);
   let cursor = 0;
 
-  const translateOne = async ([key, original]: [string, string]) => {
-    const candidate = typeof primary?.[key] === 'string' ? primary[key].trim() : '';
-    if (candidate && PERSIAN_RE.test(candidate)) {
-      return { key, value: fixZwnj(candidate), engine: 'llm' as const };
-    }
-
-    let translated = await myMemoryProvider(key, original);
-    if (translated && PERSIAN_RE.test(translated)) {
-      return { key, value: fixZwnj(translated.trim()), engine: 'mymemory' as const };
-    }
-
-    translated = await googleProvider(original);
-    if (translated && PERSIAN_RE.test(translated)) {
-      return { key, value: fixZwnj(translated.trim()), engine: 'google-gtx' as const };
-    }
-
-    return {
-      key,
-      value: original,
-      engine: 'none' as const,
-      warning: `field "${key}": هیچ‌یک از سرویس‌های ترجمه خروجی فارسی معتبر ندادند؛ متن اصلی حفظ شد`,
-    };
+  const translateWithGoogle = async ([key, original]: [string, string]) => {
+    try {
+      const translated = await googleProvider(original);
+      if (translated && PERSIAN_RE.test(translated)) {
+        return { key, value: fixZwnj(translated.trim()), engine: 'google-gtx' as const };
+      }
+    } catch { /* continue with the model fallback */ }
+    return undefined;
   };
 
-  const worker = async () => {
+  const googleWorker = async () => {
     while (true) {
       const index = cursor++;
       if (index >= entries.length) return;
-      results[index] = await translateOne(entries[index]);
+      results[index] = await translateWithGoogle(entries[index]);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(4, entries.length) }, () => worker()));
+  await Promise.all(Array.from({ length: Math.min(4, entries.length) }, () => googleWorker()));
+
+  const pending = entries.filter(([key]) => !results.find((item) => item?.key === key));
+  let modelTranslations: TranslationMap | null = null;
+  if (pending.length) {
+    try { modelTranslations = await primaryProvider(Object.fromEntries(pending)); }
+    catch { modelTranslations = null; }
+  }
+
+  for (const [key, original] of pending) {
+    const candidate = typeof modelTranslations?.[key] === 'string' ? modelTranslations[key].trim() : '';
+    if (candidate && PERSIAN_RE.test(candidate)) {
+      results[entries.findIndex(([entryKey]) => entryKey === key)] = {
+        key, value: fixZwnj(candidate), engine: 'llm',
+      };
+      continue;
+    }
+    try {
+      const translated = await myMemoryProvider(key, original);
+      if (translated && PERSIAN_RE.test(translated)) {
+        results[entries.findIndex(([entryKey]) => entryKey === key)] = {
+          key, value: fixZwnj(translated.trim()), engine: 'mymemory',
+        };
+        continue;
+      }
+    } catch { /* preserve original below */ }
+    results[entries.findIndex(([entryKey]) => entryKey === key)] = {
+      key,
+      value: original,
+      engine: 'none',
+      warning: `field "${key}": هیچ‌یک از سرویس‌های ترجمه خروجی فارسی معتبر ندادند؛ متن اصلی حفظ شد`,
+    };
+  }
 
   const output: TranslationMap = {};
   const warnings: string[] = [];
@@ -75,7 +92,6 @@ export async function translateFieldsWithFallback(
   let usedGoogle = false;
   let usedMyMemory = false;
   let usedLlm = false;
-
   for (const result of results) {
     if (!result) continue;
     output[result.key] = result.value;
@@ -85,11 +101,10 @@ export async function translateFieldsWithFallback(
     if (result.engine === 'mymemory') usedMyMemory = true;
     if (result.engine === 'llm') usedLlm = true;
   }
-
   return {
     translations: output,
     warnings,
-    engine: usedGoogle ? 'google-gtx' : usedMyMemory ? 'mymemory' : usedLlm ? 'llm' : 'none',
+    engine: usedGoogle ? 'google-gtx' : usedLlm ? 'llm' : usedMyMemory ? 'mymemory' : 'none',
     serviceError: translatedCount === 0 && entries.length > 0,
     translatedCount,
   };
