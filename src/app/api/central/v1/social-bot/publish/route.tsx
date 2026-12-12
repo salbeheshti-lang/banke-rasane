@@ -170,14 +170,24 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
 
   let artwork: { bytes: Uint8Array; mime: string } | null = null;
   const candidates: string[] = [];
+  const rawProgramImages = show.program_images ?? show.programImages ?? show.program_image ?? show.programImage;
   try {
-    const programImages = Array.isArray(show.program_images) ? show.program_images : JSON.parse(show.program_images || '[]');
-    if (Array.isArray(programImages)) candidates.push(...programImages.slice().reverse().filter(v => typeof v === 'string'));
+    const programImages = Array.isArray(rawProgramImages)
+      ? rawProgramImages
+      : typeof rawProgramImages === 'string'
+        ? (() => { try { const parsed = JSON.parse(rawProgramImages); return Array.isArray(parsed) ? parsed : [rawProgramImages]; } catch { return [rawProgramImages]; } })()
+        : [];
+    candidates.push(...programImages.slice().reverse().filter(v => typeof v === 'string' && v.trim()));
   } catch {}
-  if (show.decor_included !== 1) {
+  if (show.decor_included !== 1 && show.decorIncluded !== true) {
     try {
-      const images = Array.isArray(show.images) ? show.images : JSON.parse(show.images || '[]');
-      if (Array.isArray(images)) candidates.push(...images.slice().reverse().filter(v => typeof v === 'string'));
+      const rawImages = show.images;
+      const images = Array.isArray(rawImages)
+        ? rawImages
+        : typeof rawImages === 'string'
+          ? (() => { try { const parsed = JSON.parse(rawImages); return Array.isArray(parsed) ? parsed : []; } catch { return []; } })()
+          : [];
+      candidates.push(...images.slice().reverse().filter(v => typeof v === 'string' && v.trim()));
     } catch {}
   }
   for (const candidate of candidates) {
