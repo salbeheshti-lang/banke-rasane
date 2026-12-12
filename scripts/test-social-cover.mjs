@@ -56,9 +56,8 @@ assert(fallbackGoldPixels > 1000, 'the image-less fallback must also retain the 
 const videoOverlay = await composeBrandedSocialVideoOverlay();
 const overlayMeta = await sharp(videoOverlay).metadata();
 assert.equal(overlayMeta.format, 'png', 'video logo overlay must preserve transparency as PNG');
-assert.equal(overlayMeta.height, 48, 'video logo overlay must use the central 48px logo-lockup height');
-assert.equal(overlayMeta.width, 294, 'video logo overlay must use two 138px slots and an 18px gap');
-assert(overlayMeta.width > 200 && overlayMeta.width < 500, 'video overlay must contain both official logos and their spacing');
+assert(overlayMeta.height <= 54 && overlayMeta.height > 0, 'video logo overlay must fit within the 54px visible-mark height');
+assert(overlayMeta.width > 100 && overlayMeta.width < 300, 'video overlay must contain the two trimmed official marks without padded slots');
 const overlayAlpha = await sharp(videoOverlay).extract({ left: 0, top: 0, width: 1, height: 1 }).ensureAlpha().raw().toBuffer();
 assert.equal(overlayAlpha[3], 0, 'video logo overlay background must remain transparent');
 
@@ -104,12 +103,12 @@ assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-lo
 assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
 assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
-assert(source.includes('const logoGap = 27') &&
+assert(source.includes('const logoGap = 0') && source.includes(".trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })") &&
   source.includes('prepareLogo(appLogoBytes, 207, 72)') &&
-  source.includes("prepareLogo(asset('banke-rasane-logo.png'), 138, 48)") &&
-  source.includes('const gap = 18') &&
+  source.includes("prepareLogo(asset('banke-rasane-logo.png'), 150, 54)") &&
+  source.includes('const gap = 0') &&
   source.includes('export async function composeBrandedSocialVideoOverlay'),
-  'server still cover and server video must each render both official logos with independent layout logic');
+  'server still cover and server video must trim transparent padding and join both official logos with zero gap');
 
 const clientPdfSource = await readFile(new URL('../src/lib/pdf-client.ts', import.meta.url), 'utf8');
 const serverPdfSource = await readFile(new URL('../src/app/api/export-pdf-file/route.ts', import.meta.url), 'utf8');
@@ -122,18 +121,15 @@ const clientVideoSource = await readFile(new URL('../src/lib/video-transcode-cli
 const clientCoverSource = await readFile(new URL('../src/lib/social-cover.ts', import.meta.url), 'utf8');
 assert(!clientVideoSource.includes("from '@/lib/social-cover'") &&
   clientVideoSource.includes('async function createLogoStrip()') &&
-  clientVideoSource.includes('const left = (width - totalWidth) / 2') &&
-  clientVideoSource.includes('const top = height - bottom - slotHeight') &&
-  clientVideoSource.includes('const bottom = 18') && clientVideoSource.includes('const gap = 18') &&
-  clientVideoSource.includes('drawContained(appLogo, left)') &&
-  clientVideoSource.includes('drawContained(organizationLogo, left + slotWidth + gap)'),
+  clientVideoSource.includes('function getVisibleLogoBounds(logo: HTMLImageElement)') &&
+  clientVideoSource.includes('const left = (width - appWidth - orgWidth) / 2') &&
+  clientVideoSource.includes('const bottom = 18') &&
+  clientVideoSource.includes('left + appWidth'),
   'the Cloudflare video exporter must independently place both official logos side by side at the bottom centre');
 assert(clientCoverSource.includes('function drawOfficialPublishLockup(') &&
-  clientCoverSource.includes('const scaleFactor = width / 1280') &&
-  clientCoverSource.includes('const slotWidth = Math.round(138 * scaleFactor)') &&
-  clientCoverSource.includes('const slotHeight = Math.round(48 * scaleFactor)') &&
-  clientCoverSource.includes('const gap = Math.round(18 * scaleFactor)') &&
-  clientCoverSource.includes('height - bottom - slotHeight') &&
+  clientCoverSource.includes('function getVisibleLogoBounds(logo: HTMLImageElement)') &&
+  clientCoverSource.includes('const totalWidth = appWidth + orgWidth') &&
+  clientCoverSource.includes('const left = (width - totalWidth) / 2') &&
   clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, width, height)') &&
   clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, W, H)'),
   'still preview and video must share the exact central-publisher 138×48 contain slots, 18px gap and 18px bottom offset');
@@ -150,8 +146,9 @@ assert(showImageRouteSource.includes('async function mediaResponse') &&
   'central archive image route must proxy B2 bytes same-origin so canvas cover previews are not blocked by bucket CORS');
 
 const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/social-bot/publish/route.tsx', import.meta.url), 'utf8');
-assert(publishRouteSource.includes("gap: 18") &&
-  publishRouteSource.includes("width: 138, height: 48") &&
+assert(publishRouteSource.includes("gap: 0") &&
+  publishRouteSource.includes("appLogoWidth") &&
+  publishRouteSource.includes("orgLogoWidth") &&
   publishRouteSource.includes("bottom: 18") &&
   clientCoverSource.includes('function drawOfficialPublishLockup('),
   'the still-cover renderer keeps its own design and the central publishing geometry remains intact');
