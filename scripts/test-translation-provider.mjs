@@ -6,7 +6,7 @@ try {
   const requestedSources = [];
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
-    assert.match(url.hostname, /^translate\\.google(?:apis)?\\.com$/);
+    assert.match(url.hostname, /^translate\.google(?:apis)?\.com$/);
     requestedSources.push(url.searchParams.get('sl'));
     return new Response(JSON.stringify([[['این یک ترجمه فارسی است', 'This is a Persian translation']]]), {
       status: 200,
