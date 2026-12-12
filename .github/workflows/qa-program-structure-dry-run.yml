@@ -1,6 +1,12 @@
 name: QA historical programme structure dry run
 
 on:
+  push:
+    branches:
+      - fix/qa-reports-users-activity-2026-12-09
+    paths:
+      - scripts/dry-run-program-structure-backfill.ts
+      - .github/workflows/qa-program-structure-dry-run.yml
   workflow_dispatch:
     inputs:
       after_num:
