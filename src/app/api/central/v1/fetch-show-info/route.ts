@@ -54,8 +54,12 @@ function protectProgrammeTitle(source: string, title: string) {
 
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
-  if (!description || (PERSIAN_RE.test(description) && !containsCjkText(description))) return;
-  const protectedInput = protectProgrammeTitle(description.slice(0, 5000), String(info.title || ''));
+  const persianLetters = (description.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+  const latinLetters = (description.match(/[A-Za-z]/g) || []).length;
+  const mostlyPersian = persianLetters > 0 && persianLetters >= latinLetters * 1.25;
+  if (!description || (mostlyPersian && !containsCjkText(description))) return;
+  // Never slice a long source description: the translator now chunks it safely.
+  const protectedInput = protectProgrammeTitle(description, String(info.title || ''));
   // Google Translate GTX is first; the exact programme title is protected.
   try {
     const translated = await translateWithGoogle(protectedInput.text);
@@ -82,7 +86,7 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
           { role: 'user', content: protectedInput.text },
         ],
         temperature: 0.05,
-        max_tokens: 3500,
+        max_tokens: 6000,
       });
       const translated = typeof result === 'string' ? result
         : typeof result?.response === 'string' ? result.response
