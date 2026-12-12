@@ -17,6 +17,8 @@ services:
     # Stateless API: all durable media is stored in the production B2 bucket.
     # No Render disk is attached or used for user data.
     envVars:
+      - key: NODE_ENV
+        value: production
       - key: B2_ENDPOINT
         value: https://s3.us-east-005.backblazeb2.com
       - key: B2_BUCKET
