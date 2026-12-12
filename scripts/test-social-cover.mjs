@@ -122,13 +122,13 @@ const clientCoverSource = await readFile(new URL('../src/lib/social-cover.ts', i
 assert(!clientVideoSource.includes("from '@/lib/social-cover'") &&
   clientVideoSource.includes('async function createLogoStrip()') &&
   clientVideoSource.includes('function getVisibleLogoBounds(logo: HTMLImageElement)') &&
-  clientVideoSource.includes('const left = (width - appWidth - orgWidth) / 2') &&
+  clientVideoSource.includes('const opticalOverlap = 10') &&
   clientVideoSource.includes('const bottom = 18') &&
-  clientVideoSource.includes('left + appWidth'),
+  clientVideoSource.includes('left + appWidth - opticalOverlap'),
   'the Cloudflare video exporter must independently place both official logos side by side at the bottom centre');
 assert(clientCoverSource.includes('function drawOfficialPublishLockup(') &&
   clientCoverSource.includes('function getVisibleLogoBounds(logo: HTMLImageElement)') &&
-  clientCoverSource.includes('const totalWidth = appWidth + orgWidth') &&
+  clientCoverSource.includes('const opticalOverlap = 10 * scaleFactor') && clientCoverSource.includes('const totalWidth = appWidth + orgWidth - opticalOverlap') &&
   clientCoverSource.includes('const left = (width - totalWidth) / 2') &&
   clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, width, height)') &&
   clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, W, H)'),
@@ -146,7 +146,7 @@ assert(showImageRouteSource.includes('async function mediaResponse') &&
   'central archive image route must proxy B2 bytes same-origin so canvas cover previews are not blocked by bucket CORS');
 
 const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/social-bot/publish/route.tsx', import.meta.url), 'utf8');
-assert(publishRouteSource.includes("gap: 0") &&
+assert(publishRouteSource.includes("gap: 0") && publishRouteSource.includes('marginLeft: -10') &&
   publishRouteSource.includes("appLogoWidth") &&
   publishRouteSource.includes("orgLogoWidth") &&
   publishRouteSource.includes("bottom: 18") &&
