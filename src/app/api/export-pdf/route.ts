@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
-import { gateAuthenticated, getApiBaseForRequest, getConfiguredApiBase, getPublicRequestOrigin, usesCentralD1ForRequest } from '@/lib/server-auth';
+import { gateAuthenticated, getApiBaseForRequest, getConfiguredApiBase, usesCentralD1ForRequest } from '@/lib/server-auth';
 import { getCentralDatabase } from '@/lib/central-d1';
+import { presignB2 } from '@/lib/central-b2';
 import { todayJalali, formatJalaliLong, formatJalaliShort } from '@/lib/jalali-date';
 import { faNum } from '@/lib/persian-text';
 import { cleanReportCategory } from '@/lib/report-category';
@@ -37,28 +38,65 @@ export async function POST(request: NextRequest) {
     }
     const centralDb = await getCentralDatabase();
     const useCentral = Boolean(centralDb && usesCentralD1ForRequest(request));
-    const apiOrigin = useCentral
-      ? (getPublicRequestOrigin(request) || request.nextUrl.origin)
-      : (getApiBaseForRequest(request) || getConfiguredApiBase());
-    const settingsPath = useCentral ? '/api/central/v1/settings/report' : '/api/settings/report';
-    const logoPath = useCentral ? '/api/central/v1/settings/logo' : '/api/settings/logo';
     const authorization = request.headers.get('Authorization') || '';
-    const settingsResponse = await fetch(new URL(settingsPath, apiOrigin), {
-      headers: { Authorization: authorization }, cache: 'no-store', signal: AbortSignal.timeout(10_000),
-    });
-    if (!settingsResponse.ok) return NextResponse.json({ error: 'دریافت تنظیمات گزارش ناموفق بود' }, { status: settingsResponse.status });
-    const saved = await settingsResponse.json();
+    let saved: any = {};
+    let logoDataUrl = '';
+
+    if (useCentral && centralDb) {
+      const row = await centralDb.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'report_settings' LIMIT 1")
+        .first<{ setting_json: string }>();
+      const defaults = {
+        title: 'گزارش جامع آرشیو برنامه‌های تلویزیونی',
+        subtitle: 'بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی',
+        organization: 'بانک رسانه',
+      };
+      try {
+        const parsed = row?.setting_json ? JSON.parse(row.setting_json) : {};
+        saved = { ...defaults, ...(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}) };
+      } catch { saved = defaults; }
+
+      const canReadLogo = gate.user.role === 'manager' ||
+        Boolean(gate.user.permissions?.includes('export_reports') || gate.user.permissions?.includes('manage_settings'));
+      if (canReadLogo) {
+        try {
+          const logoSetting = await centralDb.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'report_logo_media' LIMIT 1")
+            .first<{ setting_json: string }>();
+          const mediaId = String(JSON.parse(logoSetting?.setting_json || '{}').mediaId || '');
+          if (mediaId) {
+            const media = await centralDb.prepare(
+              "SELECT object_key, mime_type FROM media_objects WHERE id = ? AND media_type = 'images' AND deleted_at IS NULL LIMIT 1",
+            ).bind(mediaId).first<{ object_key: string; mime_type: string }>();
+            if (media) {
+              const signedUrl = await presignB2('GET', media.object_key, '', '', 120);
+              const object = await fetch(signedUrl, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+              if (object.ok) {
+                logoDataUrl = `data:${media.mime_type};base64,${Buffer.from(await object.arrayBuffer()).toString('base64')}`;
+              }
+            }
+          }
+        } catch (error) {
+          console.warn('[PDF] Central report logo unavailable', error instanceof Error ? error.name : 'UnknownError');
+        }
+      }
+    } else {
+      const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
+      const settingsResponse = await fetch(apiBase + '/api/settings/report', {
+        headers: { Authorization: authorization }, cache: 'no-store', signal: AbortSignal.timeout(10_000),
+      });
+      if (!settingsResponse.ok) return NextResponse.json({ error: 'دریافت تنظیمات گزارش ناموفق بود' }, { status: settingsResponse.status });
+      saved = await settingsResponse.json();
+      const logoResponse = await fetch(apiBase + '/api/settings/logo', {
+        headers: { Authorization: authorization }, cache: 'no-store', signal: AbortSignal.timeout(10_000),
+      });
+      if (logoResponse.ok) {
+        const mime = logoResponse.headers.get('content-type') || 'image/png';
+        logoDataUrl = `data:${mime};base64,${Buffer.from(await logoResponse.arrayBuffer()).toString('base64')}`;
+      }
+    }
+
     const title = body.title || saved.title;
     const subtitle = body.subtitle || saved.subtitle;
     const organization = body.organization || saved.organization;
-    let logoDataUrl = '';
-    const logoResponse = await fetch(new URL(logoPath, apiOrigin), {
-      headers: { Authorization: authorization }, cache: 'no-store', signal: AbortSignal.timeout(10_000),
-    });
-    if (logoResponse.ok) {
-      const mime = logoResponse.headers.get('content-type') || 'image/png';
-      logoDataUrl = `data:${mime};base64,${Buffer.from(await logoResponse.arrayBuffer()).toString('base64')}`;
-    }
 
     // Generate the legacy printable HTML format for integrations that still use it.
     const html = generatePDFHtml(shows, {
