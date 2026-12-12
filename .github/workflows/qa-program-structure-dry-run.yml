@@ -16,7 +16,7 @@ on:
       limit:
         description: "Maximum records to inspect (1-500)"
         required: false
-        default: "500"
+        default: "1000"
 
 permissions:
   contents: read
