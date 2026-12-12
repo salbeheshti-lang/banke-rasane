@@ -122,10 +122,8 @@ function goldLinearGradient(ctx: CanvasRenderingContext2D, x0: number, y0: numbe
 }
 
 /**
- * The 1280×720 publisher uses 138×48 contain slots; the 1920×1080 cover
- * scales the same lockup proportionally to 207×72 with matching spacing. Keep this one primitive shared by
- * the browser still-cover preview and the video overlay so all three outputs
- * use identical source pixels, slot geometry and visible placement.
+ * Both source PNGs are cropped to their non-transparent pixel bounds before
+ * scaling. The visible artwork is then centred as one row with zero optical gap.
  */
 function getVisibleLogoBounds(logo: HTMLImageElement) {
   const scan = document.createElement('canvas');
