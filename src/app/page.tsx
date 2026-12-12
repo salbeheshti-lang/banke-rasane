@@ -8022,7 +8022,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     }
     const legacyImageList = firstShow?.decorIncluded !== true && firstShow?.decor_included !== 1 && Array.isArray(firstShow?.images) ? firstShow.images : [];
     const isCoverImageReference = (value: unknown): value is string => typeof value === 'string'
-      && (/^data:image\\//i.test(value) || /^https:\\/\\//i.test(value) || /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(value));
+      && (/^data:image\//i.test(value) || /^https:\/\//i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value));
     const coverSource = imageList.find(isCoverImageReference) || legacyImageList.find(isCoverImageReference) || undefined;
     if (typeof coverSource === 'string') {
       try {
