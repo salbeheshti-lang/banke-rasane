@@ -1072,6 +1072,8 @@ export async function POST(request: NextRequest) {
               const record = await dr.json();
               if (record?.Response === 'True') {
                 if (record.Title) info.title = record.Title;
+                if (record.Type && record.Type !== 'N/A') info.imdbContentType = String(record.Type);
+                if (record.Genre && record.Genre !== 'N/A') info.genres = String(record.Genre);
                 if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
                 if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) {
                   info.programImage = record.Poster;

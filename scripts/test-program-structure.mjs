@@ -4,9 +4,13 @@ import { readFileSync } from 'node:fs';
 
 const cases = [
   [{ imdbContentType: 'TVSeries', imdbGenres: 'Talk-Show, Comedy, News' }, 'تاک‌شو', false],
+  [{ imdbContentType: 'series', imdbGenres: 'Talk-Show' }, 'تاک‌شو', false],
+  [{ imdbContentType: 'series', imdbGenres: 'Reality, Game Show' }, 'مسابقه / رئالیتی‌شو', false],
   [{ imdbContentType: 'TVMiniSeries', imdbGenres: 'Drama' }, 'مینی‌سریال', false],
   [{ imdbContentType: 'Movie', imdbGenres: 'Drama' }, 'فیلم سینمایی', true],
   [{ imdbContentType: 'Movie', imdbGenres: 'Documentary' }, 'فیلم مستند', true],
+  [{ imdbContentType: 'movie', imdbGenres: 'Documentary' }, 'فیلم مستند', true],
+  [{ imdbContentType: 'episode' }, 'قسمت تلویزیونی', false],
   [{ imdbContentType: 'TVSeries', imdbGenres: 'Documentary' }, 'مستند سریالی', false],
   [{ tvmazeType: 'Reality', tvmazeGenres: 'Game Show' }, 'مسابقه / رئالیتی‌شو', false],
   [{ imdbContentType: 'TVSeries', imdbGenres: 'Animation' }, 'سریال انیمیشنی', false],
@@ -29,6 +33,8 @@ const legacyFetch = readFileSync(new URL('../src/app/api/fetch-show-info/route.t
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 for (const source of [centralFetch, legacyFetch]) {
   assert.ok(source.includes('applyProgramStructure(info)'), 'metadata import must classify from source evidence');
+  assert.ok(source.includes('info.imdbContentType = String(record.Type)'), 'name-only OMDb import must pass the IMDb content type into the structure classifier');
+  assert.ok(source.includes('info.genres = String(record.Genre)'), 'name-only OMDb import must pass IMDb genres into the structure classifier');
   assert.ok(!source.includes('info._formatSectionText'), 'Wikipedia format prose must not be copied into the structure field or description');
 }
 assert.ok(page.includes('تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و...'), 'the form must describe broad content structure');
