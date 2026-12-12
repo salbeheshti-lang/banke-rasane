@@ -44,21 +44,35 @@ const PERSIAN_RE = /[\u0600-\u06FF]/;
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
   if (!description || (PERSIAN_RE.test(description) && !containsCjkText(description))) return;
+
+  // Prefer a dedicated translation engine over the small general-purpose model.
+  try {
+    const translated = await translateWithGoogle(description.slice(0, 5000));
+    if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
+      info.description = fixZwnj(translated.trim());
+      info.descriptionAutoTranslated = true;
+      info.descriptionTranslationProvider = 'google-gtx';
+      return;
+    }
+  } catch { /* try the Workers AI recovery provider */ }
+
   try {
     const env = getCloudflareContext().env as { AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> } };
     if (env.AI && typeof env.AI.run === 'function') {
       const result = await env.AI.run('@cf/ibm-granite/granite-4.0-h-micro', {
         messages: [
           { role: 'system', content: [
-            'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
-            'Translate the given programme description into fluent, natural Persian (فارسی).',
-            'Preserve proper nouns, person names, network names, brand names and numbers exactly.',
-            'Use correct Persian orthography and نیم‌فاصله. Return ONLY the translated Persian text.',
+            'Translate this factual TV programme description into accurate, complete, natural Persian.',
+            'Do not paraphrase creatively, embellish, omit details, or invent facts.',
+            'Translate idioms by meaning, not word-for-word. Never translate a person’s name as a common noun.',
+            'Keep Stephen Colbert, The Daily Show, The Colbert Report, The O’Reilly Factor, President Bush, Bears, and other proper names identifiable.',
+            'Preserve every sentence, joke, quotation, negation, number, and factual relationship.',
+            'Use fluent Persian and correct نیم‌فاصله. Return only the Persian translation.',
           ].join('\\n') },
           { role: 'user', content: description.slice(0, 5000) },
         ],
-        temperature: 0.1,
-        max_tokens: 2500,
+        temperature: 0.05,
+        max_tokens: 3000,
       });
       const translated = typeof result === 'string' ? result
         : typeof result?.response === 'string' ? result.response
@@ -66,21 +80,13 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
       if (translated.trim() && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
         info.description = fixZwnj(translated.trim());
         info.descriptionAutoTranslated = true;
-        info.descriptionTranslationProvider = 'cloudflare-workers-ai';
-        return;
+        info.descriptionTranslationProvider = 'cloudflare-workers-ai-fallback';
       }
     }
-  } catch { /* fall back to the no-key public translator */ }
-  try {
-    const translated = await translateWithGoogle(description.slice(0, 5000));
-    if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
-      info.description = fixZwnj(translated);
-      info.descriptionAutoTranslated = true;
-      info.descriptionTranslationProvider = 'google-gtx-fallback';
-    }
-  } catch { /* preserve the source text if no valid Persian translation is available */ }
+  } catch { /* preserve the original source text when no provider succeeds */ }
   if (containsCjkText(info.description)) info.description = fixZwnj(stripCjkText(info.description));
 }
+
 
 async function ensurePersianFormat(info: Record<string, any>): Promise<void> {
   const format = typeof info?.format === 'string' ? info.format.trim() : '';
