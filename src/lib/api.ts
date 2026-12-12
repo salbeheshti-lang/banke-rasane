@@ -3,6 +3,7 @@ import { centralChangePassword, centralLogin, deriveCentralPasswordCredential } 
 
 const TOKEN_KEY = 'bankresaneh_token';
 const USER_CACHE_KEY = 'bankresaneh_user';
+const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source';
 
 export function usesCentralApi(): boolean { return isHostedPreview() && !getStoredApiBase(); }
 export function getApiFeatureUrl(legacyPath: string, centralPath: string): string {
@@ -40,9 +41,13 @@ function getStoredApiBase(): string | null {
   const custom = localStorage.getItem('server_url');
   if (!custom) return null;
 
-  // A Worker URL is the frontend origin, never the standalone API. Discard
-  // stale preview values saved by older builds while preserving custom APIs.
+  // Cloudflare is the canonical API host in central mode. Older browser builds
+  // may have left a Render/VPS URL in server_url; that legacy value must not
+  // silently switch the archive away from D1/B2. Only a URL explicitly saved
+  // through the server settings UI in this build may override the Worker.
+  // Electron is unaffected because isHostedPreview() is false there.
   if (isHostedPreview()) {
+    if (localStorage.getItem(SERVER_URL_SOURCE_KEY) !== 'manual') return null;
     try {
       const saved = new URL(custom);
       if (saved.origin === window.location.origin ||
@@ -87,8 +92,13 @@ export function setApiBase(url: string): void {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_CACHE_KEY);
   }
-  if (cleaned) localStorage.setItem('server_url', cleaned);
-  else localStorage.removeItem('server_url');
+  if (cleaned) {
+    localStorage.setItem('server_url', cleaned);
+    if (isHostedPreview()) localStorage.setItem(SERVER_URL_SOURCE_KEY, 'manual');
+  } else {
+    localStorage.removeItem('server_url');
+    localStorage.removeItem(SERVER_URL_SOURCE_KEY);
+  }
 }
 
 /** Last authenticated identity, used only to restore the UI during temporary
