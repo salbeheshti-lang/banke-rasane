@@ -4396,7 +4396,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
         </h3>
 
         <p className="text-xs line-clamp-2 mb-3" style={{ color: '#99f6e4' }}>
-          {show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : show.category}
+          {show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : cleanReportCategory(show.category)}
         </p>
 
         {/* Section-specific genre tags (emerald badges) */}
