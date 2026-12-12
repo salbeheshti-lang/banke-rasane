@@ -8,6 +8,7 @@ const caption = buildArchiveSocialCaption({
   name: 'برنامه آزمایشی',
   category: 'گفتگو|مصاحبه',
   country: 'ایران',
+  format: 'گفت‌وگوی استودیویی با ساختار مجله‌ای',
   descriptionFa: 'این برنامه درباره گفت‌وگو با مهمانان است.',
   summary: 'در این برنامه موضوعات فرهنگی و اجتماعی بررسی می‌شود.',
   socialPost: 'متن تکمیلی ویژه انتشار در شبکه اجتماعی.',
@@ -34,6 +35,8 @@ for (const required of [
   'در این برنامه موضوعات فرهنگی و اجتماعی بررسی می‌شود.',
   'متن تکمیلی ویژه انتشار در شبکه اجتماعی.',
   'ظرفیت بهره‌برداری',
+  'دسته‌بندی',
+  'گفتگو',
   'قابلیت پخش روزانه و تولید چند قسمت در هفته.',
   'ویژگی‌های دکور و صحنه',
   'منبع: وب‌سایت رسمی',
@@ -41,12 +44,14 @@ for (const required of [
   'ویکی‌پدیا:',
   'YouTube:',
 ]) assert(caption.includes(required), 'caption must retain: ' + required);
+assert(!caption.includes('ساختار برنامه') && !caption.includes('گفت‌وگوی استودیویی با ساختار مجله‌ای'), 'programme format must not be published in place of category');
 assert(caption.includes('\n\n'), 'caption sections must be separated by real paragraph breaks');
 assert(!caption.includes('\\n'), 'caption must not contain literal backslash-n separators');
 
 const longDescription = 'توضیح کامل برنامه '.repeat(450);
 const longCaption = buildArchiveSocialCaption({ name: 'برنامه طولانی', descriptionFa: longDescription, operational_capacity: 'ظرفیت کامل' });
-assert(longCaption.length > 4096, 'builder must preserve the complete description instead of truncating it');
+assert(longCaption.length <= 3900, 'long descriptions must be shortened to a readable single-post length');
+assert(longCaption.includes('ظرفیت کامل'), 'shortening the description must not remove operating capacity');
 assert(longCaption.endsWith('#بانک_رسانه #برنامه_تلویزیونی'), 'long captions must retain their final section and hashtags');
 
 console.log('PASS complete social caption, operational capacity, Persian spacing, and no truncation/splitting.');

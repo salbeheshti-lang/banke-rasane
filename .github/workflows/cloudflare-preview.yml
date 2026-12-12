@@ -35,8 +35,8 @@ jobs:
         shell: bash
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          API_BASE: https://bankresaneh-preview-api-qa-elit.onrender.com
-          API_ALLOWLIST: https://bankresaneh-preview-api-qa-elit.onrender.com
+          API_BASE: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
+          API_ALLOWLIST: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
         run: |
           missing=()
           [[ -n "$CF_TOKEN" ]] || missing+=("CLOUDFLARE_API_TOKEN (GitHub Secret)")
@@ -60,11 +60,35 @@ jobs:
       - name: Install dependencies
         run: bun install --no-save
 
+      - name: Verify Main Backblaze B2 configuration before production migration or deployment
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        id: main-storage
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          config_ok="$(node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));const v=c.vars||{};process.stdout.write(String(Boolean(v.B2_ENDPOINT&&v.B2_BUCKET&&v.B2_REGION)))")"
+          secrets="$(bunx wrangler secret list --config wrangler.jsonc)"
+          key_id_ok=false
+          app_key_ok=false
+          printf '%s' "$secrets" | grep -q 'B2_KEY_ID' && key_id_ok=true || true
+          printf '%s' "$secrets" | grep -q 'B2_APPLICATION_KEY' && app_key_ok=true || true
+          if [[ "$config_ok" != "true" || "$key_id_ok" != "true" || "$app_key_ok" != "true" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Main deployment withheld: production Backblaze B2 endpoint, bucket, region and both B2 secrets must be configured first."
+            echo "## Main deployment withheld" >> "$GITHUB_STEP_SUMMARY"
+            echo "The PWA build passed, but no Main D1 migration or Worker deployment was performed because production B2 is not configured. QA B2 credentials/bucket are not reused." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "Production B2 configuration and secrets are present." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Build Cloudflare Worker
         run: bun run cloudflare:build
         env:
           DATABASE_URL: file:./db/custom.db
-          NEXT_PUBLIC_BANKRESANEH_API_BASE: https://bankresaneh-preview-api-qa-elit.onrender.com
+          NEXT_PUBLIC_BANKRESANEH_API_BASE: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
 
       - name: Verify exact organization branding and required UI features in the build
         run: node scripts/test-preview-branding.cjs
@@ -80,7 +104,7 @@ jobs:
         run: bun run test:social-post && bun run test:social-cover && bun run test:pdf-client && bun run test:preview-output-contracts && bun run test:translation-provider && bun run test:translation-pipeline
 
       - name: Apply D1 migrations to the selected environment
-        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
+        if: github.event_name != 'pull_request' && steps.config.outputs.ready == 'true' && (github.ref != 'refs/heads/main' || steps.main-storage.outputs.ready == 'true') && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         run: |
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             bunx wrangler d1 migrations apply bankresaneh-central --remote
@@ -91,7 +115,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Deploy the selected Cloudflare Worker
-        if: steps.config.outputs.ready == 'true' && github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
+        if: steps.config.outputs.ready == 'true' && github.event_name != 'pull_request' && (github.ref != 'refs/heads/main' || steps.main-storage.outputs.ready == 'true') && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         run: |
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             bunx wrangler deploy --env=""
@@ -102,7 +126,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Verify live Cloudflare Preview, static asset transfer, and connected test API
-        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
+        if: github.event_name != 'pull_request' && steps.config.outputs.ready == 'true' && (github.ref != 'refs/heads/main' || steps.main-storage.outputs.ready == 'true') && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         shell: bash
         env:
           WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}

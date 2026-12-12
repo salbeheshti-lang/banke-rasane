@@ -53,7 +53,11 @@ async function main() {
   assert.match(htmlPdfRoute, /@media print[\s\S]*?\.print-footer\s*\{\s*display:\s*flex/, 'HTML report footer is visible only when printing');
   assert.match(htmlPdfRoute, /CLIENT_BRANDING\.organizationFa/, 'HTML report uses the official organization identity');
   assert.doesNotMatch(htmlPdfRoute, /commissionedLabelFa|تهیه[‌ ]شده برای|Made for/, 'HTML report omits commissioning labels');
-  assert.match(htmlPdfRoute, /0-9۰-۹٠-٩/, 'Legacy HTML/PDF category labels strip Persian, Arabic-Indic, and Latin numeric prefixes');
+  const reportCategoryModule = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'report-category.ts'), 'utf8');
+  assert.match(htmlPdfRoute, /cleanReportCategory/, 'HTML/PDF uses the shared category cleaner');
+  assert.match(reportCategoryModule, /0-9۰-۹٠-٩/, 'Shared cleaner strips Persian, Arabic-Indic, and Latin numeric prefixes');
+  const serverPdfRoute = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'export-pdf-file', 'route.ts'), 'utf8');
+  assert.match(serverPdfRoute, /cleanReportCategory/, 'Server PDF detail pages use the shared category cleaner');
   console.log('PASS co-branding PNG asset and print-only HTML footer guards');
 
   const pdfModule = require('@digicole/pdfmake-rtl');

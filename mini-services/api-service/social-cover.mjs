@@ -34,13 +34,17 @@ function escapeXml(value) {
   })[char]);
 }
 
-async function prepareLogo(bytes) {
+async function prepareLogo(bytes, width, height) {
   if (!bytes?.length) return null;
   try {
-    const trimmed = await sharp(bytes).rotate().trim({ background: { r: 0, g: 0, b: 0, alpha: 0 } })
-      .resize({ width: 190, height: 84, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+    // Remove the source PNG's transparent canvas before sizing. Otherwise two
+    // zero-gap image boxes can still show a large optical gap between the marks.
+    const trimmed = await sharp(bytes).rotate()
+      .trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })
+      .resize({ width, height, fit: 'inside' }).png().toBuffer();
     const meta = await sharp(trimmed).metadata();
-    return meta.width && meta.height ? { input: trimmed, width: meta.width, height: meta.height } : null;
+    if (!meta.width || !meta.height) return null;
+    return { input: trimmed, width: meta.width, height: meta.height };
   } catch {
     return null;
   }
@@ -81,15 +85,15 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
     asset('banke-rasane-logo.png'),
     assetFirstAvailable(['client-logo-white.png', 'client-logo.png']),
   ];
-  const appLogo = await prepareLogo(appLogoBytes);
-  const organizationLogo = await prepareLogo(organizationLogoBytes);
+  const appLogo = await prepareLogo(appLogoBytes, 207, 72);
+  const organizationLogo = await prepareLogo(organizationLogoBytes, 207, 72);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
 
-  const logoGap = 54;
+  const logoGap = 0;
   const logoRowWidth = appLogo.width + organizationLogo.width + logoGap;
   const centerX = Math.round(WIDTH / 2);
   let x = Math.round(centerX - logoRowWidth / 2);
-  const logoTop = HEIGHT - 100;
+  const logoTop = HEIGHT - 99;
   const layers = [{
     // Apply the same frame as a final compositing layer for both the real-photo
     // and no-photo variants, so neither branch can silently lose the gold edge.
@@ -100,7 +104,7 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
     top: 0,
   }];
   for (const logo of [appLogo, organizationLogo]) {
-    const y = logoTop + Math.round((84 - logo.height) / 2);
+    const y = logoTop + Math.round((72 - logo.height) / 2);
     layers.push({ input: logo.input, left: x, top: y });
     x += logo.width + logoGap;
   }
@@ -114,12 +118,13 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
  * video's width by FFmpeg, so portrait and landscape videos keep logo shape.
  */
 export async function composeBrandedSocialVideoOverlay() {
-  const appLogo = await prepareLogo(asset('banke-rasane-logo.png'));
-  const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']));
+  const appLogo = await prepareLogo(asset('banke-rasane-logo.png'), 150, 54);
+  const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']), 150, 54);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
-  const gap = 54;
+  // Crop transparent source margins and join the visible 150×54 logo marks directly.
+  const gap = 0;
   const width = appLogo.width + organizationLogo.width + gap;
-  const height = 84;
+  const height = Math.max(appLogo.height, organizationLogo.height);
   return sharp({
     create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
   }).composite([

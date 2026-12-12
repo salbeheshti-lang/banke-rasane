@@ -45,11 +45,6 @@ module.exports = async function afterPack(context) {
     throw new Error('[afterPack] Required API video-validation.mjs is missing from packaged resources/api-service');
   }
 
-  const migrationManifest = path.join(context.appOutDir, 'resources', 'api-service', 'migration-manifest.mjs');
-  if (!fs.existsSync(migrationManifest)) {
-    throw new Error('[afterPack] Secure migration manifest module is missing from packaged API service');
-  }
-
   const videoTranscoder = path.join(context.appOutDir, 'resources', 'api-service', 'video-transcode.mjs');
   const ffmpegBinary = path.join(context.appOutDir, 'resources', 'api-service', 'node_modules', 'ffmpeg-static', 'ffmpeg.exe');
   if (!fs.existsSync(videoTranscoder) || !fs.existsSync(ffmpegBinary)) {
@@ -123,6 +118,11 @@ module.exports = async function afterPack(context) {
   const socialPostModule = path.join(context.appOutDir, 'resources', 'api-service', 'social-post-text.mjs');
   if (!fs.existsSync(socialPostModule)) {
     throw new Error('[afterPack] API social-post-text.mjs is missing from packaged resources/api-service');
+  }
+
+  const migrationManifest = path.join(context.appOutDir, 'resources', 'api-service', 'migration-manifest.mjs');
+  if (!fs.existsSync(migrationManifest)) {
+    throw new Error('[afterPack] Secure migration manifest module is missing from packaged API service');
   }
   for (const logo of ['banke-rasane-logo.png', 'client-logo-white.png', 'social-banner-template.png']) {
     if (!fs.existsSync(path.join(destination, 'public', logo))) {

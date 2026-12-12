@@ -217,12 +217,13 @@ let browser;
         assert.ok(archivePage <= 10, 'Archive pagination exceeded the safety limit');
       }
       assert.equal(loadedNumbers.size, totalShows, 'Archive pages must contain unique program records');
-      // The hosted app and its archive use the same-origin Worker proxy; compare against that same API path.
-      const healthResponse = await fetch(baseURL + '/api/health');
+      const apiBase = (process.env.API_BASE || '').replace(/\/$/, '');
+      assert.ok(apiBase, 'API_BASE must identify the connected QA API health endpoint');
+      const healthResponse = await fetch(apiBase + '/api/health');
       assert.equal(healthResponse.status, 200, 'Connected QA API health must return HTTP 200');
       const health = await healthResponse.json();
-      assert.equal(health.status, 'ok', 'Connected API through the Worker proxy must report healthy status');
-      assert.equal(health.service, 'bankresaneh', 'Worker proxy must reach the BankResaneh API service');
+      assert.equal(health.status, 'ok', 'Connected QA API must report healthy status');
+      assert.equal(totalShows, Number(health.showsCount), 'Preview archive count must match the connected QA API health count');
       await page.evaluate(token => localStorage.setItem('bankresaneh_token', token), loginData.token);
       const uiPageResponses = Array.from({ length: totalPages }, (_, index) =>
         page.waitForResponse(response => {

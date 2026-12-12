@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, confirmSessionExpiry, fetchWithSessionRecovery, isAuthError, getCachedCurrentUser } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, getApiFeatureUrl, getShowImageUrl, usesCentralApi, User, authHeaders, confirmSessionExpiry, fetchWithSessionRecovery, isAuthError, getCachedCurrentUser } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -18,6 +18,7 @@ import {
 import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from '@/lib/jalali-date';
 import type { JalaliDate } from '@/lib/jalali-date';
 import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
+import { cleanReportCategory } from '@/lib/report-category';
 import { normalizeArchiveSearchText } from '@/lib/search-normalization';
 
 // Stored media references are relative to the selected API, not the current frontend host.
@@ -728,7 +729,7 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
     //   /api/image/3?XTransformPort=3002?v=0
     // behind preview gateways (a second '?' instead of '&'), which the
     // gateway refused with 502, breaking every BLOB-backed card image.
-    return { ...thumb, image: getApiUrl('api/image/' + show.num + '?v=' + cacheBuster) };
+    return { ...thumb, image: getShowImageUrl(show.num, cacheBuster) };
   }
 
   // Decor/studio gallery images are fallback only when no programme artwork exists.
@@ -1443,6 +1444,7 @@ function HomeInner() {
           onOpenDrawer={() => setDrawerOpen(true)}
           talkShows={talkShows}
           genres={genres}
+          canEdit={canEdit}
         />
       )}
 
@@ -2109,10 +2111,16 @@ function DrawerMenu({
   const { t, lang } = useLang();
   const [genresExpanded, setGenresExpanded] = useState(true);
 
+  const canEditShows = !!currentUser && (
+    currentUser.isSuperAdmin === true ||
+    currentUser.role === 'manager' ||
+    (currentUser.role === 'admin' && Array.isArray(currentUser.permissions) &&
+      (currentUser.permissions.includes('add_shows') || currentUser.permissions.includes('edit_shows')))
+  );
   const navItems = [
     { key: 'dashboard', label: t('view.dashboard'), icon: 'home', desc: t('view.dashboard.desc') },
     { key: 'programs', label: t('view.programs'), icon: 'grid', desc: t('view.programs.desc') + ' — ' + (talkShows.length).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') + ' ' + t('dashboard.programs') },
-    { key: 'add', label: t('view.add'), icon: 'plus', desc: t('view.add.desc') },
+    ...(canEditShows ? [{ key: 'add', label: t('view.add'), icon: 'plus', desc: t('view.add.desc') }] : []),
     { key: 'reports', label: t('view.reports'), icon: 'reports', desc: t('view.reports.desc') },
     { key: 'suggestions', label: 'پیام به مدیر', icon: 'mail', desc: isAdmin ? 'مشاهده و پیگیری پیشنهادهای کاربران' : 'ارسال پیشنهاد و پیام به مدیر یا ادمین' },
   ] as const;
@@ -2418,6 +2426,7 @@ function MobileBottomNav({
   onOpenDrawer,
   talkShows,
   genres = GENRES,
+  canEdit,
 }: {
   currentView: string;
   onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions') => void;
@@ -2426,6 +2435,7 @@ function MobileBottomNav({
   onOpenDrawer: () => void;
   talkShows: TalkShow[];
   genres?: Genre[];
+  canEdit: boolean;
 }) {
   const { t, lang } = useLang();
   const [showGenres, setShowGenres] = useState(false);
@@ -2525,7 +2535,7 @@ function MobileBottomNav({
           <MobileNavBtn label="آرشیو" icon="home" active={currentView === 'dashboard'} onClick={() => onNavigate('dashboard')} />
           <MobileNavBtn label="برنامه‌ها" icon="grid" active={currentView === 'programs'} onClick={() => onNavigate('programs')} />
           <MobileNavBtn label={t('drawer.genres')} icon="genre" active={showGenres} onClick={() => setShowGenres(!showGenres)} highlight />
-          <MobileNavBtn label="افزودن" icon="plus" active={currentView === 'add'} onClick={() => onNavigate('add')} />
+          {canEdit && <MobileNavBtn label="افزودن" icon="plus" active={currentView === 'add'} onClick={() => onNavigate('add')} />}
           <MobileNavBtn label="خروج" icon="exit" active={false} onClick={onLogout} />
         </div>
       </nav>
@@ -5046,6 +5056,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       imdb: '',
       wikipedia: '',
       country: '',
+      format: '',
       decorIncluded: presetGenre?.id === 'decor',
       tags: [],
     }
@@ -5137,6 +5148,21 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     fullText: string;
   } | null>(null);
 
+  const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
+  const [smartAssistantLoading, setSmartAssistantLoading] = useState(false);
+  const [smartAssistantPreview, setSmartAssistantPreview] = useState<{
+    fieldReviews: Array<{ field: string; label: string; status: 'adequate' | 'needs_update' | 'unverified' | 'missing'; reason: string; suggestion?: string }>;
+    suggestions: Record<string, string>;
+    descriptionDecision: string;
+    descriptionReason: string;
+    warnings: string[];
+    missing: string[];
+    evidence: Array<{ field: string; source: string; note: string; quote: string }>;
+    note: string;
+    sourceTitle: string;
+    sourceUrl: string;
+  } | null>(null);
+
   // Translate text fields to Persian via the /api/translate endpoint.
   // The endpoint is server-side only (the SDK key never reaches the client).
   // We show a PREVIEW first — the user can review, edit, or discard before
@@ -5151,7 +5177,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const translationKeys = [
         'summary', 'descriptionFa', 'elements', 'materials', 'colors',
         'lighting', 'layout', 'style', 'effects', 'viewers', 'size',
-        'category', 'country', 'operationalCapacity', 'format',
+        'country', 'operationalCapacity',
       ] as const;
       const translationFields: Record<string, string> = {};
       for (const key of translationKeys) {
@@ -5169,7 +5195,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
         return;
       }
-      const res = await fetchWithSessionRecovery('/api/translate', {
+      const res = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/translate' : '/api/translate', {
         method: 'POST',
         // Permission-guarded route (add_shows/edit_shows).
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -5230,6 +5256,69 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     showToast('ترجمه لغو شد — هیچ تغییری اعمال نشد.');
   };
 
+  const buildAssistantSourceInfo = (info: any, sourceUrl: string) => {
+    // Prioritize structured records so search snippets cannot crowd them out.
+    const sourcePriority: Record<string, number> = {
+      imdb_title_metadata: 0, omdb_title_metadata: 1, tv_catalogue: 2,
+      wikipedia: 3, wikidata: 4, international_page_reader: 5,
+      international_page_metadata: 6, wikimedia_commons_decor: 7,
+      ai_web_search: 8, international_web_search: 9,
+    };
+    const rankedSources = Array.isArray(info?.research?.sources)
+      ? [...info.research.sources].sort((a: any, b: any) =>
+          (sourcePriority[String(a?.type || '')] ?? 50) - (sourcePriority[String(b?.type || '')] ?? 50))
+      : [];
+    const sources = rankedSources.slice(0, 8).map((source: any) => ({
+      type: String(source?.type || 'unknown').slice(0, 80),
+      url: String(source?.url || '').slice(0, 1500),
+      title: String(source?.title || '').slice(0, 300),
+      text: String(source?.text || '').slice(0, 2200),
+    }));
+    const rawFacts = info?.research?.facts && typeof info.research.facts === 'object'
+      ? Object.entries(info.research.facts).slice(0, 16)
+      : [];
+    const facts = Object.fromEntries(rawFacts.map(([key, value]) => [
+      String(key).slice(0, 100),
+      String(value ?? '').slice(0, 250),
+    ]));
+    const addStructuredEvidence = (type: string, urlValue: unknown, title: string, textValue: unknown) => {
+      const url = typeof urlValue === 'string' ? urlValue.trim().slice(0, 1500) : '';
+      const text = typeof textValue === 'string' ? textValue.trim() : '';
+      if (!url || !text) return;
+      const existing = sources.find((source: any) => source.type === type && source.url === url);
+      if (existing) {
+        existing.text = [text, existing.text].filter(Boolean).join('\n\n').slice(0, 2200);
+      } else if (sources.length < 10) {
+        sources.push({ type, url, title: title.slice(0, 300), text: text.slice(0, 2200) });
+      }
+    };
+    const researchFacts = info?.research?.facts || {};
+    addStructuredEvidence(
+      'wikipedia', researchFacts.wikipediaUrl, 'اطلاعات ساختاریافته ویکی‌پدیا',
+      [researchFacts.wikipediaFormatSection, researchFacts.wikipediaFormat, researchFacts.wikipediaExtract].filter(Boolean).join('\n\n'),
+    );
+    addStructuredEvidence('wikidata', researchFacts.wikidataUrl, 'توضیح ساختاریافته ویکی‌داده', researchFacts.wikidataDescription);
+    sources.sort((a: any, b: any) =>
+      (sourcePriority[String(a?.type || '')] ?? 50) - (sourcePriority[String(b?.type || '')] ?? 50));
+    const selectedUrl = String(sourceUrl || info?.imdbUrl || info?.wikiUrl || '').slice(0, 1000);
+    const result = {
+      title: String(info?.title || '').slice(0, 300),
+      imdbUrl: String(info?.imdbUrl || '').slice(0, 1000),
+      wikipediaUrl: String(info?.wikiUrl || info?.wikipediaUrl || '').slice(0, 1000),
+      url: selectedUrl,
+      sourceUrl: selectedUrl,
+      facts,
+      research: { sources },
+    };
+    // Keep source context below the API payload ceiling even when a show has
+    // unusually long descriptions and many imported reference pages.
+    const sourceInfoSize = () => new TextEncoder().encode(JSON.stringify(result)).byteLength;
+    while (sourceInfoSize() > 10_000 && result.research.sources.length > 3) result.research.sources.pop();
+    if (sourceInfoSize() > 10_000) {
+      for (const source of result.research.sources) source.text = String(source.text || '').slice(0, 800);
+    }
+    return result;
+  };
   const handleAutoFetch = async () => {
     const nameQuery = String(form.name || '').trim();
     if (!String(fetchUrl || '').trim() && !nameQuery) {
@@ -5245,7 +5334,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }));
     try {
       const metadataStartedAt = Date.now();
-      const res = await fetchWithSessionRecovery('/api/fetch-show-info', {
+      const res = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -5270,6 +5359,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
+      setAssistantSourceInfo(buildAssistantSourceInfo(info, fetchUrl));
       // Restore the established import behavior: fill missing descriptive fields
       // from IMDb/Wikipedia without overwriting existing curated programme data.
       const updated = { ...form };
@@ -5280,7 +5370,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (!updated.summary) updated.summary = cleanDescription.substring(0, 200);
       }
       if (info.country && !updated.country) updated.country = info.country;
-      if (info.format && !updated.format) updated.format = normalizePersianDisplay(info.format);
+      if (info.format) updated.isFilm = Boolean(info.isFilm);
+      // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
       if (info.titleMismatch && updated.imdb && fetchUrl && updated.imdb === fetchUrl) updated.imdb = '';
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
@@ -5322,7 +5413,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (/^https?:\/\//i.test(importedImage)) {
           const imageStartedAt = Date.now();
           try {
-            const imageResponse = await fetchWithSessionRecovery('/api/import-image', {
+            const imageResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...authHeaders() },
               body: JSON.stringify({ url: importedImage }),
@@ -5352,7 +5443,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               // server-side candidate chain can pick artwork that exists.
               if (pageImageFallback && pageImageFallback !== importedImage) {
                 try {
-                  const retryResponse = await fetchWithSessionRecovery('/api/import-image', {
+                  const retryResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', ...authHeaders() },
                     body: JSON.stringify({ url: pageImageFallback }),
@@ -5405,7 +5496,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // import the decor photo separately without replacing the programme poster.
       if (hasDecor(form) && info.decorImage && info.programImage && info.decorImage !== info.programImage) {
         try {
-          const decorResponse = await fetchWithSessionRecovery('/api/import-image', {
+          const decorResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
             body: JSON.stringify({ url: info.decorImage }),
@@ -5445,11 +5536,104 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
+  const handleSmartAssistant = async () => {
+    setSmartAssistantLoading(true);
+    setSmartAssistantPreview(null);
+    try {
+      let sourceInfo = assistantSourceInfo;
+      const existingSources = (sourceInfo as any)?.research?.sources;
+      const lookupUrl = String(fetchUrl || form.imdb || form.wikipedia || '').trim();
+      const cachedUrl = String((sourceInfo as any)?.url || '').trim();
+      const cachedTitle = String((sourceInfo as any)?.title || '').trim();
+      const requestedTitle = String(form.name || '').trim();
+      const sourceContextMatches =
+        (!lookupUrl || lookupUrl === cachedUrl) &&
+        (!requestedTitle || requestedTitle.toLowerCase() === cachedTitle.toLowerCase());
+      if (!Array.isArray(existingSources) || existingSources.length === 0 || !sourceContextMatches) {
+        const lookupResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ url: lookupUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
+        });
+        if (await confirmSessionExpiry(lookupResponse)) return;
+        const lookupData = await lookupResponse.json().catch(() => ({}));
+        if (!lookupResponse.ok || lookupData.error) {
+          showToast(lookupData.error || 'دریافت منابع پژوهشی برای دستیار هوشمند ناموفق بود.');
+          return;
+        }
+        sourceInfo = buildAssistantSourceInfo(lookupData.info || {}, lookupUrl);
+        setAssistantSourceInfo(sourceInfo);
+      }
+
+      const sourceUrl = String(fetchUrl || form.imdb || form.wikipedia || (sourceInfo as any)?.url || '').trim();
+      const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/smart-assistant' : '/api/smart-assistant', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          current: {
+            name: form.name, descriptionFa: form.descriptionFa, summary: form.summary,
+            category: form.category, source: form.source, country: form.country, format: form.format,
+            style: form.style, layout: form.layout, elements: form.elements,
+            materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
+          },
+          sourceInfo,
+          sourceUrl,
+        }),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.error) {
+        showToast(result.error || 'بررسی مستند دستیار هوشمند انجام نشد؛ اطلاعات فرم تغییر نکرد.');
+        return;
+      }
+      setSmartAssistantPreview({
+        fieldReviews: Array.isArray(result.fieldReviews) ? result.fieldReviews : [],
+        suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
+        descriptionDecision: String(result.descriptionDecision || 'insufficient_evidence'),
+        descriptionReason: String(result.descriptionReason || ''),
+        warnings: Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string') : [],
+        missing: Array.isArray(result.missing) ? result.missing.filter((item: unknown) => typeof item === 'string') : [],
+        evidence: Array.isArray(result.evidence) ? result.evidence : [],
+        note: String(result.note || ''),
+        sourceTitle: String(result.sourceTitle || ''),
+        sourceUrl: String(result.sourceUrl || sourceUrl),
+      });
+    } catch (error) {
+      console.error('[smart-assistant] request failed', error);
+      showToast('ارتباط با دستیار پژوهشی ناموفق بود؛ فرم بدون تغییر باقی ماند.');
+    } finally {
+      setSmartAssistantLoading(false);
+    }
+  };
+
+  const applySmartAssistantSuggestions = () => {
+    if (!smartAssistantPreview) return;
+    const allowedFields = new Set([
+      'name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'format',
+      'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity',
+    ]);
+    const entries = Object.entries(smartAssistantPreview.suggestions || {})
+      .filter(([field, value]) => allowedFields.has(field) && typeof value === 'string' && value.trim());
+    if (!entries.length) {
+      showToast('پیشنهاد مستند و قابل اعمالی وجود ندارد؛ فیلدها بدون تغییر ماندند.');
+      return;
+    }
+    setForm(current => {
+      const next = { ...current };
+      for (const [field, value] of entries) (next as any)[field] = value;
+      return next;
+    });
+    setSmartAssistantPreview(null);
+    showToast('پیشنهادهای مستند اعمال شدند؛ برای ثبت نهایی برنامه، دکمه ذخیره را بزنید.');
+  };
+
   const handleProgramAnalysis = async () => {
     setProgramAnalysisLoading(true);
     setProgramAnalysisPreview(null);
     try {
-      const response = await fetchWithSessionRecovery('/api/program-analysis', {
+      const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/program-analysis' : '/api/program-analysis', {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -5460,6 +5644,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             style: form.style, layout: form.layout, elements: form.elements,
             materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
           },
+          sourceInfo: assistantSourceInfo || undefined,
         }),
       });
       if (await confirmSessionExpiry(response)) return;
@@ -5479,10 +5664,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const note = typeof result.note === 'string' ? result.note.trim() : '';
       const fullText = [
         overview,
-        identityAssessment ? 'هویت و تمایز برنامه\n' + identityAssessment : '',
-        formatAssessment ? 'ارزیابی فرمت و ساختار\n' + formatAssessment : '',
+        identityAssessment ? 'تحلیل محتوایی و هویت برنامه\n' + identityAssessment : '',
+        formatAssessment ? 'تحلیل ساختار و فرمت برنامه\n' + formatAssessment : '',
         coherenceAssessment ? 'انسجام اطلاعات\n' + coherenceAssessment : '',
-        productionAssessment ? 'ارزیابی دکور و بهره‌برداری\n' + productionAssessment : '',
+        productionAssessment ? 'تحلیل دکور و بهره‌برداری\n' + productionAssessment : '',
         ...fieldReviews.map((review: any) => [
           review.label || review.field, review.analysis,
           review.strengths?.length ? 'نقاط قوت: ' + review.strengths.join('؛ ') : '',
@@ -5584,6 +5769,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
 #بانک_رسانه #تاک‌شو`;
     }
+    // Normalize the programme format field for both new and legacy records.
+    if (typeof finalForm.format !== 'string') finalForm.format = '';
     // Ensure images and tags arrays exist
     if (!finalForm.images) finalForm.images = [];
     if (!finalForm.programImages) finalForm.programImages = [];
@@ -5672,18 +5859,82 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             >
               {programAnalysisLoading ? '⏳ در حال تحلیل اطلاعات برنامه…' : '✦ تحلیل هوشمند خودِ برنامه'}
             </button>
+            <button
+              type="button"
+              onClick={handleSmartAssistant}
+              disabled={smartAssistantLoading || fetching}
+              className="px-4 py-2 rounded-xl text-sm font-bold"
+              style={{ background: 'rgba(56,169,177,0.16)', color: '#b8f5f2', border: '1px solid rgba(56,169,177,0.45)', opacity: smartAssistantLoading ? 0.6 : 1 }}
+            >
+              {smartAssistantLoading ? '⏳ در حال بررسی منابع…' : '✦ دستیار پژوهشی و پیشنهاد اصلاح'}
+            </button>
             <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>۱۲ فیلد اصلی به‌علاوه فرمت برنامه و ارتباط میان آن‌ها ارزیابی می‌شوند؛ هیچ اطلاعاتی خودکار تغییر نمی‌کند.</span>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>دستیار پژوهشی ۱۲ فیلد را با منابع قابل ردیابی بررسی می‌کند؛ هیچ پیشنهادی بدون تأیید اعمال نمی‌شود.</span>
           </div>
           {programAnalysisPreview && (
             <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(16,185,129,0.35)' }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش متن کامل تحلیل هوشمند</h5>
+                <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش تحلیل محتوایی، ساختار و دکور برنامه</h5>
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setProgramAnalysisPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد تحلیل</button>
                   <button type="button" onClick={approveProgramAnalysis} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>تأیید و انتقال به فیلد دائمی</button>
                 </div>
               </div>
               <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.fullText}</p>
+            </div>
+          )}
+          {smartAssistantPreview && (
+            <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(56,169,177,0.4)' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h5 className="font-bold text-sm" style={{ color: '#b8f5f2' }}>نتیجه دستیار پژوهشی و پیشنهادهای مستند</h5>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setSmartAssistantPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد بررسی</button>
+                  <button type="button" onClick={applySmartAssistantSuggestions} disabled={!Object.keys(smartAssistantPreview.suggestions || {}).length} className="px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(56,169,177,0.85)', color: '#10251c' }}>تأیید و اعمال پیشنهادهای مستند ({Object.keys(smartAssistantPreview.suggestions || {}).length})</button>
+                </div>
+              </div>
+              {(smartAssistantPreview.sourceTitle || smartAssistantPreview.sourceUrl) && (
+                <p className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>
+                  منبع بررسی: {smartAssistantPreview.sourceTitle || smartAssistantPreview.sourceUrl}
+                </p>
+              )}
+              {smartAssistantPreview.descriptionReason && (
+                <p className="text-sm leading-7" style={{ color: '#f0fdf4' }}>ارزیابی توضیحات: {smartAssistantPreview.descriptionReason}</p>
+              )}
+              <div className="space-y-2">
+                {smartAssistantPreview.fieldReviews.map((review, index) => {
+                  const statusLabel = review.status === 'adequate' ? 'کافی و مستند'
+                    : review.status === 'needs_update' ? 'نیازمند اصلاح'
+                    : review.status === 'missing' ? 'فاقد اطلاعات'
+                    : 'تأییدنشده';
+                  const fieldEvidence = smartAssistantPreview.evidence.filter(item => item.field === review.field);
+                  return (
+                    <div key={review.field || index} className="rounded-lg p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(255,255,255,0.1)' }}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="text-sm" style={{ color: '#f0fdf4' }}>{review.label || review.field}</strong>
+                        <span className="text-[11px]" style={{ color: review.status === 'needs_update' ? '#fcd34d' : '#b8f5f2' }}>{statusLabel}</span>
+                      </div>
+                      <p className="text-xs leading-6 mt-1" style={{ color: 'rgba(244,255,255,0.72)' }}>{review.reason}</p>
+                      {review.suggestion && (
+                        <p className="text-sm leading-7 mt-2 whitespace-pre-wrap" style={{ color: '#d1fae5' }}>پیشنهاد: {review.suggestion}</p>
+                      )}
+                      {fieldEvidence.map((item, evidenceIndex) => (
+                        <div key={evidenceIndex} className="mt-2 text-xs leading-6" style={{ color: 'rgba(244,255,255,0.65)' }}>
+                          <a href={item.source} target="_blank" rel="noopener noreferrer" style={{ color: '#7dd3fc', textDecoration: 'underline' }}>مشاهده منبع</a>
+                          {item.note ? ' — ' + item.note : ''}
+                          {item.quote ? <blockquote className="mt-1 pr-3" style={{ borderRight: '2px solid rgba(56,169,177,0.55)' }}>{item.quote}</blockquote> : null}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+              {!!smartAssistantPreview.warnings.length && (
+                <div className="text-xs leading-6" style={{ color: '#fcd34d' }}>هشدارها: {smartAssistantPreview.warnings.join('؛ ')}</div>
+              )}
+              {!!smartAssistantPreview.missing.length && (
+                <div className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.7)' }}>مدارک یا اطلاعات موردنیاز: {smartAssistantPreview.missing.join('؛ ')}</div>
+              )}
+              {smartAssistantPreview.note && <p className="text-[11px] leading-6" style={{ color: 'rgba(244,255,255,0.55)' }}>{smartAssistantPreview.note}</p>}
             </div>
           )}
           </div>
@@ -5770,7 +6021,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         <FormField label="نام برنامه *" value={form.name || ''} onChange={v => setForm({ ...form, name: v })} placeholder="مثلاً: BBC Breakfast" />
-        <FormField label="ساختار برنامه" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="از اطلاعات ویکی‌پدیا؛ مثلاً Talk show، Reality competition" />
+        <FormField label="ساختار برنامه" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و..." />
         {String(form.programAnalysis || '').trim() && (
           <div className="sm:col-span-2 rounded-xl p-4" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.28)' }}>
             <label className="block text-sm font-bold mb-2" style={{ color: '#a7f3d0' }}>تحلیل هوشمند برنامه</label>
@@ -6135,7 +6386,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       // then import artwork into the gallery selected by the user.
       if (!trimmed.startsWith('data:image/')) {
         try {
-          const infoResponse = await fetchWithSessionRecovery('/api/fetch-show-info', {
+          const infoResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
             method: 'POST',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -6175,7 +6426,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         }
       }
       const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; imageReference?: undefined; error?: undefined } | { stopped?: false; imageReference?: string; error?: string }> => {
-        const attemptResponse = await fetchWithSessionRecovery('/api/import-image', {
+        const attemptResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ url: candidateUrl }),
@@ -6231,17 +6482,18 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     const fileArr = Array.from(files);
     const remaining = Math.max(0, MAX_IMAGES - imagesRef.current.length);
     const toAdd = fileArr.slice(0, remaining);
+    const failures: string[] = [];
+    let successCount = 0;
     if (toAdd.length < fileArr.length) {
       showToast(`فقط ${toAdd.length.toLocaleString('fa-IR')} تصویر اضافه می‌شود (حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')})`);
     }
 
-    // Process sequentially so the selected API backend optimizes each source
-    // format safely without relying on the browser's image decoder.
+    // Upload through the selected server; never send image bytes directly to B2 from the browser.
     for (const file of toAdd) {
       try {
         const formData = new FormData();
         formData.set('file', file, file.name);
-        const response = await fetchWithSessionRecovery('/api/import-image', {
+        const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
           method: 'POST',
           headers: authHeaders(),
           body: formData,
@@ -6253,17 +6505,24 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           ? result.mediaUrl : '';
         const imageReference = mediaUrl || dataUrl;
         if (!response.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
-          throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
+          const diagnostic = [result.stage, result.code].filter((value: unknown) => typeof value === 'string' && value).join('/');
+          throw new Error((result.error || `پردازش تصویر ${file.name} ناموفق بود`) + (diagnostic ? ` [${diagnostic}]` : ''));
         }
         const current = imagesRef.current;
         if (current.length < MAX_IMAGES && !current.includes(imageReference)) {
           onChange([...current, imageReference]);
+          successCount++;
         }
       } catch (error) {
-        showToast(error instanceof Error ? error.message : `خطا در پردازش تصویر: ${file.name}`);
+        failures.push(error instanceof Error ? error.message : `خطا در پردازش تصویر: ${file.name}`);
       }
     }
-    showToast('تصاویر در سرور انتخاب‌شده به WebP بهینه شدند؛ نسبت تصویر حفظ شده است.');
+    if (successCount > 0) {
+      showToast(`${successCount.toLocaleString('fa-IR')} تصویر با موفقیت در فضای رسانه مرکزی ذخیره شد.`);
+    }
+    if (failures.length > 0) {
+      showToast(failures.slice(0, 2).join('؛ '));
+    }
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -6744,22 +7003,30 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     setBusy(true);
     setError('');
     try {
-      const form = new FormData();
-      form.set('file', file, file.name);
-      form.set('start', String(start));
-      form.set('end', String(end));
-      const response = await fetch(getApiUrl('api/video/transcode'), {
-        method: 'POST',
-        headers: authHeaders(),
-        body: form,
-      });
-      const result = await response.json().catch(() => ({}));
-      const reference = typeof result.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
-        ? result.mediaUrl
-        : result.dataUrl;
-      if (!response.ok || typeof reference !== 'string' ||
-          (!reference.startsWith('data:video/mp4;base64,') && !/^\/api\/media\/[0-9a-f-]{36}$/i.test(reference))) {
-        throw new Error(result.error || 'تبدیل ویدیو به MP4 ناموفق بود.');
+      let reference: string;
+      if (usesCentralApi()) {
+        const { transcodeAndBrandSocialVideo } = await import('@/lib/video-transcode-client');
+        const brandedFile = await transcodeAndBrandSocialVideo(file, start, end);
+        const uploaded = await api.uploadCentralMedia(brandedFile, 'social-videos');
+        reference = uploaded.mediaUrl;
+      } else {
+        const form = new FormData();
+        form.set('file', file, file.name);
+        form.set('start', String(start));
+        form.set('end', String(end));
+        const response = await fetch(getApiUrl('api/video/transcode'), {
+          method: 'POST',
+          headers: authHeaders(),
+          body: form,
+        });
+        const result = await response.json().catch(() => ({}));
+        reference = typeof result.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
+          ? result.mediaUrl
+          : result.dataUrl;
+        if (!response.ok || typeof reference !== 'string' ||
+            (!reference.startsWith('data:video/mp4;base64,') && !/^\/api\/media\/[0-9a-f-]{36}$/i.test(reference))) {
+          throw new Error(result.error || 'تبدیل ویدیو به MP4 ناموفق بود.');
+        }
       }
       setExportedReference(reference);
       setExportedUrl(reference.startsWith('/api/media/') ? getApiUrl(reference.slice(1)) : reference);
@@ -6774,7 +7041,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     <div className="p-3 rounded-xl mb-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)' }}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <strong className="text-sm" style={{ color: '#d1fae5' }}>✂️ ویرایش ویدیو از سیستم (حداکثر ۳۰ ثانیه)</strong>
-        <p className="w-full text-[11px]" style={{ color: 'rgba(209,250,229,.78)' }}>برای پیش‌نمایش، ورودی باید MP4 با H.264/AAC یا WebM با VP8/VP9 باشد؛ خروجی نهایی همیشه MP4 با H.264/AAC است.</p>
+        <p className="w-full text-[11px]" style={{ color: 'rgba(209,250,229,.78)' }}>برای پیش‌نمایش، ورودی باید MP4 با H.264/AAC یا WebM با VP8/VP9 باشد؛ خروجی نهایی همیشه MP4 با H.264/AAC، برش مرکزی ۱۶:۹ و صدای حفظ‌شده است. {usesCentralApi() && 'در اولین استفاده، موتور تبدیل فقط هنگام نیاز از CDN دریافت می‌شود و به حجم پایه برنامه اضافه نمی‌شود.'}</p>
         <label className="px-3 py-2 rounded-lg text-xs font-bold cursor-pointer" style={{ background: '#0d7c4a', color: 'white' }}>
           انتخاب فایل ویدیو
           <input ref={inputRef} type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm" onChange={e => chooseFile(e.target.files?.[0] || null)} style={{ display: 'none' }} />
@@ -7488,15 +7755,17 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
   // Preview the complete archive description, including operational capacity
   // and all recorded programme characteristics. Never silently omit sections.
-  const initialPost = useMemo(() => ({
-    text: [...shows].sort((a, b) => a.num - b.num)
-      .map((show) => buildProgramPostText(show, TELEGRAM_MESSAGE_LIMIT).text)
-      .filter(Boolean)
-      .join('\n\n')
-      .trim(),
-  }), [shows]);
+  const initialPost = useMemo(() => {
+    const results = [...shows].sort((a, b) => a.num - b.num)
+      .map((show) => buildProgramPostText(show, 3900));
+    return {
+      text: results.map((result) => result.text).filter(Boolean).join('\n\n').trim(),
+      aboutTruncated: results.some((result) => result.aboutTruncated),
+      droppedSections: results.flatMap((result) => result.droppedSections),
+    };
+  }, [shows]);
   const [postText, setPostText] = useState(initialPost.text);
-  const postNotes = { droppedSections: [] as string[], aboutTruncated: false };
+  const postNotes = { droppedSections: initialPost.droppedSections, aboutTruncated: initialPost.aboutTruncated };
 
   // Server-backed metadata only. Bot tokens never enter browser state.
   const [botConfigs, setBotConfigs] = useState<SocialBotConfig[]>([]);
@@ -7504,15 +7773,22 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const [destination, setDestination] = useState<'personal' | 'official'>('personal');
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
+  const [organizationLogoPreviewUrl] = useState(CLIENT_BRANDING.logoWhitePath);
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
-  const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (destination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
+  const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
+  const hasPrimaryBot = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
+  const effectiveDestination = !hasPersonalBot && hasPrimaryBot
+    ? 'official'
+    : !hasPrimaryBot && hasPersonalBot
+      ? 'personal'
+      : destination;
+  const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
 
   useEffect(() => {
     let cancelled = false;
     const loadSocialConfig = async () => {
       try {
-        const response = await fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders(), cache: 'no-store' });
+        const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), { headers: authHeaders(), cache: 'no-store' });
         if (!response.ok) return;
         const data = await response.json();
         if (!cancelled) {
@@ -7532,44 +7808,16 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     };
   }, []);
 
-  // Use the same organization logo as the final composed post, not a placeholder.
-  useEffect(() => {
-    let cancelled = false;
-    let objectUrl = '';
-    (async () => {
-      try {
-        const response = await fetch('/api/settings/logo', {
-          headers: authHeaders(),
-          cache: 'no-store',
-        });
-        if (!response.ok) throw new Error('Organization logo is unavailable');
-        const blob = await response.blob();
-        objectUrl = URL.createObjectURL(blob);
-        if (cancelled) {
-          URL.revokeObjectURL(objectUrl);
-          return;
-        }
-        setOrganizationLogoPreviewUrl(objectUrl);
-      } catch {
-        // The banner's glass is dark — the white organisation mark is the
-        // right static fallback there (the uploaded logo is used when set).
-        if (!cancelled) setOrganizationLogoPreviewUrl(CLIENT_BRANDING.logoWhitePath);
-      }
-    })();
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, []);
+  // Social covers always use the official organization identity, never the report-export logo.
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageReference = shows.length === 1
-    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
+    ? ((shows[0].programImages || []).slice().reverse().find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
         || (shows[0].decorIncluded !== true
-          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
+          ? (shows[0].images || []).slice().reverse().find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
           : undefined)
         || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
-          ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource || '0')}`)
+          ? getShowImageUrl(shows[0].num, shows[0].imageSource || '0')
           : undefined))
     : undefined;
   const directImageUrl = directImageReference ? resolveMediaReference(directImageReference) : undefined;
@@ -7587,15 +7835,26 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     : undefined;
   const directVideoUrl = directVideoReference ? resolveMediaReference(directVideoReference) : undefined;
   const directProgramImageReference = shows.length === 1
-    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
-        || (shows[0].decorIncluded !== true
-          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
-          : undefined)
-        || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
-          ? getApiUrl('api/image/' + shows[0].num + '?v=' + encodeURIComponent(shows[0].imageSource || '0'))
-          : undefined))
+    ? (() => {
+        const show = shows[0] as any;
+        const rawProgramImages = show.programImages ?? show.program_images ?? show.programImage ?? show.program_image;
+        let programImages: unknown[] = Array.isArray(rawProgramImages) ? rawProgramImages : [];
+        if (!programImages.length && typeof rawProgramImages === 'string') {
+          try { const parsed = JSON.parse(rawProgramImages); programImages = Array.isArray(parsed) ? parsed : [rawProgramImages]; }
+          catch { programImages = [rawProgramImages]; }
+        }
+        const isImageReference = (image: unknown): image is string => typeof image === 'string'
+          && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image));
+        return programImages.slice().reverse().find(isImageReference)
+          || (show.decorIncluded !== true && show.decor_included !== 1
+            ? (Array.isArray(show.images) ? show.images : []).slice().reverse().find(isImageReference)
+            : undefined)
+          || ((show.hasImage === true || show.has_image === 1 || (show.hasImage === undefined && (show.imageSource || show.image_source)))
+            ? getShowImageUrl(show.num, show.imageSource || show.image_source || '0') : undefined);
+      })()
     : undefined;
   const directProgramImageUrl = directProgramImageReference ? resolveMediaReference(directProgramImageReference) : undefined;
+  const directProgramName = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
   const directProgramLogoUrl = shows.length === 1 && typeof shows[0].programLogo === 'string'
     && (/^data:image\//i.test(shows[0].programLogo) || /^https:\/\//i.test(shows[0].programLogo) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(shows[0].programLogo))
     ? resolveMediaReference(shows[0].programLogo)
@@ -7620,26 +7879,24 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           image.onerror = () => reject(new Error('image load failed'));
           image.src = src;
         });
-        // Remote images are normalized through the backend so the canvas
-        // stays untainted and the preview matches the published slide.
+        // Load saved references directly first. Do not POST an external URL to
+        // media/import-image here: that endpoint creates a new B2 object, and
+        // its response is a mediaUrl (not dataUrl). Importing on every preview
+        // open both duplicated media and still left cross-origin images blank.
         const resolveImageSource = async (src?: string): Promise<HTMLImageElement | null> => {
           if (!src) return null;
-          if (/^https:\/\//i.test(src)) {
-            try {
-              const normalizedResponse = await fetchWithSessionRecovery('/api/import-image', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...authHeaders() },
-                body: JSON.stringify({ url: src }),
-              });
-              const normalized = await normalizedResponse.json().catch(() => ({}));
-              if (normalizedResponse.ok && typeof normalized.dataUrl === 'string') {
-                return loadImage(normalized.dataUrl).catch(() => null);
-              }
-            } catch {
-              /* fall through to a direct attempt */
-            }
-          }
           return loadImage(src).catch(() => null);
+        };
+        const resolveCoverArtwork = async (): Promise<HTMLImageElement | null> => {
+          const preferred = await resolveImageSource(directProgramImageUrl);
+          if (preferred) return preferred;
+          // The central image route reads the saved programme artwork from D1/B2
+          // and proxies remote sources server-side, avoiding browser CORS failures.
+          // Try it for every selected programme, not only rows with legacy image_data.
+          if (shows.length === 1) {
+            return resolveImageSource(getShowImageUrl(shows[0].num, shows[0].imageUpdatedAt || shows[0].imageSource || '0'));
+          }
+          return null;
         };
         const resolveOrganizationLogo = async (): Promise<HTMLImageElement | null> => {
           if (organizationLogoPreviewUrl) {
@@ -7650,7 +7907,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
             loadImage(CLIENT_BRANDING.logoColorPath).catch(() => null));
         };
         const [cover, programLogo, organizationLogo] = await Promise.all([
-          resolveImageSource(directProgramImageUrl),
+          resolveCoverArtwork(),
           resolveImageSource(directProgramLogoUrl),
           resolveOrganizationLogo(),
         ]);
@@ -7659,7 +7916,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
         // approved branded fallback background with the gold frame and logos.
         const canvas = await composeSocialCover16x9({
           cover,
-          programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
+          programName: directProgramName,
           programLogo,
           organizationLogo,
         });
@@ -7678,7 +7935,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [directProgramImageUrl, directProgramLogoUrl, organizationLogoPreviewUrl]);
+  }, [directProgramImageUrl, directProgramLogoUrl, directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, shows[0]?.imageUpdatedAt, organizationLogoPreviewUrl]);
 
   // One post = one caption. The counter warns the operator when an edited
   // caption exceeds the platform limit: at send time the route shortens it
@@ -7703,10 +7960,10 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     setSending(true);
     setSendResult(null);
     try {
-      const res = await fetch('/api/publish-social', {
+      const res = await fetch(usesCentralApi() ? '/api/central/v1/social-bot/publish' : '/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform: selectedPlatformId, destination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num) }),
+        body: JSON.stringify({ platform: selectedPlatformId, destination: effectiveDestination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num) }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.ok) {
@@ -7730,7 +7987,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     // Re-check the current server-side role/designation at click time so a
     // stale open modal cannot retain manual official-sharing access.
     try {
-      const permissionResponse = await fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders() });
+      const permissionResponse = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), { headers: authHeaders() });
       const permissionData = await permissionResponse.json().catch(() => ({}));
       if (!permissionResponse.ok || permissionData.canPublishOfficial !== true) {
         setCanPublishOfficial(false);
@@ -7757,14 +8014,19 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     // ── Gather the cover artwork: program image, else first video frame. ──
     let cover: CanvasImageSource | null = null;
     const firstShow = shows[0] as any;
-    const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
-    const legacyImageList = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
-    const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
-      || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\//i.test(value as string) || /^https:\/\//i.test(value as string)))
-      || undefined;
+    const rawProgramImages = firstShow?.programImages ?? firstShow?.program_images ?? firstShow?.programImage ?? firstShow?.program_image;
+    let imageList: unknown[] = Array.isArray(rawProgramImages) ? rawProgramImages : [];
+    if (!imageList.length && typeof rawProgramImages === 'string') {
+      try { const parsed = JSON.parse(rawProgramImages); imageList = Array.isArray(parsed) ? parsed : [rawProgramImages]; }
+      catch { imageList = [rawProgramImages]; }
+    }
+    const legacyImageList = firstShow?.decorIncluded !== true && firstShow?.decor_included !== 1 && Array.isArray(firstShow?.images) ? firstShow.images : [];
+    const isCoverImageReference = (value: unknown): value is string => typeof value === 'string'
+      && (/^data:image\//i.test(value) || /^https:\/\//i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value));
+    const coverSource = imageList.find(isCoverImageReference) || legacyImageList.find(isCoverImageReference) || undefined;
     if (typeof coverSource === 'string') {
       try {
-        cover = await loadImage(coverSource);
+        cover = await loadImage(resolveMediaReference(coverSource));
       } catch {
         cover = null;
       }
@@ -7782,11 +8044,11 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       }
     }
     let organizationLogoImage: HTMLImageElement | null = null;
-    const organizationLogoCandidates = [
+    const organizationLogoCandidates: string[] = [
       organizationLogoPreviewUrl,
       CLIENT_BRANDING.logoWhitePath,
       CLIENT_BRANDING.logoColorPath,
-    ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
+    ].filter((value, index, values) => Boolean(value) && values.indexOf(value) === index);
     for (const logoSource of organizationLogoCandidates) {
       try {
         organizationLogoImage = await loadImage(logoSource);
@@ -7959,7 +8221,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                     <div>برای جا شدن متن کامل در یک پست، این بخش‌ها حذف شدند: {postNotes.droppedSections.join('، ')}.</div>
                   )}
                   {postNotes.aboutTruncated && (
-                    <div>متن توضیحات در دادهٔ منبع ناقص ذخیره شده است؛ جملهٔ ناتمامِ انتهایی حذف یا با «…» علامت‌گذاری شد تا پست با جملهٔ کامل بسته شود — متن کامل در آرشیو بانک رسانه موجود است.</div>
+                    <div>برای رعایت سقف یک پست، بخشی از توضیحات بلند با حفظ مرز جمله کوتاه شده است؛ متن کامل در آرشیو بانک رسانه موجود است.</div>
                   )}
                 </div>
               )}
@@ -7983,7 +8245,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>📡 ارسال مستقیم به {selectedPlatform}</div>
                     <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-                      {destination === 'official'
+                      {effectiveDestination === 'official'
                         ? (botConfig ? 'ربات اصلی سازمان — مقصد: ' + botConfig.chatId : 'توکن اصلی سازمان تنظیم نشده است')
                         : (botConfig ? 'ربات شخصی شما — مقصد: ' + botConfig.chatId : 'برای ارسال شخصی، ربات و کانال خود را تنظیم کنید')}
                     </div>
@@ -7998,8 +8260,8 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                 </div>
                 {canPublishOfficial && (
                   <div className="flex gap-2 mt-3">
-                    <button onClick={() => setDestination('personal')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: destination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>
-                    <button onClick={() => setDestination('official')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: destination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
+                    <button onClick={() => setDestination('personal')} disabled={!hasPersonalBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>
+                    <button onClick={() => setDestination('official')} disabled={!hasPrimaryBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
                   </div>
                 )}
                 <button
@@ -8078,7 +8340,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
 
   useEffect(() => {
     let cancelled = false;
-    fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders(), cache: 'no-store' })
+    fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), { headers: authHeaders(), cache: 'no-store' })
       .then((response) => response.ok ? response.json() : null)
       .then((data) => {
         if (cancelled || !data) return;
@@ -8099,7 +8361,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
     setTestResult(null);
     setFoundChats([]);
     try {
-      const response = await fetch(getApiUrl('api/social-bot/discover'), {
+      const response = await fetch(getApiFeatureUrl('api/social-bot/discover', 'api/central/v1/social-bot/discover'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ platform, token }),
@@ -8119,7 +8381,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const handleSavePublishers = async () => {
     setTesting(true);
     try {
-      const response = await fetch(getApiUrl('api/social-bot/official-publishers'), {
+      const response = await fetch(getApiFeatureUrl('api/social-bot/official-publishers', 'api/central/v1/social-bot/official-publishers'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ userIds: publisherIds }),
@@ -8140,7 +8402,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
     setTesting(true);
     setTestResult(null);
     try {
-      const response = await fetch(getApiUrl('api/social-bot/config'), {
+      const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ platform, token, chatId, isPrimary: currentUser.role === 'manager' && isPrimary }),
@@ -8162,7 +8424,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const handleClear = async () => {
     setTesting(true);
     try {
-      const response = await fetch(getApiUrl('api/social-bot/config?platform=' + platform), { method: 'DELETE', headers: authHeaders() });
+      const response = await fetch(getApiFeatureUrl('api/social-bot/config?platform=' + platform, 'api/central/v1/social-bot/config?platform=' + platform), { method: 'DELETE', headers: authHeaders() });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'حذف تنظیمات ناموفق بود');
       setToken('');
@@ -8489,7 +8751,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     let cancelled = false;
     (async () => {
       try {
-        const settingsResponse = await fetch('/api/settings/report', {
+        const settingsResponse = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
           headers: authHeaders(),
           cache: 'no-store',
           // Report preferences are optional. A stalled settings endpoint must
@@ -8596,7 +8858,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         };
         const fetchSettingsLogoDataUrl = async (): Promise<string> => {
           try {
-            const logoResponse = await fetchWithSessionRecovery('/api/settings/logo', {
+            const logoResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo', {
               headers: authHeaders(),
               cache: 'no-store',
               signal: controller.signal,
@@ -8683,7 +8945,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     setSavingDefaults(true);
     setDefaultsStatus(null);
     try {
-      const res = await fetch('/api/settings/report', {
+      const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
@@ -8709,9 +8971,6 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
 
   // The overview sheet is intentionally limited to essential fields so it stays readable
   // on screen and when printed. All remaining fields are preserved in the detail sheet.
-  const cleanReportCategory = (value: string) =>
-    String(value || '').replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').trim();
-
   const excelHeaders = [
     'اسم برنامه', 'دسته‌بندی', 'دربارهٔ برنامه', 'ظرفیت بهره‌برداری', 'خلاصهٔ دکور',
   ];
@@ -9486,7 +9745,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch('/api/settings/report', { headers: { ...authHeaders() } });
+        const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', { headers: { ...authHeaders() } });
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled) return;
@@ -9506,7 +9765,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
     let objectUrl = '';
     (async () => {
       try {
-        const res = await fetch('/api/settings/logo', { headers: { ...authHeaders() } });
+        const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo', { headers: { ...authHeaders() } });
         if (!res.ok) throw new Error('Custom logo is unavailable');
         const blob = await res.blob();
         if (cancelled) return;
@@ -9525,7 +9784,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
   const handleSaveSettings = async () => {
     setSavingSettings(true);
     try {
-      const res = await fetch('/api/settings/report', {
+      const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ title: rTitle, subtitle: rSubtitle, organization: rOrg, reportText: rText }),
@@ -9549,7 +9808,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
       fd.append('file', file);
       // NOTE: no Content-Type here — the browser must set the multipart
       // boundary; we only attach the Bearer token.
-      const res = await fetch('/api/settings/logo', { method: 'POST', headers: { ...authHeaders() }, body: fd });
+      const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo', { method: 'POST', headers: { ...authHeaders() }, body: fd });
       if (res.ok) {
         setLogoVersion(v => v + 1);    // force <img> to reload from new file
         showToast(t('reports.logoUpdated'));
@@ -10194,7 +10453,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     let cancelled = false;
     (async () => {
       try {
-        const response = await fetch('/api/settings/report', { headers: { ...authHeaders() } });
+        const response = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', { headers: { ...authHeaders() } });
         if (!response.ok) throw new Error('Unable to load report defaults');
         const settings = await response.json();
         if (!cancelled) {
@@ -10227,7 +10486,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
   const handleSave = async () => {
     setSaving(true);
     try {
-      const response = await fetch('/api/settings/report', {
+      const response = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ title, subtitle }),

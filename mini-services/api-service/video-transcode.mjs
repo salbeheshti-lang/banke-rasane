@@ -133,8 +133,7 @@ export async function brandVideoForSocial(input, logoStrip) {
     const filter = [
       '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1[canvas]',
       '[canvas]drawbox=x=iw*0.0073:y=ih*0.013:w=iw*0.9854:h=ih*0.974:color=0xD6AE52@1:t=4[framed]',
-      '[1:v][framed]scale2ref=w=main_w*0.226:h=-1[logos][base]',
-      '[base][logos]overlay=x=(W-w)/2:y=H-h-H*0.015:format=auto[v]',
+      '[framed][1:v]overlay=x=(W-w)/2:y=H-h-18:shortest=1:format=auto[v]',
     ].join(';');
     const args = [
       '-hide_banner', '-loglevel', 'error', '-y',
@@ -150,6 +149,7 @@ export async function brandVideoForSocial(input, logoStrip) {
       '-metadata:s:v:0', 'rotate=0',
       '-pix_fmt', 'yuv420p', '-profile:v', 'high',
       '-c:a', 'aac', '-b:a', '128k',
+      '-shortest',
       '-movflags', '+faststart', '-f', 'mp4', outputPath,
     ];
     let stderr = '';
