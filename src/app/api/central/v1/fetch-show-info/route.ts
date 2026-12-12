@@ -1056,6 +1056,7 @@ export async function POST(request: NextRequest) {
                 omdbEvidenceText = [
                   record.Title && record.Title !== 'N/A' ? 'Title: ' + record.Title : '',
                   record.Plot && record.Plot !== 'N/A' ? 'Plot: ' + record.Plot : '',
+                  record.Type && record.Type !== 'N/A' ? 'Type: ' + record.Type : '',
                   record.Genre && record.Genre !== 'N/A' ? 'Genres: ' + record.Genre : '',
                   record.Country && record.Country !== 'N/A' ? 'Country: ' + record.Country : '',
                   record.Year && record.Year !== 'N/A' ? 'Year: ' + record.Year : '',
@@ -1064,6 +1065,8 @@ export async function POST(request: NextRequest) {
                   record.Actors && record.Actors !== 'N/A' ? 'Actors: ' + record.Actors : '',
                 ].filter(Boolean).join('\n').slice(0, 4500);
                 if (record.Title) info.title = record.Title;
+                if (record.Type && record.Type !== 'N/A') info.imdbContentType = String(record.Type);
+                if (record.Genre && record.Genre !== 'N/A') info.genres = String(record.Genre);
                 if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
                 if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) {
                   info.programImage = record.Poster;
