@@ -1075,7 +1075,7 @@ export async function POST(request: NextRequest) {
             const intro = await fetchWikipediaIntro(lang, pageTitle);
             if (!info.description && intro) info.description = intro;
             else if (!info.description && d.extract) info.description = d.extract;
-            if (!info.format) info.format = await fetchWikipediaFormat(lang, pageTitle);
+
             if (!info.programImage) {
               const programmeImage = d.originalimage?.source || d.thumbnail?.source;
               if (programmeImage) {
@@ -1243,7 +1243,7 @@ export async function POST(request: NextRequest) {
           const formatSection = await fetchWikipediaSectionText(lang, pageTitle, ['Format', 'Programme format', 'Program format']);
           const baseDescription = intro || d.extract || '';
           info.description = [baseDescription, formatSection].filter(Boolean).join('\n\n');
-          info.format = await fetchWikipediaFormat(lang, pageTitle);
+
           if (d.originalimage?.source) { info.programImage = d.originalimage.source; info.image = d.originalimage.source; }
           else if (d.thumbnail?.source) { info.programImage = d.thumbnail.source; info.image = d.thumbnail.source; }
           info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
@@ -1330,6 +1330,7 @@ export async function POST(request: NextRequest) {
         });
       }
     }
+    applyProgramStructure(info);
     await ensurePersianDescription(info);
     return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v2' } });
   } catch (e) {
