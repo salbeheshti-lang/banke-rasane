@@ -5177,7 +5177,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const translationKeys = [
         'summary', 'descriptionFa', 'elements', 'materials', 'colors',
         'lighting', 'layout', 'style', 'effects', 'viewers', 'size',
-        'category', 'country', 'operationalCapacity', 'format',
+        'country', 'operationalCapacity',
       ] as const;
       const translationFields: Record<string, string> = {};
       for (const key of translationKeys) {
@@ -5370,6 +5370,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (!updated.summary) updated.summary = cleanDescription.substring(0, 200);
       }
       if (info.country && !updated.country) updated.country = info.country;
+      if (info.format) updated.isFilm = Boolean(info.isFilm);
       if (info.format && !updated.format) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
       if (info.titleMismatch && updated.imdb && fetchUrl && updated.imdb === fetchUrl) updated.imdb = '';
@@ -6020,7 +6021,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         <FormField label="نام برنامه *" value={form.name || ''} onChange={v => setForm({ ...form, name: v })} placeholder="مثلاً: BBC Breakfast" />
-        <FormField label="ساختار برنامه" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="از اطلاعات ویکی‌پدیا؛ مثلاً Talk show، Reality competition" />
+        <FormField label="ساختار برنامه" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و..." />
         {String(form.programAnalysis || '').trim() && (
           <div className="sm:col-span-2 rounded-xl p-4" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.28)' }}>
             <label className="block text-sm font-bold mb-2" style={{ color: '#a7f3d0' }}>تحلیل هوشمند برنامه</label>

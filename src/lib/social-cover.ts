@@ -122,8 +122,8 @@ function goldLinearGradient(ctx: CanvasRenderingContext2D, x0: number, y0: numbe
 }
 
 /**
- * The central Cloudflare publisher uses two fixed 115×40 contain slots,
- * a 16px gap and an 18px bottom offset. Keep this one primitive shared by
+ * The 1280×720 publisher uses 138×48 contain slots; the 1920×1080 cover
+ * scales the same lockup proportionally to 207×72 with matching spacing. Keep this one primitive shared by
  * the browser still-cover preview and the video overlay so all three outputs
  * use identical source pixels, slot geometry and visible placement.
  */
@@ -134,12 +134,14 @@ function drawOfficialPublishLockup(
   width: number,
   height: number,
 ) {
-  const slotWidth = 115;
-  const slotHeight = 40;
-  const gap = 16;
+  const scaleFactor = width / 1280;
+  const slotWidth = Math.round(138 * scaleFactor);
+  const slotHeight = Math.round(48 * scaleFactor);
+  const gap = Math.round(18 * scaleFactor);
+  const bottom = Math.round(18 * scaleFactor);
   const totalWidth = slotWidth * 2 + gap;
   const left = (width - totalWidth) / 2;
-  const top = height - 18 - slotHeight;
+  const top = height - bottom - slotHeight;
   const drawContained = (logo: HTMLImageElement, x: number) => {
     const scale = Math.min(slotWidth / logo.naturalWidth, slotHeight / logo.naturalHeight);
     const drawWidth = logo.naturalWidth * scale;

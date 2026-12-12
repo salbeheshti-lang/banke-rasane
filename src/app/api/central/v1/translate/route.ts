@@ -13,7 +13,7 @@ type AIClient = { run: (model: string, input: Record<string, unknown>) => Promis
 const TEXT_MODEL = '@cf/ibm-granite/granite-4.0-h-micro';
 const PRESERVED_FIELDS = new Set([
   'youtube', 'imdb', 'wikipedia', 'socialPost', 'num', 'source', 'images',
-  'videos', 'tags', 'isFilm', 'imageSource', 'country',
+  'videos', 'tags', 'isFilm', 'imageSource', 'country', 'category', 'format',
 ]);
 const MAX_FIELDS = 25;
 const MAX_FIELD_CHARS = 5000;
@@ -43,6 +43,10 @@ async function translateWithCloudflareAI(values: Record<string, string>): Promis
           'Preserve proper nouns, names, brand names, URLs, IDs and all numbers exactly.',
           'If a value is already Persian, return it unchanged.',
           'Use correct Persian orthography and نیم‌فاصله.',
+          'Translate idioms and sarcasm by their intended meaning; never translate them word-for-word.',
+          'Keep film and programme titles recognizable in their original form; do not turn names into unrelated common nouns.',
+          'Preserve every sentence, joke, quotation, negation, speaker, and factual relationship.',
+          'Never invent a replacement person, animal, object, event, or metaphor. If uncertain, keep the source phrase rather than guessing.',
           'Do not omit, summarize, explain, or add facts. Preserve every input key exactly.',
           'Return ONLY one valid JSON object with the exact same keys and translated string values.',
         ].join('\n') },
@@ -71,7 +75,7 @@ async function translateWithCloudflareAI(values: Record<string, string>): Promis
   } catch { return null; }
 }
 async function translateWithMyMemory(_key: string, value: string): Promise<string | null> {
-  const pairs = /[A-Za-z]/.test(value) ? ['autodetect|fa', 'en|fa'] : ['autodetect|fa'];
+  const pairs = /[A-Za-z]/.test(value) ? ['en|fa', 'autodetect|fa'] : ['autodetect|fa'];
   const results = await Promise.all(pairs.map(async langpair => {
     try {
       const params = new URLSearchParams({ q: value, langpair });

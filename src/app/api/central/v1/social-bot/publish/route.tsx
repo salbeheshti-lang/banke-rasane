@@ -197,9 +197,9 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
       {hasArtwork ? <img src={artworkData} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
       {!hasArtwork ? <div style={{ position: 'absolute', top: 0, bottom: 0, left: 90, right: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFF3C4', fontSize: 68, fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
       <div style={{ position: 'absolute', inset: 9, border: '2px solid #D6AE52', display: 'flex' }} />
-      <div style={{ position: 'absolute', bottom: 18, left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 16 }}>
-        <img src={appLogo} style={{ width: 115, height: 40, objectFit: 'contain' }} />
-        <img src={orgLogo} style={{ width: 115, height: 40, objectFit: 'contain' }} />
+      <div style={{ position: 'absolute', bottom: 18, left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 18 }}>
+        <img src={appLogo} style={{ width: 138, height: 48, objectFit: 'contain' }} />
+        <img src={orgLogo} style={{ width: 138, height: 48, objectFit: 'contain' }} />
       </div>
     </div>,
     { width: 1280, height: 720, fonts: [{ name: 'Vazirmatn', data: fontData, weight: 700, style: 'normal' }] },

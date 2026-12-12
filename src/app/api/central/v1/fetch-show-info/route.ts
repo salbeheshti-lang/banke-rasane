@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { fixZwnj } from '@/lib/persian-text';
+import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 export const runtime = 'nodejs';
@@ -43,21 +44,35 @@ const PERSIAN_RE = /[\u0600-\u06FF]/;
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
   if (!description || (PERSIAN_RE.test(description) && !containsCjkText(description))) return;
+
+  // Prefer a dedicated translation engine over the small general-purpose model.
+  try {
+    const translated = await translateWithGoogle(description.slice(0, 5000));
+    if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
+      info.description = fixZwnj(translated.trim());
+      info.descriptionAutoTranslated = true;
+      info.descriptionTranslationProvider = 'google-gtx';
+      return;
+    }
+  } catch { /* try the Workers AI recovery provider */ }
+
   try {
     const env = getCloudflareContext().env as { AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> } };
     if (env.AI && typeof env.AI.run === 'function') {
       const result = await env.AI.run('@cf/ibm-granite/granite-4.0-h-micro', {
         messages: [
           { role: 'system', content: [
-            'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
-            'Translate the given programme description into fluent, natural Persian (فارسی).',
-            'Preserve proper nouns, person names, network names, brand names and numbers exactly.',
-            'Use correct Persian orthography and نیم‌فاصله. Return ONLY the translated Persian text.',
+            'Translate this factual TV programme description into accurate, complete, natural Persian.',
+            'Do not paraphrase creatively, embellish, omit details, or invent facts.',
+            'Translate idioms by meaning, not word-for-word. Never translate a person’s name as a common noun.',
+            'Keep Stephen Colbert, The Daily Show, The Colbert Report, The O’Reilly Factor, President Bush, Bears, and other proper names identifiable.',
+            'Preserve every sentence, joke, quotation, negation, number, and factual relationship.',
+            'Use fluent Persian and correct نیم‌فاصله. Return only the Persian translation.',
           ].join('\\n') },
           { role: 'user', content: description.slice(0, 5000) },
         ],
-        temperature: 0.1,
-        max_tokens: 2500,
+        temperature: 0.05,
+        max_tokens: 3000,
       });
       const translated = typeof result === 'string' ? result
         : typeof result?.response === 'string' ? result.response
@@ -65,62 +80,13 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
       if (translated.trim() && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
         info.description = fixZwnj(translated.trim());
         info.descriptionAutoTranslated = true;
-        info.descriptionTranslationProvider = 'cloudflare-workers-ai';
-        return;
+        info.descriptionTranslationProvider = 'cloudflare-workers-ai-fallback';
       }
     }
-  } catch { /* fall back to the no-key public translator */ }
-  try {
-    const translated = await translateWithGoogle(description.slice(0, 5000));
-    if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
-      info.description = fixZwnj(translated);
-      info.descriptionAutoTranslated = true;
-      info.descriptionTranslationProvider = 'google-gtx-fallback';
-    }
-  } catch { /* preserve the source text if no valid Persian translation is available */ }
+  } catch { /* preserve the original source text when no provider succeeds */ }
   if (containsCjkText(info.description)) info.description = fixZwnj(stripCjkText(info.description));
 }
 
-async function ensurePersianFormat(info: Record<string, any>): Promise<void> {
-  const format = typeof info?.format === 'string' ? info.format.trim() : '';
-  if (!format || (PERSIAN_RE.test(format) && !containsCjkText(format))) return;
-  try {
-    const env = getCloudflareContext().env as { AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> } };
-    if (env.AI && typeof env.AI.run === 'function') {
-      const result = await env.AI.run('@cf/ibm-granite/granite-4.0-h-micro', {
-        messages: [
-          { role: 'system', content: [
-            'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
-            'Translate the programme format and structure into fluent, natural Persian (فارسی).',
-            'Preserve proper nouns, person names, network names, brand names, episode counts and numbers exactly.',
-            'Use correct Persian orthography and نیم‌فاصله. Return ONLY the translated Persian text.',
-          ].join('\n') },
-          { role: 'user', content: format.slice(0, 3500) },
-        ],
-        temperature: 0.1,
-        max_tokens: 1800,
-      });
-      const translated = typeof result === 'string' ? result
-        : typeof result?.response === 'string' ? result.response
-        : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
-      if (translated.trim() && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
-        info.format = fixZwnj(translated.trim());
-        info.formatAutoTranslated = true;
-        info.formatTranslationProvider = 'cloudflare-workers-ai';
-        return;
-      }
-    }
-  } catch { /* fall back to the no-key public translator */ }
-  try {
-    const translated = await translateWithGoogle(format.slice(0, 3500));
-    if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
-      info.format = fixZwnj(translated);
-      info.formatAutoTranslated = true;
-      info.formatTranslationProvider = 'google-gtx-fallback';
-    }
-  } catch { /* preserve the source format if no valid Persian translation is available */ }
-  if (containsCjkText(info.format)) info.format = fixZwnj(stripCjkText(info.format));
-}
 
 // Official programme artwork fallbacks keyed by the requested programme title,
 // never by an IMDb ID that may identify a different show.
@@ -147,7 +113,7 @@ function stripWikipediaMarkup(value: string): string {
 }
 
 function extractWikipediaInfoboxFormat(wikitext: string): string {
-  const aliases = /^(?:format|formats|programme\s*format|program\s*format|broadcast\s*format|genre|type|show\s*type|فرمت|قالب|گونه)$/i;
+  const aliases = /^(?:format|formats|programme\s*format|program\s*format|broadcast\s*format|فرمت|قالب)$/i;
   // Inspect top-level parameters only, so nested list/citation templates do not
   // truncate the value before the next infobox field.
   for (let start = wikitext.indexOf('{{'); start >= 0; start = wikitext.indexOf('{{', start + 2)) {
@@ -190,6 +156,50 @@ function extractWikipediaInfoboxFormat(wikitext: string): string {
       if (value) return value.slice(0, 700);
     }
   }
+  return '';
+}
+
+async function fetchWikipediaInfoboxProgramType(lang: string, pageTitle: string): Promise<string> {
+  try {
+    const endpoint = `https://${lang}.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&titles=${encodeURIComponent(pageTitle)}&format=json&formatversion=2`;
+    const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (!response?.ok) return '';
+    const data = await response.json();
+    const page = Array.isArray(data?.query?.pages) ? data.query.pages[0] : Object.values(data?.query?.pages || {})[0] as any;
+    const revision = page?.revisions?.[0];
+    const wikitext = typeof revision?.slots?.main?.content === 'string'
+      ? revision.slots.main.content
+      : typeof revision?.slots?.main?.['*'] === 'string'
+        ? revision.slots.main['*']
+        : typeof revision?.['*'] === 'string' ? revision['*'] : '';
+    if (!wikitext) return '';
+    for (let start = wikitext.indexOf('{{'); start >= 0; start = wikitext.indexOf('{{', start + 2)) {
+      let depth = 1, cursor = start + 2, segmentStart = cursor;
+      const parameters: string[] = [];
+      while (cursor < wikitext.length) {
+        if (wikitext.startsWith('{{', cursor)) { depth++; cursor += 2; continue; }
+        if (wikitext.startsWith('}}', cursor)) {
+          depth--;
+          if (depth === 0) { if (segmentStart < cursor) parameters.push(wikitext.slice(segmentStart, cursor)); break; }
+          cursor += 2; continue;
+        }
+        if (wikitext[cursor] === '|' && depth === 1) {
+          if (segmentStart < cursor) parameters.push(wikitext.slice(segmentStart, cursor));
+          segmentStart = cursor + 1;
+        }
+        cursor++;
+      }
+      if (!parameters.length || !/^infobox(?:\\s|$)/i.test(parameters.shift()!.trim())) continue;
+      for (const parameter of parameters) {
+        const equals = parameter.indexOf('=');
+        if (equals < 0) continue;
+        const key = parameter.slice(0, equals).replace(/<!--([\\s\\S]*?)-->/g, '').trim();
+        if (!/^(?:type|show\\s*type|programme\\s*type|program\\s*type|genre|kind|گونه|نوع(?:\\s*برنامه)?)$/i.test(key)) continue;
+        const value = stripWikipediaMarkup(parameter.slice(equals + 1));
+        if (value) return value.slice(0, 400);
+      }
+    }
+  } catch { /* optional classification evidence */ }
   return '';
 }
 
@@ -287,6 +297,10 @@ async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, an
     const candidates: any[] = [];
     for (const match of scripts) { try { const parsed = JSON.parse(match[1]); if (Array.isArray(parsed)) candidates.push(...parsed); else if (Array.isArray(parsed?.['@graph'])) candidates.push(...parsed['@graph']); else candidates.push(parsed); } catch { /* ignore malformed JSON-LD */ } }
     const record = candidates.find((item) => { const types = Array.isArray(item?.['@type']) ? item['@type'] : [item?.['@type']]; return types.some((type: string) => /Movie|TVSeries|TVEpisode|TVMiniSeries|CreativeWork/i.test(String(type || ''))) && item?.name; }) || candidates.find((item) => item?.name);
+    if (record) {
+      const schemaTypes = Array.isArray(record?.['@type']) ? record['@type'] : [record?.['@type']];
+      result.imdbContentType = schemaTypes.filter(Boolean).map(String).join(', ');
+    }
     const meta = (property: string) => {
       const a = html.match(new RegExp("<meta[^>]+(?:property|name)=[\"']" + property + "[\"'][^>]+content=[\"']([^\"']*)[\"']", 'i'));
       const b = html.match(new RegExp("<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+(?:property|name)=[\"']" + property + "[\"']", 'i'));
@@ -525,6 +539,24 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
  * Collect independent, title-matched reference evidence for the smart reviewer.
  * Broad/ambiguous search hits are excluded to avoid facts from similarly named shows.
  */
+function applyProgramStructure(info: Record<string, any>): void {
+  const evidence = info?.research?.facts || {};
+  const structure = inferProgramStructure({
+    imdbContentType: info.imdbContentType,
+    imdbGenres: info.genres,
+    tvmazeType: evidence.tvmazeType,
+    tvmazeGenres: evidence.tvmazeGenres,
+    wikipediaType: evidence.wikipediaType,
+  });
+  // This is the broad programme form, never the archive's user-defined category.
+  if (structure) {
+    info.format = structure.label;
+    info.isFilm = structure.isFilm;
+  } else {
+    delete info.format;
+  }
+}
+
 async function fetchProgramResearch(title: string): Promise<{ sources: any[]; facts: Record<string, string> }> {
   const query = cleanQuery(title);
   const sources: any[] = [];
@@ -578,6 +610,8 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
           evidenceNote: 'Structured entry from the public TVmaze catalogue; verify regional titles and dates against another source.',
         });
         facts.tvmazeUrl = String(show.url);
+        if (show.type) facts.tvmazeType = String(show.type);
+        if (Array.isArray(show.genres) && show.genres.length) facts.tvmazeGenres = show.genres.join(', ');
       }
     }
   } catch { /* continue with independent sources */ }
@@ -603,6 +637,8 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
       const extract = String(summary?.extract || '').trim();
       const url = String(summary?.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, '_'))}`);
       const programmeFormat = await fetchWikipediaFormat(lang, String(page.title));
+      const programmeType = await fetchWikipediaInfoboxProgramType(lang, String(page.title));
+      if (programmeType) facts.wikipediaType = programmeType;
       const programmeFormatSection = await fetchWikipediaSectionText(lang, String(page.title), [
         'Format', 'Programme format', 'Program format', 'Format and structure', 'Format and production', 'Format and content',
       ]);
@@ -1017,12 +1053,6 @@ export async function POST(request: NextRequest) {
             const intro = await fetchWikipediaIntro(lang, pageTitle);
             if (!info.description && intro) info.description = intro;
             else if (!info.description && d.extract) info.description = d.extract;
-            if (!info.format) {
-              const formatSection = await fetchWikipediaSectionText(lang, pageTitle, [
-                'Format', 'Programme format', 'Program format', 'Format and structure', 'Format and production', 'Format and content',
-              ]);
-              info.format = formatSection || await fetchWikipediaFormat(lang, pageTitle);
-            }
             if (!info.programImage) {
               const programmeImage = d.originalimage?.source || d.thumbnail?.source;
               if (programmeImage) {
@@ -1063,12 +1093,6 @@ export async function POST(request: NextRequest) {
             evidenceNote: 'Structured OMDb record retrieved by exact IMDb title ID; no API credential is included in the source URL.',
           });
         }
-        if (info.research?.facts?.wikipediaFormatSection) {
-          info._formatSectionText = String(info.research.facts.wikipediaFormatSection);
-          info.format = info._formatSectionText;
-        } else if (!info.format) {
-          info.format = String(info.research?.facts?.wikipediaFormat || '').trim();
-        }
         if (info.decorImageSource) {
           info.research.sources.push({
             type: 'wikimedia_commons_decor',
@@ -1078,10 +1102,8 @@ export async function POST(request: NextRequest) {
           });
         }
       }
+      applyProgramStructure(info);
       await ensurePersianDescription(info);
-      await ensurePersianFormat(info);
-      if (info._formatSectionText && info.format) info.description = [info.description, info.format].filter(Boolean).join('\n\n');
-      delete info._formatSectionText;
       return NextResponse.json({ info });
     }
 
@@ -1215,13 +1237,8 @@ export async function POST(request: NextRequest) {
           const d = await r.json();
           if (d.title) info.title = d.title;
           const intro = await fetchWikipediaIntro(lang, pageTitle);
-          const formatSection = await fetchWikipediaSectionText(lang, pageTitle, [
-            'Format', 'Programme format', 'Program format', 'Format and structure', 'Format and production', 'Format and content',
-          ]);
           const baseDescription = intro || d.extract || '';
           info.description = baseDescription;
-          if (formatSection) info._formatSectionText = formatSection;
-          info.format = formatSection || await fetchWikipediaFormat(lang, pageTitle);
           if (d.originalimage?.source) { info.programImage = d.originalimage.source; info.image = d.originalimage.source; }
           else if (d.thumbnail?.source) { info.programImage = d.thumbnail.source; info.image = d.thumbnail.source; }
           info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
@@ -1287,12 +1304,6 @@ export async function POST(request: NextRequest) {
           evidenceNote: 'Structured OMDb record retrieved by exact IMDb title ID; no API credential is included in the source URL.',
         });
       }
-      if (info.research?.facts?.wikipediaFormatSection) {
-        info._formatSectionText = String(info.research.facts.wikipediaFormatSection);
-        info.format = info._formatSectionText;
-      } else if (!info.format) {
-        info.format = String(info.research?.facts?.wikipediaFormat || '').trim();
-      }
       // Attach first-party IMDb page metadata as a typed, field-level evidence
       // source. This is intentionally separate from curated emergency copy.
       if (typeof imdbEvidenceText !== 'undefined' && imdbEvidenceText) {
@@ -1324,10 +1335,8 @@ export async function POST(request: NextRequest) {
         });
       }
     }
+    applyProgramStructure(info);
     await ensurePersianDescription(info);
-    await ensurePersianFormat(info);
-    if (info._formatSectionText && info.format) info.description = [info.description, info.format].filter(Boolean).join('\n\n');
-    delete info._formatSectionText;
     return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v2' } });
   } catch (e) {
     return NextResponse.json({ error: 'خطا در دریافت اطلاعات' }, { status: 500 });

@@ -3,16 +3,20 @@ import { fixZwnj } from '@/lib/persian-text';
 const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
 
 /**
- * Independent provider fallback for Worker and Node runtimes. Try Google's
- * auto-detection first, then an explicit English source and the alternate
- * Google host. Accept only Persian output; never silently accept an echo.
+ * Independent provider fallback for Worker and Node runtimes. Prefer an explicit
+ * English source for Latin-only text; otherwise use Google's auto-detection. Accept only Persian output; never silently accept an echo.
  */
 export async function translateWithGoogle(value: string): Promise<string | null> {
-  const endpoints = [
-    { host: 'https://translate.googleapis.com/translate_a/single', source: 'auto' },
-    { host: 'https://translate.googleapis.com/translate_a/single', source: 'en' },
-    { host: 'https://translate.google.com/translate_a/single', source: 'auto' },
-  ];
+  const endpoints = /[A-Za-z]/.test(value) && !/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/.test(value)
+    ? [
+        { host: 'https://translate.googleapis.com/translate_a/single', source: 'en' },
+        { host: 'https://translate.googleapis.com/translate_a/single', source: 'auto' },
+        { host: 'https://translate.google.com/translate_a/single', source: 'auto' },
+      ]
+    : [
+        { host: 'https://translate.googleapis.com/translate_a/single', source: 'auto' },
+        { host: 'https://translate.google.com/translate_a/single', source: 'auto' },
+      ];
 
   const attempts = await Promise.all(endpoints.map(async (endpoint) => {
     try {
