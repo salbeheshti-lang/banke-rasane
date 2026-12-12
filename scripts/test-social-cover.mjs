@@ -160,8 +160,10 @@ assert(publishRouteSource.includes("'/fonts/Vazirmatn-Bold.ttf'") && !publishRou
 assert(publishRouteSource.includes('new URL(request.url).origin') && !publishRouteSource.includes('bankresaneh-assets.invalid'),
   'cover static assets must fall back to the real QA Worker origin instead of an unreachable reserved hostname');
 assert(publishRouteSource.includes('catch { artwork = null; }') &&
-  publishRouteSource.includes('no-photo fallback with the programme name'),
-  'temporary B2 artwork retrieval failures must fall back to the official branded cover instead of aborting publication');
+  publishRouteSource.includes('const hasArtwork = Boolean(artworkData)') &&
+  publishRouteSource.includes("!hasArtwork ? <div") &&
+  publishRouteSource.includes("const title = String(show.name || 'برنامه منتخب')"),
+  'temporary B2 artwork retrieval failures must fall back to the official branded cover with the programme name instead of aborting publication');
 assert(publishRouteSource.includes("detail=' + errorDetail") &&
   publishRouteSource.includes("replace(/https?:\\/\\/\\S+/gi, '[url]')"),
   'cover failures must record a sanitized technical reason without leaking signed URLs or bot tokens');
