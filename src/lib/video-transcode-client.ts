@@ -107,7 +107,8 @@ async function createLogoStrip(): Promise<Blob> {
   const appHeight = appBounds.height * appScale;
   const orgHeight = orgBounds.height * orgScale;
   const rowHeight = Math.max(appHeight, orgHeight);
-  const left = (width - appWidth - orgWidth) / 2;
+  const opticalOverlap = 10;
+  const left = (width - appWidth - orgWidth + opticalOverlap) / 2;
   const top = height - bottom - rowHeight;
   const lockup = document.createElement('canvas');
   lockup.width = width;
@@ -117,7 +118,7 @@ async function createLogoStrip(): Promise<Blob> {
   ctx.drawImage(appLogo, appBounds.x, appBounds.y, appBounds.width, appBounds.height,
     left, top + (rowHeight - appHeight) / 2, appWidth, appHeight);
   ctx.drawImage(organizationLogo, orgBounds.x, orgBounds.y, orgBounds.width, orgBounds.height,
-    left + appWidth, top + (rowHeight - orgHeight) / 2, orgWidth, orgHeight);
+    left + appWidth - opticalOverlap, top + (rowHeight - orgHeight) / 2, orgWidth, orgHeight);
   return new Promise((resolve, reject) => {
     lockup.toBlob((blob) => blob ? resolve(blob) : reject(new Error('تولید لوگوی ویدئو ناموفق بود')), 'image/png');
   });
