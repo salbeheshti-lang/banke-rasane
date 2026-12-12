@@ -1,32 +1,65 @@
-# Backblaze B2 media storage — QA integration
+# Backblaze B2 — durable media storage
 
-## Current runtime boundary
+## Production architecture
 
-The current Cloudflare Worker is a frontend/API proxy. Requests to `/api/*` are forwarded to the Bun API configured by `BANKRESANEH_API_BASE` (currently the Render preview API). The media storage adapter therefore runs in the Bun API process in this interim integration.
+- Cloudflare D1 (`bankresaneh-central`) is the permanent source of truth for programme records, users, permissions, settings, activity and media metadata.
+- Backblaze B2 is the permanent object store for images, videos, PDFs, documents, exports and backups.
+- The Cloudflare Worker uses `src/lib/central-b2.ts` for central media operations.
+- The Render API is stateless and must use the same production B2 bucket for any media API operations. It must not depend on container-local files or a Render disk.
+- PWA, EXE and APK clients never contain B2 credentials. They access media through authenticated application APIs and short-lived signed URLs.
 
-**Do not add B2 credentials to the Cloudflare Worker yet.** The Worker does not execute this adapter, and its variables are not automatically forwarded to Render. For the current adapter, the B2 values belong in the environment of the API service that runs `mini-services/api-service/index.js`. When the API itself is moved into the Worker, the same configuration will be moved to Worker secrets as part of that cutover.
+## Separate buckets
 
-## Environment names
-
-| Name | Purpose | Secret |
+| Environment | Bucket | Purpose |
 |---|---|---|
-| `B2_ENDPOINT` | `https://s3.us-east-005.backblazeb2.com` | No |
-| `B2_BUCKET` | `bankresaneh-media-test` | No |
-| `B2_REGION` | `us-east-005` | No |
-| `B2_KEY_ID` | Backblaze application key ID | Yes |
-| `B2_APPLICATION_KEY` | Backblaze application key secret | Yes |
+| QA | `bankresaneh-media-test` | Test data only; never production media |
+| Production | `bankresaneh-media-prod` | Permanent production media |
 
-Never place either credential in client code, PWA/EXE/APK configuration, logs, screenshots, Git commits or chat messages.
+The production bucket name is declared in configuration but must be created in Backblaze in region `us-east-005` before production is enabled. Do not point production at the QA bucket.
 
-## Adapter behavior
+## Configuration
 
-- Uses Backblaze's S3-compatible API and AWS Signature Version 4 signing.
-- Stores objects under `media/<category>/<uuid>.<extension>`.
-- Keeps the application's existing media API shape and stable `/api/media/<uuid>` URLs.
-- Supports upload, metadata lookup, full download, byte-range download, manifest, usage stats and delete.
-- Keeps the existing local filesystem adapter as the default when no B2 environment variables are present.
-- If any B2 variable is supplied, B2 mode is selected and startup fails closed when required configuration is incomplete; it does not silently fall back to local storage.
+Non-secret Cloudflare Worker variables in the root `wrangler.jsonc`:
 
-## QA safety
+| Name | Production value |
+|---|---|
+| `B2_ENDPOINT` | `https://s3.us-east-005.backblazeb2.com` |
+| `B2_BUCKET` | `bankresaneh-media-prod` |
+| `B2_REGION` | `us-east-005` |
 
-Do not configure credentials or switch the QA API to B2 until the adapter tests and a real-bucket smoke test pass. Do not copy or migrate existing archive media yet. First validate upload, HEAD, full GET, range GET, manifest/checksum, delete, quota accounting and recovery against the dedicated test bucket. Keep the existing local/DB media untouched until parity and restore checks pass.
+Create bucket-restricted application keys for production. Configure the following secrets in Cloudflare Worker secrets and in the Render Main API service environment. Use separate application keys for the two runtimes, both restricted to the production bucket:
+
+- `B2_KEY_ID`
+- `B2_APPLICATION_KEY`
+
+Never put credentials in Git, source code, PWA/EXE/APK configuration, logs, screenshots or chat messages. The Render Blueprint declares the secret names with `sync: false`; values must be entered in the Render service's secret environment.
+
+## No temporary production fallback
+
+The API local filesystem adapter is available only in development/test environments. In `NODE_ENV=production`, startup fails closed if B2 is not fully configured. Partial B2 configuration also fails closed. This prevents uploads from appearing successful while writing to an ephemeral container filesystem.
+
+Do not attach a Render disk as a substitute for B2. A Render restart, redeploy or instance replacement must not affect durable user data.
+
+## 100 GiB application quota
+
+The application's 100 GiB limit is an application-level storage quota, not a guarantee that Backblaze storage or transactions are free. Monitor actual B2 usage and billing separately. Enforce the quota through the central media service rather than independently per device.
+
+## Backup and recovery requirements
+
+1. Keep D1 Time Travel enabled and take a named restore checkpoint before every schema migration or bulk import.
+2. Export a separate SQL backup of application tables and verify its integrity; FTS indexes may be rebuilt from source records.
+3. Keep B2 object metadata in D1, including object key, size, MIME type and SHA-256.
+4. Before migration, copy objects without deleting the source, then verify every destination object by size and SHA-256.
+5. Keep a recoverable B2 backup/version policy. Do not configure lifecycle rules that permanently delete current objects or previous versions needed for recovery.
+6. Never delete or overwrite the source dataset until counts, IDs, field-level hashes and media checksums match and the user explicitly approves cutover.
+
+## Go-live gate
+
+Production migration and Worker deployment remain blocked until:
+- the production bucket exists in the declared region;
+- separate bucket-restricted keys are configured in Cloudflare and Render;
+- B2 upload, read, range-read, metadata/checksum verification and delete tests pass against the production bucket;
+- D1 backup checkpoint and restore procedure are verified;
+- the production D1 schema migration has been reviewed and explicitly approved.
+
+QA credentials and the QA bucket must never be reused for production.
