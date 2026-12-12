@@ -84,6 +84,9 @@ interface TalkShow {
   country?: string;
   isFilm?: boolean;
   tags?: string[];
+  topicTags?: string[];
+  purposeTags?: string[];
+  featureTags?: string[];
   images?: string[]; // Decor / studio photos (legacy field retained).
   programImages?: string[]; // Programme posters and promotional artwork.
   programLogo?: string;
