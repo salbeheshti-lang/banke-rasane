@@ -1,12 +1,13 @@
-# Backblaze B2 — durable media storage
+# Durable Cloudflare D1 + Backblaze B2 storage
 
 ## Production architecture
 
-- Cloudflare D1 (`bankresaneh-central`) is the permanent source of truth for programme records, users, permissions, settings, activity and media metadata.
-- Backblaze B2 is the permanent object store for images, videos, PDFs, documents, exports and backups.
-- The Cloudflare Worker uses `src/lib/central-b2.ts` for central media operations.
-- The Render API is stateless and must use the same production B2 bucket for any media API operations. It must not depend on container-local files or a Render disk.
-- PWA, EXE and APK clients never contain B2 credentials. They access media through authenticated application APIs and short-lived signed URLs.
+- **Cloudflare Worker** runs the hosted application API, authentication and application logic. The Main Worker must not proxy normal application requests to Render.
+- **Cloudflare D1** (`bankresaneh-central`) is the permanent source of truth for programme records, users, roles, permissions, settings, activity, report configuration and media metadata.
+- **Backblaze B2** (`bankresaneh-media-prod`) is the permanent object store for images, videos, PDFs, genre attachments, exports and backups.
+- PWA, EXE and APK clients never contain B2 credentials. They access data through the application API and media through Worker routes backed by B2.
+- The Bun API service remains available for local/desktop mode and explicitly selected self-hosted servers. It is not the Main Cloudflare data plane and must not be used as the production D1/B2 storage layer.
+- The catch-all API proxy is fail-closed on the Main Worker: if a route has not been implemented on the Worker, it returns an error rather than silently sending the request to a Render service.
 
 ## Separate buckets
 
@@ -15,30 +16,37 @@
 | QA | `bankresaneh-media-test` | Test data only; never production media |
 | Production | `bankresaneh-media-prod` | Permanent production media |
 
-The production bucket name is declared in configuration but must be created in Backblaze in region `us-east-005` before production is enabled. Do not point production at the QA bucket.
+The production bucket is private and uses region `us-east-005`. Do not point production at the QA bucket.
 
-## Configuration
+## Main Worker configuration
 
-Non-secret Cloudflare Worker variables in the root `wrangler.jsonc`:
+Non-secret bindings in the root `wrangler.jsonc`:
 
 | Name | Production value |
 |---|---|
+| `BANKRESANEH_DB_NAME` | `bankresaneh-central` |
 | `B2_ENDPOINT` | `https://s3.us-east-005.backblazeb2.com` |
 | `B2_BUCKET` | `bankresaneh-media-prod` |
 | `B2_REGION` | `us-east-005` |
 
-Create bucket-restricted application keys for production. Configure the following secrets in Cloudflare Worker secrets and in the Render Main API service environment. Use separate application keys for the two runtimes, both restricted to the production bucket:
+The Main Worker must not define `BANKRESANEH_API_BASE` pointing to Render. The QA environment is separate and must retain its own D1 database and test bucket until QA cutover is approved.
+
+Create bucket-restricted production application keys and configure these Worker secrets:
 
 - `B2_KEY_ID`
 - `B2_APPLICATION_KEY`
+- `BANKRESANEH_AUTH_PEPPER` — exactly 32 random bytes encoded as 64 hexadecimal characters.
+- `BANKRESANEH_SOCIAL_ENCRYPTION_KEY` — exactly 32 random bytes encoded as 64 hexadecimal characters.
 
-Never put credentials in Git, source code, PWA/EXE/APK configuration, logs, screenshots or chat messages. The Render Blueprint declares the secret names with `sync: false`; values must be entered in the Render service's secret environment.
+The Main D1 currently contains a legacy scrypt verifier that can be migrated to the peppered verifier on first successful login. Use one stable production pepper and never rotate it without a planned password-verifier migration. Main D1 currently has no encrypted social bot credentials; set the social encryption key before configuring any production bot.
+
+Never put credentials in Git, source code, PWA/EXE/APK configuration, logs, screenshots or chat messages. Do not copy QA encryption/auth secrets into Main by assumption; Main gets its own stable secrets.
 
 ## No temporary production fallback
 
-The API local filesystem adapter is available only in development/test environments. In `NODE_ENV=production`, startup fails closed if B2 is not fully configured. Partial B2 configuration also fails closed. This prevents uploads from appearing successful while writing to an ephemeral container filesystem.
+The central media adapter requires complete B2 configuration. Production media must fail closed if B2 is unavailable; it must never silently write to a Render container, local filesystem, or D1 BLOB column.
 
-Do not attach a Render disk as a substitute for B2. A Render restart, redeploy or instance replacement must not affect durable user data.
+The Main Worker handles authentication against D1 and media against B2. Render restarts, redeploys or instance replacement must not affect production records or files.
 
 ## 100 GiB application quota
 
@@ -56,8 +64,9 @@ The application's 100 GiB limit is an application-level storage quota, not a gua
 ## Go-live gate
 
 Production migration and Worker deployment remain blocked until:
-- the production bucket exists in the declared region;
-- separate bucket-restricted keys are configured in Cloudflare and Render;
+- Main Worker has the correct Main D1 binding and production B2 endpoint/bucket/region;
+- separate production B2 keys, auth pepper and social encryption key are configured as Worker secrets;
+- Main API routes use D1 directly and the catch-all does not proxy to Render;
 - B2 upload, read, range-read, metadata/checksum verification and delete tests pass against the production bucket;
 - D1 backup checkpoint and restore procedure are verified;
 - the production D1 schema migration has been reviewed and explicitly approved.
