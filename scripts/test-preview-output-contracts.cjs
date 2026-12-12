@@ -35,7 +35,7 @@ assert.ok(reportCategory.includes('0-9۰-۹٠-٩') && reportCategory.includes("s
 assert.ok(pdfClient.includes('cleanReportCategory') && pdfClient.includes('cleanCategory(show.category)'), 'Browser PDF detailed rows use the shared category cleaner');
 assert.ok(pdfRoute.includes('cleanReportCategory'), 'Server PDF uses the shared category cleaner for summaries and detail rows');
 assert.ok(socialText.includes('0-9۰-۹٠-٩'), 'Social captions strip all category numeral systems');
-assert.ok(page.includes('show.category.replace') && page.includes('0-9۰-۹٠-٩'), 'Archive cards strip Persian category numbering');
+assert.ok(page.includes('cleanReportCategory(show.category)') && page.includes("import { cleanReportCategory } from '@/lib/report-category'"), 'Archive cards and category labels use the shared Persian-aware category cleaner');
 assert.ok(page.includes("import { cleanReportCategory } from '@/lib/report-category'") && page.includes('cleanReportCategory(s.category || \'\')') && page.includes('cleanReportCategory(show.category || \'\')'), 'Excel overview and detail report categories use the shared cleaner');
 assert.ok(page.includes('resolveOrganizationLogo'), 'Social cover preview falls back to the official organization logo');
 const sendLogoBlock = page.slice(page.indexOf('let organizationLogoImage'), page.indexOf('// ── Compose the cinematic 16:9 cover'));
