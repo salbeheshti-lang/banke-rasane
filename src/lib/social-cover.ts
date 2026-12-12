@@ -163,14 +163,14 @@ function drawOfficialPublishLockup(
   const orgWidth = orgBounds.width * orgScale;
   const appHeight = appBounds.height * appScale;
   const orgHeight = orgBounds.height * orgScale;
-  const opticalOverlap = 10 * scaleFactor;
+  const opticalOverlap = 0;
   const totalWidth = appWidth + orgWidth - opticalOverlap;
   const left = (width - totalWidth) / 2;
   const top = height - bottom - Math.max(appHeight, orgHeight);
   ctx.drawImage(appLogo, appBounds.x, appBounds.y, appBounds.width, appBounds.height,
     left, top + (Math.max(appHeight, orgHeight) - appHeight) / 2, appWidth, appHeight);
   ctx.drawImage(organizationLogo, orgBounds.x, orgBounds.y, orgBounds.width, orgBounds.height,
-    left + appWidth - opticalOverlap, top + (Math.max(appHeight, orgHeight) - orgHeight) / 2, orgWidth, orgHeight);
+    left + appWidth, top + (Math.max(appHeight, orgHeight) - orgHeight) / 2, orgWidth, orgHeight);
 }
 
 /** Render the exact fixed-slot logo row used by the central Cloudflare cover. */
