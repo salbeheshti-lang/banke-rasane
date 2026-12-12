@@ -11,6 +11,7 @@ const result = serializeCentralShow({
   images: ['https://example.invalid/cover.jpg'],
   isFilm: true,
   decorIncluded: false,
+  format: 'تاک‌شو',
 });
 assert.ok(result, 'valid show payload should serialize');
 assert.equal(result.num, 2048);
@@ -19,6 +20,7 @@ assert.equal(result.object.program_analysis, 'تحلیل ساختاری');
 assert.equal(result.object.program_images, JSON.stringify(['https://example.invalid/program.jpg']));
 assert.equal(result.object.images, JSON.stringify(['https://example.invalid/cover.jpg']));
 assert.equal(result.object.is_film, 1);
+assert.equal(result.object.format, 'تاک‌شو');
 assert.equal(result.object.decor_included, 0);
 assert.equal(result.object.program_logo_index, -1);
 
@@ -28,12 +30,14 @@ const changed = centralShowChangedFields(
 );
 assert.ok(changed.includes('name'));
 assert.ok(changed.includes('operationalCapacity'));
+assert.ok(changed.includes('format'));
 assert.equal(serializeCentralShow({ num: 0, name: 'نامعتبر' }), null);
 assert.equal(serializeCentralShow({ num: 2, name: ' ' }), null);
 assert.equal(centralShowRevisionColumn('operationalCapacity'), 'operational_capacity');
 assert.equal(centralShowRevisionColumn('programImages'), 'program_images');
 assert.equal(centralShowRevisionColumn('isFilm'), 'is_film');
 assert.equal(centralShowRevisionColumn('decorIncluded'), 'decor_included');
+assert.equal(centralShowRevisionColumn('format'), 'format');
 assert.equal(centralShowRevisionColumn('images'), 'images');
 assert.equal(centralShowRevisionColumn('password'), null);
 assert.equal(centralShowRevisionColumn('imageKey'), null);

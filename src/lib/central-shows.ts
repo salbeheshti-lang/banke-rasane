@@ -90,7 +90,7 @@ export const CENTRAL_SHOW_REVISION_FIELDS = [
   'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
   'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa',
   'operationalCapacity', 'programAnalysis', 'youtube', 'imdb', 'wikipedia',
-  'socialPost', 'images', 'programImages', 'videos', 'tags', 'isFilm',
+  'socialPost', 'images', 'programImages', 'videos', 'tags', 'isFilm', 'format',
   'country', 'decorIncluded',
 ] as const;
 
