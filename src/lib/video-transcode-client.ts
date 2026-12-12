@@ -71,30 +71,53 @@ async function loadVideoAppLogo(): Promise<HTMLImageElement> {
 }
 
 /** Video-only branding: two independent official marks, side by side at bottom centre. */
+function getVisibleLogoBounds(logo: HTMLImageElement) {
+  const scan = document.createElement('canvas');
+  scan.width = logo.naturalWidth;
+  scan.height = logo.naturalHeight;
+  const scanContext = scan.getContext('2d', { willReadFrequently: true });
+  if (!scanContext) throw new Error('خواندن محدودهٔ لوگوی رسمی ممکن نشد');
+  scanContext.drawImage(logo, 0, 0);
+  const { data, width, height } = scanContext.getImageData(0, 0, scan.width, scan.height);
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (data[(y * width + x) * 4 + 3] > 8) {
+      minX = Math.min(minX, x); minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+    }
+  }
+  if (maxX < minX || maxY < minY) throw new Error('لوگوی رسمی کاملاً شفاف است');
+  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+}
+
+/** Video-only branding: trim transparent source margins and join visible marks edge-to-edge. */
 async function createLogoStrip(): Promise<Blob> {
   const [appLogo, organizationLogo] = await Promise.all([loadVideoAppLogo(), loadOrganizationLogo()]);
   const width = 1280;
   const height = 720;
-  const slotWidth = 150;
-  const slotHeight = 54;
-  const gap = 0;
+  const maxLogoWidth = 150;
+  const maxLogoHeight = 54;
   const bottom = 18;
-  const totalWidth = slotWidth * 2 + gap;
-  const left = (width - totalWidth) / 2;
-  const top = height - bottom - slotHeight;
+  const appBounds = getVisibleLogoBounds(appLogo);
+  const orgBounds = getVisibleLogoBounds(organizationLogo);
+  const appScale = Math.min(maxLogoWidth / appBounds.width, maxLogoHeight / appBounds.height);
+  const orgScale = Math.min(maxLogoWidth / orgBounds.width, maxLogoHeight / orgBounds.height);
+  const appWidth = appBounds.width * appScale;
+  const orgWidth = orgBounds.width * orgScale;
+  const appHeight = appBounds.height * appScale;
+  const orgHeight = orgBounds.height * orgScale;
+  const rowHeight = Math.max(appHeight, orgHeight);
+  const left = (width - appWidth - orgWidth) / 2;
+  const top = height - bottom - rowHeight;
   const lockup = document.createElement('canvas');
   lockup.width = width;
   lockup.height = height;
   const ctx = lockup.getContext('2d');
   if (!ctx) throw new Error('آماده‌سازی لوگوهای ویدئو ممکن نشد');
-  const drawContained = (logo: HTMLImageElement, x: number) => {
-    const scale = Math.min(slotWidth / logo.naturalWidth, slotHeight / logo.naturalHeight);
-    const drawWidth = logo.naturalWidth * scale;
-    const drawHeight = logo.naturalHeight * scale;
-    ctx.drawImage(logo, x + (slotWidth - drawWidth) / 2, top + (slotHeight - drawHeight) / 2, drawWidth, drawHeight);
-  };
-  drawContained(appLogo, left);
-  drawContained(organizationLogo, left + slotWidth + gap);
+  ctx.drawImage(appLogo, appBounds.x, appBounds.y, appBounds.width, appBounds.height,
+    left, top + (rowHeight - appHeight) / 2, appWidth, appHeight);
+  ctx.drawImage(organizationLogo, orgBounds.x, orgBounds.y, orgBounds.width, orgBounds.height,
+    left + appWidth, top + (rowHeight - orgHeight) / 2, orgWidth, orgHeight);
   return new Promise((resolve, reject) => {
     lockup.toBlob((blob) => blob ? resolve(blob) : reject(new Error('تولید لوگوی ویدئو ناموفق بود')), 'image/png');
   });
