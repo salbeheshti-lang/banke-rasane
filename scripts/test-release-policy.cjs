@@ -122,7 +122,7 @@ assert(page.includes('if (!canPublishOfficial)') && page.includes('انتشار 
 assert(!/localStorage\.setItem\(BOT_CONFIG_KEY/.test(page), 'bot tokens must not be stored in browser localStorage');
 
 
-assert(!centralPublish.includes('report_logo_media') && centralPublish.includes("loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl)") && centralPublish.includes('const orgLogo = staticOrgLogo'), 'central Cloudflare publishing must use the official organization asset, not the report-export logo');
+assert(!centralPublish.includes('report_logo_media') && centralPublish.includes("loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl)") && centralPublish.includes('const orgLogo = orgMark.dataUrl'), 'central Cloudflare publishing must use the official organization asset, not the report-export logo');
 assert(centralPublish.includes('category: row.category') && centralPublish.includes('descriptionFa, format, operational_capacity'), 'central Cloudflare captions must build the category section from the saved programme category');
 const pngTrim = read('src/lib/trim-transparent-png.ts');
 assert(pngTrim.includes('new DecompressionStream(\'deflate\')') && pngTrim.includes('new CompressionStream(\'deflate\')') && pngTrim.includes('if (pixels[(y * width + x) * 4 + 3] > 8)'), 'central publisher must physically crop transparent PNG pixels before laying out logos');
