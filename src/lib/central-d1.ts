@@ -124,6 +124,9 @@ export function centralRowToShow(row: Record<string, unknown>) {
   const programImages = parseJsonArray(row.program_images);
   const videos = parseJsonArray(row.videos);
   const tags = parseJsonArray(row.tags).map(fa);
+  const topicTags = parseJsonArray(row.topic_tags).map(fa);
+  const purposeTags = parseJsonArray(row.purpose_tags).map(fa);
+  const featureTags = parseJsonArray(row.feature_tags).map(fa);
   const logoIndex = Number(row.program_logo_index);
   return {
     num: Number(row.num),
@@ -153,6 +156,9 @@ export function centralRowToShow(row: Record<string, unknown>) {
     programImages,
     videos,
     tags,
+    topicTags,
+    purposeTags,
+    featureTags,
     programLogo: Number.isInteger(logoIndex) && logoIndex >= 0 ? (images[logoIndex] || '') : '',
     decorIncluded: row.decor_included == null ? undefined : Boolean(row.decor_included),
     isFilm: Boolean(row.is_film),

@@ -12,6 +12,9 @@ const result = serializeCentralShow({
   isFilm: true,
   decorIncluded: false,
   format: 'تاک‌شو',
+  topicTags: ['تاریخی', 'سیاسی'],
+  purposeTags: ['آموزشی'],
+  featureTags: ['پخش زنده', 'رصد عمیق'],
 });
 assert.ok(result, 'valid show payload should serialize');
 assert.equal(result.num, 2048);
@@ -21,6 +24,9 @@ assert.equal(result.object.program_images, JSON.stringify(['https://example.inva
 assert.equal(result.object.images, JSON.stringify(['https://example.invalid/cover.jpg']));
 assert.equal(result.object.is_film, 1);
 assert.equal(result.object.format, 'تاک‌شو');
+assert.equal(result.object.topic_tags, JSON.stringify(['تاریخی', 'سیاسی']));
+assert.equal(result.object.purpose_tags, JSON.stringify(['آموزشی']));
+assert.equal(result.object.feature_tags, JSON.stringify(['پخش زنده', 'رصد عمیق']));
 assert.equal(result.object.decor_included, 0);
 assert.equal(result.object.program_logo_index, -1);
 
@@ -31,6 +37,9 @@ const changed = centralShowChangedFields(
 assert.ok(changed.includes('name'));
 assert.ok(changed.includes('operationalCapacity'));
 assert.ok(changed.includes('format'));
+assert.ok(changed.includes('topicTags'));
+assert.ok(changed.includes('purposeTags'));
+assert.ok(changed.includes('featureTags'));
 assert.equal(serializeCentralShow({ num: 0, name: 'نامعتبر' }), null);
 assert.equal(serializeCentralShow({ num: 2, name: ' ' }), null);
 assert.equal(centralShowRevisionColumn('operationalCapacity'), 'operational_capacity');
@@ -38,6 +47,9 @@ assert.equal(centralShowRevisionColumn('programImages'), 'program_images');
 assert.equal(centralShowRevisionColumn('isFilm'), 'is_film');
 assert.equal(centralShowRevisionColumn('decorIncluded'), 'decor_included');
 assert.equal(centralShowRevisionColumn('format'), 'format');
+assert.equal(centralShowRevisionColumn('topicTags'), 'topic_tags');
+assert.equal(centralShowRevisionColumn('purposeTags'), 'purpose_tags');
+assert.equal(centralShowRevisionColumn('featureTags'), 'feature_tags');
 assert.equal(centralShowRevisionColumn('images'), 'images');
 assert.equal(centralShowRevisionColumn('password'), null);
 assert.equal(centralShowRevisionColumn('imageKey'), null);

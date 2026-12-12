@@ -84,6 +84,9 @@ interface TalkShow {
   country?: string;
   isFilm?: boolean;
   tags?: string[];
+  topicTags?: string[];
+  purposeTags?: string[];
+  featureTags?: string[];
   images?: string[]; // Decor / studio photos (legacy field retained).
   programImages?: string[]; // Programme posters and promotional artwork.
   programLogo?: string;
@@ -4898,6 +4901,9 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
             <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>مشخصات دکور و صحنه</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <DetailField label="ساختار برنامه" value={show.format || ''} />
+              <DetailField label="موضوع‌ها" value={(show.topicTags || []).join('، ')} />
+              <DetailField label="هدف و کارکرد" value={(show.purposeTags || []).join('، ')} />
+              <DetailField label="ویژگی‌ها" value={(show.featureTags || []).join('، ')} />
               <DetailField label="دسته‌بندی" value={show.category} />
               <DetailField label="سبک دکور" value={show.style} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
@@ -5059,6 +5065,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       format: '',
       decorIncluded: presetGenre?.id === 'decor',
       tags: [],
+      topicTags: [],
+      purposeTags: [],
+      featureTags: [],
     }
   );
 
@@ -5115,6 +5124,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const historyFieldLabels: Record<string, string> = {
     name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
+    topicTags: 'موضوع‌ها', purposeTags: 'هدف و کارکرد', featureTags: 'ویژگی‌ها',
     style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
     materials: 'مواد', colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
     descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
@@ -5775,6 +5785,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     if (!finalForm.images) finalForm.images = [];
     if (!finalForm.programImages) finalForm.programImages = [];
     if (!finalForm.tags) finalForm.tags = [];
+    if (!Array.isArray(finalForm.topicTags)) finalForm.topicTags = [];
+    if (!Array.isArray(finalForm.purposeTags)) finalForm.purposeTags = [];
+    if (!Array.isArray(finalForm.featureTags)) finalForm.featureTags = [];
 
     // Update state with the final form
     setForm(finalForm);
@@ -6021,7 +6034,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         <FormField label="نام برنامه *" value={form.name || ''} onChange={v => setForm({ ...form, name: v })} placeholder="مثلاً: BBC Breakfast" />
-        <FormField label="ساختار برنامه" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و..." />
+        <FormField label="ساختار برنامه (یک ساختار اصلی)" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و...؛ همچنین گزارش، مصاحبه، مناظره و ویدئوپادکست" />
+        <MultiTagField label="موضوع‌ها" values={form.topicTags || []} onChange={values => setForm({ ...form, topicTags: values })} placeholder="موضوع را بنویسید و Enter بزنید؛ مثل تاریخی، سیاسی، اجتماعی" />
+        <MultiTagField label="هدف و کارکرد" values={form.purposeTags || []} onChange={values => setForm({ ...form, purposeTags: values })} placeholder="هدف را بنویسید و Enter بزنید؛ مثل آموزشی، فرهنگ‌سازی، مواسات" />
+        <MultiTagField label="ویژگی‌ها" values={form.featureTags || []} onChange={values => setForm({ ...form, featureTags: values })} placeholder="ویژگی را بنویسید و Enter بزنید؛ مثل پخش زنده، مناسبتی، رصد عمیق" />
         {String(form.programAnalysis || '').trim() && (
           <div className="sm:col-span-2 rounded-xl p-4" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.28)' }}>
             <label className="block text-sm font-bold mb-2" style={{ color: '#a7f3d0' }}>تحلیل هوشمند برنامه</label>
@@ -6298,6 +6314,56 @@ function FormField({ label, value, onChange, placeholder }: {
           outline: 'none',
         }}
       />
+    </div>
+  );
+}
+
+function MultiTagField({ label, values, onChange, placeholder }: {
+  label: string;
+  values: string[];
+  onChange: (values: string[]) => void;
+  placeholder?: string;
+}) {
+  const [draft, setDraft] = useState('');
+  const addValues = (raw: string) => {
+    const incoming = raw.split(/[،,;؛]+/).map(value => value.trim()).filter(Boolean);
+    if (!incoming.length) return;
+    const merged = [...values];
+    for (const value of incoming) {
+      if (!merged.some(item => item.localeCompare(value, 'fa', { sensitivity: 'base' }) === 0)) merged.push(value);
+    }
+    onChange(merged);
+    setDraft('');
+  };
+  return (
+    <div>
+      <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>{label} <span className="font-normal opacity-70">(چند انتخاب)</span></label>
+      <div className="rounded-xl p-3" style={{ border: '1px solid rgba(13, 124, 74, 0.25)', background: 'rgba(255,255,255,0.08)' }}>
+        {values.length > 0 && (
+          <div className="flex flex-wrap gap-2 mb-2">
+            {values.map((value, index) => (
+              <span key={value + index} className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs" style={{ background: 'rgba(56,169,177,0.18)', color: '#eaffff', border: '1px solid rgba(56,169,177,0.35)' }}>
+                {value}
+                <button type="button" aria-label={`حذف ${value}`} onClick={() => onChange(values.filter((_, i) => i !== index))} className="font-bold" style={{ color: '#ffd7df' }}>×</button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={draft}
+            onChange={event => setDraft(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addValues(draft); }
+            }}
+            placeholder={placeholder}
+            className="min-w-0 flex-1 bg-transparent outline-none text-sm"
+            style={{ color: '#f0fdf4', fontFamily: 'inherit' }}
+          />
+          <button type="button" onClick={() => addValues(draft)} disabled={!draft.trim()} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(56,169,177,0.2)', color: '#eaffff' }}>افزودن</button>
+        </div>
+      </div>
     </div>
   );
 }
