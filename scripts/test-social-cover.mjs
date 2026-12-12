@@ -106,8 +106,8 @@ assert(source.includes('const layers = [{'), 'the gold outline must be composite
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
 assert(source.includes('const logoGap = 27') &&
   source.includes('prepareLogo(appLogoBytes, 207, 72)') &&
-  source.includes("prepareLogo(asset('banke-rasane-logo.png'), 115, 40)") &&
-  source.includes('const gap = 16') &&
+  source.includes("prepareLogo(asset('banke-rasane-logo.png'), 138, 48)") &&
+  source.includes('const gap = 18') &&
   source.includes('export async function composeBrandedSocialVideoOverlay'),
   'server still cover and server video must each render both official logos with independent layout logic');
 
