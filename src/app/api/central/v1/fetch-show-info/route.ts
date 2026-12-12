@@ -45,34 +45,26 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
   if (!description || (PERSIAN_RE.test(description) && !containsCjkText(description))) return;
 
-  // Prefer a dedicated translation engine over the small general-purpose model.
-  try {
-    const translated = await translateWithGoogle(description.slice(0, 5000));
-    if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
-      info.description = fixZwnj(translated.trim());
-      info.descriptionAutoTranslated = true;
-      info.descriptionTranslationProvider = 'google-gtx';
-      return;
-    }
-  } catch { /* try the Workers AI recovery provider */ }
-
+  // Workers AI is the primary context-aware translator. Google GTX is fallback only.
   try {
     const env = getCloudflareContext().env as { AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> } };
     if (env.AI && typeof env.AI.run === 'function') {
       const result = await env.AI.run('@cf/ibm-granite/granite-4.0-h-micro', {
         messages: [
           { role: 'system', content: [
-            'Translate this factual TV programme description into accurate, complete, natural Persian.',
-            'Do not paraphrase creatively, embellish, omit details, or invent facts.',
-            'Translate idioms by meaning, not word-for-word. Never translate a person’s name as a common noun.',
-            'Keep Stephen Colbert, The Daily Show, The Colbert Report, The O’Reilly Factor, President Bush, Bears, and other proper names identifiable.',
-            'Preserve every sentence, joke, quotation, negation, number, and factual relationship.',
-            'Use fluent Persian and correct نیم‌فاصله. Return only the Persian translation.',
+            'You are an expert English-to-Persian translator for a factual television archive.',
+            'Translate the complete text into fluent, idiomatic, publication-quality Persian.',
+            'Preserve people, programme titles, brands and place names; never translate a proper name as an unrelated common noun.',
+            'Translate idioms, sarcasm and wordplay by meaning, preserving the joke and tone.',
+            'Preserve every sentence, quotation, negation, number, example and factual relationship. Never summarize, omit, embellish or invent.',
+            'For this text, Stephen Colbert is استیون کولبر; The Daily Show is دیلی شو; The Colbert Report is گزارش کولبر; The O’Reilly Factor is برنامهٔ اورایلی; Bears means خرس‌ها.',
+            'Larger-than-life ego means خودبزرگ‌بینی اغراق‌آمیز; overly-patriotic spirit means میهن‌پرستی افراطی.',
+            'Use natural Persian grammar, correct نیم‌فاصله and readable punctuation. Return only the Persian translation.',
           ].join('\\n') },
           { role: 'user', content: description.slice(0, 5000) },
         ],
         temperature: 0.05,
-        max_tokens: 3000,
+        max_tokens: 3500,
       });
       const translated = typeof result === 'string' ? result
         : typeof result?.response === 'string' ? result.response
@@ -80,16 +72,24 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
       if (translated.trim() && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
         info.description = fixZwnj(translated.trim());
         info.descriptionAutoTranslated = true;
-        info.descriptionTranslationProvider = 'cloudflare-workers-ai-fallback';
+        info.descriptionTranslationProvider = 'cloudflare-workers-ai-primary';
+        return;
       }
     }
-  } catch { /* preserve the original source text when no provider succeeds */ }
+  } catch { /* try Google GTX only when Workers AI is unavailable */ }
+
+  try {
+    const translated = await translateWithGoogle(description.slice(0, 5000));
+    if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
+      info.description = fixZwnj(translated.trim());
+      info.descriptionAutoTranslated = true;
+      info.descriptionTranslationProvider = 'google-gtx-fallback';
+      return;
+    }
+  } catch { /* preserve original text rather than a bad guess */ }
   if (containsCjkText(info.description)) info.description = fixZwnj(stripCjkText(info.description));
 }
 
-
-// Official programme artwork fallbacks keyed by the requested programme title,
-// never by an IMDb ID that may identify a different show.
 const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
   ayuready: 'https://www.fujitv.co.jp/bangumi/basic/logo/img/702000020.gif',
 };
