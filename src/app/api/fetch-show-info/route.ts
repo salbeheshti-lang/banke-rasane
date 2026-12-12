@@ -548,7 +548,7 @@ function applyProgramStructure(info: Record<string, any>): void {
   // This is the broad programme form, never the archive's user-defined category.
   if (structure) {
     info.format = structure.label;
-    if (structure.isFilm) info.isFilm = true;
+    info.isFilm = structure.isFilm;
   } else {
     delete info.format;
   }
