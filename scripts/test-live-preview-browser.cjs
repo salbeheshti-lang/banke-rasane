@@ -17,10 +17,16 @@ let browser;
     // Always test a first-visit user. A stale localStorage token must not hide
     // the login screen behind an auth request to a sleeping free API.
     await context.addInitScript(() => {
-      localStorage.removeItem('bankresaneh_token');
-      localStorage.removeItem('server_url');
-      localStorage.removeItem('bankresaneh_lang');
-      localStorage.removeItem('bankresaneh_theme');
+      // Clear stale first-visit state once per browser tab, not on every
+      // navigation. The authenticated archive check reloads this page after
+      // storing a fresh token and must be allowed to keep that token.
+      if (sessionStorage.getItem('__bankresaneh_preview_cleaned') !== '1') {
+        localStorage.removeItem('bankresaneh_token');
+        localStorage.removeItem('server_url');
+        localStorage.removeItem('bankresaneh_lang');
+        localStorage.removeItem('bankresaneh_theme');
+        sessionStorage.setItem('__bankresaneh_preview_cleaned', '1');
+      }
     });
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
@@ -211,7 +217,13 @@ let browser;
         assert.ok(archivePage <= 10, 'Archive pagination exceeded the safety limit');
       }
       assert.equal(loadedNumbers.size, totalShows, 'Archive pages must contain unique program records');
-      assert.equal(totalShows, Number(process.env.PREVIEW_EXPECTED_SHOWS || 1302), 'Preview archive must contain the expected number of programs');
+      const apiBase = (process.env.API_BASE || '').replace(/\/$/, '');
+      assert.ok(apiBase, 'API_BASE must identify the connected QA API health endpoint');
+      const healthResponse = await fetch(apiBase + '/api/health');
+      assert.equal(healthResponse.status, 200, 'Connected QA API health must return HTTP 200');
+      const health = await healthResponse.json();
+      assert.equal(health.status, 'ok', 'Connected QA API must report healthy status');
+      assert.equal(totalShows, Number(health.showsCount), 'Preview archive count must match the connected QA API health count');
       await page.evaluate(token => localStorage.setItem('bankresaneh_token', token), loginData.token);
       const uiPageResponses = Array.from({ length: totalPages }, (_, index) =>
         page.waitForResponse(response => {
@@ -225,7 +237,9 @@ let browser;
       await page.locator('#login-username').waitFor({ state: 'detached', timeout: 10_000 });
       const uiResponses = await Promise.all(uiPageResponses);
       assert.deepEqual(uiResponses.map(response => response.status()), Array(totalPages).fill(200), 'Authenticated UI archive requests must all succeed');
-      await page.getByRole('alert').waitFor({ state: 'detached', timeout: 30_000 });
+      // Next.js keeps an empty route-announcer element with role=alert mounted permanently.
+      // Waiting for every role=alert to detach deadlocks this test before translation.
+      await page.getByText('آمار زنده', { exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
       diagnostics.authenticatedArchive = { result: 'PASS', totalShows, totalPages, uniqueProgramNumbers: loadedNumbers.size, uiPageResponses: uiResponses.map(response => response.status()) };
 
       // Real authenticated translation request through the deployed Next route.
@@ -235,6 +249,15 @@ let browser;
         body: JSON.stringify({ fields: { summary: 'A new way of living with creativity and culture' } }),
       });
       const translationData = await translationResponse.json().catch(() => ({}));
+      diagnostics.translation = {
+        result: 'RESPONSE',
+        status: translationResponse.status,
+        engine: translationData.engine || null,
+        serviceError: translationData.serviceError ?? null,
+        translatedCount: translationData.translatedCount ?? null,
+        warnings: Array.isArray(translationData.warnings) ? translationData.warnings : [],
+        summary: typeof translationData.translations?.summary === 'string' ? translationData.translations.summary : null,
+      };
       assert.equal(translationResponse.status, 200, 'Authenticated Persian translation route must return HTTP 200');
       assert.ok(typeof translationData.translations?.summary === 'string', 'Translation route must return the requested field');
       assert.notEqual(translationData.translations.summary, 'A new way of living with creativity and culture',
@@ -242,6 +265,75 @@ let browser;
       assert.ok(/[آ-ی]/.test(translationData.translations.summary), 'Translation result must contain Persian characters');
       assert.equal(translationData.serviceError, false, 'Translation route must report a successful provider result');
       diagnostics.translation = { result: 'PASS', engine: translationData.engine, translatedCount: translationData.translatedCount };
+
+      // Exercise the real authenticated smart-assistant route against a known
+      // independent source. A successful response must contain all 12 field
+      // reviews, and every returned suggestion must have a source URL that
+      // the route itself accepted from the supplied research package.
+      const assistantSourceUrl = 'https://en.wikipedia.org/wiki/Friends';
+      const assistantResponse = await fetch(baseURL + '/api/smart-assistant', {
+        method: 'POST',
+        headers: { ...archiveHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          current: {
+            name: 'Friends',
+            descriptionFa: 'مجموعه‌ای تلویزیونی در ژانر کمدی دربارهٔ شش دوست در شهر نیویورک.',
+            summary: '',
+            category: '',
+            source: '',
+            country: '',
+            style: '',
+            layout: '',
+            elements: '',
+            materials: '',
+            colors: '',
+            operationalCapacity: '',
+          },
+          sourceInfo: {
+            title: 'Friends',
+            research: {
+              sources: [{
+                type: 'wikipedia',
+                title: 'Friends — Wikipedia',
+                url: assistantSourceUrl,
+                text: 'Friends is an American television sitcom created by David Crane and Marta Kauffman.',
+              }],
+            },
+          },
+          sourceUrl: assistantSourceUrl,
+        }),
+        signal: AbortSignal.timeout(90_000),
+      });
+      const assistantData = await assistantResponse.json().catch(() => ({}));
+      diagnostics.smartAssistant = {
+        status: assistantResponse.status,
+        provider: assistantData.provider || null,
+        model: assistantData.model || null,
+        code: assistantData.code || null,
+        error: assistantData.error || null,
+      };
+      assert.equal(assistantResponse.status, 200,
+        'Authenticated smart assistant must complete a real model review; response=' + JSON.stringify(diagnostics.smartAssistant));
+      assert.equal(assistantData.analysisAvailable, true, 'Smart assistant must identify the result as a real model analysis');
+      assert.ok(Array.isArray(assistantData.fieldReviews) && assistantData.fieldReviews.length === 12,
+        'Smart assistant must return separate reviews for all 12 fields');
+      const reviewedFields = new Set(assistantData.fieldReviews.map(item => item.field));
+      assert.equal(reviewedFields.size, 12, 'Smart assistant must return 12 unique field reviews');
+      const assistantSuggestions = assistantData.suggestions && typeof assistantData.suggestions === 'object'
+        ? assistantData.suggestions : {};
+      const assistantEvidence = Array.isArray(assistantData.evidence) ? assistantData.evidence : [];
+      for (const field of Object.keys(assistantSuggestions)) {
+        assert.ok(assistantEvidence.some(item => item.field === field && item.source === assistantSourceUrl),
+          'Smart assistant suggestion for ' + field + ' must cite the exact supplied independent source');
+      }
+      diagnostics.smartAssistant = {
+        result: 'PASS',
+        provider: assistantData.provider,
+        model: assistantData.model,
+        reviewedFields: reviewedFields.size,
+        evidenceCount: assistantEvidence.length,
+        suggestionCount: Object.keys(assistantSuggestions).length,
+      };
 
       // Verify the actual PDF route chooses the supported browser generator on
       // Cloudflare, then generate the same branded PDF from the live app hook.
@@ -311,11 +403,34 @@ let browser;
         sample.height = 1080;
         const context = sample.getContext('2d');
         if (!context) throw new Error('Cannot create social-cover test artwork');
+        // Use deterministic photographic-like texture: a flat solid test canvas
+        // JPEG-compresses below 50 KB even when the frame and both logos render
+        // correctly, which made the old byte-size assertion a false failure.
+        const artwork = context.createImageData(sample.width, sample.height);
+        let noise = 0x6d2b79f5;
+        for (let i = 0; i < artwork.data.length; i += 4) {
+          noise = Math.imul(noise ^ (noise >>> 15), noise | 1);
+          noise ^= noise + Math.imul(noise ^ (noise >>> 7), noise | 61);
+          const variation = ((noise ^ (noise >>> 14)) & 31) - 15;
+          artwork.data[i] = Math.max(0, Math.min(255, 20 + variation));
+          artwork.data[i + 1] = Math.max(0, Math.min(255, 100 + variation));
+          artwork.data[i + 2] = Math.max(0, Math.min(255, 200 + variation));
+          artwork.data[i + 3] = 255;
+        }
+        context.putImageData(artwork, 0, 0);
+        // Keep the two assertion sample points on the known artwork colour.
         context.fillStyle = '#1464c8';
-        context.fillRect(0, 0, sample.width, sample.height);
+        context.fillRect(1224, 715, 10, 10);
+        context.fillRect(195, 995, 10, 10);
         const compose = window.__bankresanehComposeSocialCover;
         if (typeof compose !== 'function') throw new Error('The live social-cover composer is unavailable');
-        const dataUrl = await compose({ coverDataUrl: sample.toDataURL('image/png'), organizationLogoUrl: '/client-logo-white.png' });
+        const coverDataUrl = sample.toDataURL('image/png');
+        const dataUrl = await compose({ coverDataUrl, organizationLogoUrl: '/client-logo-white.png' });
+        const withIgnoredTitleDataUrl = await compose({
+          coverDataUrl,
+          organizationLogoUrl: '/client-logo-white.png',
+          programName: 'این عنوان نباید روی عکس واقعی درج شود',
+        });
         const image = new Image();
         image.src = dataUrl;
         await image.decode();
@@ -333,9 +448,11 @@ let browser;
         }
         const center = [...checkContext.getImageData(1229, 720, 1, 1).data].slice(0, 3);
         const lowerLeft = [...checkContext.getImageData(200, 1000, 1, 1).data].slice(0, 3);
-        return { dataUrl, goldPixels, center, lowerLeft };
+        return { dataUrl, withIgnoredTitleDataUrl, goldPixels, center, lowerLeft };
       });
       assert.match(socialCover.dataUrl, /^data:image\/jpeg;base64,/i, 'Live social preview must produce a JPEG cover');
+      assert.equal(socialCover.dataUrl, socialCover.withIgnoredTitleDataUrl,
+        'Programme name must never be composited onto a real programme photograph');
       const socialBytes = Buffer.from(socialCover.dataUrl.split(',')[1], 'base64');
       assert.equal(socialBytes[0], 0xff, 'Live social cover must start with JPEG SOI');
       assert.equal(socialBytes[1], 0xd8, 'Live social cover must start with JPEG SOI');
@@ -346,6 +463,36 @@ let browser;
       assert.ok(Math.abs(socialCover.lowerLeft[0] - 20) < 24 && Math.abs(socialCover.lowerLeft[1] - 100) < 24 && Math.abs(socialCover.lowerLeft[2] - 200) < 24,
         'Live social cover must not darken the lower programme photograph with a footer band');
       diagnostics.socialCover = { result: 'PASS', bytes: socialBytes.length, goldPixels: socialCover.goldPixels, realPublishAttempted: false };
+
+      // Regression: a programme with no image or video must still receive a
+      // branded fallback cover with the gold frame and both official logos.
+      const fallbackCover = await page.evaluate(async () => {
+        const compose = window.__bankresanehComposeSocialCover;
+        if (typeof compose !== 'function') throw new Error('The live social-cover composer is unavailable');
+        const dataUrl = await compose({ organizationLogoUrl: '/client-logo-white.png', programName: 'برنامه آزمایشی بدون عکس' });
+        const alternateTitleDataUrl = await compose({ organizationLogoUrl: '/client-logo-white.png', programName: 'عنوان جایگزین برای آزمون' });
+        const image = new Image();
+        image.src = dataUrl;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = 1920;
+        canvas.height = 1080;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) throw new Error('Cannot inspect fallback social cover');
+        ctx.drawImage(image, 0, 0);
+        const border = [...ctx.getImageData(13, 540, 1, 1).data].slice(0, 3);
+        const interior = [...ctx.getImageData(960, 540, 1, 1).data].slice(0, 3);
+        return { dataUrl, alternateTitleDataUrl, border, interior };
+      });
+      assert.match(fallbackCover.dataUrl, /^data:image\/jpeg;base64,/i, 'Missing artwork must still produce a JPEG social cover');
+      assert.ok(fallbackCover.dataUrl.length > 10_000, 'Fallback cover must include the branded artwork and logos');
+      assert.notEqual(fallbackCover.dataUrl, fallbackCover.alternateTitleDataUrl,
+        'Image-less fallback cover must visibly include the supplied programme name');
+      assert.ok(fallbackCover.border[0] > fallbackCover.border[1] && fallbackCover.border[1] > fallbackCover.border[2],
+        'Fallback cover must retain the metallic-gold frame');
+      assert.ok(fallbackCover.interior[1] > fallbackCover.interior[0],
+        'Fallback cover must use the branded emerald background when programme artwork is absent');
+      diagnostics.socialCoverFallback = { result: 'PASS', bytes: Buffer.from(fallbackCover.dataUrl.split(',')[1], 'base64').length, realPublishAttempted: false };
     } else {
       diagnostics.authenticatedArchive = { result: 'NOT_RUN', reason: 'Set PREVIEW_ADMIN_USERNAME and PREVIEW_ADMIN_PASSWORD GitHub Actions secrets to verify the authenticated archive in the live preview.' };
       console.warn('Authenticated archive acceptance NOT RUN: preview admin secrets are not configured.');

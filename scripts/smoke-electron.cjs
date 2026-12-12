@@ -23,7 +23,11 @@ let spawnError = null;
 // Every smoke run must start with a clean profile. Previous acceptance runs can
 // leave a valid session in APPDATA, which hides the login form and makes this
 // fresh-install check nondeterministic.
-const smokeUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bankresaneh-smoke-userdata-'));
+const suppliedSmokeUserDataDir = process.env.BANKRESANEH_SMOKE_USER_DATA_DIR;
+const smokeUserDataDir = suppliedSmokeUserDataDir
+  ? path.resolve(suppliedSmokeUserDataDir)
+  : fs.mkdtempSync(path.join(os.tmpdir(), 'bankresaneh-smoke-userdata-'));
+fs.mkdirSync(smokeUserDataDir, { recursive: true });
 const child = spawn(executable, [`--user-data-dir=${smokeUserDataDir}`, '--disable-gpu', '--no-sandbox', '--enable-logging=stderr', '--remote-debugging-port=9229'], {
   stdio: ['ignore', 'pipe', 'pipe'],
   windowsHide: false,
@@ -183,6 +187,9 @@ async function waitFor(url, label, timeoutMs = 90000) {
         try { child.kill(); } catch {}
       }
     }
-    try { fs.rmSync(smokeUserDataDir, { recursive: true, force: true }); } catch {}
+    // Caller-owned profiles are intentionally preserved for upgrade/data-integrity tests.
+    if (!suppliedSmokeUserDataDir) {
+      try { fs.rmSync(smokeUserDataDir, { recursive: true, force: true }); } catch {}
+    }
   }
 })();

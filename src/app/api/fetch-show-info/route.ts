@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import ZAI from 'z-ai-web-dev-sdk';
 import { gatePermissionAny } from '@/lib/server-auth';
 import { fixZwnj } from '@/lib/persian-text';
+import { inferProgramStructure } from '@/lib/program-structure';
+import { translateWithGoogle } from '@/lib/translation-fallback';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -38,41 +40,82 @@ const PERSIAN_RE = /[\u0600-\u06FF]/;
  * reaches the editor form. Failure is non-fatal — the original text is kept
  * and the form's «ترجمه به فارسی» button remains as the manual fallback.
  */
+
+function protectProgrammeTitle(source: string, title: string) {
+  let text = source;
+  const replacements: Array<{ token: string; value: string }> = [];
+  const protectText = (value: string) => {
+    if (!value || !text.toLocaleLowerCase().includes(value.toLocaleLowerCase())) return;
+    const token = 'ZXQKEEPTERM' + replacements.length + 'ZXQ';
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = text.replace(new RegExp(escaped, 'gi'), token);
+    replacements.push({ token, value });
+  };
+  const cleanTitle = String(title || '').trim();
+  if (cleanTitle.length >= 3) {
+    const titleCore = cleanTitle.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    [...new Set([cleanTitle, titleCore])].sort((a, b) => b.length - a.length).forEach(protectText);
+  }
+  const glossary: Array<[RegExp, string]> = [
+    [/\blate[- ]night talk show\b/gi, 'برنامهٔ گفت‌وگومحور آخر شب'],
+    [/\btalk show\b/gi, 'برنامهٔ گفت‌وگومحور'],
+    [/\bguest hosts?\b/gi, 'مجری مهمان'],
+    [/\bguest hosting duties\b/gi, 'وظایف اجرای مهمان'],
+    [/\blongest-running\b/gi, 'دارای طولانی‌ترین سابقهٔ پخش'],
+  ];
+  for (const [pattern, value] of glossary) {
+    if (!new RegExp(pattern.source, 'i').test(text)) continue;
+    const token = 'ZXQKEEPTERM' + replacements.length + 'ZXQ';
+    text = text.replace(pattern, token);
+    replacements.push({ token, value });
+  }
+  return {
+    text,
+    restore: (value: string) => replacements.reduce(
+      (result, item) => result.split(item.token).join(item.value),
+      value,
+    ),
+  };
+}
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
   if (!description || PERSIAN_RE.test(description)) return;
+  const protectedInput = protectProgrammeTitle(description, String(info.title || ''));
+  // Google Translate GTX is first; the exact programme title is protected.
+  try {
+    const translated = await translateWithGoogle(protectedInput.text);
+    if (translated && PERSIAN_RE.test(translated)) {
+      info.description = fixZwnj(protectedInput.restore(translated.trim()));
+      info.descriptionAutoTranslated = true;
+      info.descriptionTranslationProvider = 'google-gtx-primary';
+      return;
+    }
+  } catch { /* try the contextual translator as recovery */ }
   try {
     const zai = await ZAI.create();
     const completion = await zai.chat.completions.create({
       messages: [
-        {
-          role: 'assistant',
-          content: [
-            'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
-            'Translate the given programme description into fluent, natural Persian (فارسی).',
-            'Preserve proper nouns (person names, network names, brand names) in their original form.',
-            'Preserve numbers (years, ratings, counts) as they are.',
-            'Use correct Persian orthography with the ZERO WIDTH NON-JOINER (نیم‌فاصله): «می‌شود»، «برنامه‌ای»، «تخته‌سیاه» — never «میشود»، «برنامهای».',
-            'Respond with ONLY the translated Persian text — no quotes, no commentary.',
-          ].join('\n'),
-        },
-        { role: 'user', content: description.slice(0, 5000) },
+        { role: 'system', content: [
+          'You are an expert English-to-Persian translator for a factual television archive.',
+          'Translate the complete text into fluent, idiomatic, publication-quality Persian.',
+          'Preserve the identity of people, programme titles, brands and places; never translate a proper name as an unrelated common noun.',
+          'Translate idioms, sarcasm and wordplay by meaning, preserving the joke and tone.',
+          'Preserve every sentence, quotation, negation, number, example and factual relationship. Do not summarize, omit, embellish or invent.',
+          'Use natural Persian grammar, correct نیم‌فاصله and readable punctuation. Return only the translation.',
+        ].join('\\n') },
+        { role: 'user', content: protectedInput.text },
       ],
       thinking: { type: 'disabled' },
     });
     const translated = completion.choices[0]?.message?.content?.trim() || '';
     if (translated && PERSIAN_RE.test(translated)) {
-      info.description = fixZwnj(translated);
+      info.description = fixZwnj(protectedInput.restore(translated));
       info.descriptionAutoTranslated = true;
+      info.descriptionTranslationProvider = 'zai-fallback';
     }
-  } catch {
-    // Keep the original description — the form's translate button remains
-    // available as the manual fallback.
-  }
+  } catch { /* preserve original source text rather than a bad guess */ }
 }
 
-// Official programme artwork fallbacks keyed by the requested programme title,
-// never by an IMDb ID that may identify a different show.
 const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
   ayuready: 'https://www.fujitv.co.jp/bangumi/basic/logo/img/702000020.gif',
 };
@@ -80,11 +123,243 @@ const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
 function decodeHtml(s: string): string {
   return s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
 }
+
+function stripWikipediaMarkup(value: string): string {
+  return decodeHtml(String(value || '')
+    .replace(/<ref\b[^>]*>[\s\S]*?<\/ref>/gi, ' ')
+    .replace(/<ref\b[^/]*\/>/gi, ' ')
+    .replace(/\{\{[^{}]*\}\}/g, ' ')
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+    .replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/\[https?:\/\/[^ ]+ ([^\]]+)\]/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/'{2,}/g, '')
+    .replace(/\s+/g, ' ')
+    .trim());
+}
+
+function extractWikipediaInfoboxFormat(wikitext: string): string {
+  const aliases = /^(?:format|formats|programme\s*format|program\s*format|broadcast\s*format|فرمت|قالب)$/i;
+  // Inspect top-level parameters only, so nested list/citation templates do not
+  // truncate the value before the next infobox field.
+  for (let start = wikitext.indexOf('{{'); start >= 0; start = wikitext.indexOf('{{', start + 2)) {
+    let depth = 1;
+    let cursor = start + 2;
+    let segmentStart = cursor;
+    const parameters: string[] = [];
+    let templateEnd = -1;
+    while (cursor < wikitext.length) {
+      if (wikitext.startsWith('{{', cursor)) {
+        depth++;
+        cursor += 2;
+        continue;
+      }
+      if (wikitext.startsWith('}}', cursor)) {
+        depth--;
+        if (depth === 0) {
+          if (segmentStart < cursor) parameters.push(wikitext.slice(segmentStart, cursor));
+          templateEnd = cursor + 2;
+          break;
+        }
+        cursor += 2;
+        continue;
+      }
+      if (wikitext[cursor] === '|' && depth === 1) {
+        if (segmentStart < cursor) parameters.push(wikitext.slice(segmentStart, cursor));
+        segmentStart = cursor + 1;
+      }
+      cursor++;
+    }
+    if (templateEnd < 0 || parameters.length === 0) continue;
+    const templateHeader = parameters.shift()!.trim();
+    if (!/^infobox(?:\s|$)/i.test(templateHeader)) continue;
+    for (const parameter of parameters) {
+      const equals = parameter.indexOf('=');
+      if (equals < 0) continue;
+      const key = parameter.slice(0, equals).replace(/<!--([\s\S]*?)-->/g, '').trim();
+      if (!aliases.test(key)) continue;
+      const value = stripWikipediaMarkup(parameter.slice(equals + 1));
+      if (value) return value.slice(0, 700);
+    }
+  }
+  return '';
+}
+
+async function fetchWikipediaInfoboxProgramType(lang: string, pageTitle: string): Promise<string> {
+  try {
+    const endpoint = `https://${lang}.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&titles=${encodeURIComponent(pageTitle)}&format=json&formatversion=2`;
+    const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (!response?.ok) return '';
+    const data = await response.json();
+    const page = Array.isArray(data?.query?.pages) ? data.query.pages[0] : Object.values(data?.query?.pages || {})[0] as any;
+    const revision = page?.revisions?.[0];
+    const wikitext = typeof revision?.slots?.main?.content === 'string'
+      ? revision.slots.main.content
+      : typeof revision?.slots?.main?.['*'] === 'string'
+        ? revision.slots.main['*']
+        : typeof revision?.['*'] === 'string' ? revision['*'] : '';
+    if (!wikitext) return '';
+    for (let start = wikitext.indexOf('{{'); start >= 0; start = wikitext.indexOf('{{', start + 2)) {
+      let depth = 1, cursor = start + 2, segmentStart = cursor;
+      const parameters: string[] = [];
+      while (cursor < wikitext.length) {
+        if (wikitext.startsWith('{{', cursor)) { depth++; cursor += 2; continue; }
+        if (wikitext.startsWith('}}', cursor)) {
+          depth--;
+          if (depth === 0) { if (segmentStart < cursor) parameters.push(wikitext.slice(segmentStart, cursor)); break; }
+          cursor += 2; continue;
+        }
+        if (wikitext[cursor] === '|' && depth === 1) {
+          if (segmentStart < cursor) parameters.push(wikitext.slice(segmentStart, cursor));
+          segmentStart = cursor + 1;
+        }
+        cursor++;
+      }
+      if (!parameters.length || !/^infobox(?:\\s|$)/i.test(parameters.shift()!.trim())) continue;
+      for (const parameter of parameters) {
+        const equals = parameter.indexOf('=');
+        if (equals < 0) continue;
+        const key = parameter.slice(0, equals).replace(/<!--([\\s\\S]*?)-->/g, '').trim();
+        if (!/^(?:type|show\\s*type|programme\\s*type|program\\s*type|genre|kind|گونه|نوع(?:\\s*برنامه)?)$/i.test(key)) continue;
+        const value = stripWikipediaMarkup(parameter.slice(equals + 1));
+        if (value) return value.slice(0, 400);
+      }
+    }
+  } catch { /* optional classification evidence */ }
+  return '';
+}
+
+async function fetchWikipediaFormat(lang: string, pageTitle: string): Promise<string> {
+  try {
+    const endpoint = `https://${lang}.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&titles=${encodeURIComponent(pageTitle)}&format=json&formatversion=2`;
+    const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (!response?.ok) return '';
+    const data = await response.json();
+    const page = Array.isArray(data?.query?.pages) ? data.query.pages[0] : Object.values(data?.query?.pages || {})[0] as any;
+    const revision = page?.revisions?.[0];
+    const wikitext = typeof revision?.slots?.main?.content === 'string'
+      ? revision.slots.main.content
+      : typeof revision?.slots?.main?.['*'] === 'string'
+        ? revision.slots.main['*']
+        : typeof revision?.['*'] === 'string' ? revision['*'] : '';
+    if (!wikitext) return '';
+    return extractWikipediaInfoboxFormat(wikitext);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Return the complete lead section from Wikipedia, not the short REST summary.
+ * The summary endpoint often exposes only the first paragraph; the extracts
+ * API with exintro=1 includes all paragraphs before the first section heading.
+ */
+async function fetchWikipediaIntro(lang: string, pageTitle: string): Promise<string> {
+  try {
+    const endpoint = `https://${lang}.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&exsectionformat=plain&titles=${encodeURIComponent(pageTitle)}&format=json&formatversion=2`;
+    const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (!response?.ok) return '';
+    const data = await response.json();
+    const page = Array.isArray(data?.query?.pages) ? data.query.pages[0] : Object.values(data?.query?.pages || {})[0] as any;
+    const extract = typeof page?.extract === 'string' ? page.extract : '';
+    return extract
+      .replace(/\\r\\n?/g, '\\n')
+      .replace(/[ \\t]+\\n/g, '\\n')
+      .replace(/\\n{3,}/g, '\\n\\n')
+      .trim()
+      .slice(0, 5000);
+  } catch {
+    return '';
+  }
+}
+
+
+/** Fetch a named article section (for example, Wikipedia's "Format" section). */
+async function fetchWikipediaSectionText(lang: string, pageTitle: string, acceptedTitles: string[]): Promise<string> {
+  try {
+    const sectionsUrl = `https://${lang}.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(pageTitle)}&prop=sections&format=json&formatversion=2`;
+    const sectionsResponse = await fetchRetry(sectionsUrl, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (!sectionsResponse?.ok) return '';
+    const sectionsData = await sectionsResponse.json();
+    const sections = Array.isArray(sectionsData?.parse?.sections) ? sectionsData.parse.sections : [];
+    const accepted = new Set(acceptedTitles.map(value => value.trim().toLocaleLowerCase()));
+    const section = sections.find((item: any) => accepted.has(String(item?.line || '').trim().toLocaleLowerCase()));
+    if (!section || section.index === undefined) return '';
+
+    const contentUrl = `https://${lang}.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(pageTitle)}&section=${encodeURIComponent(String(section.index))}&prop=wikitext&format=json&formatversion=2`;
+    const contentResponse = await fetchRetry(contentUrl, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (!contentResponse?.ok) return '';
+    const contentData = await contentResponse.json();
+    const wikitext = typeof contentData?.parse?.wikitext === 'string'
+      ? contentData.parse.wikitext
+      : typeof contentData?.parse?.wikitext?.['*'] === 'string' ? contentData.parse.wikitext['*'] : '';
+    if (!wikitext) return '';
+    return wikitext
+      .split(/\\n\\s*\\n/)
+      .map((paragraph: string) => stripWikipediaMarkup(paragraph))
+      .filter(Boolean)
+      .join('\\n\\n')
+      .trim()
+      .slice(0, 5000);
+  } catch {
+    return '';
+  }
+}
+
 function cleanQuery(s: string): string {
   return (s||'').replace(/[?!]+$/,'').replace(/\(.*?\)/g,' ').replace(/[–—-]/g,' ').replace(/\s+/g,' ').trim();
 }
 function normalizeTitle(s: string): string {
   return cleanQuery(s).toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, any>> {
+  const result: Record<string, any> = {};
+  const pageUrl = 'https://www.imdb.com/title/' + encodeURIComponent(imdbId) + '/';
+  const response = await fetchRetry(pageUrl, { headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'en-US,en;q=0.9' } }, 2);
+  if (response?.ok) {
+    const html = await response.text();
+    const scripts = [...html.matchAll(/<script[^>]+type=[\"']application\/ld\+json[\"'][^>]*>([\s\S]*?)<\/script>/gi)];
+    const candidates: any[] = [];
+    for (const match of scripts) { try { const parsed = JSON.parse(match[1]); if (Array.isArray(parsed)) candidates.push(...parsed); else if (Array.isArray(parsed?.['@graph'])) candidates.push(...parsed['@graph']); else candidates.push(parsed); } catch { /* ignore malformed JSON-LD */ } }
+    const record = candidates.find((item) => { const types = Array.isArray(item?.['@type']) ? item['@type'] : [item?.['@type']]; return types.some((type: string) => /Movie|TVSeries|TVEpisode|TVMiniSeries|CreativeWork/i.test(String(type || ''))) && item?.name; }) || candidates.find((item) => item?.name);
+    if (record) {
+      const schemaTypes = Array.isArray(record?.['@type']) ? record['@type'] : [record?.['@type']];
+      result.imdbContentType = schemaTypes.filter(Boolean).map(String).join(', ');
+    }
+    const meta = (property: string) => {
+      const a = html.match(new RegExp("<meta[^>]+(?:property|name)=[\"']" + property + "[\"'][^>]+content=[\"']([^\"']*)[\"']", 'i'));
+      const b = html.match(new RegExp("<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+(?:property|name)=[\"']" + property + "[\"']", 'i'));
+      return a?.[1] || b?.[1] || '';
+    };
+    const title = record?.name || meta('og:title').replace(/\s*-\s*IMDb\s*$/i, '');
+    const description = record?.description || meta('og:description');
+    if (title) result.title = String(title).replace(/\s*-\s*IMDb\s*$/i, '').trim();
+    if (description) result.description = String(description).trim();
+    if (Array.isArray(record?.genre)) result.genres = record.genre.join(', '); else if (record?.genre) result.genres = String(record.genre);
+    const date = record?.datePublished || record?.startDate; if (date) result.year = String(date).slice(0, 4);
+    if (record?.duration) result.duration = String(record.duration);
+    const people = (value: any) => Array.isArray(value) ? value.map((p) => typeof p === 'string' ? p : p?.name).filter(Boolean).join(', ') : value?.name || '';
+    if (record?.actor) result.actors = people(record.actor); if (record?.director) result.director = people(record.director);
+    const countries = record?.countryOfOrigin || record?.country; if (countries) result.country = people(countries);
+    if (record?.aggregateRating?.ratingValue) result.rating = String(record.aggregateRating.ratingValue);
+  }
+  // Snapshot only facts read from the title page itself before using any fallback API.
+  result.pageEvidenceText = [
+    result.title ? 'Title: ' + result.title : '',
+    result.description ? 'Description: ' + result.description : '',
+    result.genres ? 'Genres: ' + result.genres : '',
+    result.year ? 'Year: ' + result.year : '',
+    result.duration ? 'Duration: ' + result.duration : '',
+    result.country ? 'Country of origin: ' + result.country : '',
+    result.director ? 'Director: ' + result.director : '',
+    result.actors ? 'Cast: ' + result.actors : '',
+  ].filter(Boolean).join('\\n').slice(0, 4500);
+  if (!result.title) {
+    const suggestion = await fetchRetry('https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(imdbId) + '.json', { headers: { 'User-Agent': UA, Accept: 'application/json' } }, 2);
+    if (suggestion) { try { const data: any = await suggestion.json(); const entry = Array.isArray(data?.d) ? data.d.find((item: any) => item?.id === imdbId) : null; if (entry?.l) { result.title = entry.l; result.suggestionTitle = entry.l; } if (entry?.y) result.year = String(entry.y); } catch { /* optional IMDb fallback */ } }
+  }
+  result.imdbUrl = pageUrl; return result;
 }
 
 async function fetchImdbPoster(imdbId: string): Promise<string | null> {
@@ -200,6 +475,400 @@ async function fetchWikidataImageByImdbId(imdbId: string): Promise<string | null
     if (markerIndex < 0) return null;
     const fileName = decodeURIComponent(image.pathname.slice(markerIndex + marker.length)).replace(/_/g, ' ');
     return fileName ? fetchCommonsFileImage('File:' + fileName) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Search Wikimedia Commons specifically for programme set/studio/decor photos.
+ * A result is accepted only when its filename/description identifies the exact
+ * programme title and contains set/studio/stage/decor context.
+ */
+async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl: string; description: string } | null> {
+  const query = cleanQuery(title);
+  const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
+  if (!query || tokens.length === 0) return null;
+  for (const suffix of ['television studio set', 'stage set decor', 'studio interior']) {
+    try {
+      const endpoint = 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=12&gsrsearch=' +
+        encodeURIComponent(query + ' ' + suffix) +
+        '&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1200&format=json';
+      const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+      if (!response) continue;
+      const data = await response.json();
+      const files = Object.values(data?.query?.pages || {}) as any[];
+      for (const file of files) {
+        const titleText = String(file?.title || '').replace(/^File:/i, '').replace(/\.[a-z0-9]+$/i, '');
+        const ext = file?.imageinfo?.[0]?.extmetadata || {};
+        const description = decodeHtml(String(ext.ImageDescription?.value || ext.ObjectName?.value || '').replace(/<[^>]*>/g, ' '));
+        const searchable = normalizeTitle(titleText + ' ' + description);
+        const matchingTokens = tokens.filter(token => searchable.includes(token)).length;
+        const titleMatched = matchingTokens === tokens.length;
+        const decorContext = /\b(?:studio|stage|set|decor|interior)\b|استودیو|دکور|صحنه|دکوراسیون/i.test(titleText + ' ' + description);
+        const candidate = file?.imageinfo?.[0]?.thumburl || file?.imageinfo?.[0]?.url;
+        if (!titleMatched || !decorContext || typeof candidate !== 'string') continue;
+        try {
+          const image = new URL(candidate);
+          if (image.protocol !== 'https:' || image.hostname !== 'upload.wikimedia.org') continue;
+          const sourceUrl = String(file?.imageinfo?.[0]?.descriptionurl || `https://commons.wikimedia.org/wiki/${encodeURIComponent(String(file.title).replace(/ /g, '_'))}`);
+          return { url: image.href, sourceUrl, description: description.slice(0, 1000) };
+        } catch { /* skip malformed candidate */ }
+      }
+    } catch { /* try next decor query */ }
+  }
+
+  // If Commons has no exact programme-set photo, search the wider web for
+  // candidate pages and inspect their own share metadata. Accept only a page
+  // whose title/description matches the programme and explicitly describes
+  // a studio, stage, set or decor; never reuse a generic poster as decor.
+  try {
+    const endpoint = 'https://www.bing.com/search?format=rss&count=6&q=' +
+      encodeURIComponent(`"${query}" television studio set stage decor`);
+    const response = await fetchRetry(endpoint, {
+      headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/rss+xml, application/xml, text/xml' },
+      signal: AbortSignal.timeout(8000),
+    }, 0);
+    if (response) {
+      const xml = (await response.text()).slice(0, 120000);
+      const candidates = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
+        const field = (name: string) => {
+          const value = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
+          return decodeHtml(value.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+        };
+        return { title: field('title'), url: field('link'), snippet: field('description') };
+      }).slice(0, 4);
+      const inspected = await Promise.all(candidates.map(async candidate => {
+        try {
+          const pageUrl = new URL(candidate.url);
+          if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return null;
+          const page = await scrapeGenericPage(pageUrl);
+          if (page.blocked || !page.image) return null;
+          const evidenceText = String(page.title || candidate.title || '') + ' ' + String(page.description || '') + ' ' + candidate.snippet;
+          const normalizedEvidence = normalizeTitle(evidenceText);
+          const titleMatched = tokens.every(token => normalizedEvidence.includes(token));
+          const decorContext = /\b(?:studio|stage|set|decor|interior)\b|استودیو|دکور|صحنه|دکوراسیون/i.test(evidenceText);
+          if (!titleMatched || !decorContext) return null;
+          const image = new URL(page.image);
+          if (image.protocol !== 'https:' || isPrivateOrReservedHost(image.hostname)) return null;
+          return { url: image.href, sourceUrl: pageUrl.href, description: String(page.description || candidate.snippet || '').slice(0, 1000) };
+        } catch { return null; }
+      }));
+      const accepted = inspected.find(Boolean);
+      if (accepted) return accepted;
+    }
+  } catch { /* general web search is optional; Commons remains the first source */ }
+  return null;
+}
+
+/**
+ * Collect independent, title-matched reference evidence for the smart reviewer.
+ * Broad/ambiguous search hits are excluded to avoid facts from similarly named shows.
+ */
+function applyProgramStructure(info: Record<string, any>): void {
+  const evidence = info?.research?.facts || {};
+  const structure = inferProgramStructure({
+    imdbContentType: info.imdbContentType,
+    imdbGenres: info.genres,
+    tvmazeType: evidence.tvmazeType,
+    tvmazeGenres: evidence.tvmazeGenres,
+    wikipediaType: evidence.wikipediaType,
+  });
+  // This is the broad programme form, never the archive's user-defined category.
+  if (structure) {
+    info.format = structure.label;
+    info.isFilm = structure.isFilm;
+  } else {
+    delete info.format;
+  }
+}
+
+async function fetchProgramResearch(title: string): Promise<{ sources: any[]; facts: Record<string, string> }> {
+  const query = cleanQuery(title);
+  const sources: any[] = [];
+  const facts: Record<string, string> = {};
+  if (!query) return { sources, facts };
+  const normalizeKey = (value: string) => normalizeTitle(value).replace(/\s+/g, '');
+  const queryKey = normalizeKey(query);
+  const researchStopWords = new Set(['the', 'and', 'for', 'with', 'from', 'on', 'in', 'of', 'a', 'an', 'to', 'at', 'by', 'show', 'series', 'programme', 'program', 'tv', 'television']);
+  const queryTokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 && !researchStopWords.has(token));
+  const hasTitleMatch = (text: string) => {
+    const normalized = normalizeTitle(text);
+    const matched = queryTokens.filter(token => normalized.includes(token)).length;
+    const required = Math.max(1, Math.ceil(queryTokens.length * 0.6));
+    return queryTokens.length > 0 && matched >= required;
+  };
+  const excludedDomains = ['irib.ir', 'tv3.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
+  const excludedDomainsForResearch = (domain: string) =>
+    excludedDomains.some(known => domain === known || domain.endsWith('.' + known));
+  const pushSource = (source: any) => {
+    if (!source?.url || sources.some(item => item.url === source.url)) return;
+    sources.push(source);
+  };
+
+  // When the configured Z.AI service is available, use its web_search tool
+  // as an additional discovery layer and page_reader for a small number of
+  // high-ranking international pages. Bing RSS remains a no-key fallback.
+  let zaiSearchCount = 0;
+  try {
+    const zai = await ZAI.create();
+    const searchResult = await zai.functions.invoke('web_search', {
+      query: `"${query}" television programme TV show series cast episodes`,
+      num: 8,
+    });
+    const items = Array.isArray(searchResult) ? searchResult
+      : Array.isArray((searchResult as any)?.data) ? (searchResult as any).data
+      : Array.isArray((searchResult as any)?.results) ? (searchResult as any).results : [];
+    const candidates: any[] = [];
+    for (const item of items) {
+      try {
+        const resultUrl = String(item?.url || '').trim();
+        const parsed = new URL(resultUrl);
+        const domain = String(item?.host_name || parsed.hostname).replace(/^www\./i, '').toLowerCase();
+        const resultTitle = String(item?.name || item?.title || '').trim();
+        const snippet = String(item?.snippet || item?.description || '').trim().slice(0, 1600);
+        if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname) ||
+          domain === 'ir' || domain.endsWith('.ir') ||
+          excludedDomainsForResearch(domain)) continue;
+        const evidence = normalizeTitle(resultTitle + ' ' + snippet);
+        if (!resultTitle || !queryTokens.length || !queryTokens.every(token => evidence.includes(token))) continue;
+        pushSource({
+          type: 'ai_web_search', language: /[\u0600-\u06FF]/.test(resultTitle + ' ' + snippet) ? 'fa' : 'en',
+          title: resultTitle.slice(0, 300), url: parsed.href, domain,
+          sourceClass: 'international_reference', text: snippet,
+          evidenceNote: 'International web-search result. The linked page is a separate source and must be checked before treating the snippet as verified.',
+        });
+        candidates.push({ url: parsed.href, title: resultTitle, domain });
+        zaiSearchCount += 1;
+      } catch { /* skip malformed search result */ }
+      if (zaiSearchCount >= 5) break;
+    }
+    for (const candidate of candidates.slice(0, 2)) {
+      try {
+        const pageResult = await zai.functions.invoke('page_reader', { url: candidate.url });
+        const pageData = (pageResult as any)?.data || pageResult;
+        const html = String(pageData?.html || '');
+        const textContent = decodeHtml(html
+          .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+          .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()).slice(0, 5000);
+        if (textContent.length > 180) {
+          pushSource({
+            type: 'international_page_reader', language: /[\u0600-\u06FF]/.test(textContent) ? 'fa' : 'en',
+            title: String(pageData?.title || candidate.title).slice(0, 300),
+            url: String(pageData?.url || candidate.url), domain: candidate.domain,
+            text: textContent.slice(0, 2200),
+            publishedTime: String(pageData?.publishedTime || ''),
+            evidenceNote: 'Readable page content returned by the web page reader; compare it with independent sources.',
+          });
+        }
+      } catch { /* search result remains available as a clearly labelled snippet */ }
+    }
+  } catch { /* optional configured AI search; continue with public no-key sources */ }
+
+  // Public, no-key international TV catalogue. It is a useful structured
+  // cross-check, but only exact title matches are accepted as programme facts.
+  try {
+    const response = await fetchRetry(
+      'https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(query),
+      { headers: { 'User-Agent': UA, 'Accept': 'application/json' }, signal: AbortSignal.timeout(8000) }, 1,
+    );
+    if (response) {
+      const results = await response.json();
+      const exact = (Array.isArray(results) ? results : []).find((entry: any) =>
+        normalizeKey(String(entry?.show?.name || '')) === queryKey);
+      const show = exact?.show;
+      if (show?.url) {
+        const summary = String(show.summary || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        const network = show.network?.name || show.webChannel?.name || '';
+        const factsList = [
+          show.type ? 'Type: ' + show.type : '',
+          Array.isArray(show.genres) && show.genres.length ? 'Genres: ' + show.genres.join(', ') : '',
+          show.premiered ? 'Premiered: ' + show.premiered : '',
+          show.ended ? 'Ended: ' + show.ended : '',
+          network ? 'Network/platform: ' + network : '',
+          show.officialSite ? 'Official site: ' + show.officialSite : '',
+        ].filter(Boolean);
+        pushSource({
+          type: 'tv_catalogue', language: 'en', title: String(show.name || query),
+          url: String(show.url), domain: 'tvmaze.com',
+          text: [summary, ...factsList].filter(Boolean).join('\n').slice(0, 3500),
+          evidenceNote: 'Structured entry from the public TVmaze catalogue; verify regional titles and dates against another source.',
+        });
+        facts.tvmazeUrl = String(show.url);
+        if (show.type) facts.tvmazeType = String(show.type);
+        if (Array.isArray(show.genres) && show.genres.length) facts.tvmazeGenres = show.genres.join(', ');
+      }
+    }
+  } catch { /* continue with independent sources */ }
+
+  // Exact-title encyclopedia records in Persian or English.
+  for (const lang of ['fa', 'en']) {
+    try {
+      const search = await fetchRetry(
+        `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srnamespace=0&srlimit=5&format=json&srsearch=${encodeURIComponent(query)}`,
+        { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1,
+      );
+      if (!search) continue;
+      const data = await search.json();
+      const candidates = Array.isArray(data?.query?.search) ? data.query.search : [];
+      const page = candidates.find((item: any) => normalizeKey(String(item?.title || '')) === queryKey);
+      if (!page?.title) continue;
+      const summaryResponse = await fetchRetry(
+        `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page.title)}`,
+        { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1,
+      );
+      if (!summaryResponse) continue;
+      const summary = await summaryResponse.json();
+      const extract = String(summary?.extract || '').trim();
+      const url = String(summary?.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, '_'))}`);
+      const programmeFormat = await fetchWikipediaFormat(lang, String(page.title));
+      const programmeType = await fetchWikipediaInfoboxProgramType(lang, String(page.title));
+      if (programmeType) facts.wikipediaType = programmeType;
+      if (programmeFormat) facts.wikipediaFormat = programmeFormat;
+      if (extract) {
+        pushSource({ type: 'wikipedia', language: lang, title: String(summary?.title || page.title), url, domain: lang + '.wikipedia.org', text: extract.slice(0, 2200) });
+        facts.wikipediaTitle = String(summary?.title || page.title);
+        facts.wikipediaUrl = url;
+        facts.wikipediaExtract = extract.slice(0, 2200);
+      }
+      break;
+    } catch { /* encyclopedia unavailable: continue with other sources */ }
+  }
+
+  for (const language of ['en', 'fa']) {
+    try {
+      const endpoint = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(query)}&language=${language}&uselang=${language}&type=item&limit=5&format=json`;
+      const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+      if (!response) continue;
+      const data = await response.json();
+      const entity = (Array.isArray(data?.search) ? data.search : []).find((item: any) => normalizeKey(String(item?.label || '')) === queryKey);
+      if (!entity?.id) continue;
+      const entityUrl = String(entity.concepturi || `https://www.wikidata.org/wiki/${entity.id}`);
+      const description = String(entity.description || '').trim();
+      pushSource({ type: 'wikidata', language, title: String(entity.label || query), url: entityUrl, domain: 'wikidata.org', text: description, entityId: entity.id });
+      if (description) facts.wikidataDescription = description;
+      facts.wikidataUrl = entityUrl;
+      break;
+    } catch { /* try the next Wikidata language */ }
+  }
+
+  // Discover international reference pages only. Broadcaster/streaming sites
+  // are intentionally excluded: the archive owner asked for independent
+  // foreign references rather than domestic broadcaster sources.
+  const webQueries = [
+    `"${query}" television programme TV show series`,
+    `"${query}" site:imdb.com/title OR site:thetvdb.com OR site:tvmaze.com OR site:themoviedb.org`,
+    `"${query}" television cast episodes release date review`,
+    `"${query}" television studio set design stage decor`,
+    `"${query}" studio interior set materials colors capacity audience seating`,
+  ];
+  const webResults = await Promise.all(webQueries.map(async searchQuery => {
+    try {
+      const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(searchQuery);
+      const response = await fetchRetry(endpoint, {
+        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/rss+xml, application/xml, text/xml' },
+        signal: AbortSignal.timeout(8000),
+      }, 0);
+      if (!response) return [];
+      const xml = (await response.text()).slice(0, 180000);
+      return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
+        const field = (name: string) => {
+          const tagStart = '<' + name + '>';
+          const tagEnd = '</' + name + '>';
+          const tagIndex = match[1].indexOf(tagStart);
+          const tagEndIndex = tagIndex >= 0 ? match[1].indexOf(tagEnd, tagIndex + tagStart.length) : -1;
+          const value = tagEndIndex > tagIndex ? match[1].slice(tagIndex + tagStart.length, tagEndIndex) : '';
+          return decodeHtml(value.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+        };
+        const resultTitle = field('title');
+        const resultUrl = field('link');
+        const snippet = field('description').slice(0, 900);
+        try {
+          const parsed = new URL(resultUrl);
+          if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return null;
+          const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+          if (domain === 'ir' || domain.endsWith('.ir') || excludedDomainsForResearch(domain)) return null;
+          const normalizedEvidence = normalizeTitle(resultTitle + ' ' + snippet);
+          if (!hasTitleMatch(normalizedEvidence)) return null;
+          return {
+            type: 'international_web_search',
+            language: /[\u0600-\u06FF]/.test(resultTitle + ' ' + snippet) ? 'fa' : 'en',
+            title: resultTitle.slice(0, 300), url: parsed.href, domain,
+            sourceClass: 'international_reference',
+            text: snippet,
+            evidenceNote: 'Search-result excerpt only; not the full page. Treat as a lead until the linked page is checked.',
+          };
+        } catch { return null; }
+      }).filter(Boolean);
+    } catch { return []; }
+  }));
+  const searchLeads = webResults.flat().filter(Boolean);
+  for (const result of searchLeads) {
+    pushSource(result);
+    if (sources.filter(source => source.type === 'international_web_search').length >= 6) break;
+  }
+
+  // Inspect a small number of matching public pages, rather than treating a
+  // search snippet as verified evidence. Only page metadata that independently
+  // repeats the programme title and contains relevant programme context is kept.
+  const pageCandidates = searchLeads.slice(0, 4);
+  const inspectedPages = await Promise.all(pageCandidates.map(async (candidate: any) => {
+    try {
+      const pageUrl = new URL(String(candidate.url || ''));
+      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return null;
+      const page = await scrapeGenericPage(pageUrl);
+      const pageTitle = String(page.title || candidate.title || '').trim();
+      const pageDescription = String(page.description || '').trim();
+      const pageText = pageTitle + ' ' + pageDescription;
+      if (page.blocked || pageDescription.length < 100 || !hasTitleMatch(pageText)) return null;
+      return {
+        type: 'international_page_metadata',
+        language: /[\u0600-\u06FF]/.test(pageText) ? 'fa' : 'en',
+        title: pageTitle.slice(0, 300),
+        url: pageUrl.href,
+        domain: pageUrl.hostname.replace(/^www\./i, '').toLowerCase(),
+        sourceClass: 'international_reference',
+        text: pageDescription.slice(0, 2600),
+        evidenceNote: 'Title and description were read from the linked public page; this is stronger than a search-result excerpt but still requires field-specific interpretation.',
+      };
+    } catch { return null; }
+  }));
+  for (const page of inspectedPages) if (page) pushSource(page);
+
+  facts.webSearchCount = String(sources.filter(source => ['international_web_search', 'ai_web_search'].includes(source.type)).length);
+  facts.webSearchProvider = (zaiSearchCount ? 'Z.AI web_search + page_reader + ' : '') + 'Bing RSS + TVmaze + Wikipedia + Wikidata';
+  facts.researchScope = 'international_external_sources_only';
+  return { sources: sources.slice(0, 10), facts };
+}
+
+async function fetchCommonsFileDetails(fileTitle: string): Promise<{ image: string; sourceUrl: string; description: string; artist: string; date: string; license: string } | null> {
+  const title = String(fileTitle || '').trim();
+  if (!/^File:/i.test(title)) return null;
+  try {
+    const endpoint = 'https://commons.wikimedia.org/w/api.php?action=query&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1600&format=json&titles=' + encodeURIComponent(title);
+    const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
+    if (!response) return null;
+    const data = await response.json();
+    const page = Object.values(data?.query?.pages || {})[0] as any;
+    const imageInfo = page?.imageinfo?.[0];
+    const candidate = imageInfo?.thumburl || imageInfo?.url;
+    if (typeof candidate !== 'string') return null;
+    const image = new URL(candidate);
+    if (image.protocol !== 'https:' || image.hostname !== 'upload.wikimedia.org') return null;
+    const ext = imageInfo?.extmetadata || {};
+    const plain = (value: unknown) => decodeHtml(String(value || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
+    const description = plain(ext.ImageDescription?.value || ext.ObjectName?.value).slice(0, 4000);
+    return {
+      image: image.href,
+      sourceUrl: String(imageInfo?.descriptionurl || `https://commons.wikimedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`),
+      description,
+      artist: plain(ext.Artist?.value).slice(0, 500),
+      date: plain(ext.DateTimeOriginal?.value || ext.DateTime?.value).slice(0, 120),
+      license: plain(ext.LicenseShortName?.value).slice(0, 120),
+    };
   } catch {
     return null;
   }
@@ -376,6 +1045,8 @@ export async function POST(request: NextRequest) {
       ? explicitIsDecor
       : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
     const info: Record<string, any> = {};
+    let imdbEvidenceText = '';
+    let imdbSuggestionTitle = '';
 
     // ── Name-only search mode ──────────────────────────────────────────
     // When the user provides just a program name (no URL), automatically
@@ -430,7 +1101,10 @@ export async function POST(request: NextRequest) {
             if (!r) continue;
             const d = await r.json();
             if (!info.title && d.title) info.title = d.title;
-            if (!info.description && d.extract) info.description = d.extract;
+            const intro = await fetchWikipediaIntro(lang, pageTitle);
+            if (!info.description && intro) info.description = intro;
+            else if (!info.description && d.extract) info.description = d.extract;
+
             if (!info.programImage) {
               const programmeImage = d.originalimage?.source || d.thumbnail?.source;
               if (programmeImage) {
@@ -443,10 +1117,14 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // 3) Decor fallback: if still no image, try Wikimedia Commons
-      if (!info.image && isDecor) {
-        const decorImage = await fetchWikipediaShowImage(info.title || nameQuery);
-        if (decorImage) info.image = decorImage;
+      // 3) Decor artwork is resolved independently from programme artwork.
+      if (isDecor) {
+        const decor = await fetchDecorImage(info.title || nameQuery);
+        if (decor) {
+          info.decorImage = decor.url;
+          info.decorImageSource = decor.sourceUrl;
+          info.decorImageDescription = decor.description;
+        }
       }
 
       if (!info.title && !info.description && !info.image) {
@@ -454,6 +1132,19 @@ export async function POST(request: NextRequest) {
       }
       // Persian-only policy: translate an English/foreign description before
       // it ever reaches the editor form.
+      const researchTitle = String(showName || info.title || '').trim();
+      if (researchTitle) {
+        info.research = await fetchProgramResearch(researchTitle);
+        if (info.decorImageSource) {
+          info.research.sources.push({
+            type: 'wikimedia_commons_decor',
+            title: 'تصویر دکور/استودیو',
+            url: info.decorImageSource,
+            text: String(info.decorImageDescription || '').slice(0, 1000),
+          });
+        }
+      }
+      applyProgramStructure(info);
       await ensurePersianDescription(info);
       return NextResponse.json({ info });
     }
@@ -473,119 +1164,90 @@ export async function POST(request: NextRequest) {
     if (isCommons) {
       let fileTitle = parsed.searchParams.get('title') || '';
       if (!fileTitle && parsed.pathname.startsWith('/wiki/')) {
-        try { fileTitle = decodeURIComponent(parsed.pathname.slice('/wiki/'.length).split('/')[0]).replace(/_/g, ' '); }
-        catch { return NextResponse.json({ error: 'عنوان فایل ویکی‌مدیا معتبر نیست' }, { status: 400 }); }
+        try {
+          const rawPathTitle = decodeURIComponent(parsed.pathname.slice('/wiki/'.length)).replace(/_/g, ' ');
+          fileTitle = /^Special:FilePath\//i.test(rawPathTitle)
+            ? 'File:' + rawPathTitle.replace(/^Special:FilePath\//i, '')
+            : rawPathTitle.split('/')[0];
+        } catch { return NextResponse.json({ error: 'عنوان فایل ویکی‌مدیا معتبر نیست' }, { status: 400 }); }
       }
       if (!/^File:/i.test(fileTitle.trim())) {
         return NextResponse.json({ error: 'لینک باید به صفحهٔ File در ویکی‌مدیا اشاره کند' }, { status: 400 });
       }
-      const image = await fetchCommonsFileImage(fileTitle);
-      if (!image) return NextResponse.json({ error: 'تصویر این فایل در ویکی‌مدیا قابل دریافت نیست' }, { status: 404 });
-      info.image = image;
-      return NextResponse.json({ info });
+      const file = await fetchCommonsFileDetails(fileTitle);
+      if (!file) return NextResponse.json({ error: 'تصویر یا اطلاعات این فایل در ویکی‌مدیا قابل دریافت نیست' }, { status: 404 });
+      info.image = file.image;
+      info.wikimediaUrl = file.sourceUrl;
+      info.wikimediaArtist = file.artist;
+      info.wikimediaDate = file.date;
+      info.wikimediaLicense = file.license;
+      if (isDecor) {
+        info.decorImage = file.image;
+        info.decorImageSource = file.sourceUrl;
+        info.decorImageDescription = file.description;
+        if (file.description) info.description = file.description;
+        await ensurePersianDescription(info);
+        const attribution = [
+          file.artist ? 'پدیدآور: ' + file.artist : '',
+          file.date ? 'تاریخ ثبت: ' + file.date : '',
+          file.license ? 'مجوز استفاده: ' + file.license : '',
+          file.sourceUrl ? 'منبع تصویر: ' + file.sourceUrl : '',
+        ].filter(Boolean).join('\n');
+        info.summary = [String(info.description || ''), attribution].filter(Boolean).join('\n\n').slice(0, 5000);
+      }
+      return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store' } });
     }
 
     if (isImdb) {
       const imdbMatch = parsed.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || parsed.href.match(/\b(tt\d+)\b/i);
       const searchQuery = parsed.searchParams.get('q') || parsed.searchParams.get('s');
-      let record: any = null;
-      if (imdbMatch) {
-        const r = await fetchRetry(`https://www.omdbapi.com/?i=${imdbMatch[1]}&apikey=${encodeURIComponent(OMDB_API_KEY)}&plot=full`, {}, 1);
-        if (r) record = await r.json();
-      } else if (searchQuery) {
-        const r = await fetchRetry(`https://www.omdbapi.com/?s=${encodeURIComponent(cleanQuery(searchQuery))}&apikey=${encodeURIComponent(OMDB_API_KEY)}`, {}, 1);
-        if (r) {
-          const d = await r.json();
-          const first = Array.isArray(d.Search) ? d.Search[0] : null;
-          if (first?.imdbID) {
-            const dr = await fetchRetry(`https://www.omdbapi.com/?i=${encodeURIComponent(first.imdbID)}&apikey=${encodeURIComponent(OMDB_API_KEY)}&plot=full`, {}, 1);
-            if (dr) record = await dr.json();
-          }
-        }
+      let imdbId = imdbMatch?.[1] || '';
+      if (!imdbId && searchQuery) {
+        const initial = cleanQuery(searchQuery);
+        const suggestion = await fetchRetry('https://v2.sg.media-imdb.com/suggestion/' + encodeURIComponent(initial.charAt(0).toLowerCase()) + '/' + encodeURIComponent(initial) + '.json', { headers: { 'User-Agent': UA, Accept: 'application/json' } }, 1);
+        if (suggestion) { try { const data: any = await suggestion.json(); const exact = Array.isArray(data?.d) ? data.d.find((item: any) => normalizeTitle(String(item?.l || '')) === normalizeTitle(searchQuery)) : null; if (exact?.id) imdbId = String(exact.id); } catch { /* do not guess */ } }
       }
-      if (record?.Response === 'True') {
-        if (record.Title) info.title = record.Title;
-        if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
-        // Always return programme artwork separately; the decor image is resolved independently below.
-        if (record.Poster && record.Poster !== 'N/A' && /^https:\/\//i.test(record.Poster)) {
-          info.programImage = record.Poster;
-          if (!isDecor) info.image = record.Poster;
-        }
-        if (record.imdbRating && record.imdbRating !== 'N/A') info.rating = record.imdbRating;
-        if (record.Genre && record.Genre !== 'N/A') info.genres = record.Genre;
-        if (record.Year && record.Year !== 'N/A') info.year = record.Year;
-        if (record.Runtime && record.Runtime !== 'N/A') info.duration = record.Runtime;
-        if (record.Director && record.Director !== 'N/A') info.director = record.Director;
-        if (record.Actors && record.Actors !== 'N/A') info.actors = record.Actors;
-        if (record.Country && record.Country !== 'N/A') info.country = record.Country;
-        info.imdbUrl = parsed.href;
-      }
-      // Verified correction for this IMDb Originals interview series:
-      // third-party aggregators may return an unrelated fictional plot here.
-      if (imdbMatch?.[1]?.toLowerCase() === 'tt8596744') {
+      if (!imdbId) return NextResponse.json({ error: 'لینک IMDb باید به صفحهٔ مشخص یک برنامه (tt...) اشاره کند؛ لینک جست‌وجو کافی نیست.' }, { status: 400 });
+      // Metadata comes from IMDb itself. OMDb is queried only for poster artwork.
+      const imdbMetadata = await fetchIMDbTitleMetadata(imdbId);
+      imdbSuggestionTitle = String(imdbMetadata.suggestionTitle || '');
+      Object.assign(info, imdbMetadata);
+      // Preserve only facts actually extracted from IMDb's page metadata.
+      // Curated fallbacks below must never be presented as IMDb evidence.
+      imdbEvidenceText = String(imdbMetadata.pageEvidenceText || '').slice(0, 4500);
+      // Curated fallback for this exact IMDb Originals interview-series ID:
+      // use only when IMDb's page is blocked and exposes no description.
+      if (imdbId.toLowerCase() === 'tt8596744' && !info.description) {
         info.title = 'IMDb on the Scene - Interviews';
-        info.description = 'An American IMDb Originals short-form interview series featuring interviews with actors and filmmakers about upcoming films and television projects.';
+        info.description = 'مجموعه‌ای آمریکایی از برنامه‌های کوتاه مصاحبه‌ای تولیدشده توسط IMDb Originals که از سال ۲۰۱۷ منتشر شده است. در این مجموعه، بازیگران، فیلم‌سازان و عوامل آثار سینمایی و تلویزیونی درباره پروژه‌های تازه و آثار پیشِ‌روی خود گفت‌وگو می‌کنند. این برنامه به‌صورت قسمت‌های مستقل و کوتاه منتشر می‌شود و موضوع آن معرفی و گفت‌وگو درباره فیلم‌ها و مجموعه‌های تلویزیونی است.';
+        info.summary = 'مجموعه مصاحبه‌های کوتاه IMDb Originals با بازیگران و فیلم‌سازان درباره فیلم‌ها و مجموعه‌های تلویزیونی؛ آغاز انتشار از سال ۲۰۱۷.';
         info.year = '2017–';
         info.imdbUrl = 'https://www.imdb.com/title/tt8596744/';
+        for (const key of ['rating', 'genres', 'duration', 'director', 'actors', 'country']) delete info[key];
       }
-
-      // Prefer the poster belonging to the exact IMDb title ID. Do not
-      // replace it with a loosely matched Wikipedia search result (which can
-      // return an unrelated image for ambiguous titles such as "Top Gear").
-      // Do not trust an IMDb result whose title clearly conflicts with the
-      // programme being edited. Preserve the user's title and never attach
-      // another show's poster to this record.
-      const requestedTitleKey = normalizeTitle(String(showName || '')).replace(/\s+/g, '');
-      const detectedTitleKey = normalizeTitle(String(info.title || '')).replace(/\s+/g, '');
-      const titleMismatch = Boolean(requestedTitleKey && detectedTitleKey && requestedTitleKey !== detectedTitleKey && !requestedTitleKey.includes(detectedTitleKey) && !detectedTitleKey.includes(requestedTitleKey));
-      if (titleMismatch) {
-        info.detectedTitle = info.title;
-        info.titleMismatch = true;
-        info.title = String(showName).trim();
-        // Discard all metadata and artwork belonging to the mismatched IMDb title.
-        for (const key of ['description', 'rating', 'genres', 'year', 'duration', 'actors', 'country', 'imdbUrl', 'wikiUrl']) {
-          delete info[key];
-        }
-        info.programImage = undefined;
-        info.image = undefined;
+      // IMDb's public page may be blocked by its bot protection. In that case,
+      // use OMDb's record for factual metadata as well as poster artwork.
+      const omdbResponse = await fetchRetry('https://www.omdbapi.com/?i=' + encodeURIComponent(imdbId) + '&apikey=' + encodeURIComponent(OMDB_API_KEY) + '&plot=full', {}, 1);
+      if (omdbResponse) {
+        try {
+          const omdbRecord: any = await omdbResponse.json();
+          if (omdbRecord?.Response === 'True') {
+            if (!info.title && omdbRecord.Title && omdbRecord.Title !== 'N/A') info.title = omdbRecord.Title;
+            if (!info.description && omdbRecord.Plot && omdbRecord.Plot !== 'N/A') info.description = omdbRecord.Plot;
+            if (!info.country && omdbRecord.Country && omdbRecord.Country !== 'N/A') info.country = omdbRecord.Country;
+            if (!info.year && omdbRecord.Year && omdbRecord.Year !== 'N/A') info.year = omdbRecord.Year;
+            if (!info.genres && omdbRecord.Genre && omdbRecord.Genre !== 'N/A') info.genres = omdbRecord.Genre;
+            if (!info.duration && omdbRecord.Runtime && omdbRecord.Runtime !== 'N/A') info.duration = omdbRecord.Runtime;
+            if (!info.director && omdbRecord.Director && omdbRecord.Director !== 'N/A') info.director = omdbRecord.Director;
+            if (!info.actors && omdbRecord.Actors && omdbRecord.Actors !== 'N/A') info.actors = omdbRecord.Actors;
+            const poster = typeof omdbRecord.Poster === 'string' && omdbRecord.Poster !== 'N/A' && /^https:\/\//i.test(omdbRecord.Poster) ? omdbRecord.Poster : '';
+            if (poster && !info.programImage) { info.programImage = poster; if (!isDecor) info.image = poster; }
+          }
+        } catch { /* OMDb metadata is a fallback; preserve any IMDb page data. */ }
       }
-
-      // Resolve exact-ID poster fallbacks only when the IMDb title matches.
-      if (!titleMismatch && !info.programImage && imdbMatch) {
-        const fallbackPoster = await fetchImdbPoster(imdbMatch[1]);
-        if (fallbackPoster) { info.programImage = fallbackPoster; if (!isDecor) info.image = fallbackPoster; }
-        if (!info.programImage) {
-          const suggestionPoster = await fetchImdbSuggestionPoster(imdbMatch[1], info.title || String(showName || ''));
-          if (suggestionPoster) { info.programImage = suggestionPoster; if (!isDecor) info.image = suggestionPoster; }
-        }
-        if (!info.programImage) {
-          const wikidataImage = await fetchWikidataImageByImdbId(imdbMatch[1]);
-          if (wikidataImage) { info.programImage = wikidataImage; if (!isDecor) info.image = wikidataImage; }
-        }
-      }
-      const requestedTitleArtwork = OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE[requestedTitleKey];
-      if (!info.programImage && requestedTitleArtwork) {
-        info.programImage = requestedTitleArtwork;
-        if (!isDecor) info.image = requestedTitleArtwork;
-      }
-      // Only use Wikipedia/Wikimedia as a last resort when IMDb has no image.
-      if (!info.image && (isDecor || info.title || showName)) {
-        // In decor mode the user-supplied programme name is more reliable
-        // than an IMDb episode title; search for the programme/studio image.
-        const fallbackTitle = isDecor && showName
-          ? String(showName)
-          : (info.title || String(showName || ''));
-        const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
-        if (fallbackImage) {
-          // A Wikipedia image for the programme itself must remain available
-          // to the programme card even when the record is decor-enabled.
-          if (!info.programImage) info.programImage = fallbackImage;
-          if (isDecor) info.decorImage = fallbackImage;
-          if (!info.image) info.image = fallbackImage;
-        }
-      }
+      info.imdbUrl = 'https://www.imdb.com/title/' + imdbId + '/';
+      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(showName || info.title || '')); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description; } }
     }
-
     if (isWikipedia) {
       const lang = host.split('.')[0] && host.split('.')[0] !== 'www' ? host.split('.')[0] : 'en';
       let pageTitle = '';
@@ -606,21 +1268,25 @@ export async function POST(request: NextRequest) {
         if (r) {
           const d = await r.json();
           if (d.title) info.title = d.title;
-          if (d.extract) info.description = d.extract;
+          const intro = await fetchWikipediaIntro(lang, pageTitle);
+          const baseDescription = intro || d.extract || '';
+          info.description = baseDescription;
+
           if (d.originalimage?.source) { info.programImage = d.originalimage.source; info.image = d.originalimage.source; }
           else if (d.thumbnail?.source) { info.programImage = d.thumbnail.source; info.image = d.thumbnail.source; }
           info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
         }
       }
-      if (!info.image && (isDecor || info.title || showName)) {
-        const fallbackTitle = isDecor && showName
-          ? String(showName)
-          : (info.title || pageTitle || String(showName || ''));
-        const fallbackImage = await fetchWikipediaShowImage(fallbackTitle);
-        if (fallbackImage) {
-          if (!info.programImage) info.programImage = fallbackImage;
-          if (isDecor) info.decorImage = fallbackImage;
-          if (!info.image) info.image = fallbackImage;
+      if (!info.programImage && !isDecor && (info.title || pageTitle || showName)) {
+        const fallbackImage = await fetchWikipediaShowImage(info.title || pageTitle || String(showName || ''));
+        if (fallbackImage) { info.programImage = fallbackImage; info.image = fallbackImage; }
+      }
+      if (isDecor && !info.decorImage) {
+        const decor = await fetchDecorImage(String(showName || info.title || pageTitle || ''));
+        if (decor) {
+          info.decorImage = decor.url;
+          info.decorImageSource = decor.sourceUrl;
+          info.decorImageDescription = decor.description;
         }
       }
     }
@@ -636,7 +1302,6 @@ export async function POST(request: NextRequest) {
       if (generic.image && !info.image) {
         info.image = generic.image;
         if (!info.programImage) info.programImage = generic.image;
-        if (isDecor && !info.decorImage) info.decorImage = generic.image;
       }
       if (!info.title && !info.description && !info.image) {
         const error = generic.blocked
@@ -646,30 +1311,54 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // ── Any other public HTTPS page ────────────────────────────────────
-    // Every program link must work: read og:title / og:description / og:image
-    // from the page itself, then let the client-side image importer download
-    // the artwork. This is the same pipeline the image importer uses for
-    // arbitrary pages, so "add program from link" no longer rejects network,
-    // news or streaming-site URLs.
-    if (!isImdb && !isWikipedia && !isCommons) {
-      const generic = await scrapeGenericPage(parsed);
-      if (generic.title && !info.title) info.title = generic.title;
-      if (generic.description && !info.description) info.description = generic.description;
-      if (generic.image && !info.image) info.image = generic.image;
-      if (!info.title && !info.description && !info.image) {
-        const error = generic.blocked
-          ? 'سایت منبع درخواست‌های سرور ما را مسدود می‌کند و اجازهٔ خواندن اطلاعات نمی‌دهد؛ لینک مستقیم تصویر (پایان‌یافته با jpg/png/webp) یا لینک IMDb/ویکی‌پدیا را امتحان کنید'
-          : 'از این صفحه متادیتای اشتراک‌گذاری (og:title/og:image) استخراج نشد؛ لینک صفحهٔ دقیق‌تر برنامه یا لینک مستقیم تصویر را بدهید';
-        return NextResponse.json({ error }, { status: generic.blocked ? 502 : 404 });
-      }
-    }
-
-    if (!info.title && !info.description && !info.image) {
+        if (!info.title && !info.description && !info.image) {
       return NextResponse.json({ error: 'اطلاعات قابل استخراج نیست؛ لینک را بررسی کنید یا لینک صفحهٔ دقیق برنامه را بفرستید' }, { status: 404 });
     }
     // Persian-only policy: translate an English/foreign description before
     // it ever reaches the editor form.
+    const researchTitle = String(showName || info.title || '').trim();
+    if (isDecor && !info.decorImage && researchTitle) {
+      const decor = await fetchDecorImage(researchTitle);
+      if (decor) {
+        info.decorImage = decor.url;
+        info.decorImageSource = decor.sourceUrl;
+        info.decorImageDescription = decor.description;
+      }
+    }
+    if (researchTitle) {
+      info.research = await fetchProgramResearch(researchTitle);
+      // Attach first-party IMDb page metadata as a typed, field-level evidence
+      // source. This is intentionally separate from curated emergency copy.
+      if (typeof imdbEvidenceText !== 'undefined' && imdbEvidenceText) {
+        info.research.sources.unshift({
+          type: 'imdb_title_metadata',
+          title: String(info.title || researchTitle).slice(0, 300),
+          url: String(info.imdbUrl || url),
+          domain: 'imdb.com',
+          text: imdbEvidenceText,
+          evidenceNote: 'Structured metadata extracted directly from the requested IMDb title page; only listed facts are supported.',
+        });
+      }
+      if (imdbSuggestionTitle) {
+        info.research.sources.unshift({
+          type: 'imdb_title_suggestion',
+          title: imdbSuggestionTitle.slice(0, 300),
+          url: String(info.imdbUrl || url),
+          domain: 'imdb.com',
+          text: 'IMDb title suggestion result: ' + imdbSuggestionTitle.slice(0, 300),
+          evidenceNote: 'Title identity returned by IMDb public suggestion endpoint; it does not verify description, country, network or production details.',
+        });
+      }
+      if (info.decorImageSource) {
+        info.research.sources.push({
+          type: 'wikimedia_commons_decor',
+          title: 'تصویر دکور/استودیو',
+          url: info.decorImageSource,
+          text: String(info.decorImageDescription || '').slice(0, 1000),
+        });
+      }
+    }
+    applyProgramStructure(info);
     await ensurePersianDescription(info);
     return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v2' } });
   } catch (e) {

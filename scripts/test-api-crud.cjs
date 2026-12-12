@@ -174,6 +174,7 @@ async function main() {
     const original = {
       num,
       name: 'BankResaneh CRUD Integration Fixture',
+      format: 'Studio-based talk show',
       category: 'سفر جاده‌ای',
       imdb: 'https://www.imdb.com/title/tt9876543/',
       wikipedia: '',
@@ -188,6 +189,7 @@ async function main() {
     });
     assert(created.status === 200 && created.data.num === num, 'new fixture show is created');
     assert(created.data.programLogo === 'data:image/webp;base64,dGVzdA==', 'program logo is persisted and returned by show CRUD');
+    assert(created.data.format === 'Studio-based talk show', 'programme format from Wikipedia is persisted and returned by show CRUD');
     const capacitySave = await request(`/api/shows/${num}`, { method: 'PUT', token, body: JSON.stringify({ operationalCapacity: 'ظرفیت نمونه برای آزمون' }) });
     assert(capacitySave.status === 200 && capacitySave.data.operationalCapacity === 'ظرفیت نمونه برای آزمون', 'operational capacity can be saved on a show');
     const capacityReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
@@ -201,6 +203,16 @@ async function main() {
     const capacityViewerToken = capacityViewerLogin.data.token;
     const capacityViewerArchive = await request('/api/shows', { token: capacityViewerToken });
     assert(capacityViewerArchive.status === 200, 'viewer can read the archive immediately after login');
+    const clearViewerPermissions = await request('/api/users?id=' + capacityViewerCreated.data.id, {
+      method: 'PUT', token, body: JSON.stringify({ permissions: [] }),
+    });
+    assert(clearViewerPermissions.status === 200, 'admin can update the viewer permission record for legacy-state regression coverage');
+    const capacityViewerIdentity = await request('/api/auth/me', { token: capacityViewerToken });
+    assert(capacityViewerIdentity.status === 200 && capacityViewerIdentity.data.permissions?.includes('export_reports'),
+      'viewer retains mandatory read-only report export even when a legacy permission record is empty');
+    const capacityViewerReport = await request('/api/analytics/report?days=7', { token: capacityViewerToken });
+    assert(capacityViewerReport.status === 200 && capacityViewerReport.data.totals,
+      'viewer can receive the read-only analytics report without an export permission error');
     const capacityViewerCapacityEdit = await request(`/api/shows/${num}`, { method: 'PUT', token: capacityViewerToken, body: JSON.stringify({ operationalCapacity: 'تغییر غیرمجاز توسط کاربر مشاهده‌گر' }) });
     assert(capacityViewerCapacityEdit.status === 403, 'viewer cannot change operational capacity');
 
@@ -283,7 +295,7 @@ async function main() {
 
     const viewerCreated = await request('/api/users', {
       method: 'POST', token,
-      body: JSON.stringify({ username: 'genre_file_viewer', password: 'ViewerFile!2026', role: 'viewer', name: 'Genre File Viewer', phone: '09120000002' }),
+      body: JSON.stringify({ username: 'genre_file_viewer', password: 'ViewerFile!2026', role: 'viewer', name: 'Genre File Viewer', phone: '09120000002', jobTitle: 'پژوهشگر', deputy: 'مرکز طرح و برنامه' }),
     });
     assert(viewerCreated.status === 200, 'admin can create a viewer for shared attachment access tests');
     const viewerLogin = await request('/api/auth/login', {
@@ -392,17 +404,16 @@ async function main() {
     const limitedAdminUsers = await request('/api/users', { token: limitedAdminToken });
     const viewerRowBeforeGrant = limitedAdminUsers.data.users?.find(user => user.username === 'genre_file_viewer');
     const ownAdminRow = limitedAdminUsers.data.users?.find(user => user.username === 'phone_limited_admin');
-    assert(limitedAdminUsers.status === 200 && ownAdminRow?.phone === '09120000003' && viewerRowBeforeGrant?.phone === undefined,
-      'regular admin sees their own phone but not other users’ phones by default');
-    const phoneGrant = await request('/api/users?id=' + limitedAdminCreated.data.id, {
-      method: 'PUT', token,
-      body: JSON.stringify({ permissions: ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'view_activity', 'view_user_phone', 'export_reports'] }),
+    assert(limitedAdminUsers.status === 200 && ownAdminRow?.phone === '09120000003' &&
+      viewerRowBeforeGrant?.phone === undefined && viewerRowBeforeGrant?.name === undefined &&
+      viewerRowBeforeGrant?.jobTitle === undefined && viewerRowBeforeGrant?.avatar === undefined &&
+      viewerRowBeforeGrant?.lastSeen === undefined,
+      'regular admin sees their own profile but not other users’ private profile details by default');
+    const regularAdminManagerCreate = await request('/api/users', {
+      method: 'POST', token: limitedAdminToken,
+      body: JSON.stringify({ username: 'unauthorized_manager', password: 'Unauthorized!2026', role: 'manager', name: 'Unauthorized Manager', phone: '09120000005' }),
     });
-    assert(phoneGrant.status === 200, 'super admin can grant the dedicated view_user_phone permission');
-    const limitedAdminUsersAfterGrant = await request('/api/users', { token: limitedAdminToken });
-    const viewerRowAfterGrant = limitedAdminUsersAfterGrant.data.users?.find(user => user.username === 'genre_file_viewer');
-    assert(viewerRowAfterGrant?.phone === '09120000002',
-      'regular admin sees other users’ phone numbers only after super-admin permission grant');
+    assert(regularAdminManagerCreate.status === 403, 'regular admin cannot create or appoint another manager');
 
     const managerCreated = await request('/api/users', {
       method: 'POST', token,
@@ -412,8 +423,43 @@ async function main() {
     const managerLogin = await request('/api/auth/login', {
       method: 'POST', body: JSON.stringify({ username: 'policy_manager', password: 'PolicyManager!2026' }),
     });
-    assert(managerLogin.status === 200 && managerLogin.data.user?.permissions?.includes('manage_users'), 'manager receives broad permissions immediately after login');
+    assert(managerLogin.status === 200 && ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'view_activity', 'view_user_details', 'export_reports'].every(permission => managerLogin.data.user?.permissions?.includes(permission)), 'manager receives every application permission immediately after login');
     const managerToken = managerLogin.data.token;
+    // The manager, not a regular admin, decides which admin may see private profile data.
+    const profileGrantByManager = await request('/api/users?id=' + limitedAdminCreated.data.id, {
+      method: 'PUT', token: managerToken,
+      body: JSON.stringify({ permissions: ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'view_activity', 'view_user_details', 'export_reports'] }),
+    });
+    assert(profileGrantByManager.status === 200, 'manager can grant the dedicated view_user_details permission to an admin');
+    const limitedAdminUsersAfterGrant = await request('/api/users', { token: limitedAdminToken });
+    const viewerRowAfterGrant = limitedAdminUsersAfterGrant.data.users?.find(user => user.username === 'genre_file_viewer');
+    assert(viewerRowAfterGrant?.phone === '09120000002' && viewerRowAfterGrant?.name === 'Genre File Viewer' &&
+      viewerRowAfterGrant?.jobTitle === 'پژوهشگر' && viewerRowAfterGrant?.deputy === 'مرکز طرح و برنامه' &&
+      Object.hasOwn(viewerRowAfterGrant || {}, 'avatar') && Object.hasOwn(viewerRowAfterGrant || {}, 'lastSeen') &&
+      viewerRowAfterGrant?.password === undefined && viewerRowAfterGrant?.passwordHash === undefined,
+      'regular admin sees full non-secret user profile only after manager grants view_user_details; password data is never exposed');
+
+    const peerManagerCreated = await request('/api/users', {
+      method: 'POST', token: managerToken,
+      body: JSON.stringify({ username: 'peer_manager', password: 'PeerManager!2026', role: 'manager', name: 'Peer Manager', phone: '09120000006' }),
+    });
+    assert(peerManagerCreated.status === 200, 'super admin can create a second manager for owner-authority coverage');
+    const managerControlsPeerManager = await request('/api/users?id=' + peerManagerCreated.data.id, {
+      method: 'PUT', token: managerToken, body: JSON.stringify({ newPassword: 'PeerReset!2026' }),
+    });
+    assert(managerControlsPeerManager.status === 200, 'manager has full authority to manage another manager account');
+
+    const managerUserList = await request('/api/users', { token: managerToken });
+    const managerViewerRow = managerUserList.data.users?.find(user => user.username === 'genre_file_viewer');
+    assert(managerUserList.status === 200 && managerViewerRow?.phone === '09120000002' &&
+      managerViewerRow?.name === 'Genre File Viewer' && managerViewerRow?.jobTitle === 'پژوهشگر' &&
+      managerViewerRow?.deputy === 'مرکز طرح و برنامه' && Object.hasOwn(managerViewerRow || {}, 'lastSeen') &&
+      Object.hasOwn(managerViewerRow || {}, 'avatar') && Object.hasOwn(managerViewerRow || {}, 'createdAt') &&
+      Object.hasOwn(managerViewerRow || {}, 'online'),
+      'manager can see complete non-secret user profile details in the user directory');
+    const managerActivity = await request('/api/activity?limit=10', { token: managerToken });
+    assert(managerActivity.status === 200 && Array.isArray(managerActivity.data.logs),
+      'manager can read the activity report');
     const regularAdminCannotRestrictManager = await request('/api/users?id=' + managerCreated.data.id, {
       method: 'PUT', token: limitedAdminToken, body: JSON.stringify({ isActive: false }),
     });
