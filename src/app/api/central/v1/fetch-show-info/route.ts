@@ -41,11 +41,31 @@ const PERSIAN_RE = /[\u0600-\u06FF]/;
  * reaches the editor form. Failure is non-fatal — the original text is kept
  * and the form's «ترجمه به فارسی» button remains as the manual fallback.
  */
+
+function protectProgrammeTitle(source: string, title: string) {
+  const cleanTitle = String(title || '').trim();
+  if (cleanTitle.length < 3) return { text: source, restore: (value: string) => value };
+  const token = 'ZXQPROGRAMTITLEZXQ';
+  return {
+    text: source.split(cleanTitle).join(token),
+    restore: (value: string) => value.split(token).join(cleanTitle),
+  };
+}
+
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
   if (!description || (PERSIAN_RE.test(description) && !containsCjkText(description))) return;
-
-  // Workers AI is the primary context-aware translator. Google GTX is fallback only.
+  const protectedInput = protectProgrammeTitle(description.slice(0, 5000), String(info.title || ''));
+  // Google Translate GTX is first; the exact programme title is protected.
+  try {
+    const translated = await translateWithGoogle(protectedInput.text);
+    if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
+      info.description = fixZwnj(protectedInput.restore(translated.trim()));
+      info.descriptionAutoTranslated = true;
+      info.descriptionTranslationProvider = 'google-gtx-primary';
+      return;
+    }
+  } catch { /* use contextual Workers AI as recovery */ }
   try {
     const env = getCloudflareContext().env as { AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> } };
     if (env.AI && typeof env.AI.run === 'function') {
@@ -57,11 +77,9 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
             'Preserve people, programme titles, brands and place names; never translate a proper name as an unrelated common noun.',
             'Translate idioms, sarcasm and wordplay by meaning, preserving the joke and tone.',
             'Preserve every sentence, quotation, negation, number, example and factual relationship. Never summarize, omit, embellish or invent.',
-            'For this text, Stephen Colbert is استیون کولبر; The Daily Show is دیلی شو; The Colbert Report is گزارش کولبر; The O’Reilly Factor is برنامهٔ اورایلی; Bears means خرس‌ها.',
-            'Larger-than-life ego means خودبزرگ‌بینی اغراق‌آمیز; overly-patriotic spirit means میهن‌پرستی افراطی.',
             'Use natural Persian grammar, correct نیم‌فاصله and readable punctuation. Return only the Persian translation.',
           ].join('\\n') },
-          { role: 'user', content: description.slice(0, 5000) },
+          { role: 'user', content: protectedInput.text },
         ],
         temperature: 0.05,
         max_tokens: 3500,
@@ -70,23 +88,13 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
         : typeof result?.response === 'string' ? result.response
         : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
       if (translated.trim() && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
-        info.description = fixZwnj(translated.trim());
+        info.description = fixZwnj(protectedInput.restore(translated.trim()));
         info.descriptionAutoTranslated = true;
-        info.descriptionTranslationProvider = 'cloudflare-workers-ai-primary';
+        info.descriptionTranslationProvider = 'cloudflare-workers-ai-fallback';
         return;
       }
     }
-  } catch { /* try Google GTX only when Workers AI is unavailable */ }
-
-  try {
-    const translated = await translateWithGoogle(description.slice(0, 5000));
-    if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
-      info.description = fixZwnj(translated.trim());
-      info.descriptionAutoTranslated = true;
-      info.descriptionTranslationProvider = 'google-gtx-fallback';
-      return;
-    }
-  } catch { /* preserve original text rather than a bad guess */ }
+  } catch { /* preserve original source text rather than a bad guess */ }
   if (containsCjkText(info.description)) info.description = fixZwnj(stripCjkText(info.description));
 }
 
