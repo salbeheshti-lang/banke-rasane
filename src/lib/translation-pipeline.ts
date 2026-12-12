@@ -1,6 +1,6 @@
 import { fixZwnj } from '@/lib/persian-text';
 
-const PERSIAN_RE = /[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/;
+const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
 
 type TranslationMap = Record<string, string>;
 type PrimaryProvider = (fields: TranslationMap) => Promise<TranslationMap | null>;
