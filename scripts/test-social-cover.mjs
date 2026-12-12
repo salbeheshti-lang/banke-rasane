@@ -104,8 +104,8 @@ assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-lo
 assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
 assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
-assert(source.includes('const logoGap = 24') &&
-  source.includes('prepareLogo(appLogoBytes, 173, 60)') &&
+assert(source.includes('const logoGap = 27') &&
+  source.includes('prepareLogo(appLogoBytes, 207, 72)') &&
   source.includes("prepareLogo(asset('banke-rasane-logo.png'), 115, 40)") &&
   source.includes('const gap = 16') &&
   source.includes('export async function composeBrandedSocialVideoOverlay'),
@@ -124,7 +124,7 @@ assert(!clientVideoSource.includes("from '@/lib/social-cover'") &&
   clientVideoSource.includes('async function createLogoStrip()') &&
   clientVideoSource.includes('const left = (width - totalWidth) / 2') &&
   clientVideoSource.includes('const top = height - bottom - slotHeight') &&
-  clientVideoSource.includes('const bottom = 18') &&
+  clientVideoSource.includes('const bottom = 18') && clientVideoSource.includes('const gap = 18') &&
   clientVideoSource.includes('drawContained(appLogo, left)') &&
   clientVideoSource.includes('drawContained(organizationLogo, left + slotWidth + gap)'),
   'the Cloudflare video exporter must independently place both official logos side by side at the bottom centre');
@@ -168,7 +168,7 @@ assert(publishRouteSource.includes("detail=' + errorDetail") &&
 assert(publishRouteSource.includes("'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی'") &&
   publishRouteSource.includes("'send-photo-to-platform': 'ارسال تصویر و کاور به سرویس انتشار'"),
   'direct publishing failures must report the failing stage instead of hiding every error behind a generic 502');
-assert(source.includes('const logoTop = HEIGHT - 87'), 'the logo lockup must sit at the bottom edge');
+assert(source.includes('const logoTop = HEIGHT - 99'), 'the logo lockup must sit at the bottom edge');
 assert.doesNotMatch(source, /social-banner-template|plaqueSvg|film-strip|titleSvg|scrimSvg|fadeSvg/,
   'social cover must not include a banner, plaque, film strip, or scrim');
 assert(source.includes('programName'), 'only the image-less fallback may render the programme name');
