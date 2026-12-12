@@ -173,43 +173,51 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   let artwork: { bytes: Uint8Array; mime: string } | null = null;
   const candidates: string[] = [];
   const rawProgramImages = show.program_images ?? show.programImages ?? show.program_image ?? show.programImage;
-  try {
-    const programImages = Array.isArray(rawProgramImages)
-      ? rawProgramImages
-      : typeof rawProgramImages === 'string'
-        ? (() => { try { const parsed = JSON.parse(rawProgramImages); return Array.isArray(parsed) ? parsed : [rawProgramImages]; } catch { return [rawProgramImages]; } })()
-        : [];
-    candidates.push(...programImages.slice().reverse().filter(v => typeof v === 'string' && v.trim()));
-  } catch {}
-  if (show.decor_included !== 1 && show.decorIncluded !== true) {
+  const parseImageList = (value: unknown): string[] => {
+    if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+    if (typeof value !== 'string' || !value.trim()) return [];
     try {
-      const rawImages = show.images;
-      const images = Array.isArray(rawImages)
-        ? rawImages
-        : typeof rawImages === 'string'
-          ? (() => { try { const parsed = JSON.parse(rawImages); return Array.isArray(parsed) ? parsed : []; } catch { return []; } })()
-          : [];
-      candidates.push(...images.slice().reverse().filter(v => typeof v === 'string' && v.trim()));
-    } catch {}
-  }
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+    } catch { /* a single image URL/data URI is also a valid stored value */ }
+    return [value.trim()];
+  };
+  // The programme gallery is authoritative. The legacy images[] field is
+  // the decor gallery for decor-enabled shows and must never replace a poster.
+  candidates.push(...parseImageList(rawProgramImages).reverse());
+  const decorIncluded = Number(show.decor_included ?? show.decorIncluded ?? 0) === 1
+    || show.decor_included === true || show.decorIncluded === true;
+
+  const loadArtworkCandidate = async (candidate: string) => {
+    if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(candidate)) {
+      return fetchB2Image(db, candidate.split('/').pop() || '');
+    }
+    return fetchSafeImage(candidate);
+  };
   for (const candidate of candidates) {
-    try {
-      if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(candidate)) {
-        artwork = await fetchB2Image(db, candidate.split('/').pop() || '');
-      } else {
-        artwork = await fetchSafeImage(candidate);
-      }
-    } catch {
-      // A stale B2 reference or temporary storage/signing failure must not
-      // abort publication. Continue to older references, then the branded
-      // no-photo fallback with the programme name.
+    try { artwork = await loadArtworkCandidate(candidate); }
+    catch {
+      // Continue to the next programme poster if a stored reference is stale.
       artwork = null;
     }
     if (artwork) break;
   }
-  if (!artwork && show.image_key) {
-    try { artwork = await fetchB2Image(db, String(show.image_key)); }
+
+  // image_key is the central B2 copy of the programme's primary artwork.
+  // Try it before the legacy images[] gallery so a decor image can never win.
+  if (!artwork && typeof show.image_key === 'string' && show.image_key.trim()) {
+    try { artwork = await fetchB2Image(db, show.image_key.trim()); }
     catch { artwork = null; }
+  }
+
+  // Older records may keep programme artwork in images[]. Only use this
+  // legacy field when the show is not marked as having a separate decor gallery.
+  if (!artwork && !decorIncluded) {
+    for (const candidate of parseImageList(show.images).reverse()) {
+      try { artwork = await loadArtworkCandidate(candidate); }
+      catch { artwork = null; }
+      if (artwork) break;
+    }
   }
   const artworkData = artwork ? toDataUrl(artwork.bytes, artwork.mime) : '';
   const title = String(show.name || 'برنامه منتخب').slice(0, 160);
