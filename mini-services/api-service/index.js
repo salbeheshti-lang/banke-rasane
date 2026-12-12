@@ -512,10 +512,16 @@ function rowToShow(r) {
   try { images = JSON.parse(r.images || '[]'); } catch {}
   try { programImages = JSON.parse(r.program_images || '[]'); } catch {}
   try { videos = JSON.parse(r.videos || '[]'); } catch {}
-  let tags = [];
+  let tags = [], topicTags = [], purposeTags = [], featureTags = [];
   try { tags = JSON.parse(r.tags || '[]'); } catch {}
+  try { topicTags = JSON.parse(r.topic_tags || '[]'); } catch {}
+  try { purposeTags = JSON.parse(r.purpose_tags || '[]'); } catch {}
+  try { featureTags = JSON.parse(r.feature_tags || '[]'); } catch {}
   const fa = normalizePersianPluralSpacing;
   tags = Array.isArray(tags) ? tags.map(fa) : [];
+  topicTags = Array.isArray(topicTags) ? topicTags.map(fa) : [];
+  purposeTags = Array.isArray(purposeTags) ? purposeTags.map(fa) : [];
+  featureTags = Array.isArray(featureTags) ? featureTags.map(fa) : [];
   return {
     num: r.num, name: fa(r.name), category: fa(r.category), source: fa(r.source),
     size: fa(r.size), viewers: fa(r.viewers), style: fa(r.style), effects: fa(r.effects),
@@ -535,7 +541,7 @@ function rowToShow(r) {
 const SHOW_COLUMNS = [
   'num', 'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
   'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa', 'format', 'operational_capacity', 'program_analysis',
-  'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'program_images', 'videos', 'tags',
+  'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'program_images', 'videos', 'tags', 'topic_tags', 'purpose_tags', 'feature_tags',
   'is_film', 'country', 'decor_included', 'program_logo_index',
 ];
 function showToValues(s) {
@@ -548,6 +554,9 @@ function showToValues(s) {
     JSON.stringify(Array.isArray(s.programImages) ? s.programImages : []),
     JSON.stringify(Array.isArray(s.videos) ? s.videos : []),
     JSON.stringify(Array.isArray(s.tags) ? s.tags : []),
+    JSON.stringify(Array.isArray(s.topicTags) ? s.topicTags : []),
+    JSON.stringify(Array.isArray(s.purposeTags) ? s.purposeTags : []),
+    JSON.stringify(Array.isArray(s.featureTags) ? s.featureTags : []),
     s.isFilm ? 1 : 0, s.country || '',
     s.decorIncluded === undefined ? null : (s.decorIncluded ? 1 : 0),
     Array.isArray(s.images) && typeof s.programLogo === 'string' ? s.images.indexOf(s.programLogo) : -1,
