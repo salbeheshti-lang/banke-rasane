@@ -159,10 +159,14 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   // not the separately configurable report-export logo.
   // Crop transparent PNG canvas padding before placing the marks: zero CSS gap alone
   // still leaves a visible gap when the source files contain transparent margins.
-  const [appLogo, orgLogo] = await Promise.all([
+  const [appMark, orgMark] = await Promise.all([
     trimTransparentPngDataUrl(appLogoSource),
     trimTransparentPngDataUrl(orgLogoSource),
   ]);
+  const appLogo = appMark.dataUrl;
+  const orgLogo = orgMark.dataUrl;
+  const appLogoWidth = Math.min(150, Math.round(54 * appMark.width / appMark.height));
+  const orgLogoWidth = Math.min(150, Math.round(54 * orgMark.width / orgMark.height));
 
   let artwork: { bytes: Uint8Array; mime: string } | null = null;
   const candidates: string[] = [];
@@ -204,8 +208,8 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
       {!hasArtwork ? <div style={{ position: 'absolute', top: 0, bottom: 0, left: 90, right: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFF3C4', fontSize: 68, fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
       <div style={{ position: 'absolute', inset: 9, border: '2px solid #D6AE52', display: 'flex' }} />
       <div style={{ position: 'absolute', bottom: 18, left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 0 }}>
-        <img src={appLogo} style={{ width: 150, height: 54, objectFit: 'contain' }} />
-        <img src={orgLogo} style={{ width: 150, height: 54, objectFit: 'contain' }} />
+        <img src={appLogo} style={{ width: appLogoWidth, height: 54, objectFit: 'fill', display: 'block' }} />
+        <img src={orgLogo} style={{ width: orgLogoWidth, height: 54, objectFit: 'fill', display: 'block' }} />
       </div>
     </div>,
     { width: 1280, height: 720, fonts: [{ name: 'Vazirmatn', data: fontData, weight: 700, style: 'normal' }] },
