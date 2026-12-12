@@ -36,6 +36,9 @@ jobs:
       - name: Test Electron main-frame navigation policy
         run: bun run test:electron-navigation
 
+      - name: Test programme structure classification from source evidence
+        run: bun run test:program-structure
+
       - name: Test central-server selection, validation and fallback
         run: bun run test:central-server
 
