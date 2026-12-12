@@ -43,6 +43,18 @@ const PERSIAN_RE = /[\u0600-\u06FF]/;
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
   if (!description || PERSIAN_RE.test(description)) return;
+
+  // Prefer Google GTX for faithful translation; the small hosted model is fallback only.
+  try {
+    const translated = await translateWithGoogle(description.slice(0, 5000));
+    if (translated && PERSIAN_RE.test(translated)) {
+      info.description = fixZwnj(translated.trim());
+      info.descriptionAutoTranslated = true;
+      info.descriptionTranslationProvider = 'google-gtx';
+      return;
+    }
+  } catch { /* try the hosted model below */ }
+
   try {
     const zai = await ZAI.create();
     const completion = await zai.chat.completions.create({
@@ -50,13 +62,12 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
         {
           role: 'assistant',
           content: [
-            'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
-            'Translate the given programme description into fluent, natural Persian (فارسی).',
-            'Preserve proper nouns (person names, network names, brand names) in their original form.',
-            'Preserve numbers (years, ratings, counts) as they are.',
-            'Use correct Persian orthography with the ZERO WIDTH NON-JOINER (نیم‌فاصله): «می‌شود»، «برنامه‌ای»، «تخته‌سیاه» — never «میشود»، «برنامهای».',
-            'Respond with ONLY the translated Persian text — no quotes, no commentary.',
-          ].join('\n'),
+            'Translate this factual TV programme description into accurate, complete, natural Persian.',
+            'Do not paraphrase creatively, embellish, omit details, or invent facts.',
+            'Translate idioms by meaning, not word-for-word. Never translate a person’s name as a common noun.',
+            'Preserve every sentence, joke, quotation, negation, number, and factual relationship.',
+            'Use fluent Persian and correct نیم‌فاصله. Return only the Persian translation.',
+          ].join('\\n'),
         },
         { role: 'user', content: description.slice(0, 5000) },
       ],
@@ -66,23 +77,13 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
     if (translated && PERSIAN_RE.test(translated)) {
       info.description = fixZwnj(translated);
       info.descriptionAutoTranslated = true;
+      info.descriptionTranslationProvider = 'zai-fallback';
     }
   } catch {
-    // The hosted LLM may be unavailable on a free preview service. Use the
-    // existing no-key Google Translate fallback for foreign descriptions;
-    // never replace the text unless a valid Persian result is returned.
-    try {
-      const translated = await translateWithGoogle(description.slice(0, 5000));
-      if (translated && PERSIAN_RE.test(translated)) {
-        info.description = fixZwnj(translated);
-        info.descriptionAutoTranslated = true;
-        info.descriptionTranslationProvider = 'google-gtx-fallback';
-      }
-    } catch {
-      // Keep the original description — the editor's translation preview remains available.
-    }
+    // Preserve the original English text; never replace it with a low-quality guess.
   }
 }
+
 
 // Official programme artwork fallbacks keyed by the requested programme title,
 // never by an IMDb ID that may identify a different show.
