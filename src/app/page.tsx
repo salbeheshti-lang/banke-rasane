@@ -5370,7 +5370,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (!updated.summary) updated.summary = cleanDescription.substring(0, 200);
       }
       if (info.country && !updated.country) updated.country = info.country;
-      if (info.isFilm) updated.isFilm = true;
+      if (info.format) updated.isFilm = Boolean(info.isFilm);
       if (info.format && !updated.format) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
       if (info.titleMismatch && updated.imdb && fetchUrl && updated.imdb === fetchUrl) updated.imdb = '';
