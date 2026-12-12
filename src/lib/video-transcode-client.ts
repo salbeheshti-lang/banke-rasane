@@ -77,7 +77,7 @@ async function createLogoStrip(): Promise<Blob> {
   const height = 720;
   const slotWidth = 138;
   const slotHeight = 48;
-  const gap = 16;
+  const gap = 18;
   const bottom = 18;
   const totalWidth = slotWidth * 2 + gap;
   const left = (width - totalWidth) / 2;
