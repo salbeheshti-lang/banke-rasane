@@ -12,6 +12,7 @@ const serverAuth = read('src/lib/server-auth.ts');
 const page = read('src/app/page.tsx');
 const genreFile = read('src/app/api/central/v1/genres/[id]/file/route.ts');
 const mediaRoute = read('src/app/api/media/[id]/route.ts');
+const pdfRoute = read('src/app/api/export-pdf/route.ts');
 const catchAll = read('src/app/api/[...path]/route.ts');
 const wrangler = read('wrangler.jsonc');
 const docs = read('docs/BACKBLAZE-B2-SETUP.md');
@@ -41,6 +42,8 @@ assert.match(mediaRoute, /presignB2[\s\S]*media_objects[\s\S]*Range/,
   'public image/video references must stream from B2 and support byte-range requests');
 assert.match(page, /usesCentralApi\(\) \? '\/api\/central\/v1\/profile'/,
   'profile edits must save directly to the central D1 profile route');
+assert.match(pdfRoute, /SELECT setting_json FROM app_settings[\s\S]*presignB2/,
+  'PDF report settings and logo must be read from D1/B2 without a Render round trip');
 
 const mainWrangler = wrangler.split(/"env"\s*:/)[0];
 assert.ok(!mainWrangler.includes('BANKRESANEH_API_BASE'),
@@ -50,4 +53,4 @@ assert.match(catchAll, /if \(!apiBase\)[\s\S]*status: 503/,
 assert.match(docs, /Main Worker must not proxy normal application requests to Render/,
   'storage architecture documentation must describe the D1/B2 Worker as the Main data plane');
 
-console.log('PASS Cloudflare Main routes API/auth/data/media to D1+B2 and ignores stale Render URLs (14 assertions).');
+console.log('PASS Cloudflare Main routes API/auth/data/media to D1+B2 and ignores stale Render URLs (15 assertions).');
