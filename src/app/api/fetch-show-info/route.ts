@@ -1240,9 +1240,8 @@ export async function POST(request: NextRequest) {
           const d = await r.json();
           if (d.title) info.title = d.title;
           const intro = await fetchWikipediaIntro(lang, pageTitle);
-          const formatSection = await fetchWikipediaSectionText(lang, pageTitle, ['Format', 'Programme format', 'Program format']);
           const baseDescription = intro || d.extract || '';
-          info.description = [baseDescription, formatSection].filter(Boolean).join('\n\n');
+          info.description = baseDescription;
 
           if (d.originalimage?.source) { info.programImage = d.originalimage.source; info.image = d.originalimage.source; }
           else if (d.thumbnail?.source) { info.programImage = d.thumbnail.source; info.image = d.thumbnail.source; }
