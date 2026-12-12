@@ -75,9 +75,9 @@ async function createLogoStrip(): Promise<Blob> {
   const [appLogo, organizationLogo] = await Promise.all([loadVideoAppLogo(), loadOrganizationLogo()]);
   const width = 1280;
   const height = 720;
-  const slotWidth = 138;
-  const slotHeight = 48;
-  const gap = 18;
+  const slotWidth = 150;
+  const slotHeight = 54;
+  const gap = 0;
   const bottom = 18;
   const totalWidth = slotWidth * 2 + gap;
   const left = (width - totalWidth) / 2;
