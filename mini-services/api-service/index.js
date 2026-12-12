@@ -330,6 +330,9 @@ addColumnIfMissing('shows', 'image_mime', "TEXT NOT NULL DEFAULT 'image/jpeg'");
 addColumnIfMissing('shows', 'image_source', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shows', 'is_film', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('shows', 'tags', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('shows', 'topic_tags', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('shows', 'purpose_tags', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('shows', 'feature_tags', "TEXT NOT NULL DEFAULT '[]'");
 addColumnIfMissing('shows', 'country', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shows', 'decor_included', 'INTEGER');
 addColumnIfMissing('shows', 'operational_capacity', "TEXT NOT NULL DEFAULT ''");
@@ -520,7 +523,7 @@ function rowToShow(r) {
     colors: fa(r.colors), lighting: fa(r.lighting), summary: fa(r.summary),
     descriptionFa: fa(r.descriptionFa), format: fa(r.format || ''), operationalCapacity: fa(r.operational_capacity || ''), programAnalysis: fa(r.program_analysis || ''), youtube: r.youtube, imdb: r.imdb,
     wikipedia: r.wikipedia, socialPost: fa(r.socialPost), country: fa(r.country || ''),
-    images, programImages, videos, tags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
+    images, programImages, videos, tags, topicTags, purposeTags, featureTags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
     isFilm: !!(r.is_film),
     // Expose the image source so the frontend can:
     //   1. know whether a BLOB image exists (non-empty string)
@@ -730,7 +733,7 @@ const SHOW_REVISION_FIELDS = [
   'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
   'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa',
   'operationalCapacity', 'programAnalysis', 'youtube', 'imdb', 'wikipedia', 'socialPost', 'images',
-  'programImages', 'videos', 'tags', 'isFilm', 'country', 'decorIncluded',
+  'programImages', 'videos', 'tags', 'topicTags', 'purposeTags', 'featureTags', 'isFilm', 'country', 'decorIncluded',
 ];
 function saveShowRevision(user, before, after) {
   if (!before || !after) return [];
