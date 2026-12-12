@@ -4,7 +4,7 @@
  * This script never issues INSERT/UPDATE/DELETE/PRAGMA writes to D1.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
-import { inferProgramStructure } from '../src/lib/program-structure.ts';
+import { inferProgramStructure } from '../src/lib/program-structure';
 
 const ACCOUNT_ID = '128caa74c4d03e4cf84cd0d2b3f07bbf';
 const DATABASE_ID = 'aba67e74-fc32-4d6c-b24e-d63df652d733';
