@@ -7835,13 +7835,23 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     : undefined;
   const directVideoUrl = directVideoReference ? resolveMediaReference(directVideoReference) : undefined;
   const directProgramImageReference = shows.length === 1
-    ? ((shows[0].programImages || []).slice().reverse().find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
-        || (shows[0].decorIncluded !== true
-          ? (shows[0].images || []).slice().reverse().find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
-          : undefined)
-        || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
-          ? getShowImageUrl(shows[0].num, shows[0].imageSource || '0')
-          : undefined))
+    ? (() => {
+        const show = shows[0] as any;
+        const rawProgramImages = show.programImages ?? show.program_images ?? show.programImage ?? show.program_image;
+        let programImages: unknown[] = Array.isArray(rawProgramImages) ? rawProgramImages : [];
+        if (!programImages.length && typeof rawProgramImages === 'string') {
+          try { const parsed = JSON.parse(rawProgramImages); programImages = Array.isArray(parsed) ? parsed : [rawProgramImages]; }
+          catch { programImages = [rawProgramImages]; }
+        }
+        const isImageReference = (image: unknown): image is string => typeof image === 'string'
+          && (/^data:image\\//i.test(image) || /^https:\\/\\//i.test(image) || /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(image));
+        return programImages.slice().reverse().find(isImageReference)
+          || (show.decorIncluded !== true && show.decor_included !== 1
+            ? (Array.isArray(show.images) ? show.images : []).slice().reverse().find(isImageReference)
+            : undefined)
+          || ((show.hasImage === true || show.has_image === 1 || (show.hasImage === undefined && (show.imageSource || show.image_source)))
+            ? getShowImageUrl(show.num, show.imageSource || show.image_source || '0') : undefined);
+      })()
     : undefined;
   const directProgramImageUrl = directProgramImageReference ? resolveMediaReference(directProgramImageReference) : undefined;
   const directProgramName = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
@@ -8004,14 +8014,19 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     // ── Gather the cover artwork: program image, else first video frame. ──
     let cover: CanvasImageSource | null = null;
     const firstShow = shows[0] as any;
-    const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
-    const legacyImageList = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
-    const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
-      || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\//i.test(value as string) || /^https:\/\//i.test(value as string)))
-      || undefined;
+    const rawProgramImages = firstShow?.programImages ?? firstShow?.program_images ?? firstShow?.programImage ?? firstShow?.program_image;
+    let imageList: unknown[] = Array.isArray(rawProgramImages) ? rawProgramImages : [];
+    if (!imageList.length && typeof rawProgramImages === 'string') {
+      try { const parsed = JSON.parse(rawProgramImages); imageList = Array.isArray(parsed) ? parsed : [rawProgramImages]; }
+      catch { imageList = [rawProgramImages]; }
+    }
+    const legacyImageList = firstShow?.decorIncluded !== true && firstShow?.decor_included !== 1 && Array.isArray(firstShow?.images) ? firstShow.images : [];
+    const isCoverImageReference = (value: unknown): value is string => typeof value === 'string'
+      && (/^data:image\\//i.test(value) || /^https:\\/\\//i.test(value) || /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(value));
+    const coverSource = imageList.find(isCoverImageReference) || legacyImageList.find(isCoverImageReference) || undefined;
     if (typeof coverSource === 'string') {
       try {
-        cover = await loadImage(coverSource);
+        cover = await loadImage(resolveMediaReference(coverSource));
       } catch {
         cover = null;
       }
