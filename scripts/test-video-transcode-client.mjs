@@ -17,7 +17,7 @@ assert.ok(source.includes('async function createLogoStrip()'), 'video must build
 assert.ok(source.includes('const width = 1280') && source.includes('const height = 720'), 'video logo canvas must match the video frame');
 assert.ok(source.includes('function getVisibleLogoBounds(logo: HTMLImageElement)'), 'video must inspect the visible alpha bounds of each source logo');
 assert.ok(source.includes('const appWidth = appBounds.width * appScale') && source.includes('const orgWidth = orgBounds.width * orgScale'), 'video must size each logo from its trimmed visible artwork');
-assert.ok(source.includes('left + appWidth') && source.includes('const left = (width - appWidth - orgWidth) / 2'), 'visible logo artwork must be centred and touch edge-to-edge without transparent slot padding');
+assert.ok(source.includes('left + appWidth - opticalOverlap') && source.includes('const opticalOverlap = 10') && source.includes('const left = (width - appWidth - orgWidth + opticalOverlap) / 2'), 'visible logo artwork must be centred with the explicit optical overlap applied to the cropped marks');
 assert.ok(source.includes('const bottom = 18'), 'the logo pair must sit at the bottom of the video frame');
 assert.ok(source.includes("image.src = '/client-logo-white.png'"), 'video must use the official organization logo asset');
 assert.ok(source.includes("image.src = '/banke-rasane-logo.png'"), 'video must use the official Banke Rasane logo asset');
