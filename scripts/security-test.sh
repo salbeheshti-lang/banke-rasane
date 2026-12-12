@@ -125,7 +125,7 @@ hdr "SETUP — scenario: $SCENARIO"
 
 # Remote production deployments must not seed the public admin/admin credential.
 REMOTE_DB="/tmp/bankresaneh-remote-guard-$$.sqlite"
-REMOTE_LOG=$(timeout 10s env -u BANKRESANEH_ADMIN_PASSWORD NODE_ENV=production BANKRESANEH_HOST=0.0.0.0 PORT=3010 DB_PATH="$REMOTE_DB" bun "$SCRIPT_DIR/mini-services/api-service/index.js" 2>&1)
+REMOTE_LOG=$(timeout 10s env -u BANKRESANEH_ADMIN_PASSWORD NODE_ENV=production BANKRESANEH_HOST=0.0.0.0 PORT=3010 DB_PATH="$REMOTE_DB" B2_ENDPOINT=https://s3.us-east-005.backblazeb2.com B2_BUCKET=security-test-only B2_REGION=us-east-005 B2_KEY_ID=security-test-only B2_APPLICATION_KEY=security-test-only bun "$SCRIPT_DIR/mini-services/api-service/index.js" 2>&1)
 REMOTE_EXIT=$?
 if printf '%s' "$REMOTE_LOG" | grep -q "requires BANKRESANEH_ADMIN_PASSWORD"; then
   check "0.remote-default-admin-blocked" "blocked" "blocked"
@@ -145,6 +145,8 @@ REMOTE_SUCCESS_PORT=3011
 REMOTE_SUCCESS_PASSWORD="RemoteBootstrap-Strong-2026!"
 env NODE_ENV=production BANKRESANEH_HOST=0.0.0.0 PORT="$REMOTE_SUCCESS_PORT" \
   DB_PATH="$REMOTE_SUCCESS_DB" BANKRESANEH_ADMIN_PASSWORD="$REMOTE_SUCCESS_PASSWORD" \
+  B2_ENDPOINT=https://s3.us-east-005.backblazeb2.com B2_BUCKET=security-test-only B2_REGION=us-east-005 \
+  B2_KEY_ID=security-test-only B2_APPLICATION_KEY=security-test-only \
   bun "$SCRIPT_DIR/mini-services/api-service/index.js" >"$REMOTE_SUCCESS_LOG" 2>&1 &
 REMOTE_SUCCESS_PID=$!
 REMOTE_READY=0
