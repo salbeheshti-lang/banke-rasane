@@ -147,7 +147,7 @@ async function loadStaticAsset(path: string, mime: string, baseUrl: string) {
   if (!bytes.byteLength) throw new Error('brand_asset_empty:' + path);
   return toDataUrl(bytes, mime);
 }
-async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string): Promise<Uint8Array> {
+async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string, width = 960, height = 540): Promise<Uint8Array> {
   const [appLogoSource, orgLogoSource, fontResponse] = await Promise.all([
     loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
     loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
@@ -165,8 +165,10 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   ]);
   const appLogo = appMark.dataUrl;
   const orgLogo = orgMark.dataUrl;
-  const appLogoWidth = Math.min(150, Math.round(54 * appMark.width / appMark.height));
-  const orgLogoWidth = Math.min(150, Math.round(54 * orgMark.width / orgMark.height));
+  const scale = width / 1280;
+  const logoHeight = Math.max(1, Math.round(54 * scale));
+  const appLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * appMark.width / appMark.height));
+  const orgLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * orgMark.width / orgMark.height));
 
   let artwork: { bytes: Uint8Array; mime: string } | null = null;
   const candidates: string[] = [];
@@ -216,13 +218,13 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
     <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'radial-gradient(circle at 86% 22%, rgba(72,220,166,0.10), transparent 38%), radial-gradient(circle at 8% 86%, rgba(15,90,105,0.18), transparent 44%), linear-gradient(135deg, #08291e 0%, #0d7c4a 52%, #061a17 100%)', overflow: 'hidden', fontFamily: 'Vazirmatn' }}>
       {hasArtwork ? <img src={artworkData} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
       {!hasArtwork ? <div style={{ position: 'absolute', top: 0, bottom: 0, left: 90, right: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFF3C4', fontSize: 68, fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
-      <div style={{ position: 'absolute', inset: 9, border: '2px solid #D6AE52', display: 'flex' }} />
-      <div style={{ position: 'absolute', bottom: 18, left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 0 }}>
-        <img src={appLogo} style={{ width: appLogoWidth, height: 54, objectFit: 'fill', display: 'block' }} />
-        <img src={orgLogo} style={{ width: orgLogoWidth, height: 54, objectFit: 'fill', display: 'block', marginLeft: -10 }} />
+      <div style={{ position: 'absolute', inset: Math.max(5, Math.round(9 * scale)), border: Math.max(1, Math.round(2 * scale)) + 'px solid #D6AE52', display: 'flex' }} />
+      <div style={{ position: 'absolute', bottom: Math.round(18 * scale), left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 0 }}>
+        <img src={appLogo} style={{ width: appLogoWidth, height: logoHeight, objectFit: 'fill', display: 'block' }} />
+        <img src={orgLogo} style={{ width: orgLogoWidth, height: logoHeight, objectFit: 'fill', display: 'block', marginLeft: 0 }} />
       </div>
     </div>,
-    { width: 1280, height: 720, fonts: [{ name: 'Vazirmatn', data: fontData, weight: 700, style: 'normal' }] },
+    { width, height, fonts: [{ name: 'Vazirmatn', data: fontData, weight: 700, style: 'normal' }] },
   );
   return new Uint8Array(await image.arrayBuffer());
 }
@@ -350,8 +352,16 @@ export async function POST(request: Request) {
     let methodName: 'sendPhoto' | 'sendMessage' | 'sendMediaGroup';
     if (hasImage) {
       publishStage = 'create-official-cover';
-      const cover = await createBrandedCover(db, rows.results[0], new URL(request.url).origin);
-      if (cover.byteLength > MAX_MEDIA_BYTES) return fail('حجم کاور رسمی از سقف ۵ مگابایت بیشتر شد', 413);
+      let cover = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 960, 540);
+      if (cover.byteLength > MAX_MEDIA_BYTES) {
+        // PNG photo covers can exceed the platform's upload cap. Re-render at
+        // a smaller 16:9 size before rejecting the post.
+        cover = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 720, 405);
+      }
+      if (cover.byteLength > MAX_MEDIA_BYTES) {
+        await markAudit(false, 'stage=create-official-cover; cover_bytes=' + cover.byteLength + '; exceeds_5mb_after_resize');
+        return fail('حجم کاور رسمی حتی پس از کاهش اندازه از سقف ۵ مگابایت بیشتر است؛ ارسال انجام نشد', 413);
+      }
       if (videoId) {
         publishStage = 'load-branded-video';
         const videoBytes = await fetchB2SocialVideo(db, videoId);
