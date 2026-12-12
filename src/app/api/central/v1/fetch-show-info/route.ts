@@ -47,7 +47,7 @@ function protectProgrammeTitle(source: string, title: string) {
   const replacements: Array<{ token: string; value: string }> = [];
   const protect = (pattern: RegExp, value: string) => {
     if (!value || !pattern.test(text)) return;
-    const token = `ZXQKEEPTERM${replacements.length}ZXQ`;
+    const token = \`ZXQKEEPTERM\${replacements.length}ZXQ\`;
     text = text.replace(pattern, token);
     replacements.push({ token, value });
   };
@@ -59,15 +59,7 @@ function protectProgrammeTitle(source: string, title: string) {
     const titleCore = cleanTitle.replace(/\s*\([^)]*\)\s*$/, '').trim();
     const candidates = [...new Set([cleanTitle, titleCore])].sort((a, b) => b.length - a.length);
     for (const candidate of candidates) {
-      const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\function protectProgrammeTitle(source: string, title: string) {
-  const cleanTitle = String(title || '').trim();
-  if (cleanTitle.length < 3) return { text: source, restore: (value: string) => value };
-  const token = 'ZXQPROGRAMTITLEZXQ';
-  return {
-    text: source.split(cleanTitle).join(token),
-    restore: (value: string) => value.split(token).join(cleanTitle),
-  };
-}');
+      const escaped = candidate.replace(/[.*+?^\${}()|[\]\\]/g, '\\$&');
       protect(new RegExp(escaped, 'gi'), candidate);
     }
   }
@@ -91,7 +83,6 @@ function protectProgrammeTitle(source: string, title: string) {
     ),
   };
 }
-
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
   const persianLetters = (description.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
