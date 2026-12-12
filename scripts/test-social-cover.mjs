@@ -103,10 +103,10 @@ assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-lo
 assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
 assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
-assert(source.includes('const logoGap = -10') && source.includes(".trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })") &&
+assert(source.includes('const logoGap = 0') && source.includes(".trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })") &&
   source.includes('prepareLogo(appLogoBytes, 207, 72)') &&
   source.includes("prepareLogo(asset('banke-rasane-logo.png'), 150, 54)") &&
-  source.includes('const gap = -10') &&
+  source.includes('const gap = 0') &&
   source.includes('export async function composeBrandedSocialVideoOverlay'),
   'server still cover and server video must trim transparent padding and join both official logos with zero gap');
 
@@ -122,13 +122,13 @@ const clientCoverSource = await readFile(new URL('../src/lib/social-cover.ts', i
 assert(!clientVideoSource.includes("from '@/lib/social-cover'") &&
   clientVideoSource.includes('async function createLogoStrip()') &&
   clientVideoSource.includes('function getVisibleLogoBounds(logo: HTMLImageElement)') &&
-  clientVideoSource.includes('const opticalOverlap = 10') &&
+  clientVideoSource.includes('const opticalOverlap = 0') &&
   clientVideoSource.includes('const bottom = 18') &&
-  clientVideoSource.includes('left + appWidth - opticalOverlap'),
+  clientVideoSource.includes('left + appWidth'),
   'the Cloudflare video exporter must independently place both official logos side by side at the bottom centre');
 assert(clientCoverSource.includes('function drawOfficialPublishLockup(') &&
   clientCoverSource.includes('function getVisibleLogoBounds(logo: HTMLImageElement)') &&
-  clientCoverSource.includes('const opticalOverlap = 10 * scaleFactor') && clientCoverSource.includes('const totalWidth = appWidth + orgWidth - opticalOverlap') &&
+  clientCoverSource.includes('const opticalOverlap = 0') && clientCoverSource.includes('const totalWidth = appWidth + orgWidth') &&
   clientCoverSource.includes('const left = (width - totalWidth) / 2') &&
   clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, width, height)') &&
   clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, W, H)'),
@@ -146,10 +146,10 @@ assert(showImageRouteSource.includes('async function mediaResponse') &&
   'central archive image route must proxy B2 bytes same-origin so canvas cover previews are not blocked by bucket CORS');
 
 const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/social-bot/publish/route.tsx', import.meta.url), 'utf8');
-assert(publishRouteSource.includes("gap: 0") && publishRouteSource.includes('marginLeft: -10') &&
+assert(publishRouteSource.includes("gap: 0") && publishRouteSource.includes('marginLeft: 0') &&
   publishRouteSource.includes("appLogoWidth") &&
   publishRouteSource.includes("orgLogoWidth") &&
-  publishRouteSource.includes("bottom: 18") &&
+  publishRouteSource.includes('bottom: Math.round(18 * scale)') &&
   clientCoverSource.includes('function drawOfficialPublishLockup('),
   'the still-cover renderer keeps its own design and the central publishing geometry remains intact');
 assert(publishRouteSource.includes('MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024') &&
