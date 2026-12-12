@@ -6,6 +6,7 @@ import { decryptSocialToken, getSocialEncryptionKey, socialTokenFingerprint } fr
 import { presignB2 } from '@/lib/central-b2';
 import { buildProgramPostText } from '@/lib/social-post-text';
 import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
+import { trimTransparentPngDataUrl } from '@/lib/trim-transparent-png';
 
 export const dynamic = 'force-dynamic';
 
@@ -147,7 +148,7 @@ async function loadStaticAsset(path: string, mime: string, baseUrl: string) {
   return toDataUrl(bytes, mime);
 }
 async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string): Promise<Uint8Array> {
-  const [appLogo, staticOrgLogo, fontResponse] = await Promise.all([
+  const [appLogoSource, orgLogoSource, fontResponse] = await Promise.all([
     loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
     loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
     fetchStaticAsset('/fonts/Vazirmatn-Bold.ttf', baseUrl),
@@ -156,7 +157,12 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   const fontData = await fontResponse.arrayBuffer();
   // Social publishing always uses the official organisation identity,
   // not the separately configurable report-export logo.
-  const orgLogo = staticOrgLogo;
+  // Crop transparent PNG canvas padding before placing the marks: zero CSS gap alone
+  // still leaves a visible gap when the source files contain transparent margins.
+  const [appLogo, orgLogo] = await Promise.all([
+    trimTransparentPngDataUrl(appLogoSource),
+    trimTransparentPngDataUrl(orgLogoSource),
+  ]);
 
   let artwork: { bytes: Uint8Array; mime: string } | null = null;
   const candidates: string[] = [];
