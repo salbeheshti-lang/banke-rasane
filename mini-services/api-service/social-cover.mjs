@@ -37,20 +37,14 @@ function escapeXml(value) {
 async function prepareLogo(bytes, width, height) {
   if (!bytes?.length) return null;
   try {
-    // Preserve the original transparent padding and use the same contain-fit
-    // behavior as the central ImageResponse and browser canvas exporters.
-    const fitted = await sharp(bytes).rotate()
+    // Remove the source PNG's transparent canvas before sizing. Otherwise two
+    // zero-gap image boxes can still show a large optical gap between the marks.
+    const trimmed = await sharp(bytes).rotate()
+      .trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })
       .resize({ width, height, fit: 'inside' }).png().toBuffer();
-    const meta = await sharp(fitted).metadata();
+    const meta = await sharp(trimmed).metadata();
     if (!meta.width || !meta.height) return null;
-    const normalized = await sharp({
-      create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
-    }).composite([{
-      input: fitted,
-      left: Math.floor((width - meta.width) / 2),
-      top: Math.floor((height - meta.height) / 2),
-    }]).png().toBuffer();
-    return { input: normalized, width, height };
+    return { input: trimmed, width: meta.width, height: meta.height };
   } catch {
     return null;
   }
@@ -95,7 +89,7 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
   const organizationLogo = await prepareLogo(organizationLogoBytes, 207, 72);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
 
-  const logoGap = 27;
+  const logoGap = 0;
   const logoRowWidth = appLogo.width + organizationLogo.width + logoGap;
   const centerX = Math.round(WIDTH / 2);
   let x = Math.round(centerX - logoRowWidth / 2);
@@ -124,15 +118,13 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
  * video's width by FFmpeg, so portrait and landscape videos keep logo shape.
  */
 export async function composeBrandedSocialVideoOverlay() {
-  const appLogo = await prepareLogo(asset('banke-rasane-logo.png'), 138, 48);
-  const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']), 138, 48);
+  const appLogo = await prepareLogo(asset('banke-rasane-logo.png'), 150, 54);
+  const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']), 150, 54);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
-  // Match the central still-cover composition at 1280×720 exactly:
-  // 138×48 contain slots with an 18px gap; the 1920×1080 still
-  // cover uses the same composition scaled proportionally by 1.5×.
-  const gap = 18;
+  // Crop transparent source margins and join the visible 150×54 logo marks directly.
+  const gap = 0;
   const width = appLogo.width + organizationLogo.width + gap;
-  const height = 48;
+  const height = Math.max(appLogo.height, organizationLogo.height);
   return sharp({
     create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
   }).composite([
