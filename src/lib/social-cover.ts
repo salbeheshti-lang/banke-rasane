@@ -134,9 +134,9 @@ function drawOfficialPublishLockup(
   width: number,
   height: number,
 ) {
-  const slotWidth = 115;
-  const slotHeight = 40;
-  const gap = 16;
+  const slotWidth = 138;
+  const slotHeight = 48;
+  const gap = 18;
   const totalWidth = slotWidth * 2 + gap;
   const left = (width - totalWidth) / 2;
   const top = height - 18 - slotHeight;
