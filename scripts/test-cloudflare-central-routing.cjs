@@ -37,7 +37,7 @@ assert.match(api, /centralRequest<\{ name: string; type: string; size: number; u
   'genre attachment metadata must be read from the central API');
 assert.match(genreFile, /presignB2[\s\S]*verifyB2ObjectSha256[\s\S]*media_objects/,
   'genre attachments must be stored and checksum-verified in B2 with metadata in D1');
-assert.match(mediaRoute, /presignB2[\s\S]*Range[\s\S]*media_objects/,
+assert.match(mediaRoute, /presignB2[\s\S]*media_objects[\s\S]*Range/,
   'public image/video references must stream from B2 and support byte-range requests');
 assert.match(page, /usesCentralApi\(\) \? '\/api\/central\/v1\/profile'/,
   'profile edits must save directly to the central D1 profile route');
