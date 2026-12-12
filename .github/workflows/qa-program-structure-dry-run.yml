@@ -16,7 +16,7 @@ on:
       limit:
         description: "Maximum records to inspect (1-500)"
         required: false
-        default: "100"
+        default: "500"
 
 permissions:
   contents: read
@@ -42,7 +42,7 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));if(c.name!=='bankresaneh-visual-preview-qa'||c.d1_databases?.[0]?.database_name!=='bankresaneh-central-qa'||c.d1_databases?.[0]?.database_id!=='aba67e74-fc32-4d6c-b24e-d63df652d733')throw Error('Refusing: not the approved QA D1 target');console.log('Verified isolated QA D1.');"
       - name: Run read-only historical audit
-        run: bun scripts/dry-run-program-structure-backfill.ts --after-num=${{ inputs.after_num || '0' }} --limit=${{ inputs.limit || '100' }}
+        run: bun scripts/dry-run-program-structure-backfill.ts --after-num=${{ inputs.after_num || '0' }} --limit=${{ inputs.limit || '500' }}
       - name: Upload CSV and JSON report
         uses: actions/upload-artifact@v4
         with:
