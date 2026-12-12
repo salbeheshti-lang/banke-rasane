@@ -13,7 +13,7 @@ type AIClient = { run: (model: string, input: Record<string, unknown>) => Promis
 const TEXT_MODEL = '@cf/ibm-granite/granite-4.0-h-micro';
 const PRESERVED_FIELDS = new Set([
   'youtube', 'imdb', 'wikipedia', 'socialPost', 'num', 'source', 'images',
-  'videos', 'tags', 'isFilm', 'imageSource', 'country',
+  'videos', 'tags', 'isFilm', 'imageSource', 'country', 'category', 'format',
 ]);
 const MAX_FIELDS = 25;
 const MAX_FIELD_CHARS = 5000;
@@ -71,7 +71,7 @@ async function translateWithCloudflareAI(values: Record<string, string>): Promis
   } catch { return null; }
 }
 async function translateWithMyMemory(_key: string, value: string): Promise<string | null> {
-  const pairs = /[A-Za-z]/.test(value) ? ['autodetect|fa', 'en|fa'] : ['autodetect|fa'];
+  const pairs = /[A-Za-z]/.test(value) ? ['en|fa', 'autodetect|fa'] : ['autodetect|fa'];
   const results = await Promise.all(pairs.map(async langpair => {
     try {
       const params = new URLSearchParams({ q: value, langpair });
