@@ -235,7 +235,7 @@ async function resolveUser(req: NextRequest): Promise<UserResolution> {
     }
   }
 
-  const apiBase = selectedApiBase || getConfiguredApiBase();
+  const apiBase = getApiBaseForRequest(req) || getConfiguredApiBase();
 
   const startedAt = Date.now();
   let upstreamHost = 'unknown';
