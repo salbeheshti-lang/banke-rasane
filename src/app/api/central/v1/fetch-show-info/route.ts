@@ -41,55 +41,98 @@ const PERSIAN_RE = /[\u0600-\u06FF]/;
  * reaches the editor form. Failure is non-fatal — the original text is kept
  * and the form's «ترجمه به فارسی» button remains as the manual fallback.
  */
+
+function protectProgrammeTitle(source: string, title: string) {
+  let text = source;
+  const replacements: Array<{ token: string; value: string }> = [];
+  const protectText = (value: string) => {
+    if (!value || !text.toLocaleLowerCase().includes(value.toLocaleLowerCase())) return;
+    const token = 'ZXQKEEPTERM' + replacements.length + 'ZXQ';
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = text.replace(new RegExp(escaped, 'gi'), token);
+    replacements.push({ token, value });
+  };
+
+  const cleanTitle = String(title || '').trim();
+  if (cleanTitle.length >= 3) {
+    // Protect both the full title and its canonical form without media suffixes.
+    const titleCore = cleanTitle.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    [...new Set([cleanTitle, titleCore])].sort((a, b) => b.length - a.length).forEach(protectText);
+  }
+
+  // Stable archive terminology: avoid literal Google renderings of common TV terms.
+  const glossary: Array<[RegExp, string]> = [
+    [/\blate[- ]night talk show\b/gi, 'برنامهٔ گفت‌وگومحور آخر شب'],
+    [/\btalk show\b/gi, 'برنامهٔ گفت‌وگومحور'],
+    [/\bguest hosts?\b/gi, 'مجری مهمان'],
+    [/\bguest hosting duties\b/gi, 'وظایف اجرای مهمان'],
+    [/\blongest-running\b/gi, 'دارای طولانی‌ترین سابقهٔ پخش'],
+  ];
+  for (const [pattern, value] of glossary) {
+    if (!new RegExp(pattern.source, 'i').test(text)) continue;
+    const token = 'ZXQKEEPTERM' + replacements.length + 'ZXQ';
+    text = text.replace(pattern, token);
+    replacements.push({ token, value });
+  }
+
+  return {
+    text,
+    restore: (value: string) => replacements.reduce(
+      (result, item) => result.split(item.token).join(item.value),
+      value,
+    ),
+  };
+}
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
-  if (!description || (PERSIAN_RE.test(description) && !containsCjkText(description))) return;
-
-  // Prefer a dedicated translation engine over the small general-purpose model.
+  const persianLetters = (description.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+  const latinLetters = (description.match(/[A-Za-z]/g) || []).length;
+  const mostlyPersian = persianLetters > 0 && persianLetters >= latinLetters * 1.25;
+  if (!description || (mostlyPersian && !containsCjkText(description))) return;
+  // Never slice a long source description: the translator now chunks it safely.
+  const protectedInput = protectProgrammeTitle(description, String(info.title || ''));
+  // Google Translate GTX is first; the exact programme title is protected.
   try {
-    const translated = await translateWithGoogle(description.slice(0, 5000));
+    const translated = await translateWithGoogle(protectedInput.text);
     if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
-      info.description = fixZwnj(translated.trim());
+      info.description = fixZwnj(protectedInput.restore(translated.trim()));
       info.descriptionAutoTranslated = true;
-      info.descriptionTranslationProvider = 'google-gtx';
+      info.descriptionTranslationProvider = 'google-gtx-primary';
       return;
     }
-  } catch { /* try the Workers AI recovery provider */ }
-
+  } catch { /* use contextual Workers AI as recovery */ }
   try {
     const env = getCloudflareContext().env as { AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> } };
     if (env.AI && typeof env.AI.run === 'function') {
       const result = await env.AI.run('@cf/ibm-granite/granite-4.0-h-micro', {
         messages: [
           { role: 'system', content: [
-            'Translate this factual TV programme description into accurate, complete, natural Persian.',
-            'Do not paraphrase creatively, embellish, omit details, or invent facts.',
-            'Translate idioms by meaning, not word-for-word. Never translate a person’s name as a common noun.',
-            'Keep Stephen Colbert, The Daily Show, The Colbert Report, The O’Reilly Factor, President Bush, Bears, and other proper names identifiable.',
-            'Preserve every sentence, joke, quotation, negation, number, and factual relationship.',
-            'Use fluent Persian and correct نیم‌فاصله. Return only the Persian translation.',
+            'You are an expert English-to-Persian translator for a factual television archive.',
+            'Translate the complete text into fluent, idiomatic, publication-quality Persian.',
+            'Preserve people, programme titles, brands and place names; never translate a proper name as an unrelated common noun.',
+            'Translate idioms, sarcasm and wordplay by meaning, preserving the joke and tone.',
+            'Preserve every sentence, quotation, negation, number, example and factual relationship. Never summarize, omit, embellish or invent.',
+            'Use natural Persian grammar, correct نیم‌فاصله and readable punctuation. Return only the Persian translation.',
           ].join('\\n') },
-          { role: 'user', content: description.slice(0, 5000) },
+          { role: 'user', content: protectedInput.text },
         ],
         temperature: 0.05,
-        max_tokens: 3000,
+        max_tokens: 6000,
       });
       const translated = typeof result === 'string' ? result
         : typeof result?.response === 'string' ? result.response
         : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
       if (translated.trim() && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
-        info.description = fixZwnj(translated.trim());
+        info.description = fixZwnj(protectedInput.restore(translated.trim()));
         info.descriptionAutoTranslated = true;
         info.descriptionTranslationProvider = 'cloudflare-workers-ai-fallback';
+        return;
       }
     }
-  } catch { /* preserve the original source text when no provider succeeds */ }
+  } catch { /* preserve original source text rather than a bad guess */ }
   if (containsCjkText(info.description)) info.description = fixZwnj(stripCjkText(info.description));
 }
 
-
-// Official programme artwork fallbacks keyed by the requested programme title,
-// never by an IMDb ID that may identify a different show.
 const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
   ayuready: 'https://www.fujitv.co.jp/bangumi/basic/logo/img/702000020.gif',
 };

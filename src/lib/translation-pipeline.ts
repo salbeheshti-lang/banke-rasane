@@ -16,9 +16,9 @@ export interface TranslationPipelineResult {
 }
 
 /**
- * Prefer the dedicated translation engine for fidelity. The small language
- * model is a recovery provider, not a quality oracle: Persian-script output
- * alone is not proof of a correct translation. MyMemory is the last fallback.
+ * Use Google GTX first for independent field-level translation. The contextual
+ * model is a recovery path for fields Google cannot translate; MyMemory is last.
+ * Accept Persian output only and preserve the original whenever all providers fail.
  */
 export async function translateFieldsWithFallback(
   fields: TranslationMap,
@@ -26,86 +26,69 @@ export async function translateFieldsWithFallback(
   myMemoryProvider: MyMemoryProvider,
   googleProvider: GoogleProvider,
 ): Promise<TranslationPipelineResult> {
-  const entries = Object.entries(fields);
-  const results: Array<{
-    key: string;
-    value: string;
-    engine: 'llm' | 'mymemory' | 'google-gtx' | 'none';
-    warning?: string;
-  } | undefined> = new Array(entries.length);
-  let cursor = 0;
-
-  const translateWithGoogle = async ([key, original]: [string, string]) => {
-    try {
-      const translated = await googleProvider(original);
-      if (translated && PERSIAN_RE.test(translated)) {
-        return { key, value: fixZwnj(translated.trim()), engine: 'google-gtx' as const };
-      }
-    } catch { /* continue with the model fallback */ }
-    return undefined;
-  };
-
-  const googleWorker = async () => {
-    while (true) {
-      const index = cursor++;
-      if (index >= entries.length) return;
-      results[index] = await translateWithGoogle(entries[index]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(4, entries.length) }, () => googleWorker()));
-
-  const pending = entries.filter(([key]) => !results.find((item) => item?.key === key));
-  let modelTranslations: TranslationMap | null = null;
-  if (pending.length) {
-    try { modelTranslations = await primaryProvider(Object.fromEntries(pending)); }
-    catch { modelTranslations = null; }
-  }
-
-  for (const [key, original] of pending) {
-    const candidate = typeof modelTranslations?.[key] === 'string' ? modelTranslations[key].trim() : '';
-    if (candidate && PERSIAN_RE.test(candidate)) {
-      results[entries.findIndex(([entryKey]) => entryKey === key)] = {
-        key, value: fixZwnj(candidate), engine: 'llm',
-      };
-      continue;
-    }
-    try {
-      const translated = await myMemoryProvider(key, original);
-      if (translated && PERSIAN_RE.test(translated)) {
-        results[entries.findIndex(([entryKey]) => entryKey === key)] = {
-          key, value: fixZwnj(translated.trim()), engine: 'mymemory',
-        };
-        continue;
-      }
-    } catch { /* preserve original below */ }
-    results[entries.findIndex(([entryKey]) => entryKey === key)] = {
-      key,
-      value: original,
-      engine: 'none',
-      warning: `field "${key}": هیچ‌یک از سرویس‌های ترجمه خروجی فارسی معتبر ندادند؛ متن اصلی حفظ شد`,
-    };
-  }
-
   const output: TranslationMap = {};
   const warnings: string[] = [];
+  const pending: TranslationMap = {};
   let translatedCount = 0;
   let usedGoogle = false;
   let usedMyMemory = false;
   let usedLlm = false;
-  for (const result of results) {
-    if (!result) continue;
-    output[result.key] = result.value;
-    if (result.warning) warnings.push(result.warning);
-    if (result.engine !== 'none') translatedCount += 1;
-    if (result.engine === 'google-gtx') usedGoogle = true;
-    if (result.engine === 'mymemory') usedMyMemory = true;
-    if (result.engine === 'llm') usedLlm = true;
+
+  // Preserve already-Persian content and ask Google for each foreign field first.
+  for (const [key, original] of Object.entries(fields)) {
+    if (!original.trim() || PERSIAN_RE.test(original)) {
+      output[key] = fixZwnj(original);
+      continue;
+    }
+    let translated: string | null = null;
+    try {
+      const candidate = await googleProvider(original);
+      if (candidate && PERSIAN_RE.test(candidate)) translated = candidate.trim();
+    } catch { /* try the contextual model below */ }
+    if (translated) {
+      output[key] = fixZwnj(translated);
+      translatedCount += 1;
+      usedGoogle = true;
+    } else {
+      pending[key] = original;
+    }
   }
+
+  // Batch unresolved fields through the contextual model, without replacing
+  // any successful Google translation.
+  if (Object.keys(pending).length) {
+    let modelTranslations: TranslationMap | null = null;
+    try { modelTranslations = await primaryProvider(pending); }
+    catch { modelTranslations = null; }
+    for (const [key, original] of Object.entries(pending)) {
+      const candidate = typeof modelTranslations?.[key] === 'string' ? modelTranslations[key].trim() : '';
+      if (candidate && PERSIAN_RE.test(candidate)) {
+        output[key] = fixZwnj(candidate);
+        translatedCount += 1;
+        usedLlm = true;
+        continue;
+      }
+      let memoryValue: string | null = null;
+      try {
+        const value = await myMemoryProvider(key, original);
+        if (value && PERSIAN_RE.test(value)) memoryValue = value.trim();
+      } catch { /* preserve original below */ }
+      if (memoryValue) {
+        output[key] = fixZwnj(memoryValue);
+        translatedCount += 1;
+        usedMyMemory = true;
+      } else {
+        output[key] = original;
+        warnings.push(`field "${key}": هیچ‌یک از سرویس‌های ترجمه خروجی فارسی معتبر ندادند؛ متن اصلی حفظ شد`);
+      }
+    }
+  }
+
   return {
     translations: output,
     warnings,
     engine: usedGoogle ? 'google-gtx' : usedLlm ? 'llm' : usedMyMemory ? 'mymemory' : 'none',
-    serviceError: translatedCount === 0 && entries.length > 0,
+    serviceError: translatedCount === 0 && Object.keys(fields).some(key => Boolean(fields[key]?.trim()) && !PERSIAN_RE.test(fields[key])),
     translatedCount,
   };
 }

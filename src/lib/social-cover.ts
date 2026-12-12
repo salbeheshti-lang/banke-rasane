@@ -122,11 +122,28 @@ function goldLinearGradient(ctx: CanvasRenderingContext2D, x0: number, y0: numbe
 }
 
 /**
- * The 1280×720 publisher uses 138×48 contain slots; the 1920×1080 cover
- * scales the same lockup proportionally to 207×72 with matching spacing. Keep this one primitive shared by
- * the browser still-cover preview and the video overlay so all three outputs
- * use identical source pixels, slot geometry and visible placement.
+ * Both source PNGs are cropped to their non-transparent pixel bounds before
+ * scaling. The visible artwork is then centred as one row with zero optical gap.
  */
+function getVisibleLogoBounds(logo: HTMLImageElement) {
+  const scan = document.createElement('canvas');
+  scan.width = logo.naturalWidth;
+  scan.height = logo.naturalHeight;
+  const scanContext = scan.getContext('2d', { willReadFrequently: true });
+  if (!scanContext) throw new Error('خواندن محدودهٔ لوگوی رسمی ممکن نشد');
+  scanContext.drawImage(logo, 0, 0);
+  const { data, width, height } = scanContext.getImageData(0, 0, scan.width, scan.height);
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (data[(y * width + x) * 4 + 3] > 8) {
+      minX = Math.min(minX, x); minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+    }
+  }
+  if (maxX < minX || maxY < minY) throw new Error('لوگوی رسمی کاملاً شفاف است');
+  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+}
+
 function drawOfficialPublishLockup(
   ctx: CanvasRenderingContext2D,
   appLogo: HTMLImageElement,
@@ -135,21 +152,25 @@ function drawOfficialPublishLockup(
   height: number,
 ) {
   const scaleFactor = width / 1280;
-  const slotWidth = Math.round(138 * scaleFactor);
-  const slotHeight = Math.round(48 * scaleFactor);
-  const gap = Math.round(18 * scaleFactor);
+  const maxLogoWidth = 150 * scaleFactor;
+  const maxLogoHeight = 54 * scaleFactor;
   const bottom = Math.round(18 * scaleFactor);
-  const totalWidth = slotWidth * 2 + gap;
+  const appBounds = getVisibleLogoBounds(appLogo);
+  const orgBounds = getVisibleLogoBounds(organizationLogo);
+  const appScale = Math.min(maxLogoWidth / appBounds.width, maxLogoHeight / appBounds.height);
+  const orgScale = Math.min(maxLogoWidth / orgBounds.width, maxLogoHeight / orgBounds.height);
+  const appWidth = appBounds.width * appScale;
+  const orgWidth = orgBounds.width * orgScale;
+  const appHeight = appBounds.height * appScale;
+  const orgHeight = orgBounds.height * orgScale;
+  const opticalOverlap = 0;
+  const totalWidth = appWidth + orgWidth - opticalOverlap;
   const left = (width - totalWidth) / 2;
-  const top = height - bottom - slotHeight;
-  const drawContained = (logo: HTMLImageElement, x: number) => {
-    const scale = Math.min(slotWidth / logo.naturalWidth, slotHeight / logo.naturalHeight);
-    const drawWidth = logo.naturalWidth * scale;
-    const drawHeight = logo.naturalHeight * scale;
-    ctx.drawImage(logo, x + (slotWidth - drawWidth) / 2, top + (slotHeight - drawHeight) / 2, drawWidth, drawHeight);
-  };
-  drawContained(appLogo, left);
-  drawContained(organizationLogo, left + slotWidth + gap);
+  const top = height - bottom - Math.max(appHeight, orgHeight);
+  ctx.drawImage(appLogo, appBounds.x, appBounds.y, appBounds.width, appBounds.height,
+    left, top + (Math.max(appHeight, orgHeight) - appHeight) / 2, appWidth, appHeight);
+  ctx.drawImage(organizationLogo, orgBounds.x, orgBounds.y, orgBounds.width, orgBounds.height,
+    left + appWidth, top + (Math.max(appHeight, orgHeight) - orgHeight) / 2, orgWidth, orgHeight);
 }
 
 /** Render the exact fixed-slot logo row used by the central Cloudflare cover. */

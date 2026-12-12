@@ -6,6 +6,7 @@ import { decryptSocialToken, getSocialEncryptionKey, socialTokenFingerprint } fr
 import { presignB2 } from '@/lib/central-b2';
 import { buildProgramPostText } from '@/lib/social-post-text';
 import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
+import { trimTransparentPngDataUrl } from '@/lib/trim-transparent-png';
 
 export const dynamic = 'force-dynamic';
 
@@ -146,8 +147,8 @@ async function loadStaticAsset(path: string, mime: string, baseUrl: string) {
   if (!bytes.byteLength) throw new Error('brand_asset_empty:' + path);
   return toDataUrl(bytes, mime);
 }
-async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string): Promise<Uint8Array> {
-  const [appLogo, staticOrgLogo, fontResponse] = await Promise.all([
+async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string, width = 960, height = 540): Promise<Uint8Array> {
+  const [appLogoSource, orgLogoSource, fontResponse] = await Promise.all([
     loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
     loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
     fetchStaticAsset('/fonts/Vazirmatn-Bold.ttf', baseUrl),
@@ -156,38 +157,67 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   const fontData = await fontResponse.arrayBuffer();
   // Social publishing always uses the official organisation identity,
   // not the separately configurable report-export logo.
-  const orgLogo = staticOrgLogo;
+  // Crop transparent PNG canvas padding before placing the marks: zero CSS gap alone
+  // still leaves a visible gap when the source files contain transparent margins.
+  const [appMark, orgMark] = await Promise.all([
+    trimTransparentPngDataUrl(appLogoSource),
+    trimTransparentPngDataUrl(orgLogoSource),
+  ]);
+  const appLogo = appMark.dataUrl;
+  const orgLogo = orgMark.dataUrl;
+  const scale = width / 1280;
+  const logoHeight = Math.max(1, Math.round(54 * scale));
+  const appLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * appMark.width / appMark.height));
+  const orgLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * orgMark.width / orgMark.height));
 
   let artwork: { bytes: Uint8Array; mime: string } | null = null;
   const candidates: string[] = [];
-  try {
-    const programImages = Array.isArray(show.program_images) ? show.program_images : JSON.parse(show.program_images || '[]');
-    if (Array.isArray(programImages)) candidates.push(...programImages.slice().reverse().filter(v => typeof v === 'string'));
-  } catch {}
-  if (show.decor_included !== 1) {
+  const rawProgramImages = show.program_images ?? show.programImages ?? show.program_image ?? show.programImage;
+  const parseImageList = (value: unknown): string[] => {
+    if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+    if (typeof value !== 'string' || !value.trim()) return [];
     try {
-      const images = Array.isArray(show.images) ? show.images : JSON.parse(show.images || '[]');
-      if (Array.isArray(images)) candidates.push(...images.slice().reverse().filter(v => typeof v === 'string'));
-    } catch {}
-  }
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+    } catch { /* a single image URL/data URI is also a valid stored value */ }
+    return [value.trim()];
+  };
+  // The programme gallery is authoritative. The legacy images[] field is
+  // the decor gallery for decor-enabled shows and must never replace a poster.
+  candidates.push(...parseImageList(rawProgramImages).reverse());
+  const decorIncluded = Number(show.decor_included ?? show.decorIncluded ?? 0) === 1
+    || show.decor_included === true || show.decorIncluded === true;
+
+  const loadArtworkCandidate = async (candidate: string) => {
+    if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(candidate)) {
+      return fetchB2Image(db, candidate.split('/').pop() || '');
+    }
+    return fetchSafeImage(candidate);
+  };
   for (const candidate of candidates) {
-    try {
-      if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(candidate)) {
-        artwork = await fetchB2Image(db, candidate.split('/').pop() || '');
-      } else {
-        artwork = await fetchSafeImage(candidate);
-      }
-    } catch {
-      // A stale B2 reference or temporary storage/signing failure must not
-      // abort publication. Continue to older references, then the branded
-      // no-photo fallback with the programme name.
+    try { artwork = await loadArtworkCandidate(candidate); }
+    catch {
+      // Continue to the next programme poster if a stored reference is stale.
       artwork = null;
     }
     if (artwork) break;
   }
-  if (!artwork && show.image_key) {
-    try { artwork = await fetchB2Image(db, String(show.image_key)); }
+
+  // image_key is the central B2 copy of the programme's primary artwork.
+  // Try it before the legacy images[] gallery so a decor image can never win.
+  if (!artwork && typeof show.image_key === 'string' && show.image_key.trim()) {
+    try { artwork = await fetchB2Image(db, show.image_key.trim()); }
     catch { artwork = null; }
+  }
+
+  // Older records may keep programme artwork in images[]. Only use this
+  // legacy field when the show is not marked as having a separate decor gallery.
+  if (!artwork && !decorIncluded) {
+    for (const candidate of parseImageList(show.images).reverse()) {
+      try { artwork = await loadArtworkCandidate(candidate); }
+      catch { artwork = null; }
+      if (artwork) break;
+    }
   }
   const artworkData = artwork ? toDataUrl(artwork.bytes, artwork.mime) : '';
   const title = String(show.name || 'برنامه منتخب').slice(0, 160);
@@ -196,13 +226,13 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
     <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'radial-gradient(circle at 86% 22%, rgba(72,220,166,0.10), transparent 38%), radial-gradient(circle at 8% 86%, rgba(15,90,105,0.18), transparent 44%), linear-gradient(135deg, #08291e 0%, #0d7c4a 52%, #061a17 100%)', overflow: 'hidden', fontFamily: 'Vazirmatn' }}>
       {hasArtwork ? <img src={artworkData} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
       {!hasArtwork ? <div style={{ position: 'absolute', top: 0, bottom: 0, left: 90, right: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFF3C4', fontSize: 68, fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
-      <div style={{ position: 'absolute', inset: 9, border: '2px solid #D6AE52', display: 'flex' }} />
-      <div style={{ position: 'absolute', bottom: 18, left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 18 }}>
-        <img src={appLogo} style={{ width: 138, height: 48, objectFit: 'contain' }} />
-        <img src={orgLogo} style={{ width: 138, height: 48, objectFit: 'contain' }} />
+      <div style={{ position: 'absolute', inset: Math.max(5, Math.round(9 * scale)), border: Math.max(1, Math.round(2 * scale)) + 'px solid #D6AE52', display: 'flex' }} />
+      <div style={{ position: 'absolute', bottom: Math.round(18 * scale), left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 0 }}>
+        <img src={appLogo} style={{ width: appLogoWidth, height: logoHeight, objectFit: 'fill', display: 'block' }} />
+        <img src={orgLogo} style={{ width: orgLogoWidth, height: logoHeight, objectFit: 'fill', display: 'block', marginLeft: 0 }} />
       </div>
     </div>,
-    { width: 1280, height: 720, fonts: [{ name: 'Vazirmatn', data: fontData, weight: 700, style: 'normal' }] },
+    { width, height, fonts: [{ name: 'Vazirmatn', data: fontData, weight: 700, style: 'normal' }] },
   );
   return new Uint8Array(await image.arrayBuffer());
 }
@@ -330,8 +360,16 @@ export async function POST(request: Request) {
     let methodName: 'sendPhoto' | 'sendMessage' | 'sendMediaGroup';
     if (hasImage) {
       publishStage = 'create-official-cover';
-      const cover = await createBrandedCover(db, rows.results[0], new URL(request.url).origin);
-      if (cover.byteLength > MAX_MEDIA_BYTES) return fail('حجم کاور رسمی از سقف ۵ مگابایت بیشتر شد', 413);
+      let cover = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 960, 540);
+      if (cover.byteLength > MAX_MEDIA_BYTES) {
+        // PNG photo covers can exceed the platform's upload cap. Re-render at
+        // a smaller 16:9 size before rejecting the post.
+        cover = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 720, 405);
+      }
+      if (cover.byteLength > MAX_MEDIA_BYTES) {
+        await markAudit(false, 'stage=create-official-cover; cover_bytes=' + cover.byteLength + '; exceeds_5mb_after_resize');
+        return fail('حجم کاور رسمی حتی پس از کاهش اندازه از سقف ۵ مگابایت بیشتر است؛ ارسال انجام نشد', 413);
+      }
       if (videoId) {
         publishStage = 'load-branded-video';
         const videoBytes = await fetchB2SocialVideo(db, videoId);
