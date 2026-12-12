@@ -12,6 +12,7 @@ try {
   };
   assert.equal(await translateWithGoogle('This is a Persian translation'), 'این یک ترجمه فارسی است',
     'Google fallback must parse the provider response and return Persian text');
+  assert.equal(requestedSources[0], 'en', 'English source must prefer explicit English-to-Persian translation');
 
   globalThis.fetch = async () => new Response(JSON.stringify([[['English only output', 'test']]]), {
     status: 200,
