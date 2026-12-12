@@ -122,8 +122,8 @@ function goldLinearGradient(ctx: CanvasRenderingContext2D, x0: number, y0: numbe
 }
 
 /**
- * The central Cloudflare publisher uses two fixed 115×40 contain slots,
- * a 16px gap and an 18px bottom offset. Keep this one primitive shared by
+ * The central Cloudflare publisher uses two fixed 138×48 contain slots,
+ * a 18px gap and an 18px bottom offset. Keep this one primitive shared by
  * the browser still-cover preview and the video overlay so all three outputs
  * use identical source pixels, slot geometry and visible placement.
  */
