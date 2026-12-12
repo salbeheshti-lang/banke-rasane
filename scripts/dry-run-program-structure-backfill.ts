@@ -15,7 +15,7 @@ if (!token) throw new Error('CLOUDFLARE_API_TOKEN is required.');
 if (process.env.BACKFILL_TARGET && process.env.BACKFILL_TARGET !== 'qa') {
   throw new Error('Refusing to run: BACKFILL_TARGET must be qa.');
 }
-const args = Object.fromEntries(Bun.argv.slice(2).map((arg) => {
+const args = Object.fromEntries(process.argv.slice(2).map((arg) => {
   const [key, ...rest] = arg.replace(/^--/, '').split('=');
   return [key, rest.join('=') || 'true'];
 }));
