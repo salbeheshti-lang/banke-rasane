@@ -56,8 +56,8 @@ assert(fallbackGoldPixels > 1000, 'the image-less fallback must also retain the 
 const videoOverlay = await composeBrandedSocialVideoOverlay();
 const overlayMeta = await sharp(videoOverlay).metadata();
 assert.equal(overlayMeta.format, 'png', 'video logo overlay must preserve transparency as PNG');
-assert.equal(overlayMeta.height, 40, 'video logo overlay must use the central 40px logo-lockup height');
-assert.equal(overlayMeta.width, 246, 'video logo overlay must use two 115px slots and a 16px gap');
+assert.equal(overlayMeta.height, 48, 'video logo overlay must use the central 40px logo-lockup height');
+assert.equal(overlayMeta.width, 294, 'video logo overlay must use two 138px slots and an 18px gap');
 assert(overlayMeta.width > 200 && overlayMeta.width < 500, 'video overlay must contain both official logos and their spacing');
 const overlayAlpha = await sharp(videoOverlay).extract({ left: 0, top: 0, width: 1, height: 1 }).ensureAlpha().raw().toBuffer();
 assert.equal(overlayAlpha[3], 0, 'video logo overlay background must remain transparent');
@@ -72,7 +72,7 @@ assert(videoSource.includes('scale=1280:720:force_original_aspect_ratio=increase
 assert(!videoSource.includes('force_original_aspect_ratio=decrease'), 'social video must not preserve a small portrait foreground inside the landscape canvas');
 assert(!videoSource.includes('overlay=(W-w)/2:(H-h)/2'), 'social video must not center a contained portrait foreground over a blurred background');
 assert(videoSource.includes('drawbox=x=iw*0.0073'), 'video export must burn in the proportional gold frame after 16:9 normalization');
-assert(videoSource.includes('overlay=x=(W-w)/2:y=H-h-18') && !videoSource.includes('scale=269'), 'video export must overlay the unscaled 115×40 logo strip at the exact 18px bottom offset');
+assert(videoSource.includes('overlay=x=(W-w)/2:y=H-h-18') && !videoSource.includes('scale=322'), 'video export must overlay the unscaled 138×48 logo strip at the exact 18px bottom offset');
 assert(videoSource.includes("'-shortest'"), 'video branding must stop when the source video ends instead of looping forever on the still logo overlay');
 assert(videoSource.includes('shortest=1:format=auto[v]'), 'the overlay filter itself must end at the source video duration, not keep extending the final frame');
 assert(videoSource.includes("'-crf', '25'"), 'social video branding must re-encode video to burn in the frame and logos');
@@ -129,11 +129,11 @@ assert(!clientVideoSource.includes("from '@/lib/social-cover'") &&
   clientVideoSource.includes('drawContained(organizationLogo, left + slotWidth + gap)'),
   'the Cloudflare video exporter must independently place both official logos side by side at the bottom centre');
 assert(clientCoverSource.includes('function drawOfficialPublishLockup(') &&
-  clientCoverSource.includes('const slotWidth = 115') && clientCoverSource.includes('const slotHeight = 40') &&
-  clientCoverSource.includes('const gap = 16') && clientCoverSource.includes('height - 18 - slotHeight') &&
+  clientCoverSource.includes('const slotWidth = 138') && clientCoverSource.includes('const slotHeight = 48') &&
+  clientCoverSource.includes('const gap = 18') && clientCoverSource.includes('height - 18 - slotHeight') &&
   clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, width, height)') &&
   clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, W, H)'),
-  'still preview and video must share the exact central-publisher 115×40 contain slots, 16px gap and 18px bottom offset');
+  'still preview and video must share the exact central-publisher 138×48 contain slots, 18px gap and 18px bottom offset');
 
 const publishPageSource = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 assert(publishPageSource.includes('Do not POST an external URL to') &&
@@ -147,8 +147,8 @@ assert(showImageRouteSource.includes('async function mediaResponse') &&
   'central archive image route must proxy B2 bytes same-origin so canvas cover previews are not blocked by bucket CORS');
 
 const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/social-bot/publish/route.tsx', import.meta.url), 'utf8');
-assert(publishRouteSource.includes("gap: 16") &&
-  publishRouteSource.includes("width: 115, height: 40") &&
+assert(publishRouteSource.includes("gap: 18") &&
+  publishRouteSource.includes("width: 138, height: 48") &&
   publishRouteSource.includes("bottom: 18") &&
   clientCoverSource.includes('function drawOfficialPublishLockup('),
   'the still-cover renderer keeps its own design and the central publishing geometry remains intact');
