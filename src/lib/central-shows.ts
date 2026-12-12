@@ -104,6 +104,9 @@ const REVISION_FIELD_COLUMNS: Record<string, string> = {
   operationalCapacity: 'operational_capacity',
   programAnalysis: 'program_analysis',
   programImages: 'program_images',
+  topicTags: 'topic_tags',
+  purposeTags: 'purpose_tags',
+  featureTags: 'feature_tags',
   isFilm: 'is_film',
   decorIncluded: 'decor_included',
 };
