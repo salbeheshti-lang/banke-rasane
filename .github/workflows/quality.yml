@@ -42,6 +42,9 @@ jobs:
       - name: Test central-server selection, validation and fallback
         run: bun run test:central-server
 
+      - name: Ensure Cloudflare clients default to central D1/B2, not stale Render URLs
+        run: bun run test:cloudflare-central-routing
+
       - name: Test 100 GiB local media storage quota and path safety
         run: bun run test:media-storage
 
