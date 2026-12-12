@@ -1,11 +1,11 @@
-const ARRAY_FIELDS = ['images', 'program_images', 'videos', 'tags'] as const;
+const ARRAY_FIELDS = ['images', 'program_images', 'videos', 'tags', 'topic_tags', 'purpose_tags', 'feature_tags'] as const;
 
 export const CENTRAL_SHOW_COLUMNS = [
   'num', 'name', 'category', 'source', 'size', 'viewers', 'style', 'effects',
   'layout', 'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa',
   'operational_capacity', 'program_analysis', 'youtube', 'imdb', 'wikipedia', 'socialPost',
   'images', 'program_images', 'videos', 'program_logo_index', 'image_mime', 'image_source',
-  'is_film', 'tags', 'country', 'decor_included', 'format', 'image_key', 'image_updated_at',
+  'is_film', 'tags', 'topic_tags', 'purpose_tags', 'feature_tags', 'country', 'decor_included', 'format', 'image_key', 'image_updated_at',
 ] as const;
 
 const DEFAULTS: Record<string, unknown> = {
@@ -13,7 +13,7 @@ const DEFAULTS: Record<string, unknown> = {
   elements: '', materials: '', colors: '', lighting: '', summary: '', descriptionFa: '',
   operational_capacity: '', program_analysis: '', youtube: '', imdb: '', wikipedia: '',
   socialPost: '', images: [], program_images: [], videos: [], program_logo_index: -1,
-  image_mime: 'image/jpeg', image_source: '', is_film: 0, tags: [], country: '',
+  image_mime: 'image/jpeg', image_source: '', is_film: 0, tags: [], topic_tags: [], purpose_tags: [], feature_tags: [], country: '',
   decor_included: null, format: '', image_key: '', image_updated_at: 0,
 };
 
@@ -21,6 +21,9 @@ const INPUT_TO_COLUMN: Record<string, string> = {
   operationalCapacity: 'operational_capacity',
   programAnalysis: 'program_analysis',
   programImages: 'program_images',
+  topicTags: 'topic_tags',
+  purposeTags: 'purpose_tags',
+  featureTags: 'feature_tags',
   programLogoIndex: 'program_logo_index',
   imageMime: 'image_mime',
   imageSource: 'image_source',
@@ -76,6 +79,9 @@ export function centralShowChangedFields(before: Record<string, unknown>, after:
   }).map((column) => column === 'operational_capacity' ? 'operationalCapacity'
     : column === 'program_analysis' ? 'programAnalysis'
     : column === 'program_images' ? 'programImages'
+    : column === 'topic_tags' ? 'topicTags'
+    : column === 'purpose_tags' ? 'purposeTags'
+    : column === 'feature_tags' ? 'featureTags'
     : column === 'program_logo_index' ? 'programLogoIndex'
     : column === 'image_mime' ? 'imageMime'
     : column === 'image_source' ? 'imageSource'
@@ -90,7 +96,7 @@ export const CENTRAL_SHOW_REVISION_FIELDS = [
   'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
   'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa',
   'operationalCapacity', 'programAnalysis', 'youtube', 'imdb', 'wikipedia',
-  'socialPost', 'images', 'programImages', 'videos', 'tags', 'isFilm', 'format',
+  'socialPost', 'images', 'programImages', 'videos', 'tags', 'topicTags', 'purposeTags', 'featureTags', 'isFilm', 'format',
   'country', 'decorIncluded',
 ] as const;
 
@@ -98,6 +104,9 @@ const REVISION_FIELD_COLUMNS: Record<string, string> = {
   operationalCapacity: 'operational_capacity',
   programAnalysis: 'program_analysis',
   programImages: 'program_images',
+  topicTags: 'topic_tags',
+  purposeTags: 'purpose_tags',
+  featureTags: 'feature_tags',
   isFilm: 'is_film',
   decorIncluded: 'decor_included',
 };
