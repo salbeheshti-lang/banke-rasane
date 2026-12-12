@@ -6034,7 +6034,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         <FormField label="نام برنامه *" value={form.name || ''} onChange={v => setForm({ ...form, name: v })} placeholder="مثلاً: BBC Breakfast" />
-        <FormField label="ساختار برنامه (یک ساختار اصلی)" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="مثلاً: مستند، گزارش، تاک‌شو، مصاحبه، مناظره، سریال، ویدئوپادکست" />
+        <FormField label="ساختار برنامه (یک ساختار اصلی)" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و...؛ همچنین گزارش، مصاحبه، مناظره و ویدئوپادکست" />
         <FormField label="موضوع‌ها (چند مورد با ویرگول جدا شوند)" value={(form.topicTags || []).join('، ')} onChange={v => setForm({ ...form, topicTags: v.split(/[،,;؛\\n]+/).map(x => x.trim()).filter(Boolean) })} placeholder="مثلاً: تاریخی، سیاسی، اجتماعی، مذهبی" />
         <FormField label="هدف و کارکرد (چند مورد با ویرگول جدا شوند)" value={(form.purposeTags || []).join('، ')} onChange={v => setForm({ ...form, purposeTags: v.split(/[،,;؛\\n]+/).map(x => x.trim()).filter(Boolean) })} placeholder="مثلاً: آموزشی، فرهنگ‌سازی، اطلاع‌رسانی، مواسات" />
         <FormField label="ویژگی‌ها (چند مورد با ویرگول جدا شوند)" value={(form.featureTags || []).join('، ')} onChange={v => setForm({ ...form, featureTags: v.split(/[،,;؛\\n]+/).map(x => x.trim()).filter(Boolean) })} placeholder="مثلاً: پخش زنده، مناسبتی، رصد عمیق" />
