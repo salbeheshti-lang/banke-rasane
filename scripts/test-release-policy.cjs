@@ -32,7 +32,7 @@ const renderBlueprint = read('render.yaml');
 assert(renderBlueprint.includes('plan: free') && renderBlueprint.includes('region: frankfurt') && renderBlueprint.includes('branch: fix/qa-reports-users-activity-2026-12-09'), 'Render QA services must stay isolated on the free Frankfurt QA branch');
 assert(renderBlueprint.includes('generateValue: true') && renderBlueprint.includes('autoDeployTrigger: off') && !renderBlueprint.includes('disk:'), 'Render QA secrets must be generated and the ephemeral QA stack must not adopt production storage');
 assert(wranglerConfig.includes('bankresaneh-central-qa') && wranglerConfig.includes('BANKRESANEH_DB'), 'QA Worker must bind directly to central QA D1');
-const mainWorkerConfig = wranglerConfig.split(/"env"\\s*:/)[0];
+const mainWorkerConfig = wranglerConfig.split(/"env"\s*:/)[0];
 const qaWorkerConfig = wranglerConfig.slice(wranglerConfig.indexOf('"qa"'));
 assert(!mainWorkerConfig.includes('BANKRESANEH_API_BASE') && !mainWorkerConfig.includes('.onrender.com'), 'Main Worker must use D1/B2 directly and never proxy to Render');
 assert(mainWorkerConfig.includes('bankresaneh-central') && mainWorkerConfig.includes('bankresaneh-media-prod'), 'Main Worker must bind production D1 and B2 directly');
