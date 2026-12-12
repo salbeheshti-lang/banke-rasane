@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
-import { gateAuthenticated, getApiBaseForRequest } from '@/lib/server-auth';
+import { gateAuthenticated, getApiBaseForRequest, getConfiguredApiBase, getPublicRequestOrigin, usesCentralD1ForRequest } from '@/lib/server-auth';
+import { getCentralDatabase } from '@/lib/central-d1';
 import { todayJalali, formatJalaliLong, formatJalaliShort } from '@/lib/jalali-date';
 import { faNum } from '@/lib/persian-text';
 import { cleanReportCategory } from '@/lib/report-category';
@@ -34,10 +35,15 @@ export async function POST(request: NextRequest) {
     if (!shows || !Array.isArray(shows) || shows.length === 0) {
       return NextResponse.json({ error: 'No shows provided' }, { status: 400 });
     }
-    const apiBase = getApiBaseForRequest(request);
-    if (!apiBase) return NextResponse.json({ error: 'سرور انتخاب‌شده در فهرست سرورهای مجاز نیست' }, { status: 403 });
+    const centralDb = await getCentralDatabase();
+    const useCentral = Boolean(centralDb && usesCentralD1ForRequest(request));
+    const apiOrigin = useCentral
+      ? (getPublicRequestOrigin(request) || request.nextUrl.origin)
+      : (getApiBaseForRequest(request) || getConfiguredApiBase());
+    const settingsPath = useCentral ? '/api/central/v1/settings/report' : '/api/settings/report';
+    const logoPath = useCentral ? '/api/central/v1/settings/logo' : '/api/settings/logo';
     const authorization = request.headers.get('Authorization') || '';
-    const settingsResponse = await fetch(apiBase + '/api/settings/report', {
+    const settingsResponse = await fetch(new URL(settingsPath, apiOrigin), {
       headers: { Authorization: authorization }, cache: 'no-store', signal: AbortSignal.timeout(10_000),
     });
     if (!settingsResponse.ok) return NextResponse.json({ error: 'دریافت تنظیمات گزارش ناموفق بود' }, { status: settingsResponse.status });
@@ -46,7 +52,7 @@ export async function POST(request: NextRequest) {
     const subtitle = body.subtitle || saved.subtitle;
     const organization = body.organization || saved.organization;
     let logoDataUrl = '';
-    const logoResponse = await fetch(apiBase + '/api/settings/logo', {
+    const logoResponse = await fetch(new URL(logoPath, apiOrigin), {
       headers: { Authorization: authorization }, cache: 'no-store', signal: AbortSignal.timeout(10_000),
     });
     if (logoResponse.ok) {
