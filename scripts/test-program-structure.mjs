@@ -19,6 +19,7 @@ for (const [evidence, expected, isFilm] of cases) {
   assert.ok(actual, 'supported source evidence should produce a structure');
   assert.equal(actual.label, expected);
   assert.equal(actual.isFilm, isFilm);
+  assert.equal(actual.isFilm, expected === 'فیلم سینمایی' || expected === 'فیلم مستند');
 }
 assert.equal(inferProgramStructure({ wikipediaType: 'Comedy, satire, political' }), null,
   'ordinary subject genres must not be mistaken for a programme structure');
