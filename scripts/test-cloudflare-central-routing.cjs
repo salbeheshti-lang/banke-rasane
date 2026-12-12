@@ -50,4 +50,4 @@ assert.match(catchAll, /if \(!apiBase\)[\s\S]*status: 503/,
 assert.match(docs, /Main Worker must not proxy normal application requests to Render/,
   'storage architecture documentation must describe the D1/B2 Worker as the Main data plane');
 
-console.log('PASS Cloudflare Main routes API/auth/data/media to D1+B2 and ignores stale Render URLs (12 assertions).');
+console.log('PASS Cloudflare Main routes API/auth/data/media to D1+B2 and ignores stale Render URLs (14 assertions).');
