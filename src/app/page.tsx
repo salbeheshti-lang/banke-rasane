@@ -6326,7 +6326,7 @@ function MultiTagField({ label, values, onChange, placeholder }: {
 }) {
   const [draft, setDraft] = useState('');
   const addValues = (raw: string) => {
-    const incoming = raw.split(/[،,;؛\\n]+/).map(value => value.trim()).filter(Boolean);
+    const incoming = raw.split(/[،,;؛]+/).map(value => value.trim()).filter(Boolean);
     if (!incoming.length) return;
     const merged = [...values];
     for (const value of incoming) {
