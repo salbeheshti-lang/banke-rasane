@@ -40,11 +40,31 @@ const PERSIAN_RE = /[\u0600-\u06FF]/;
  * reaches the editor form. Failure is non-fatal — the original text is kept
  * and the form's «ترجمه به فارسی» button remains as the manual fallback.
  */
+
+function protectProgrammeTitle(source: string, title: string) {
+  const cleanTitle = String(title || '').trim();
+  if (cleanTitle.length < 3) return { text: source, restore: (value: string) => value };
+  const token = 'ZXQPROGRAMTITLEZXQ';
+  return {
+    text: source.split(cleanTitle).join(token),
+    restore: (value: string) => value.split(token).join(cleanTitle),
+  };
+}
+
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
   if (!description || PERSIAN_RE.test(description)) return;
-
-  // Prefer the context-aware translator. Google GTX is recovery only because it can mistranslate names and idioms.
+  const protectedInput = protectProgrammeTitle(description.slice(0, 5000), String(info.title || ''));
+  // Google Translate GTX is first; the exact programme title is protected.
+  try {
+    const translated = await translateWithGoogle(protectedInput.text);
+    if (translated && PERSIAN_RE.test(translated)) {
+      info.description = fixZwnj(protectedInput.restore(translated.trim()));
+      info.descriptionAutoTranslated = true;
+      info.descriptionTranslationProvider = 'google-gtx-primary';
+      return;
+    }
+  } catch { /* try the contextual translator as recovery */ }
   try {
     const zai = await ZAI.create();
     const completion = await zai.chat.completions.create({
@@ -55,29 +75,17 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
           'Preserve the identity of people, programme titles, brands and places; never translate a proper name as an unrelated common noun.',
           'Translate idioms, sarcasm and wordplay by meaning, preserving the joke and tone.',
           'Preserve every sentence, quotation, negation, number, example and factual relationship. Do not summarize, omit, embellish or invent.',
-          'For The Colbert Report, Stephen Colbert is استیون کولبر; The Daily Show is دیلی شو; The O’Reilly Factor is برنامهٔ اورایلی; Bears means خرس‌ها.',
-          'Larger-than-life ego means خودبزرگ‌بینی اغراق‌آمیز; overly-patriotic spirit means میهن‌پرستی افراطی.',
           'Use natural Persian grammar, correct نیم‌فاصله and readable punctuation. Return only the translation.',
         ].join('\\n') },
-        { role: 'user', content: description.slice(0, 5000) },
+        { role: 'user', content: protectedInput.text },
       ],
       thinking: { type: 'disabled' },
     });
     const translated = completion.choices[0]?.message?.content?.trim() || '';
     if (translated && PERSIAN_RE.test(translated)) {
-      info.description = fixZwnj(translated);
+      info.description = fixZwnj(protectedInput.restore(translated));
       info.descriptionAutoTranslated = true;
-      info.descriptionTranslationProvider = 'zai-primary';
-      return;
-    }
-  } catch { /* try Google GTX only when the context-aware provider is unavailable */ }
-
-  try {
-    const translated = await translateWithGoogle(description.slice(0, 5000));
-    if (translated && PERSIAN_RE.test(translated)) {
-      info.description = fixZwnj(translated.trim());
-      info.descriptionAutoTranslated = true;
-      info.descriptionTranslationProvider = 'google-gtx-fallback';
+      info.descriptionTranslationProvider = 'zai-fallback';
     }
   } catch { /* preserve original source text rather than a bad guess */ }
 }
