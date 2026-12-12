@@ -25,8 +25,9 @@
   "workers_dev": true,
   "preview_urls": true,
   "vars": {
-    "BANKRESANEH_API_BASE": "https://bankresaneh-preview-api.onrender.com",
-    "BANKRESANEH_ALLOWED_API_ORIGINS": "https://bankresaneh-preview-api.onrender.com",
+    // Main API/auth/data operations run inside this Worker against D1.
+    // No Render API origin is configured for the production Worker.
+    "BANKRESANEH_ALLOWED_API_ORIGINS": "",
     "BANKRESANEH_DB_NAME": "bankresaneh-central",
     "B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
     "B2_BUCKET": "bankresaneh-media-prod",
