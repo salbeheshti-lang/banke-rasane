@@ -43,7 +43,7 @@ interface TranslateRequest {
 // Fields that should NEVER be translated (URLs, IDs).
 const PRESERVED_FIELDS = new Set([
   'youtube', 'imdb', 'wikipedia', 'socialPost', 'num', 'source', 'images',
-  'videos', 'tags', 'isFilm', 'imageSource', 'country',
+  'videos', 'tags', 'isFilm', 'imageSource', 'country', 'category', 'format',
 ]);
 
 // The original title is preserved by convention — the user explicitly said
@@ -68,7 +68,7 @@ const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
  * Returns the parsed map, or null when the LLM is unavailable / returned
  * something unparseable. Never throws.
  */
-const TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const TEXT_MODEL = '@cf/ibm-granite/granite-4.0-h-micro';
 type AIClient = { run: (model: string, input: Record<string, unknown>) => Promise<any> };
 
 function getAI() {
@@ -103,6 +103,10 @@ async function translateWithCloudflareAI(toTranslate: Record<string, string>): P
             'Preserve proper nouns, names, brand names, URLs, IDs and all numbers exactly.',
             'If a value is already Persian, return it unchanged.',
             'Use correct Persian orthography and نیم‌فاصله, for example می‌شود، برنامه‌ای، گفت‌وگویی.',
+            'Translate idioms and sarcasm by their intended meaning; never translate them word-for-word.',
+            'Keep film and programme titles recognizable in their original form; do not turn names into unrelated common nouns.',
+            'Preserve every sentence, joke, quotation, negation, speaker, and factual relationship.',
+            'Never invent a replacement person, animal, object, event, or metaphor. If uncertain, keep the source phrase rather than guessing.',
             'Do not omit, summarize, explain, or add facts. Preserve every input key exactly.',
             'Return ONLY one valid JSON object with the exact same keys and translated string values.',
           ].join('\n'),
@@ -110,7 +114,7 @@ async function translateWithCloudflareAI(toTranslate: Record<string, string>): P
         { role: 'user', content: JSON.stringify(toTranslate) },
       ],
       temperature: 0.1,
-      max_tokens: 6000,
+      max_tokens: 4500,
     };
     let result: any;
     if (ai.kind === 'binding') {
@@ -176,7 +180,7 @@ async function translateWithMyMemory(key: string, value: string): Promise<string
   // MyMemory's autodetect can echo English source text in some regions.
   // Retry Latin-script input with an explicit English → Persian language pair.
   const languagePairs = /[A-Za-z]/.test(value)
-    ? ['autodetect|fa', 'en|fa']
+    ? ['en|fa', 'autodetect|fa']
     : ['autodetect|fa'];
   const attempts = await Promise.all(languagePairs.map(async (langpair) => {
     try {

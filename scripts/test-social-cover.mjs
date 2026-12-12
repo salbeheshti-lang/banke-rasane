@@ -56,10 +56,13 @@ assert(fallbackGoldPixels > 1000, 'the image-less fallback must also retain the 
 const videoOverlay = await composeBrandedSocialVideoOverlay();
 const overlayMeta = await sharp(videoOverlay).metadata();
 assert.equal(overlayMeta.format, 'png', 'video logo overlay must preserve transparency as PNG');
-assert.equal(overlayMeta.height, 84, 'video logo overlay must use the same logo-lockup height as the cover');
-assert(overlayMeta.width > 200 && overlayMeta.width < 500, 'video overlay must contain both official logos and their spacing');
+assert(overlayMeta.height <= 54 && overlayMeta.height > 0, 'video logo overlay must fit within the 54px visible-mark height');
+assert(overlayMeta.width > 100 && overlayMeta.width < 300, 'video overlay must contain the two trimmed official marks without padded slots');
 const overlayAlpha = await sharp(videoOverlay).extract({ left: 0, top: 0, width: 1, height: 1 }).ensureAlpha().raw().toBuffer();
 assert.equal(overlayAlpha[3], 0, 'video logo overlay background must remain transparent');
+
+assert.ok(cover.length > 1000, 'still cover must contain the official two-logo lockup');
+assert.ok(videoOverlay.length > 100, 'video overlay must contain the official two-logo lockup');
 
 const videoSource = await readFile(new URL('../mini-services/api-service/video-transcode.mjs', import.meta.url), 'utf8');
 assert(videoSource.includes('export async function brandVideoForSocial'), 'video branding must be implemented as a separate social-export pass');
@@ -68,7 +71,9 @@ assert(videoSource.includes('scale=1280:720:force_original_aspect_ratio=increase
 assert(!videoSource.includes('force_original_aspect_ratio=decrease'), 'social video must not preserve a small portrait foreground inside the landscape canvas');
 assert(!videoSource.includes('overlay=(W-w)/2:(H-h)/2'), 'social video must not center a contained portrait foreground over a blurred background');
 assert(videoSource.includes('drawbox=x=iw*0.0073'), 'video export must burn in the proportional gold frame after 16:9 normalization');
-assert(videoSource.includes('overlay=x=(W-w)/2'), 'video export must center the official logo strip at the bottom');
+assert(videoSource.includes('overlay=x=(W-w)/2:y=H-h-18') && !videoSource.includes('scale=322'), 'video export must overlay the unscaled 138×48 logo strip at the exact 18px bottom offset');
+assert(videoSource.includes("'-shortest'"), 'video branding must stop when the source video ends instead of looping forever on the still logo overlay');
+assert(videoSource.includes('shortest=1:format=auto[v]'), 'the overlay filter itself must end at the source video duration, not keep extending the final frame');
 assert(videoSource.includes("'-crf', '25'"), 'social video branding must re-encode video to burn in the frame and logos');
 assert(videoSource.includes("'-s:v', '1280x720'"), 'the final encoded video stream must be forced to landscape 1280x720');
 assert(videoSource.includes("'-aspect:v', '16:9'"), 'the final encoded video stream must declare a 16:9 display aspect ratio');
@@ -76,6 +81,11 @@ assert(videoSource.includes("'-map_metadata', '-1'"), 'source rotation/display m
 assert(videoSource.includes("'-metadata:s:v:0', 'rotate=0'"), 'the branded output must clear portrait rotation metadata');
 
 const publishSource = await readFile(new URL('../mini-services/api-service/index.js', import.meta.url), 'utf8');
+assert(publishSource.includes('const imageCandidates = [') &&
+  publishSource.includes('for (const selectedImage of imageCandidates)') &&
+  publishSource.includes("publishStage = 'create-official-cover'") &&
+  publishSource.includes("stageLabels[publishStage]"),
+  'legacy API publishing must try every saved image and return the actual failed publishing stage');
 const mediaGroupStart = publishSource.indexOf('if (hasVideo && hasImage)');
 const mediaGroupEnd = publishSource.indexOf('methodName = \'sendMediaGroup\'', mediaGroupStart);
 assert(mediaGroupStart >= 0 && mediaGroupEnd > mediaGroupStart, 'image+video must use one media group');
@@ -93,7 +103,74 @@ assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-lo
 assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
 assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
-assert(source.includes('const logoTop = HEIGHT - 100'), 'the logo lockup must sit at the bottom edge');
+assert(source.includes('const logoGap = 0') && source.includes(".trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })") &&
+  source.includes('prepareLogo(appLogoBytes, 207, 72)') &&
+  source.includes("prepareLogo(asset('banke-rasane-logo.png'), 150, 54)") &&
+  source.includes('const gap = 0') &&
+  source.includes('export async function composeBrandedSocialVideoOverlay'),
+  'server still cover and server video must trim transparent padding and join both official logos with zero gap');
+
+const clientPdfSource = await readFile(new URL('../src/lib/pdf-client.ts', import.meta.url), 'utf8');
+const serverPdfSource = await readFile(new URL('../src/app/api/export-pdf-file/route.ts', import.meta.url), 'utf8');
+for (const pdfSource of [clientPdfSource, serverPdfSource]) {
+  assert(!pdfSource.includes("['فیلم', show.isFilm ? 'بله' : 'خیر']"), 'PDF details must omit the Film yes/no field');
+  assert(!pdfSource.includes("['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر']"), 'PDF details must omit the decor-genre yes/no field');
+}
+
+const clientVideoSource = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
+const clientCoverSource = await readFile(new URL('../src/lib/social-cover.ts', import.meta.url), 'utf8');
+assert(!clientVideoSource.includes("from '@/lib/social-cover'") &&
+  clientVideoSource.includes('async function createLogoStrip()') &&
+  clientVideoSource.includes('function getVisibleLogoBounds(logo: HTMLImageElement)') &&
+  clientVideoSource.includes('const opticalOverlap = 0') &&
+  clientVideoSource.includes('const bottom = 18') &&
+  clientVideoSource.includes('left + appWidth'),
+  'the Cloudflare video exporter must independently place both official logos side by side at the bottom centre');
+assert(clientCoverSource.includes('function drawOfficialPublishLockup(') &&
+  clientCoverSource.includes('function getVisibleLogoBounds(logo: HTMLImageElement)') &&
+  clientCoverSource.includes('const opticalOverlap = 0') && clientCoverSource.includes('const totalWidth = appWidth + orgWidth') &&
+  clientCoverSource.includes('const left = (width - totalWidth) / 2') &&
+  clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, width, height)') &&
+  clientCoverSource.includes('drawOfficialPublishLockup(ctx, appLogo, organizationLogo, W, H)'),
+  'still preview and video must share the exact central-publisher 138×48 contain slots, 18px gap and 18px bottom offset');
+
+const publishPageSource = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+assert(publishPageSource.includes('Do not POST an external URL to') &&
+  publishPageSource.includes('return resolveImageSource(getShowImageUrl(shows[0].num, shows[0].imageUpdatedAt || shows[0].imageSource || \'0\'));'),
+  'cover preview must use the same-origin archive image proxy when a saved external poster cannot be loaded directly');
+
+const showImageRouteSource = await readFile(new URL('../src/app/api/central/v1/shows/[num]/image/route.ts', import.meta.url), 'utf8');
+assert(showImageRouteSource.includes('async function mediaResponse') &&
+  showImageRouteSource.includes('return new Response(bytes') &&
+  !showImageRouteSource.includes('NextResponse.redirect(url'),
+  'central archive image route must proxy B2 bytes same-origin so canvas cover previews are not blocked by bucket CORS');
+
+const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/social-bot/publish/route.tsx', import.meta.url), 'utf8');
+assert(publishRouteSource.includes("gap: 0") && publishRouteSource.includes('marginLeft: 0') &&
+  publishRouteSource.includes("appLogoWidth") &&
+  publishRouteSource.includes("orgLogoWidth") &&
+  publishRouteSource.includes('bottom: Math.round(18 * scale)') &&
+  clientCoverSource.includes('function drawOfficialPublishLockup('),
+  'the still-cover renderer keeps its own design and the central publishing geometry remains intact');
+assert(publishRouteSource.includes('MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024') &&
+  publishRouteSource.includes('readBounded(response, MAX_SOURCE_IMAGE_BYTES)'),
+  'B2 programme artwork up to the supported 20 MiB import size must be eligible for social covers');
+assert(publishRouteSource.includes("'/fonts/Vazirmatn-Bold.ttf'") && !publishRouteSource.includes("'/fonts/Vazirmatn-Bold.woff2'"),
+  'social cover renderer must load a TrueType font; WOFF2 is not supported by the OpenType parser');
+assert(publishRouteSource.includes('new URL(request.url).origin') && !publishRouteSource.includes('bankresaneh-assets.invalid'),
+  'cover static assets must fall back to the real QA Worker origin instead of an unreachable reserved hostname');
+assert(publishRouteSource.includes('catch { artwork = null; }') &&
+  publishRouteSource.includes('const hasArtwork = Boolean(artworkData)') &&
+  publishRouteSource.includes("!hasArtwork ? <div") &&
+  publishRouteSource.includes("const title = String(show.name || 'برنامه منتخب')"),
+  'temporary B2 artwork retrieval failures must fall back to the official branded cover with the programme name instead of aborting publication');
+assert(publishRouteSource.includes("detail=' + errorDetail") &&
+  publishRouteSource.includes("replace(/https?:\\/\\/\\S+/gi, '[url]')"),
+  'cover failures must record a sanitized technical reason without leaking signed URLs or bot tokens');
+assert(publishRouteSource.includes("'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی'") &&
+  publishRouteSource.includes("'send-photo-to-platform': 'ارسال تصویر و کاور به سرویس انتشار'"),
+  'direct publishing failures must report the failing stage instead of hiding every error behind a generic 502');
+assert(source.includes('const logoTop = HEIGHT - 99'), 'the logo lockup must sit at the bottom edge');
 assert.doesNotMatch(source, /social-banner-template|plaqueSvg|film-strip|titleSvg|scrimSvg|fadeSvg/,
   'social cover must not include a banner, plaque, film strip, or scrim');
 assert(source.includes('programName'), 'only the image-less fallback may render the programme name');

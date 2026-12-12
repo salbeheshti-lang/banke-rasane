@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Database } from 'bun:sqlite';
-import { buildMigrationManifest } from './migration-manifest.mjs';
+import { buildMigrationManifest, buildMigrationTableChunk } from './migration-manifest.mjs';
 
 const db = new Database(':memory:');
 try {
@@ -12,6 +12,11 @@ try {
   db.prepare("INSERT INTO sessions (token, user_id, created, expires) VALUES ('session-secret', 1, 1, 9999999999)").run();
 
   const first = buildMigrationManifest(db, { generatedAt: '2026-12-10T00:00:00.000Z' });
+  const showChunk = buildMigrationTableChunk(db, 'shows', 0, 25);
+  const genreChunk = buildMigrationTableChunk(db, 'genre_files', 0, 25);
+  assert.equal(showChunk.sourceChunkSha256, first.tables.find((table) => table.name === 'shows').sha256, 'one complete chunk must match the source table digest');
+  assert.equal(genreChunk.sourceChunkSha256, first.tables.find((table) => table.name === 'genre_files').sha256, 'BLOB chunk digest must match the source table digest');
+  assert.deepEqual(genreChunk.rows[0].data, { __bankresaneh_blob_base64: Buffer.from([0, 1, 2, 255]).toString('base64') }, 'BLOB data must be encoded safely for transport');
   const second = buildMigrationManifest(db, { generatedAt: '2026-12-10T00:00:00.000Z' });
   assert.equal(first.manifestSha256, second.manifestSha256, 'same database state must produce the same digest');
   assert.equal(first.tables.find((table) => table.name === 'shows').rowCount, 1);
@@ -33,8 +38,9 @@ try {
   const dockerfile = readFileSync(new URL('./Dockerfile', import.meta.url), 'utf8');
   const packageJson = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
   assert.ok(apiSource.includes("pathname === '/api/internal/migration/manifest'"), 'migration manifest route must be registered');
-  assert.ok(apiSource.includes("requireRole(req, ['manager'])"), 'manifest route must require the manager role');
-  assert.ok(apiSource.includes('BANKRESANEH_MIGRATION_SECRET') && apiSource.includes('timingSafeEqual') && apiSource.includes('expectedBytes.length < 32'), 'manifest route must require a 256-bit server-only secret and constant-time check');
+  assert.ok(apiSource.includes('BANKRESANEH_D1_IMPORT_SECRET') && apiSource.includes('timingSafeEqual') && apiSource.includes('expectedBytes.length < 32'), 'migration bridge must require a 256-bit server-only secret and constant-time check');
+  assert.ok(apiSource.includes("pathname === '/api/internal/migration/table'") && apiSource.includes('buildMigrationTableChunk'), 'migration bridge must expose bounded allowlisted table chunks');
+  assert.ok(apiSource.includes("mediaStorage.store('images'") && apiSource.includes('image_key'), 'legacy image BLOBs must be moved to B2 and represented by D1 media keys');
   assert.ok(apiSource.includes('mediaStorage.manifest()'), 'manifest route must include file checksums without file bytes');
   assert.ok(dockerfile.includes('COPY mini-services/api-service/migration-manifest.mjs ./migration-manifest.mjs'), 'Render image must package the manifest module');
   assert.ok(packageJson.build.extraResources[0].filter.includes('migration-manifest.mjs'), 'Windows EXE must package the manifest module');

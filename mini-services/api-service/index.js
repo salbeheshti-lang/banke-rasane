@@ -21,7 +21,7 @@ import { importImageFromUrl, optimizeImageBuffer } from './image-import.mjs';
 import { composeBrandedSocialCover, composeBrandedSocialVideoOverlay } from './social-cover.mjs';
 import { buildArchiveSocialCaption } from './social-post-text.mjs';
 import { mediaStorage } from './media-storage.mjs';
-import { buildMigrationManifest } from './migration-manifest.mjs';
+import { buildMigrationManifest, buildMigrationTableChunk, MIGRATION_MANIFEST_TABLES } from './migration-manifest.mjs';
 
 const PORT = parseInt(process.env.PORT || '3002', 10);
 // Bind to loopback by default. Public/server deployments must opt in explicitly.
@@ -1673,14 +1673,15 @@ const server = Bun.serve({
       }
 
       const rows = db.prepare(
-        'SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (' +
+        'SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, format, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (' +
         showNums.map(() => '?').join(',') + ') ORDER BY num'
       ).all(...showNums);
       if (rows.length !== showNums.length) return json({ error: 'یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد' }, 404, req);
 
       // Caption is composed only from persisted archive fields. The browser
       // cannot replace titles, descriptions, media, or the publication text.
-      const caption = rows.map(buildArchiveSocialCaption).filter(Boolean).join('\n\n').trim();
+      const captionLimit = platform === 'bale' ? 3900 : 950;
+      const caption = rows.map(row => buildArchiveSocialCaption(row, { maxLength: captionLimit })).filter(Boolean).join('\n\n').trim();
       if (!caption) return json({ error: 'برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد' }, 400, req);
 
       let auditId = null;
@@ -1693,6 +1694,7 @@ const server = Bun.serve({
       }
 
       const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
+      let publishStage = 'verify-bot-token';
       const markAuditFailure = message => {
         try {
           db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
@@ -1700,18 +1702,21 @@ const server = Bun.serve({
         } catch {}
       };
       try {
+        publishStage = 'verify-bot-token';
         const meRes = await fetch(apiBase + '/bot' + token + '/getMe', { signal: AbortSignal.timeout(15000) });
         const me = await meRes.json();
         if (!me?.ok) {
           markAuditFailure('bot token invalid');
           return json({ error: 'توکن ربات دیگر معتبر نیست' }, 400, req);
         }
+        publishStage = 'verify-channel';
         const chatRes = await fetch(apiBase + '/bot' + token + '/getChat?chat_id=' + encodeURIComponent(credential.chat_id), { signal: AbortSignal.timeout(15000) });
         const chat = await chatRes.json();
         if (!chat?.ok || chat.result?.type !== 'channel') {
           markAuditFailure('destination is not an accessible channel');
           return json({ error: 'دسترسی ربات به کانال مقصد تأیید نشد' }, 403, req);
         }
+        publishStage = 'verify-channel-permissions';
         const memberRes = await fetch(apiBase + '/bot' + token + '/getChatMember?chat_id=' + encodeURIComponent(credential.chat_id) + '&user_id=' + encodeURIComponent(me.result.id), { signal: AbortSignal.timeout(15000) });
         const member = await memberRes.json();
         if (!member?.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
@@ -1733,37 +1738,41 @@ const server = Bun.serve({
           const isImageSource = value => typeof value === 'string' && (/^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value) || (() => {
             try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
           })());
-          const selectedImage = (Array.isArray(programImages) ? [...programImages].reverse().find(isImageSource) : null)
-            || (show.decor_included !== 1 && Array.isArray(legacyImages) ? [...legacyImages].reverse().find(isImageSource) : null);
+          const imageCandidates = [
+            ...(Array.isArray(programImages) ? [...programImages].reverse().filter(isImageSource) : []),
+            ...(show.decor_included !== 1 && Array.isArray(legacyImages) ? [...legacyImages].reverse().filter(isImageSource) : []),
+          ];
           const decodeImageDataUrl = value => {
             const match = typeof value === 'string' ? value.match(/^data:(image\/(?:jpeg|png|webp|gif|avif));base64,([A-Za-z0-9+/=\r\n]+)$/i) : null;
             if (!match) return null;
             const bytes = Buffer.from(match[2], 'base64');
             return bytes.length > 0 && bytes.length <= 5 * 1024 * 1024 ? { bytes, mime: match[1].toLowerCase() } : null;
           };
-          if (selectedImage && selectedImage.startsWith('data:')) {
-            const decoded = decodeImageDataUrl(selectedImage);
-            if (decoded) {
-              imageBytes = decoded.bytes;
-              imageMime = decoded.mime;
-            }
-          } else if (selectedImage && /^\/api\/media\/[0-9a-f-]{36}$/i.test(selectedImage)) {
-            const storedImage = await mediaStorage.get(selectedImage.split('/').pop());
-            if (storedImage?.category === 'images') {
-              imageBytes = storedImage.bytes;
-              imageMime = storedImage.mime;
-            }
-          } else if (selectedImage) {
-            // Download only through the SSRF-guarded image importer.
-            const imported = await importImageFromUrl(selectedImage);
-            const decoded = imported.status === 200 ? decodeImageDataUrl(imported.body?.dataUrl) : null;
-            if (!decoded) {
-              markAuditFailure('programme poster could not be safely imported for branded cover');
-              return json({ error: 'برای ساخت کاور رسمی، تصویر باید از منبع عمومی امن وارد آرشیو شود؛ لینک تصویر را در فرم افزودن یا ویرایش ذخیره کنید' }, 400, req);
-            }
-            imageBytes = decoded.bytes;
-            imageMime = decoded.mime;
-          } else if (show.image_data) {
+          // Try every saved image from newest to oldest. A stale first URL or
+          // missing B2 object must not hide an older valid programme photo.
+          for (const selectedImage of imageCandidates) {
+            try {
+              if (selectedImage.startsWith('data:')) {
+                const decoded = decodeImageDataUrl(selectedImage);
+                if (decoded) { imageBytes = decoded.bytes; imageMime = decoded.mime; }
+              } else if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(selectedImage)) {
+                const storedImage = await mediaStorage.get(selectedImage.split('/').pop());
+                if (storedImage?.category === 'images' && storedImage.bytes?.length) {
+                  imageBytes = storedImage.bytes;
+                  imageMime = storedImage.mime;
+                }
+              } else {
+                // Download only through the SSRF-guarded image importer.
+                const imported = await importImageFromUrl(selectedImage);
+                const decoded = imported.status === 200 ? decodeImageDataUrl(imported.body?.dataUrl) : null;
+                if (decoded) { imageBytes = decoded.bytes; imageMime = decoded.mime; }
+              }
+            } catch { /* try the next saved image reference */ }
+            if (imageBytes) break;
+          }
+          // If a preferred programme-image reference is stale or cannot be decoded,
+          // still try the persisted binary artwork before generating the fallback cover.
+          if (!imageBytes && show.image_data) {
             imageBytes = Buffer.from(show.image_data);
             imageMime = String(show.image_mime || 'image/jpeg');
             if (imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
@@ -1773,6 +1782,7 @@ const server = Bun.serve({
           // use its artwork when present, otherwise create an emerald fallback
           // carrying the programme name. This keeps Bale's post media complete.
           try {
+            publishStage = 'create-official-cover';
             imageBytes = await composeBrandedSocialCover({
               artwork: imageBytes,
               programName: show.name || 'برنامه منتخب',
@@ -1812,6 +1822,7 @@ const server = Bun.serve({
           // video sent to social channels. The archived source remains intact.
           if (videoBytes) {
             try {
+              publishStage = 'brand-social-video';
               const logoStrip = await composeBrandedSocialVideoOverlay();
               videoBytes = await brandVideoForSocial(videoBytes, logoStrip);
             } catch (error) {
@@ -1843,6 +1854,7 @@ const server = Bun.serve({
           return json({ error: 'متن کامل برنامه ' + caption.length + ' نویسه است و از سقف یک پست (' + maxCaption + ') بیشتر است؛ هیچ بخشی حذف یا به پیام جداگانه تبدیل نشد' }, 400, req);
         }
         if (hasVideo && hasImage) {
+          publishStage = 'send-video-and-cover-to-platform';
           // Keep the programme artwork first and the branded video second.
           // Bale renders media-group items in the order supplied by the bot API.
           const media = [
@@ -1865,6 +1877,7 @@ const server = Bun.serve({
           }
           methodName = 'sendMediaGroup';
         } else if (videoBytes || videoUrl) {
+          publishStage = 'send-video-to-platform';
           if (videoBytes) {
             const form = new FormData();
             form.set('chat_id', credential.chat_id);
@@ -1880,6 +1893,7 @@ const server = Bun.serve({
           }
           methodName = 'sendVideo';
         } else if (imageBytes || imageUrl) {
+          publishStage = 'send-photo-to-platform';
           if (imageBytes) {
             const form = new FormData();
             form.set('chat_id', credential.chat_id);
@@ -1895,6 +1909,7 @@ const server = Bun.serve({
           }
           methodName = 'sendPhoto';
         } else {
+          publishStage = 'send-text-to-platform';
           response = await fetch(apiBase + '/bot' + token + '/sendMessage', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ chat_id: credential.chat_id, text: caption }),
@@ -1924,8 +1939,21 @@ const server = Bun.serve({
           db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
             .run('publish_social_post_failed', 'platform=' + platform + '; destination=' + credential.chat_id + '; error=' + (error?.name || 'network'), auditId);
         } catch {}
-        console.warn('[social-publish] failed:', error?.name || 'Error');
-        return json({ error: 'ارتباط با سرویس انتشار یا بررسی مجوز کانال ناموفق بود' }, 502, req);
+        const errorName = error?.name || 'UnknownError';
+        const stageLabels = {
+          'verify-bot-token': 'بررسی توکن ربات',
+          'verify-channel': 'بررسی کانال مقصد',
+          'verify-channel-permissions': 'بررسی مجوز انتشار ربات',
+          'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی',
+          'brand-social-video': 'افزودن لوگوها و قاب به ویدئو',
+          'send-video-and-cover-to-platform': 'ارسال ویدئو و کاور به بله',
+          'send-video-to-platform': 'ارسال ویدئو به بله',
+          'send-photo-to-platform': 'ارسال تصویر به بله',
+          'send-text-to-platform': 'ارسال متن به بله',
+        };
+        markAuditFailure('stage=' + publishStage + '; error=' + errorName);
+        console.warn('[social-publish] failed:', { stage: publishStage, error: errorName });
+        return json({ error: 'انتشار در مرحلهٔ «' + (stageLabels[publishStage] || 'ارتباط با سرویس انتشار') + '» ناموفق بود؛ جزئیات فنی بدون افشای توکن در گزارش فعالیت ثبت شد.' }, 502, req);
       }
     }
 
@@ -1935,28 +1963,79 @@ const server = Bun.serve({
       return json({ status: 'ok', time: nowSec(), showsCount, mediaStorage: { ready: mediaStorageReady, limitBytes: mediaStorage.limitBytes } }, req);
     }
 
-    // Read-only migration manifest. Requires both the manager session and a
-    // server-only secret; no raw rows, password hashes, tokens or session data
-    // are returned. The secret is configured in the Render environment only.
-    if (pathname === '/api/internal/migration/manifest' && method === 'GET') {
-      const actor = requireRole(req, ['manager']);
-      if (!actor) return permissionFailure(req, 'فقط مدیر می‌تواند فراداده مهاجرت را دریافت کند');
-      const expectedSecret = String(process.env.BANKRESANEH_MIGRATION_SECRET || '');
+    // Server-to-server QA migration bridge. The dedicated secret is never exposed to clients.
+    const migrationBridgePath = pathname === '/api/internal/migration/manifest' ||
+      pathname === '/api/internal/migration/table';
+    if (migrationBridgePath && method === 'GET') {
+      const expectedSecret = String(process.env.BANKRESANEH_D1_IMPORT_SECRET || '');
       const expectedBytes = Buffer.from(expectedSecret, 'utf8');
-      if (expectedBytes.length < 32) {
-        return json({ error: 'کلید مهاجرت باید حداقل ۳۲ بایت تصادفی باشد' }, 503, req);
-      }
-      const suppliedSecret = String(req.headers.get('x-bankresaneh-migration-secret') || '');
-      const suppliedBytes = Buffer.from(suppliedSecret, 'utf8');
+      if (expectedBytes.length < 32) return json({ error: 'کلید انتقال مرکزی تنظیم نشده است' }, 503, req);
+      const suppliedBytes = Buffer.from(String(req.headers.get('x-bankresaneh-migration-secret') || ''), 'utf8');
       if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) {
-        return json({ error: 'مجوز مهاجرت معتبر نیست' }, 403, req);
+        return json({ error: 'مجوز انتقال مرکزی معتبر نیست' }, 403, req);
       }
       try {
-        const mediaFiles = await mediaStorage.manifest();
-        return json({ manifest: buildMigrationManifest(db), mediaFiles }, req);
+        if (pathname === '/api/internal/migration/manifest') {
+          const mediaFiles = await mediaStorage.manifest();
+          return json({ manifest: buildMigrationManifest(db), mediaFiles }, req);
+        }
+        const tableName = String(url.searchParams.get('table') || '');
+        const offset = Number(url.searchParams.get('offset') || 0);
+        const limit = Math.min(25, Math.max(1, Number(url.searchParams.get('limit') || 25)));
+        if (!MIGRATION_MANIFEST_TABLES.includes(tableName) || !Number.isSafeInteger(offset) || offset < 0) {
+          return json({ error: 'پارامترهای دریافت دسته‌ای معتبر نیستند' }, 400, req);
+        }
+        const chunk = buildMigrationTableChunk(db, tableName, offset, limit);
+        const mediaObjects = [];
+        const hasLegacyImages = tableName === 'shows' && chunk.rows.some((row) => !!row.image_data?.__bankresaneh_blob_base64);
+        const b2Usage = hasLegacyImages ? await mediaStorage.stats() : null;
+        let projectedB2Usage = Number(b2Usage?.usedBytes || 0);
+        if (tableName === 'shows') {
+          for (const row of chunk.rows) {
+            const blob = row.image_data?.__bankresaneh_blob_base64;
+            if (blob) {
+              const imageBytes = Buffer.from(blob, 'base64');
+              const imageHash = createHash('sha256').update(imageBytes).digest('hex');
+              const identity = createHash('sha256').update('bankresaneh-show-image:' + String(row.num) + ':' + imageHash).digest();
+              const idBytes = Buffer.from(identity.subarray(0, 16));
+              idBytes[6] = (idBytes[6] & 0x0f) | 0x50;
+              idBytes[8] = (idBytes[8] & 0x3f) | 0x80;
+              const stableId = [...idBytes].map((byte, index) => ([4, 6, 8, 10].includes(index) ? '-' : '') + byte.toString(16).padStart(2, '0')).join('');
+              if (b2Usage && projectedB2Usage + imageBytes.length > Number(b2Usage.limitBytes || mediaStorage.limitBytes)) {
+                return json({ error: 'سهمیهٔ ۱۰۰ گیگابایتی فضای رسانه برای انتقال تصویر کافی نیست', showNum: row.num }, 413, req);
+              }
+              projectedB2Usage += imageBytes.length;
+              const stored = await mediaStorage.store('images', imageBytes, row.image_mime || 'image/jpeg', {
+                id: stableId, skipQuotaCheck: !!b2Usage, skipStats: !!b2Usage, usedBytes: projectedB2Usage,
+              });
+              if (!stored?.ok) return json({ error: 'انتقال تصویر برنامه به فضای B2 ناموفق بود', showNum: row.num, status: stored?.status || 500 }, stored?.status || 500, req);
+              row.image_key = stored.id;
+              const imageUpdatedAt = Number(row.image_updated_at || 0);
+              row.image_updated_at = Number.isFinite(imageUpdatedAt) ? imageUpdatedAt : 0;
+              mediaObjects.push({
+                id: stored.id, object_key: 'media/images/' + stored.fileName, media_type: 'image',
+                mime_type: stored.mime, size_bytes: stored.size, checksum_sha256: stored.sha256,
+                created_by: 0, created_at: row.image_updated_at, deleted_at: null, show_num: Number(row.num),
+              });
+            }
+            delete row.image_data;
+            if (row.image_key == null) row.image_key = '';
+            if (row.image_updated_at == null) row.image_updated_at = 0;
+          }
+          chunk.columns = chunk.columns.filter((column) => column.name !== 'image_data');
+          if (!chunk.columns.some((column) => column.name === 'image_key')) {
+            chunk.columns.push({ name: 'image_key', type: 'TEXT', notNull: true, primaryKeyOrder: 0 });
+          }
+          if (!chunk.columns.some((column) => column.name === 'image_updated_at')) {
+            chunk.columns.push({ name: 'image_updated_at', type: 'INTEGER', notNull: true, primaryKeyOrder: 0 });
+          }
+        }
+        chunk.mediaObjects = mediaObjects;
+        chunk.payloadSha256 = createHash('sha256').update(JSON.stringify({ rows: chunk.rows, mediaObjects })).digest('hex');
+        return json({ chunk }, req);
       } catch (error) {
-        console.error('[migration-manifest] failed:', error?.name || 'Error');
-        return json({ error: 'تهیه فراداده مهاجرت ناموفق بود' }, 500, req);
+        console.error('[migration-export] failed:', error?.name || 'Error');
+        return json({ error: 'دریافت بخش اطلاعات مهاجرت ناموفق بود' }, 500, req);
       }
     }
 

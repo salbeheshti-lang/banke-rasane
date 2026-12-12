@@ -19,6 +19,7 @@
 import type { NextRequest } from 'next/server';
 import { resolveReportDate, formatJalaliFull } from './jalali-date';
 import { faDigits, faNum, fixZwnj, normalizePersianDisplay } from './persian-text';
+import { cleanReportCategory } from './report-category';
 import { applyRtlDigitFixToDoc } from './pdf-rtl-digits';
 
 export interface PdfShowRow {
@@ -70,7 +71,7 @@ const text = (value: unknown, fallback = '—') =>
 
 // Persian, Arabic-Indic and Latin numbering are all used in imported genres.
 function cleanCategory(value: unknown): string {
-  return text(value, 'سایر').replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '');
+  return cleanReportCategory(text(value, 'سایر'), 'سایر');
 }
 
 function base64ToUint8(base64: string): Uint8Array {
@@ -274,8 +275,6 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
           ['یوتیوب', text(show.youtube, '')],
           ['IMDb', text(show.imdb, '')],
           ['ویکی‌پدیا', text(show.wikipedia, '')],
-          ['فیلم', show.isFilm ? 'بله' : 'خیر'],
-          ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
         ] as Array<[string, string]>).filter(([, value]) => value.trim() !== '');
         const summary = normalizePersianDisplay(show.summary || '').trim();
         const description = normalizePersianDisplay(show.descriptionFa || '').trim();

@@ -20,11 +20,10 @@ if (process.env.BANKRESANEH_EXE || process.argv[2]) {
   process.stdout.write('No executable argument — falling back to win-unpacked build: ' + executable + '\n');
 }
 let spawnError = null;
-// Use a caller-supplied profile when the upgrade test needs to inspect and
-// preserve the exact same AppData tree across baseline and candidate installs.
-// Ordinary smoke runs still get an isolated disposable profile.
+// Every smoke run must start with a clean profile. Previous acceptance runs can
+// leave a valid session in APPDATA, which hides the login form and makes this
+// fresh-install check nondeterministic.
 const suppliedSmokeUserDataDir = process.env.BANKRESANEH_SMOKE_USER_DATA_DIR;
-const ownsSmokeUserDataDir = !suppliedSmokeUserDataDir;
 const smokeUserDataDir = suppliedSmokeUserDataDir
   ? path.resolve(suppliedSmokeUserDataDir)
   : fs.mkdtempSync(path.join(os.tmpdir(), 'bankresaneh-smoke-userdata-'));
@@ -188,13 +187,9 @@ async function waitFor(url, label, timeoutMs = 90000) {
         try { child.kill(); } catch {}
       }
     }
-    if (ownsSmokeUserDataDir) {
-      // Caller-provided profiles belong to the caller (the upgrade test snapshots
-    // the real v5.4.6 database before installing the candidate). Only clean up
-    // profiles that this standalone smoke run created itself.
+    // Caller-owned profiles are intentionally preserved for upgrade/data-integrity tests.
     if (!suppliedSmokeUserDataDir) {
       try { fs.rmSync(smokeUserDataDir, { recursive: true, force: true }); } catch {}
-    }
     }
   }
 })();

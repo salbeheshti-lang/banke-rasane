@@ -3,7 +3,10 @@
   "name": "bankresaneh-visual-preview",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-11-14",
-  "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
+  "compatibility_flags": [
+    "nodejs_compat",
+    "nodejs_compat_populate_process_env"
+  ],
   "d1_databases": [
     {
       "binding": "BANKRESANEH_DB",
@@ -52,7 +55,10 @@
       "vars": {
         "BANKRESANEH_API_BASE": "https://bankresaneh-preview-api-qa-elit.onrender.com",
         "BANKRESANEH_ALLOWED_API_ORIGINS": "https://bankresaneh-preview-api-qa-elit.onrender.com",
-        "BANKRESANEH_DB_NAME": "bankresaneh-central-qa"
+        "BANKRESANEH_DB_NAME": "bankresaneh-central-qa",
+        "B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
+        "B2_BUCKET": "bankresaneh-media-test",
+        "B2_REGION": "us-east-005"
       }
     }
   },

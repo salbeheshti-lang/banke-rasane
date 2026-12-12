@@ -1,0 +1,39 @@
+/* eslint @typescript-eslint/no-require-imports: off */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'page.tsx'), 'utf8');
+const assistant = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'smart-assistant', 'route.ts'), 'utf8');
+const centralAssistant = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'smart-assistant', 'route.ts'), 'utf8');
+
+assert.match(page, /fetchWithSessionRecovery\(usesCentralApi\(\) \? '\/api\/central\/v1\/smart-assistant' : '\/api\/smart-assistant'/, 'Add/Edit UI must use central D1 Smart Assistant on Cloudflare and preserve the legacy endpoint elsewhere');
+assert.match(page, /buildAssistantSourceInfo\(info, fetchUrl\)/, 'metadata research sources must be retained for assistant review');
+assert.match(page, /sourcePriority: Record<string, number>/, 'structured programme evidence must be prioritized over search snippets');
+assert.match(page, /rankedSources\.slice\(0, 8\)/, 'the assistant must receive enough ranked sources for field-level review');
+assert.match(page, /sourceInfoSize\(\) > 10_000/, 'source context must be bounded before posting the AI review request');
+assert.match(page, /sourceInfo,\s*sourceUrl/, 'the UI must send source evidence and the selected source URL');
+assert.match(page, /applySmartAssistantSuggestions/, 'suggestions must require an explicit user approval action');
+assert.match(page, /مشاهده منبع/, 'the preview must expose source links');
+assert.match(page, /تأیید و اعمال پیشنهادهای مستند/, 'the preview must offer an explicit apply action');
+assert.match(assistant, /payload\.length > 24000/, 'the endpoint must enforce a bounded research payload');
+assert.match(assistant, /evidenceFields\.has\(field\)/, 'the endpoint must reject suggestions without field-specific evidence');
+assert.match(assistant, /AI_QUOTA_EXCEEDED/, 'the endpoint must report quota exhaustion without a paid fallback');
+assert.match(page, /handleProgramAnalysis/, 'the existing narrative program analysis must remain available');
+assert.match(page, /sourceInfo: assistantSourceInfo \|\| undefined/, 'narrative programme analysis must receive the researched sources as context');
+assert.match(page, /const canEditShows = !!currentUser/, 'drawer add navigation must be permission-gated');
+assert.match(page, /\.\.\.\(canEditShows \? \[\{ key: 'add'/, 'drawer must omit the add item when the current user cannot edit');
+assert.match(page, /\{canEdit && <MobileNavBtn label="افزودن"/, 'mobile bottom navigation must hide the add button for viewers');
+assert.match(page, /canEdit=\{canEdit\}/, 'mobile bottom navigation must receive the effective edit permission');
+assert.match(centralAssistant, /authenticateCentralRequest/, 'central Smart Assistant must authenticate against D1 sessions');
+assert.match(centralAssistant, /hasCentralPermission\(user, 'edit_shows'\)/, 'central Smart Assistant must require edit permission');
+assert.match(centralAssistant, /smart_assistant_rate_limits/, 'central Smart Assistant must enforce a per-user D1 rate limit');
+assert.match(centralAssistant, /DEFAULT_WORKERS_AI_MODEL/, 'central Smart Assistant must retain the Cloudflare Workers AI model');
+assert.match(centralAssistant, /evidenceFields\.has\(field\)/, 'central Smart Assistant must preserve field-level evidence validation');
+assert.match(centralAssistant, /@cf\/meta\/llama-3\.3-70b-instruct-fp8-fast/, 'central Smart Assistant must use the stronger Workers AI model');
+assert.match(centralAssistant, /FIELD_EVIDENCE_TERMS/, 'decor and format evidence must be checked against field-specific vocabulary');
+assert.match(centralAssistant, /fieldTerms\.test/, 'a source quote must contain terms relevant to the field it is used to support');
+assert.match(centralAssistant, /خلاصه داستان، معرفی شخصیت‌ها، زندگی‌نامه، تاریخچه پخش و متن عمومی معرفی برنامه هرگز مدرک دکور نیست/, 'plot and biography text must never be accepted as decor evidence');
+
+
+process.stdout.write('PASS: Smart Assistant UI submits research evidence, shows citations, and applies suggestions only after approval.\n');
