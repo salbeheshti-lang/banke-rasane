@@ -15,10 +15,10 @@ assert.ok(source.includes("'/api/ffmpeg'"), 'Cloudflare must load FFmpeg core fr
 assert.ok(!source.includes("from '@/lib/social-cover'"), 'video must not import or reuse the still-cover design');
 assert.ok(source.includes('async function createLogoStrip()'), 'video must build its own transparent logo canvas');
 assert.ok(source.includes('const width = 1280') && source.includes('const height = 720'), 'video logo canvas must match the video frame');
-assert.ok(source.includes('const slotWidth = 150') && source.includes('const slotHeight = 54') && source.includes('const gap = 0'), 'the two video logos must use equal 150x54 slots with no gap');
-assert.ok(source.includes('const left = (width - totalWidth) / 2'), 'the pair of logos must be horizontally centred');
-assert.ok(source.includes('const top = height - bottom - slotHeight') && source.includes('const bottom = 18'), 'the logo pair must sit at the bottom of the video frame');
-assert.ok(source.includes('drawContained(appLogo, left)') && source.includes('drawContained(organizationLogo, left + slotWidth + gap)'), 'both official logos must be drawn side by side with zero separation');
+assert.ok(source.includes('function getVisibleLogoBounds(logo: HTMLImageElement)'), 'video must inspect the visible alpha bounds of each source logo');
+assert.ok(source.includes('const appWidth = appBounds.width * appScale') && source.includes('const orgWidth = orgBounds.width * orgScale'), 'video must size each logo from its trimmed visible artwork');
+assert.ok(source.includes('left + appWidth') && source.includes('const left = (width - appWidth - orgWidth) / 2'), 'visible logo artwork must be centred and touch edge-to-edge without transparent slot padding');
+assert.ok(source.includes('const bottom = 18'), 'the logo pair must sit at the bottom of the video frame');
 assert.ok(source.includes("image.src = '/client-logo-white.png'"), 'video must use the official organization logo asset');
 assert.ok(source.includes("image.src = '/banke-rasane-logo.png'"), 'video must use the official Banke Rasane logo asset');
 assert.ok(!source.includes('composeSocialBrandLockup'), 'video must not reuse the still-cover lockup renderer');
