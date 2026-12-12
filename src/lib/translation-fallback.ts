@@ -8,11 +8,16 @@ const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
  * Google host. Accept only Persian output; never silently accept an echo.
  */
 export async function translateWithGoogle(value: string): Promise<string | null> {
-  const endpoints = [
-    { host: 'https://translate.googleapis.com/translate_a/single', source: 'auto' },
-    { host: 'https://translate.googleapis.com/translate_a/single', source: 'en' },
-    { host: 'https://translate.google.com/translate_a/single', source: 'auto' },
-  ];
+  const endpoints = /[A-Za-z]/.test(value)
+    ? [
+        { host: 'https://translate.googleapis.com/translate_a/single', source: 'en' },
+        { host: 'https://translate.googleapis.com/translate_a/single', source: 'auto' },
+        { host: 'https://translate.google.com/translate_a/single', source: 'auto' },
+      ]
+    : [
+        { host: 'https://translate.googleapis.com/translate_a/single', source: 'auto' },
+        { host: 'https://translate.google.com/translate_a/single', source: 'auto' },
+      ];
 
   const attempts = await Promise.all(endpoints.map(async (endpoint) => {
     try {
