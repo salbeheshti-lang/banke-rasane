@@ -89,7 +89,7 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
   const organizationLogo = await prepareLogo(organizationLogoBytes, 207, 72);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
 
-  const logoGap = 0;
+  const logoGap = -10;
   const logoRowWidth = appLogo.width + organizationLogo.width + logoGap;
   const centerX = Math.round(WIDTH / 2);
   let x = Math.round(centerX - logoRowWidth / 2);
@@ -122,7 +122,7 @@ export async function composeBrandedSocialVideoOverlay() {
   const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']), 150, 54);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
   // Crop transparent source margins and join the visible 150×54 logo marks directly.
-  const gap = 0;
+  const gap = -10;
   const width = appLogo.width + organizationLogo.width + gap;
   const height = Math.max(appLogo.height, organizationLogo.height);
   return sharp({
