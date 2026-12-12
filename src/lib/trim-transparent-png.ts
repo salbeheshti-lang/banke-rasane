@@ -3,7 +3,7 @@
  * Used at the edge so the visible logo artwork, rather than its transparent
  * source canvas, determines the spacing between official marks.
  */
-export async function trimTransparentPngDataUrl(dataUrl: string): Promise<string> {
+export async function trimTransparentPngDataUrl(dataUrl: string): Promise<{ dataUrl: string; width: number; height: number }> {
   const match = dataUrl.match(/^data:image\/png;base64,([A-Za-z0-9+/=]+)$/);
   if (!match) throw new Error('لوگوی رسمی PNG معتبر نیست');
   const binary = atob(match[1]);
@@ -110,5 +110,5 @@ export async function trimTransparentPngDataUrl(dataUrl: string): Promise<string
   for (const part of parts) { output.set(part, outputOffset); outputOffset += part.length; }
   let encoded = '';
   for (let i = 0; i < output.length; i += 0x8000) encoded += String.fromCharCode(...output.subarray(i, i + 0x8000));
-  return 'data:image/png;base64,' + btoa(encoded);
+  return { dataUrl: 'data:image/png;base64,' + btoa(encoded), width: cropWidth, height: cropHeight };
 }
