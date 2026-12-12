@@ -57,7 +57,7 @@ export async function GET(request: NextRequest, context: Context) {
   if (!db) return legacyMedia(request, id);
 
   const media = await db.prepare(
-    'SELECT object_key, mime_type, media_type, size_bytes FROM media_objects WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+    'SELECT object_key, mime_type, media_type, size_bytes FROM media_objects WHERE id = ? AND deleted_at IS NULL AND (media_type IN ('image','images','video','videos','social-videos') OR media_type IN ('documents','pdf','backups')) LIMIT 1',
   ).bind(id).first<MediaRow>();
   if (!media) return NextResponse.json({ error: 'فایل پیدا نشد' }, { status: 404 });
 
