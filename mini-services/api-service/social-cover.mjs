@@ -91,15 +91,15 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
     asset('banke-rasane-logo.png'),
     assetFirstAvailable(['client-logo-white.png', 'client-logo.png']),
   ];
-  const appLogo = await prepareLogo(appLogoBytes, 173, 60);
-  const organizationLogo = await prepareLogo(organizationLogoBytes, 173, 60);
+  const appLogo = await prepareLogo(appLogoBytes, 190, 66);
+  const organizationLogo = await prepareLogo(organizationLogoBytes, 190, 66);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
 
-  const logoGap = 24;
+  const logoGap = 26;
   const logoRowWidth = appLogo.width + organizationLogo.width + logoGap;
   const centerX = Math.round(WIDTH / 2);
   let x = Math.round(centerX - logoRowWidth / 2);
-  const logoTop = HEIGHT - 87;
+  const logoTop = HEIGHT - 94;
   const layers = [{
     // Apply the same frame as a final compositing layer for both the real-photo
     // and no-photo variants, so neither branch can silently lose the gold edge.
@@ -124,15 +124,15 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
  * video's width by FFmpeg, so portrait and landscape videos keep logo shape.
  */
 export async function composeBrandedSocialVideoOverlay() {
-  const appLogo = await prepareLogo(asset('banke-rasane-logo.png'), 115, 40);
-  const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']), 115, 40);
+  const appLogo = await prepareLogo(asset('banke-rasane-logo.png'), 138, 48);
+  const organizationLogo = await prepareLogo(assetFirstAvailable(['client-logo-white.png', 'client-logo.png']), 138, 48);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
   // Match the central still-cover composition at 1280×720 exactly:
-  // 115×40 contain slots with a 16px gap; the 1920×1080 still
+  // 138×48 contain slots with an 18px gap; the 1920×1080 still
   // cover uses the same composition scaled proportionally by 1.5×.
-  const gap = 16;
+  const gap = 18;
   const width = appLogo.width + organizationLogo.width + gap;
-  const height = 40;
+  const height = 48;
   return sharp({
     create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
   }).composite([
