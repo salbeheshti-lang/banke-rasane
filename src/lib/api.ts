@@ -605,13 +605,17 @@ export const api = {
   },
 
   async getGenreFileInfo(genreId: string) {
-    return request<{ name: string; type: string; size: number; updatedAt: number }>(
-      getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file')
-    );
+    const id = encodeURIComponent(genreId);
+    return usesCentralApi()
+      ? centralRequest<{ name: string; type: string; size: number; updatedAt: number }>('/genres/' + id + '/file')
+      : request<{ name: string; type: string; size: number; updatedAt: number }>(getApiUrl('api/genres/' + id + '/file'));
   },
   async uploadGenreFile(genreId: string, file: File) {
     const form = new FormData();
     form.append('file', file);
+    if (usesCentralApi()) {
+      return centralRequest('/genres/' + encodeURIComponent(genreId) + '/file', { method: 'POST', body: form });
+    }
     const response = await fetch(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'), {
       method: 'POST',
       headers: authHeaders(),
@@ -622,8 +626,12 @@ export const api = {
     return data;
   },
   async downloadGenreFile(genreId: string) {
-    const response = await fetch(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file?download=1'), {
+    const filePath = '/genres/' + encodeURIComponent(genreId) + '/file?download=1';
+    const response = await fetch(usesCentralApi()
+      ? '/api/central/v1' + filePath
+      : getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file?download=1'), {
       headers: authHeaders(),
+      cache: 'no-store',
     });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
@@ -638,10 +646,9 @@ export const api = {
     return { blob: await response.blob(), filename };
   },
   async deleteGenreFile(genreId: string) {
-    return request<{ success: boolean }>(
-      getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'),
-      { method: 'DELETE' }
-    );
+    return usesCentralApi()
+      ? centralRequest<{ success: boolean }>('/genres/' + encodeURIComponent(genreId) + '/file', { method: 'DELETE' })
+      : request<{ success: boolean }>(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'), { method: 'DELETE' });
   },
   async getUsers() { const data = usesCentralApi() ? await api.getUsersCentral() : await request<{ users: User[] }>(getApiUrl('api/users'), { cache: 'no-store' }); return data.users || []; },
   async getCurrentUser(signal?: AbortSignal): Promise<User | null> {
