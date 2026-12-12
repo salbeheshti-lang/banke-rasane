@@ -45,27 +45,22 @@ const PERSIAN_RE = /[\u0600-\u06FF]/;
 function protectProgrammeTitle(source: string, title: string) {
   let text = source;
   const replacements: Array<{ token: string; value: string }> = [];
-  const protect = (pattern: RegExp, value: string) => {
-    if (!value || !pattern.test(text)) return;
-    const token = \`ZXQKEEPTERM\${replacements.length}ZXQ\`;
-    text = text.replace(pattern, token);
+  const protectText = (value: string) => {
+    if (!value || !text.toLocaleLowerCase().includes(value.toLocaleLowerCase())) return;
+    const token = 'ZXQKEEPTERM' + replacements.length + 'ZXQ';
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = text.replace(new RegExp(escaped, 'gi'), token);
     replacements.push({ token, value });
   };
 
   const cleanTitle = String(title || '').trim();
   if (cleanTitle.length >= 3) {
-    // The title field may include a media-type suffix while the source uses
-    // only the canonical title. Protect both forms, longest first.
+    // Protect both the full title and its canonical form without media suffixes.
     const titleCore = cleanTitle.replace(/\s*\([^)]*\)\s*$/, '').trim();
-    const candidates = [...new Set([cleanTitle, titleCore])].sort((a, b) => b.length - a.length);
-    for (const candidate of candidates) {
-      const escaped = candidate.replace(/[.*+?^\${}()|[\]\\]/g, '\\$&');
-      protect(new RegExp(escaped, 'gi'), candidate);
-    }
+    [...new Set([cleanTitle, titleCore])].sort((a, b) => b.length - a.length).forEach(protectText);
   }
 
-  // Stable archive terminology: avoid literal Google renderings of common
-  // television terms such as "talk show" and "guest hosts".
+  // Stable archive terminology: avoid literal Google renderings of common TV terms.
   const glossary: Array<[RegExp, string]> = [
     [/\blate[- ]night talk show\b/gi, 'برنامهٔ گفت‌وگومحور آخر شب'],
     [/\btalk show\b/gi, 'برنامهٔ گفت‌وگومحور'],
@@ -73,7 +68,12 @@ function protectProgrammeTitle(source: string, title: string) {
     [/\bguest hosting duties\b/gi, 'وظایف اجرای مهمان'],
     [/\blongest-running\b/gi, 'دارای طولانی‌ترین سابقهٔ پخش'],
   ];
-  for (const [pattern, value] of glossary) protect(pattern, value);
+  for (const [pattern, value] of glossary) {
+    if (!new RegExp(pattern.source, 'i').test(text)) continue;
+    const token = 'ZXQKEEPTERM' + replacements.length + 'ZXQ';
+    text = text.replace(pattern, token);
+    replacements.push({ token, value });
+  }
 
   return {
     text,
