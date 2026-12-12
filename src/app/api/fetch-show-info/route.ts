@@ -44,31 +44,21 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
   if (!description || PERSIAN_RE.test(description)) return;
 
-  // Prefer Google GTX for faithful translation; the small hosted model is fallback only.
-  try {
-    const translated = await translateWithGoogle(description.slice(0, 5000));
-    if (translated && PERSIAN_RE.test(translated)) {
-      info.description = fixZwnj(translated.trim());
-      info.descriptionAutoTranslated = true;
-      info.descriptionTranslationProvider = 'google-gtx';
-      return;
-    }
-  } catch { /* try the hosted model below */ }
-
+  // Prefer the context-aware translator. Google GTX is recovery only because it can mistranslate names and idioms.
   try {
     const zai = await ZAI.create();
     const completion = await zai.chat.completions.create({
       messages: [
-        {
-          role: 'assistant',
-          content: [
-            'Translate this factual TV programme description into accurate, complete, natural Persian.',
-            'Do not paraphrase creatively, embellish, omit details, or invent facts.',
-            'Translate idioms by meaning, not word-for-word. Never translate a person’s name as a common noun.',
-            'Preserve every sentence, joke, quotation, negation, number, and factual relationship.',
-            'Use fluent Persian and correct نیم‌فاصله. Return only the Persian translation.',
-          ].join('\\n'),
-        },
+        { role: 'system', content: [
+          'You are an expert English-to-Persian translator for a factual television archive.',
+          'Translate the complete text into fluent, idiomatic, publication-quality Persian.',
+          'Preserve the identity of people, programme titles, brands and places; never translate a proper name as an unrelated common noun.',
+          'Translate idioms, sarcasm and wordplay by meaning, preserving the joke and tone.',
+          'Preserve every sentence, quotation, negation, number, example and factual relationship. Do not summarize, omit, embellish or invent.',
+          'For The Colbert Report, Stephen Colbert is استیون کولبر; The Daily Show is دیلی شو; The O’Reilly Factor is برنامهٔ اورایلی; Bears means خرس‌ها.',
+          'Larger-than-life ego means خودبزرگ‌بینی اغراق‌آمیز; overly-patriotic spirit means میهن‌پرستی افراطی.',
+          'Use natural Persian grammar, correct نیم‌فاصله and readable punctuation. Return only the translation.',
+        ].join('\\n') },
         { role: 'user', content: description.slice(0, 5000) },
       ],
       thinking: { type: 'disabled' },
@@ -77,16 +67,21 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
     if (translated && PERSIAN_RE.test(translated)) {
       info.description = fixZwnj(translated);
       info.descriptionAutoTranslated = true;
-      info.descriptionTranslationProvider = 'zai-fallback';
+      info.descriptionTranslationProvider = 'zai-primary';
+      return;
     }
-  } catch {
-    // Preserve the original English text; never replace it with a low-quality guess.
-  }
+  } catch { /* try Google GTX only when the context-aware provider is unavailable */ }
+
+  try {
+    const translated = await translateWithGoogle(description.slice(0, 5000));
+    if (translated && PERSIAN_RE.test(translated)) {
+      info.description = fixZwnj(translated.trim());
+      info.descriptionAutoTranslated = true;
+      info.descriptionTranslationProvider = 'google-gtx-fallback';
+    }
+  } catch { /* preserve original source text rather than a bad guess */ }
 }
 
-
-// Official programme artwork fallbacks keyed by the requested programme title,
-// never by an IMDb ID that may identify a different show.
 const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
   ayuready: 'https://www.fujitv.co.jp/bangumi/basic/logo/img/702000020.gif',
 };
