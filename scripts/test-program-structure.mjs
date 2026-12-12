@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { inferProgramStructure } from '../src/lib/program-structure.ts';
+import { readFileSync } from 'node:fs';
 
 const cases = [
   [{ imdbContentType: 'TVSeries', imdbGenres: 'Talk-Show, Comedy, News' }, 'تاک‌شو', false],
@@ -22,4 +23,13 @@ for (const [evidence, expected, isFilm] of cases) {
 assert.equal(inferProgramStructure({ wikipediaType: 'Comedy, satire, political' }), null,
   'ordinary subject genres must not be mistaken for a programme structure');
 assert.equal(inferProgramStructure({}), null, 'no evidence must remain unclassified');
-console.log('PASS programme structure inference: IMDb, TVmaze, documentary, talk-show, film and series evidence.');
+const centralFetch = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
+const legacyFetch = readFileSync(new URL('../src/app/api/fetch-show-info/route.ts', import.meta.url), 'utf8');
+const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+for (const source of [centralFetch, legacyFetch]) {
+  assert.ok(source.includes('applyProgramStructure(info)'), 'metadata import must classify from source evidence');
+  assert.ok(!source.includes('info._formatSectionText'), 'Wikipedia format prose must not be copied into the structure field or description');
+}
+assert.ok(page.includes("placeholder=\\"تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و...\\""), 'the form must describe broad content structure');
+assert.ok(!page.includes("'category', 'country', 'operationalCapacity', 'format'"), 'archive category and detected structure must not be translated');
+console.log('PASS programme structure inference: IMDb, TVmaze, Wikipedia evidence; category taxonomy remains separate.');
