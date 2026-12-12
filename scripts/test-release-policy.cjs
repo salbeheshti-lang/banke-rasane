@@ -39,6 +39,7 @@ assert(!mainWorkerConfig.includes('BANKRESANEH_API_BASE') && !mainWorkerConfig.i
 assert(mainWorkerConfig.includes('bankresaneh-central') && mainWorkerConfig.includes('bankresaneh-media-prod'), 'Main Worker must bind production D1 and B2 directly');
 assert(qaWorkerConfig.includes('https://bankresaneh-preview-api-qa-elit.onrender.com') && qaWorkerConfig.includes('bankresaneh-media-test'), 'QA Worker must retain its separate QA API and test bucket');
 assert(!cloudflareWorkflow.includes("github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com'"), 'Main build and browser verification must not retain a Render API origin');
+assert(cloudflareWorkflow.includes("github.ref == 'refs/heads/main' ? '' : 'https://bankresaneh-preview-api-qa-elit.onrender.com'"), 'Main build-time API base must be empty while QA retains its isolated API');
 assert(cloudflareWorkflow.includes("github.event_name == 'workflow_dispatch' && inputs.deploy_main == true") && cloudflareWorkflow.includes('inputs.confirm_main_d1_backup == true') && cloudflareWorkflow.includes('inputs.confirm_main_media_copy == true'), 'Main D1 migrations and Worker deployment require explicit manual go-live approvals');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
 assert(api.includes('syncShowImageBlob(body.num, body.images, body.programImages, body.decorIncluded)'));
