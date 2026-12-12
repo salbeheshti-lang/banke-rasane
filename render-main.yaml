@@ -14,3 +14,16 @@ services:
     dockerfilePath: ./mini-services/api-service/Dockerfile
     autoDeployTrigger: commit
     healthCheckPath: /api/health
+    # Stateless API: all durable media is stored in the production B2 bucket.
+    # No Render disk is attached or used for user data.
+    envVars:
+      - key: B2_ENDPOINT
+        value: https://s3.us-east-005.backblazeb2.com
+      - key: B2_BUCKET
+        value: bankresaneh-media-prod
+      - key: B2_REGION
+        value: us-east-005
+      - key: B2_KEY_ID
+        sync: false
+      - key: B2_APPLICATION_KEY
+        sync: false
