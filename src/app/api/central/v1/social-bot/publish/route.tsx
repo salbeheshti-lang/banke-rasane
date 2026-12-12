@@ -209,7 +209,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
       <div style={{ position: 'absolute', inset: 9, border: '2px solid #D6AE52', display: 'flex' }} />
       <div style={{ position: 'absolute', bottom: 18, left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 0 }}>
         <img src={appLogo} style={{ width: appLogoWidth, height: 54, objectFit: 'fill', display: 'block' }} />
-        <img src={orgLogo} style={{ width: orgLogoWidth, height: 54, objectFit: 'fill', display: 'block' }} />
+        <img src={orgLogo} style={{ width: orgLogoWidth, height: 54, objectFit: 'fill', display: 'block', marginLeft: -10 }} />
       </div>
     </div>,
     { width: 1280, height: 720, fonts: [{ name: 'Vazirmatn', data: fontData, weight: 700, style: 'normal' }] },
