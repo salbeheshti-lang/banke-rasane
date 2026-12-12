@@ -29,10 +29,10 @@ export function inferProgramStructure(evidence: ProgramStructureEvidence): Progr
   const genres = [imdbGenres, tvmazeGenres, wikipediaType].join(' ');
   const all = [schemaType, tvmazeType, genres].join(' ');
 
-  if (/tv mini series|mini series|miniseries|مینی سریال/.test(all)) {
+  if (/tvminiseries|mini series|miniseries|مینی سریال/.test(all)) {
     return { label: 'مینی‌سریال', isFilm: false };
   }
-  if (/tv episode|episode|قسمت تلویزیونی/.test(schemaType)) {
+  if (/tvepisode|tv episode|episode|قسمت تلویزیونی/.test(schemaType)) {
     return { label: 'قسمت تلویزیونی', isFilm: false };
   }
   if (/movie|film|فیلم سینمایی/.test(schemaType) || /(^| )movie( |$)|(^| )film( |$)/.test(wikipediaType)) {
@@ -44,14 +44,14 @@ export function inferProgramStructure(evidence: ProgramStructureEvidence): Progr
     return { label: 'تاک‌شو', isFilm: false };
   }
   if (/documentary|documentaries|مستند/.test(all)) {
-    return { label: /tv series|series|سریال/.test(schemaType) || /series|سریالی/.test(wikipediaType)
+    return { label: /tvseries|tv series|tvseries|tv series|series|سریال/.test(schemaType) || /tvseries|tv series|tvseries|tv series|series|سریالی/.test(wikipediaType)
       ? 'مستند سریالی' : 'مستند', isFilm: false };
   }
   if (/reality|game show|game-show|مسابقه|رئالیتی/.test(all)) {
     return { label: 'مسابقه / رئالیتی‌شو', isFilm: false };
   }
   if (/animation|animated|انیمیشن/.test(all)) {
-    return { label: /series|سریال/.test(schemaType + ' ' + wikipediaType) ? 'سریال انیمیشنی' : 'انیمیشن', isFilm: false };
+    return { label: /tvseries|tv series|series|سریال/.test(schemaType + ' ' + wikipediaType) ? 'سریال انیمیشنی' : 'انیمیشن', isFilm: false };
   }
   if (/news|اخبار|خبری/.test(all)) return { label: 'برنامه خبری', isFilm: false };
   if (/sport|sports|ورزشی/.test(all)) return { label: 'برنامه ورزشی', isFilm: false };
