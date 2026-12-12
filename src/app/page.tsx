@@ -2759,13 +2759,14 @@ function UserProfileModal({ user, onClose, showToast }: {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const res = await fetch(getApiUrl('api/profile'), {
+      const res = await fetch(usesCentralApi() ? '/api/central/v1/profile' : getApiUrl('api/profile'), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('bankresaneh_token')}` },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ username, name, phone, jobTitle, deputy, avatar }),
       });
       if (res.ok) {
-        const savedProfile = await res.clone().json();
+        const payload = await res.clone().json();
+        const savedProfile = usesCentralApi() ? payload.user : payload;
         localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
         showToast(t('settings.profile.saved'));
         setEditing(false);
