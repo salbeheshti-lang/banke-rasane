@@ -162,7 +162,7 @@ export async function POST(request: Request, context: RouteContext) {
     await db.prepare(
       'INSERT INTO genre_files (genre_id, file_name, mime_type, data, size, updated_by, updated_at, media_id) VALUES (?, ?, ?, NULL, ?, ?, ?, ?) ON CONFLICT(genre_id) DO UPDATE SET file_name = excluded.file_name, mime_type = excluded.mime_type, data = NULL, size = excluded.size, updated_by = excluded.updated_by, updated_at = excluded.updated_at, media_id = excluded.media_id',
     ).bind(id, fileName, type.mime, bytes.byteLength, user.id, now, idMedia).run();
-    await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(idMedia).run();
+    await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(idMedia).run().catch(() => {});
 
     if (previous?.media_id && previous.media_id !== idMedia) {
       const old = await db.prepare('SELECT object_key FROM media_objects WHERE id = ? AND deleted_at IS NULL LIMIT 1')
@@ -177,7 +177,7 @@ export async function POST(request: Request, context: RouteContext) {
 
     await db.prepare(
       'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    ).bind(user.id, user.username, 'upload_genre_file', 'genre', id, 'Uploaded ' + fileName + '; media_id=' + idMedia, now).run();
+    ).bind(user.id, user.username, 'upload_genre_file', 'genre', id, 'Uploaded ' + fileName + '; media_id=' + idMedia, now).run().catch(() => {});
     return NextResponse.json({ success: true, name: fileName, type: type.mime, size: bytes.byteLength, mediaId: idMedia });
   } catch (error) {
     await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(idMedia).run().catch(() => {});
@@ -212,6 +212,6 @@ export async function DELETE(request: Request, context: RouteContext) {
   await db.prepare('DELETE FROM genre_files WHERE genre_id = ?').bind(id).run();
   await db.prepare(
     'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  ).bind(user.id, user.username, 'delete_genre_file', 'genre', id, 'Deleted genre attachment', nowSec()).run();
+  ).bind(user.id, user.username, 'delete_genre_file', 'genre', id, 'Deleted genre attachment', nowSec()).run().catch(() => {});
   return NextResponse.json({ success: true });
 }
