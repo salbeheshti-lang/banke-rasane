@@ -5,22 +5,49 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const source = fs.readFileSync(path.join(__dirname, '..', 'src/lib/api.ts'), 'utf8');
+const root = path.join(__dirname, '..');
+const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
+const api = read('src/lib/api.ts');
+const serverAuth = read('src/lib/server-auth.ts');
+const page = read('src/app/page.tsx');
+const genreFile = read('src/app/api/central/v1/genres/[id]/file/route.ts');
+const mediaRoute = read('src/app/api/media/[id]/route.ts');
+const catchAll = read('src/app/api/[...path]/route.ts');
+const wrangler = read('wrangler.jsonc');
+const docs = read('docs/BACKBLAZE-B2-SETUP.md');
 
-assert.match(source, /const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source'/,
+assert.match(api, /const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source'/,
   'Cloudflare server overrides must have an explicit provenance marker');
-
-const storedBase = source.slice(source.indexOf('function getStoredApiBase()'), source.indexOf('export function getApiBase()'));
+const storedBase = api.slice(api.indexOf('function getStoredApiBase()'), api.indexOf('export function getApiBase()'));
 assert.match(storedBase, /if \(isHostedPreview\(\)\)[\s\S]*SERVER_URL_SOURCE_KEY[\s\S]*!== 'manual'[\s\S]*return null/,
   'legacy localStorage server_url values must not bypass the Cloudflare central D1/B2 API');
-
-const setter = source.slice(source.indexOf('export function setApiBase'), source.indexOf('/** Last authenticated identity'));
+const setter = api.slice(api.indexOf('export function setApiBase'), api.indexOf('/** Last authenticated identity'));
 assert.match(setter, /localStorage\.setItem\(SERVER_URL_SOURCE_KEY, 'manual'\)/,
   'an explicit server selection in Settings must remain supported');
 assert.match(setter, /localStorage\.removeItem\(SERVER_URL_SOURCE_KEY\)/,
   'resetting the server must restore the Cloudflare central API');
-
-assert.match(source, /export function usesCentralApi\(\): boolean \{ return isHostedPreview\(\) && !getStoredApiBase\(\); \}/,
+assert.match(api, /export function usesCentralApi\(\): boolean \{ return isHostedPreview\(\) && !getStoredApiBase\(\); \}/,
   'Cloudflare defaults to central API unless the user explicitly selects a custom server');
 
-console.log('PASS Cloudflare central API routing ignores stale legacy server_url values and preserves explicit future server switching (5 assertions).');
+assert.match(serverAuth, /authenticateCentralRequest, getCentralDatabase/,
+  'Next.js route authentication must support the central D1 session store');
+assert.match(serverAuth, /explicitCustomBackend/,
+  'only an explicitly selected and allow-listed VPS origin may bypass central D1 auth');
+assert.match(api, /centralRequest<\{ name: string; type: string; size: number; updatedAt: number \}>\('\/genres\//,
+  'genre attachment metadata must be read from the central API');
+assert.match(genreFile, /presignB2[\s\S]*verifyB2ObjectSha256[\s\S]*media_objects/,
+  'genre attachments must be stored and checksum-verified in B2 with metadata in D1');
+assert.match(mediaRoute, /presignB2[\s\S]*Range[\s\S]*media_objects/,
+  'public image/video references must stream from B2 and support byte-range requests');
+assert.match(page, /usesCentralApi\(\) \? '\/api\/central\/v1\/profile'/,
+  'profile edits must save directly to the central D1 profile route');
+
+const mainWrangler = wrangler.split(/"env"\s*:/)[0];
+assert.ok(!mainWrangler.includes('BANKRESANEH_API_BASE'),
+  'Main Worker must not be configured with a Render API origin');
+assert.match(catchAll, /if \(!apiBase\)[\s\S]*status: 503/,
+  'unimplemented Worker API routes must fail closed instead of proxying to Render');
+assert.match(docs, /Main Worker must not proxy normal application requests to Render/,
+  'storage architecture documentation must describe the D1/B2 Worker as the Main data plane');
+
+console.log('PASS Cloudflare Main routes API/auth/data/media to D1+B2 and ignores stale Render URLs (12 assertions).');
