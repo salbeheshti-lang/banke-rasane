@@ -19,8 +19,12 @@ const args = Object.fromEntries(Bun.argv.slice(2).map((arg) => {
   const [key, ...rest] = arg.replace(/^--/, '').split('=');
   return [key, rest.join('=') || 'true'];
 }));
-const limit = Math.max(1, Math.min(500, Number(args.limit || 100)));
-const afterNum = Math.max(0, Number(args['after-num'] || 0));
+const numericArg = (value: unknown, fallback: number) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+const limit = Math.max(1, Math.min(500, Math.floor(numericArg(args.limit, 100))));
+const afterNum = Math.max(0, Math.floor(numericArg(args['after-num'], 0)));
 const pauseMs = Math.max(250, Math.min(5000, Number(args.pause || 450)));
 const omdbKey = process.env.OMDB_API_KEY || 'thewdb';
 
