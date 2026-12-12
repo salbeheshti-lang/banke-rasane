@@ -42,19 +42,45 @@ const PERSIAN_RE = /[\u0600-\u06FF]/;
  */
 
 function protectProgrammeTitle(source: string, title: string) {
+  let text = source;
+  const replacements: Array<{ token: string; value: string }> = [];
+  const protectText = (value: string) => {
+    if (!value || !text.toLocaleLowerCase().includes(value.toLocaleLowerCase())) return;
+    const token = 'ZXQKEEPTERM' + replacements.length + 'ZXQ';
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = text.replace(new RegExp(escaped, 'gi'), token);
+    replacements.push({ token, value });
+  };
   const cleanTitle = String(title || '').trim();
-  if (cleanTitle.length < 3) return { text: source, restore: (value: string) => value };
-  const token = 'ZXQPROGRAMTITLEZXQ';
+  if (cleanTitle.length >= 3) {
+    const titleCore = cleanTitle.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    [...new Set([cleanTitle, titleCore])].sort((a, b) => b.length - a.length).forEach(protectText);
+  }
+  const glossary: Array<[RegExp, string]> = [
+    [/\blate[- ]night talk show\b/gi, 'برنامهٔ گفت‌وگومحور آخر شب'],
+    [/\btalk show\b/gi, 'برنامهٔ گفت‌وگومحور'],
+    [/\bguest hosts?\b/gi, 'مجری مهمان'],
+    [/\bguest hosting duties\b/gi, 'وظایف اجرای مهمان'],
+    [/\blongest-running\b/gi, 'دارای طولانی‌ترین سابقهٔ پخش'],
+  ];
+  for (const [pattern, value] of glossary) {
+    if (!new RegExp(pattern.source, 'i').test(text)) continue;
+    const token = 'ZXQKEEPTERM' + replacements.length + 'ZXQ';
+    text = text.replace(pattern, token);
+    replacements.push({ token, value });
+  }
   return {
-    text: source.split(cleanTitle).join(token),
-    restore: (value: string) => value.split(token).join(cleanTitle),
+    text,
+    restore: (value: string) => replacements.reduce(
+      (result, item) => result.split(item.token).join(item.value),
+      value,
+    ),
   };
 }
-
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
   if (!description || PERSIAN_RE.test(description)) return;
-  const protectedInput = protectProgrammeTitle(description.slice(0, 5000), String(info.title || ''));
+  const protectedInput = protectProgrammeTitle(description, String(info.title || ''));
   // Google Translate GTX is first; the exact programme title is protected.
   try {
     const translated = await translateWithGoogle(protectedInput.text);
