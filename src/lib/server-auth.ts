@@ -70,7 +70,7 @@ function resolveAllowedOrigins(): string {
  * preserves the `Host` header and sends `X-Forwarded-Proto`, so the public
  * origin can be reconstructed reliably from those headers.
  */
-function getPublicRequestOrigin(req: NextRequest): string | null {
+export function getPublicRequestOrigin(req: NextRequest): string | null {
   try {
     const forwardedHost = (req.headers.get('x-forwarded-host') || '').split(',')[0].trim();
     const host = forwardedHost || (req.headers.get('host') || '').trim();
@@ -100,6 +100,16 @@ export function getConfiguredApiBase(): string {
  * always allowed; additional production backends must be explicitly listed
  * in BANKRESANEH_ALLOWED_API_ORIGINS (comma-separated HTTPS origins).
  */
+export function usesCentralD1ForRequest(req: NextRequest): boolean {
+  const requestedApiBase = (req.headers.get('x-bankresaneh-api-base') || '').trim();
+  const publicOrigin = getPublicRequestOrigin(req) || req.nextUrl.origin;
+  const selectedApiBase = getApiBaseForRequest(req);
+  return !Boolean(
+    requestedApiBase && requestedApiBase !== publicOrigin &&
+    selectedApiBase && selectedApiBase !== publicOrigin
+  );
+}
+
 export function getApiBaseForRequest(req: NextRequest): string | null {
   // Resolve per-request so Cloudflare runtime bindings are available.
   const base = resolveApiBase();
@@ -196,13 +206,7 @@ async function resolveUser(req: NextRequest): Promise<UserResolution> {
   // than waking or depending on a separate API host. Only an explicitly
   // selected, allow-listed custom API origin keeps the legacy remote-server
   // path used by desktop/VPS mode.
-  const requestedApiBase = (req.headers.get('x-bankresaneh-api-base') || '').trim();
-  const publicOrigin = getPublicRequestOrigin(req) || req.nextUrl.origin;
-  const selectedApiBase = getApiBaseForRequest(req);
-  const explicitCustomBackend = Boolean(
-    requestedApiBase && requestedApiBase !== publicOrigin &&
-    selectedApiBase && selectedApiBase !== publicOrigin
-  );
+  const explicitCustomBackend = !usesCentralD1ForRequest(req);
   const centralDb = await getCentralDatabase();
   if (centralDb && !explicitCustomBackend) {
     try {
