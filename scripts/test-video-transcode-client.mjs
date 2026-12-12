@@ -15,7 +15,7 @@ assert.ok(source.includes("'/api/ffmpeg'"), 'Cloudflare must load FFmpeg core fr
 assert.ok(!source.includes("from '@/lib/social-cover'"), 'video must not import or reuse the still-cover design');
 assert.ok(source.includes('async function createLogoStrip()'), 'video must build its own transparent logo canvas');
 assert.ok(source.includes('const width = 1280') && source.includes('const height = 720'), 'video logo canvas must match the video frame');
-assert.ok(source.includes('const slotWidth = 115') && source.includes('const slotHeight = 40') && source.includes('const gap = 16'), 'the two video logos must have equal side-by-side slots');
+assert.ok(source.includes('const slotWidth = 138') && source.includes('const slotHeight = 48') && source.includes('const gap = 18'), 'the two video logos must have equal side-by-side slots');
 assert.ok(source.includes('const left = (width - totalWidth) / 2'), 'the pair of logos must be horizontally centred');
 assert.ok(source.includes('const top = height - bottom - slotHeight') && source.includes('const bottom = 18'), 'the logo pair must sit at the bottom of the video frame');
 assert.ok(source.includes('drawContained(appLogo, left)') && source.includes('drawContained(organizationLogo, left + slotWidth + gap)'), 'both official logos must be drawn side by side');
