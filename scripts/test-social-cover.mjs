@@ -103,10 +103,10 @@ assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-lo
 assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
 assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
-assert(source.includes('const logoGap = 0') && source.includes(".trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })") &&
+assert(source.includes('const logoGap = -10') && source.includes(".trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })") &&
   source.includes('prepareLogo(appLogoBytes, 207, 72)') &&
   source.includes("prepareLogo(asset('banke-rasane-logo.png'), 150, 54)") &&
-  source.includes('const gap = 0') &&
+  source.includes('const gap = -10') &&
   source.includes('export async function composeBrandedSocialVideoOverlay'),
   'server still cover and server video must trim transparent padding and join both official logos with zero gap');
 
