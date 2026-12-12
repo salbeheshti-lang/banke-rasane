@@ -43,12 +43,52 @@ const PERSIAN_RE = /[\u0600-\u06FF]/;
  */
 
 function protectProgrammeTitle(source: string, title: string) {
+  let text = source;
+  const replacements: Array<{ token: string; value: string }> = [];
+  const protect = (pattern: RegExp, value: string) => {
+    if (!value || !pattern.test(text)) return;
+    const token = `ZXQKEEPTERM${replacements.length}ZXQ`;
+    text = text.replace(pattern, token);
+    replacements.push({ token, value });
+  };
+
+  const cleanTitle = String(title || '').trim();
+  if (cleanTitle.length >= 3) {
+    // The title field may include a media-type suffix while the source uses
+    // only the canonical title. Protect both forms, longest first.
+    const titleCore = cleanTitle.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const candidates = [...new Set([cleanTitle, titleCore])].sort((a, b) => b.length - a.length);
+    for (const candidate of candidates) {
+      const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\function protectProgrammeTitle(source: string, title: string) {
   const cleanTitle = String(title || '').trim();
   if (cleanTitle.length < 3) return { text: source, restore: (value: string) => value };
   const token = 'ZXQPROGRAMTITLEZXQ';
   return {
     text: source.split(cleanTitle).join(token),
     restore: (value: string) => value.split(token).join(cleanTitle),
+  };
+}');
+      protect(new RegExp(escaped, 'gi'), candidate);
+    }
+  }
+
+  // Stable archive terminology: avoid literal Google renderings of common
+  // television terms such as "talk show" and "guest hosts".
+  const glossary: Array<[RegExp, string]> = [
+    [/\blate[- ]night talk show\b/gi, 'برنامهٔ گفت‌وگومحور آخر شب'],
+    [/\btalk show\b/gi, 'برنامهٔ گفت‌وگومحور'],
+    [/\bguest hosts?\b/gi, 'مجری مهمان'],
+    [/\bguest hosting duties\b/gi, 'وظایف اجرای مهمان'],
+    [/\blongest-running\b/gi, 'دارای طولانی‌ترین سابقهٔ پخش'],
+  ];
+  for (const [pattern, value] of glossary) protect(pattern, value);
+
+  return {
+    text,
+    restore: (value: string) => replacements.reduce(
+      (result, item) => result.split(item.token).join(item.value),
+      value,
+    ),
   };
 }
 
