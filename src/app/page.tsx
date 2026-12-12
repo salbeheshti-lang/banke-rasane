@@ -7844,7 +7844,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           catch { programImages = [rawProgramImages]; }
         }
         const isImageReference = (image: unknown): image is string => typeof image === 'string'
-          && (/^data:image\\//i.test(image) || /^https:\\/\\//i.test(image) || /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(image));
+          && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image));
         return programImages.slice().reverse().find(isImageReference)
           || (show.decorIncluded !== true && show.decor_included !== 1
             ? (Array.isArray(show.images) ? show.images : []).slice().reverse().find(isImageReference)
