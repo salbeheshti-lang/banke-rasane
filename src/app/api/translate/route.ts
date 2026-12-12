@@ -43,7 +43,7 @@ interface TranslateRequest {
 // Fields that should NEVER be translated (URLs, IDs).
 const PRESERVED_FIELDS = new Set([
   'youtube', 'imdb', 'wikipedia', 'socialPost', 'num', 'source', 'images',
-  'videos', 'tags', 'isFilm', 'imageSource', 'country',
+  'videos', 'tags', 'isFilm', 'imageSource', 'country', 'category', 'format',
 ]);
 
 // The original title is preserved by convention — the user explicitly said
@@ -176,7 +176,7 @@ async function translateWithMyMemory(key: string, value: string): Promise<string
   // MyMemory's autodetect can echo English source text in some regions.
   // Retry Latin-script input with an explicit English → Persian language pair.
   const languagePairs = /[A-Za-z]/.test(value)
-    ? ['autodetect|fa', 'en|fa']
+    ? ['en|fa', 'autodetect|fa']
     : ['autodetect|fa'];
   const attempts = await Promise.all(languagePairs.map(async (langpair) => {
     try {
