@@ -2,6 +2,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const DEFAULT_ENDPOINT = 'https://s3.us-east-005.backblazeb2.com';
 const CATEGORIES = new Set(['images','videos','social-videos','pdf','documents','backups']);
@@ -97,7 +98,7 @@ function unwrapRows(parsed) {
   if (Array.isArray(parsed?.results)) return parsed.results;
   throw new Error('Manifest JSON must be an array of media_objects rows or Wrangler D1 JSON results');
 }
-function validateManifest(rows) {
+export function validateManifest(rows) {
   if (!rows.length) throw new Error('Manifest is empty; refusing to run');
   const seen = new Set();
   return rows.map((row,index) => {
@@ -126,7 +127,7 @@ async function verifyActual(config,key,expected,label) {
   }
   return actual;
 }
-async function run({manifestPath,apply}) {
+export async function run({manifestPath,apply=false}) {
   if (!manifestPath) throw new Error('Pass --manifest <wrangler-d1-json-file>');
   if (apply && (process.env.B2_MIGRATION_CONFIRM !== 'copy-missing-only' ||
       process.env.B2_MIGRATION_ALLOW_NON_ATOMIC_CREATE !== 'YES')) {
@@ -184,15 +185,19 @@ async function run({manifestPath,apply}) {
   }
   return report;
 }
-const args = parseArgs(process.argv.slice(2));
-if (args.help) {
-  process.stdout.write('Usage: node scripts/b2-media-migration.mjs --manifest <file> [--apply]\nDefault is read-only dry-run. Apply requires two explicit environment confirmations.\n');
-} else {
-  try {
-    const report = await run({manifestPath:args.manifest,apply:args.apply});
-    process.stdout.write(JSON.stringify(report,null,2) + '\n');
-  } catch (error) {
-    process.stderr.write('[b2-migration] ' + (error?.message || 'Unknown error') + '\n');
-    process.exitCode = 1;
+export { readObject, headObject, request as b2Request };
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.help) {
+    process.stdout.write('Usage: node scripts/b2-media-migration.mjs --manifest <file> [--apply]\\nDefault is read-only dry-run. Apply requires two explicit environment confirmations.\\n');
+  } else {
+    try {
+      const report = await run({manifestPath:args.manifest,apply:args.apply});
+      process.stdout.write(JSON.stringify(report,null,2) + '\\n');
+    } catch (error) {
+      process.stderr.write('[b2-migration] ' + (error?.message || 'Unknown error') + '\\n');
+      process.exitCode = 1;
+    }
   }
 }
