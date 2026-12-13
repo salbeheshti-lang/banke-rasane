@@ -5,12 +5,12 @@ import { dirname, resolve } from 'node:path';
 
 const root = process.cwd();
 const output = resolve(process.argv[2] || 'tool-results/b2-media-manifest.json');
-const cli = process.env.WRANGLER_CLI || resolve(root,'node_modules','.bin',process.platform === 'win32' ? 'wrangler.cmd' : 'wrangler');
+const cli = resolve(root,'node_modules','wrangler','bin','wrangler.js');
 const sql = 'SELECT object_key, size_bytes, checksum_sha256, mime_type, media_type FROM media_objects WHERE deleted_at IS NULL ORDER BY object_key;';
-const result = spawnSync(cli,[
+const result = spawnSync(process.execPath,[cli,
   'd1','execute','bankresaneh-central','--remote','--json','--config',resolve(root,'wrangler.jsonc'),'--command',sql,
 ],{
-  cwd:root,encoding:'utf8',shell:process.platform === 'win32',maxBuffer:16*1024*1024,
+  cwd:root,encoding:'utf8',shell:false,maxBuffer:16*1024*1024,
 });
 if (result.error) throw result.error;
 if (result.status !== 0) {
@@ -19,7 +19,7 @@ if (result.status !== 0) {
 }
 let parsed;
 try {
-  parsed = JSON.parse(result.stdout);
+  const jsonStart = result.stdout.search(/[\\[{]/);\n  if (jsonStart < 0) throw new Error('No JSON payload in Wrangler output');\n  parsed = JSON.parse(result.stdout.slice(jsonStart));
 } catch {
   throw new Error('Wrangler did not return valid JSON. No manifest file was written.');
 }
