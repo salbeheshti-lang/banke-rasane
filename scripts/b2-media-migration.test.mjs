@@ -34,7 +34,7 @@ async function withFixture(t, initialDestination = null) {
     }
     if (method === 'GET') {
       const existing = objects.get(mapKey);
-      return existing ? new Response(existing,{status:200,headers:{'content-type':'image/jpeg'}}) : new Response(null,{status:404});
+      return existing ? new Response(existing,{status:200,headers:{'content-type':'image/jpeg','x-amz-meta-category':objectKey.split('/')[1],'x-amz-meta-sha256':createHash('sha256').update(existing).digest('hex')}}) : new Response(null,{status:404});
     }
     if (method === 'PUT') {
       objects.set(mapKey,Buffer.from(init.body));
