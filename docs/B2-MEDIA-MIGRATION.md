@@ -47,10 +47,22 @@ node --env-file=.env.b2-migration.local scripts/export-b2-media-manifest.mjs
 
 The output is written to ignored local path `tool-results/b2-media-manifest.json`. It contains object keys, sizes, MIME/media types and SHA-256 values, not application rows or credentials.
 
-## Dry run (read-only)
+## Export the one QA-only referenced image (read-only)
+
+The current reconciliation audit found one image referenced by QA program 1 but absent from Main D1. Export only that exact media row; do not export all QA-only objects:
 
 ```powershell
-node --env-file=.env.b2-migration.local scripts/b2-media-migration.mjs --manifest tool-results/b2-media-manifest.json
+node scripts/export-b2-media-manifest.mjs --database bankresaneh-central-qa --env qa --object-id 61153a46-2af6-460c-ae85-1c376cc86e82 --output tool-results/qa-show-1-media.json
+```
+
+This command reads QA D1 only and writes a local manifest. It does not upload anything. The exporter requires exactly one active row for the requested ID.
+
+## Dry run (read-only)
+
+Merge the Main manifest with the single QA-only image manifest. The migration utility rejects duplicate object keys across manifests.
+
+```powershell
+node --env-file=.env.b2-migration.local scripts/b2-media-migration.mjs --manifest tool-results/b2-media-manifest.json --supplement-manifest tool-results/qa-show-1-media.json
 ```
 
 The tool downloads each expected source object and verifies its actual byte length and SHA-256 against Main D1. For destination objects, it downloads and hashes any existing object. It aborts before any writes if a source object is missing/corrupt, a manifest row is invalid, or an existing destination object differs. Identical destination objects are skipped. The report lists the exact objects that would be copied.
@@ -67,7 +79,7 @@ B2_MIGRATION_ALLOW_NON_ATOMIC_CREATE=YES
 Then run:
 
 ```powershell
-node --env-file=.env.b2-migration.local scripts/b2-media-migration.mjs --manifest tool-results/b2-media-manifest.json --apply
+node --env-file=.env.b2-migration.local scripts/b2-media-migration.mjs --manifest tool-results/b2-media-manifest.json --supplement-manifest tool-results/qa-show-1-media.json --apply
 ```
 
 Apply rechecks every destination key immediately before upload, copies missing objects serially, preserves MIME type and SHA-256/category metadata, then downloads and verifies each destination object. If a destination key appears after preflight, the tool stops rather than replacing it.
