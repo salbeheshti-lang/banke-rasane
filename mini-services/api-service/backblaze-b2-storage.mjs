@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 
 const MAX_BYTES = 100 * 1024 * 1024 * 1024;
-const CATEGORIES = ['images', 'videos', 'pdf', 'documents', 'backups', 'temp'];
+const CATEGORIES = ['images', 'videos', 'social-videos', 'pdf', 'documents', 'backups', 'temp'];
 const MIME_EXTENSIONS = new Map([
   ['image/jpeg','jpg'],['image/png','png'],['image/webp','webp'],['image/gif','gif'],['image/avif','avif'],
   ['video/mp4','mp4'],['video/webm','webm'],['application/pdf','pdf'],
@@ -11,7 +11,25 @@ const MIME_EXTENSIONS = new Map([
   ['text/plain','txt'],['text/csv','csv'],['application/zip','zip'],['application/x-sqlite3','sqlite'],
   ['application/vnd.sqlite3','sqlite'],['application/octet-stream','bin'],
 ]);
-const CATEGORY_MAX = { images:50*1024*1024, videos:200*1024*1024, pdf:100*1024*1024, documents:200*1024*1024, backups:10*1024*1024*1024, temp:200*1024*1024 };
+const CATEGORY_MAX = { images:50*1024*1024, videos:200*1024*1024, 'social-videos':12*1024*1024, pdf:100*1024*1024, documents:200*1024*1024, backups:10*1024*1024*1024, temp:200*1024*1024 };
+
+// Serialize writes to the same B2 object key within this Node process.
+// This narrows the HEAD/PUT race for the single API process, but is not a
+// distributed lock and does not provide cross-process atomicity.
+const B2_WRITE_LOCKS = new Map();
+async function withB2WriteLock(key, operation) {
+  const previous = B2_WRITE_LOCKS.get(key) || Promise.resolve();
+  let release;
+  const current = new Promise(resolve => { release = resolve; });
+  B2_WRITE_LOCKS.set(key, current);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (B2_WRITE_LOCKS.get(key) === current) B2_WRITE_LOCKS.delete(key);
+  }
+}
 
 function sha256(value) { return createHash('sha256').update(value).digest('hex'); }
 function hmac(key, value, encoding) { return createHmac('sha256', key).update(value).digest(encoding); }
@@ -154,11 +172,23 @@ export function createBackblazeB2Storage(config = {}) {
     const fileName = id + '.' + extension;
     const key = 'media/' + category + '/' + fileName;
     const digest = sha256(bytes);
-    await request('PUT', key, { body:bytes, headers:{'content-type':mime,'x-amz-meta-category':category,'x-amz-meta-sha256':digest} });
-    const next = options?.skipStats
-      ? { usedBytes: Number(options.usedBytes || bytes.length), availableBytes: Math.max(0, limitBytes - Number(options.usedBytes || bytes.length)) }
-      : await stats();
-    return { ok:true, id, category, mime, size:bytes.length, sha256:digest, url:'/api/media/' + id, fileName, usedBytes:next.usedBytes, limitBytes, availableBytes:next.availableBytes };
+    // B2's S3 compatibility matrix does not document conditional PutObject.
+    // Serialize same-key writes in this process, then fail closed if HEAD finds
+    // an existing object. This is not a distributed lock: callers must still
+    // serialize stable-ID migrations across processes/services.
+    return withB2WriteLock(key, async () => {
+      try {
+        await request('HEAD', key);
+        return { ok:false, status:409, error:'Media object already exists; overwrite is disabled' };
+      } catch (error) {
+        if (error?.status !== 404) throw error;
+      }
+      await request('PUT', key, { body:bytes, headers:{'content-type':mime,'x-amz-meta-category':category,'x-amz-meta-sha256':digest} });
+      const next = options?.skipStats
+        ? { usedBytes: Number(options.usedBytes || bytes.length), availableBytes: Math.max(0, limitBytes - Number(options.usedBytes || bytes.length)) }
+        : await stats();
+      return { ok:true, id, category, mime, size:bytes.length, sha256:digest, url:'/api/media/' + id, fileName, usedBytes:next.usedBytes, limitBytes, availableBytes:next.availableBytes };
+    });
   }
 
   async function getInfo(id) { return locate(id); }
