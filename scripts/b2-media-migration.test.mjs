@@ -145,3 +145,11 @@ test('QA manifest exporter rejects missing option values before invoking Wrangle
   assert.notEqual(result.status,0);
   assert.match(result.stderr,/--object-id requires a value/);
 });
+
+
+test('migration CLI rejects a missing supplement path before reading credentials', () => {
+  const script = fileURLToPath(new URL('./b2-media-migration.mjs',import.meta.url));
+  const result = spawnSync(process.execPath,[script,'--manifest','unused.json','--supplement-manifest'],{encoding:'utf8'});
+  assert.notEqual(result.status,0);
+  assert.match(result.stderr,/--supplement-manifest requires a value/);
+});
