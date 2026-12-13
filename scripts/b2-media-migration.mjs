@@ -16,10 +16,11 @@ function signingKey(secret, date, region) {
   return hmac(hmac(hmac(hmac('AWS4' + secret, date), region), 's3'), 'aws4_request');
 }
 function parseArgs(argv) {
-  const out = { apply:false, manifest:null };
+  const out = { apply:false, manifest:null, supplementManifests:[] };
   for (let i=0;i<argv.length;i++) {
     if (argv[i] === '--apply') out.apply = true;
     else if (argv[i] === '--manifest') out.manifest = argv[++i];
+    else if (argv[i] === '--supplement-manifest') out.supplementManifests.push(argv[++i]);
     else if (argv[i] === '--help') out.help = true;
     else throw new Error('Unknown argument: ' + argv[i]);
   }
@@ -133,7 +134,7 @@ async function verifyActual(config,key,expected,label,options = {}) {
   }
   return actual;
 }
-export async function run({manifestPath,apply=false}) {
+export async function run({manifestPath,supplementManifestPaths=[],apply=false}) {
   if (!manifestPath) throw new Error('Pass --manifest <wrangler-d1-json-file>');
   if (apply && (process.env.B2_MIGRATION_CONFIRM !== 'copy-missing-only' ||
       process.env.B2_MIGRATION_ALLOW_NON_ATOMIC_CREATE !== 'YES')) {
@@ -144,8 +145,14 @@ export async function run({manifestPath,apply=false}) {
   const source = credentials('B2_SOURCE',process.env.B2_SOURCE_BUCKET,endpoint,region);
   const destination = credentials('B2_DESTINATION',process.env.B2_DESTINATION_BUCKET,endpoint,region);
   if (source.bucket === destination.bucket) throw new Error('Source and destination buckets must be different');
-  const parsed = JSON.parse(await readFile(resolve(manifestPath),'utf8'));
-  const manifest = validateManifest(unwrapRows(parsed));
+  const manifestPaths = [manifestPath,...supplementManifestPaths].filter(Boolean);
+  if (!manifestPaths.length) throw new Error('At least one manifest file is required');
+  const rawRows = [];
+  for (const file of manifestPaths) {
+    const parsed = JSON.parse(await readFile(resolve(file),'utf8'));
+    rawRows.push(...unwrapRows(parsed));
+  }
+  const manifest = validateManifest(rawRows);
   const plan = [];
   let sourceBytes = 0;
   // Complete preflight before any write: every source is downloaded and hashed,
@@ -199,7 +206,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     process.stdout.write('Usage: node scripts/b2-media-migration.mjs --manifest <file> [--apply]\\nDefault is read-only dry-run. Apply requires two explicit environment confirmations.\\n');
   } else {
     try {
-      const report = await run({manifestPath:args.manifest,apply:args.apply});
+      const report = await run({manifestPath:args.manifest,supplementManifestPaths:args.supplementManifests,apply:args.apply});
       process.stdout.write(JSON.stringify(report,null,2) + '\\n');
     } catch (error) {
       process.stderr.write('[b2-migration] ' + (error?.message || 'Unknown error') + '\\n');
