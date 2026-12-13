@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
 const root = process.cwd();
-const output = resolve(process.argv[2] || 'artifacts/b2-media-manifest.json');
+const output = resolve(process.argv[2] || 'tool-results/b2-media-manifest.json');
 const cli = process.env.WRANGLER_CLI || resolve(root,'node_modules','.bin',process.platform === 'win32' ? 'wrangler.cmd' : 'wrangler');
 const sql = 'SELECT object_key, size_bytes, checksum_sha256, mime_type, media_type FROM media_objects WHERE deleted_at IS NULL ORDER BY object_key;';
 const result = spawnSync(cli,[
