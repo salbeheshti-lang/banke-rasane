@@ -1,6 +1,16 @@
 # API server switching
 
-The client stores the selected API origin in `server_url`. Direct Bun API requests and authenticated Next.js route handlers now use the same selected origin.
+## Cloudflare Main mode (hosted PWA/web)
+
+The Main Cloudflare Worker is the default production API host. It authenticates against D1 and stores structured application data in D1; media is stored in Backblaze B2. The Main Worker must not set `BANKRESANEH_API_BASE` to a Render service. Its API catch-all fails closed rather than forwarding an unimplemented route to Render.
+
+A legacy `server_url` left in browser storage by an older build is ignored on the hosted Worker. Only an explicit server URL saved from the in-app server settings can override the Worker. This prevents a stale Render URL from silently taking archive reads/writes away from D1/B2.
+
+To switch to a future self-hosted VPS, the VPS origin must first be added to the Worker allowlist; arbitrary origins are not accepted as server-side proxy targets. Clearing the selected URL returns the client to the Cloudflare D1/B2 service.
+
+## Local and desktop server switching
+
+The client stores the selected API origin in `server_url`. Direct Bun API requests and authenticated Next.js route handlers use the same selected origin in local/desktop mode.
 
 ## Central server mode (desktop EXE) — multi-system shared archive
 
@@ -53,10 +63,10 @@ For a preview/test central server, the always-on Windows PC can host the API loc
 
 This temporary method is free, needs no paid domain and does not open a modem/router port. It is intended for testing: the URL is temporary and the service is unavailable whenever the host PC, API or tunnel is offline. A stable named tunnel requires a domain configured in Cloudflare.
 
-## Frontend/Next.js host configuration
+## Local/legacy Node host configuration
 
-Set:
-- `BANKRESANEH_API_BASE`: the default Bun API origin for users who have not selected a custom server.
+These variables apply to local/desktop or explicitly self-hosted Node deployments, not the Main Cloudflare Worker:
+- `BANKRESANEH_API_BASE`: the default Bun API origin for local/legacy mode.
 - `BANKRESANEH_ALLOWED_API_ORIGINS`: comma-separated additional API origins that users may select.
 
 Production custom origins must use HTTPS. Plain HTTP is accepted only for loopback addresses used by local/Electron deployments. An origin not in the allowlist is rejected before the Next.js host makes an outbound request; do not disable this validation.

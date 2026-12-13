@@ -28,6 +28,7 @@ const centralMediaRoute = read('src/app/api/central/v1/media/route.ts');
 const centralMediaFile = read('src/app/api/media/[id]/route.ts');
 const centralShowImage = read('src/app/api/central/v1/shows/[num]/image/route.ts');
 const centralMediaAudit = read('src/app/api/central/v1/media/audit/route.ts');
+const centralGenreFile = read('src/app/api/central/v1/genres/[id]/file/route.ts');
 const videoClient = read('src/lib/video-transcode-client.ts');
 const centralB2 = read('src/lib/central-b2.ts');
 
@@ -175,5 +176,6 @@ assert.ok(centralMediaFile.includes("media_type IN ('image','images','video','vi
 assert.ok(centralShowImage.includes('fetchImageOnEdge') && centralShowImage.includes('program_images') && centralShowImage.includes('imageMime'), 'Archive thumbnails resolve only stored artwork references with guarded remote fetching and MIME validation');
 assert.ok(pdfRoute.includes('authenticateCentralRequest') && pdfRoute.includes('useCentralAuth'), 'Cloudflare PDF client-mode export authenticates against D1');
 assert.ok(centralMediaAudit.includes("user.role !== 'manager'") && centralMediaAudit.includes('b2Head') && centralMediaAudit.includes('verifyB2ObjectSha256') && centralMediaAudit.includes('too_large_for_inline_sha256'), 'B2 integrity audit is manager-only, read-only and bounded per request');
+assert.ok(centralGenreFile.includes("custom_genres WHERE id = ? AND is_active = 1") && centralGenreFile.includes('const existingObject = await b2Head(objectKey)') && centralGenreFile.includes("return fail('شناسهٔ فایل در فضای B2 از قبل وجود دارد', 409)"), 'Central genre attachments require an active genre and reject an already-existing B2 object key before upload');
 
 console.log('PASS preview output contracts: PDF cover/header, logo fallback, Persian category numbering, social caption, translation fallback, and cache invalidation.');

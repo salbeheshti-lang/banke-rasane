@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { gateAuthenticated, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
+import { gateAuthenticated, getApiBaseForRequest, getConfiguredApiBase, usesCentralD1ForRequest } from '@/lib/server-auth';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
 import { resolveReportDate, formatJalaliFull } from '@/lib/jalali-date';
 import { faDigits, faNum, fixZwnj, normalizePersianDisplay } from '@/lib/persian-text';
@@ -119,8 +119,7 @@ export async function POST(request: NextRequest) {
   let user: any;
   let isCloudflareWorker = false;
   try { getCloudflareContext(); isCloudflareWorker = true; } catch {}
-  const selectedApiBase = (request.headers.get('x-bankresaneh-api-base') || '').trim();
-  const useCentralAuth = isCloudflareWorker && (!selectedApiBase || selectedApiBase === new URL(request.url).origin);
+  const useCentralAuth = isCloudflareWorker && usesCentralD1ForRequest(request);
   if (useCentralAuth) {
     const db = await getCentralDatabase();
     if (!db) return NextResponse.json({ error: 'پایگاه مرکزی در دسترس نیست' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });

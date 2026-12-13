@@ -3,6 +3,7 @@ import { centralChangePassword, centralLogin, deriveCentralPasswordCredential } 
 
 const TOKEN_KEY = 'bankresaneh_token';
 const USER_CACHE_KEY = 'bankresaneh_user';
+const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source';
 
 export function usesCentralApi(): boolean { return isHostedPreview() && !getStoredApiBase(); }
 export function getApiFeatureUrl(legacyPath: string, centralPath: string): string {
@@ -40,9 +41,13 @@ function getStoredApiBase(): string | null {
   const custom = localStorage.getItem('server_url');
   if (!custom) return null;
 
-  // A Worker URL is the frontend origin, never the standalone API. Discard
-  // stale preview values saved by older builds while preserving custom APIs.
+  // Cloudflare is the canonical API host in central mode. Older browser builds
+  // may have left a Render/VPS URL in server_url; that legacy value must not
+  // silently switch the archive away from D1/B2. Only a URL explicitly saved
+  // through the server settings UI in this build may override the Worker.
+  // Electron is unaffected because isHostedPreview() is false there.
   if (isHostedPreview()) {
+    if (localStorage.getItem(SERVER_URL_SOURCE_KEY) !== 'manual') return null;
     try {
       const saved = new URL(custom);
       if (saved.origin === window.location.origin ||
@@ -87,8 +92,13 @@ export function setApiBase(url: string): void {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_CACHE_KEY);
   }
-  if (cleaned) localStorage.setItem('server_url', cleaned);
-  else localStorage.removeItem('server_url');
+  if (cleaned) {
+    localStorage.setItem('server_url', cleaned);
+    if (isHostedPreview()) localStorage.setItem(SERVER_URL_SOURCE_KEY, 'manual');
+  } else {
+    localStorage.removeItem('server_url');
+    localStorage.removeItem(SERVER_URL_SOURCE_KEY);
+  }
 }
 
 /** Last authenticated identity, used only to restore the UI during temporary
@@ -595,13 +605,17 @@ export const api = {
   },
 
   async getGenreFileInfo(genreId: string) {
-    return request<{ name: string; type: string; size: number; updatedAt: number }>(
-      getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file')
-    );
+    const id = encodeURIComponent(genreId);
+    return usesCentralApi()
+      ? centralRequest<{ name: string; type: string; size: number; updatedAt: number }>('/genres/' + id + '/file')
+      : request<{ name: string; type: string; size: number; updatedAt: number }>(getApiUrl('api/genres/' + id + '/file'));
   },
   async uploadGenreFile(genreId: string, file: File) {
     const form = new FormData();
     form.append('file', file);
+    if (usesCentralApi()) {
+      return centralRequest('/genres/' + encodeURIComponent(genreId) + '/file', { method: 'POST', body: form });
+    }
     const response = await fetch(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'), {
       method: 'POST',
       headers: authHeaders(),
@@ -612,8 +626,12 @@ export const api = {
     return data;
   },
   async downloadGenreFile(genreId: string) {
-    const response = await fetch(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file?download=1'), {
+    const filePath = '/genres/' + encodeURIComponent(genreId) + '/file?download=1';
+    const response = await fetch(usesCentralApi()
+      ? '/api/central/v1' + filePath
+      : getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file?download=1'), {
       headers: authHeaders(),
+      cache: 'no-store',
     });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
@@ -628,10 +646,9 @@ export const api = {
     return { blob: await response.blob(), filename };
   },
   async deleteGenreFile(genreId: string) {
-    return request<{ success: boolean }>(
-      getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'),
-      { method: 'DELETE' }
-    );
+    return usesCentralApi()
+      ? centralRequest<{ success: boolean }>('/genres/' + encodeURIComponent(genreId) + '/file', { method: 'DELETE' })
+      : request<{ success: boolean }>(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'), { method: 'DELETE' });
   },
   async getUsers() { const data = usesCentralApi() ? await api.getUsersCentral() : await request<{ users: User[] }>(getApiUrl('api/users'), { cache: 'no-store' }); return data.users || []; },
   async getCurrentUser(signal?: AbortSignal): Promise<User | null> {
