@@ -3,13 +3,42 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
+function parseArgs(argv) {
+  const args = { database:'bankresaneh-central', output:'tool-results/b2-media-manifest.json', env:null, objectId:null };
+  for (let i=0;i<argv.length;i++) {
+    const flag = argv[i];
+    if (flag === '--database') args.database = argv[++i];
+    else if (flag === '--env') args.env = argv[++i];
+    else if (flag === '--output') args.output = argv[++i];
+    else if (flag === '--object-id') args.objectId = argv[++i];
+    else if (flag === '--help') args.help = true;
+    else throw new Error('Unknown argument: ' + flag);
+  }
+  if (!/^[a-z][a-z0-9-]{2,62}$/.test(args.database)) throw new Error('Invalid D1 database name');
+  if (args.env && !/^[a-z][a-z0-9-]{0,30}$/.test(args.env)) throw new Error('Invalid Wrangler environment');
+  if (args.objectId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(args.objectId)) {
+    throw new Error('Invalid media object UUID');
+  }
+  return args;
+}
+
+const args = parseArgs(process.argv.slice(2));
+if (args.help) {
+  process.stdout.write('Usage: node scripts/export-b2-media-manifest.mjs [--database NAME] [--env NAME] [--object-id UUID] [--output FILE]\n');
+  process.exit(0);
+}
 const root = process.cwd();
-const output = resolve(process.argv[2] || 'tool-results/b2-media-manifest.json');
+const output = resolve(root,args.output);
 const cli = resolve(root,'node_modules','wrangler','bin','wrangler.js');
-const sql = 'SELECT object_key, size_bytes, checksum_sha256, mime_type, media_type FROM media_objects WHERE deleted_at IS NULL ORDER BY object_key;';
-const result = spawnSync(process.execPath,[cli,
-  'd1','execute','bankresaneh-central','--remote','--json','--config',resolve(root,'wrangler.jsonc'),'--command',sql,
-],{
+const filter = args.objectId ? " AND id = '" + args.objectId + "'" : '';
+const sql = 'SELECT object_key, size_bytes, checksum_sha256, mime_type, media_type FROM media_objects WHERE deleted_at IS NULL' + filter + ' ORDER BY object_key;';
+const command = [
+  'd1','execute',args.database,'--remote','--json',
+  '--config',resolve(root,'wrangler.jsonc'),
+];
+if (args.env) command.push('--env',args.env);
+command.push('--command',sql);
+const result = spawnSync(process.execPath,[cli,...command],{
   cwd:root,encoding:'utf8',shell:false,maxBuffer:16*1024*1024,
 });
 if (result.error) throw result.error;
@@ -36,7 +65,10 @@ if (!rows || rows.length === 0 || !rows.every(row =>
 )) {
   throw new Error('D1 output did not match the expected non-empty media manifest schema. No manifest file was written.');
 }
+if (args.objectId && rows.length !== 1) {
+  throw new Error('Expected exactly one active media object for --object-id; got ' + rows.length + '. No manifest file was written.');
+}
 await mkdir(dirname(output),{recursive:true});
 await writeFile(output,JSON.stringify(rows,null,2)+'\n',{mode:0o600});
-process.stdout.write('Read-only Main D1 media manifest exported: '+rows.length+' objects\n');
+process.stdout.write('Read-only D1 media manifest exported: '+rows.length+' objects from '+args.database+(args.env?' ('+args.env+')':'')+'\n');
 process.stdout.write('Output: '+output+'\n');
