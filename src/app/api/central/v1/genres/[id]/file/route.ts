@@ -146,7 +146,10 @@ export async function POST(request: Request, context: RouteContext) {
     // create-only safeguard. This is not a distributed lock, so migrations and
     // any deterministic-key writes must still be serialized.
     const existingObject = await b2Head(objectKey);
-    if (existingObject) return fail('شناسهٔ فایل در فضای B2 از قبل وجود دارد', 409);
+    if (existingObject) {
+      await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(idMedia).run().catch(() => {});
+      return fail('شناسهٔ فایل در فضای B2 از قبل وجود دارد', 409);
+    }
 
     const uploadUrl = await presignB2('PUT', objectKey, type.mime, checksum, 600);
     const uploadedResponse = await fetch(uploadUrl, {
