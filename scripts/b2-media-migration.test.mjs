@@ -71,6 +71,29 @@ test('validates manifest keys, checksums, sizes and duplicates', () => {
   assert.throws(() => validateManifest([row,row]),/Duplicate/);
 });
 
+test('dry-run merges a QA-only supplement manifest and never writes', async t => {
+  const fixture = await withFixture(t);
+  const secondKey = 'media/images/223e4567-e89b-42d3-a456-426614174001.jpg';
+  const secondBytes = Buffer.from('qa-only-image');
+  const secondRow = { object_key:secondKey,size_bytes:secondBytes.length,checksum_sha256:createHash('sha256').update(secondBytes).digest('hex'),mime_type:'image/jpeg',media_type:'image' };
+  fixture.objects.set('bankresaneh-media-test/' + secondKey,secondBytes);
+  const supplementPath = path.join(path.dirname(fixture.manifestPath),'qa-supplement.json');
+  await writeFile(supplementPath,JSON.stringify([secondRow]));
+  const report = await run({manifestPath:fixture.manifestPath,supplementManifestPaths:[supplementPath]});
+  assert.equal(report.objects,2);
+  assert.equal(report.wouldCopy,2);
+  assert.equal(report.copied,0);
+  assert.equal(fixture.calls.some(call => call.method === 'PUT' || call.method === 'DELETE'),false);
+});
+
+test('rejects duplicate object keys across main and supplement manifests', async t => {
+  const fixture = await withFixture(t);
+  const supplementPath = path.join(path.dirname(fixture.manifestPath),'duplicate.json');
+  await writeFile(supplementPath,JSON.stringify([row]));
+  await assert.rejects(() => run({manifestPath:fixture.manifestPath,supplementManifestPaths:[supplementPath]}),/Duplicate object_key/);
+  assert.equal(fixture.calls.length,0);
+});
+
 test('dry-run verifies source bytes and never writes or deletes', async t => {
   const fixture = await withFixture(t);
   const report = await run({manifestPath:fixture.manifestPath});
