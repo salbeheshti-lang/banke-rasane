@@ -18,11 +18,16 @@ function signingKey(secret, date, region) {
 function parseArgs(argv) {
   const out = { apply:false, manifest:null, supplementManifests:[] };
   for (let i=0;i<argv.length;i++) {
-    if (argv[i] === '--apply') out.apply = true;
-    else if (argv[i] === '--manifest') out.manifest = argv[++i];
-    else if (argv[i] === '--supplement-manifest') out.supplementManifests.push(argv[++i]);
-    else if (argv[i] === '--help') out.help = true;
-    else throw new Error('Unknown argument: ' + argv[i]);
+    const flag = argv[i];
+    if (flag === '--apply') out.apply = true;
+    else if (flag === '--help') out.help = true;
+    else if (flag === '--manifest' || flag === '--supplement-manifest') {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('--')) throw new Error(flag + ' requires a value');
+      i += 1;
+      if (flag === '--manifest') out.manifest = value;
+      else out.supplementManifests.push(value);
+    } else throw new Error('Unknown argument: ' + flag);
   }
   return out;
 }
