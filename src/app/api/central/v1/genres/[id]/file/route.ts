@@ -108,6 +108,10 @@ export async function POST(request: Request, context: RouteContext) {
   if (!hasCentralPermission(user, 'manage_genres')) return fail('فقط مدیر یا ادمین مجاز می‌تواند فایل ژانر را بارگذاری کند', 403);
   const { id } = await context.params;
   if (!validGenreId(id)) return fail('شناسه ژانر معتبر نیست', 400);
+  const genre = await db.prepare(
+    'SELECT id FROM custom_genres WHERE id = ? AND is_active = 1 LIMIT 1',
+  ).bind(id).first<{ id: string }>();
+  if (!genre) return fail('ژانر فعال پیدا نشد', 404);
 
   let form: FormData;
   try { form = await request.formData(); }
@@ -137,6 +141,12 @@ export async function POST(request: Request, context: RouteContext) {
       'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COALESCE(SUM(size_bytes), 0) FROM media_objects WHERE deleted_at IS NULL) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
     ).bind(idMedia, objectKey, type.category, type.mime, bytes.byteLength, checksum, user.id, now, now + 900, now, bytes.byteLength, CENTRAL_MEDIA_LIMIT_BYTES).run() as { meta?: { changes?: number } };
     if (!Number(reservation.meta?.changes || 0)) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
+
+    // UUID object keys are unique by design; check before PUT as an additional
+    // create-only safeguard. This is not a distributed lock, so migrations and
+    // any deterministic-key writes must still be serialized.
+    const existingObject = await b2Head(objectKey);
+    if (existingObject) return fail('شناسهٔ فایل در فضای B2 از قبل وجود دارد', 409);
 
     const uploadUrl = await presignB2('PUT', objectKey, type.mime, checksum, 600);
     const uploadedResponse = await fetch(uploadUrl, {
