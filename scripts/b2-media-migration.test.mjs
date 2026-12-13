@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -134,4 +136,12 @@ test('destination conflict aborts before any upload', async t => {
   const fixture = await withFixture(t,Buffer.from('different-object'));
   await assert.rejects(() => run({manifestPath:fixture.manifestPath}),/Destination bytes do not match/);
   assert.equal(fixture.calls.some(call => call.method === 'PUT'),false);
+});
+
+
+test('QA manifest exporter rejects missing option values before invoking Wrangler', () => {
+  const exporter = fileURLToPath(new URL('./export-b2-media-manifest.mjs',import.meta.url));
+  const result = spawnSync(process.execPath,[exporter,'--object-id'],{encoding:'utf8'});
+  assert.notEqual(result.status,0);
+  assert.match(result.stderr,/--object-id requires a value/);
 });
