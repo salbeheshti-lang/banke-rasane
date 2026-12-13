@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 
 const MAX_BYTES = 100 * 1024 * 1024 * 1024;
-const CATEGORIES = ['images', 'videos', 'pdf', 'documents', 'backups', 'temp'];
+const CATEGORIES = ['images', 'videos', 'social-videos', 'pdf', 'documents', 'backups', 'temp'];
 const MIME_EXTENSIONS = new Map([
   ['image/jpeg','jpg'],['image/png','png'],['image/webp','webp'],['image/gif','gif'],['image/avif','avif'],
   ['video/mp4','mp4'],['video/webm','webm'],['application/pdf','pdf'],
@@ -11,7 +11,7 @@ const MIME_EXTENSIONS = new Map([
   ['text/plain','txt'],['text/csv','csv'],['application/zip','zip'],['application/x-sqlite3','sqlite'],
   ['application/vnd.sqlite3','sqlite'],['application/octet-stream','bin'],
 ]);
-const CATEGORY_MAX = { images:50*1024*1024, videos:200*1024*1024, pdf:100*1024*1024, documents:200*1024*1024, backups:10*1024*1024*1024, temp:200*1024*1024 };
+const CATEGORY_MAX = { images:50*1024*1024, videos:200*1024*1024, 'social-videos':12*1024*1024, pdf:100*1024*1024, documents:200*1024*1024, backups:10*1024*1024*1024, temp:200*1024*1024 };
 
 function sha256(value) { return createHash('sha256').update(value).digest('hex'); }
 function hmac(key, value, encoding) { return createHmac('sha256', key).update(value).digest(encoding); }
@@ -154,7 +154,16 @@ export function createBackblazeB2Storage(config = {}) {
     const fileName = id + '.' + extension;
     const key = 'media/' + category + '/' + fileName;
     const digest = sha256(bytes);
-    await request('PUT', key, { body:bytes, headers:{'content-type':mime,'x-amz-meta-category':category,'x-amz-meta-sha256':digest} });
+    try {
+      // S3 conditional writes make UUID-key uploads create-only. This prevents
+      // retries or stale migration manifests from silently replacing an object.
+      await request('PUT', key, { body:bytes, headers:{'content-type':mime,'x-amz-meta-category':category,'x-amz-meta-sha256':digest,'if-none-match':'*'} });
+    } catch (error) {
+      if (error?.status === 412 || error?.status === 409) {
+        return { ok:false, status:409, error:'Media object already exists; overwrite is disabled' };
+      }
+      throw error;
+    }
     const next = options?.skipStats
       ? { usedBytes: Number(options.usedBytes || bytes.length), availableBytes: Math.max(0, limitBytes - Number(options.usedBytes || bytes.length)) }
       : await stats();
