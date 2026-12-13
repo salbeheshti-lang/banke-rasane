@@ -154,16 +154,16 @@ export function createBackblazeB2Storage(config = {}) {
     const fileName = id + '.' + extension;
     const key = 'media/' + category + '/' + fileName;
     const digest = sha256(bytes);
+    // Backblaze's published S3 compatibility matrix does not document
+    // conditional PutObject support. Check the exact key first and fail closed
+    // when it already exists rather than relying on an unsupported header.
     try {
-      // S3 conditional writes make UUID-key uploads create-only. This prevents
-      // retries or stale migration manifests from silently replacing an object.
-      await request('PUT', key, { body:bytes, headers:{'content-type':mime,'x-amz-meta-category':category,'x-amz-meta-sha256':digest,'if-none-match':'*'} });
+      await request('HEAD', key);
+      return { ok:false, status:409, error:'Media object already exists; overwrite is disabled' };
     } catch (error) {
-      if (error?.status === 412 || error?.status === 409) {
-        return { ok:false, status:409, error:'Media object already exists; overwrite is disabled' };
-      }
-      throw error;
+      if (error?.status !== 404) throw error;
     }
+    await request('PUT', key, { body:bytes, headers:{'content-type':mime,'x-amz-meta-category':category,'x-amz-meta-sha256':digest} });
     const next = options?.skipStats
       ? { usedBytes: Number(options.usedBytes || bytes.length), availableBytes: Math.max(0, limitBytes - Number(options.usedBytes || bytes.length)) }
       : await stats();
