@@ -19,7 +19,9 @@ if (result.status !== 0) {
 }
 let parsed;
 try {
-  const jsonStart = result.stdout.search(/[\\[{]/);\n  if (jsonStart < 0) throw new Error('No JSON payload in Wrangler output');\n  parsed = JSON.parse(result.stdout.slice(jsonStart));
+  const jsonStart = result.stdout.search(/[\[{]/);
+  if (jsonStart < 0) throw new Error('No JSON payload in Wrangler output');
+  parsed = JSON.parse(result.stdout.slice(jsonStart));
 } catch {
   throw new Error('Wrangler did not return valid JSON. No manifest file was written.');
 }
