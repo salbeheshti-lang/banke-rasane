@@ -40,7 +40,11 @@ try {
   assert.ok(apiSource.includes("pathname === '/api/internal/migration/manifest'"), 'migration manifest route must be registered');
   assert.ok(apiSource.includes('BANKRESANEH_D1_IMPORT_SECRET') && apiSource.includes('timingSafeEqual') && apiSource.includes('expectedBytes.length < 32'), 'migration bridge must require a 256-bit server-only secret and constant-time check');
   assert.ok(apiSource.includes("pathname === '/api/internal/migration/table'") && apiSource.includes('buildMigrationTableChunk'), 'migration bridge must expose bounded allowlisted table chunks');
-  assert.ok(apiSource.includes("mediaStorage.store('images'") && apiSource.includes('image_key'), 'legacy image BLOBs must be moved to B2 and represented by D1 media keys');
+  const tableRouteStart = apiSource.indexOf("pathname === '/api/internal/migration/table'");
+  const tableRouteEnd = apiSource.indexOf("if (pathname === '/api/rate-limit/translate'", tableRouteStart);
+  const tableRouteSource = apiSource.slice(tableRouteStart, tableRouteEnd);
+  assert.ok(tableRouteSource.includes('LEGACY_MEDIA_REQUIRES_EXPLICIT_MIGRATION'), 'legacy image BLOBs must be reported for a separate explicit migration action');
+  assert.equal(tableRouteSource.includes('mediaStorage.store('), false, 'GET table export must never write media objects');
   assert.ok(apiSource.includes('mediaStorage.manifest()'), 'manifest route must include file checksums without file bytes');
   assert.ok(dockerfile.includes('COPY mini-services/api-service/migration-manifest.mjs ./migration-manifest.mjs'), 'Render image must package the manifest module');
   assert.ok(packageJson.build.extraResources[0].filter.includes('migration-manifest.mjs'), 'Windows EXE must package the manifest module');
