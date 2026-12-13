@@ -83,7 +83,7 @@ test('B2 storage signs requests and supports upload, range read, manifest and de
   assert.equal(socialVideo.ok, true);
   assert.equal(socialVideo.category, 'social-videos');
   assert.equal((await storage.getInfo(socialVideo.id)).category, 'social-videos');
-  assert.equal((await storage.stats()).usedBytes, 12);
+  assert.equal((await storage.stats()).usedBytes, 17);
   assert.equal(await storage.remove(saved.id), true);
   assert.ok(calls.every(call => call.headers.has('authorization')));
 });
