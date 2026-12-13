@@ -4532,7 +4532,7 @@ function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, o
           )}
         </div>
         <h3 className="font-bold text-sm mb-1 truncate" style={{ direction: 'rtl', textAlign: 'right', color: '#f0fdf4' }}>{show.name}</h3>
-        <p className="text-xs truncate" style={{ color: '#99f6e4' }}>{show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : show.category}</p>
+        <p className="text-xs truncate" style={{ color: '#99f6e4' }}>{show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : cleanReportCategory(show.category)}</p>
         {(genreTags.length > 0 || userTags.length > 0) && (
           <div className="flex items-center gap-1 flex-wrap mt-1.5">
             {genreTags.map(t => (
@@ -5066,6 +5066,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       format: '',
       decorIncluded: presetGenre?.id === 'decor',
       tags: [],
+      topicTags: [],
+      purposeTags: [],
+      featureTags: [],
     }
   );
 
