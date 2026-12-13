@@ -7,10 +7,15 @@ function parseArgs(argv) {
   const args = { database:'bankresaneh-central', output:'tool-results/b2-media-manifest.json', env:null, objectId:null };
   for (let i=0;i<argv.length;i++) {
     const flag = argv[i];
-    if (flag === '--database') args.database = argv[++i];
-    else if (flag === '--env') args.env = argv[++i];
-    else if (flag === '--output') args.output = argv[++i];
-    else if (flag === '--object-id') args.objectId = argv[++i];
+    if (['--database','--env','--output','--object-id'].includes(flag)) {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('--')) throw new Error(flag + ' requires a value');
+      i += 1;
+      if (flag === '--database') args.database = value;
+      else if (flag === '--env') args.env = value;
+      else if (flag === '--output') args.output = value;
+      else if (flag === '--object-id') args.objectId = value;
+    }
     else if (flag === '--help') args.help = true;
     else throw new Error('Unknown argument: ' + flag);
   }
