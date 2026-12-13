@@ -24,6 +24,9 @@ test('B2 storage signs requests and supports upload, range read, manifest and de
       return new Response('<?xml version="1.0"?><ListBucketResult>' + contents + '</ListBucketResult>', { status:200 });
     }
     if (init.method === 'PUT') {
+      if (objects.has(key) && new Headers(init.headers).get('if-none-match') === '*') {
+        return new Response('PreconditionFailed', { status:412 });
+      }
       objects.set(key, { bytes:Buffer.from(init.body), headers:new Headers(init.headers) });
       return new Response(null, { status:200 });
     }
@@ -64,6 +67,10 @@ test('B2 storage signs requests and supports upload, range read, manifest and de
   assert.equal(saved.ok, true);
   assert.equal(saved.category, 'images');
   assert.equal(saved.size, 12);
+  assert.equal(calls.find(call => call.method === 'PUT')?.headers.get('if-none-match'), '*');
+  const duplicate = await storage.store('images', Buffer.from('replacement'), 'image/png', { id:saved.id });
+  assert.equal(duplicate.ok, false);
+  assert.equal(duplicate.status, 409);
   const info = await storage.getInfo(saved.id);
   assert.equal(info.mime, 'image/png');
   assert.equal(info.category, 'images');
@@ -75,6 +82,10 @@ test('B2 storage signs requests and supports upload, range read, manifest and de
   const manifest = await storage.manifest();
   assert.equal(manifest.length, 1);
   assert.equal(manifest[0].id, saved.id);
+  const socialVideo = await storage.store('social-videos', Buffer.from('video'), 'video/mp4');
+  assert.equal(socialVideo.ok, true);
+  assert.equal(socialVideo.category, 'social-videos');
+  assert.equal((await storage.getInfo(socialVideo.id)).category, 'social-videos');
   assert.equal((await storage.stats()).usedBytes, 12);
   assert.equal(await storage.remove(saved.id), true);
   assert.ok(calls.every(call => call.headers.has('authorization')));
