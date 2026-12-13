@@ -119,11 +119,17 @@ export function validateManifest(rows) {
     return { object_key:objectKey,size_bytes:size,checksum_sha256:digest,mime_type:mime,media_type:String(row.media_type || '') };
   });
 }
-async function verifyActual(config,key,expected,label) {
+async function verifyActual(config,key,expected,label,options = {}) {
   const actual = await readObject(config,key);
   if (!actual) throw new Error(label + ' object is missing: ' + key);
   if (actual.size !== expected.size_bytes || actual.sha256 !== expected.checksum_sha256) {
     throw new Error(label + ' bytes do not match D1 manifest: ' + key + ' (size ' + actual.size + '/' + expected.size_bytes + ', sha256 ' + actual.sha256 + '/' + expected.checksum_sha256 + ')');
+  }
+  if (options.checkMetadata) {
+    const expectedCategory = key.split('/')[1];
+    if (actual.mime !== expected.mime_type || actual.category !== expectedCategory || actual.metadataSha256 !== expected.checksum_sha256) {
+      throw new Error(label + ' metadata conflicts with D1 manifest: ' + key);
+    }
   }
   return actual;
 }
@@ -152,7 +158,7 @@ export async function run({manifestPath,apply=false}) {
       plan.push({ key:item.object_key,status:'would-copy',size:item.size_bytes });
       continue;
     }
-    const destObject = await verifyActual(destination,item.object_key,item,'Destination');
+    const destObject = await verifyActual(destination,item.object_key,item,'Destination',{checkMetadata:true});
     if (destObject.sha256 !== item.checksum_sha256 || destObject.size !== item.size_bytes) {
       throw new Error('Destination conflict; no writes performed: ' + item.object_key);
     }
@@ -166,7 +172,7 @@ export async function run({manifestPath,apply=false}) {
   for (const item of missing) {
     const expected = manifest.find(entry => entry.object_key === item.key);
     if (await headObject(destination,item.key)) {
-      await verifyActual(destination,item.key,expected,'Destination');
+      await verifyActual(destination,item.key,expected,'Destination',{checkMetadata:true});
       throw new Error('Destination appeared after preflight; stopped before upload: ' + item.key);
     }
     const sourceObject = await verifyActual(source,item.key,expected,'Source recheck');
@@ -179,7 +185,7 @@ export async function run({manifestPath,apply=false}) {
       },
     });
     if (!put.exists) throw new Error('Unexpected missing response while uploading: ' + item.key);
-    await verifyActual(destination,item.key,expected,'Destination post-upload');
+    await verifyActual(destination,item.key,expected,'Destination post-upload',{checkMetadata:true});
     report.copied += 1;
     report.verified += 1;
   }
