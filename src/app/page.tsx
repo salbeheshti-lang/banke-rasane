@@ -1458,7 +1458,7 @@ function HomeInner() {
         {archiveLoading && talkShows.length === 0 && <div role="status" className="max-w-3xl mx-auto mb-5 rounded-xl p-4 text-center" style={{ color: '#f0fdf4', background: 'rgba(0,65,48,.78)', border: '1px solid rgba(167,243,208,.35)' }}>در حال اتصال به سرور و دریافت آرشیو برنامه‌ها…</div>}
         {!!archiveError && <div role="alert" className="max-w-3xl mx-auto mb-5 rounded-xl p-4" style={{ color: '#fff', background: 'rgba(127,29,29,.78)', border: '1px solid rgba(252,165,165,.55)' }}><p className="font-bold mb-2">بارگذاری آرشیو با مشکل روبه‌رو شد</p><p className="text-sm mb-3" dir="auto">{archiveError}</p><button type="button" disabled={archiveLoading} onClick={() => setArchiveReloadKey(value => value + 1)} className="rounded-lg px-5 py-2 font-bold" style={{ color: '#052e24', background: '#a7f3d0', minHeight: 48 }}>{archiveLoading ? 'در حال تلاش…' : 'تلاش مجدد برای دریافت برنامه‌ها'}</button></div>}
         {currentView === 'dashboard' && <Dashboard onGenreClick={(g) => navigate('genre', g)} talkShows={talkShows} uploadedCount={uploadedShows.length} onAdd={() => { setPresetCategory(undefined); setPresetGenre(null); setEditingShow(null); navigate('add'); }} canEdit={canEdit} isAdmin={isAdmin} genres={genres} onAddGenre={handleAddGenre} onEditGenre={handleEditGenre} onDeleteGenre={handleDeleteGenre} onShowClick={setSelectedShow} />}
-        {currentView === 'programs' && <ProgramsView talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
+        {currentView === 'programs' && <ProgramsView talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} favoriteNums={favoriteNums} onToggleFavorite={handleToggleFavorite} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
         {currentView === 'favorites' && (
           <section className="max-w-7xl mx-auto w-full">
             <div className="mb-5 rounded-2xl p-4" style={{ background: 'rgba(16,185,129,0.10)', border: '1px solid rgba(110,231,183,0.24)' }}>
@@ -1466,7 +1466,7 @@ function HomeInner() {
               <p className="text-sm mt-1" style={{ color: 'rgba(244,255,255,0.75)' }}>برنامه‌هایی که برای حساب کاربری خودت نشان کرده‌ای؛ این فهرست با ورود به دستگاه‌های دیگر هم همراهت می‌ماند.</p>
             </div>
             {favoriteShows.length > 0 ? (
-              <ProgramsView talkShows={favoriteShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />
+              <ProgramsView talkShows={favoriteShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} favoriteNums={favoriteNums} onToggleFavorite={handleToggleFavorite} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />
             ) : (
               <div className="rounded-2xl p-8 text-center" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
                 <div className="text-4xl mb-3">☆</div>
@@ -1477,7 +1477,7 @@ function HomeInner() {
             )}
           </section>
         )}
-        {currentView === 'genre' && selectedGenre && <ProgramsView genre={selectedGenre} talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} onAdd={() => handleAddFromGenre(selectedGenre)} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
+        {currentView === 'genre' && selectedGenre && <ProgramsView genre={selectedGenre} talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} favoriteNums={favoriteNums} onToggleFavorite={handleToggleFavorite} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} onAdd={() => handleAddFromGenre(selectedGenre)} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
         {currentView === 'reports' && <ReportsView talkShows={talkShows} uploadedShows={uploadedShows} showToast={showToast} canManageSettings={hasPermission('manage_settings') || isAdmin} onExport={(shows, format, meta) => setExportPreview({ shows, format, ...meta })} />}
         {currentView === 'suggestions' && currentUser && <SuggestionsView currentUser={currentUser} showToast={showToast} />}
         {currentView === 'add' && canEdit && <AddEditView key={editingShow?.num ?? 'new'} talkShows={talkShows} onSave={handleSaveShow} editingShow={editingShow} setEditingShow={setEditingShow} onDone={() => { setEditingShow(null); setSelectedGenre(null); setPresetCategory(undefined); setPresetGenre(null); setCurrentView('programs'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} showToast={showToast} presetCategory={presetCategory} presetGenre={presetGenre} genres={genres} canManageCapacity={isAdmin} />}
@@ -2181,7 +2181,7 @@ function DrawerMenu({
     { key: 'favorites', label: 'برنامه‌های ذخیره‌شده', icon: 'bookmark', desc: favoriteCount ? `${favoriteCount.toLocaleString('fa-IR')} برنامه انتخاب‌شده` : 'فهرست شخصی برنامه‌ها' },
     ...(canEditShows ? [{ key: 'add', label: t('view.add'), icon: 'plus', desc: t('view.add.desc') }] : []),
     { key: 'reports', label: t('view.reports'), icon: 'reports', desc: t('view.reports.desc') },
-    { key: 'suggestions', label: 'پیام به مدیر', icon: 'mail', desc: isAdmin ? 'مشاهده و پیگیری پیشنهادهای کاربران' : 'ارسال پیشنهاد و پیام به مدیر یا ادمین' },
+    { key: 'suggestions', label: 'پیام به مدیر', icon: 'mail', desc: isAdmin ? 'صندوق پیام‌ها و پیگیری کاربران' : 'ارسال مستقیم پیام، پیشنهاد یا گزارش مشکل' },
   ] as const;
 
   // Don't render anything if not open — keeps DOM clean
@@ -2255,14 +2255,23 @@ function DrawerMenu({
                 <button
                   key={item.key}
                   onClick={() => onNavigate(item.key as any)}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all w-full text-right"
-                  style={isActive ? {
-                    background: 'rgba(13, 124, 74, 0.1)',
-                    border: '1px solid rgba(13, 124, 74, 0.25)',
-                    color: '#54D9C0',
-                    boxShadow: '0 2px 8px rgba(13, 124, 74, 0.08), inset 0 1px 0 rgba(255,255,255,0.5)',
+                  className="flex items-center gap-3 px-3 py-3 rounded-xl transition-all w-full text-right"
+                  style={item.key === 'suggestions' ? {
+                    minHeight: 68,
+                    background: isActive ? 'linear-gradient(110deg, rgba(180,83,9,.48), rgba(217,119,6,.22))' : 'rgba(217,119,6,.16)',
+                    border: '1px solid rgba(251,191,36,.62)',
+                    color: '#fff7ed',
+                    boxShadow: '0 4px 18px rgba(217,119,6,.16), inset 0 1px 0 rgba(255,255,255,.12)',
+                  } : isActive ? {
+                    minHeight: 64,
+                    background: 'rgba(13, 124, 74, 0.25)',
+                    border: '1px solid rgba(110,231,183,0.48)',
+                    color: '#a7f3d0',
+                    boxShadow: '0 2px 10px rgba(13, 124, 74, 0.18), inset 0 1px 0 rgba(255,255,255,0.12)',
                   } : {
-                    border: '1px solid transparent',
+                    minHeight: 64,
+                    border: '1px solid rgba(255,255,255,.10)',
+                    background: 'rgba(255,255,255,.035)',
                     color: '#f0fdf4',
                   }}
                   onMouseEnter={(e) => {
@@ -2280,8 +2289,11 @@ function DrawerMenu({
                 >
                   <NavIcon name={item.icon} />
                   <div className="flex-1 min-w-0">
-                    <div className="font-medium text-sm">{item.label}</div>
-                    <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)', marginTop: '2px' }}>{item.desc}</div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div className="font-bold text-sm">{item.label}</div>
+                      {item.key === 'suggestions' && <span className="text-[10px] rounded-full px-2 py-0.5 font-bold" style={{ background: 'rgba(251,191,36,.22)', color: '#fde68a', border: '1px solid rgba(251,191,36,.45)' }}>ارتباط مستقیم</span>}
+                    </div>
+                    <div className="text-xs" style={{ color: item.key === 'suggestions' ? '#fde7b0' : 'rgba(244, 255, 255, 0.82)', marginTop: '3px' }}>{item.desc}</div>
                   </div>
                 </button>
               );
@@ -3732,6 +3744,8 @@ function ProgramsView({
   onGenreSelect,
   onNavigate,
   genres,
+  favoriteNums = [],
+  onToggleFavorite,
 }: {
   genre?: Genre;
   talkShows: TalkShow[];
@@ -3747,6 +3761,8 @@ function ProgramsView({
   onGenreSelect?: (g: Genre) => void;
   onNavigate?: (v: 'dashboard' | 'programs' | 'reports' | 'add') => void;
   genres?: Genre[];
+  favoriteNums?: number[];
+  onToggleFavorite?: (show: TalkShow) => void;
 }) {
   const { t, lang } = useLang();
   const [search, setSearch] = useState('');
@@ -4206,6 +4222,8 @@ function ProgramsView({
               selectionMode={selectionMode}
               selected={selectedIds.includes(s.num)}
               isUploaded={uploadedShows.includes(s.num)}
+              isFavorite={favoriteNums.includes(s.num)}
+              onToggleFavorite={() => onToggleFavorite?.(s)}
               onToggle={() => {
                 if (selectedIds.includes(s.num)) setSelectedIds(selectedIds.filter(x => x !== s.num));
                 else setSelectedIds([...selectedIds, s.num]);
@@ -4224,6 +4242,8 @@ function ProgramsView({
               selectionMode={selectionMode}
               selected={selectedIds.includes(s.num)}
               isUploaded={uploadedShows.includes(s.num)}
+              isFavorite={favoriteNums.includes(s.num)}
+              onToggleFavorite={() => onToggleFavorite?.(s)}
               onToggle={() => {
                 if (selectedIds.includes(s.num)) setSelectedIds(selectedIds.filter(x => x !== s.num));
                 else setSelectedIds([...selectedIds, s.num]);
@@ -4264,11 +4284,13 @@ function ProgramsView({
   );
 }
 
-function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onClick, genre }: {
+function ProgramCard({ show, selectionMode, selected, isUploaded, isFavorite, onToggleFavorite, onToggle, onClick, genre }: {
   show: TalkShow;
   selectionMode: boolean;
   selected: boolean;
   isUploaded: boolean;
+  isFavorite: boolean;
+  onToggleFavorite: () => void;
   onToggle: () => void;
   onClick: () => void;
   genre?: Genre | null;
@@ -4486,22 +4508,25 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
           </div>
         )}
 
-        <div className="flex items-center justify-between text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
+        <div className="flex items-center justify-between gap-2 text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
           <span className="truncate" title={cleanReportCategory(show.category)}>
             {cleanReportCategory(show.category).substring(0, 18)}
           </span>
           <span className="font-bold" style={{ color: '#54D9C0' }}>#{show.num.toLocaleString('fa-IR')}</span>
         </div>
+        {!selectionMode && <button type="button" onClick={(event) => { event.stopPropagation(); onToggleFavorite(); }} className="mt-3 w-full rounded-xl px-3 py-2 text-sm font-bold transition-all" style={{ background: isFavorite ? 'rgba(245,158,11,.2)' : 'rgba(16,185,129,.18)', color: isFavorite ? '#fde68a' : '#a7f3d0', border: `1px solid ${isFavorite ? 'rgba(251,191,36,.55)' : 'rgba(110,231,183,.5)'}`, minHeight: 42 }}>{isFavorite ? '★ ذخیره‌شده — حذف از فهرست' : '☆ ذخیره برای من'}</button>}
       </div>
     </div>
   );
 }
 
-function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, onClick, genre }: {
+function ProgramListRow({ show, selectionMode, selected, isUploaded, isFavorite, onToggleFavorite, onToggle, onClick, genre }: {
   show: TalkShow;
   selectionMode: boolean;
   selected: boolean;
   isUploaded: boolean;
+  isFavorite: boolean;
+  onToggleFavorite: () => void;
   onToggle: () => void;
   onClick: () => void;
   genre?: Genre | null;
@@ -4614,6 +4639,7 @@ function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, o
       </div>
 
       <div className="text-center flex-shrink-0">
+        {!selectionMode && <button type="button" onClick={(event) => { event.stopPropagation(); onToggleFavorite(); }} className="rounded-lg px-2.5 py-2 text-xs font-bold mb-2" style={{ background: isFavorite ? 'rgba(245,158,11,.2)' : 'rgba(16,185,129,.18)', color: isFavorite ? '#fde68a' : '#a7f3d0', border: `1px solid ${isFavorite ? 'rgba(251,191,36,.55)' : 'rgba(110,231,183,.5)'}` }}>{isFavorite ? '★ ذخیره' : '☆ ذخیره'}</button>}
         <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>شماره</div>
         <div className="font-bold text-sm" style={{ color: '#54D9C0' }}>#{show.num.toLocaleString('fa-IR')}</div>
       </div>
@@ -9716,6 +9742,7 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   const [savingSettings, setSavingSettings] = useState(false);
   const [canViewInbox, setCanViewInbox] = useState(false);
   const [message, setMessage] = useState('');
+  const [submitFeedback, setSubmitFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [category, setCategory] = useState('پیشنهاد');
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -9729,9 +9756,9 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   const loadSettings = useCallback(async () => {
     try {
       const result = await api.getSuggestionsSettings();
-      const next = { enabled: result.enabled, adminViewAllowed: isSuperAdmin && result.adminViewAllowed !== false };
+      const next = { enabled: result.enabled, adminViewAllowed: isManager && result.adminViewAllowed !== false };
       setSettings(next);
-      setCanViewInbox(isSuperAdmin || result.canViewInbox === true);
+      setCanViewInbox(isManager || result.canViewInbox === true);
     } catch (error) {
       // Defaults if the endpoint is unreachable (e.g. older API service).
       setSettings({ enabled: true, adminViewAllowed: true });
@@ -9757,7 +9784,7 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
     try {
       const result = await api.updateSuggestionsSettings({ [key]: value });
       setSettings(result.settings);
-      if (key === 'adminViewAllowed') setCanViewInbox(isSuperAdmin || (result.settings.adminViewAllowed && (currentUser.permissions || []).includes('manage_users')));
+      if (key === 'adminViewAllowed') setCanViewInbox(isManager || (result.settings.adminViewAllowed && (currentUser.permissions || []).includes('manage_users')));
       showToast('تنظیمات ذخیره شد');
     } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'ذخیره تنظیمات ناموفق بود'); }
     finally { setSavingSettings(false); }
@@ -9766,13 +9793,19 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   const submit = async () => {
     if (message.trim().length < 8) { showToast('متن پیام را کامل‌تر بنویسید (حداقل ۸ نویسه)'); return; }
     setSending(true);
+    setSubmitFeedback(null);
     try {
       const result = await api.submitSuggestion({ message: message.trim(), category });
+      if (!(result as any)?.success) throw new Error((result as any)?.error || 'سرور ثبت پیام را تأیید نکرد؛ دوباره تلاش کنید.');
       setMessage('');
-      showToast(result.message || 'پیام برای مدیر ثبت شد');
+      setSubmitFeedback({ type: 'success', text: 'پیام با موفقیت در صندوق مدیر ثبت شد. پاسخ یا پیگیری از همین سامانه انجام می‌شود.' });
+      showToast((result as any).message || 'پیام برای مدیر ثبت شد');
       if (canViewInbox) await load();
-    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'ثبت پیام ناموفق بود'); }
-    finally { setSending(false); }
+    } catch (error) {
+      const feedback = isAuthError(error) ? 'نشست ورود معتبر نیست یا منقضی شده است؛ خارج شوید و دوباره وارد شوید.' : (error instanceof Error ? error.message : 'ثبت پیام ناموفق بود');
+      setSubmitFeedback({ type: 'error', text: feedback });
+      showToast(feedback);
+    } finally { setSending(false); }
   };
   const update = async (item: typeof items[number], status: string) => {
     setSavingId(item.id);
@@ -9806,14 +9839,15 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
       {/* Submission form — only if suggestions are enabled */}
       {suggestionsEnabled && (
         <section className="premium-glass rounded-2xl p-5 sm:p-7">
-          <div className="flex items-center gap-3 mb-2"><span className="text-2xl">✉️</span><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>پیام و پیشنهاد به مدیر</h2></div>
-          <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیشنهاد، گزارش مشکل یا درخواست خود را مستقیم برای مدیر یا ادمین بفرستید. پیام در سامانه ثبت می‌شود تا قابل پیگیری باشد.</p>
+          <div className="flex items-center gap-3 mb-2"><span className="text-2xl">✉️</span><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>ارسال پیام مستقیم به مدیر</h2></div>
+          <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیام، پیشنهاد یا گزارش مشکل شما پس از ثبت، مستقیماً در صندوق مدیر سیستم قرار می‌گیرد. متن پیام فقط برای مدیران مجاز قابل مشاهده است.</p>
           <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-3 mb-3">
             <select value={category} onChange={e => setCategory(e.target.value)} className="rounded-xl px-3 py-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 48 }}>
               <option value="پیشنهاد">پیشنهاد قابلیت</option><option value="گزارش مشکل">گزارش مشکل</option><option value="درخواست">درخواست</option><option value="سایر">سایر</option>
             </select>
             <textarea value={message} onChange={e => setMessage(e.target.value)} rows={4} maxLength={5000} placeholder="پیام خود را اینجا بنویسید…" className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 112 }} />
           </div>
+          {submitFeedback && <div role="status" className="mb-3 rounded-xl px-4 py-3 text-sm font-semibold" style={{ background: submitFeedback.type === 'success' ? 'rgba(16,185,129,.18)' : 'rgba(239,68,68,.16)', color: submitFeedback.type === 'success' ? '#a7f3d0' : '#fecaca', border: `1px solid ${submitFeedback.type === 'success' ? 'rgba(110,231,183,.45)' : 'rgba(252,165,165,.45)'}` }}>{submitFeedback.text}</div>}
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <span className="text-xs" style={{ color: '#b6e8d7' }}>{message.length.toLocaleString('fa-IR')} / ۵۰۰۰</span>
             <button type="button" disabled={sending || message.trim().length < 8} onClick={() => void submit()} className="rounded-xl px-6 py-3 font-bold disabled:opacity-50" style={{ color: '#052e24', background: '#6ee7b7', minHeight: 48 }}>{sending ? 'در حال ارسال…' : 'ارسال پیام به مدیر'}</button>
@@ -10005,7 +10039,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
             </svg>
-            {t('reports.reportSettings')}
+            تنظیمات قالب PDF
           </button>}
         </div>
 
@@ -10015,7 +10049,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               {/* Logo upload — left column */}
               <div className="flex flex-col items-center justify-start gap-3 p-4 rounded-xl" style={{ background: 'rgba(0,0,0,0.15)', border: '1px solid rgba(13, 124, 74, 0.2)' }}>
-                <div className="text-xs font-bold w-full text-right" style={{ color: '#54D9C0' }}>{t('reports.reportLogo')}</div>
+                <div className="text-xs font-bold w-full text-right" style={{ color: '#54D9C0' }}>لوگوی سربرگ گزارش PDF</div>
                 <div
                   className="w-24 h-24 rounded-xl flex items-center justify-center overflow-hidden"
                   style={{ background: 'rgba(255,255,255,0.05)', border: '2px dashed rgba(16, 185, 129, 0.35)' }}
@@ -10034,7 +10068,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
                     border: '1px solid rgba(16, 185, 129, 0.35)',
                   }}
                 >
-                  {uploadingLogo ? t('reports.uploading') : t('reports.uploadLogo')}
+                  {uploadingLogo ? 'در حال بارگذاری لوگو…' : 'بارگذاری لوگوی PDF'}
                   <input
                     type="file"
                     accept="image/png,image/jpeg"
@@ -10048,8 +10082,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
                   />
                 </label>
                 <p className="text-[10px] leading-relaxed text-center" style={{ color: 'rgba(244, 255, 255, 0.5)' }}>
-                  PNG/JPG — حداکثر ۵ مگابایت<br />
-                  {t('reports.logoHint')}
+                  فقط برای جایگزینی لوگوی سربرگ PDF — PNG/JPG، حداکثر ۵ مگابایت.
                 </p>
               </div>
 
