@@ -33,6 +33,7 @@ assert.match(centralAssistant, /evidenceFields\.has\(field\)/, 'central Smart As
 assert.match(centralAssistant, /@cf\/meta\/llama-3\.3-70b-instruct-fp8-fast/, 'central Smart Assistant must use the stronger Workers AI model');
 assert.match(centralAssistant, /FIELD_EVIDENCE_TERMS/, 'decor and format evidence must be checked against field-specific vocabulary');
 assert.match(centralAssistant, /fieldTerms\.test/, 'a source quote must contain terms relevant to the field it is used to support');
+assert.match(centralAssistant, /value\.field === 'name' \? 3 : 12/, 'short exact programme titles must not be rejected by the prose evidence length threshold');
 assert.match(centralAssistant, /خلاصه داستان، معرفی شخصیت‌ها، زندگی‌نامه، تاریخچه پخش و متن عمومی معرفی برنامه هرگز مدرک دکور نیست/, 'plot and biography text must never be accepted as decor evidence');
 
 
