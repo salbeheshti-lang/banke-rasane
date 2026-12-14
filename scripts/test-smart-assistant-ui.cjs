@@ -24,6 +24,7 @@ assert.match(assistant, /AI_QUOTA_EXCEEDED/, 'the endpoint must report quota exh
 assert.match(page, /handleProgramAnalysis/, 'the existing narrative program analysis must remain available');
 assert.match(page, /const lookupUrl = String\(fetchUrl \|\| form\.imdb \|\| form\.wikipedia/, 'programme analysis must resolve the currently selected source when cached research is missing or stale');
 assert.match(page, /cachedIdentityVerified/, 'cached research must be verified against the exact IMDb identifier before reuse');
+assert.match(page, /Array\.isArray\(existingSources\) && existingSources\.some/, 'cached source identity validation must tolerate malformed or absent source arrays');
 assert.match(page, /sourceInfo: sourceInfo \|\| undefined/, 'narrative programme analysis must receive the freshly validated research context');
 assert.match(page, /const canEditShows = !!currentUser/, 'drawer add navigation must be permission-gated');
 assert.match(page, /\.\.\.\(canEditShows \? \[\{ key: 'add'/, 'drawer must omit the add item when the current user cannot edit');
