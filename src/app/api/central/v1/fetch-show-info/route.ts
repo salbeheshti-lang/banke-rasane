@@ -354,6 +354,7 @@ async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, an
     if (title) result.title = String(title).replace(/\s*-\s*IMDb\s*$/i, '').trim();
     if (description) result.description = String(description).trim();
     if (Array.isArray(record?.genre)) result.genres = record.genre.join(', '); else if (record?.genre) result.genres = String(record.genre);
+    if (result.genres) result.imdbGenres = result.genres;
     const date = record?.datePublished || record?.startDate; if (date) result.year = String(date).slice(0, 4);
     if (record?.duration) result.duration = String(record.duration);
     const people = (value: any) => Array.isArray(value) ? value.map((p) => typeof p === 'string' ? p : p?.name).filter(Boolean).join(', ') : value?.name || '';
@@ -586,7 +587,7 @@ function applyProgramStructure(info: Record<string, any>): void {
   const evidence = info?.research?.facts || {};
   const structure = inferProgramStructure({
     imdbContentType: info.imdbContentType,
-    imdbGenres: info.genres,
+    imdbGenres: info.imdbGenres || info.genres,
     tvmazeType: evidence.tvmazeType,
     tvmazeGenres: evidence.tvmazeGenres,
     wikipediaType: evidence.wikipediaType,
@@ -1240,6 +1241,7 @@ export async function POST(request: NextRequest) {
               omdbRecord.Title && omdbRecord.Title !== 'N/A' ? 'Title: ' + omdbRecord.Title : '',
               omdbRecord.Plot && omdbRecord.Plot !== 'N/A' ? 'Plot: ' + omdbRecord.Plot : '',
               omdbRecord.Genre && omdbRecord.Genre !== 'N/A' ? 'Genres: ' + omdbRecord.Genre : '',
+              omdbRecord.Type && omdbRecord.Type !== 'N/A' ? 'Type: ' + omdbRecord.Type : '',
               omdbRecord.Country && omdbRecord.Country !== 'N/A' ? 'Country: ' + omdbRecord.Country : '',
               omdbRecord.Year && omdbRecord.Year !== 'N/A' ? 'Year: ' + omdbRecord.Year : '',
               omdbRecord.Runtime && omdbRecord.Runtime !== 'N/A' ? 'Runtime: ' + omdbRecord.Runtime : '',
@@ -1250,7 +1252,8 @@ export async function POST(request: NextRequest) {
             if (!info.description && omdbRecord.Plot && omdbRecord.Plot !== 'N/A') info.description = omdbRecord.Plot;
             if (!info.country && omdbRecord.Country && omdbRecord.Country !== 'N/A') info.country = omdbRecord.Country;
             if (!info.year && omdbRecord.Year && omdbRecord.Year !== 'N/A') info.year = omdbRecord.Year;
-            if (!info.genres && omdbRecord.Genre && omdbRecord.Genre !== 'N/A') info.genres = omdbRecord.Genre;
+            if (omdbRecord.Genre && omdbRecord.Genre !== 'N/A') { info.imdbGenres = String(omdbRecord.Genre); if (!info.genres) info.genres = String(omdbRecord.Genre); }
+            if (!info.imdbContentType && omdbRecord.Type && omdbRecord.Type !== 'N/A') info.imdbContentType = String(omdbRecord.Type);
             if (!info.duration && omdbRecord.Runtime && omdbRecord.Runtime !== 'N/A') info.duration = omdbRecord.Runtime;
             if (!info.director && omdbRecord.Director && omdbRecord.Director !== 'N/A') info.director = omdbRecord.Director;
             if (!info.actors && omdbRecord.Actors && omdbRecord.Actors !== 'N/A') info.actors = omdbRecord.Actors;

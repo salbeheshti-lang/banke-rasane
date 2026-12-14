@@ -118,7 +118,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
 
   // ── Running header on EVERY page except the dedicated cover.
   const headerColumns: any[] = [];
-  if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 26, alignment: 'right', margin: [0, 0, 0, 0] });
+  if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, fit: [28, 18], alignment: 'center', margin: [0, 0, 0, 0] });
   headerColumns.push({
     width: '*',
     stack: [
@@ -127,7 +127,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
     ],
     margin: [0, 1, 0, 0],
   });
-  if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, width: 26, alignment: 'left', margin: [0, 0, 0, 0] });
+  if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, fit: [28, 18], alignment: 'center', margin: [0, 0, 0, 0] });
 
   return {
     pageSize: 'A4',
@@ -142,7 +142,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
     },
     // Keep both official logos in the running header on EVERY page,
     // including the cover; the cover also carries the larger logo lockup.
-    header: () => ({ margin: [32, 8, 32, 4], columns: headerColumns, columnGap: 8 }),
+    header: () => ({ margin: [32, 8, 32, 4], columns: headerColumns, columnGap: 10 }),
     footer: (page: number, pages: number) => {
       if (page === 1) return null;
       return {

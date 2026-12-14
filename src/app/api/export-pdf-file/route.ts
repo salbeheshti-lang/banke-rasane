@@ -270,7 +270,7 @@ export async function POST(request: NextRequest) {
 
     // ── Running header on EVERY page: fixed BankResaneh + organization logos.
     const headerColumns: any[] = [];
-    if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 26, alignment: 'right', margin: [0, 0, 0, 0] });
+    if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, fit: [28, 18], alignment: 'center', margin: [0, 0, 0, 0] });
     headerColumns.push({
       width: '*',
       stack: [
@@ -279,7 +279,7 @@ export async function POST(request: NextRequest) {
       ],
       margin: [0, 1, 0, 0],
     });
-    if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, width: 26, alignment: 'left', margin: [0, 0, 0, 0] });
+    if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, fit: [28, 18], alignment: 'center', margin: [0, 0, 0, 0] });
 
     const docDefinition: any = {
       pageSize: 'A4',
@@ -306,7 +306,7 @@ export async function POST(request: NextRequest) {
       header: () => ({
         margin: [32, 8, 32, 4],
         columns: headerColumns,
-        columnGap: 8,
+        columnGap: 10,
       }),
       footer: (page: number, pages: number) => {
         if (page === 1) return null;
