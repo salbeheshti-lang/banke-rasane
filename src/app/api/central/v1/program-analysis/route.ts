@@ -287,7 +287,7 @@ export async function POST(request: NextRequest) {
     ];
     const researchText = [...researchSources.map((source: any) => source.text), ...Object.values(researchFacts)].join('\n');
     const weekdayEvidence = /\bweekdays?\b/i.test(researchText);
-    const dailyEvidence = /\bdaily\b/i.test(researchText);
+    const dailyEvidence = /\\b(?:airs|broadcasts|is broadcast|is shown)\\s+(?:every\\s+)?day\\b|\\bevery day\\b|\\bdaily (?:episodes|broadcasts|schedule)\\b/i.test(researchText);
     const countryOriginMatch = researchText.match(/(?:Country of origin|Country)\s*:\s*([^\n]+)/i);
     const rawOriginCountry = countryOriginMatch?.[1]?.split(/[;,]/)[0]?.trim() || '';
     const originCountryTranslations: Record<string, string> = {
