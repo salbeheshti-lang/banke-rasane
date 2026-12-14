@@ -411,9 +411,70 @@ export async function POST(request: NextRequest) {
           quote: cleanText(value.quote, 500),
         }))
       : [];
+    const structuredMatches = new Set<string>();
+    const structuredSuggestions: Record<string, string> = {};
+    const findStructuredLine = (field: FieldKey, pattern: RegExp) => {
+      for (const source of researchSources) {
+        if (!(FIELD_EVIDENCE_TYPES[field] || []).includes(String(source?.type || ''))) continue;
+        const sourceUrl = normalizeEvidenceUrl(source?.url);
+        if (!sourceUrl || !allowedEvidenceUrls.has(sourceUrl)) continue;
+        for (const line of cleanText(source?.text, 6000).split(/\\r?\\n/)) {
+          const match = line.trim().match(pattern);
+          if (match?.[1]) return {
+            value: cleanText(match[1], 3500),
+            source: sourceUrl,
+            quote: line.trim().slice(0, 500),
+          };
+        }
+      }
+      return null;
+    };
+    const addStructuredEvidence = (field: FieldKey, item: { value: string; source: string; quote: string } | null, localizedValue?: string) => {
+      if (!item?.value || !item.source || item.quote.length < 12) return;
+      if (evidence.some((entry) => entry.field === field && entry.source === item.source && normalizeQuote(entry.quote) === normalizeQuote(item.quote))) return;
+      const currentValue = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
+      if (currentValue && normalizeQuote(currentValue) === normalizeQuote(item.value)) {
+        evidence.push({ field, source: item.source, note: 'مقدار فعلی با فیلد صریح منبع ساختاریافته تطبیق دارد.', quote: item.quote });
+        structuredMatches.add(field);
+        return;
+      }
+      if (!currentValue && localizedValue) {
+        evidence.push({ field, source: item.source, note: 'پیشنهاد از فیلد صریح منبع ساختاریافته استخراج شده است.', quote: item.quote });
+        structuredSuggestions[field] = localizedValue;
+      }
+    };
+    const structuredTitle = findStructuredLine('name', /^(?:title|name)\\s*:\\s*(.+)$/i);
+    addStructuredEvidence('name', structuredTitle);
+    const structuredCountry = findStructuredLine('country', /^(?:country(?: of origin)?|origin country)\\s*:\\s*(.+)$/i);
+    if (structuredCountry && !cleanText(current.country)) {
+      const countryTranslations: Record<string, string> = {
+        'united states': 'ایالات متحده آمریکا',
+        'united states of america': 'ایالات متحده آمریکا',
+        'usa': 'ایالات متحده آمریکا',
+        'united kingdom': 'بریتانیا',
+        'uk': 'بریتانیا',
+        'canada': 'کانادا',
+        'australia': 'استرالیا',
+        'france': 'فرانسه',
+        'germany': 'آلمان',
+        'japan': 'ژاپن',
+        'south korea': 'کره جنوبی',
+      };
+      const translatedCountry = countryTranslations[structuredCountry.value.toLocaleLowerCase()] || '';
+      addStructuredEvidence('country', structuredCountry, translatedCountry);
+    } else {
+      addStructuredEvidence('country', structuredCountry);
+    }
+    const structuredNetwork = findStructuredLine('source', /^(?:network(?:\\/platform)?|platform|channel|broadcaster)\\s*:\\s*(.+)$/i);
+    if (structuredNetwork && !cleanText(current.source)) addStructuredEvidence('source', structuredNetwork, structuredNetwork.value);
+    else if (structuredNetwork && normalizeQuote(cleanText(current.source)) === normalizeQuote(structuredNetwork.value)) addStructuredEvidence('source', structuredNetwork);
+    const structuredFormat = findStructuredLine('format', /^(?:format|programme format|program format)\\s*:\\s*(.+)$/i);
+    if (structuredFormat && !cleanText(current.format)) addStructuredEvidence('format', structuredFormat, structuredFormat.value);
+    else addStructuredEvidence('format', structuredFormat);
+
     const evidenceFields = new Set(evidence.map((item) => item.field));
 
-    const suggestions: Record<string, string> = {};
+    const suggestions: Record<string, string> = { ...structuredSuggestions };
     for (const field of ALLOWED_FIELDS) {
       const review = reviewMap.get(field);
       const rawValue = rawSuggestions[field] ?? review?.suggestion;
@@ -426,6 +487,23 @@ export async function POST(request: NextRequest) {
     const fieldReviews = ALLOWED_FIELDS.map((field) => {
       const review = reviewMap.get(field);
       const currentValue = String(current[field] || '').trim();
+      if (structuredMatches.has(field)) {
+        return {
+          field,
+          label: FIELD_LABELS[field],
+          status: 'adequate' as const,
+          reason: 'مقدار فعلی با فیلد صریح منبع ساختاریافته تطبیق دارد؛ نقل‌قول منبع در بخش مدارک ثبت شده است.',
+        };
+      }
+      if (structuredSuggestions[field]) {
+        return {
+          field,
+          label: FIELD_LABELS[field],
+          status: 'needs_update' as const,
+          reason: 'منبع ساختاریافته مقدار صریحی برای این فیلد دارد؛ پیشنهاد زیر از همان مقدار استخراج شده است.',
+          suggestion: structuredSuggestions[field],
+        };
+      }
       if (!review) {
         return {
           field,
