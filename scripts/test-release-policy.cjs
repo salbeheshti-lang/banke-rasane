@@ -42,9 +42,12 @@ assert(roleSelectorStart >= 0 && roleSelectorEnd > roleSelectorStart, 'user role
 assert(roleSelector.includes("canManagePrivilegedRoles && <option value=\"manager\"") && page.includes("const canManagePrivilegedRoles = currentUser.role === 'manager' || currentUser.isSuperAdmin;"), 'the protected owner must retain manager-level role-management authority even if a stale profile carries role=admin');
 assert(!roleSelector.includes("currentUser.role === 'manager' && u.role === 'manager'"), 'manager must be able to change a non-super-admin manager account role repeatedly');
 assert(roleSelector.includes("currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin')"), 'admins must not be offered changes that the API rejects for manager/admin targets');
-assert(page.includes('window.prompt(`رمز جدید کاربر «${u.username}» (برای کپی انتخاب کنید):`, nextPassword)'), 'authorized user manager must see and be able to copy the newly reset password once');
+assert(page.includes('setResetPasswordResult({ username: u.username, password: nextPassword })') && page.includes('navigator.clipboard.writeText(resetPasswordResult.password)') && page.includes('رمز جدید آماده است'), 'authorized user manager must see and be able to copy the newly reset password once');
 assert(page.includes('رمز قبلی قابل بازیابی نیست؛ رمز جدید پس از بازنشانی نمایش داده می‌شود'), 'user details must clarify that existing passwords are not recoverable');
-assert(page.includes('plaintext is shown only to the authorized manager/admin') && page.includes('never sent back by the API or stored in the database'), 'plaintext password display must be limited to the reset moment and never persisted');
+assert(page.includes('Keep the new password in component memory only') && page.includes('این رمز در پایگاه داده یا سابقهٔ برنامه ذخیره نمی‌شود'), 'plaintext password display must be limited to the reset moment and never persisted');
+const favoritesRoute = read('src/app/api/central/v1/favorites/route.ts');
+assert(favoritesRoute.includes('authenticateCentralRequest(request)') && favoritesRoute.includes('WHERE user_id = ?') && favoritesRoute.includes('.bind(user.id, showNum'), 'saved programmes must be private to the authenticated user and cannot target another account');
+assert(page.includes("currentView === 'favorites'") && page.includes('favoriteNums.includes(show.num)') && page.includes('برنامه‌های ذخیره‌شده'), 'users must have a dedicated saved-programmes page and a detail-view save action');
 const resetButton = page.slice(page.indexOf('🔑 تنظیم رمز جدید') - 900, page.indexOf('🔑 تنظیم رمز جدید'));
 assert(!resetButton.includes("currentUser.role === 'manager' && u.role === 'manager'"), 'manager must be able to reset another non-owner manager password');
 assert(resetButton.includes("u.id !== currentUser.id && !u.isSuperAdmin"), 'password reset must remain unavailable for self and protected owner');

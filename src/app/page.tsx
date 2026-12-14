@@ -1011,18 +1011,6 @@ function HomeInner() {
     }
   }, [selectedShow]);
 
-  // Load the signed-in user's private saved-programme list from QA D1.
-  useEffect(() => {
-    if (!currentUser) return;
-    let cancelled = false;
-    api.getFavorites().then((items) => {
-      if (!cancelled) setFavoriteNums(items.map(Number).filter((num) => Number.isSafeInteger(num) && num > 0));
-    }).catch((error: any) => {
-      if (!cancelled) showToast(error?.message || 'دریافت برنامه‌های ذخیره‌شده ناموفق بود');
-    });
-    return () => { cancelled = true; };
-  }, [currentUser?.id, showToast]);
-
   const [editingShow, setEditingShow] = useState<TalkShow | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   // When the session expires (401), the centralized handler in api.ts fires a
@@ -1049,6 +1037,19 @@ function HomeInner() {
   const [viewStack, setViewStack] = useState<Array<{ view: typeof currentView; genre: Genre | null }>>([]);
   // Real authenticated user (null = logged out → show login screen)
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+
+  // Load the signed-in user's private saved-programme list from QA D1.
+  useEffect(() => {
+    if (!currentUser) return;
+    let cancelled = false;
+    api.getFavorites().then((items) => {
+      if (!cancelled) setFavoriteNums(items.map(Number).filter((num) => Number.isSafeInteger(num) && num > 0));
+    }).catch((error: any) => {
+      if (!cancelled) showToast(error?.message || 'دریافت برنامه‌های ذخیره‌شده ناموفق بود');
+    });
+    return () => { cancelled = true; };
+  }, [currentUser?.id, showToast]);
+
   // Settings modal (admin only)
   const [showSettings, setShowSettings] = useState(false);
   const [showUserProfile, setShowUserProfile] = useState(false);
