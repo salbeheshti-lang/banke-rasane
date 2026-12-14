@@ -99,10 +99,10 @@ function removeContradictedDecorAbsenceClaims(value: string, current: Record<str
     colors: /رنگ(?:‌ها)?|رنگ‌آمیزی|colors?/i,
     operationalCapacity: /ظرفیت|گنجایش|تعداد صندلی|operational capacity/i,
   };
-  return value.split(/(?<=[.!؟؛])\\s+|\\n+/).filter((sentence) => {
+  return value.split(/(?<=[.!؟؛])\s+|\\n+/).filter((sentence) => {
     if (!absenceClaim.test(sentence)) return true;
     return !presentFields.some((field) => labelPatterns[field].test(sentence));
-  }).join(' ').replace(/\\s+/g, ' ').trim();
+  }).join(' ').replace(/\s+/g, ' ').trim();
 }
 
 function hasUnsupportedDecorClaim(value: string): boolean {
