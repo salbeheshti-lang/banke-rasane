@@ -78,7 +78,7 @@ assert.ok(formatEvidenceGate, 'the programme-format evidence gate must exist');
 assert.doesNotMatch(formatEvidenceGate, /میزبان|مهمان|روزانه|weekday/i, 'generic host/guest mentions and broadcast frequency must not establish programme structure');
 
 
-assert.match(programAnalysis, /ایجاد\|افزودن\|طراحی\|تولید/, 'generic recommendations to create unspecified new segments must be rejected');
+assert.match(programAnalysis, /(?:ایجاد|افزودن|طراحی|تولید)/, 'generic recommendations to create unspecified new segments must be rejected');
 assert.match(programAnalysis, /quotedClaims\.some/, 'quoted segment names must be present in source evidence or submitted fields');
 assert.match(programAnalysis, /durations\.some/, 'numeric episode durations must be present in source evidence');
 assert.match(programAnalysis, /hasSourceTerm\(\/women\|female\|woman/, 'gender-framed editorial claims must be grounded in source evidence');
