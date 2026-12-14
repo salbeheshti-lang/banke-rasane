@@ -1471,7 +1471,7 @@ function HomeInner() {
               <div className="rounded-2xl p-8 text-center" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
                 <div className="text-4xl mb-3">☆</div>
                 <h3 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>هنوز برنامه‌ای ذخیره نکرده‌ای</h3>
-                <p className="text-sm mb-4" style={{ color: 'rgba(244,255,255,0.7)' }}>در جزئیات هر برنامه، گزینهٔ «ذخیره برای من» را بزن تا به این فهرست اضافه شود.</p>
+                <p className="text-sm mb-4" style={{ color: 'rgba(244,255,255,0.7)' }}>روی دکمهٔ «ذخیره برای من» در کارت هر برنامه یا در صفحهٔ جزئیات آن بزن تا به این فهرست اضافه شود.</p>
                 <button type="button" onClick={() => navigate('programs')} className="rounded-xl px-5 py-2.5 font-bold" style={{ background: 'rgba(16,185,129,0.18)', border: '1px solid rgba(110,231,183,0.35)', color: '#a7f3d0' }}>رفتن به آرشیو برنامه‌ها</button>
               </div>
             )}
@@ -2276,13 +2276,13 @@ function DrawerMenu({
                   }}
                   onMouseEnter={(e) => {
                     if (!isActive) {
-                      e.currentTarget.style.background = 'rgba(13, 124, 74, 0.06)';
-                      e.currentTarget.style.color = '#54D9C0';
+                      e.currentTarget.style.background = item.key === 'suggestions' ? 'rgba(217,119,6,.28)' : 'rgba(13, 124, 74, 0.16)';
+                      e.currentTarget.style.color = item.key === 'suggestions' ? '#fff7ed' : '#a7f3d0';
                     }
                   }}
                   onMouseLeave={(e) => {
                     if (!isActive) {
-                      e.currentTarget.style.background = 'transparent';
+                      e.currentTarget.style.background = item.key === 'suggestions' ? 'rgba(217,119,6,.16)' : 'rgba(255,255,255,.035)';
                       e.currentTarget.style.color = '#f0fdf4';
                     }
                   }}
@@ -9762,9 +9762,9 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
     } catch (error) {
       // Defaults if the endpoint is unreachable (e.g. older API service).
       setSettings({ enabled: true, adminViewAllowed: true });
-      setCanViewInbox(isSuperAdmin);
+      setCanViewInbox(isManager);
     }
-  }, [isSuperAdmin, currentUser.permissions]);
+  }, [isManager, currentUser.permissions]);
   useEffect(() => { Promise.resolve().then(() => { void loadSettings(); }); }, [loadSettings]);
 
   const load = useCallback(async () => {
