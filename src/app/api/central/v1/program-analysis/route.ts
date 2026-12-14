@@ -113,6 +113,14 @@ function removeContradictedDecorAbsenceClaims(value: string, current: Record<str
   }).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
 }
 
+function isActionableRecommendation(value: string): boolean {
+  if (!value) return false;
+  const genericAdvice = /(?:افزایش|گسترش|تقویت)\s+(?:استفاده\s+از\s+)?(?:حضور|فعالیت|تعامل|تعاملات)?\s*(?:در\s+)?شبکه(?:‌| )های اجتماعی|معرفی\s+موضوعات\s+جدید|افزایش\s+تنوع\s+موضوعی|جذب\s+بیشتر\s+مخاطب|تعامل\s+بیشتر\s+با\s+مخاطب|استفاده\s+از\s+مهمان(?:‌| )های\s+متنوع|بهبود\s+کیفیت\s+برنامه/i;
+  if (genericAdvice.test(value)) return false;
+  const concreteAnchor = /توضیحات|خلاصه|فرمت|قالب|ساختار|بخش|آیتم|موضوع|شبکه|کشور|دکور|چیدمان|عناصر|مصالح|رنگ|ظرفیت|مجری|میزبان|قسمت|منبع|مدرک/i;
+  return concreteAnchor.test(value);
+}
+
 function hasUnsupportedDecorClaim(value: string): boolean {
   return /دکور|چیدمان|استودیو|صحنه|مصالح|ظرفیت|نورپردازی|studio|stage set|set design|decor/i.test(value);
 }
@@ -446,7 +454,7 @@ export async function POST(request: NextRequest) {
     const productionAssessment = [registeredDecorSummary, modelProductionAssessment].filter(Boolean).join('\n\n');
     const recommendations = Array.isArray(parsed?.recommendations)
       ? parsed.recommendations.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 500), current as Record<string, unknown>))
-        .filter((value: string) => value && !copiesSourceText(value, sourceValues) &&
+        .filter((value: string) => value && isActionableRecommendation(value) && !copiesSourceText(value, sourceValues) &&
           (hasDecorEvidence || !hasUnsupportedDecorClaim(value))).slice(0, 5) : [];
     const warnings = [
       ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 400), current as Record<string, unknown>)).filter(Boolean) : []),
