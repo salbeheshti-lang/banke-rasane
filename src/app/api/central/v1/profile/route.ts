@@ -48,6 +48,10 @@ export async function PUT(request: Request) {
   if (!current) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const username = String(body.username ?? current.username).trim();
   if (!username || username.length > 64) return NextResponse.json({ error: 'نام کاربری نمی‌تواند خالی یا بیش از حد طولانی باشد' }, { status: 400 });
+  // Only the original system owner may change the login username, and only for their own account.
+  if (username !== String(current.username || '') && user.isSuperAdmin !== true) {
+    return NextResponse.json({ error: 'تغییر نام کاربری ورود فقط برای مدیر ارشد اصلی و فقط برای حساب خودش مجاز است' }, { status: 403 });
+  }
   const duplicate = await db.prepare('SELECT id FROM users WHERE username = ? AND id <> ? LIMIT 1')
     .bind(username, user.id).first();
   if (duplicate) return NextResponse.json({ error: 'این نام کاربری قبلاً استفاده شده است' }, { status: 409 });
