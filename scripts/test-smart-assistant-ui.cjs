@@ -35,9 +35,15 @@ assert.match(centralAssistant, /@cf\/meta\/llama-3\.3-70b-instruct-fp8-fast/, 'c
 assert.match(centralAssistant, /FIELD_EVIDENCE_TERMS/, 'decor and format evidence must be checked against field-specific vocabulary');
 assert.match(centralAssistant, /fieldTerms\.test/, 'a source quote must contain terms relevant to the field it is used to support');
 assert.match(centralAssistant, /value\.field === 'name' \? 3 : 12/, 'short exact programme titles must not be rejected by the prose evidence length threshold');
+assert.match(centralAssistant, /findStructuredLine/, 'the assistant must independently extract explicit fields from structured source text');
+assert.match(centralAssistant, /structuredMatches\.has\(field\)/, 'an exact current title or source value must be verifiable without relying on model-generated evidence');
+assert.match(centralAssistant, /structuredSuggestions\[field\]/, 'missing country, network or format values may be proposed only from explicit source fields');
+assert.match(centralAssistant, /networkIsPlaceholder/, 'generic source placeholders must not block a verified network suggestion');
 assert.match(centralAssistant, /خلاصه داستان، معرفی شخصیت‌ها، زندگی‌نامه، تاریخچه پخش و متن عمومی معرفی برنامه هرگز مدرک دکور نیست/, 'plot and biography text must never be accepted as decor evidence');
 assert.match(programAnalysis, /removeContradictedDecorAbsenceClaims/, 'narrative analysis must not claim a populated decor field is absent');
 assert.match(programAnalysis, /مقادیر ثبت‌شده در فرم آرشیو/, 'analysis must disclose the exact decor values it received before discussing uncertainty');
+assert.match(programAnalysis, /Guest\/host mentions and broadcast frequency/, 'guest mentions and broadcast frequency must not be treated as programme-format evidence');
+assert.doesNotMatch(programAnalysis, /میزبان\|مهمان\|آیتم\/i, 'generic host and guest mentions must not establish programme structure');
 
 
 process.stdout.write('PASS: Smart Assistant UI submits research evidence, shows citations, and applies suggestions only after approval.\n');
