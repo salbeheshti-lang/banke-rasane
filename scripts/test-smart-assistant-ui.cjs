@@ -42,6 +42,9 @@ assert.match(centralAssistant, /value\.field === 'name' \? 3 : 12/, 'short exact
 assert.match(centralAssistant, /findStructuredLine/, 'the assistant must independently extract explicit fields from structured source text');
 assert.match(centralAssistant, /structuredMatches\.has\(field\)/, 'an exact current title or source value must be verifiable without relying on model-generated evidence');
 assert.match(centralAssistant, /verifiedCurrentFields/, 'the no-model fallback must still verify exact title and structured source values');
+assert.match(centralAssistant, /FIELD_EVIDENCE_GUIDANCE/, 'missing model reviews must name the exact independent evidence required for each field');
+assert.match(centralAssistant, /missingReviewReason\(field, currentValue, acceptedFieldEvidence\)/, 'omitted model reviews must receive a field-specific, evidence-aware explanation');
+assert.doesNotMatch(centralAssistant, /مدل برای این فیلد ارزیابی معتبر ارائه نکرد/, 'generic missing-review fallback text must not return to the user');
 assert.match(centralAssistant, /sourcePlaceholder/, 'the no-model fallback must be able to replace a generic network placeholder');
 assert.match(centralAssistant, /episode structure/, 'the fallback must not mistake a generic media type for programme format');
 assert.match(centralAssistant, /structuredSuggestions\[field\]/, 'missing country, network or format values may be proposed only from explicit source fields');
