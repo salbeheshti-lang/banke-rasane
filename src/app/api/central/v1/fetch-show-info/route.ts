@@ -662,7 +662,8 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           text: [summary, ...factsList].filter(Boolean).join('\n').slice(0, 3500),
           evidenceNote: 'Structured entry from the public TVmaze catalogue; verify regional titles and dates against another source.',
         });
-        facts.tvmazeUrl = String(show.url);\n        facts.tvmazeMatchBasis = expectedId ? 'IMDb ID exact match' : 'Unique exact title';
+        facts.tvmazeUrl = String(show.url);
+        facts.tvmazeMatchBasis = expectedId ? 'IMDb ID exact match' : 'Unique exact title';
         if (show.type) facts.tvmazeType = String(show.type);
         if (Array.isArray(show.genres) && show.genres.length) facts.tvmazeGenres = show.genres.join(', ');
       }
@@ -1138,7 +1139,8 @@ export async function POST(request: NextRequest) {
       // it ever reaches the editor form.
       const researchTitle = String(showName || info.title || '').trim();
       if (researchTitle) {
-        const researchImdbId = String(info.imdbUrl || '').match(/\\btt\\d+\\b/i)?.[0] || '';\n        info.research = await fetchProgramResearch(researchTitle, researchImdbId);
+        const researchImdbId = String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
+        info.research = await fetchProgramResearch(researchTitle, researchImdbId);
         if (omdbEvidenceText) {
           info.research.sources.unshift({
             type: 'omdb_title_metadata',
@@ -1351,7 +1353,7 @@ export async function POST(request: NextRequest) {
       }
     }
     if (researchTitle) {
-      info.research = await fetchProgramResearch(researchTitle, isImdb ? imdbId : String(info.imdbUrl || '').match(/\\btt\\d+\\b/i)?.[0] || '');
+      info.research = await fetchProgramResearch(researchTitle, isImdb ? imdbId : String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '');
       if (omdbEvidenceText) {
         info.research.sources.unshift({
           type: 'omdb_title_metadata',
