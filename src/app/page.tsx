@@ -9744,6 +9744,7 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   const [message, setMessage] = useState('');
   const [submitFeedback, setSubmitFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [category, setCategory] = useState('پیشنهاد');
+  const [categoryOpen, setCategoryOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<Array<{ id: number; username: string; message: string; category: string; status: string; adminNote: string; createdAt: number }>>([]);
@@ -9842,9 +9843,15 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
           <div className="flex items-center gap-3 mb-2"><span className="text-2xl">✉️</span><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>ارسال پیام مستقیم به مدیر</h2></div>
           <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیام، پیشنهاد یا گزارش مشکل شما پس از ثبت، مستقیماً در صندوق مدیر سیستم قرار می‌گیرد. متن پیام فقط برای مدیران مجاز قابل مشاهده است.</p>
           <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-3 mb-3">
-            <select aria-label="موضوع درخواست" value={category} onChange={e => setCategory(e.target.value)} className="rounded-xl px-3 py-3 font-semibold" style={{ color: '#ffffff', background: '#073f3b', border: '1px solid rgba(110,231,183,.65)', minHeight: 48, colorScheme: 'dark', outlineColor: '#6ee7b7' }}>
-              <option value="پیشنهاد" style={{ color: '#ffffff', background: '#073f3b' }}>پیشنهاد قابلیت</option><option value="گزارش مشکل" style={{ color: '#ffffff', background: '#073f3b' }}>گزارش مشکل</option><option value="درخواست" style={{ color: '#ffffff', background: '#073f3b' }}>درخواست</option><option value="سایر" style={{ color: '#ffffff', background: '#073f3b' }}>سایر</option>
-            </select>
+            <div className="relative">
+              <button type="button" aria-label="موضوع درخواست" aria-haspopup="listbox" aria-expanded={categoryOpen} onClick={() => setCategoryOpen(open => !open)} className="w-full rounded-xl px-3 py-3 font-semibold flex items-center justify-between gap-3 text-right" style={{ color: '#ffffff', background: '#073f3b', border: '1px solid rgba(110,231,183,.75)', minHeight: 48, boxShadow: '0 4px 14px rgba(0,0,0,.16)' }}>
+                <span className="truncate">{category === 'پیشنهاد' ? 'پیشنهاد قابلیت' : category}</span>
+                <span aria-hidden="true" style={{ color: '#a7f3d0', fontSize: 13 }}>{categoryOpen ? '▲' : '▼'}</span>
+              </button>
+              {categoryOpen && <div role="listbox" aria-label="انتخاب موضوع درخواست" className="absolute z-50 top-full right-0 left-0 mt-2 overflow-hidden rounded-xl" style={{ background: '#052e2b', border: '1px solid rgba(110,231,183,.8)', boxShadow: '0 14px 32px rgba(0,0,0,.42)' }}>
+                {([{ value: 'پیشنهاد', label: 'پیشنهاد قابلیت' }, { value: 'گزارش مشکل', label: 'گزارش مشکل' }, { value: 'درخواست', label: 'درخواست' }, { value: 'سایر', label: 'سایر' }] as const).map(option => <button key={option.value} type="button" role="option" aria-selected={category === option.value} onClick={() => { setCategory(option.value); setCategoryOpen(false); }} className="w-full px-4 py-3 text-right font-semibold transition-colors" style={{ minHeight: 48, color: '#f0fdf4', background: category === option.value ? 'rgba(16,185,129,.28)' : '#052e2b', borderBottom: '1px solid rgba(255,255,255,.1)' }}>{option.label}{category === option.value ? '  ✓' : ''}</button>)}
+              </div>}
+            </div>
             <textarea value={message} onChange={e => setMessage(e.target.value)} rows={4} maxLength={5000} placeholder="پیام خود را اینجا بنویسید…" className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 112 }} />
           </div>
           {submitFeedback && <div role="status" className="mb-3 rounded-xl px-4 py-3 text-sm font-semibold" style={{ background: submitFeedback.type === 'success' ? 'rgba(16,185,129,.18)' : 'rgba(239,68,68,.16)', color: submitFeedback.type === 'success' ? '#a7f3d0' : '#fecaca', border: `1px solid ${submitFeedback.type === 'success' ? 'rgba(110,231,183,.45)' : 'rgba(252,165,165,.45)'}` }}>{submitFeedback.text}</div>}
