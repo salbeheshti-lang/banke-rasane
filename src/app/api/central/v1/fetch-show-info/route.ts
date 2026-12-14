@@ -670,6 +670,73 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     }
   } catch { /* continue with independent sources */ }
 
+  // Resolve the exact Wikidata item by the supplied IMDb ID before using
+  // any title-only entity search. This prevents same-name programmes from
+  // leaking their country, network or format into the requested record.
+  if (/^tt\\d+$/i.test(String(expectedImdbId || ''))) {
+    try {
+      const imdbId = String(expectedImdbId).trim();
+      const sparql = [
+        'SELECT ?item ?itemLabel ?itemDescription ?countryLabel ?networkLabel ?genreLabel WHERE {',
+        '?item wdt:P345 "' + imdbId + '".',
+        'OPTIONAL { ?item wdt:P17 ?country. }',
+        'OPTIONAL { ?item wdt:P449 ?network. }',
+        'OPTIONAL { ?item wdt:P136 ?genre. }',
+        'SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }',
+        '} LIMIT 12',
+      ].join(' ');
+      const endpoint = 'https://query.wikidata.org/sparql?query=' + encodeURIComponent(sparql);
+      const response = await fetchRetry(endpoint, {
+        headers: { 'User-Agent': UA, 'Accept': 'application/sparql-results+json' },
+        signal: AbortSignal.timeout(8000),
+      }, 1);
+      if (response) {
+        const payload = await response.json();
+        const bindings = Array.isArray(payload?.results?.bindings) ? payload.results.bindings : [];
+        const first = bindings[0];
+        const value = (key: string) => String(first?.[key]?.value || '').trim();
+        const uniqueValues = (key: string) => [...new Set(bindings.map((item: any) => String(item?.[key]?.value || '').trim()).filter(Boolean))];
+        const itemUri = value('item');
+        const title = value('itemLabel');
+        const description = value('itemDescription');
+        const countries = uniqueValues('countryLabel');
+        const networks = uniqueValues('networkLabel');
+        const genres = uniqueValues('genreLabel');
+        if (itemUri && title) {
+          const countryText = countries.length ? 'Country of origin: ' + countries.join(', ') : '';
+          const networkText = networks.length ? 'Network/platform: ' + networks.join(', ') : '';
+          const genreText = genres.length ? 'Genres: ' + genres.join(', ') : '';
+          const sourceText = [
+            'Title: ' + title,
+            description ? 'Description: ' + description : '',
+            countryText,
+            networkText,
+            genreText,
+            'IMDb ID: ' + imdbId,
+          ].filter(Boolean).join('\\n');
+          const itemId = itemUri.split('/').pop() || '';
+          const entityUrl = 'https://www.wikidata.org/wiki/' + itemId;
+          pushSource({
+            type: 'wikidata',
+            language: 'en',
+            title,
+            url: entityUrl,
+            domain: 'wikidata.org',
+            text: sourceText.slice(0, 3500),
+            evidenceNote: 'Wikidata entity resolved by exact IMDb identifier ' + imdbId + '; title-only matches are not used for this record.',
+          });
+          facts.wikidataUrl = entityUrl;
+          facts.wikidataImdbId = imdbId;
+          facts.wikidataTitle = title;
+          if (description) facts.wikidataDescription = description;
+          if (countries.length) facts.wikidataCountry = countries.join(', ');
+          if (networks.length) facts.wikidataNetwork = networks.join(', ');
+          if (genres.length) facts.wikidataGenres = genres.join(', ');
+        }
+      }
+    } catch { /* exact-ID Wikidata lookup is optional; never fall back to a different title */ }
+  }
+
   // Exact-title encyclopedia records in Persian or English.
   for (const lang of ['fa', 'en']) {
     try {
@@ -716,7 +783,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     } catch { /* encyclopedia unavailable: continue with other sources */ }
   }
 
-  for (const language of ['en', 'fa']) {
+  for (const language of expectedImdbId ? [] : ['en', 'fa']) {
     try {
       const endpoint = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(query)}&language=${language}&uselang=${language}&type=item&limit=5&format=json`;
       const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
