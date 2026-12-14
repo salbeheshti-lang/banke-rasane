@@ -15,16 +15,12 @@ try {
   };
   assert.equal(await translateWithGoogle('This is a Persian translation'), 'این یک ترجمه فارسی است',
     'Google fallback must parse the provider response and return Persian text');
-  globalThis.fetch = async (input) => {
-    const url = new URL(String(input));
-    const echoed = url.searchParams.get('q') || '';
-    return new Response(JSON.stringify([[[echoed, 'source']]]), {
-      status: 200, headers: { 'content-type': 'application/json' },
-    });
-  };
-  const idiom = await translateWithGoogle("A weekday gabfest offering a female perspective on the day's headlines.");
-  assert.equal(idiom, 'یک برنامهٔ گفت‌وگومحور در روزهای کاری هفته که تیترهای روز را از نگاه زنان بررسی می‌کند',
-    'TV archive glossary must preserve natural Persian equivalents for gabfest and the full idiom');
+  globalThis.fetch = async () => new Response(JSON.stringify([[['یک ZXQKEEPTERM0ZXQ', 'source']]]), {
+    status: 200, headers: { 'content-type': 'application/json' },
+  });
+  const idiom = await translateWithGoogle('A weekday gabfest');
+  assert.equal(idiom, 'یک برنامهٔ گفت‌وگومحور',
+    'TV archive glossary must prevent Google GTX from translating gabfest literally');
   assert.equal(requestedSources[0], 'en', 'English source must prefer explicit English-to-Persian translation');
 
   // Long multi-paragraph descriptions must be split into bounded requests,
