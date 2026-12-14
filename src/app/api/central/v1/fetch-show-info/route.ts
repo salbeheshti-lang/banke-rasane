@@ -673,15 +673,19 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   // Resolve the exact Wikidata item by the supplied IMDb ID before using
   // any title-only entity search. This prevents same-name programmes from
   // leaking their country, network or format into the requested record.
+  let wikidataWikipediaTitleEn = '';
+  let wikidataWikipediaTitleFa = '';
   if (/^tt\d+$/i.test(String(expectedImdbId || ''))) {
     try {
       const imdbId = String(expectedImdbId).trim();
       const sparql = [
-        'SELECT ?item ?itemLabel ?itemDescription ?countryLabel ?networkLabel ?genreLabel WHERE {',
+        'PREFIX schema: <http://schema.org/> SELECT ?item ?itemLabel ?itemDescription ?countryLabel ?networkLabel ?genreLabel ?enArticleTitle ?faArticleTitle WHERE {',
         '?item wdt:P345 "' + imdbId + '".',
         'OPTIONAL { ?item wdt:P17 ?country. }',
         'OPTIONAL { ?item wdt:P449 ?network. }',
         'OPTIONAL { ?item wdt:P136 ?genre. }',
+        'OPTIONAL { ?enArticle schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?enArticleTitle. }',
+        'OPTIONAL { ?faArticle schema:about ?item; schema:isPartOf <https://fa.wikipedia.org/>; schema:name ?faArticleTitle. }',
         'SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }',
         '} LIMIT 12',
       ].join(' ');
@@ -702,6 +706,8 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
         const countries = uniqueValues('countryLabel');
         const networks = uniqueValues('networkLabel');
         const genres = uniqueValues('genreLabel');
+        wikidataWikipediaTitleEn = value('enArticleTitle');
+        wikidataWikipediaTitleFa = value('faArticleTitle');
         if (itemUri && title) {
           const countryText = countries.length ? 'Country of origin: ' + countries.join(', ') : '';
           const networkText = networks.length ? 'Network/platform: ' + networks.join(', ') : '';
@@ -732,6 +738,8 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           if (countries.length) facts.wikidataCountry = countries.join(', ');
           if (networks.length) facts.wikidataNetwork = networks.join(', ');
           if (genres.length) facts.wikidataGenres = genres.join(', ');
+          if (wikidataWikipediaTitleEn) facts.wikidataWikipediaTitleEn = wikidataWikipediaTitleEn;
+          if (wikidataWikipediaTitleFa) facts.wikidataWikipediaTitleFa = wikidataWikipediaTitleFa;
         }
       }
     } catch { /* exact-ID Wikidata lookup is optional; never fall back to a different title */ }
@@ -747,20 +755,22 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
       if (!search) continue;
       const data = await search.json();
       const candidates = Array.isArray(data?.query?.search) ? data.query.search : [];
-      const page = candidates.find((item: any) => normalizeKey(String(item?.title || '')) === queryKey);
-      if (!page?.title) continue;
+      const exactTitleCandidate = candidates.find((item: any) => normalizeKey(String(item?.title || '')) === queryKey);
+      const linkedTitle = lang === 'en' ? wikidataWikipediaTitleEn : wikidataWikipediaTitleFa;
+      const pageTitle = linkedTitle || (expectedImdbId ? '' : String(exactTitleCandidate?.title || ''));
+      if (!pageTitle) continue;
       const summaryResponse = await fetchRetry(
-        `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page.title)}`,
+        `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(pageTitle)}`,
         { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1,
       );
       if (!summaryResponse) continue;
       const summary = await summaryResponse.json();
       const extract = String(summary?.extract || '').trim();
-      const url = String(summary?.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, '_'))}`);
-      const programmeFormat = await fetchWikipediaFormat(lang, String(page.title));
-      const programmeType = await fetchWikipediaInfoboxProgramType(lang, String(page.title));
+      const url = String(summary?.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`);
+      const programmeFormat = await fetchWikipediaFormat(lang, pageTitle);
+      const programmeType = await fetchWikipediaInfoboxProgramType(lang, pageTitle);
       if (programmeType) facts.wikipediaType = programmeType;
-      const programmeFormatSection = await fetchWikipediaSectionText(lang, String(page.title), [
+      const programmeFormatSection = await fetchWikipediaSectionText(lang, pageTitle, [
         'Format', 'Programme format', 'Program format', 'Format and structure', 'Format and production', 'Format and content',
       ]);
       if (programmeFormat) facts.wikipediaFormat = programmeFormat;
@@ -769,7 +779,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
         pushSource({
           type: 'wikipedia',
           language: lang,
-          title: String(summary?.title || page.title),
+          title: String(summary?.title || pageTitle),
           url,
           domain: lang + '.wikipedia.org',
           text: [programmeFormatSection, programmeFormat, extract].filter(Boolean).join('\n\n').slice(0, 5000),
