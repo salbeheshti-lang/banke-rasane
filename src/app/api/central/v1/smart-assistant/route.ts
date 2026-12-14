@@ -50,6 +50,37 @@ const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
 
 type FallbackEvidence = { field: FieldKey; source: string; note: string; quote: string };
 
+const FIELD_EVIDENCE_GUIDANCE: Record<FieldKey, string> = {
+  name: 'عنوان رسمی همان برنامه در IMDb، وب‌سایت تولیدکننده یا کاتالوگ معتبر',
+  descriptionFa: 'متن معرفی یا خلاصه رسمیِ همان برنامه برای سنجش دقت و پوشش توضیحات فارسی',
+  summary: 'خلاصه مستقل و مستقیم از منبع معتبر؛ نه صرفاً تکرار توضیحات فعلی',
+  category: 'ژانر یا دسته‌بندی صریح در کاتالوگ معتبر یا صفحه رسمی برنامه',
+  source: 'نام شبکه، پخش‌کننده یا بستر انتشار در مشخصات رسمی تولید یا کاتالوگ معتبر',
+  country: 'کشور تولید یا کشور مبدأ در فیلد صریح منبع معتبر',
+  format: 'شرح مستقیم قالب و روند قسمت، شامل بخش‌های تکرارشونده، ترتیب آیتم‌ها یا قواعد اجرای برنامه',
+  style: 'تصویر قابل انتساب به استودیوی همان برنامه یا شرح رسمی طراحی صحنه',
+  layout: 'تصویر واضح از نمای کلی صحنه یا شرح مستقیم چیدمان استودیوی همان برنامه',
+  elements: 'تصویر یا شرح مستقیم اجزای قابل مشاهده صحنه، مانند میز، صندلی، نمایشگر یا جایگاه',
+  materials: 'شرح فنی یا تصویر واضح و قابل بررسی از جنس مصالح و پوشش اجزای صحنه',
+  colors: 'تصویر معتبر و باکیفیت از صحنه با رنگ‌بندی قابل تشخیص',
+  operationalCapacity: 'مشخصات رسمی استودیو، تعداد صندلی یا ظرفیت اعلام‌شده؛ تصویر به‌تنهایی ظرفیت را ثابت نمی‌کند',
+};
+
+function missingReviewReason(
+  field: FieldKey,
+  currentValue: string,
+  acceptedEvidence?: { source: string; quote: string },
+): string {
+  const hasValue = !!currentValue.trim();
+  if (acceptedEvidence) {
+    return 'یک نقل‌قول قابل‌ردیابی از منبع پژوهشی دریافت شده، اما مدل ارزیابی مستقل این فیلد را تکمیل نکرده است. این نقل‌قول به‌تنهایی برای تأیید کفایت مقدار فعلی یا ساختن پیشنهاد کافی نیست؛ برای تصمیم قطعی، ' + FIELD_EVIDENCE_GUIDANCE[field] + ' لازم است.';
+  }
+  return hasValue
+    ? 'مقدار فعلی حفظ شد، اما در منابع دریافت‌شده مدرک مستقیم و قابل‌ردیابی برای سنجش صحت و کفایت آن پیدا نشد. مدرک موردنیاز: ' + FIELD_EVIDENCE_GUIDANCE[field] + '.'
+    : 'این فیلد در فرم خالی است و منبع فعلی مدرک مستقیم کافی برای تکمیل آن ندارد. برای پیشنهاد معتبر، ' + FIELD_EVIDENCE_GUIDANCE[field] + ' لازم است؛ از حدس‌زدن خودداری شد.';
+}
+
+
 const FIELD_EVIDENCE_TERMS: Partial<Record<FieldKey, RegExp>> = {
   format: /format|programme format|program format|episode structure|segment|round|interview|game|competition|talk show|talk-show|قالب|ساختار|بخش|مصاحبه|مسابقه|آیتم/i,
   style: /style|aesthetic|visual identity|decor style|modern|classic|traditional|industrial|minimalist|contemporary|سبک|مدرن|کلاسیک|سنتی|صنعتی|مینیمال|معاصر/i,
@@ -540,11 +571,12 @@ export async function POST(request: NextRequest) {
         };
       }
       if (!review) {
+        const acceptedFieldEvidence = evidence.find((item) => item.field === field);
         return {
           field,
           label: FIELD_LABELS[field],
           status: currentValue ? 'unverified' as const : 'missing' as const,
-          reason: 'مدل برای این فیلد ارزیابی معتبر ارائه نکرد؛ نتیجه قطعی نیست. برای بررسی، مدرک مستقل و قابل‌ردیابی لازم است.',
+          reason: missingReviewReason(field, currentValue, acceptedFieldEvidence),
         };
       }
       const hasEvidence = evidenceFields.has(field);
