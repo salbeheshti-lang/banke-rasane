@@ -466,8 +466,10 @@ export async function POST(request: NextRequest) {
       addStructuredEvidence('country', structuredCountry);
     }
     const structuredNetwork = findStructuredLine('source', /^(?:network(?:\\/platform)?|platform|channel|broadcaster)\\s*:\\s*(.+)$/i);
-    if (structuredNetwork && !cleanText(current.source)) addStructuredEvidence('source', structuredNetwork, structuredNetwork.value);
-    else if (structuredNetwork && normalizeQuote(cleanText(current.source)) === normalizeQuote(structuredNetwork.value)) addStructuredEvidence('source', structuredNetwork);
+    const currentNetwork = cleanText(current.source);
+    const networkIsPlaceholder = /^(?:متن|نامشخص|ثبت نشده|مشخص نیست|ندارد|unknown|n\/?a)$/i.test(currentNetwork);
+    if (structuredNetwork && (!currentNetwork || networkIsPlaceholder)) addStructuredEvidence('source', structuredNetwork, structuredNetwork.value);
+    else if (structuredNetwork && normalizeQuote(currentNetwork) === normalizeQuote(structuredNetwork.value)) addStructuredEvidence('source', structuredNetwork);
     const structuredFormat = findStructuredLine('format', /^(?:format|programme format|program format)\\s*:\\s*(.+)$/i);
     if (structuredFormat && !cleanText(current.format)) addStructuredEvidence('format', structuredFormat, structuredFormat.value);
     else addStructuredEvidence('format', structuredFormat);
