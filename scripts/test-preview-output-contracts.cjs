@@ -82,7 +82,7 @@ assert.ok(centralReportLogo.includes("hasCentralPermission(user, 'export_reports
 
 assert.ok(pdfClient.includes("pageBreak: 'after'"), 'Browser PDF retains its dedicated cover');
 assert.ok(pdfClient.includes('header: () =>') && pdfClient.includes('appLogoDataUrl') && pdfClient.includes('organizationLogoDataUrl'), 'Browser PDF header contains both official logos');
-assert.ok((pdfClient.match(/fit: \\[28, 18\\]/g) || []).length === 2 && pdfClient.includes('columnGap: 10'), 'PDF running header constrains both official logos to matching centered optical boxes');
+assert.ok(pdfClient.split('fit: [28, 18]').length === 3 && pdfClient.includes('columnGap: 10') && pdfRoute.includes('fit: [28, 18]') && pdfRoute.includes('columnGap: 10'), 'Browser and server PDF running headers constrain both official logos to matching centered optical boxes');
 assert.ok(pdfClient.includes('CLIENT_ORGANIZATION_FA') && pdfRoute.includes('CLIENT_BRANDING.organizationFa'), 'Browser and server PDF headers include the exact organization identity');
 assert.ok(serverAuth.includes('normalizeApiBase') && serverAuth.includes('https://${clean}'), 'Render Blueprint host references are normalized to an HTTPS API URL');
 assert.ok(pdfRoute.includes('getClientLogoDataUrl') && pdfRoute.includes('logoWhitePath'), 'Server PDF falls back to the official white organization logo when the color logo is unavailable');
