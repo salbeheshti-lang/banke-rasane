@@ -71,7 +71,7 @@ async function buildEvidenceFallback(
   const evidence: FallbackEvidence[] = [];
   const suggestions: Record<string, string> = {};
   const verifiedCurrentFields = new Set<FieldKey>();
-  const normalizeEvidenceValue = (value: string) => value.toLocaleLowerCase().replace(/\\s+/g, ' ').trim();
+  const normalizeEvidenceValue = (value: string) => value.toLocaleLowerCase().replace(/\s+/g, ' ').trim();
   const findLine = (field: FieldKey, pattern: RegExp) => {
     for (const source of sources) {
       if (!(FIELD_EVIDENCE_TYPES[field] || []).includes(String(source?.type || ''))) continue;
@@ -101,7 +101,7 @@ async function buildEvidenceFallback(
       evidence.push({ field, source: item.source, note: 'مقدار فعلی با فیلد صریح منبع ساختاریافته تطبیق دارد.', quote: item.quote });
       return;
     }
-    const sourcePlaceholder = field === 'source' && /^(?:متن|نامشخص|ثبت نشده|مشخص نیست|ندارد|unknown|n\\/?a)$/i.test(currentValue);
+    const sourcePlaceholder = field === 'source' && /^(?:متن|نامشخص|ثبت نشده|مشخص نیست|ندارد|unknown|n\/?a)$/i.test(currentValue);
     if (currentValue && !sourcePlaceholder) return;
     const proposal = cleanText(suggestedValue || item.value, field === 'descriptionFa' ? 5000 : 2000);
     if (!proposal) return;
