@@ -15,6 +15,8 @@ const cases = [
   [{ tvmazeType: 'Reality', tvmazeGenres: 'Game Show' }, 'مسابقه / رئالیتی‌شو', false],
   [{ imdbContentType: 'TVSeries', imdbGenres: 'Animation' }, 'سریال انیمیشنی', false],
   [{ tvmazeType: 'Talk Show' }, 'تاک‌شو', false],
+  [{ wikidataDescription: 'American talk show that aired on CBS' }, 'تاک‌شو', false],
+  [{ wikidataDescription: 'American reality television series' }, 'مسابقه / رئالیتی‌شو', false],
   [{ imdbContentType: 'series', imdbGenres: 'Talk Show, Comedy' }, 'تاک‌شو', false],
   [{ imdbContentType: 'series', imdbGenres: 'Reality-TV, Game Show' }, 'مسابقه / رئالیتی‌شو', false],
   [{ imdbContentType: 'TVSeries', imdbGenres: 'Drama' }, 'سریال تلویزیونی', false],
@@ -35,6 +37,7 @@ const legacyFetch = readFileSync(new URL('../src/app/api/fetch-show-info/route.t
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 for (const source of [centralFetch, legacyFetch]) {
   assert.ok(source.includes('applyProgramStructure(info)'), 'metadata import must classify from source evidence');
+  assert.ok(source.includes('wikidataDescription: evidence.wikidataDescription'), 'exact-title Wikidata description must contribute to structure classification when IMDb blocks genre metadata');
   assert.ok(source.includes('info.imdbContentType = String(record.Type)'), 'name-only OMDb import must pass the IMDb content type into the structure classifier');
   assert.ok(source.includes('info.imdbGenres = String(omdbRecord.Genre)') && source.includes('info.imdbContentType = String(omdbRecord.Type)'), 'exact IMDb ID fallback preserves OMDb genre/type evidence even when display genres were already populated');
   assert.ok(source.includes('info.genres = String(record.Genre)'), 'name-only OMDb import must pass IMDb genres into the structure classifier');
