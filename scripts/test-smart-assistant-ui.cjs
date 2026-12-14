@@ -7,6 +7,7 @@ const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'page.tsx'
 const assistant = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'smart-assistant', 'route.ts'), 'utf8');
 const centralAssistant = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'smart-assistant', 'route.ts'), 'utf8');
 const programAnalysis = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'program-analysis', 'route.ts'), 'utf8');
+const fetchShowInfo = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'fetch-show-info', 'route.ts'), 'utf8');
 
 assert.match(page, /fetchWithSessionRecovery\(usesCentralApi\(\) \? '\/api\/central\/v1\/smart-assistant' : '\/api\/smart-assistant'/, 'Add/Edit UI must use central D1 Smart Assistant on Cloudflare and preserve the legacy endpoint elsewhere');
 assert.match(page, /buildAssistantSourceInfo\(info, fetchUrl\)/, 'metadata research sources must be retained for assistant review');
@@ -39,6 +40,10 @@ assert.match(centralAssistant, /findStructuredLine/, 'the assistant must indepen
 assert.match(centralAssistant, /structuredMatches\.has\(field\)/, 'an exact current title or source value must be verifiable without relying on model-generated evidence');
 assert.match(centralAssistant, /structuredSuggestions\[field\]/, 'missing country, network or format values may be proposed only from explicit source fields');
 assert.match(centralAssistant, /networkIsPlaceholder/, 'generic source placeholders must not block a verified network suggestion');
+assert.match(fetchShowInfo, /fetchProgramResearch\(title: string, expectedImdbId = ''\)/, 'research resolver must accept the requested IMDb title ID');
+assert.match(fetchShowInfo, /show\?\.externals\?\.imdb[^\\n]*expectedId/, 'TV catalogue results must match the exact IMDb ID when one is available');
+assert.match(fetchShowInfo, /exactMatches\.length === 1/, 'ambiguous title-only TV catalogue matches must be rejected');
+assert.match(fetchShowInfo, /fetchProgramResearch\(researchTitle, isImdb \? imdbId/, 'IMDb URL research must carry the exact title ID into catalogue matching');
 assert.match(centralAssistant, /خلاصه داستان، معرفی شخصیت‌ها، زندگی‌نامه، تاریخچه پخش و متن عمومی معرفی برنامه هرگز مدرک دکور نیست/, 'plot and biography text must never be accepted as decor evidence');
 assert.match(programAnalysis, /removeContradictedDecorAbsenceClaims/, 'narrative analysis must not claim a populated decor field is absent');
 assert.match(programAnalysis, /مقادیر ثبت‌شده در فرم آرشیو/, 'analysis must disclose the exact decor values it received before discussing uncertainty');
