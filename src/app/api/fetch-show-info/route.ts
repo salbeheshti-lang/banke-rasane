@@ -574,6 +574,7 @@ function applyProgramStructure(info: Record<string, any>): void {
     tvmazeType: evidence.tvmazeType,
     tvmazeGenres: evidence.tvmazeGenres,
     wikipediaType: evidence.wikipediaType,
+    wikidataDescription: evidence.wikidataDescription,
   });
   // This is the broad programme form, never the archive's user-defined category.
   if (structure) {
