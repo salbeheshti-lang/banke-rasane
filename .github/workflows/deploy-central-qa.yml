@@ -3,7 +3,7 @@ name: Deploy central D1 QA Worker
 on:
   push:
     branches:
-      - fix/qa-reports-users-activity-2026-12-09
+      - fix/b2-qa-selective-sync-2026-12-13
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   deploy-qa:
-    if: github.ref == 'refs/heads/fix/qa-reports-users-activity-2026-12-09'
+    if: github.ref == 'refs/heads/fix/b2-qa-selective-sync-2026-12-13'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
@@ -30,9 +30,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/fix/qa-reports-users-activity-2026-12-09"
+          test "$GITHUB_REF" = "refs/heads/fix/b2-qa-selective-sync-2026-12-13"
           test -n "$CLOUDFLARE_API_TOKEN"
-          node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));if(c.name!=='bankresaneh-visual-preview-qa'||c.d1_databases?.[0]?.database_name!=='bankresaneh-central-qa'||c.d1_databases?.[0]?.database_id!=='aba67e74-fc32-4d6c-b24e-d63df652d733')throw Error('Refusing deployment: Wrangler config is not the approved isolated QA target');console.log('Verified QA Worker and QA D1 target.');"
+          node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));const q=c.env?.qa;const d=q?.d1_databases?.[0];if(c.name!=='bankresaneh-visual-preview'||c.d1_databases?.[0]?.database_id!=='4ee05a5f-ae95-4113-8b50-fc12e7b803ea'||q?.name!=='bankresaneh-visual-preview-qa'||d?.database_name!=='bankresaneh-central-qa'||d?.database_id!=='aba67e74-fc32-4d6c-b24e-d63df652d733'||q?.vars?.B2_BUCKET!=='bankresaneh-media-test'||q?.vars?.BANKRESANEH_DB_NAME!=='bankresaneh-central-qa')throw Error('Refusing deployment: explicit QA Worker, QA D1, or QA B2 target mismatch');console.log('Verified explicit QA Worker, QA D1 and QA B2 target; production root remains separate.');"
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -56,18 +56,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          existing="$(bunx wrangler secret list --config wrangler.jsonc)"
+          existing="$(bunx wrangler secret list --config wrangler.jsonc --env qa)"
           if printf '%s' "$existing" | grep -q 'BANKRESANEH_SOCIAL_ENCRYPTION_KEY'; then
             echo "Social encryption secret already exists; preserving it."
           else
             key="$(openssl rand -hex 32)"
-            printf '%s' "$key" | bunx wrangler secret put BANKRESANEH_SOCIAL_ENCRYPTION_KEY --config wrangler.jsonc
+            printf '%s' "$key" | bunx wrangler secret put BANKRESANEH_SOCIAL_ENCRYPTION_KEY --config wrangler.jsonc --env qa
             unset key
             echo "Created a new 256-bit QA-only social encryption secret."
           fi
 
       - name: Deploy QA Worker only
-        run: bunx wrangler deploy --config wrangler.jsonc
+        run: bunx wrangler deploy --config wrangler.jsonc --env qa
 
       - name: Verify live QA Worker and D1 health
         shell: bash
@@ -76,7 +76,7 @@ jobs:
           curl --fail --silent --show-error --retry 5 --retry-all-errors "$WORKER_URL/" -o /tmp/qa-root.html
           test -s /tmp/qa-root.html
           curl --fail --silent --show-error --retry 5 --retry-all-errors "$WORKER_URL/api/central/v1/health" -o /tmp/qa-health.json
-          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/qa-health.json','utf8'));if(h.status!=='ok'||h.provider!=='cloudflare-d1'||h.schemaVersion!==9||h.showsCount<1000)throw Error('QA D1 health check failed: '+JSON.stringify(h));console.log('QA D1 healthy; schema '+h.schemaVersion+'; '+h.showsCount+' shows; '+h.applicationTables+' application tables.');"
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/qa-health.json','utf8'));if(h.status!=='ok'||h.provider!=='cloudflare-d1'||h.schemaVersion<10||h.showsCount<1000)throw Error('QA D1 health check failed: '+JSON.stringify(h));console.log('QA D1 healthy; schema '+h.schemaVersion+'; '+h.showsCount+' shows; '+h.applicationTables+' application tables.');"
           code="$(curl --silent --show-error -o /tmp/qa-unauthorized.json -w '%{http_code}' "$WORKER_URL/api/central/v1/shows")"
           test "$code" = "401"
           echo "Unauthenticated archive access correctly rejected (401)."
