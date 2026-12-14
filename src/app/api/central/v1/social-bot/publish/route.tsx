@@ -225,8 +225,8 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   const image = new ImageResponse(
     <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'radial-gradient(circle at 86% 22%, rgba(72,220,166,0.10), transparent 38%), radial-gradient(circle at 8% 86%, rgba(15,90,105,0.18), transparent 44%), linear-gradient(135deg, #08291e 0%, #0d7c4a 52%, #061a17 100%)', overflow: 'hidden', fontFamily: 'Vazirmatn' }}>
       {hasArtwork ? <>
-        <img src={artworkData} style={{ position: 'absolute', inset: -18, width: 'calc(100% + 36px)', height: 'calc(100% + 36px)', objectFit: 'cover', opacity: 0.72, filter: 'blur(22px) brightness(0.62)' }} />
-        <img src={artworkData} style={{ position: 'absolute', inset: '6% 3%', width: '94%', height: '88%', objectFit: 'contain' }} />
+        <img src={artworkData} style={{ position: 'absolute', top: '-5%', left: '-5%', width: '110%', height: '110%', objectFit: 'cover', opacity: 0.72, filter: 'blur(22px) brightness(0.62)' }} />
+        <img src={artworkData} style={{ position: 'absolute', top: '6%', left: '3%', width: '94%', height: '88%', objectFit: 'contain' }} />
       </> : null}
       {!hasArtwork ? <div style={{ position: 'absolute', top: 0, bottom: 0, left: 90, right: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFF3C4', fontSize: 68, fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
       <div style={{ position: 'absolute', inset: Math.max(5, Math.round(9 * scale)), border: Math.max(1, Math.round(2 * scale)) + 'px solid #D6AE52', display: 'flex' }} />
