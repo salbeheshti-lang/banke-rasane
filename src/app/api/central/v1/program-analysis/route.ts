@@ -99,7 +99,7 @@ function removeContradictedDecorAbsenceClaims(value: string, current: Record<str
     colors: /رنگ(?:‌ها)?|رنگ‌آمیزی|colors?/i,
     operationalCapacity: /ظرفیت|گنجایش|تعداد صندلی|operational capacity/i,
   };
-  return value.split(/(?<=[.!؟؛])\s+|\\n+/).filter((sentence) => {
+  return value.split(/(?<=[.!؟؛])\s+|\n+/).filter((sentence) => {
     if (!absenceClaim.test(sentence)) return true;
     return !presentFields.some((field) => labelPatterns[field].test(sentence));
   }).join(' ').replace(/\s+/g, ' ').trim();
@@ -382,7 +382,7 @@ export async function POST(request: NextRequest) {
           .map((item) => DECOR_FIELD_LABELS[item.field] + ' «' + item.value + '»')
           .join('؛ ') + '. این موارد داده‌های ثبت‌شده‌اند و صحت مستقل آن‌ها در این تحلیل تأیید نشده است.'
       : '';
-    const productionAssessment = [registeredDecorSummary, modelProductionAssessment].filter(Boolean).join('\\n\\n');
+    const productionAssessment = [registeredDecorSummary, modelProductionAssessment].filter(Boolean).join('\n\n');
     const recommendations = Array.isArray(parsed?.recommendations)
       ? parsed.recommendations.map((v: unknown) => removeContradictedDecorAbsenceClaims(safeText(v, 500), current as Record<string, unknown>))
         .filter((value: string) => value && !copiesSourceText(value, sourceValues) &&
