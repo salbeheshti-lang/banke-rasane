@@ -673,7 +673,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   // Resolve the exact Wikidata item by the supplied IMDb ID before using
   // any title-only entity search. This prevents same-name programmes from
   // leaking their country, network or format into the requested record.
-  if (/^tt\\d+$/i.test(String(expectedImdbId || ''))) {
+  if (/^tt\d+$/i.test(String(expectedImdbId || ''))) {
     try {
       const imdbId = String(expectedImdbId).trim();
       const sparql = [
@@ -713,7 +713,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
             networkText,
             genreText,
             'IMDb ID: ' + imdbId,
-          ].filter(Boolean).join('\\n');
+          ].filter(Boolean).join('\n');
           const itemId = itemUri.split('/').pop() || '';
           const entityUrl = 'https://www.wikidata.org/wiki/' + itemId;
           pushSource({
