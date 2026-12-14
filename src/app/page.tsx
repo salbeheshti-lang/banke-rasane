@@ -11180,8 +11180,13 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
     if (nextPassword === null) return;
     if (nextPassword.length < 8) { showToast('رمز عبور باید حداقل ۸ نویسه باشد'); return; }
     if (!window.confirm(`رمز عبور کاربر «${u.username}» بازنشانی شود؟ نشست‌های فعال او باطل خواهند شد.`)) return;
-    try { await api.updateUser(u.id, { newPassword: nextPassword }); showToast(`رمز عبور «${u.username}» تغییر کرد؛ برای امنیت، رمز قبلی قابل بازیابی یا نمایش نیست`); }
-    catch (e: any) { showToast(e?.message || 'بازنشانی رمز عبور ناموفق بود'); }
+    try {
+      await api.updateUser(u.id, { newPassword: nextPassword });
+      showToast(`رمز عبور «${u.username}» با موفقیت بازنشانی شد`);
+      // The plaintext is shown only to the authorized manager/admin who just set it.
+      // It is never sent back by the API or stored in the database.
+      window.prompt(`رمز جدید کاربر «${u.username}» (برای کپی انتخاب کنید):`, nextPassword);
+    } catch (e: any) { showToast(e?.message || 'بازنشانی رمز عبور ناموفق بود'); }
   };
 
   // The protected owner is always a manager, even if a stale/raw profile still carries role=admin.
@@ -11456,7 +11461,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                   <div className="text-xs mt-2 leading-6 flex flex-wrap gap-x-4 gap-y-1.5" style={{ color: 'rgba(244, 255, 255, 0.62)' }}>
                     <span>آخرین ورود: {u.lastSeen ? new Date(u.lastSeen * 1000).toLocaleString('fa-IR') : 'ثبت نشده'}</span>
                     <span>ایجاد حساب: {u.createdAt ? new Date(u.createdAt * 1000).toLocaleDateString('fa-IR') : 'نامشخص'}</span>
-                    <span style={{ color: 'rgba(244,255,255,0.62)' }}>رمز عبور: •••••••• (ذخیره امن؛ قابل نمایش نیست)</span>
+                    <span style={{ color: 'rgba(244,255,255,0.62)' }}>رمز قبلی قابل بازیابی نیست؛ رمز جدید پس از بازنشانی نمایش داده می‌شود</span>
                     <span style={{ color: u.online ? '#6ee7b7' : 'rgba(244,255,255,0.45)' }}>{u.online ? '● آنلاین' : '○ آفلاین'}</span>
                   </div>
                   {u.permissions && u.permissions.length > 0 && u.role === 'admin' && !u.isSuperAdmin && (
