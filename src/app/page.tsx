@@ -11184,6 +11184,8 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
     catch (e: any) { showToast(e?.message || 'بازنشانی رمز عبور ناموفق بود'); }
   };
 
+  // The protected owner is always a manager, even if a stale/raw profile still carries role=admin.
+  const canManagePrivilegedRoles = currentUser.role === 'manager' || currentUser.isSuperAdmin;
   const roleLabel: Record<string, string> = { admin: 'ادمین', manager: 'مدیر', viewer: 'کاربر مشاهده‌گر' };
   const filteredUsers = useMemo(() => {
     const query = userSearch.trim().toLocaleLowerCase();
@@ -11467,7 +11469,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                 <select
                   value={u.role}
                   onChange={(e) => handleChangeRole(u, e.target.value)}
-                  disabled={u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))}
+                  disabled={u.id === currentUser.id || u.isSuperAdmin || (!canManagePrivilegedRoles && currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))}
                   style={{
                     background: 'rgba(255, 255, 255, 0.1)',
                     border: '1px solid rgba(255, 255, 255, 0.25)',
@@ -11477,13 +11479,13 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     color: '#f0fdf4',
                     outline: 'none',
                     fontFamily: 'inherit',
-                    cursor: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))) ? 'not-allowed' : 'pointer',
-                    opacity: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))) ? 0.6 : 1,
+                    cursor: (u.id === currentUser.id || u.isSuperAdmin || (!canManagePrivilegedRoles && currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))) ? 'not-allowed' : 'pointer',
+                    opacity: (u.id === currentUser.id || u.isSuperAdmin || (!canManagePrivilegedRoles && currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))) ? 0.6 : 1,
                   }}
-                  title={u.isSuperAdmin ? t('settings.users.cannotChangeSuper') : u.id === currentUser.id ? 'نمی‌توانید نقش خودتان را تغییر دهید' : (currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin')) ? 'تغییر نقش ادمین و مدیر فقط در اختیار مدیر است' : 'تغییر نقش'}
+                  title={u.isSuperAdmin ? t('settings.users.cannotChangeSuper') : u.id === currentUser.id ? 'نمی‌توانید نقش خودتان را تغییر دهید' : (!canManagePrivilegedRoles && currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin')) ? 'تغییر نقش ادمین و مدیر فقط در اختیار مدیر است' : 'تغییر نقش'}
                 >
                   <option value="viewer" style={{ background: '#0a1f14', color: '#f0fdf4' }}>بیننده</option>
-                  {currentUser.role === 'manager' && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>}
+                  {canManagePrivilegedRoles && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>}
                   <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین</option>
                 </select>
                 {/* Suspend/Activate button — only for admins, not for super admin or self */}
