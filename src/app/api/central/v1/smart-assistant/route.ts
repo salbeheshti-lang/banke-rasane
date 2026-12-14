@@ -418,7 +418,7 @@ export async function POST(request: NextRequest) {
         if (!(FIELD_EVIDENCE_TYPES[field] || []).includes(String(source?.type || ''))) continue;
         const sourceUrl = normalizeEvidenceUrl(source?.url);
         if (!sourceUrl || !allowedEvidenceUrls.has(sourceUrl)) continue;
-        for (const line of cleanText(source?.text, 6000).split(/\\r?\\n/)) {
+        for (const line of cleanText(source?.text, 6000).split(/\r?\n/)) {
           const match = line.trim().match(pattern);
           if (match?.[1]) return {
             value: cleanText(match[1], 3500),
@@ -443,9 +443,9 @@ export async function POST(request: NextRequest) {
         structuredSuggestions[field] = localizedValue;
       }
     };
-    const structuredTitle = findStructuredLine('name', /^(?:title|name)\\s*:\\s*(.+)$/i);
+    const structuredTitle = findStructuredLine('name', /^(?:title|name)\s*:\s*(.+)$/i);
     addStructuredEvidence('name', structuredTitle);
-    const structuredCountry = findStructuredLine('country', /^(?:country(?: of origin)?|origin country)\\s*:\\s*(.+)$/i);
+    const structuredCountry = findStructuredLine('country', /^(?:country(?: of origin)?|origin country)\s*:\s*(.+)$/i);
     if (structuredCountry && !cleanText(current.country)) {
       const countryTranslations: Record<string, string> = {
         'united states': 'ایالات متحده آمریکا',
@@ -465,12 +465,12 @@ export async function POST(request: NextRequest) {
     } else {
       addStructuredEvidence('country', structuredCountry);
     }
-    const structuredNetwork = findStructuredLine('source', /^(?:network(?:\\/platform)?|platform|channel|broadcaster)\\s*:\\s*(.+)$/i);
+    const structuredNetwork = findStructuredLine('source', /^(?:network(?:\/platform)?|platform|channel|broadcaster)\s*:\s*(.+)$/i);
     const currentNetwork = cleanText(current.source);
     const networkIsPlaceholder = /^(?:متن|نامشخص|ثبت نشده|مشخص نیست|ندارد|unknown|n\/?a)$/i.test(currentNetwork);
     if (structuredNetwork && (!currentNetwork || networkIsPlaceholder)) addStructuredEvidence('source', structuredNetwork, structuredNetwork.value);
     else if (structuredNetwork && normalizeQuote(currentNetwork) === normalizeQuote(structuredNetwork.value)) addStructuredEvidence('source', structuredNetwork);
-    const structuredFormat = findStructuredLine('format', /^(?:format|programme format|program format)\\s*:\\s*(.+)$/i);
+    const structuredFormat = findStructuredLine('format', /^(?:format|programme format|program format)\s*:\s*(.+)$/i);
     if (structuredFormat && !cleanText(current.format)) addStructuredEvidence('format', structuredFormat, structuredFormat.value);
     else addStructuredEvidence('format', structuredFormat);
 
