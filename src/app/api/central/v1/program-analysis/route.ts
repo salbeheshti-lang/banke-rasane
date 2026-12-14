@@ -439,9 +439,9 @@ export async function POST(request: NextRequest) {
       .map((field) => ({ field, value: safeText(current[field], 1600) }))
       .filter((item) => item.value);
     const registeredDecorSummary = registeredDecorValues.length
-      ? 'مقادیر ثبت‌شده در فرم آرشیو: ' + registeredDecorValues
+      ? 'مقادیر دریافتی از فرم در زمان تحلیل: ' + registeredDecorValues
           .map((item) => DECOR_FIELD_LABELS[item.field] + ' «' + item.value + '»')
-          .join('؛ ') + '. این موارد داده‌های ثبت‌شده‌اند و صحت مستقل آن‌ها در این تحلیل تأیید نشده است.'
+          .join('؛ ') + '. این‌ها snapshot فرم هنگام اجرای تحلیل هستند؛ صحت مستقل آن‌ها تأیید نشده و ممکن است با آخرین نسخه ذخیره‌شده در آرشیو تفاوت داشته باشند.'
       : '';
     const productionAssessment = [registeredDecorSummary, modelProductionAssessment].filter(Boolean).join('\n\n');
     const recommendations = Array.isArray(parsed?.recommendations)
