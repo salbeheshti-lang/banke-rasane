@@ -44,6 +44,8 @@ for (const source of [centralFetch, legacyFetch]) {
   assert.ok(source.includes('info.genres = String(record.Genre)'), 'name-only OMDb import must pass IMDb genres into the structure classifier');
   assert.ok(!source.includes('info._formatSectionText'), 'Wikipedia format prose must not be copied into the structure field or description');
 }
+const posterGallery = page.slice(page.indexOf('title="تصاویر معرفی و پوستر برنامه"'), page.indexOf('/* Tags editor'));
+assert.ok(posterGallery.includes("format: prev.format || info.format || ''"), 'IMDb programme structure must also merge when a link is imported from the programme poster gallery');
 assert.ok(page.includes('تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و...'), 'the form must describe broad content structure');
 assert.ok(!page.includes("'category', 'country', 'operationalCapacity', 'format'"), 'archive category and detected structure must not be translated');
 console.log('PASS programme structure inference: IMDb, TVmaze, Wikipedia evidence; category taxonomy remains separate.');
