@@ -588,6 +588,7 @@ function applyProgramStructure(info: Record<string, any>): void {
   const structure = inferProgramStructure({
     imdbContentType: info.imdbContentType,
     imdbGenres: info.imdbGenres || info.genres,
+    imdbDescription: info.description,
     tvmazeType: evidence.tvmazeType,
     tvmazeGenres: evidence.tvmazeGenres,
     wikipediaType: evidence.wikipediaType,

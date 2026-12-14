@@ -16,6 +16,7 @@ const cases = [
   [{ imdbContentType: 'TVSeries', imdbGenres: 'Animation' }, 'سریال انیمیشنی', false],
   [{ tvmazeType: 'Talk Show' }, 'تاک‌شو', false],
   [{ wikidataDescription: 'American talk show that aired on CBS' }, 'تاک‌شو', false],
+  [{ imdbDescription: "A weekday gabfest offering a female perspective on the day's headlines." }, 'تاک‌شو', false],
   [{ wikidataDescription: 'American reality television series' }, 'مسابقه / رئالیتی‌شو', false],
   [{ imdbContentType: 'series', imdbGenres: 'Talk Show, Comedy' }, 'تاک‌شو', false],
   [{ imdbContentType: 'series', imdbGenres: 'Reality-TV, Game Show' }, 'مسابقه / رئالیتی‌شو', false],

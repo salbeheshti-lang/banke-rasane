@@ -15,6 +15,9 @@ try {
   };
   assert.equal(await translateWithGoogle('This is a Persian translation'), 'این یک ترجمه فارسی است',
     'Google fallback must parse the provider response and return Persian text');
+  const idiom = await translateWithGoogle("A weekday gabfest offering a female perspective on the day's headlines.");
+  assert.equal(idiom, 'یک برنامهٔ گفت‌وگومحور در روزهای کاری هفته که تیترهای روز را از نگاه زنان بررسی می‌کند',
+    'TV archive glossary must prevent Google GTX from translating gabfest literally');
   assert.equal(requestedSources[0], 'en', 'English source must prefer explicit English-to-Persian translation');
 
   // Long multi-paragraph descriptions must be split into bounded requests,

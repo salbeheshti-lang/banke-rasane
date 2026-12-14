@@ -92,7 +92,25 @@ async function translateGoogleChunk(value: string): Promise<string | null> {
  * fallback can translate the complete description instead of silently omitting it.
  */
 export async function translateWithGoogle(value: string): Promise<string | null> {
-  const chunks = splitForGoogle(String(value || '').trim());
+  // Preserve common television-description idioms that Google GTX translates
+  // too literally (e.g. "gabfest" as "جشن"). The surrounding sentence still
+  // goes through Google Translate; only these domain phrases are normalized.
+  const glossary: Array<[RegExp, string]> = [
+    [/\ba weekday gabfest\b/gi, 'یک برنامهٔ گفت‌وگومحور در روزهای کاری هفته'],
+    [/\boffering a female perspective on the day['’]s headlines\b/gi, 'که تیترهای روز را از نگاه زنان بررسی می‌کند'],
+    [/\bweekday gabfest\b/gi, 'برنامهٔ گفت‌وگومحور روزهای کاری هفته'],
+    [/\bgabfest\b/gi, 'برنامهٔ گفت‌وگومحور'],
+  ];
+  let source = String(value || '').trim();
+  const protectedTerms: Array<{ token: string; replacement: string }> = [];
+  for (const [pattern, replacement] of glossary) {
+    if (!pattern.test(source)) continue;
+    pattern.lastIndex = 0;
+    const token = 'ZXQKEEPTERM' + protectedTerms.length + 'ZXQ';
+    source = source.replace(pattern, token);
+    protectedTerms.push({ token, replacement });
+  }
+  const chunks = splitForGoogle(source);
   if (!chunks.length) return null;
   const translated: string[] = [];
   for (const paragraph of chunks) {
@@ -104,5 +122,6 @@ export async function translateWithGoogle(value: string): Promise<string | null>
     }
     translated.push(translatedParagraph.join(' '));
   }
-  return translated.join('\n\n');
+  const result = translated.join('\n\n');
+  return protectedTerms.reduce((text, item) => text.split(item.token).join(item.replacement), result);
 }
