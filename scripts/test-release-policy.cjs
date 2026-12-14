@@ -33,6 +33,8 @@ assert(!fs.existsSync(path.join(__dirname, '..', 'render.yaml')), 'Render deploy
 assert(wranglerConfig.includes('bankresaneh-central-qa') && wranglerConfig.includes('BANKRESANEH_DB'), 'QA Worker must bind directly to central QA D1');
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'QA Worker must not proxy API traffic to Render');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
+assert(centralUsersApi.includes("if (Number(target.is_super_admin || 0) === 1) return jsonError('حساب مالک سامانه ثابت و غیرقابل تغییر از بخش مدیریت کاربران است', 403)"), 'the system owner account must be immutable for all user-admin updates, including manager actors');
+assert(centralUsersApi.includes("if (target.is_super_admin === 1) return jsonError('مدیر اصلی قابل حذف نیست', 403)"), 'the system owner account must not be deletable');
 const roleSelectorStart = page.indexOf('{/* Role selector — manager can repeatedly change every non-super-admin account; admins cannot alter admin/manager roles. */}');
 const roleSelectorEnd = page.indexOf('{/* Suspend/Activate button', roleSelectorStart);
 const roleSelector = page.slice(roleSelectorStart, roleSelectorEnd);
