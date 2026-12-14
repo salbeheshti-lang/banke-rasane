@@ -9842,15 +9842,15 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
           <div className="flex items-center gap-3 mb-2"><span className="text-2xl">✉️</span><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>ارسال پیام مستقیم به مدیر</h2></div>
           <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیام، پیشنهاد یا گزارش مشکل شما پس از ثبت، مستقیماً در صندوق مدیر سیستم قرار می‌گیرد. متن پیام فقط برای مدیران مجاز قابل مشاهده است.</p>
           <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-3 mb-3">
-            <select value={category} onChange={e => setCategory(e.target.value)} className="rounded-xl px-3 py-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 48 }}>
-              <option value="پیشنهاد">پیشنهاد قابلیت</option><option value="گزارش مشکل">گزارش مشکل</option><option value="درخواست">درخواست</option><option value="سایر">سایر</option>
+            <select aria-label="موضوع درخواست" value={category} onChange={e => setCategory(e.target.value)} className="rounded-xl px-3 py-3 font-semibold" style={{ color: '#ffffff', background: '#073f3b', border: '1px solid rgba(110,231,183,.65)', minHeight: 48, colorScheme: 'dark', outlineColor: '#6ee7b7' }}>
+              <option value="پیشنهاد" style={{ color: '#ffffff', background: '#073f3b' }}>پیشنهاد قابلیت</option><option value="گزارش مشکل" style={{ color: '#ffffff', background: '#073f3b' }}>گزارش مشکل</option><option value="درخواست" style={{ color: '#ffffff', background: '#073f3b' }}>درخواست</option><option value="سایر" style={{ color: '#ffffff', background: '#073f3b' }}>سایر</option>
             </select>
             <textarea value={message} onChange={e => setMessage(e.target.value)} rows={4} maxLength={5000} placeholder="پیام خود را اینجا بنویسید…" className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 112 }} />
           </div>
           {submitFeedback && <div role="status" className="mb-3 rounded-xl px-4 py-3 text-sm font-semibold" style={{ background: submitFeedback.type === 'success' ? 'rgba(16,185,129,.18)' : 'rgba(239,68,68,.16)', color: submitFeedback.type === 'success' ? '#a7f3d0' : '#fecaca', border: `1px solid ${submitFeedback.type === 'success' ? 'rgba(110,231,183,.45)' : 'rgba(252,165,165,.45)'}` }}>{submitFeedback.text}</div>}
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <span className="text-xs" style={{ color: '#b6e8d7' }}>{message.length.toLocaleString('fa-IR')} / ۵۰۰۰</span>
-            <button type="button" disabled={sending || message.trim().length < 8} onClick={() => void submit()} className="rounded-xl px-6 py-3 font-bold disabled:opacity-50" style={{ color: '#052e24', background: '#6ee7b7', minHeight: 48 }}>{sending ? 'در حال ارسال…' : 'ارسال پیام به مدیر'}</button>
+            <button type="button" disabled={sending} onClick={() => void submit()} className="rounded-xl px-6 py-3 font-bold disabled:opacity-60" style={{ color: '#052e24', background: sending ? '#9ca3af' : '#6ee7b7', minHeight: 48, cursor: sending ? 'wait' : 'pointer' }}>{sending ? 'در حال ارسال…' : 'ارسال پیام به مدیر'}</button>
           </div>
         </section>
       )}
