@@ -70,6 +70,8 @@ async function buildEvidenceFallback(
   const sources = Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [];
   const evidence: FallbackEvidence[] = [];
   const suggestions: Record<string, string> = {};
+  const verifiedCurrentFields = new Set<FieldKey>();
+  const normalizeEvidenceValue = (value: string) => value.toLocaleLowerCase().replace(/\\s+/g, ' ').trim();
   const findLine = (field: FieldKey, pattern: RegExp) => {
     for (const source of sources) {
       if (!(FIELD_EVIDENCE_TYPES[field] || []).includes(String(source?.type || ''))) continue;
@@ -83,18 +85,47 @@ async function buildEvidenceFallback(
   const title = findLine('name', /^(?:title|name)\s*:\s*(.+)$/i);
   const country = findLine('country', /^(?:country(?: of origin)?|origin country)\s*:\s*(.+)$/i);
   const network = findLine('source', /^(?:network(?:\/platform)?|platform|channel|broadcaster)\s*:\s*(.+)$/i);
-  const format = findLine('format', /^(?:format|programme format|program format|type)\s*:\s*(.+)$/i);
+  const format = findLine('format', /^(?:format|programme format|program format|episode structure)\s*:\s*(.+)$/i);
   const plot = findLine('descriptionFa', /^(?:plot|description|overview|summary)\s*:\s*(.+)$/i);
 
-  const addSuggestion = (field: FieldKey, item: { value: string; source: string; quote: string } | null, note: string) => {
-    if (!item?.value || !item.source || item.quote.length < 12 || cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000)) return;
-    suggestions[field] = item.value;
+  const addSuggestion = (
+    field: FieldKey,
+    item: { value: string; source: string; quote: string } | null,
+    note: string,
+    suggestedValue?: string,
+  ) => {
+    if (!item?.value || !item.source || item.quote.length < 12) return;
+    const currentValue = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
+    if (currentValue && normalizeEvidenceValue(currentValue) === normalizeEvidenceValue(item.value)) {
+      verifiedCurrentFields.add(field);
+      evidence.push({ field, source: item.source, note: 'مقدار فعلی با فیلد صریح منبع ساختاریافته تطبیق دارد.', quote: item.quote });
+      return;
+    }
+    const sourcePlaceholder = field === 'source' && /^(?:متن|نامشخص|ثبت نشده|مشخص نیست|ندارد|unknown|n\\/?a)$/i.test(currentValue);
+    if (currentValue && !sourcePlaceholder) return;
+    const proposal = cleanText(suggestedValue || item.value, field === 'descriptionFa' ? 5000 : 2000);
+    if (!proposal) return;
+    suggestions[field] = proposal;
     evidence.push({ field, source: item.source, note, quote: item.quote });
   };
   addSuggestion('name', title, 'نام دقیق از فیلد عنوانِ منبع ساختاریافته استخراج شد.');
-  addSuggestion('country', country, 'کشور فقط از فیلد صریح کشور یا کشور مبدأ پیشنهاد شده است.');
-  addSuggestion('source', network, 'شبکه یا بستر پخش از فیلد صریح منبع استخراج شد.');
-  addSuggestion('format', format, 'قالب یا نوع برنامه از فیلد صریح منبع استخراج شد.');
+  const countryTranslations: Record<string, string> = {
+    'united states': 'ایالات متحده آمریکا',
+    'united states of america': 'ایالات متحده آمریکا',
+    'usa': 'ایالات متحده آمریکا',
+    'united kingdom': 'بریتانیا',
+    'uk': 'بریتانیا',
+    'canada': 'کانادا',
+    'australia': 'استرالیا',
+    'france': 'فرانسه',
+    'germany': 'آلمان',
+    'japan': 'ژاپن',
+    'south korea': 'کره جنوبی',
+  };
+  const translatedCountry = country ? countryTranslations[country.value.toLocaleLowerCase()] || '' : '';
+  addSuggestion('country', country, 'کشور مبدأ فقط از فیلد صریح منبع ساختاریافته پیشنهاد شده است.', translatedCountry);
+  addSuggestion('source', network, 'شبکه یا بستر پخش از فیلد صریح منبع ساختاریافته استخراج شد.');
+  addSuggestion('format', format, 'قالب فقط از فیلد صریح قالب یا ساختار استخراج شد.');
 
   let translatedPlot = '';
   if (plot && (!cleanText(current.descriptionFa, 5000) || cleanText(current.descriptionFa, 5000).length < 120)) {
@@ -117,16 +148,18 @@ async function buildEvidenceFallback(
   const fieldReviews = ALLOWED_FIELDS.map((field) => {
     const value = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
     const suggestion = suggestions[field];
-    const status: ReviewStatus = suggestion ? 'needs_update' : value ? 'unverified' : 'missing';
+    const status: ReviewStatus = suggestion ? 'needs_update' : verifiedCurrentFields.has(field) ? 'adequate' : value ? 'unverified' : 'missing';
     return {
       field,
       label: FIELD_LABELS[field],
       status,
       reason: suggestion
-        ? 'سهمیهٔ مدل هوش مصنوعی در دسترس نبود؛ این پیشنهاد فقط از متن صریح منبع استخراج شده و پیش از ثبت باید بررسی شود.'
-        : value
-          ? 'مقدار فعلی حفظ شد؛ در حالت جایگزینِ بدون مدل، مدرک مستقیم کافی برای تأیید کفایت این فیلد پیدا نشد.'
-          : 'در منابع فعلی مدرک مستقیم کافی برای تکمیل این فیلد پیدا نشد؛ از حدس‌زدن خودداری شد.',
+        ? 'سهمیهٔ مدل هوش مصنوعی در دسترس نبود؛ این پیشنهاد فقط از فیلد صریح منبع استخراج شده و پیش از ثبت باید بررسی شود.'
+        : verifiedCurrentFields.has(field)
+          ? 'مقدار فعلی با فیلد صریح منبع ساختاریافته تطبیق دارد؛ نقل‌قول منبع در بخش مدارک ثبت شده است.'
+          : value
+            ? 'مقدار فعلی حفظ شد؛ در حالت جایگزینِ بدون مدل، مدرک مستقیم کافی برای تأیید کفایت این فیلد پیدا نشد.'
+            : 'در منابع فعلی مدرک مستقیم کافی برای تکمیل این فیلد پیدا نشد؛ از حدس‌زدن خودداری شد.',
       suggestion: suggestion || undefined,
     };
   });
