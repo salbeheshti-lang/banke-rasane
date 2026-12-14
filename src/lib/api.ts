@@ -493,6 +493,15 @@ export const api = {
   async getUsersCentral() {
     return centralRequest<{ users: any[] }>('/users');
   },
+  async getFavoritesCentral() {
+    return centralRequest<{ favorites: number[] }>('/favorites');
+  },
+  async addFavoriteCentral(showNum: number) {
+    return centralRequest('/favorites', { method: 'POST', body: JSON.stringify({ showNum }) });
+  },
+  async removeFavoriteCentral(showNum: number) {
+    return centralRequest('/favorites?showNum=' + encodeURIComponent(String(showNum)), { method: 'DELETE' });
+  },
   async createUserCentral(data: { username: string; password: string; role?: string; name?: string; jobTitle?: string; deputy?: string; phone: string }) {
     const { password, ...profile } = data;
     const credential = await deriveCentralPasswordCredential(password);
@@ -644,6 +653,20 @@ export const api = {
     );
   },
   async getUsers() { const data = usesCentralApi() ? await api.getUsersCentral() : await request<{ users: User[] }>(getApiUrl('api/users'), { cache: 'no-store' }); return data.users || []; },
+  async getFavorites() {
+    const data = usesCentralApi()
+      ? await api.getFavoritesCentral()
+      : await request<{ favorites: number[] }>(getApiUrl('api/central/v1/favorites'), { cache: 'no-store' });
+    return data.favorites || [];
+  },
+  async addFavorite(showNum: number) {
+    if (usesCentralApi()) return api.addFavoriteCentral(showNum);
+    return request(getApiUrl('api/central/v1/favorites'), { method: 'POST', body: JSON.stringify({ showNum }) });
+  },
+  async removeFavorite(showNum: number) {
+    if (usesCentralApi()) return api.removeFavoriteCentral(showNum);
+    return request(getApiUrl('api/central/v1/favorites?showNum=' + encodeURIComponent(String(showNum))), { method: 'DELETE' });
+  },
   async getCurrentUser(signal?: AbortSignal): Promise<User | null> {
     if (typeof window === 'undefined' || !localStorage.getItem(TOKEN_KEY)) return null;
     if (usesCentralApi()) {

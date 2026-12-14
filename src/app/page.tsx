@@ -979,7 +979,7 @@ function HomeInner() {
   // The toggle button calls toggleLang() which switches fa ↔ en and updates
   // <html lang/dir> + persists to localStorage.
   const { lang, toggleLang, t } = useLang();
-  const [currentView, setCurrentView] = useState<'dashboard' | 'programs' | 'genre' | 'reports' | 'add' | 'suggestions'>('dashboard');
+  const [currentView, setCurrentView] = useState<'dashboard' | 'programs' | 'genre' | 'reports' | 'add' | 'suggestions' | 'favorites'>('dashboard');
   const [selectedGenre, setSelectedGenre] = useState<Genre | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
@@ -992,6 +992,8 @@ function HomeInner() {
     return () => window.removeEventListener('resize', check);
   }, []);
   const [talkShows, setTalkShows] = useState<TalkShow[]>([]);
+  const [favoriteNums, setFavoriteNums] = useState<number[]>([]);
+  const favoriteShows = useMemo(() => talkShows.filter(show => favoriteNums.includes(show.num)), [talkShows, favoriteNums]);
   const [archiveLoading, setArchiveLoading] = useState(false);
   const [archiveError, setArchiveError] = useState('');
   const [archiveReloadKey, setArchiveReloadKey] = useState(0);
@@ -1008,6 +1010,18 @@ function HomeInner() {
       api.trackAnalytics('view_show', 'show', String(selectedShow.num), `Viewed "${selectedShow.name}"`);
     }
   }, [selectedShow]);
+
+  // Load the signed-in user's private saved-programme list from QA D1.
+  useEffect(() => {
+    if (!currentUser) return;
+    let cancelled = false;
+    api.getFavorites().then((items) => {
+      if (!cancelled) setFavoriteNums(items.map(Number).filter((num) => Number.isSafeInteger(num) && num > 0));
+    }).catch((error: any) => {
+      if (!cancelled) showToast(error?.message || 'دریافت برنامه‌های ذخیره‌شده ناموفق بود');
+    });
+    return () => { cancelled = true; };
+  }, [currentUser?.id, showToast]);
 
   const [editingShow, setEditingShow] = useState<TalkShow | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -1254,7 +1268,24 @@ function HomeInner() {
 
   const canGoBack = viewStack.length > 0;
 
-  const handleNavigate = (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions') => {
+  const handleToggleFavorite = async (show: TalkShow) => {
+    const alreadySaved = favoriteNums.includes(show.num);
+    try {
+      if (alreadySaved) {
+        await api.removeFavorite(show.num);
+        setFavoriteNums((items) => items.filter((num) => num !== show.num));
+        showToast(`«${show.name}» از برنامه‌های ذخیره‌شده حذف شد`);
+      } else {
+        await api.addFavorite(show.num);
+        setFavoriteNums((items) => items.includes(show.num) ? items : [...items, show.num]);
+        showToast(`«${show.name}» به برنامه‌های ذخیره‌شده اضافه شد`);
+      }
+    } catch (error: any) {
+      showToast(error?.message || 'ذخیره‌سازی برنامه ناموفق بود');
+    }
+  };
+
+  const handleNavigate = (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'favorites') => {
     navigate(v, null);
   };
 
@@ -1418,6 +1449,7 @@ function HomeInner() {
         currentUser={currentUser}
         isAdmin={currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin === true}
         talkShows={talkShows}
+        favoriteCount={favoriteNums.length}
         genres={genres}
       />
 
@@ -1426,6 +1458,24 @@ function HomeInner() {
         {!!archiveError && <div role="alert" className="max-w-3xl mx-auto mb-5 rounded-xl p-4" style={{ color: '#fff', background: 'rgba(127,29,29,.78)', border: '1px solid rgba(252,165,165,.55)' }}><p className="font-bold mb-2">بارگذاری آرشیو با مشکل روبه‌رو شد</p><p className="text-sm mb-3" dir="auto">{archiveError}</p><button type="button" disabled={archiveLoading} onClick={() => setArchiveReloadKey(value => value + 1)} className="rounded-lg px-5 py-2 font-bold" style={{ color: '#052e24', background: '#a7f3d0', minHeight: 48 }}>{archiveLoading ? 'در حال تلاش…' : 'تلاش مجدد برای دریافت برنامه‌ها'}</button></div>}
         {currentView === 'dashboard' && <Dashboard onGenreClick={(g) => navigate('genre', g)} talkShows={talkShows} uploadedCount={uploadedShows.length} onAdd={() => { setPresetCategory(undefined); setPresetGenre(null); setEditingShow(null); navigate('add'); }} canEdit={canEdit} isAdmin={isAdmin} genres={genres} onAddGenre={handleAddGenre} onEditGenre={handleEditGenre} onDeleteGenre={handleDeleteGenre} onShowClick={setSelectedShow} />}
         {currentView === 'programs' && <ProgramsView talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
+        {currentView === 'favorites' && (
+          <section className="max-w-7xl mx-auto w-full">
+            <div className="mb-5 rounded-2xl p-4" style={{ background: 'rgba(16,185,129,0.10)', border: '1px solid rgba(110,231,183,0.24)' }}>
+              <h2 className="text-xl font-bold" style={{ color: '#f0fdf4' }}>★ برنامه‌های ذخیره‌شده</h2>
+              <p className="text-sm mt-1" style={{ color: 'rgba(244,255,255,0.75)' }}>برنامه‌هایی که برای حساب کاربری خودت نشان کرده‌ای؛ این فهرست با ورود به دستگاه‌های دیگر هم همراهت می‌ماند.</p>
+            </div>
+            {favoriteShows.length > 0 ? (
+              <ProgramsView talkShows={favoriteShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />
+            ) : (
+              <div className="rounded-2xl p-8 text-center" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
+                <div className="text-4xl mb-3">☆</div>
+                <h3 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>هنوز برنامه‌ای ذخیره نکرده‌ای</h3>
+                <p className="text-sm mb-4" style={{ color: 'rgba(244,255,255,0.7)' }}>در جزئیات هر برنامه، گزینهٔ «ذخیره برای من» را بزن تا به این فهرست اضافه شود.</p>
+                <button type="button" onClick={() => navigate('programs')} className="rounded-xl px-5 py-2.5 font-bold" style={{ background: 'rgba(16,185,129,0.18)', border: '1px solid rgba(110,231,183,0.35)', color: '#a7f3d0' }}>رفتن به آرشیو برنامه‌ها</button>
+              </div>
+            )}
+          </section>
+        )}
         {currentView === 'genre' && selectedGenre && <ProgramsView genre={selectedGenre} talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} onAdd={() => handleAddFromGenre(selectedGenre)} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
         {currentView === 'reports' && <ReportsView talkShows={talkShows} uploadedShows={uploadedShows} showToast={showToast} canManageSettings={hasPermission('manage_settings') || isAdmin} onExport={(shows, format, meta) => setExportPreview({ shows, format, ...meta })} />}
         {currentView === 'suggestions' && currentUser && <SuggestionsView currentUser={currentUser} showToast={showToast} />}
@@ -1470,6 +1520,8 @@ function HomeInner() {
           isUploaded={uploadedShows.includes(selectedShow.num)}
           canEdit={canEdit}
           onSwapShow={(s) => setSelectedShow(s)}
+          isFavorite={favoriteNums.includes(selectedShow.num)}
+          onToggleFavorite={handleToggleFavorite}
         />
       )}
 
@@ -2096,12 +2148,13 @@ function DrawerMenu({
   currentUser,
   isAdmin,
   talkShows,
+  favoriteCount,
   genres = GENRES,
 }: {
   open: boolean;
   onClose: () => void;
   currentView: string;
-  onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions') => void;
+  onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'favorites') => void;
   onGenreSelect: (g: Genre) => void;
   onLogout: () => void;
   onOpenSettings: () => void;
@@ -2109,6 +2162,7 @@ function DrawerMenu({
   currentUser: User | null;
   isAdmin: boolean;
   talkShows: TalkShow[];
+  favoriteCount: number;
   genres?: Genre[];
 }) {
   const { t, lang } = useLang();
@@ -2123,6 +2177,7 @@ function DrawerMenu({
   const navItems = [
     { key: 'dashboard', label: t('view.dashboard'), icon: 'home', desc: t('view.dashboard.desc') },
     { key: 'programs', label: t('view.programs'), icon: 'grid', desc: t('view.programs.desc') + ' — ' + (talkShows.length).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') + ' ' + t('dashboard.programs') },
+    { key: 'favorites', label: 'برنامه‌های ذخیره‌شده', icon: 'bookmark', desc: favoriteCount ? `${favoriteCount.toLocaleString('fa-IR')} برنامه انتخاب‌شده` : 'فهرست شخصی برنامه‌ها' },
     ...(canEditShows ? [{ key: 'add', label: t('view.add'), icon: 'plus', desc: t('view.add.desc') }] : []),
     { key: 'reports', label: t('view.reports'), icon: 'reports', desc: t('view.reports.desc') },
     { key: 'suggestions', label: 'پیام به مدیر', icon: 'mail', desc: isAdmin ? 'مشاهده و پیگیری پیشنهادهای کاربران' : 'ارسال پیشنهاد و پیام به مدیر یا ادمین' },
@@ -2403,6 +2458,7 @@ function DrawerMenu({
 
 function NavIcon({ name }: { name: string }) {
   const icons: Record<string, import('react').ReactElement> = {
+    bookmark: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 4.75A1.75 1.75 0 017.75 3h8.5A1.75 1.75 0 0118 4.75V21l-6-3.5L6 21V4.75z" />,
     home: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />,
     grid: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />,
     plus: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />,
@@ -4567,7 +4623,7 @@ function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, o
 // ============================================
 // SHOW DETAILS MODAL — with Persian description, links, publish, export
 // ============================================
-function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport, isUploaded, canEdit, allShows = [], onSwapShow }: {
+function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport, isUploaded, canEdit, allShows = [], onSwapShow, isFavorite, onToggleFavorite }: {
   show: TalkShow;
   onClose: () => void;
   onEdit: (s: TalkShow) => void;
@@ -4578,6 +4634,8 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
   canEdit: boolean;
   allShows?: TalkShow[];
   onSwapShow?: (s: TalkShow) => void;
+  isFavorite: boolean;
+  onToggleFavorite: (show: TalkShow) => void;
 }) {
   const { t } = useLang();
   const thumb = getShowThumbnail(show);
@@ -4827,6 +4885,14 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
 
           {/* Action buttons */}
           <div className="flex flex-wrap gap-2 mb-6">
+            <button
+              type="button"
+              onClick={() => onToggleFavorite(show)}
+              className="px-4 py-2 rounded-xl text-sm font-bold"
+              style={{ background: isFavorite ? 'rgba(245,158,11,0.16)' : 'rgba(16,185,129,0.14)', color: isFavorite ? '#fcd34d' : '#a7f3d0', border: `1px solid ${isFavorite ? 'rgba(245,158,11,0.35)' : 'rgba(110,231,183,0.3)'}` }}
+            >
+              {isFavorite ? '★ حذف از ذخیره‌شده‌ها' : '☆ ذخیره برای من'}
+            </button>
             <button
               onClick={() => onPublish(show)}
               className="px-4 py-2 rounded-xl text-sm font-medium"
@@ -11066,6 +11132,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
   const [newUser, setNewUser] = useState({ username: '', password: '', role: 'viewer', name: '', jobTitle: '', deputy: '', phone: '' });
   const [creating, setCreating] = useState(false);
   const [showPw, setShowPw] = useState(false);
+  const [resetPasswordResult, setResetPasswordResult] = useState<{ username: string; password: string } | null>(null);
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('all');
   const [userPage, setUserPage] = useState(0);
@@ -11182,10 +11249,10 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
     if (!window.confirm(`رمز عبور کاربر «${u.username}» بازنشانی شود؟ نشست‌های فعال او باطل خواهند شد.`)) return;
     try {
       await api.updateUser(u.id, { newPassword: nextPassword });
+      // Keep the new password in component memory only. Browsers can suppress
+      // prompt() calls made after an awaited request, so render an in-app modal.
+      setResetPasswordResult({ username: u.username, password: nextPassword });
       showToast(`رمز عبور «${u.username}» با موفقیت بازنشانی شد`);
-      // The plaintext is shown only to the authorized manager/admin who just set it.
-      // It is never sent back by the API or stored in the database.
-      window.prompt(`رمز جدید کاربر «${u.username}» (برای کپی انتخاب کنید):`, nextPassword);
     } catch (e: any) { showToast(e?.message || 'بازنشانی رمز عبور ناموفق بود'); }
   };
 
@@ -11578,6 +11645,20 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
           </div>
         )}
       </div>
+      {resetPasswordResult && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)' }} role="dialog" aria-modal="true" aria-label="رمز جدید کاربر">
+          <div className="w-full max-w-md rounded-2xl p-5" style={{ background: 'linear-gradient(145deg, #073f3b, #064e3b)', border: '1px solid rgba(167,243,208,0.35)', boxShadow: '0 24px 80px rgba(0,0,0,0.4)' }}>
+            <h3 className="text-lg font-bold mb-2" style={{ color: '#f0fdf4' }}>رمز جدید آماده است</h3>
+            <p className="text-sm mb-3" style={{ color: 'rgba(244,255,255,0.78)' }}>رمز حساب «{resetPasswordResult.username}» فقط برای همین نوبت نمایش داده می‌شود. آن را کپی و در اختیار کاربر قرار بده.</p>
+            <input type="text" readOnly value={resetPasswordResult.password} onFocus={(event) => event.currentTarget.select()} dir="ltr" className="w-full rounded-xl px-3 py-3 mb-3 font-mono text-base" style={{ background: 'rgba(0,0,0,0.24)', border: '1px solid rgba(167,243,208,0.28)', color: '#fff', textAlign: 'left', userSelect: 'all' }} aria-label="رمز جدید" />
+            <div className="flex gap-2">
+              <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(resetPasswordResult.password); showToast('رمز جدید کپی شد'); } catch { showToast('رمز را انتخاب کن و با Ctrl+C کپی کن'); } }} className="flex-1 rounded-xl px-4 py-2.5 font-bold" style={{ background: '#a7f3d0', color: '#064e3b' }}>کپی رمز</button>
+              <button type="button" onClick={() => setResetPasswordResult(null)} className="rounded-xl px-4 py-2.5 font-bold" style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.18)', color: '#f0fdf4' }}>بستن</button>
+            </div>
+            <p className="text-xs mt-3" style={{ color: 'rgba(244,255,255,0.62)' }}>این رمز در پایگاه داده یا سابقهٔ برنامه ذخیره نمی‌شود.</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
