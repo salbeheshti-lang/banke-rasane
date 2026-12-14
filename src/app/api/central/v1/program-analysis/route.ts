@@ -99,10 +99,18 @@ function removeContradictedDecorAbsenceClaims(value: string, current: Record<str
     colors: /رنگ(?:‌ها)?|رنگ‌آمیزی|colors?/i,
     operationalCapacity: /ظرفیت|گنجایش|تعداد صندلی|operational capacity/i,
   };
-  return value.split(/(?<=[.!؟؛])\s+|\n+/).filter((sentence) => {
-    if (!absenceClaim.test(sentence)) return true;
-    return !presentFields.some((field) => labelPatterns[field].test(sentence));
-  }).join(' ').replace(/\s+/g, ' ').trim();
+  return value.split(/(?<=[.!؟؛])\\s+|\\n+/).map((sentence) => {
+    if (!absenceClaim.test(sentence)) return sentence;
+    const mentionedFields = DECOR_FIELDS.filter((field) => labelPatterns[field].test(sentence));
+    const populatedMentioned = mentionedFields.filter((field) => presentFields.includes(field));
+    if (!populatedMentioned.length) return sentence;
+    const absentMentioned = mentionedFields.filter((field) => !presentFields.includes(field));
+    const populatedLabels = populatedMentioned.map((field) => DECOR_FIELD_LABELS[field]);
+    const absentLabels = absentMentioned.map((field) => DECOR_FIELD_LABELS[field]);
+    return 'در فرم آرشیو برای ' + populatedLabels.join('، ') +
+      ' مقدار ثبت شده است؛ صحت مستقل این مقادیر هنوز تأیید نشده است.' +
+      (absentLabels.length ? ' فیلدهای ' + absentLabels.join('، ') + ' خالی هستند.' : '');
+  }).filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim();
 }
 
 function hasUnsupportedDecorClaim(value: string): boolean {
