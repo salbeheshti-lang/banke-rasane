@@ -38,6 +38,9 @@ assert.match(centralAssistant, /fieldTerms\.test/, 'a source quote must contain 
 assert.match(centralAssistant, /value\.field === 'name' \? 3 : 12/, 'short exact programme titles must not be rejected by the prose evidence length threshold');
 assert.match(centralAssistant, /findStructuredLine/, 'the assistant must independently extract explicit fields from structured source text');
 assert.match(centralAssistant, /structuredMatches\.has\(field\)/, 'an exact current title or source value must be verifiable without relying on model-generated evidence');
+assert.match(centralAssistant, /verifiedCurrentFields/, 'the no-model fallback must still verify exact title and structured source values');
+assert.match(centralAssistant, /sourcePlaceholder/, 'the no-model fallback must be able to replace a generic network placeholder');
+assert.match(centralAssistant, /episode structure/, 'the fallback must not mistake a generic media type for programme format');
 assert.match(centralAssistant, /structuredSuggestions\[field\]/, 'missing country, network or format values may be proposed only from explicit source fields');
 assert.match(centralAssistant, /networkIsPlaceholder/, 'generic source placeholders must not block a verified network suggestion');
 assert.ok(fetchShowInfo.includes("fetchProgramResearch(title: string, expectedImdbId = '')"), 'research resolver must accept the requested IMDb title ID');
