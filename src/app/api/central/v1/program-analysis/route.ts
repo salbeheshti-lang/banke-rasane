@@ -99,7 +99,7 @@ function removeContradictedDecorAbsenceClaims(value: string, current: Record<str
     colors: /رنگ(?:‌ها)?|رنگ‌آمیزی|colors?/i,
     operationalCapacity: /ظرفیت|گنجایش|تعداد صندلی|operational capacity/i,
   };
-  return value.split(/(?<=[.!؟؛])\\s+|\\n+/).map((sentence) => {
+  return value.split(/(?<=[.!؟؛])\s+|\n+/).map((sentence) => {
     if (!absenceClaim.test(sentence)) return sentence;
     const mentionedFields = DECOR_FIELDS.filter((field) => labelPatterns[field].test(sentence));
     const populatedMentioned = mentionedFields.filter((field) => presentFields.includes(field));
@@ -110,7 +110,7 @@ function removeContradictedDecorAbsenceClaims(value: string, current: Record<str
     return 'در فرم آرشیو برای ' + populatedLabels.join('، ') +
       ' مقدار ثبت شده است؛ صحت مستقل این مقادیر هنوز تأیید نشده است.' +
       (absentLabels.length ? ' فیلدهای ' + absentLabels.join('، ') + ' خالی هستند.' : '');
-  }).filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim();
+  }).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
 }
 
 function hasUnsupportedDecorClaim(value: string): boolean {
