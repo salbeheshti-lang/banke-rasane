@@ -57,6 +57,9 @@ assert.match(programAnalysis, /Guest\/host mentions and broadcast frequency/, 'g
 assert.match(programAnalysis, /Country of origin یا Country فقط کشور مبدأ را ثابت می‌کند/, 'country of origin must not be misreported as broadcast territory');
 assert.match(programAnalysis, /const sanitizeNarrative =/, 'model narrative must pass through deterministic claim sanitation');
 assert.match(programAnalysis, /weekdayEvidence/, 'weekday wording must not be inflated into daily broadcasting');
+assert.match(programAnalysis, /const dailyEvidence =/, 'daily frequency requires explicit schedule evidence');
+assert.match(programAnalysis, /روزهای کاری هفته/, 'weekday evidence must be expressed as weekdays, not daily');
+assert.match(programAnalysis, /جذاب(?:یت)?/, 'unsupported subjective adjectives must be stripped from analysis narratives');
 assert.match(programAnalysis, /countryOriginMatch/, 'country-of-origin claims must be separated from broadcast location');
 assert.match(programAnalysis, /برای افزایش تنوع موضوعی برنامه/, 'generic unsupported guest recommendations must be removed');
 const formatEvidenceGate = programAnalysis.match(/const hasFormatEvidence = [\s\S]*?;/)?.[0] || '';
