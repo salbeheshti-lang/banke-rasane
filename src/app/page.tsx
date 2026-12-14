@@ -5742,7 +5742,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const cachedUrl = String((sourceInfo as any)?.url || '').trim();
       const cachedTitle = String((sourceInfo as any)?.title || '').trim();
       const requestedTitle = String(form.name || '').trim();
-      const requestedImdbId = lookupUrl.match(/\\btt\\d+\\b/i)?.[0] || '';
+      const requestedImdbId = lookupUrl.match(/\btt\d+\b/i)?.[0] || '';
       const cachedIdentityVerified = !requestedImdbId ||
         existingSources?.some((source: any) => source?.type === 'wikidata' && String(source?.text || '').includes('IMDb ID: ' + requestedImdbId)) ||
         String((sourceInfo as any)?.research?.facts?.tvmazeMatchBasis || '') === 'IMDb ID exact match';
