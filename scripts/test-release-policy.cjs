@@ -39,7 +39,7 @@ const roleSelectorStart = page.indexOf('{/* Role selector — manager can repeat
 const roleSelectorEnd = page.indexOf('{/* Suspend/Activate button', roleSelectorStart);
 const roleSelector = page.slice(roleSelectorStart, roleSelectorEnd);
 assert(roleSelectorStart >= 0 && roleSelectorEnd > roleSelectorStart, 'user role selector must remain present');
-assert(roleSelector.includes("currentUser.role === 'manager' && <option value=\"manager\""), 'only managers may assign the manager role');
+assert(roleSelector.includes("canManagePrivilegedRoles && <option value=\"manager\"") && page.includes("const canManagePrivilegedRoles = currentUser.role === 'manager' || currentUser.isSuperAdmin;"), 'the protected owner must retain manager-level role-management authority even if a stale profile carries role=admin');
 assert(!roleSelector.includes("currentUser.role === 'manager' && u.role === 'manager'"), 'manager must be able to change a non-super-admin manager account role repeatedly');
 assert(roleSelector.includes("currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin')"), 'admins must not be offered changes that the API rejects for manager/admin targets');
 assert(page.includes('رمز عبور «${u.username}» تغییر کرد؛ برای امنیت، رمز قبلی قابل بازیابی یا نمایش نیست'), 'password reset UI must explain that existing passwords cannot be recovered');
