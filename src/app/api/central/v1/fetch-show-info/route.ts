@@ -785,7 +785,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           text: [programmeFormatSection, programmeFormat, extract].filter(Boolean).join('\n\n').slice(0, 5000),
           evidenceNote: 'Wikipedia article lead and programme-format material, where available.',
         });
-        facts.wikipediaTitle = String(summary?.title || page.title);
+        facts.wikipediaTitle = String(summary?.title || pageTitle);
         facts.wikipediaUrl = url;
         if (extract) facts.wikipediaExtract = extract.slice(0, 2200);
       }
