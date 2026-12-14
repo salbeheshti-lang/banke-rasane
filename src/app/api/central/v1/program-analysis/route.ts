@@ -115,7 +115,7 @@ function removeContradictedDecorAbsenceClaims(value: string, current: Record<str
 
 function isActionableRecommendation(value: string): boolean {
   if (!value) return false;
-  const genericAdvice = /(?:افزایش|گسترش|تقویت)\s+(?:استفاده\s+از\s+)?(?:حضور|فعالیت|تعامل|تعاملات)?\s*(?:در\s+)?شبکه(?:‌| )های اجتماعی|معرفی\s+موضوعات\s+جدید|افزایش\s+تنوع\s+موضوعی|جذب\s+بیشتر\s+مخاطب|تعامل\s+بیشتر\s+با\s+مخاطب|استفاده\s+از\s+مهمان(?:‌| )های\s+متنوع|بهبود\s+کیفیت\s+برنامه/i;
+  const genericAdvice = /(?:افزایش|گسترش|تقویت)\\s+(?:استفاده\\s+از\\s+)?(?:حضور|فعالیت|تعامل|تعاملات)?\\s*(?:در\\s+)?شبکه(?:‌| )های اجتماعی|معرفی\\s+موضوعات\\s+جدید|افزایش\\s+تنوع\\s+موضوعی|جذب\\s+بیشتر\\s+مخاطب|تعامل\\s+بیشتر\\s+با\\s+مخاطب|استفاده\\s+از\\s+مهمان(?:‌| )های\\s+متنوع|بهبود\\s+کیفیت\\s+برنامه|(?:ایجاد|افزودن|طراحی|تولید)\\s+(?:بخش|آیتم)(?:‌| )?های?\\s+(?:جدید|متنوع)|متنوع(?:‌| )?سازی\\s+(?:بخش|آیتم)ها/i;
   if (genericAdvice.test(value)) return false;
   const concreteAnchor = /توضیحات|خلاصه|فرمت|قالب|ساختار|بخش|آیتم|موضوع|شبکه|کشور|دکور|چیدمان|عناصر|مصالح|رنگ|ظرفیت|مجری|میزبان|قسمت|منبع|مدرک/i;
   return concreteAnchor.test(value);
@@ -316,7 +316,22 @@ export async function POST(request: NextRequest) {
     const sanitizeNarrative = (value: unknown, limit: number) => {
       let text = safeText(value, limit);
       if (!text) return '';
+      const hasSourceTerm = (terms: RegExp) => terms.test(researchText);
+      const hasSourceNumber = (numberText: string) => {
+        const normalizedNumber = numberText.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+        const normalizedResearch = researchText.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+        return normalizedResearch.includes(normalizedNumber);
+      };
       text = text.split(/(?<=[.!؟؛])\s+|\n+/).map((sentence) => {
+        const quotedClaims = [...sentence.matchAll(/[«“"]([^»”"]{3,90})[»”"]/g)].map(match => match[1].trim());
+        const currentText = Object.values(currentFields).map((field: any) => field.value).join(' ');
+        if (quotedClaims.some(claim => !normalizedAnalysisText(researchText).includes(normalizedAnalysisText(claim)) &&
+          !normalizedAnalysisText(currentText).includes(normalizedAnalysisText(claim)))) return '';
+        const durations = [...sentence.matchAll(/([0-9۰-۹]{1,3})\\s*(?:تا|[-–])\\s*([0-9۰-۹]{1,3})\\s*(?:دقیقه|ثانیه|ساعت)/g)];
+        if (durations.some(match => !hasSourceNumber(match[1]) || !hasSourceNumber(match[2]))) return '';
+        if (/زنانه|زنان|زن\\s+محور|women|female\\s+hosts?/i.test(sentence) && !hasSourceTerm(/women|female|woman|زنانه|زنان|زن\\s+محور/i)) return '';
+        if (/آشپزی|آشپزخانه|cooking|cookery/i.test(sentence) && !hasSourceTerm(/آشپزی|آشپزخانه|cooking|cookery/i)) return '';
+        if (/شبکه(?:‌| )های اجتماعی|social media/i.test(sentence) && !hasSourceTerm(/شبکه(?:‌| )های اجتماعی|social media/i)) return '';
         if (/برای افزایش تنوع موضوعی برنامه/.test(sentence) && /مهمان/.test(sentence)) return '';
         if (/(?:می‌توان(?:ید)?\s+)?از مهمان(?:‌| )های مختلف استفاده (?:کرد|کنید)/.test(sentence)) return '';
         const hasDailyClaim = /روزانه/.test(sentence);
