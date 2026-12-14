@@ -1998,38 +1998,23 @@ const server = Bun.serve({
           return json({ error: 'پارامترهای دریافت دسته‌ای معتبر نیستند' }, 400, req);
         }
         const chunk = buildMigrationTableChunk(db, tableName, offset, limit);
-        const mediaObjects = [];
-        const hasLegacyImages = tableName === 'shows' && chunk.rows.some((row) => !!row.image_data?.__bankresaneh_blob_base64);
-        const b2Usage = hasLegacyImages ? await mediaStorage.stats() : null;
-        let projectedB2Usage = Number(b2Usage?.usedBytes || 0);
+        // This endpoint is GET and must remain strictly read-only. Older source
+        // databases may still contain inline image BLOBs; materializing those
+        // into B2 is a separate, explicitly authorized migration operation.
+        const legacyImageRows = tableName === 'shows'
+          ? chunk.rows.filter((row) => !!row.image_data?.__bankresaneh_blob_base64)
+          : [];
+        if (legacyImageRows.length) {
+          return json({
+            error: 'این بخش شامل تصویرهای قدیمی داخل دیتابیس است و برای تبدیل آن‌ها به رسانهٔ B2 به عملیات مهاجرت صریح نیاز دارد',
+            code: 'LEGACY_MEDIA_REQUIRES_EXPLICIT_MIGRATION',
+            legacyImageCount: legacyImageRows.length,
+            table: tableName,
+            offset,
+          }, 409, req);
+        }
         if (tableName === 'shows') {
           for (const row of chunk.rows) {
-            const blob = row.image_data?.__bankresaneh_blob_base64;
-            if (blob) {
-              const imageBytes = Buffer.from(blob, 'base64');
-              const imageHash = createHash('sha256').update(imageBytes).digest('hex');
-              const identity = createHash('sha256').update('bankresaneh-show-image:' + String(row.num) + ':' + imageHash).digest();
-              const idBytes = Buffer.from(identity.subarray(0, 16));
-              idBytes[6] = (idBytes[6] & 0x0f) | 0x50;
-              idBytes[8] = (idBytes[8] & 0x3f) | 0x80;
-              const stableId = [...idBytes].map((byte, index) => ([4, 6, 8, 10].includes(index) ? '-' : '') + byte.toString(16).padStart(2, '0')).join('');
-              if (b2Usage && projectedB2Usage + imageBytes.length > Number(b2Usage.limitBytes || mediaStorage.limitBytes)) {
-                return json({ error: 'سهمیهٔ ۱۰۰ گیگابایتی فضای رسانه برای انتقال تصویر کافی نیست', showNum: row.num }, 413, req);
-              }
-              projectedB2Usage += imageBytes.length;
-              const stored = await mediaStorage.store('images', imageBytes, row.image_mime || 'image/jpeg', {
-                id: stableId, skipQuotaCheck: !!b2Usage, skipStats: !!b2Usage, usedBytes: projectedB2Usage,
-              });
-              if (!stored?.ok) return json({ error: 'انتقال تصویر برنامه به فضای B2 ناموفق بود', showNum: row.num, status: stored?.status || 500 }, stored?.status || 500, req);
-              row.image_key = stored.id;
-              const imageUpdatedAt = Number(row.image_updated_at || 0);
-              row.image_updated_at = Number.isFinite(imageUpdatedAt) ? imageUpdatedAt : 0;
-              mediaObjects.push({
-                id: stored.id, object_key: 'media/images/' + stored.fileName, media_type: 'image',
-                mime_type: stored.mime, size_bytes: stored.size, checksum_sha256: stored.sha256,
-                created_by: 0, created_at: row.image_updated_at, deleted_at: null, show_num: Number(row.num),
-              });
-            }
             delete row.image_data;
             if (row.image_key == null) row.image_key = '';
             if (row.image_updated_at == null) row.image_updated_at = 0;
@@ -2042,8 +2027,8 @@ const server = Bun.serve({
             chunk.columns.push({ name: 'image_updated_at', type: 'INTEGER', notNull: true, primaryKeyOrder: 0 });
           }
         }
-        chunk.mediaObjects = mediaObjects;
-        chunk.payloadSha256 = createHash('sha256').update(JSON.stringify({ rows: chunk.rows, mediaObjects })).digest('hex');
+        chunk.mediaObjects = [];
+        chunk.payloadSha256 = createHash('sha256').update(JSON.stringify({ rows: chunk.rows, mediaObjects: [] })).digest('hex');
         return json({ chunk }, req);
       } catch (error) {
         console.error('[migration-export] failed:', error?.name || 'Error');
