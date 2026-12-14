@@ -43,7 +43,8 @@ assert.match(centralAssistant, /networkIsPlaceholder/, 'generic source placehold
 assert.ok(fetchShowInfo.includes("fetchProgramResearch(title: string, expectedImdbId = '')"), 'research resolver must accept the requested IMDb title ID');
 assert.ok(fetchShowInfo.includes("entry?.show?.externals?.imdb || '').trim().toLowerCase() === expectedId"), 'TV catalogue results must match the exact IMDb ID when one is available');
 assert.ok(fetchShowInfo.includes('exactMatches.length === 1'), 'ambiguous title-only TV catalogue matches must be rejected');
-assert.ok(fetchShowInfo.includes('fetchProgramResearch(researchTitle, isImdb ? imdbId'), 'IMDb URL research must carry the exact title ID into catalogue matching');
+assert.ok(fetchShowInfo.includes('resolvedImdbId = imdbId'), 'the validated IMDb title ID must remain available after the IMDb metadata block');
+assert.ok(fetchShowInfo.includes('fetchProgramResearch(researchTitle, isImdb ? resolvedImdbId'), 'IMDb URL research must carry the exact title ID into catalogue matching');
 assert.ok(fetchShowInfo.includes('?item wdt:P345 "' + imdbId + '".'), 'Wikidata research must resolve the entity by exact IMDb identifier');
 assert.ok(fetchShowInfo.includes('facts.wikidataImdbId = imdbId'), 'the exact IMDb match must be recorded with the Wikidata evidence');
 assert.ok(centralAssistant.includes("source: ['tv_catalogue', 'wikipedia', 'wikidata'"), 'network evidence may use exact-ID Wikidata records');
