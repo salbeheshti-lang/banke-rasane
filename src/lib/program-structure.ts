@@ -4,6 +4,7 @@ export interface ProgramStructureEvidence {
   tvmazeType?: string;
   tvmazeGenres?: string;
   wikipediaType?: string;
+  wikidataDescription?: string;
 }
 
 export interface ProgramStructure {
@@ -26,8 +27,9 @@ export function inferProgramStructure(evidence: ProgramStructureEvidence): Progr
   const tvmazeType = normalize(evidence.tvmazeType);
   const tvmazeGenres = normalize(evidence.tvmazeGenres);
   const wikipediaType = normalize(evidence.wikipediaType);
-  const genres = [imdbGenres, tvmazeGenres, wikipediaType].join(' ');
-  const all = [schemaType, tvmazeType, genres].join(' ');
+  const wikidataDescription = normalize(evidence.wikidataDescription);
+  const genres = [imdbGenres, tvmazeGenres, wikipediaType, wikidataDescription].join(' ');
+  const all = [schemaType, tvmazeType, genres, wikidataDescription].join(' ');
   const seriesEvidence = /tvminiseries|tvseries|tv series|television series|series|scripted|سریال/.test(schemaType + ' ' + tvmazeType + ' ' + wikipediaType);
 
   if (/tvminiseries|miniseries|mini series|مینی سریال/.test(all)) return { label: 'مینی‌سریال', isFilm: false };
