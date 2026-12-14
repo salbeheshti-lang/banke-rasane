@@ -42,7 +42,9 @@ assert(roleSelectorStart >= 0 && roleSelectorEnd > roleSelectorStart, 'user role
 assert(roleSelector.includes("canManagePrivilegedRoles && <option value=\"manager\"") && page.includes("const canManagePrivilegedRoles = currentUser.role === 'manager' || currentUser.isSuperAdmin;"), 'the protected owner must retain manager-level role-management authority even if a stale profile carries role=admin');
 assert(!roleSelector.includes("currentUser.role === 'manager' && u.role === 'manager'"), 'manager must be able to change a non-super-admin manager account role repeatedly');
 assert(roleSelector.includes("currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin')"), 'admins must not be offered changes that the API rejects for manager/admin targets');
-assert(page.includes('رمز عبور «${u.username}» تغییر کرد؛ برای امنیت، رمز قبلی قابل بازیابی یا نمایش نیست'), 'password reset UI must explain that existing passwords cannot be recovered');
+assert(page.includes('window.prompt(`رمز جدید کاربر «${u.username}» (برای کپی انتخاب کنید):`, nextPassword)'), 'authorized user manager must see and be able to copy the newly reset password once');
+assert(page.includes('رمز قبلی قابل بازیابی نیست؛ رمز جدید پس از بازنشانی نمایش داده می‌شود'), 'user details must clarify that existing passwords are not recoverable');
+assert(page.includes('plaintext is shown only to the authorized manager/admin') && page.includes('never sent back by the API or stored in the database'), 'plaintext password display must be limited to the reset moment and never persisted');
 assert(!/user\.passwordHash|user\.password_hash|row\.password_hash/.test(centralUsersApi), 'user directory must never expose password hashes or credentials');
 assert(api.includes('syncShowImageBlob(body.num, body.images, body.programImages, body.decorIncluded)'));
 assert(api.includes('syncShowImageBlob(num, merged.images, merged.programImages, merged.decorIncluded)'));
