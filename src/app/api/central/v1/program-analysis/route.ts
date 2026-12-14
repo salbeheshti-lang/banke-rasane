@@ -285,10 +285,10 @@ export async function POST(request: NextRequest) {
       ...researchSources.map((source: any) => source.text),
       ...Object.values(researchFacts),
     ];
-    const researchText = [...researchSources.map((source: any) => source.text), ...Object.values(researchFacts)].join('\\n');
-    const weekdayEvidence = /\\bweekdays?\\b/i.test(researchText);
-    const dailyEvidence = /\\bdaily\\b/i.test(researchText);
-    const countryOriginMatch = researchText.match(/(?:Country of origin|Country)\\s*:\\s*([^\\n]+)/i);
+    const researchText = [...researchSources.map((source: any) => source.text), ...Object.values(researchFacts)].join('\n');
+    const weekdayEvidence = /\bweekdays?\b/i.test(researchText);
+    const dailyEvidence = /\bdaily\b/i.test(researchText);
+    const countryOriginMatch = researchText.match(/(?:Country of origin|Country)\s*:\s*([^\n]+)/i);
     const rawOriginCountry = countryOriginMatch?.[1]?.split(/[;,]/)[0]?.trim() || '';
     const originCountryTranslations: Record<string, string> = {
       'united states': 'ایالات متحده آمریکا',
@@ -308,9 +308,9 @@ export async function POST(request: NextRequest) {
     const sanitizeNarrative = (value: unknown, limit: number) => {
       let text = safeText(value, limit);
       if (!text) return '';
-      text = text.split(/(?<=[.!؟؛])\\s+|\\n+/).map((sentence) => {
+      text = text.split(/(?<=[.!؟؛])\s+|\n+/).map((sentence) => {
         const hasDailyClaim = /روزانه/.test(sentence);
-        const hasBroadcastLocationClaim = /(?:در\\s+)?(?:کشور\\s+)?(?:ایالات متحده(?: آمریکا)?|آمریکا|United States|بریتانیا|کانادا|استرالیا)\\s+پخش می‌شود/i.test(sentence);
+        const hasBroadcastLocationClaim = /(?:در\s+)?(?:کشور\s+)?(?:ایالات متحده(?: آمریکا)?|آمریکا|United States|بریتانیا|کانادا|استرالیا)\s+پخش می‌شود/i.test(sentence);
         if (!hasDailyClaim && !hasBroadcastLocationClaim) {
           if (!guestFocusEvidence && /مهمان‌محور/.test(sentence)) return '';
           return sentence;
@@ -328,10 +328,10 @@ export async function POST(request: NextRequest) {
         }
         return replacements.join(' ');
       }).filter(Boolean).join(' ');
-      text = text.replace(/\\s+و\\s+(?:جذاب(?:یت)?|شیک|دلنشین|زیبا|چشم‌نواز|خیره‌کننده)/g, '')
+      text = text.replace(/\s+و\s+(?:جذاب(?:یت)?|شیک|دلنشین|زیبا|چشم‌نواز|خیره‌کننده)/g, '')
         .replace(/(?:جذاب(?:یت)?|شیک|دلنشین|زیبا|چشم‌نواز|خیره‌کننده)/g, '')
         .replace(/از مهمان(?:‌| )های مختلف استفاده کنید/g, '')
-        .replace(/\\s+،/g, '،').replace(/،\\s*،/g, '،').replace(/\\s{2,}/g, ' ').trim();
+        .replace(/\s+،/g, '،').replace(/،\s*،/g, '،').replace(/\s{2,}/g, ' ').trim();
       return text;
     };
     const ai = getAI();
