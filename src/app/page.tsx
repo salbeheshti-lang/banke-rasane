@@ -11180,7 +11180,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
     if (nextPassword === null) return;
     if (nextPassword.length < 8) { showToast('رمز عبور باید حداقل ۸ نویسه باشد'); return; }
     if (!window.confirm(`رمز عبور کاربر «${u.username}» بازنشانی شود؟ نشست‌های فعال او باطل خواهند شد.`)) return;
-    try { await api.updateUser(u.id, { newPassword: nextPassword }); showToast(`رمز عبور «${u.username}» بازنشانی شد`); }
+    try { await api.updateUser(u.id, { newPassword: nextPassword }); showToast(`رمز عبور «${u.username}» تغییر کرد؛ برای امنیت، رمز قبلی قابل بازیابی یا نمایش نیست`); }
     catch (e: any) { showToast(e?.message || 'بازنشانی رمز عبور ناموفق بود'); }
   };
 
@@ -11462,11 +11462,11 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     </div>
                   )}
                 </div>
-                {/* Role selector — disabled for super admin */}
+                {/* Role selector — manager can repeatedly change every non-super-admin account; admins cannot alter admin/manager roles. */}
                 <select
                   value={u.role}
                   onChange={(e) => handleChangeRole(u, e.target.value)}
-                  disabled={u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)}
+                  disabled={u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))}
                   style={{
                     background: 'rgba(255, 255, 255, 0.1)',
                     border: '1px solid rgba(255, 255, 255, 0.25)',
@@ -11476,13 +11476,13 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     color: '#f0fdf4',
                     outline: 'none',
                     fontFamily: 'inherit',
-                    cursor: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)) ? 'not-allowed' : 'pointer',
-                    opacity: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)) ? 0.6 : 1,
+                    cursor: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))) ? 'not-allowed' : 'pointer',
+                    opacity: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))) ? 0.6 : 1,
                   }}
-                  title={u.isSuperAdmin ? t('settings.users.cannotChangeSuper') : u.id === currentUser.id ? 'نمی‌توانید نقش خودتان را تغییر دهید' : 'تغییر نقش'}
+                  title={u.isSuperAdmin ? t('settings.users.cannotChangeSuper') : u.id === currentUser.id ? 'نمی‌توانید نقش خودتان را تغییر دهید' : (currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin')) ? 'تغییر نقش ادمین و مدیر فقط در اختیار مدیر است' : 'تغییر نقش'}
                 >
                   <option value="viewer" style={{ background: '#0a1f14', color: '#f0fdf4' }}>بیننده</option>
-                  {(currentUser.role === 'admin' || currentUser.isSuperAdmin) && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>}
+                  {currentUser.role === 'manager' && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>}
                   <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین</option>
                 </select>
                 {/* Suspend/Activate button — only for admins, not for super admin or self */}
@@ -11511,7 +11511,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                 )}
                 {(currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin) && u.id !== currentUser.id && !u.isSuperAdmin && !(currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) && !(currentUser.role === 'manager' && u.role === 'manager') && (
                   <button onClick={() => handleResetPassword(u)} className="px-2.5 py-2 rounded-lg text-xs font-bold flex-shrink-0" style={{ color: '#fcd34d', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)' }}>
-                    🔑 بازنشانی رمز
+                    🔑 تنظیم رمز جدید
                   </button>
                 )}
                 {/* Delete button — disabled for super admin, self, and protected manager accounts */}
