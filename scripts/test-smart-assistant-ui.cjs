@@ -65,6 +65,8 @@ assert.match(programAnalysis, /مقادیر دریافتی از فرم در زم
 assert.match(programAnalysis, /Guest\/host mentions and broadcast frequency/, 'guest mentions and broadcast frequency must not be treated as programme-format evidence');
 assert.match(programAnalysis, /Country of origin یا Country فقط کشور مبدأ را ثابت می‌کند/, 'country of origin must not be misreported as broadcast territory');
 assert.match(programAnalysis, /const sanitizeNarrative =/, 'model narrative must pass through deterministic claim sanitation');
+assert.match(programAnalysis, /function isActionableRecommendation\(/, 'programme analysis recommendations must pass an actionability check');
+assert.match(programAnalysis, /!isActionableRecommendation\(value\)/, 'generic recommendations such as social-media growth or new topics must be suppressed');
 assert.match(programAnalysis, /weekdayEvidence/, 'weekday wording must not be inflated into daily broadcasting');
 assert.match(programAnalysis, /const dailyEvidence =/, 'daily frequency requires explicit schedule evidence');
 assert.match(programAnalysis, /روزهای کاری هفته/, 'weekday evidence must be expressed as weekdays, not daily');
