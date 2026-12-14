@@ -55,6 +55,10 @@ assert.match(programAnalysis, /removeContradictedDecorAbsenceClaims/, 'narrative
 assert.match(programAnalysis, /مقادیر ثبت‌شده در فرم آرشیو/, 'analysis must disclose the exact decor values it received before discussing uncertainty');
 assert.match(programAnalysis, /Guest\/host mentions and broadcast frequency/, 'guest mentions and broadcast frequency must not be treated as programme-format evidence');
 assert.match(programAnalysis, /Country of origin یا Country فقط کشور مبدأ را ثابت می‌کند/, 'country of origin must not be misreported as broadcast territory');
+assert.match(programAnalysis, /const sanitizeNarrative =/, 'model narrative must pass through deterministic claim sanitation');
+assert.match(programAnalysis, /weekdayEvidence/, 'weekday wording must not be inflated into daily broadcasting');
+assert.match(programAnalysis, /countryOriginMatch/, 'country-of-origin claims must be separated from broadcast location');
+assert.match(programAnalysis, /برای افزایش تنوع موضوعی برنامه/, 'generic unsupported guest recommendations must be removed');
 const formatEvidenceGate = programAnalysis.match(/const hasFormatEvidence = [\s\S]*?;/)?.[0] || '';
 assert.ok(formatEvidenceGate, 'the programme-format evidence gate must exist');
 assert.doesNotMatch(formatEvidenceGate, /میزبان|مهمان|روزانه|weekday/i, 'generic host/guest mentions and broadcast frequency must not establish programme structure');
