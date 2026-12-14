@@ -50,7 +50,8 @@ assert.ok(centralAssistant.includes("source: ['tv_catalogue', 'wikipedia', 'wiki
 assert.match(centralAssistant, /خلاصه داستان، معرفی شخصیت‌ها، زندگی‌نامه، تاریخچه پخش و متن عمومی معرفی برنامه هرگز مدرک دکور نیست/, 'plot and biography text must never be accepted as decor evidence');
 assert.match(programAnalysis, /removeContradictedDecorAbsenceClaims/, 'narrative analysis must not claim a populated decor field is absent');
 assert.match(programAnalysis, /مقادیر ثبت‌شده در فرم آرشیو/, 'analysis must disclose the exact decor values it received before discussing uncertainty');
-assert.match(programAnalysis, /Guest\/host mentions and broadcast frequency/, 'guest mentions and broadcast frequency must not be treated as programme-format evidence');\nassert.match(programAnalysis, /Country of origin یا Country فقط کشور مبدأ را ثابت می‌کند/, 'country of origin must not be misreported as broadcast territory');
+assert.match(programAnalysis, /Guest\/host mentions and broadcast frequency/, 'guest mentions and broadcast frequency must not be treated as programme-format evidence');
+assert.match(programAnalysis, /Country of origin یا Country فقط کشور مبدأ را ثابت می‌کند/, 'country of origin must not be misreported as broadcast territory');
 const formatEvidenceGate = programAnalysis.match(/const hasFormatEvidence = [\\s\\S]*?;/)?.[0] || '';
 assert.ok(formatEvidenceGate, 'the programme-format evidence gate must exist');
 assert.doesNotMatch(formatEvidenceGate, /میزبان|مهمان|روزانه|weekday/i, 'generic host/guest mentions and broadcast frequency must not establish programme structure');
