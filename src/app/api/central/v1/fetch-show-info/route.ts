@@ -603,7 +603,7 @@ function applyProgramStructure(info: Record<string, any>): void {
   }
 }
 
-async function fetchProgramResearch(title: string): Promise<{ sources: any[]; facts: Record<string, string> }> {
+async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise<{ sources: any[]; facts: Record<string, string> }> {
   const query = cleanQuery(title);
   const sources: any[] = [];
   const facts: Record<string, string> = {};
@@ -635,8 +635,15 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
     );
     if (response) {
       const results = await response.json();
-      const exact = (Array.isArray(results) ? results : []).find((entry: any) =>
+      const exactMatches = (Array.isArray(results) ? results : []).filter((entry: any) =>
         normalizeKey(String(entry?.show?.name || '')) === queryKey);
+      const expectedId = String(expectedImdbId || '').trim().toLowerCase();
+      // A title-only match is not enough for ambiguous programme names.
+      // When the user supplied an IMDb title ID, require TVmaze's external IMDb
+      // ID to match it exactly; otherwise accept only a unique exact-title result.
+      const exact = expectedId
+        ? exactMatches.find((entry: any) => String(entry?.show?.externals?.imdb || '').trim().toLowerCase() === expectedId)
+        : exactMatches.length === 1 ? exactMatches[0] : null;
       const show = exact?.show;
       if (show?.url) {
         const summary = String(show.summary || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -655,7 +662,7 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
           text: [summary, ...factsList].filter(Boolean).join('\n').slice(0, 3500),
           evidenceNote: 'Structured entry from the public TVmaze catalogue; verify regional titles and dates against another source.',
         });
-        facts.tvmazeUrl = String(show.url);
+        facts.tvmazeUrl = String(show.url);\n        facts.tvmazeMatchBasis = expectedId ? 'IMDb ID exact match' : 'Unique exact title';
         if (show.type) facts.tvmazeType = String(show.type);
         if (Array.isArray(show.genres) && show.genres.length) facts.tvmazeGenres = show.genres.join(', ');
       }
@@ -1131,7 +1138,7 @@ export async function POST(request: NextRequest) {
       // it ever reaches the editor form.
       const researchTitle = String(showName || info.title || '').trim();
       if (researchTitle) {
-        info.research = await fetchProgramResearch(researchTitle);
+        const researchImdbId = String(info.imdbUrl || '').match(/\\btt\\d+\\b/i)?.[0] || '';\n        info.research = await fetchProgramResearch(researchTitle, researchImdbId);
         if (omdbEvidenceText) {
           info.research.sources.unshift({
             type: 'omdb_title_metadata',
@@ -1344,7 +1351,7 @@ export async function POST(request: NextRequest) {
       }
     }
     if (researchTitle) {
-      info.research = await fetchProgramResearch(researchTitle);
+      info.research = await fetchProgramResearch(researchTitle, isImdb ? imdbId : String(info.imdbUrl || '').match(/\\btt\\d+\\b/i)?.[0] || '');
       if (omdbEvidenceText) {
         info.research.sources.unshift({
           type: 'omdb_title_metadata',
