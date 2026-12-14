@@ -118,7 +118,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
 
   // ── Running header on EVERY page except the dedicated cover.
   const headerColumns: any[] = [];
-  if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, fit: [28, 18], alignment: 'center', margin: [0, 0, 0, 0] });
+  if (appLogoDataUrl) headerColumns.push({ width: 32, stack: [{ image: appLogoDataUrl, height: 18, alignment: 'center' }], alignment: 'center', margin: [0, 0, 0, 0] });
   headerColumns.push({
     width: '*',
     stack: [
@@ -127,7 +127,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
     ],
     margin: [0, 1, 0, 0],
   });
-  if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, fit: [28, 18], alignment: 'center', margin: [0, 0, 0, 0] });
+  if (organizationLogoDataUrl) headerColumns.push({ width: 32, stack: [{ image: organizationLogoDataUrl, height: 18, alignment: 'center' }], alignment: 'center', margin: [0, 0, 0, 0] });
 
   return {
     pageSize: 'A4',
@@ -201,10 +201,10 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
       },
       ...((appLogoDataUrl || organizationLogoDataUrl) ? [{
         columns: [
-          ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [72, 72], alignment: 'right' }] : []),
-          ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [72, 72], alignment: 'left' }] : []),
+          ...(appLogoDataUrl ? [{ width: '*', stack: [{ image: appLogoDataUrl, height: 44, alignment: 'center' }], alignment: 'center' }] : []),
+          ...(organizationLogoDataUrl ? [{ width: '*', stack: [{ image: organizationLogoDataUrl, height: 44, alignment: 'center' }], alignment: 'center' }] : []),
         ],
-        columnGap: 18,
+        columnGap: 24,
         alignment: 'center',
         margin: [0, 8, 0, 12],
       }] : []),
