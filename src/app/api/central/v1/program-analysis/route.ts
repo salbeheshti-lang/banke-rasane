@@ -285,6 +285,55 @@ export async function POST(request: NextRequest) {
       ...researchSources.map((source: any) => source.text),
       ...Object.values(researchFacts),
     ];
+    const researchText = [...researchSources.map((source: any) => source.text), ...Object.values(researchFacts)].join('\\n');
+    const weekdayEvidence = /\\bweekdays?\\b/i.test(researchText);
+    const dailyEvidence = /\\bdaily\\b/i.test(researchText);
+    const countryOriginMatch = researchText.match(/(?:Country of origin|Country)\\s*:\\s*([^\\n]+)/i);
+    const rawOriginCountry = countryOriginMatch?.[1]?.split(/[;,]/)[0]?.trim() || '';
+    const originCountryTranslations: Record<string, string> = {
+      'united states': 'ایالات متحده آمریکا',
+      'united states of america': 'ایالات متحده آمریکا',
+      'usa': 'ایالات متحده آمریکا',
+      'united kingdom': 'بریتانیا',
+      'uk': 'بریتانیا',
+      'canada': 'کانادا',
+      'australia': 'استرالیا',
+      'france': 'فرانسه',
+      'germany': 'آلمان',
+      'japan': 'ژاپن',
+      'south korea': 'کره جنوبی',
+    };
+    const originCountry = originCountryTranslations[rawOriginCountry.toLocaleLowerCase()] || rawOriginCountry;
+    const guestFocusEvidence = /guest[- ](?:focused|driven|led)|مهمان‌محور/i.test(researchText);
+    const sanitizeNarrative = (value: unknown, limit: number) => {
+      let text = safeText(value, limit);
+      if (!text) return '';
+      text = text.split(/(?<=[.!؟؛])\\s+|\\n+/).map((sentence) => {
+        const hasDailyClaim = /روزانه/.test(sentence);
+        const hasBroadcastLocationClaim = /(?:در\\s+)?(?:کشور\\s+)?(?:ایالات متحده(?: آمریکا)?|آمریکا|United States|بریتانیا|کانادا|استرالیا)\\s+پخش می‌شود/i.test(sentence);
+        if (!hasDailyClaim && !hasBroadcastLocationClaim) {
+          if (!guestFocusEvidence && /مهمان‌محور/.test(sentence)) return '';
+          return sentence;
+        }
+        const replacements: string[] = [];
+        if (hasDailyClaim) {
+          if (weekdayEvidence && !dailyEvidence) replacements.push('منبع پژوهشی، برنامه را برنامه‌ای برای روزهای کاری هفته توصیف می‌کند.');
+          else if (!dailyEvidence) replacements.push('تناوب پخش برنامه در منابع ارائه‌شده مشخص نشده است.');
+          else replacements.push(sentence);
+        }
+        if (hasBroadcastLocationClaim) {
+          replacements.push(originCountry
+            ? 'کشور مبدأ در منبع پژوهشی «' + originCountry + '» ثبت شده است؛ این داده به‌تنهایی محل پخش را مشخص نمی‌کند.'
+            : 'محل پخش برنامه در منابع ارائه‌شده تأیید نشده است.');
+        }
+        return replacements.join(' ');
+      }).filter(Boolean).join(' ');
+      text = text.replace(/\\s+و\\s+(?:جذاب(?:یت)?|شیک|دلنشین|زیبا|چشم‌نواز|خیره‌کننده)/g, '')
+        .replace(/(?:جذاب(?:یت)?|شیک|دلنشین|زیبا|چشم‌نواز|خیره‌کننده)/g, '')
+        .replace(/از مهمان(?:‌| )های مختلف استفاده کنید/g, '')
+        .replace(/\\s+،/g, '،').replace(/،\\s*،/g, '،').replace(/\\s{2,}/g, ' ').trim();
+      return text;
+    };
     const ai = getAI();
     if (!ai) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
 
@@ -354,23 +403,23 @@ export async function POST(request: NextRequest) {
     const fieldReviews = rawReviews.flatMap((review: any) => {
       if (!review || !availableFields.some(([key]) => key === review.field)) return [];
       if (DECOR_FIELDS.includes(review.field) && !hasDecorEvidence) return [];
-      const analysis = safeText(review.analysis, 1800);
+      const analysis = sanitizeNarrative(review.analysis, 1800);
       if (!analysis || copiesSourceText(analysis, sourceValues)) return [];
       const label = FIELDS.find(([key]) => key === review.field)?.[1] || review.field;
       const confidence = ['high', 'medium', 'low'].includes(review.confidence) ? review.confidence : 'low';
-      const suggestionText = confidence === 'high' || confidence === 'medium' ? safeText(review.suggestion, 1800) : '';
+      const suggestionText = confidence === 'high' || confidence === 'medium' ? sanitizeNarrative(review.suggestion, 1800) : '';
       const suggestion = suggestionText && !copiesSourceText(suggestionText, sourceValues) ? suggestionText : '';
       return [{
         field: review.field, label, analysis,
-        strengths: Array.isArray(review.strengths) ? review.strengths.map((v: unknown) => safeText(v, 300))
+        strengths: Array.isArray(review.strengths) ? review.strengths.map((v: unknown) => sanitizeNarrative(v, 300))
           .filter((value: string) => value && !copiesSourceText(value, sourceValues)).slice(0, 4) : [],
-        issues: Array.isArray(review.issues) ? review.issues.map((v: unknown) => safeText(v, 300))
+        issues: Array.isArray(review.issues) ? review.issues.map((v: unknown) => sanitizeNarrative(v, 300))
           .filter((value: string) => value && !copiesSourceText(value, sourceValues)).slice(0, 4) : [],
         confidence, suggestion,
       }];
     });
     const cleanNarrative = (value: unknown, limit: number, options: { requireDecor?: boolean; requireFormat?: boolean } = {}) => {
-      const text = safeText(value, limit);
+      const text = sanitizeNarrative(value, limit);
       if (!text || copiesSourceText(text, sourceValues)) return '';
       if (options.requireDecor && !hasDecorEvidence) return '';
       if (options.requireFormat && !hasFormatEvidence) return '';
@@ -395,11 +444,11 @@ export async function POST(request: NextRequest) {
       : '';
     const productionAssessment = [registeredDecorSummary, modelProductionAssessment].filter(Boolean).join('\n\n');
     const recommendations = Array.isArray(parsed?.recommendations)
-      ? parsed.recommendations.map((v: unknown) => removeContradictedDecorAbsenceClaims(safeText(v, 500), current as Record<string, unknown>))
+      ? parsed.recommendations.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 500), current as Record<string, unknown>))
         .filter((value: string) => value && !copiesSourceText(value, sourceValues) &&
           (hasDecorEvidence || !hasUnsupportedDecorClaim(value))).slice(0, 5) : [];
     const warnings = [
-      ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => removeContradictedDecorAbsenceClaims(safeText(v, 400), current as Record<string, unknown>)).filter(Boolean) : []),
+      ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 400), current as Record<string, unknown>)).filter(Boolean) : []),
       ...(!hasDecorEvidence ? ['اطلاعات مستند درباره دکور و طراحی صحنه در ورودی یا منابع پیدا نشد؛ بنابراین ارزیابی دکور انجام نشد.'] : []),
       ...(!hasFormatEvidence ? ['اطلاعات کافی درباره ترتیب بخش‌ها و سازوکار اجرای برنامه برای تحلیل ساختار در دسترس نیست.'] : []),
       ...(nonPersianOutputRecovered ? ['بخش‌های غیر فارسی پاسخ مدل حذف شدند؛ برای دریافت نسخه کامل‌تر می‌توانید تحلیل را دوباره اجرا کنید.'] : []),
