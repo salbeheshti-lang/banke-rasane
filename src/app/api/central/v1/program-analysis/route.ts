@@ -78,6 +78,33 @@ function copiesSourceText(candidate: string, sourceValues: string[]): boolean {
   return false;
 }
 
+const DECOR_FIELD_LABELS: Record<(typeof DECOR_FIELDS)[number], string> = {
+  style: 'سبک دکور',
+  layout: 'چیدمان',
+  elements: 'عناصر دکور',
+  materials: 'مواد و مصالح',
+  colors: 'رنگ‌ها',
+  operationalCapacity: 'ظرفیت بهره‌برداری',
+};
+
+function removeContradictedDecorAbsenceClaims(value: string, current: Record<string, unknown>): string {
+  const presentFields = DECOR_FIELDS.filter((field) => safeText(current[field], 1600));
+  if (!presentFields.length || !value) return value;
+  const absenceClaim = /(?:عدم وجود|فاقد|اطلاعات کافی.{0,25}نیست|داده.{0,30}(?:نیست|ندارد|ثبت نشده)|شواهد.{0,30}(?:نیست|ندارد|ثبت نشده)|ثبت نشده|در دسترس نیست|وجود ندارد|موجود نیست|کافی نیست|نمی‌توان.{0,25}(?:ارزیابی|تعیین|بررسی))/i;
+  const labelPatterns: Record<(typeof DECOR_FIELDS)[number], RegExp> = {
+    style: /سبک(?: دکور)?|style/i,
+    layout: /چیدمان|layout/i,
+    elements: /عناصر(?: دکور)?|اجزای دکور|elements/i,
+    materials: /مصالح|مواد(?: و مصالح)?|materials/i,
+    colors: /رنگ(?:‌ها)?|رنگ‌آمیزی|colors?/i,
+    operationalCapacity: /ظرفیت|گنجایش|تعداد صندلی|operational capacity/i,
+  };
+  return value.split(/(?<=[.!؟؛])\\s+|\\n+/).filter((sentence) => {
+    if (!absenceClaim.test(sentence)) return true;
+    return !presentFields.some((field) => labelPatterns[field].test(sentence));
+  }).join(' ').replace(/\\s+/g, ' ').trim();
+}
+
 function hasUnsupportedDecorClaim(value: string): boolean {
   return /دکور|چیدمان|استودیو|صحنه|مصالح|ظرفیت|نورپردازی|studio|stage set|set design|decor/i.test(value);
 }
@@ -343,13 +370,25 @@ export async function POST(request: NextRequest) {
     const identityAssessment = cleanNarrative(parsed?.identityAssessment, 1400);
     const formatAssessment = cleanNarrative(parsed?.formatAssessment, 1400, { requireFormat: true });
     const coherenceAssessment = cleanNarrative(parsed?.coherenceAssessment, 1400);
-    const productionAssessment = cleanNarrative(parsed?.productionAssessment, 1400, { requireDecor: true });
+    const modelProductionAssessment = removeContradictedDecorAbsenceClaims(
+      cleanNarrative(parsed?.productionAssessment, 1400, { requireDecor: true }),
+      current as Record<string, unknown>,
+    );
+    const registeredDecorValues = DECOR_FIELDS
+      .map((field) => ({ field, value: safeText(current[field], 1600) }))
+      .filter((item) => item.value);
+    const registeredDecorSummary = registeredDecorValues.length
+      ? 'مقادیر ثبت‌شده در فرم آرشیو: ' + registeredDecorValues
+          .map((item) => DECOR_FIELD_LABELS[item.field] + ' «' + item.value + '»')
+          .join('؛ ') + '. این موارد داده‌های ثبت‌شده‌اند و صحت مستقل آن‌ها در این تحلیل تأیید نشده است.'
+      : '';
+    const productionAssessment = [registeredDecorSummary, modelProductionAssessment].filter(Boolean).join('\\n\\n');
     const recommendations = Array.isArray(parsed?.recommendations)
-      ? parsed.recommendations.map((v: unknown) => safeText(v, 500))
+      ? parsed.recommendations.map((v: unknown) => removeContradictedDecorAbsenceClaims(safeText(v, 500), current as Record<string, unknown>))
         .filter((value: string) => value && !copiesSourceText(value, sourceValues) &&
           (hasDecorEvidence || !hasUnsupportedDecorClaim(value))).slice(0, 5) : [];
     const warnings = [
-      ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => safeText(v, 400)).filter(Boolean) : []),
+      ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => removeContradictedDecorAbsenceClaims(safeText(v, 400), current as Record<string, unknown>)).filter(Boolean) : []),
       ...(!hasDecorEvidence ? ['اطلاعات مستند درباره دکور و طراحی صحنه در ورودی یا منابع پیدا نشد؛ بنابراین ارزیابی دکور انجام نشد.'] : []),
       ...(!hasFormatEvidence ? ['اطلاعات کافی درباره ترتیب بخش‌ها و سازوکار اجرای برنامه برای تحلیل ساختار در دسترس نیست.'] : []),
       ...(nonPersianOutputRecovered ? ['بخش‌های غیر فارسی پاسخ مدل حذف شدند؛ برای دریافت نسخه کامل‌تر می‌توانید تحلیل را دوباره اجرا کنید.'] : []),
