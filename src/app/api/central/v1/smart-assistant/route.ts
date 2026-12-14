@@ -393,7 +393,11 @@ export async function POST(request: NextRequest) {
           if (!allowedEvidenceUrls.has(url)) return false;
           const allowedTypes = FIELD_EVIDENCE_TYPES[value.field as FieldKey] || [];
           const quote = normalizeQuote(value.quote);
-          if (quote.length < 12) return false;
+          // A programme title can be a short exact name (for example, “The Talk”).
+          // Keep the exact-source substring check below, but do not discard valid title evidence
+          // merely because the title itself is shorter than the prose-quote threshold.
+          const minimumQuoteLength = value.field === 'name' ? 3 : 12;
+          if (quote.length < minimumQuoteLength) return false;
           const fieldTerms = FIELD_EVIDENCE_TERMS[value.field as FieldKey];
           if (fieldTerms && !fieldTerms.test(cleanText(value.quote, 500))) return false;
           return (sourcesByUrl.get(url) || []).some((source) =>
