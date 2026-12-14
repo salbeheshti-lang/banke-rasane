@@ -5736,6 +5736,33 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setProgramAnalysisLoading(true);
     setProgramAnalysisPreview(null);
     try {
+      let sourceInfo = assistantSourceInfo;
+      const existingSources = (sourceInfo as any)?.research?.sources;
+      const lookupUrl = String(fetchUrl || form.imdb || form.wikipedia || '').trim();
+      const cachedUrl = String((sourceInfo as any)?.url || '').trim();
+      const cachedTitle = String((sourceInfo as any)?.title || '').trim();
+      const requestedTitle = String(form.name || '').trim();
+      const sourceContextMatches =
+        (!lookupUrl || lookupUrl === cachedUrl ||
+          lookupUrl === String((sourceInfo as any)?.imdbUrl || '') ||
+          lookupUrl === String((sourceInfo as any)?.wikipediaUrl || '')) &&
+        (!requestedTitle || requestedTitle.toLowerCase() === cachedTitle.toLowerCase());
+      if (!Array.isArray(existingSources) || existingSources.length === 0 || !sourceContextMatches) {
+        const lookupResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ url: lookupUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
+        });
+        if (await confirmSessionExpiry(lookupResponse)) return;
+        const lookupData = await lookupResponse.json().catch(() => ({}));
+        if (!lookupResponse.ok || lookupData.error) {
+          showToast(lookupData.error || 'دریافت منابع پژوهشی برای تحلیل برنامه ناموفق بود.');
+          return;
+        }
+        sourceInfo = buildAssistantSourceInfo(lookupData.info || {}, lookupUrl);
+        setAssistantSourceInfo(sourceInfo);
+      }
       const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/program-analysis' : '/api/program-analysis', {
         method: 'POST',
         cache: 'no-store',
@@ -5747,7 +5774,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             style: form.style, layout: form.layout, elements: form.elements,
             materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
           },
-          sourceInfo: assistantSourceInfo || undefined,
+          sourceInfo: sourceInfo || undefined,
         }),
       });
       if (await confirmSessionExpiry(response)) return;
