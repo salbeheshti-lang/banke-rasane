@@ -47,6 +47,8 @@ assert.ok(fetchShowInfo.includes('resolvedImdbId = imdbId'), 'the validated IMDb
 assert.ok(fetchShowInfo.includes('fetchProgramResearch(researchTitle, isImdb ? resolvedImdbId'), 'IMDb URL research must carry the exact title ID into catalogue matching');
 assert.ok(fetchShowInfo.includes("'?item wdt:P345 \"' + imdbId + '\".'"), 'Wikidata research must resolve the entity by exact IMDb identifier');
 assert.ok(fetchShowInfo.includes('facts.wikidataImdbId = imdbId'), 'the exact IMDb match must be recorded with the Wikidata evidence');
+assert.ok(fetchShowInfo.includes('schema:isPartOf <https://en.wikipedia.org/>'), 'the exact Wikidata entity must provide its linked English Wikipedia article');
+assert.ok(fetchShowInfo.includes("const pageTitle = linkedTitle || (expectedImdbId ? ''"), 'Wikipedia must use the IMDb-verified sitelink and skip ambiguous title-only pages');
 assert.ok(centralAssistant.includes("source: ['tv_catalogue', 'wikipedia', 'wikidata'"), 'network evidence may use exact-ID Wikidata records');
 assert.match(centralAssistant, /خلاصه داستان، معرفی شخصیت‌ها، زندگی‌نامه، تاریخچه پخش و متن عمومی معرفی برنامه هرگز مدرک دکور نیست/, 'plot and biography text must never be accepted as decor evidence');
 assert.match(programAnalysis, /removeContradictedDecorAbsenceClaims/, 'narrative analysis must not claim a populated decor field is absent');
