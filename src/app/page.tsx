@@ -10465,13 +10465,14 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
       <div className="space-y-3">
         <ProfileField
           icon="🆔"
-          label="نام کاربری"
+          label="نام کاربری ورود"
           value={username}
-          isEditing={editing}
+          isEditing={editing && currentUser.isSuperAdmin === true}
           onChange={setUsername}
-          placeholder="نام کاربری"
+          placeholder="نام کاربری ورود"
           dir="ltr"
         />
+        {currentUser.isSuperAdmin !== true && <p className="text-xs px-2" style={{ color: 'rgba(255,255,255,.62)' }}>نام کاربری ورود فقط توسط مدیر ارشد اصلی قابل تغییر است.</p>}
         <ProfileField
           icon="👤"
           label="نام نمایشی"
