@@ -309,6 +309,8 @@ export async function POST(request: NextRequest) {
       let text = safeText(value, limit);
       if (!text) return '';
       text = text.split(/(?<=[.!؟؛])\s+|\n+/).map((sentence) => {
+        if (/برای افزایش تنوع موضوعی برنامه/.test(sentence) && /مهمان/.test(sentence)) return '';
+        if (/(?:می‌توان(?:ید)?\s+)?از مهمان(?:‌| )های مختلف استفاده (?:کرد|کنید)/.test(sentence)) return '';
         const hasDailyClaim = /روزانه/.test(sentence);
         const hasBroadcastLocationClaim = /(?:در\s+)?(?:کشور\s+)?(?:ایالات متحده(?: آمریکا)?|آمریکا|United States|بریتانیا|کانادا|استرالیا)\s+پخش می‌شود/i.test(sentence);
         if (!hasDailyClaim && !hasBroadcastLocationClaim) {
@@ -330,8 +332,6 @@ export async function POST(request: NextRequest) {
       }).filter(Boolean).join(' ');
       text = text.replace(/\s+و\s+(?:جذاب(?:یت)?|شیک|دلنشین|زیبا|چشم‌نواز|خیره‌کننده)/g, '')
         .replace(/(?:جذاب(?:یت)?|شیک|دلنشین|زیبا|چشم‌نواز|خیره‌کننده)/g, '')
-        .replace(/(?:می‌توان(?:ید)?\s+)?از مهمان(?:‌| )های مختلف استفاده (?:کرد|کنید)/g, '')
-        .replace(/برای افزایش تنوع موضوعی برنامه.{0,80}مهمان(?:‌| )/g, '')
         .replace(/\s+،/g, '،').replace(/،\s*،/g, '،').replace(/\s{2,}/g, ' ').trim();
       return text;
     };
