@@ -15,6 +15,7 @@ const centralPublish = read('src/app/api/central/v1/social-bot/publish/route.tsx
 const videoClient = read('src/lib/video-transcode-client.ts');
 const socialConfig = read('src/app/api/central/v1/social-bot/config/route.ts');
 const socialPost = read('mini-services/api-service/social-post-text.mjs');
+const centralUsersApi = read('src/app/api/central/v1/users/[id]/route.ts');
 const packageJson = JSON.parse(read('package.json'));
 const afterPack = read('scripts/after-pack.cjs');
 const apiDockerfile = read('mini-services/api-service/Dockerfile');
@@ -32,6 +33,15 @@ assert(!fs.existsSync(path.join(__dirname, '..', 'render.yaml')), 'Render deploy
 assert(wranglerConfig.includes('bankresaneh-central-qa') && wranglerConfig.includes('BANKRESANEH_DB'), 'QA Worker must bind directly to central QA D1');
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'QA Worker must not proxy API traffic to Render');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
+const roleSelectorStart = page.indexOf('{/* Role selector — manager can repeatedly change every non-super-admin account; admins cannot alter admin/manager roles. */}');
+const roleSelectorEnd = page.indexOf('{/* Suspend/Activate button', roleSelectorStart);
+const roleSelector = page.slice(roleSelectorStart, roleSelectorEnd);
+assert(roleSelectorStart >= 0 && roleSelectorEnd > roleSelectorStart, 'user role selector must remain present');
+assert(roleSelector.includes("currentUser.role === 'manager' && <option value=\"manager\""), 'only managers may assign the manager role');
+assert(!roleSelector.includes("currentUser.role === 'manager' && u.role === 'manager'"), 'manager must be able to change a non-super-admin manager account role repeatedly');
+assert(roleSelector.includes("currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin')"), 'admins must not be offered changes that the API rejects for manager/admin targets');
+assert(page.includes('رمز عبور «${u.username}» تغییر کرد؛ برای امنیت، رمز قبلی قابل بازیابی یا نمایش نیست'), 'password reset UI must explain that existing passwords cannot be recovered');
+assert(!/user\.passwordHash|user\.password_hash|row\.password_hash/.test(centralUsersApi), 'user directory must never expose password hashes or credentials');
 assert(api.includes('syncShowImageBlob(body.num, body.images, body.programImages, body.decorIncluded)'));
 assert(api.includes('syncShowImageBlob(num, merged.images, merged.programImages, merged.decorIncluded)'));
 assert(api.includes('decorIncluded !== true && Array.isArray(images)'), 'decor-only galleries must never become programme-card artwork');
