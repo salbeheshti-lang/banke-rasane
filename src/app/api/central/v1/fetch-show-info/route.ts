@@ -1281,6 +1281,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store' } });
     }
 
+    let resolvedImdbId = '';
     if (isImdb) {
       const imdbMatch = parsed.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || parsed.href.match(/\b(tt\d+)\b/i);
       const searchQuery = parsed.searchParams.get('q') || parsed.searchParams.get('s');
@@ -1291,6 +1292,7 @@ export async function POST(request: NextRequest) {
         if (suggestion) { try { const data: any = await suggestion.json(); const exact = Array.isArray(data?.d) ? data.d.find((item: any) => normalizeTitle(String(item?.l || '')) === normalizeTitle(searchQuery)) : null; if (exact?.id) imdbId = String(exact.id); } catch { /* do not guess */ } }
       }
       if (!imdbId) return NextResponse.json({ error: 'لینک IMDb باید به صفحهٔ مشخص یک برنامه (tt...) اشاره کند؛ لینک جست‌وجو کافی نیست.' }, { status: 400 });
+      resolvedImdbId = imdbId;
       // Metadata comes from IMDb itself. OMDb is queried only for poster artwork.
       const imdbMetadata = await fetchIMDbTitleMetadata(imdbId);
       imdbSuggestionTitle = String(imdbMetadata.suggestionTitle || '');
@@ -1420,7 +1422,7 @@ export async function POST(request: NextRequest) {
       }
     }
     if (researchTitle) {
-      info.research = await fetchProgramResearch(researchTitle, isImdb ? imdbId : String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '');
+      info.research = await fetchProgramResearch(researchTitle, isImdb ? resolvedImdbId : String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '');
       if (omdbEvidenceText) {
         info.research.sources.unshift({
           type: 'omdb_title_metadata',
