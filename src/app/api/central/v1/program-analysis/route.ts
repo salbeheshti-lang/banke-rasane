@@ -289,8 +289,8 @@ export async function POST(request: NextRequest) {
     );
     const explicitSegmentLine = /^(?:segments?|recurring segments?|segment order|episode structure|programme structure|program structure|بخش‌های ثابت|بخش‌های تکرارشونده|ترتیب آیتم‌ها)\s*:/im;
     const episodeSampleSource = researchSources.find((source: any) => source.type === 'tvmaze_episode_sample');
-    const episodeSampleCount = Number(episodeSampleSource?.text.match(/Episodes in sample:\\s*(\\d+)/i)?.[1] || 0);
-    const episodeSampleSeasonCount = Number(episodeSampleSource?.text.match(/Seasons represented in sample:\\s*(\\d+)/i)?.[1] || 0);
+    const episodeSampleCount = Number(episodeSampleSource?.text.match(/Episodes in sample:\s*(\d+)/i)?.[1] || 0);
+    const episodeSampleSeasonCount = Number(episodeSampleSource?.text.match(/Seasons represented in sample:\s*(\d+)/i)?.[1] || 0);
     const hasEpisodeSampleEvidence = episodeSampleCount >= 6 && episodeSampleSeasonCount >= 2;
     const hasEpisodeStructureEvidence = researchSources.some((source: any) =>
       /catalogue|wikipedia|international_page_reader|tvmaze/i.test(source.type) &&
