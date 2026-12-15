@@ -74,7 +74,7 @@ assert.ok(centralAssistant.includes("source: ['tv_catalogue', 'wikipedia', 'wiki
 assert.match(centralAssistant, /خلاصه داستان، معرفی شخصیت‌ها، زندگی‌نامه، تاریخچه پخش و متن عمومی معرفی برنامه هرگز مدرک دکور نیست/, 'plot and biography text must never be accepted as decor evidence');
 assert.match(programAnalysis, /removeContradictedDecorAbsenceClaims/, 'narrative analysis must not claim a populated decor field is absent');
 assert.match(programAnalysis, /مقادیر دریافتی از فرم در زمان تحلیل/, 'analysis must label decor inputs as the current form snapshot, not claim they are persisted archive values');
-assert.match(programAnalysis, /Guest\/host mentions and broadcast frequency/, 'guest mentions and broadcast frequency must not be treated as programme-format evidence');
+assert.match(programAnalysis, /A form value or.*broad format label/, 'a broad form format value must not be treated as evidence of recurring episode structure');
 assert.match(programAnalysis, /Country of origin یا Country فقط کشور مبدأ را ثابت می‌کند/, 'country of origin must not be misreported as broadcast territory');
 assert.match(programAnalysis, /const sanitizeNarrative =/, 'model narrative must pass through deterministic claim sanitation');
 assert.match(programAnalysis, /function isActionableRecommendation\(/, 'programme analysis recommendations must pass an actionability check');
