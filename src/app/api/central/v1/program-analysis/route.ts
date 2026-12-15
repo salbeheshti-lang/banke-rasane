@@ -284,7 +284,7 @@ export async function POST(request: NextRequest) {
       /catalogue|wikipedia|international_page_reader|tvmaze|omdb_title_metadata/i.test(source.type) &&
       (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
     );
-    const explicitSegmentLine = /^(?:segments?|recurring segments?|segment order|episode structure|programme structure|program structure|بخش‌های ثابت|بخش‌های تکرارشونده|ترتیب آیتم‌ها)\\s*:/im;
+    const explicitSegmentLine = /^(?:segments?|recurring segments?|segment order|episode structure|programme structure|program structure|بخش‌های ثابت|بخش‌های تکرارشونده|ترتیب آیتم‌ها)\s*:/im;
     const hasEpisodeStructureEvidence = researchSources.some((source: any) =>
       /catalogue|wikipedia|international_page_reader|tvmaze/i.test(source.type) &&
       (explicitStructureDescription.test(source.text) || explicitSegmentLine.test(source.text))
@@ -484,7 +484,7 @@ export async function POST(request: NextRequest) {
     const structureEvidenceNote = !hasEpisodeStructureEvidence
       ? 'در منابع پژوهشی، مدرک مستقیمی برای نام بخش‌های ثابت، ترتیب آیتم‌ها یا زمان‌بندی قسمت پیدا نشد؛ این جزئیات قابل تأیید نیستند.'
       : '';
-    const formatAssessment = [formatSnapshot, modelFormatAssessment, structureEvidenceNote].filter(Boolean).join('\\n\\n');
+    const formatAssessment = [formatSnapshot, modelFormatAssessment, structureEvidenceNote].filter(Boolean).join('\n\n');
     const coherenceAssessment = cleanNarrative(parsed?.coherenceAssessment, 1400);
     const modelProductionAssessment = removeContradictedDecorAbsenceClaims(
       cleanNarrative(parsed?.productionAssessment, 1400, { requireDecor: true }),
