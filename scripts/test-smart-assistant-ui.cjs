@@ -52,6 +52,11 @@ assert.match(centralAssistant, /normalizeQuote\(localizedValue\)/, 'Persian cate
 assert.match(centralAssistant, /fieldTerms\.test/, 'a source quote must contain terms relevant to the field it is used to support');
 assert.match(centralAssistant, /value\.field === 'name' \? 3 : 12/, 'short exact programme titles must not be rejected by the prose evidence length threshold');
 assert.match(centralAssistant, /findStructuredLine/, 'the assistant must independently extract explicit fields from structured source text');
+assert.match(centralAssistant, /const structuredPlot = findStructuredLine\('descriptionFa'/, 'the research assistant must extract a source-backed Plot or Description field');
+assert.match(centralAssistant, /translateWithGoogle\(structuredPlot\.value/, 'Plot-based Persian proposals must use the existing free translation fallback');
+assert.match(centralAssistant, /پیشنهاد فارسی، ترجمهٔ متن Plot\/Description منبع است/, 'a translated description must cite the original-language source quote as its translation basis');
+assert.match(centralAssistant, /currentDescription\.length < 450/, 'short or weak descriptions may receive a reviewable source-based translation proposal');
+assert.match(centralAssistant, /categoryContainsOption\(currentValue/, 'fallback category verification must normalize numbered archive category labels');
 assert.match(centralAssistant, /structuredMatches\.has\(field\)/, 'an exact current title or source value must be verifiable without relying on model-generated evidence');
 assert.match(centralAssistant, /verifiedCurrentFields/, 'the no-model fallback must still verify exact title and structured source values');
 assert.match(centralAssistant, /FIELD_EVIDENCE_GUIDANCE/, 'missing model reviews must name the exact independent evidence required for each field');
