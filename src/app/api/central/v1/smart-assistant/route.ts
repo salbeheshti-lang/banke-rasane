@@ -97,9 +97,74 @@ function translateGenres(value: string): string {
   return translated.length ? [...new Set(translated)].join('، ') : '';
 }
 
+type InternalCategoryOption = { label: string; aliases: string[] };
+
+function normalizeCatalogValue(value: unknown): string {
+  return String(value || '').normalize('NFKC').toLocaleLowerCase()
+    .replace(/^[\s\d۰-۹]+[.)．\-ـ]\s*/, '')
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[ۀة]/g, 'ه')
+    .replace(/[\u064B-\u065F\u0670]/g, '').replace(/[\u200c\u200d\uFEFF]/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function parseCategoryAliases(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean);
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed.filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean);
+    } catch { /* aliases may be stored as plain text in older records */ }
+    return value.split(/[|,;،]/).map(item => item.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+function buildInternalCategoryOptions(customRows: any[], storedRows: any[]): InternalCategoryOption[] {
+  const options = new Map<string, InternalCategoryOption>();
+  const add = (labelValue: unknown, aliases: string[] = []) => {
+    const label = String(labelValue || '').trim();
+    const key = normalizeCatalogValue(label);
+    if (!key) return;
+    const existing = options.get(key);
+    if (existing) {
+      existing.aliases = [...new Set([...existing.aliases, ...aliases])];
+      return;
+    }
+    options.set(key, { label, aliases: [...new Set(aliases.filter(Boolean))] });
+  };
+  for (const row of customRows) {
+    const label = String(row?.name_fa || row?.name || '').trim();
+    add(label, [String(row?.name || ''), ...parseCategoryAliases(row?.aliases)]);
+  }
+  for (const row of storedRows) {
+    for (const label of String(row?.category || '').split('|')) add(label);
+  }
+  return [...options.values()];
+}
+
+function findInternalCategoryCandidates(sourceGenre: string, options: InternalCategoryOption[]): InternalCategoryOption[] {
+  const sourceTerms = sourceGenre.split(/[,;|،]/).map(value => value.trim()).filter(Boolean);
+  const translatedTerms = sourceTerms.map(value => translateGenres(value)).filter(Boolean);
+  const sourceKeys = [...sourceTerms, ...translatedTerms].map(normalizeCatalogValue).filter(Boolean);
+  if (!sourceKeys.length) return [];
+  return options.filter(option => {
+    const aliases = [option.label, ...option.aliases].map(normalizeCatalogValue).filter(Boolean);
+    return aliases.some(alias => sourceKeys.some(key => {
+      if (alias === key || alias.includes(key) || key.includes(alias)) return true;
+      const keyWords = key.split(' ').filter(Boolean);
+      return keyWords.length >= 2 && keyWords.every(word => alias.includes(word));
+    }));
+  });
+}
+
+function categoryContainsOption(value: string, option: InternalCategoryOption): boolean {
+  const target = normalizeCatalogValue(option.label);
+  return value.split('|').some(part => normalizeCatalogValue(part) === target);
+}
+
 const FIELD_EVIDENCE_TERMS: Partial<Record<FieldKey, RegExp>> = {
   category: /genre|genres|category|categories|ژانر|دسته‌بندی/i,
-  format: /format|programme format|program format|episode structure|segment|round|interview|game|competition|talk show|talk-show|قالب|ساختار|بخش|مصاحبه|مسابقه|آیتم/i,
+  format: /^(?:format|programme format|program format|episode structure|recurring segments?|segment order|قواعد اجرا|ترتیب آیتم|بخش‌های تکرارشونده|قالب|ساختار قسمت)\s*:/i,
   style: /style|aesthetic|visual identity|decor style|modern|classic|traditional|industrial|minimalist|contemporary|سبک|مدرن|کلاسیک|سنتی|صنعتی|مینیمال|معاصر/i,
   layout: /layout|arrangement|seating|position|desk|table|sofa|chair|roundtable|u-shaped|چیدمان|میز|صندلی|مبل|میزگرد|جایگاه|سکو/i,
   elements: /desk|table|sofa|chair|bar|counter|stage|music area|screen|backdrop|podium|میز|صندلی|مبل|پیشخوان|صحنه|سکو|جایگاه|صفحه نمایش|گروه موسیقی/i,
