@@ -1153,6 +1153,9 @@ export async function POST(request: NextRequest) {
                   record.Actors && record.Actors !== 'N/A' ? 'Actors: ' + record.Actors : '',
                 ].filter(Boolean).join('\n').slice(0, 4500);
                 if (record.Title) info.title = record.Title;
+                if (record.imdbID && /^tt\d+$/i.test(String(record.imdbID))) {
+                  info.imdbUrl = 'https://www.imdb.com/title/' + String(record.imdbID).toLowerCase() + '/';
+                }
                 if (record.Type && record.Type !== 'N/A') info.imdbContentType = String(record.Type);
                 if (record.Genre && record.Genre !== 'N/A') info.genres = String(record.Genre);
                 if (record.Plot && record.Plot !== 'N/A') info.description = record.Plot;
