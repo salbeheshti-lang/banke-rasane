@@ -277,7 +277,8 @@ export async function POST(request: NextRequest) {
     ) || Object.entries(researchFacts).some(([key, value]) =>
       /decor|studio|stage|set/i.test(key) && String(value).length >= 50 && decorEvidenceTextPattern.test(String(value))
     );
-    const hasDecorEvidence = DECOR_FIELDS.some(key => availableFields.some(([availableKey]) => availableKey === key)) || decorSourceEvidence;
+    const hasDecorInput = DECOR_FIELDS.some(key => availableFields.some(([availableKey]) => availableKey === key));
+    const hasDecorEvidence = hasDecorInput || decorSourceEvidence;
     const explicitFormatLine = /^(?:format|programme format|program format|episode structure|قالب برنامه|فرمت برنامه|ساختار قسمت)\s*:/im;
     const explicitStructureDescription = /(?:episode|programme|program|قسمت|برنامه)\s+(?:is structured around|is divided into|consists of|follows a recurring sequence)|(?:ترتیب|روند اجرای|ساختار قسمت|بخش‌های تکرارشونده|آیتم‌های ثابت|مراحل اجرای)\s*(?:برنامه|قسمت|آن)?/i;
     const formatSourceEvidence = researchSources.some((source: any) =>
@@ -340,6 +341,12 @@ export async function POST(request: NextRequest) {
           !hasSourceTerm(/current affairs|current events|topical issues|hot topics|اخبار جاری|رویدادهای خبری|موضوعات روز/i)) return '';
         if (/داستان(?:‌های)? انسان‌محور|human[- ]interest stor(?:y|ies)/i.test(sentence) &&
           !hasSourceTerm(/human[- ]interest stor(?:y|ies)|human interest|داستان(?:‌های)? انسان‌محور/i)) return '';
+        if (/پنل|پنلیست|شخصیت‌های سرگرمی|چهره‌های سرگرمی|celebrity panel|entertainment personalities|panelists?/i.test(sentence) &&
+          !hasSourceTerm(/panel|panelists?|entertainment personalities|celebrity panel|پنل|پنلیست|شخصیت‌های سرگرمی|چهره‌های سرگرمی/i)) return '';
+        if (/فرهنگ عامه|فرهنگ پاپ|popular culture|pop culture/i.test(sentence) &&
+          !hasSourceTerm(/popular culture|pop culture|فرهنگ عامه|فرهنگ پاپ/i)) return '';
+        if (/بحث آزاد|گفتگوی آزاد|گفت‌وگوی آزاد|open discussion|free discussion/i.test(sentence) &&
+          !hasSourceTerm(/open discussion|free discussion|بحث آزاد|گفتگوی آزاد|گفت‌وگوی آزاد/i)) return '';
         if (/وابستگی برنامه به مهمان|متکی به مهمان|وابسته به مهمان|guest[- ]dependent|reliance on guests/i.test(sentence) && !guestFocusEvidence) return '';
         if (/مهمان(?:ان)?(?: مختلف| متنوع)?/.test(sentence) && !hasSourceTerm(/guest|guests|مهمان/i)) return '';
         if (/رویکردی? زنانه|دیدگاه زنانه|زن\s+محور|women.?s perspective|female perspective|women.?s issues/i.test(sentence) &&
@@ -469,9 +476,9 @@ export async function POST(request: NextRequest) {
     const cleanNarrative = (value: unknown, limit: number, options: { requireDecor?: boolean; requireFormat?: boolean } = {}) => {
       const text = sanitizeNarrative(value, limit);
       if (!text || copiesSourceText(text, sourceValues)) return '';
-      if (options.requireDecor && !hasDecorEvidence) return '';
+      if (options.requireDecor && !decorSourceEvidence) return '';
       if (options.requireFormat && !hasFormatEvidence) return '';
-      if (!hasDecorEvidence && hasUnsupportedDecorClaim(text)) return '';
+      if (!decorSourceEvidence && hasUnsupportedDecorClaim(text)) return '';
       return text;
     };
     const overview = cleanNarrative(parsed?.overview, 2200);
@@ -502,10 +509,10 @@ export async function POST(request: NextRequest) {
     const recommendations = Array.isArray(parsed?.recommendations)
       ? parsed.recommendations.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 500), current as Record<string, unknown>))
         .filter((value: string) => value && isActionableRecommendation(value) && !copiesSourceText(value, sourceValues) &&
-          (hasDecorEvidence || !hasUnsupportedDecorClaim(value))).slice(0, 5) : [];
+          (decorSourceEvidence || !hasUnsupportedDecorClaim(value))).slice(0, 5) : [];
     const warnings = [
       ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 400), current as Record<string, unknown>)).filter(Boolean) : []),
-      ...(!hasDecorEvidence ? ['اطلاعات مستند درباره دکور و طراحی صحنه در ورودی یا منابع پیدا نشد؛ بنابراین ارزیابی دکور انجام نشد.'] : []),
+      ...(!decorSourceEvidence ? [hasDecorInput ? 'فقط مقادیر فرم درباره دکور دریافت شد؛ چون منبع مستقل درباره استودیو یا صحنه وجود ندارد، صحت این مقادیر و کارکرد طراحی آن‌ها قابل ارزیابی نیست.' : 'اطلاعات مستند درباره دکور و طراحی صحنه در ورودی یا منابع پیدا نشد؛ بنابراین ارزیابی دکور انجام نشد.'] : []),
       ...(!hasFormatEvidence ? ['اطلاعات کافی درباره ترتیب بخش‌ها و سازوکار اجرای برنامه برای تحلیل ساختار در دسترس نیست.'] : []),
       ...(nonPersianOutputRecovered ? ['بخش‌های غیر فارسی پاسخ مدل حذف شدند؛ برای دریافت نسخه کامل‌تر می‌توانید تحلیل را دوباره اجرا کنید.'] : []),
     ].slice(0, 8);
