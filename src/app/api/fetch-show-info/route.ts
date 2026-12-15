@@ -81,39 +81,18 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
   if (!description || PERSIAN_RE.test(description)) return;
   const protectedInput = protectProgrammeTitle(description, String(info.title || ''));
-  // Google Translate GTX is first; the exact programme title is protected.
   try {
     const translated = await translateWithGoogle(protectedInput.text);
     if (translated && PERSIAN_RE.test(translated)) {
       info.description = fixZwnj(protectedInput.restore(translated.trim()));
       info.descriptionAutoTranslated = true;
-      info.descriptionTranslationProvider = 'google-gtx-primary';
+      info.descriptionTranslationProvider = 'google-translate';
       return;
     }
-  } catch { /* try the contextual translator as recovery */ }
-  try {
-    const zai = await ZAI.create();
-    const completion = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: [
-          'You are an expert English-to-Persian translator for a factual television archive.',
-          'Translate the complete text into fluent, idiomatic, publication-quality Persian.',
-          'Preserve the identity of people, programme titles, brands and places; never translate a proper name as an unrelated common noun.',
-          'Translate idioms, sarcasm and wordplay by meaning, preserving the joke and tone.',
-          'Preserve every sentence, quotation, negation, number, example and factual relationship. Do not summarize, omit, embellish or invent.',
-          'Use natural Persian grammar, correct نیم‌فاصله and readable punctuation. Return only the translation.',
-        ].join('\\n') },
-        { role: 'user', content: protectedInput.text },
-      ],
-      thinking: { type: 'disabled' },
-    });
-    const translated = completion.choices[0]?.message?.content?.trim() || '';
-    if (translated && PERSIAN_RE.test(translated)) {
-      info.description = fixZwnj(protectedInput.restore(translated));
-      info.descriptionAutoTranslated = true;
-      info.descriptionTranslationProvider = 'zai-fallback';
-    }
-  } catch { /* preserve original source text rather than a bad guess */ }
+  } catch {
+    // Google Translate is the only approved translator; keep the original below.
+  }
+  info.descriptionTranslationError = 'google_translate_unavailable';
 }
 
 const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
