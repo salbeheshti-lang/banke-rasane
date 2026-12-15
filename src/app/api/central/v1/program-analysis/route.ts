@@ -115,7 +115,7 @@ function removeContradictedDecorAbsenceClaims(value: string, current: Record<str
 
 function isActionableRecommendation(value: string): boolean {
   if (!value) return false;
-  const genericAdvice = /(?:افزایش|گسترش|تقویت)\s+(?:استفاده\s+از\s+)?(?:حضور|فعالیت|تعامل|تعاملات)?\s*(?:در\s+)?شبکه(?:‌| )های اجتماعی|معرفی\s+موضوعات\s+جدید|افزایش\s+تنوع\s+موضوعی|جذب\s+بیشتر\s+مخاطب|تعامل\s+بیشتر\s+با\s+مخاطب|استفاده\s+از\s+مهمان(?:‌| )های\s+متنوع|بهبود\s+کیفیت\s+برنامه|(?:ایجاد|افزودن|طراحی|تولید)\s+(?:بخش|آیتم)(?:‌| )?های?\s+(?:جدید|متنوع)|متنوع(?:‌| )?سازی\s+(?:بخش|آیتم)ها/i;
+  const genericAdvice = /(?:افزایش|گسترش|تقویت)\s+(?:استفاده\s+از\s+)?(?:حضور|فعالیت|تعامل|تعاملات)?\s*(?:در\s+)?شبکه(?:‌| )های اجتماعی|معرفی\s+موضوعات\s+جدید|افزایش\s+تنوع(?:\s+در)?\s+(?:موضوعات?|بخش(?:‌| )ها|آیتم(?:‌| )ها)|افزایش\s+تنوع\s+موضوعی|جذب\s+بیشتر\s+مخاطب|تعامل\s+بیشتر\s+با\s+مخاطب|استفاده\s+از\s+مهمان(?:‌| )های\s+متنوع|بهبود\s+کیفیت\s+برنامه|(?:ایجاد|افزودن|طراحی|تولید)\s+(?:بخش|آیتم)(?:‌| )?های?\s+(?:جدید|متنوع)|متنوع(?:‌| )?سازی\s+(?:بخش|آیتم)ها/i;
   if (genericAdvice.test(value)) return false;
   const concreteAnchor = /توضیحات|خلاصه|فرمت|قالب|ساختار|بخش|آیتم|موضوع|شبکه|کشور|دکور|چیدمان|عناصر|مصالح|رنگ|ظرفیت|مجری|میزبان|قسمت|منبع|مدرک/i;
   return concreteAnchor.test(value);
@@ -278,16 +278,16 @@ export async function POST(request: NextRequest) {
       /decor|studio|stage|set/i.test(key) && String(value).length >= 50 && decorEvidenceTextPattern.test(String(value))
     );
     const hasDecorEvidence = DECOR_FIELDS.some(key => availableFields.some(([availableKey]) => availableKey === key)) || decorSourceEvidence;
+    const explicitFormatLine = /^(?:format|programme format|program format|episode structure|قالب برنامه|فرمت برنامه|ساختار قسمت)\s*:/im;
+    const explicitStructureDescription = /(?:episode|programme|program|قسمت|برنامه)\s+(?:is structured around|is divided into|consists of|follows a recurring sequence)|(?:ترتیب|روند اجرای|ساختار قسمت|بخش‌های تکرارشونده|آیتم‌های ثابت|مراحل اجرای)\s*(?:برنامه|قسمت|آن)?/i;
     const formatSourceEvidence = researchSources.some((source: any) =>
-      /catalogue|wikipedia|international_page_reader|tvmaze/i.test(source.type) &&
-      /format|programme type|program type|episode structure|segment|round|قالب|ساختار|بخش/i.test(source.text)
+      /catalogue|wikipedia|international_page_reader|tvmaze|omdb_title_metadata/i.test(source.type) &&
+      (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
     );
-    // Guest/host mentions and broadcast frequency (daily/weekday) are not
-    // evidence of programme structure or recurring segment order.
+    // A generic "talk show", interview, guest, segment, or genre label does
+    // not establish a programme's recurring structure or segment order.
     const hasFormatEvidence = !!safeText(current.format, 1600) || formatSourceEvidence ||
-      /قالب|فرمت|ساختار|بخش ثابت|بخش تکرارشونده|ترتیب بخش|آیتم تکرارشونده|دور مسابقه|مراحل اجرا|episode structure|recurring segment|segment order|programme format|program format|round/i.test(
-        safeText(current.descriptionFa, 1600) + ' ' + safeText(current.summary, 1600) + ' ' + researchFactText
-      );
+      explicitStructureDescription.test(safeText(current.descriptionFa, 1600) + ' ' + safeText(current.summary, 1600) + ' ' + researchFactText);
     const sourceValues = [
       ...Object.values(currentFields).map((field: any) => String(field.value || '')),
       ...researchSources.map((source: any) => source.text),
@@ -330,8 +330,15 @@ export async function POST(request: NextRequest) {
         const durations = [...sentence.matchAll(/([0-9۰-۹]{1,3})\s*(?:تا|[-–])\s*([0-9۰-۹]{1,3})\s*(?:دقیقه|ثانیه|ساعت)/g)];
         if (durations.some(match => !hasSourceNumber(match[1]) || !hasSourceNumber(match[2]))) return '';
         if (/زنانه|زنان|زن\s+محور|women|female\s+hosts?/i.test(sentence) && !hasSourceTerm(/women|female|woman|زنانه|زنان|زن\s+محور/i)) return '';
-        if (/آشپزی|آشپزخانه|cooking|cookery/i.test(sentence) && !hasSourceTerm(/آشپزی|آشپزخانه|cooking|cookery/i)) return '';
+        if (/مادری|مادران|مادر\s+محور|motherhood|mothers?|parenting/i.test(sentence) && !hasSourceTerm(/مادری|مادران|motherhood|mothers?|parenting/i)) return '';
+        if (/شباهت|مشابه|همانند|مانند|similar|compared/i.test(sentence) && /The View/i.test(sentence) && !hasSourceTerm(/The View/i)) return '';
+        if (/Everybody Talks/i.test(sentence) && !hasSourceTerm(/Everybody Talks/i)) return '';
+        if (/مصاحبه با مهمان|مصاحبه مهمان|guest interviews?|guest interview segments?/i.test(sentence) && !hasSourceTerm(/guest interviews?|guest interview segments?|مصاحبه با مهمان|مصاحبه مهمان/i)) return '';
+        if (/آشپزی|آشپزخانه|پخت و پذیرایی|cooking|cookery/i.test(sentence) && !hasSourceTerm(/آشپزی|آشپزخانه|پخت و پذیرایی|cooking|cookery/i)) return '';
         if (/شبکه(?:‌| )های اجتماعی|social media/i.test(sentence) && !hasSourceTerm(/شبکه(?:‌| )های اجتماعی|social media/i)) return '';
+        if (/بخش(?: آغازین| ابتدایی)? برنامه.{0,50}(?:۱۲|۲۵|12|25)|(?:۱۲|۲۵|12|25).{0,30}دقیقه/i.test(sentence) &&
+          !/Everybody Talks/i.test(researchText)) return '';
+        if (/فرمت مشابه|قالب مشابه|ساختار مشابه|similar format|similar structure/i.test(sentence) && !hasFormatEvidence) return '';
         if (/برای افزایش تنوع موضوعی برنامه/.test(sentence) && /مهمان/.test(sentence)) return '';
         if (/(?:می‌توان(?:ید)?\s+)?از مهمان(?:‌| )های مختلف استفاده (?:کرد|کنید)/.test(sentence)) return '';
         const hasDailyClaim = /روزانه/.test(sentence);
