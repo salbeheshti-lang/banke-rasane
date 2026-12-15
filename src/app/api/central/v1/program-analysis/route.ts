@@ -284,8 +284,13 @@ export async function POST(request: NextRequest) {
       /catalogue|wikipedia|international_page_reader|tvmaze|omdb_title_metadata/i.test(source.type) &&
       (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
     );
-    // Guest/host mentions and broadcast frequency do not establish recurring programme structure.
-    // A generic talk show, interview, guest, segment, or genre label is not sufficient.
+    const explicitSegmentLine = /^(?:segments?|recurring segments?|segment order|episode structure|programme structure|program structure|بخش‌های ثابت|بخش‌های تکرارشونده|ترتیب آیتم‌ها)\\s*:/im;
+    const hasEpisodeStructureEvidence = researchSources.some((source: any) =>
+      /catalogue|wikipedia|international_page_reader|tvmaze/i.test(source.type) &&
+      (explicitStructureDescription.test(source.text) || explicitSegmentLine.test(source.text))
+    ) || explicitStructureDescription.test(researchFactText);
+    // A form value or "Format: Talk Show" supports only a broad format label,
+    // never a recurring segment list, episode sequence, duration, or comparison.
     const hasFormatEvidence = !!safeText(current.format, 1600) || formatSourceEvidence ||
       explicitStructureDescription.test(safeText(current.descriptionFa, 1600) + ' ' + safeText(current.summary, 1600) + ' ' + researchFactText);
     const sourceValues = [
@@ -312,7 +317,7 @@ export async function POST(request: NextRequest) {
       'south korea': 'کره جنوبی',
     };
     const originCountry = originCountryTranslations[rawOriginCountry.toLocaleLowerCase()] || rawOriginCountry;
-    const guestFocusEvidence = /guest[- ](?:focused|driven|led)|مهمان‌محور/i.test(researchText);
+    const guestFocusEvidence = /guest[- ](?:focused|driven|led|dependent)|reliance on guests|مهمان‌محور|وابسته به مهمان|متکی به مهمان/i.test(researchText);
     const sanitizeNarrative = (value: unknown, limit: number) => {
       let text = safeText(value, limit);
       if (!text) return '';
@@ -328,6 +333,15 @@ export async function POST(request: NextRequest) {
           const range = normalizedRange(match[0]);
           return !researchText.split(/\r?\n/).some((line: string) => normalizedRange(line).includes(range));
         })) return '';
+        const structuralClaim = /بخش(?:‌های)?|آیتم(?:‌های)?|segment|round|opening section|opening segment|ترتیب اجرا|ترتیب بخش|ساختار قسمت|episode structure/i.test(sentence);
+        const explicitMissingStructure = /(?:بخش|آیتم|ساختار|ترتیب|segment|structure).{0,55}(?:مشخص نیست|ثبت نشده|در دسترس نیست|شواهد کافی نیست|قابل ارزیابی نیست|نامعلوم است)|(?:مشخص نیست|ثبت نشده|در دسترس نیست).{0,35}(?:بخش|آیتم|ساختار|ترتیب|segment|structure)/i.test(sentence);
+        if (structuralClaim && !hasEpisodeStructureEvidence && !explicitMissingStructure) return '';
+        if (/اخبار جاری|رویدادهای خبری|موضوعات روز|current affairs|current events|topical issues/i.test(sentence) &&
+          !hasSourceTerm(/current affairs|current events|topical issues|hot topics|اخبار جاری|رویدادهای خبری|موضوعات روز/i)) return '';
+        if (/داستان(?:‌های)? انسان‌محور|human[- ]interest stor(?:y|ies)/i.test(sentence) &&
+          !hasSourceTerm(/human[- ]interest stor(?:y|ies)|human interest|داستان(?:‌های)? انسان‌محور/i)) return '';
+        if (/وابستگی برنامه به مهمان|متکی به مهمان|وابسته به مهمان|guest[- ]dependent|reliance on guests/i.test(sentence) && !guestFocusEvidence) return '';
+        if (/مهمان(?:ان)?(?: مختلف| متنوع)?/.test(sentence) && !hasSourceTerm(/guest|guests|مهمان/i)) return '';
         if (/رویکردی? زنانه|دیدگاه زنانه|زن\s+محور|women.?s perspective|female perspective|women.?s issues/i.test(sentence) &&
           !hasSourceTerm(/women.?s perspectives?|female perspective|women.?s issues|issues affecting women|دیدگاه زنان|مسائل زنان|رویکرد زنانه/i)) return '';
         if (/مادری|مادران|مادر\s+محور|motherhood|parenting/i.test(sentence) &&
@@ -376,6 +390,7 @@ export async function POST(request: NextRequest) {
       'تحلیل محتوا باید فراتر از خلاصه‌کردن متن باشد: موضوع و مسئله محوری، محورهای محتوایی، نوع روایت، شیوه ارائه، تعامل میزبان/شرکت‌کننده/مهمان، ریتم و کشش، مخاطب قابل استنباط و تمایز تحریریه‌ای را فقط تا جایی بررسی کن که داده‌ها واقعاً پشتیبانی می‌کنند. اگر متن فقط معرفی کلی یا خلاصه داستان است، صریحاً بگو برای تحلیل عمیق‌تر محتوایی داده کافی نیست.',
       'در identityAssessment با تعریف‌نامه‌ای مثل «این برنامه یک برنامه گفت‌وگومحور است» شروع نکن. هر جمله باید یک داوری تحلیلی درباره کارکرد محتوایی، مزیت، محدودیت، رابطه عناصر یا کمبود شواهد داشته باشد؛ عبارت‌های معرفی و بازگویی فیلد ممنوع است.',
       'در formatAssessment فقط رابطه بخش‌های مستند را تحلیل کن. وجود یک عنصر مثل موسیقی زنده، اشاره به مجری یا مهمان، یا توصیف برنامه به‌عنوان روزانه/weekday به‌تنهایی ساختار و ترتیب آیتم‌ها را ثابت نمی‌کند؛ روزهای پخش با قالب برنامه یکی نیستند. اگر ترتیب آیتم‌ها ثبت نشده، همان محدودیت را دقیق بیان کن.',
+      'فیلد format یا عبارت عمومی Format: Talk Show فقط نوع کلی برنامه را نشان می‌دهد و مدرک ترتیب قسمت نیست. هیچ نام بخش، ترتیب آیتم، زمان‌بندی، بخش آشپزی، مصاحبه مهمان، تعامل شبکه اجتماعی یا مقایسه با برنامه دیگر را نساز. برای ادعای ساختار تکرارشونده باید منبع صریحی درباره همان بخش یا ترتیب وجود داشته باشد؛ در غیر این صورت فقط بگو ساختار جزئی قابل تأیید نیست.',
       'در productionAssessment فقط فهرست مصالح را تکرار نکن؛ توضیح بده چیدمان و عناصر ثبت‌شده چگونه از کارکرد برنامه پشتیبانی می‌کنند. رنگ یا ظرفیت ثبت‌نشده را صریحاً کمبود داده بنویس و برای آن مقدار نساز.',
       'معیار کیفیت: جمله «دکور مدرن و جذاب است» مردود است. تحلیل قابل قبول باید رابطه‌ای مستند را توضیح دهد؛ مثلاً اگر فضای موسیقی و پیشخوان کافه ثبت شده‌اند، بگو این عناصر چه کارکردهای جداگانه‌ای را پشتیبانی می‌کنند و بدون پلان یا ابعاد چه چیزی قابل سنجش نیست.',
       'معیار تحلیل محتوا: به‌جای «حضور افراد مشهور جذاب است»، توضیح بده رویکرد مهمان‌محور چه اثری بر تنوع موضوعی یا وابستگی برنامه به مهمان دارد؛ اگر موضوعات، آیتم‌های ثابت یا نمونه قسمت‌ها ثبت نشده‌اند، محدودیت ارزیابی عمق و ریتم را روشن کن.',
@@ -461,7 +476,15 @@ export async function POST(request: NextRequest) {
     };
     const overview = cleanNarrative(parsed?.overview, 2200);
     const identityAssessment = cleanNarrative(parsed?.identityAssessment, 1400);
-    const formatAssessment = cleanNarrative(parsed?.formatAssessment, 1400, { requireFormat: true });
+    const modelFormatAssessment = cleanNarrative(parsed?.formatAssessment, 1400, { requireFormat: true });
+    const registeredFormatValue = safeText(current.format, 500);
+    const formatSnapshot = registeredFormatValue
+      ? 'مقدار ثبت‌شده در فرم برای فرمت برنامه: «' + registeredFormatValue + '». این مقدار snapshot فرم است و به‌تنهایی ترتیب بخش‌ها یا ساختار تکرارشونده قسمت‌ها را ثابت نمی‌کند.'
+      : '';
+    const structureEvidenceNote = !hasEpisodeStructureEvidence
+      ? 'در منابع پژوهشی، مدرک مستقیمی برای نام بخش‌های ثابت، ترتیب آیتم‌ها یا زمان‌بندی قسمت پیدا نشد؛ این جزئیات قابل تأیید نیستند.'
+      : '';
+    const formatAssessment = [formatSnapshot, modelFormatAssessment, structureEvidenceNote].filter(Boolean).join('\\n\\n');
     const coherenceAssessment = cleanNarrative(parsed?.coherenceAssessment, 1400);
     const modelProductionAssessment = removeContradictedDecorAbsenceClaims(
       cleanNarrative(parsed?.productionAssessment, 1400, { requireDecor: true }),
