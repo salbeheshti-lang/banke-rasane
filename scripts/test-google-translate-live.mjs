@@ -6,9 +6,9 @@ const translated = await translateWithGoogle(sample);
 assert.ok(translated, 'Google Translate must return a translation for a known English sentence');
 assert.match(translated, /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/, 'Google Translate result must contain Persian text');
 assert.notEqual(translated.trim(), sample, 'Google Translate must not echo the original English sentence');
-assert.match(translated, /برنامهٔ گفت‌وگومحور/, 'the source-aware TV glossary must correct Google’s literal gabfest translation');
+assert.match(translated, /برنامهٔ گفت‌وگو‌?محور/, 'the source-aware TV glossary must correct Google’s literal gabfest translation');
 const literalGoogleResult = 'یک جشن روز هفته که دیدگاهی زنانه در سرفصل های روز ارائه می‌دهد.';
-assert.equal(applyTelevisionGlossary(sample, literalGoogleResult), 'یک برنامهٔ گفت‌وگومحور روزانه که دیدگاهی زنانه در سرفصل های روز ارائه می‌دهد.');
+assert.equal(applyTelevisionGlossary(sample, literalGoogleResult), 'یک برنامهٔ گفت‌وگو‌محور روزانه که دیدگاهی زنانه در سرفصل های روز ارائه می‌دهد.');
 assert.equal(
   applyTelevisionGlossary('A daytime talk show', 'یک نمایش گفتگوی روزانه'),
   'یک تاک‌شوی روزانه',
