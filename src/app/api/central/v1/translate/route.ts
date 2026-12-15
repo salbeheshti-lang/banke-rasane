@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
-import { fixZwnj } from '@/lib/persian-text';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 
