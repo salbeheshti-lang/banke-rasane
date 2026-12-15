@@ -35,7 +35,8 @@ export const runtime = 'nodejs';
 //      `warnings` + `serviceError`.
 
 interface TranslateRequest {
-  fields: Record<string, string>;
+  fields?: Record<string, string>;
+  authorizeOnly?: boolean;
 }
 
 // Fields that should NEVER be translated (URLs, IDs).
@@ -109,6 +110,10 @@ export async function POST(request: NextRequest) {
       body = JSON.parse(raw) as TranslateRequest;
     } catch {
       return NextResponse.json({ error: 'JSON نامعتبر' }, { status: 400 });
+    }
+
+    if (body.authorizeOnly === true) {
+      return NextResponse.json({ authorized: true }, { headers: { 'Cache-Control': 'no-store, private' } });
     }
 
     const fields = body?.fields || {};
