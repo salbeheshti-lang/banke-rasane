@@ -256,12 +256,14 @@ export async function POST(request: NextRequest) {
       key, { label, value: safeText(current[key], 1600) },
     ]));
     const researchSources = (Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [])
+      .slice()
+      .sort((a: any, b: any) => Number(b?.type === 'tvmaze_episode_sample') - Number(a?.type === 'tvmaze_episode_sample'))
       .slice(0, 8)
       .map((source: any) => ({
         type: safeText(source?.type, 80),
         title: safeText(source?.title, 220),
         url: safeText(source?.url, 500),
-        text: safeText(source?.text, 1800),
+        text: safeText(source?.text, source?.type === 'tvmaze_episode_sample' ? 7000 : 1800),
       }))
       .filter((source: any) => source.text || source.title);
     const researchFacts = Object.fromEntries(
@@ -286,10 +288,14 @@ export async function POST(request: NextRequest) {
       (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
     );
     const explicitSegmentLine = /^(?:segments?|recurring segments?|segment order|episode structure|programme structure|program structure|بخش‌های ثابت|بخش‌های تکرارشونده|ترتیب آیتم‌ها)\s*:/im;
+    const episodeSampleSource = researchSources.find((source: any) => source.type === 'tvmaze_episode_sample');
+    const episodeSampleCount = Number(episodeSampleSource?.text.match(/Episodes in sample:\\s*(\\d+)/i)?.[1] || 0);
+    const episodeSampleSeasonCount = Number(episodeSampleSource?.text.match(/Seasons represented in sample:\\s*(\\d+)/i)?.[1] || 0);
+    const hasEpisodeSampleEvidence = episodeSampleCount >= 6 && episodeSampleSeasonCount >= 2;
     const hasEpisodeStructureEvidence = researchSources.some((source: any) =>
       /catalogue|wikipedia|international_page_reader|tvmaze/i.test(source.type) &&
       (explicitStructureDescription.test(source.text) || explicitSegmentLine.test(source.text))
-    ) || explicitStructureDescription.test(researchFactText);
+    ) || explicitStructureDescription.test(researchFactText) || hasEpisodeSampleEvidence;
     // A form value or "Format: Talk Show" supports only a broad format label,
     // never a recurring segment list, episode sequence, duration, or comparison.
     const hasFormatEvidence = !!safeText(current.format, 1600) || formatSourceEvidence ||
@@ -404,6 +410,7 @@ export async function POST(request: NextRequest) {
       'از صفت‌های بی‌مدرک مانند جذاب، دلنشین، شیک، مدرن، باکیفیت و «بیننده را جذب می‌کند» استفاده نکن؛ مگر اینکه ورودی شاهد مشخصی برای آن‌ها داشته باشد.',
       'هرگز متن توضیحات یا خلاصه را در تحلیل عیناً تکرار، ترجمه مجدد یا با واژه‌های جابه‌جا بازنویسی نکن. تحلیل باید درباره کیفیت و کارکرد محتوا باشد، نه بازگویی Plot. اگر پاسخ تو بیشتر از متن ورودی رونویسی شده باشد، آن بخش را خالی بگذار.',
       'ساختار و فرمت را جدا از محتوای موضوعی تحلیل کن: ترتیب بخش‌ها، آیتم‌های تکرارشونده، سازوکار اجرا، قواعد مشارکت و پیوند بخش‌ها را فقط وقتی توضیح بده که در فیلد فرمت یا منابع پژوهشی شواهد مستقیم دارند. واژه‌هایی مثل talk show یا interview به‌تنهایی وجود میزگرد، پنل یا چیدمان فیزیکی را ثابت نمی‌کنند.',
+      'اگر منبع tvmaze_episode_sample وجود دارد، الگوهای تکرارشونده را فقط به‌صورت قرینه و با عبارت «در نمونه قسمت‌های بررسی‌شده» گزارش کن. نمونه قسمت‌ها به‌تنهایی نام بخش ثابت، ترتیب قطعی آیتم‌ها یا rundown رسمی را اثبات نمی‌کند؛ هیچ الگوی احتمالی را واقعیت قطعی یا بخش رسمی برنامه معرفی نکن.',
       'دکور و طراحی صحنه حوزه‌ای مستقل از محتوای برنامه است. فقط اگر فیلدهای سبک، چیدمان، عناصر، مصالح، رنگ‌ها، ظرفیت یا منبعی که صریحاً درباره استودیو/صحنه همین برنامه است وجود دارد، تحلیل دکور انجام بده. از توضیحات محتوایی، نام برنامه، ژانر یا پوستر هیچ ویژگی دکور استخراج نکن. اگر مدرک دکور نیست، productionAssessment باید دقیقاً رشته خالی باشد و هیچ توصیه‌ای درباره دکور نده.',
       'برای هویت برنامه، موضوع محوری و ویژگی متمایز محتوایی را تحلیل کن؛ متن معرفی برنامه را بازگو نکن. نقاط قوت و ضعف باید به داده مشخص اشاره کنند و از عبارت‌های کلی مثل «انسجام قابل توجه» بدون دلیل پرهیز شود.',
       'انسجام میان فیلدها را فقط بر اساس تناقض یا هم‌خوانی مشخص بررسی کن؛ نبود تناقض را با کیفیت بالا اشتباه نگیر.',
@@ -491,7 +498,10 @@ export async function POST(request: NextRequest) {
     const structureEvidenceNote = !hasEpisodeStructureEvidence
       ? 'در منابع پژوهشی، مدرک مستقیمی برای نام بخش‌های ثابت، ترتیب آیتم‌ها یا زمان‌بندی قسمت پیدا نشد؛ این جزئیات قابل تأیید نیستند.'
       : '';
-    const formatAssessment = [formatSnapshot, modelFormatAssessment, structureEvidenceNote].filter(Boolean).join('\n\n');
+    const episodeSampleCaution = hasEpisodeSampleEvidence
+      ? 'تحلیل قسمت‌ها بر پایه نمونه‌ای از ' + episodeSampleCount + ' قسمت در ' + episodeSampleSeasonCount + ' فصل است؛ هر الگوی تکرارشونده فقط قرینه تحلیلی است و به‌معنای تأیید rundown یا بخش رسمی برنامه نیست.'
+      : '';
+    const formatAssessment = [formatSnapshot, modelFormatAssessment, episodeSampleCaution, structureEvidenceNote].filter(Boolean).join('\n\n');
     const coherenceAssessment = cleanNarrative(parsed?.coherenceAssessment, 1400);
     const modelProductionAssessment = removeContradictedDecorAbsenceClaims(
       cleanNarrative(parsed?.productionAssessment, 1400, { requireDecor: true }),
