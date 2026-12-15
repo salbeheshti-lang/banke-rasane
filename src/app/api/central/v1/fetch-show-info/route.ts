@@ -1255,12 +1255,17 @@ export async function POST(request: NextRequest) {
               : 'Structured OMDb record; a public title-specific review URL was not available.',
           });
         }
-        if (info.decorImageSource) {
+        const decorEvidence = Array.isArray(info.decorImages) && info.decorImages.length
+          ? info.decorImages
+          : (info.decorImageSource ? [{ sourceUrl: info.decorImageSource, description: info.decorImageDescription }] : []);
+        for (const [index, item] of decorEvidence.entries()) {
+          if (!item?.sourceUrl) continue;
           info.research.sources.push({
-            type: 'wikimedia_commons_decor',
-            title: 'تصویر دکور/استودیو',
-            url: info.decorImageSource,
-            text: String(info.decorImageDescription || '').slice(0, 1000),
+            type: String(item.sourceUrl).includes('commons.wikimedia.org') ? 'wikimedia_commons_decor' : 'international_decor_image_candidate',
+            title: 'تصویر دکور/استودیو ' + (index + 1),
+            url: item.sourceUrl,
+            text: String(item.description || '').slice(0, 1000),
+            evidenceNote: 'Candidate image source; visual relevance must be confirmed before treating it as programme-set evidence.',
           });
         }
       }
@@ -1502,7 +1507,7 @@ export async function POST(request: NextRequest) {
       for (const [index, item] of decorEvidence.entries()) {
         if (!item?.sourceUrl) continue;
         info.research.sources.push({
-          type: 'wikimedia_commons_decor',
+          type: String(item.sourceUrl).includes('commons.wikimedia.org') ? 'wikimedia_commons_decor' : 'international_decor_image_candidate',
           title: 'تصویر دکور/استودیو ' + (index + 1),
           url: item.sourceUrl,
           text: String(item.description || '').slice(0, 1000),
