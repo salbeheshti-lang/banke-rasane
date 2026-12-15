@@ -29,6 +29,9 @@ function getAI() {
     const ai = env.AI as AIClient | undefined;
     if (ai && typeof ai.run === 'function') return { kind: 'binding' as const, ai };
   } catch { /* Non-Cloudflare runtime */ }
+  const proxyUrl = String(process.env.AI_PROXY_URL || '').trim();
+  const proxyKey = String(process.env.AI_PROXY_KEY || '').trim();
+  if (proxyUrl && proxyKey) return { kind: 'proxy' as const, url: proxyUrl, key: proxyKey };
   const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
   const apiToken = String(process.env.CLOUDFLARE_AI_API_TOKEN || '').trim();
   return accountId && apiToken ? { kind: 'rest' as const, accountId, apiToken } : null;
@@ -94,6 +97,7 @@ export async function POST(request: NextRequest) {
     ].join('\n');
 
     const input = {
+      response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nوجود تصویر در گالری دکور: ' + (hasDecorImage ? 'بله' : 'خیر') + '\nتوجه: وجود تصویر به‌تنهایی محتوای بصری آن را ثابت نمی‌کند؛ جزئیات دکور را حدس نزن.\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن.' },
@@ -104,6 +108,17 @@ export async function POST(request: NextRequest) {
     let result: any;
     if (ai.kind === 'binding') {
       result = await ai.ai.run(TEXT_MODEL, input);
+    } else if (ai.kind === 'proxy') {
+      const response = await fetch(ai.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Image-Fetch-Key': ai.key },
+        body: JSON.stringify(input),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (response.status === 402 || response.status === 429) throw new Error('AI_QUOTA_EXCEEDED');
+      if (!response.ok) throw new Error('AI_HTTP_' + response.status);
+      result = await response.json();
     } else {
       const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(ai.accountId)}/ai/run/${TEXT_MODEL.split('/').map(encodeURIComponent).join('/')}`, {
         method: 'POST',
