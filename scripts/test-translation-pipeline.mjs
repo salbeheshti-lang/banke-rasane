@@ -22,7 +22,7 @@ const result = await translateFieldsWithFallback(
 assert.equal(result.translations.summary, 'شیوه‌ای نو برای زندگی');
 assert.equal(result.translations.descriptionFa, 'استیون کولبر، مجری خبر طنزپرداز');
 assert.equal(result.translations.category, 'تاک‌شو');
-assert.equal(result.translations.mixed, 'برنامه The Talk در روزهای کاری هفته پخش می‌شود');
+assert.equal(result.translations.mixed, 'برنامه The Talk در روز‌های کاری هفته پخش می‌شود');
 assert.equal(result.engine, 'google-gtx');
 assert.equal(result.serviceError, false);
 assert.equal(result.translatedCount, 4);
