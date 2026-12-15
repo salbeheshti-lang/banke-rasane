@@ -101,6 +101,8 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
   } catch {
     // Google Translate is the only approved translator; keep the original below.
   }
+  // Google is the only translator. If it fails, do not leak stray CJK glyphs from the source or response.
+  info.description = stripCjkText(info.description);
   info.descriptionTranslationError = 'google_translate_unavailable';
 }
 
