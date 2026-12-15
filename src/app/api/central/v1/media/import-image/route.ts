@@ -73,6 +73,25 @@ export async function POST(request: Request) {
   if (!extension) return fail('فقط تصویر معتبر JPEG، PNG، WebP، GIF یا AVIF پذیرفته می‌شود', 415);
   const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
     .map(value => value.toString(16).padStart(2, '0')).join('');
+
+  // Reuse an existing live media object when the exact image bytes were
+  // imported before. This prevents repeated imports of the same source URL
+  // (or identical image hosted at another URL) from creating gallery copies.
+  const existingMedia = await db.prepare(
+    'SELECT id, mime_type, size_bytes FROM media_objects WHERE checksum_sha256 = ? AND deleted_at IS NULL LIMIT 1',
+  ).bind(checksum).first<{ id: string; mime_type: string; size_bytes: number }>();
+  if (existingMedia?.id) {
+    return NextResponse.json({
+      success: true,
+      id: existingMedia.id,
+      mediaUrl: '/api/media/' + existingMedia.id,
+      mimeType: existingMedia.mime_type || mime,
+      size: Number(existingMedia.size_bytes || bytes.byteLength),
+      sha256: checksum,
+      deduplicated: true,
+    }, { headers: { 'Cache-Control': 'no-store, private' } });
+  }
+
   const id = crypto.randomUUID();
   const key = 'media/images/' + id + '.' + extension;
   const now = Math.floor(Date.now() / 1000);
