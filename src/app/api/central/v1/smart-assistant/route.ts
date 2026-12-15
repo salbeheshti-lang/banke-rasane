@@ -162,7 +162,10 @@ async function buildEvidenceFallback(
     evidence.push({ field, source: item.source, note, quote: item.quote });
   };
   addSuggestion('name', title, 'نام دقیق از فیلد عنوانِ منبع ساختاریافته استخراج شد.');
-  addSuggestion('category', genre, 'ژانر فقط از فیلد صریح منبع ساختاریافته استخراج و با نگاشت محدود واژگان ترجمه شده است.', genre ? translateGenres(genre.value) : '');
+  if (genre) {
+    const localizedGenre = translateGenres(genre.value);
+    if (localizedGenre) addSuggestion('category', genre, 'ژانر فقط از فیلد صریح منبع ساختاریافته استخراج و با نگاشت محدود واژگان ترجمه شده است.', localizedGenre);
+  }
   const countryTranslations: Record<string, string> = {
     'united states': 'ایالات متحده آمریکا',
     'united states of america': 'ایالات متحده آمریکا',
