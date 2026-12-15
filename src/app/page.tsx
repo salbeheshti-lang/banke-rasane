@@ -20,6 +20,8 @@ import type { JalaliDate } from '@/lib/jalali-date';
 import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
 import { cleanReportCategory } from '@/lib/report-category';
 import { normalizeArchiveSearchText } from '@/lib/search-normalization';
+import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
+import { translateWithGoogleFromBrowser } from '@/lib/translation-fallback';
 
 // Stored media references are relative to the selected API, not the current frontend host.
 const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
@@ -5280,7 +5282,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const translationKeys = [
         'summary', 'descriptionFa', 'elements', 'materials', 'colors',
         'lighting', 'layout', 'style', 'effects', 'viewers', 'size',
-        'country', 'operationalCapacity',
+        'operationalCapacity',
       ] as const;
       const translationFields: Record<string, string> = {};
       for (const key of translationKeys) {
@@ -5298,18 +5300,33 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
         return;
       }
-      const res = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/translate' : '/api/translate', {
+      // Keep authentication, edit permission and the persistent per-user quota
+      // on our own server, but make the actual free Google GTX request from the
+      // user's browser to avoid Cloudflare's shared egress-IP 429 limit.
+      const authRoute = usesCentralApi() ? '/api/central/v1/translate' : '/api/translate';
+      const authorization = await fetchWithSessionRecovery(authRoute, {
         method: 'POST',
-        // Permission-guarded route (add_shows/edit_shows).
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ fields: translationFields }),
+        body: JSON.stringify({ authorizeOnly: true }),
       });
-      if (await confirmSessionExpiry(res)) return;
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok && !data.error) {
-        showToast(`خطای ترجمه: درخواست با کد ${res.status} ناموفق بود؛ متن اصلی حفظ شد.`);
+      if (await confirmSessionExpiry(authorization)) return;
+      const authorizationData = await authorization.json().catch(() => ({}));
+      if (!authorization.ok || !authorizationData.authorized) {
+        showToast(`خطای دسترسی به ترجمه: ${authorizationData.error || `کد ${authorization.status}`}`);
         return;
       }
+
+      const pipeline = await translateFieldsWithFallback(
+        translationFields,
+        async () => null,
+        async () => null,
+        translateWithGoogleFromBrowser,
+      );
+      const data = {
+        translations: pipeline.translations,
+        warnings: pipeline.warnings,
+        serviceError: pipeline.serviceError,
+      };
       if (data.error) {
         showToast(`خطای ترجمه: ${data.error}`);
       } else if (data.translations) {
