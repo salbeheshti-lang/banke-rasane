@@ -2,6 +2,35 @@ import { NextRequest, NextResponse } from 'next/server';
 import { gatePermissionAny, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 
+async function fetchImageForRender(rawUrl: string) {
+  const proxyUrl = String(process.env.IMAGE_FETCH_PROXY_URL || '').trim();
+  const proxyKey = String(process.env.IMAGE_FETCH_PROXY_KEY || '').trim();
+  if (!proxyUrl || !proxyKey) return fetchImageOnEdge(rawUrl);
+  let endpoint: URL;
+  try { endpoint = new URL(proxyUrl); } catch { throw Object.assign(new Error('نشانی سرویس دریافت تصویر معتبر نیست'), { statusCode: 503 }); }
+  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) {
+    throw Object.assign(new Error('نشانی سرویس دریافت تصویر امن نیست'), { statusCode: 503 });
+  }
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Image-Fetch-Key': proxyKey },
+    body: JSON.stringify({ url: rawUrl }),
+    cache: 'no-store',
+    redirect: 'manual',
+    signal: AbortSignal.timeout(35_000),
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({})) as { error?: string };
+    throw Object.assign(new Error(payload.error || 'دریافت تصویر از درگاه امن ناموفق بود'), { statusCode: response.status });
+  }
+  const mime = String(response.headers.get('x-image-mime') || response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  const buffer = await response.arrayBuffer();
+  if (!mime.startsWith('image/') || !buffer.byteLength || buffer.byteLength > 50 * 1024 * 1024) {
+    throw Object.assign(new Error('پاسخ درگاه دریافت تصویر معتبر نیست'), { statusCode: 415 });
+  }
+  return { buffer, mime, sourceHost: 'cloudflare-image-fetch' };
+}
+
 export const runtime = 'nodejs';
 export const maxDuration = 45;
 
@@ -95,7 +124,7 @@ export async function POST(request: NextRequest) {
     // Resolve + download the image bytes HERE (edge), not on Render.
     let edgeResult;
     try {
-      edgeResult = await fetchImageOnEdge(rawUrl);
+      edgeResult = await fetchImageForRender(rawUrl);
     } catch (error: any) {
       const status = typeof error?.statusCode === 'number' ? error.statusCode : 502;
       return NextResponse.json(
