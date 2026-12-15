@@ -174,7 +174,7 @@ async function translateGoogleChunkFromBrowser(value: string): Promise<string | 
         }
         if (!response.ok) continue;
         const rawPayload = await response.text();
-        const payload = JSON.parse(rawPayload.replace(/^\\)\\]\\}',?\\s*/, '')) as unknown;
+        const payload = JSON.parse(rawPayload.replace(/^\)\]\}',?\s*/, '')) as unknown;
         if (!Array.isArray(payload) || !Array.isArray(payload[0])) continue;
         const translated = payload[0]
           .filter((part): part is unknown[] => Array.isArray(part))
@@ -182,7 +182,7 @@ async function translateGoogleChunkFromBrowser(value: string): Promise<string | 
           .join('')
           .trim();
         if (!translated || !PERSIAN_RE.test(translated) || translated.trim() === value.trim()) continue;
-        if (translated.replace(/\\s+/g, '').length < 2) continue;
+        if (translated.replace(/\s+/g, '').length < 2) continue;
         return applyTelevisionGlossary(value, translated);
       } catch {
         // A browser CORS/network failure tries the other Google hostname.
@@ -208,7 +208,7 @@ export async function translateWithGoogleFromBrowser(value: string): Promise<str
       if (!result) return null;
       translatedParagraph.push(result);
     }
-    translated.push(translatedParagraph.join(' '));
+    translated.push(translatedParagraph.join('\n\n'));
   }
   return translated.join('\\n\\n');
 }
