@@ -330,6 +330,7 @@ export async function POST(request: NextRequest) {
         if (/مجریان مختلف|چند مجری|مجری(?:ان)? مختلف|multiple hosts|different hosts/i.test(sentence) && !hasDirectHostEvidence) return false;
         if (/متمایز|تمایز|از سایر برنامه|distinctive|differentiat/i.test(sentence) && !hasComparativeEvidence) return false;
         if (/تنوع موضوعی|موضوعات متنوع|گستره موضوعی/i.test(sentence) && !hasMultipleTopicEvidence) return false;
+        if (/محدودیت در موضوعات مورد بحث|موضوعات محدود|دامنه موضوعی محدود|limited topics|narrow topic range/i.test(sentence) && !hasMultipleTopicEvidence) return false;
         return true;
       }).join(' ').trim();
     };
@@ -492,17 +493,17 @@ export async function POST(request: NextRequest) {
     const fieldReviews = rawReviews.flatMap((review: any) => {
       if (!review || !availableFields.some(([key]) => key === review.field)) return [];
       if (DECOR_FIELDS.includes(review.field) && !hasDecorEvidence) return [];
-      const analysis = sanitizeNarrative(review.analysis, 1800);
+      const analysis = sanitizeContentClaims(sanitizeNarrative(review.analysis, 1800));
       if (!analysis || copiesSourceText(analysis, sourceValues)) return [];
       const label = FIELDS.find(([key]) => key === review.field)?.[1] || review.field;
       const confidence = ['high', 'medium', 'low'].includes(review.confidence) ? review.confidence : 'low';
-      const suggestionText = confidence === 'high' || confidence === 'medium' ? sanitizeNarrative(review.suggestion, 1800) : '';
+      const suggestionText = confidence === 'high' || confidence === 'medium' ? sanitizeContentClaims(sanitizeNarrative(review.suggestion, 1800)) : '';
       const suggestion = suggestionText && !copiesSourceText(suggestionText, sourceValues) ? suggestionText : '';
       return [{
         field: review.field, label, analysis,
-        strengths: Array.isArray(review.strengths) ? review.strengths.map((v: unknown) => sanitizeNarrative(v, 300))
+        strengths: Array.isArray(review.strengths) ? review.strengths.map((v: unknown) => sanitizeContentClaims(sanitizeNarrative(v, 300)))
           .filter((value: string) => value && !copiesSourceText(value, sourceValues)).slice(0, 4) : [],
-        issues: Array.isArray(review.issues) ? review.issues.map((v: unknown) => sanitizeNarrative(v, 300))
+        issues: Array.isArray(review.issues) ? review.issues.map((v: unknown) => sanitizeContentClaims(sanitizeNarrative(v, 300)))
           .filter((value: string) => value && !copiesSourceText(value, sourceValues)).slice(0, 4) : [],
         confidence, suggestion,
       }];
@@ -529,7 +530,7 @@ export async function POST(request: NextRequest) {
       ? 'تحلیل قسمت‌ها بر پایه نمونه‌ای از ' + episodeSampleCount + ' قسمت در ' + episodeSampleSeasonCount + ' فصل است؛ هر الگوی تکرارشونده فقط قرینه تحلیلی است و به‌معنای تأیید rundown یا بخش رسمی برنامه نیست.'
       : '';
     const formatAssessment = [formatSnapshot, modelFormatAssessment, episodeSampleCaution, structureEvidenceNote].filter(Boolean).join('\n\n');
-    const coherenceAssessment = cleanNarrative(parsed?.coherenceAssessment, 1400);
+    const coherenceAssessment = sanitizeContentClaims(cleanNarrative(parsed?.coherenceAssessment, 1400));
     const modelProductionAssessment = removeContradictedDecorAbsenceClaims(
       cleanNarrative(parsed?.productionAssessment, 1400, { requireDecor: true }),
       current as Record<string, unknown>,
