@@ -113,15 +113,6 @@ jobs:
       - name: Verify server-side branded social cover composition
         run: bun run test:social-cover
 
-      - name: Build API container test image with official cover assets
-        run: docker build -f mini-services/api-service/Dockerfile -t bankresaneh-api-social-cover .
-
-      - name: Verify native XLSX and Persian PDF generation
-        run: bun run test:export
-
-      - name: Verify browser PDF with real embedded logos and cover
-        run: bun run test:pdf-client
-
       - name: Test live Google Translate connection
         run: bun run test:google-translate-live
 
@@ -130,6 +121,15 @@ jobs:
 
       - name: Test partial LLM and per-field Persian translation recovery
         run: bun run test:translation-pipeline
+
+      - name: Build API container test image with official cover assets
+        run: docker build -f mini-services/api-service/Dockerfile -t bankresaneh-api-social-cover .
+
+      - name: Verify native XLSX and Persian PDF generation
+        run: bun run test:export
+
+      - name: Verify browser PDF with real embedded logos and cover
+        run: bun run test:pdf-client
 
       - name: Verify preview output contracts
         run: bun run test:preview-output-contracts
