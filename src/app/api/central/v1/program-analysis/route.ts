@@ -328,8 +328,10 @@ export async function POST(request: NextRequest) {
           const range = normalizedRange(match[0]);
           return !researchText.split(/\r?\n/).some((line: string) => normalizedRange(line).includes(range));
         })) return '';
-        if (/زنانه|زنان|زن\s+محور|women|female\s+hosts?/i.test(sentence) && !hasSourceTerm(/women|female|woman|زنانه|زنان|زن\s+محور/i)) return '';
-        if (/مادری|مادران|مادر\s+محور|motherhood|mothers?|parenting/i.test(sentence) && !hasSourceTerm(/مادری|مادران|motherhood|mothers?|parenting/i)) return '';
+        if (/رویکردی? زنانه|دیدگاه زنانه|زن\s+محور|women.?s perspective|female perspective|women.?s issues/i.test(sentence) &&
+          !hasSourceTerm(/women.?s perspective|female perspective|women.?s issues|issues affecting women|دیدگاه زنان|مسائل زنان|رویکرد زنانه/i)) return '';
+        if (/مادری|مادران|مادر\s+محور|motherhood|parenting/i.test(sentence) &&
+          !hasSourceTerm(/motherhood|parenting|mothers.? issues|مسائل مادران|محوریت مادری/i)) return '';
         if (/شباهت|مشابه|همانند|مانند|similar|compared/i.test(sentence) && /The View/i.test(sentence) &&
           !/similar to The View|compared (?:with|to) The View|in the style of The View|مانند برنامه The View|مشابه برنامه The View/i.test(researchText)) return '';
         if (/Everybody Talks/i.test(sentence) && !hasSourceTerm(/Everybody Talks/i)) return '';
