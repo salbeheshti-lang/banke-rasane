@@ -5500,7 +5500,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // the show is eligible for decor analysis. Only an explicitly identified
       // decorImage belongs in the decor gallery; otherwise keep it visible on
       // archive cards by storing it in programImages.
-      const isDecorArtwork = !info.programImage && !!info.decorImage && hasDecor(form);
+      const hasDecorGalleryCandidates = Array.isArray(info.decorImages) && info.decorImages.length > 0;
+      const isDecorArtwork = !info.programImage && !!info.decorImage && hasDecor(form) && !hasDecorGalleryCandidates;
       // If the metadata parser did not expose an image, pass the original page URL
       // to the image resolver. It can extract og:image/twitter:image or use the
       // provider-specific Wikipedia/Commons/IMDb resolver. Never do this for a
@@ -5508,9 +5509,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const pageImageFallback = !info.titleMismatch && /^https?:\/\//i.test(String(fetchUrl || '').trim())
         ? String(fetchUrl).trim()
         : undefined;
-      const importedImage = isDecorArtwork
-        ? info.decorImage
-        : (info.programImage || info.image || info.decorImage || pageImageFallback);
+      const importedImage = info.programImage || info.image || (!hasDecorGalleryCandidates ? info.decorImage : undefined) || pageImageFallback;
       if (typeof importedImage === 'string' && importedImage) {
         let optimizedImage: string | undefined;
         if (/^https?:\/\//i.test(importedImage)) {
