@@ -49,9 +49,15 @@ assert.equal(forbiddenModelCalls, 0);
 assert.equal(forbiddenMyMemoryCalls, 0);
 
 const centralRoute = readFileSync(new URL('../src/app/api/central/v1/translate/route.ts', import.meta.url), 'utf8');
+const legacyRoute = readFileSync(new URL('../src/app/api/translate/route.ts', import.meta.url), 'utf8');
+const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+const googleTransport = readFileSync(new URL('../src/lib/translation-fallback.ts', import.meta.url), 'utf8');
 assert.ok(centralRoute.includes('authenticateCentralRequest') && centralRoute.includes("hasCentralPermission(user, 'edit_shows')"));
 assert.ok(centralRoute.includes('translation_rate_buckets') && centralRoute.includes('RETURNING count, reset_at'));
-assert.ok(centralRoute.includes('translateWithGoogle'));
+assert.ok(centralRoute.includes('translateWithGoogle') && centralRoute.includes('authorizeOnly'), 'central route authenticates and rate-limits browser translation preflight');
+assert.ok(legacyRoute.includes('authorizeOnly'), 'legacy route authenticates and rate-limits browser translation preflight');
+assert.ok(page.includes('translateWithGoogleFromBrowser') && page.includes('authorizeOnly: true'), 'show editor uses authenticated preflight then translates in the user browser');
+assert.ok(googleTransport.includes('translateWithGoogleFromBrowser') && googleTransport.includes("mode: 'cors'") && googleTransport.includes("credentials: 'omit'") && googleTransport.includes('translate.googleapis.com'), 'browser transport calls Google GTX directly without server egress or alternate providers');
 assert.ok(!centralRoute.includes('env.AI') && !centralRoute.includes('translateWithCloudflareAI') && !centralRoute.includes('translateWithMyMemory'));
 const centralMetadata = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const legacyMetadata = readFileSync(new URL('../src/app/api/fetch-show-info/route.ts', import.meta.url), 'utf8');
