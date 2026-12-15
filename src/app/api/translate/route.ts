@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { gatePermissionAny, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
-import { fixZwnj } from '@/lib/persian-text';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 export const runtime = 'nodejs';
@@ -62,29 +61,6 @@ const MAX_TOTAL_BYTES = 100 * 1024; // 100 KB (in UTF-8 bytes, not chars)
 //   Arabic Presentation Forms-B: U+FE70–U+FEFF
 const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
 
-/**
- * Single LLM call: send all fields as one JSON object, ask for JSON back.
- * Returns the parsed map, or null when the LLM is unavailable / returned
- * something unparseable. Never throws.
- */
-const TEXT_MODEL = '@cf/ibm-granite/granite-4.0-h-micro';
-type AIClient = { run: (model: string, input: Record<string, unknown>) => Promise<any> };
-
-function getAI() {
-  try {
-    const env = getCloudflareContext().env as Record<string, unknown>;
-    const ai = env.AI as AIClient | undefined;
-    if (ai && typeof ai.run === 'function') return { kind: 'binding' as const, ai };
-  } catch { /* Non-Cloudflare runtime */ }
-  const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
-  const apiToken = String(process.env.CLOUDFLARE_AI_API_TOKEN || '').trim();
-  return accountId && apiToken ? { kind: 'rest' as const, accountId, apiToken } : null;
-}
-
-/**
- * Use the same Cloudflare Workers AI connection as the working program-analysis
- * endpoint. This avoids the unavailable ZAI SDK configuration on Render.
- */
 export async function POST(request: NextRequest) {
   // --- 1. Authentication + permission ---
   // Only users who can edit/add shows should be able to translate them.
@@ -181,13 +157,8 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // --- 5. Primary engine + per-field provider recovery ---
-    const pipeline = await translateFieldsWithFallback(
-      toTranslate,
-      translateWithCloudflareAI,
-      translateWithMyMemory,
-      translateWithGoogle,
-    );
+    // --- 5. Google Translate only; no alternate provider is permitted ---
+    const pipeline = await translateFieldsWithFallback(toTranslate, async () => null, async () => null, translateWithGoogle);
     Object.assign(translations, pipeline.translations);
     warnings.push(...pipeline.warnings);
 
