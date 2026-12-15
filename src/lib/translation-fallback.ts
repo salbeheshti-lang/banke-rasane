@@ -37,6 +37,24 @@ function splitForGoogle(value: string, maxLength = 850): string[][] {
   return chunks;
 }
 
+/**
+ * Small, source-aware Persian glossary for television terminology.
+ * Google Translate remains the only translation engine; this deterministic
+ * pass only corrects known domain terms when the original contains them.
+ */
+export function applyTelevisionGlossary(source: string, translated: string): string {
+  let result = translated;
+  if (/\\bgabfest\\b/i.test(source)) {
+    // Google GTX sometimes renders the TV term "gabfest" literally as "جشن".
+    result = result.replace(/جشن(?:‌|\\s)+روز(?:‌|\\s)+هفته/g, 'برنامهٔ گفت‌وگومحور روزانه');
+    result = result.replace(/جشن(?:‌|\\s)+گفت(?:‌|\\s)*وگو(?:ی)?/g, 'برنامهٔ گفت‌وگومحور');
+    if (!/برنامهٔ?\\s+گفت‌?وگومحور/.test(result) && /جشن/.test(result)) {
+      result = result.replace(/جشن[^،؛.!؟]*/g, 'برنامهٔ گفت‌وگومحور روزانه');
+    }
+  }
+  return fixZwnj(result);
+}
+
 async function translateGoogleChunk(value: string): Promise<string | null> {
   const hasPersian = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/.test(value);
   const endpoints = /[A-Za-z]/.test(value) && !hasPersian
@@ -86,7 +104,7 @@ async function translateGoogleChunk(value: string): Promise<string | null> {
       // output for proper nouns. Reject only empty, echoed, or non-Persian data.
       if (!translated || !PERSIAN_RE.test(translated) || translated.trim() === value.trim()) continue;
       if (translated.replace(/\s+/g, '').length < 2) continue;
-      return fixZwnj(translated);
+      return applyTelevisionGlossary(value, translated);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.warn('[google-translate] request failed', endpoint.host, message.slice(0, 180));
