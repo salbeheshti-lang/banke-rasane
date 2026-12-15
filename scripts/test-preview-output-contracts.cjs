@@ -24,6 +24,7 @@ const reportCategory = read('src/lib/report-category.ts');
 const centralProgramAnalysis = read('src/app/api/central/v1/program-analysis/route.ts');
 const centralSocialPublish = read('src/app/api/central/v1/social-bot/publish/route.tsx');
 const centralMediaImport = read('src/app/api/central/v1/media/import-image/route.ts');
+const edgeImageFetch = read('src/lib/edge-image-fetch.ts');
 const centralMediaRoute = read('src/app/api/central/v1/media/route.ts');
 const centralMediaFile = read('src/app/api/media/[id]/route.ts');
 const centralShowImage = read('src/app/api/central/v1/shows/[num]/image/route.ts');
@@ -191,6 +192,7 @@ assert.ok(apiClient.includes("const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_
 assert.ok(page.includes("usesCentralApi() ? '/api/central/v1/translate' : '/api/translate'") && page.includes("usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info'") && page.includes("usesCentralApi() ? '/api/central/v1/program-analysis' : '/api/program-analysis'"), 'Translation, metadata import and programme analysis use central routes on Cloudflare');
 assert.ok(page.includes("usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image'") && page.includes("usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report'") && page.includes("usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo'"), 'Image import and shared report settings use central D1/B2 routes on Cloudflare');
 assert.ok(centralMediaImport.includes('fetchImageOnEdge') && centralMediaImport.includes('verifyB2ObjectSha256') && centralMediaImport.includes('media_upload_reservations'), 'Cloudflare image import validates source bytes and verifies the stored B2 checksum');
+assert.ok(edgeImageFetch.includes('function parsePastedWebUrl') && edgeImageFetch.includes("value = 'https:' + value") && edgeImageFetch.includes("value = 'https://' + value") && edgeImageFetch.includes('const pageUrl = parsePastedWebUrl(rawUrl)'), 'Direct image import normalizes protocol-relative and bare-host pasted URLs before validation');
 assert.ok(centralMediaFile.includes("media_type IN ('image','images','video','videos','social-videos')") && centralMediaFile.includes('presignB2'), 'Central media references serve both legacy and new B2 image records');
 assert.ok(centralShowImage.includes('fetchImageOnEdge') && centralShowImage.includes('program_images') && centralShowImage.includes('imageMime'), 'Archive thumbnails resolve only stored artwork references with guarded remote fetching and MIME validation');
 assert.ok(pdfRoute.includes('authenticateCentralRequest') && pdfRoute.includes('useCentralAuth'), 'Cloudflare PDF client-mode export authenticates against D1');
