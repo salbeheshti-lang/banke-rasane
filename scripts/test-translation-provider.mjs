@@ -15,7 +15,7 @@ try {
   };
   assert.equal(await translateWithGoogle('This is a Persian translation'), 'این یک ترجمه فارسی است',
     'Google fallback must parse the provider response and return Persian text');
-  globalThis.fetch = async () => new Response(JSON.stringify([[['یک ZXQKEEPTERM0ZXQ', 'source']]]), {
+  globalThis.fetch = async () => new Response(JSON.stringify([[['یک جشن روز هفته', 'source']]]), {
     status: 200, headers: { 'content-type': 'application/json' },
   });
   const idiom = await translateWithGoogle('A weekday gabfest');
