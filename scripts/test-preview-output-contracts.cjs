@@ -196,3 +196,7 @@ assert.ok(pdfRoute.includes('authenticateCentralRequest') && pdfRoute.includes('
 assert.ok(centralMediaAudit.includes("user.role !== 'manager'") && centralMediaAudit.includes('b2Head') && centralMediaAudit.includes('verifyB2ObjectSha256') && centralMediaAudit.includes('too_large_for_inline_sha256'), 'B2 integrity audit is manager-only, read-only and bounded per request');
 
 console.log('PASS preview output contracts: PDF cover/header, logo fallback, Persian category numbering, social caption, translation fallback, and cache invalidation.');
+
+assert.ok(page.includes('const preferredImage = imageKind === \'decor\'') && page.includes('? info.decorImage') && page.includes('پوستر برنامه به گالری دکور اضافه نمی‌شود'), 'Decor gallery import never falls back to IMDb/Wikipedia poster artwork');
+assert.ok(media.includes('SELECT id, mime_type, size_bytes FROM media_objects WHERE checksum_sha256 = ? AND deleted_at IS NULL') && media.includes('deduplicated: true'), 'Central image import reuses an existing media object with identical SHA-256 bytes instead of duplicating it');
+assert.ok(centralProgramAnalysisRoute.includes('sanitizeContentClaims') && centralProgramAnalysisRoute.includes('hasDirectSocialEvidence') && centralProgramAnalysisRoute.includes('hasComparativeEvidence') && centralProgramAnalysisRoute.includes('hasDirectGuestEvidence'), 'Programme analysis filters guest, social-media and comparative claims unless supported by retrieved source text');
