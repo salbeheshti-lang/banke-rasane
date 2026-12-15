@@ -305,17 +305,17 @@ export async function POST(request: NextRequest) {
       ...researchSources.map((source: any) => source.text),
       ...Object.values(researchFacts),
     ];
-    const researchText = [...researchSources.map((source: any) => source.text), ...Object.values(researchFacts)].join('\\n');
+    const researchText = [...researchSources.map((source: any) => source.text), ...Object.values(researchFacts)].join('\n');
     // Narrative claims may use only title-matched catalogue/primary-source text.
     // Search snippets and AI-generated discovery summaries are leads, not proof.
     const trustedNarrativeText = researchSources
       .filter((source: any) => ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'wikidata', 'tvmaze_episode_sample', 'official_programme_page', 'official_broadcaster_page'].includes(source.type))
-      .map((source: any) => source.text).join('\\n');
-    const hasDirectGuestEvidence = /\\bguest(?:s| star| host)?\\b|مهمان/i.test(trustedNarrativeText);
+      .map((source: any) => source.text).join('\n');
+    const hasDirectGuestEvidence = /\bguest(?:s| star| host)?\b|مهمان/i.test(trustedNarrativeText);
     const hasDirectSocialEvidence = researchSources.some((source: any) => ['official_programme_page', 'official_broadcaster_page'].includes(source.type) &&
       /social media|social network|audience interaction|viewer interaction|رسانه‌های اجتماعی|شبکه‌های اجتماعی|تعامل با بینندگان/i.test(source.text));
-    const hasDirectHostEvidence = /\\b(?:female|woman|women) hosts?\\b|\\bco-hosts?\\b|مجریان زن|مجری زن/i.test(trustedNarrativeText);
-    const hasDirectPanelEvidence = /\\bpanel(?:ists?)?\\b|پنل|پنلیست/i.test(trustedNarrativeText);
+    const hasDirectHostEvidence = /\b(?:female|woman|women) hosts?\b|\bco-hosts?\b|مجریان زن|مجری زن/i.test(trustedNarrativeText);
+    const hasDirectPanelEvidence = /\bpanel(?:ists?)?\b|پنل|پنلیست/i.test(trustedNarrativeText);
     const hasComparativeEvidence = /compared with|unlike other|distinctive|differentiates? from|مقایسه با|متفاوت از سایر|متمایز از/i.test(trustedNarrativeText);
     const hasMultipleTopicEvidence = /variety of topics|wide range of topics|multiple subject areas|تنوع موضوعات|موضوعات گوناگون|حوزه‌های مختلف/i.test(trustedNarrativeText);
     const sanitizeContentClaims = (value: string): string => {
