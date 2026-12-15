@@ -49,6 +49,7 @@ export function applyTelevisionGlossary(source: string, translated: string): str
   // in the source. Keep replacements narrow so names and unrelated prose survive.
   const rules: Array<{ source: RegExp; translated: RegExp; replacement: string }> = [
     { source: /\bgabfest\b/i, translated: /جشن(?:‌|\s)+روز(?:‌|\s)+هفته/g, replacement: 'برنامهٔ گفت‌وگومحور روزانه' },
+    { source: /\bgabfest\b/i, translated: /گابفست\w*[^،؛.!؟]*/g, replacement: 'برنامهٔ گفت‌وگومحور روزانه' },
     { source: /\bgabfest\b/i, translated: /جشن(?:‌|\s)+گفت(?:‌|\s)*وگو(?:ی)?/g, replacement: 'برنامهٔ گفت‌وگومحور' },
     { source: /\btalk[ -]?show\b/i, translated: /نمایش(?:نامه)?(?:‌|\s)+(?:گفت(?:‌|\s)*و?گو|گفت(?:‌|\s)*و?گومحور)/g, replacement: 'تاک‌شو' },
     { source: /\bdaytime talk[ -]?show\b/i, translated: /(?:نمایش(?:نامه)?(?:‌|\s)+(?:گفت(?:‌|\s)*و?گو|گفت(?:‌|\s)*و?گومحور)(?:‌|\s)+روزانه|تاک[‌ -]?شو(?:ی)?(?:‌|\s)+روزانه|تاک[‌ -]?شو(?:ی)?)/g, replacement: 'تاک‌شوی روزانه' },
