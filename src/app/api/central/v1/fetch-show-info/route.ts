@@ -760,7 +760,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
                   'S' + item.season + 'E' + item.episode + ' — ' + item.title +
                   (item.airdate ? ' (' + item.airdate + ')' : '') +
                   (item.summary ? '\n' + item.summary : '')
-                ).join('\\n\\n');
+                ).join('\n\n');
                 facts.tvmazeEpisodesUrl = episodesUrl;
                 facts.tvmazeEpisodeCount = String(allEpisodes.length);
                 facts.tvmazeEpisodeSampleCount = String(episodeSample.length);
@@ -779,7 +779,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
                     'Seasons represented in sample: ' + String(seasonCount),
                     'Deterministic sample limit: 24 episodes, distributed across seasons.',
                     episodeText,
-                  ].join('\\n\\n').slice(0, 18000),
+                  ].join('\n\n').slice(0, 18000),
                   evidenceNote: 'Episode-level source material from the exact IMDb-matched TVmaze record. Episode descriptions are clues for later analysis; they do not independently confirm recurring segments, episode timing, or a fixed programme rundown.',
                 });
               }
