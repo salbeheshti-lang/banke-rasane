@@ -169,6 +169,10 @@ assert.ok(episodeSampler.includes('maxSamples = 24') && episodeSampler.includes(
 assert.ok(centralMetadata.includes('matchedExternalImdb === expectedId') && centralMetadata.includes("/^tt\\d+$/i.test(expectedId)") && centralMetadata.includes('/episodes?specials=1'), 'Episode retrieval requires an exact supplied IMDb ID match and uses the public TVmaze episodes endpoint');
 assert.ok(centralMetadata.includes('facts.tvmazeEpisodeSample') && centralMetadata.includes('facts.tvmazeEpisodeSeasonCount') && centralMetadata.includes('type: \'tvmaze_episode_sample\'') && centralMetadata.includes('recurring segments, episode timing, or a fixed programme rundown'), 'Episode samples retain provenance and are explicitly not presented as proof of recurring segments or a fixed rundown');
 
+assert.ok(centralProgramAnalysisRoute.includes("source?.type === 'tvmaze_episode_sample' ? 7000 : 1800") && centralProgramAnalysisRoute.includes("Number(b?.type === 'tvmaze_episode_sample')"), 'Structure analysis prioritizes episode evidence and passes a bounded, larger episode sample to the model');
+assert.ok(centralProgramAnalysisRoute.includes('episodeSampleCount >= 6 && episodeSampleSeasonCount >= 2') && centralProgramAnalysisRoute.includes('هر الگوی تکرارشونده فقط قرینه') && centralProgramAnalysisRoute.includes('به‌معنای تأیید rundown'), 'Episode-derived structure is qualified as a tentative multi-season pattern rather than a confirmed official rundown');
+
+
 assert.ok(page.includes('onClick={handleProgramAnalysis}') && page.includes('setProgramAnalysisPreview') && page.includes('approveProgramAnalysis') && page.includes('تأیید و انتقال به فیلد دائمی') && page.includes('هیچ اطلاعاتی خودکار تغییر نمی‌کند'), 'Text-only programme analysis shows a full review preview and requires explicit approval before saving to the permanent analysis field');
 
 
