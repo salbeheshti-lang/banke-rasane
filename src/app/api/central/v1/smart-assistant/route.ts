@@ -654,7 +654,7 @@ export async function POST(request: NextRequest) {
         structuredSuggestions[field] = localizedValue;
       }
     };
-    const structuredPlot = findStructuredLine('descriptionFa', /^(?:plot|description|overview|summary)\\s*:\\s*(.+)$/i);
+    const structuredPlot = findStructuredLine('descriptionFa', /^(?:plot|description|overview|summary)\s*:\s*(.+)$/i);
     if (structuredPlot) {
       const currentDescription = cleanText(current.descriptionFa, 5000);
       const descriptionReview = reviewMap.get('descriptionFa');
@@ -663,7 +663,7 @@ export async function POST(request: NextRequest) {
       if (shouldTranslatePlot) {
         try {
           const translated = await translateWithGoogle(structuredPlot.value.slice(0, 3500));
-          if (translated && /[\\u0600-\\u06FF]/.test(translated) && !containsCjkText(translated)) {
+          if (translated && /[\u0600-\u06FF]/.test(translated) && !containsCjkText(translated)) {
             const localizedPlot = fixZwnj(stripCjkText(translated.trim())).slice(0, 5000);
             if (localizedPlot) addStructuredEvidence('descriptionFa', structuredPlot, localizedPlot);
           }
