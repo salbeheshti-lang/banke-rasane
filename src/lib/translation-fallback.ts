@@ -96,6 +96,7 @@ export async function translateWithGoogle(value: string): Promise<string | null>
   // too literally (e.g. "gabfest" as "جشن"). The surrounding sentence still
   // goes through Google Translate; only these domain phrases are normalized.
   const glossary: Array<[RegExp, string]> = [
+    [/\bweekday\s+gabfest\b/gi, 'یک برنامهٔ گفت‌وگومحور در روزهای هفته'],
     [/\bgabfest\b/gi, 'برنامهٔ گفت‌وگومحور'],
   ];
   let source = String(value || '').trim();
