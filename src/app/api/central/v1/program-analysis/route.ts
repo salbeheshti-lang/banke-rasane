@@ -506,7 +506,7 @@ export async function POST(request: NextRequest) {
     };
     const overview = sanitizeContentClaims(cleanNarrative(parsed?.overview, 2200));
     const identityAssessment = sanitizeContentClaims(cleanNarrative(parsed?.identityAssessment, 1400));
-    const modelFormatAssessment = cleanNarrative(parsed?.formatAssessment, 1400, { requireFormat: true });
+    const modelFormatAssessment = sanitizeContentClaims(cleanNarrative(parsed?.formatAssessment, 1400, { requireFormat: true }));
     const registeredFormatValue = safeText(current.format, 500);
     const formatSnapshot = registeredFormatValue
       ? 'مقدار ثبت‌شده در فرم برای فرمت برنامه: «' + registeredFormatValue + '». این مقدار snapshot فرم است و به‌تنهایی ترتیب بخش‌ها یا ساختار تکرارشونده قسمت‌ها را ثابت نمی‌کند.'
@@ -533,8 +533,9 @@ export async function POST(request: NextRequest) {
       : '';
     const productionAssessment = [registeredDecorSummary, modelProductionAssessment].filter(Boolean).join('\n\n');
     const recommendations = Array.isArray(parsed?.recommendations)
-      ? parsed.recommendations.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 500), current as Record<string, unknown>))
+      ? parsed.recommendations.map((v: unknown) => sanitizeContentClaims(removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 500), current as Record<string, unknown>)))
         .filter((value: string) => value && isActionableRecommendation(value) && !copiesSourceText(value, sourceValues) &&
+          !/گسترش موضوعات|افزایش تعامل در شبکه‌های اجتماعی|دعوت از مهمانان بیشتر/i.test(value) &&
           (decorSourceEvidence || !hasUnsupportedDecorClaim(value))).slice(0, 5) : [];
     const warnings = [
       ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 400), current as Record<string, unknown>)).filter(Boolean) : []),
