@@ -329,7 +329,7 @@ export async function POST(request: NextRequest) {
           return !researchText.split(/\r?\n/).some((line: string) => normalizedRange(line).includes(range));
         })) return '';
         if (/رویکردی? زنانه|دیدگاه زنانه|زن\s+محور|women.?s perspective|female perspective|women.?s issues/i.test(sentence) &&
-          !hasSourceTerm(/women.?s perspective|female perspective|women.?s issues|issues affecting women|دیدگاه زنان|مسائل زنان|رویکرد زنانه/i)) return '';
+          !hasSourceTerm(/women.?s perspectives?|female perspective|women.?s issues|issues affecting women|دیدگاه زنان|مسائل زنان|رویکرد زنانه/i)) return '';
         if (/مادری|مادران|مادر\s+محور|motherhood|parenting/i.test(sentence) &&
           !hasSourceTerm(/motherhood|parenting|mothers.? issues|مسائل مادران|محوریت مادری/i)) return '';
         if (/شباهت|مشابه|همانند|مانند|similar|compared/i.test(sentence) && /The View/i.test(sentence) &&
