@@ -430,7 +430,7 @@ function parsePastedWebUrl(raw: string): URL | null {
   if (value.startsWith('<') && value.endsWith('>')) value = value.slice(1, -1).trim();
   if (value.startsWith('//')) value = 'https:' + value;
   else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
-    const bareHost = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\\S*)?$/i;
+    const bareHost = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i;
     if (!bareHost.test(value)) return null;
     value = 'https://' + value;
   }
