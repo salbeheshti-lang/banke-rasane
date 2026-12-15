@@ -179,6 +179,7 @@ async function buildEvidenceFallback(
   current: Record<string, unknown>,
   sourceInfo: Record<string, any>,
   sourceUrl: string,
+  internalCategoryOptions: InternalCategoryOption[] = [],
 ) {
   const sources = Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [];
   const evidence: FallbackEvidence[] = [];
@@ -226,9 +227,10 @@ async function buildEvidenceFallback(
     evidence.push({ field, source: item.source, note, quote: item.quote });
   };
   addSuggestion('name', title, 'نام دقیق از فیلد عنوانِ منبع ساختاریافته استخراج شد.');
-  if (genre) {
-    const localizedGenre = translateGenres(genre.value);
-    if (localizedGenre) addSuggestion('category', genre, 'ژانر فقط از فیلد صریح منبع ساختاریافته استخراج و با نگاشت محدود واژگان ترجمه شده است.', localizedGenre);
+  const categoryCandidates = genre ? findInternalCategoryCandidates(genre.value, internalCategoryOptions) : [];
+  const mappedCategory = categoryCandidates.length === 1 ? categoryCandidates[0] : null;
+  if (genre && mappedCategory) {
+    addSuggestion('category', genre, 'ژانر منبع با یک دسته‌بندی موجود در آرشیو و از طریق نام یا معادل ثبت‌شده آن تطبیق داده شد.', mappedCategory.label);
   }
   const countryTranslations: Record<string, string> = {
     'united states': 'ایالات متحده آمریکا',
@@ -279,8 +281,20 @@ async function buildEvidenceFallback(
         : verifiedCurrentFields.has(field)
           ? 'مقدار فعلی با فیلد صریح منبع ساختاریافته تطبیق دارد؛ نقل‌قول منبع در بخش مدارک ثبت شده است.'
           : value
-            ? 'مقدار فعلی حفظ شد؛ در حالت جایگزینِ بدون مدل، مدرک مستقیم کافی برای تأیید کفایت این فیلد پیدا نشد.'
-            : 'در منابع فعلی مدرک مستقیم کافی برای تکمیل این فیلد پیدا نشد؛ از حدس‌زدن خودداری شد.',
+            ? field === 'category'
+              ? genre
+                ? categoryCandidates.length > 1
+                  ? 'ژانر منبع با چند دسته‌بندی آرشیو تطبیق احتمالی دارد (' + categoryCandidates.slice(0, 4).map(item => item.label).join('، ') + ')؛ بدون تعیین زیرگونه، دسته‌بندی فعلی قابل تأیید نیست.'
+                  : 'ژانر منبع «' + genre.value + '» است، اما با دسته‌بندی فعلی آرشیو تطبیق یکتایی ندارد؛ دسته‌بندی داخلی نباید صرفاً از ژانر عمومی حدس زده شود.'
+                : 'منبع معتبر فیلد ژانر صریحی برای تطبیق با دسته‌بندی داخلی آرشیو ارائه نکرده است.'
+              : 'مقدار فعلی حفظ شد؛ در حالت جایگزینِ بدون مدل، مدرک مستقیم کافی برای تأیید کفایت این فیلد پیدا نشد.'
+            : field === 'category'
+              ? genre
+                ? categoryCandidates.length > 1
+                  ? 'ژانر منبع با چند دسته‌بندی آرشیو تطبیق احتمالی دارد (' + categoryCandidates.slice(0, 4).map(item => item.label).join('، ') + ')؛ انتخاب زیرگونه نیازمند بررسی مدیر است.'
+                  : 'ژانر منبع «' + genre.value + '» با هیچ دسته‌بندی داخلی موجود تطبیق یکتا ندارد.'
+                : 'در منابع فعلی ژانر صریحی برای نگاشت به دسته‌بندی داخلی پیدا نشد.'
+              : 'در منابع فعلی مدرک مستقیم کافی برای تکمیل این فیلد پیدا نشد؛ از حدس‌زدن خودداری شد.',
       suggestion: suggestion || undefined,
     };
   });
