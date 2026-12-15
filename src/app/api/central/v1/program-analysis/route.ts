@@ -256,6 +256,11 @@ export async function POST(request: NextRequest) {
     const currentFields = Object.fromEntries(availableFields.map(([key, label]) => [
       key, { label, value: safeText(current[key], 1600) },
     ]));
+    // Preserve every populated decor text field for review, even when the
+    // rule-based plausibility filter keeps it out of the trusted field set.
+    const submittedDecorFields = Object.fromEntries(DECOR_FIELDS
+      .filter(key => safeText(current[key], 1600))
+      .map(key => [key, safeText(current[key], 1600)]));
     const researchSources = (Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [])
       .slice()
       .sort((a: any, b: any) => Number(b?.type === 'tvmaze_episode_sample') - Number(a?.type === 'tvmaze_episode_sample'))
@@ -280,8 +285,8 @@ export async function POST(request: NextRequest) {
     ) || Object.entries(researchFacts).some(([key, value]) =>
       /decor|studio|stage|set/i.test(key) && String(value).length >= 50 && decorEvidenceTextPattern.test(String(value))
     );
-    const hasDecorInput = DECOR_FIELDS.some(key => availableFields.some(([availableKey]) => availableKey === key));
-    // A non-empty decor gallery triggers the decor review even when its text fields are blank.
+    const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600));
+    // Any populated decor text field or a non-empty decor gallery triggers review.
     // Image presence alone proves only that an image is stored, not what it depicts.
     const hasDecorEvidence = hasDecorInput || hasDecorImage || decorSourceEvidence;
     const explicitFormatLine = /^(?:format|programme format|program format|episode structure|قالب برنامه|فرمت برنامه|ساختار قسمت)\s*:/im;
@@ -468,7 +473,7 @@ export async function POST(request: NextRequest) {
     const input = {
       messages: [
         { role: 'system', content: system },
-        { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nوجود تصویر در گالری دکور: ' + (hasDecorImage ? 'بله' : 'خیر') + '\nتوجه: وجود تصویر فقط وجود فایل در گالری را ثابت می‌کند؛ اگر خود تصویر به‌صورت ورودی قابل مشاهده یا شرح/فراداده مستقیم آن در منابع پیوست‌شده نیست، درباره رنگ، چیدمان، مصالح، عناصر یا ظرفیت از روی آن حدس نزن.\nمنابع پژوهشیِ بازیابی‌شده:\n' + JSON.stringify(researchSources) + '\nاطلاعات ساختاریافته منابع:\n' + JSON.stringify(researchFacts) + '\nوجود شواهد دکور: ' + (hasDecorEvidence ? 'بله' : 'خیر') + '\nوجود شواهد فرمت: ' + (hasFormatEvidence ? 'بله' : 'خیر') + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن؛ توضیحات را تکرار نکن.' },
+        { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nمقادیر فعلی فیلدهای دکور برای بررسی (این مقادیر مدرک صحت خودشان نیستند):\n' + JSON.stringify(submittedDecorFields) + '\nوجود تصویر در گالری دکور: ' + (hasDecorImage ? 'بله' : 'خیر') + '\nتوجه: وجود تصویر فقط وجود فایل در گالری را ثابت می‌کند؛ اگر خود تصویر به‌صورت ورودی قابل مشاهده یا شرح/فراداده مستقیم آن در منابع پیوست‌شده نیست، درباره رنگ، چیدمان، مصالح، عناصر یا ظرفیت از روی آن حدس نزن.\nمنابع پژوهشیِ بازیابی‌شده:\n' + JSON.stringify(researchSources) + '\nاطلاعات ساختاریافته منابع:\n' + JSON.stringify(researchFacts) + '\nوجود شواهد دکور: ' + (hasDecorEvidence ? 'بله' : 'خیر') + '\nوجود شواهد فرمت: ' + (hasFormatEvidence ? 'بله' : 'خیر') + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن؛ توضیحات را تکرار نکن.' },
       ],
       temperature: 0.15,
       max_tokens: 3500,
