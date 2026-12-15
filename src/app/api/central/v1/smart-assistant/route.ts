@@ -748,14 +748,19 @@ export async function POST(request: NextRequest) {
         };
       }
       if (structuredSuggestions[field]) {
+        const selectedSuggestion = suggestions[field] || structuredSuggestions[field];
+        const isPlotTranslation = field === 'descriptionFa' &&
+          normalizeQuote(selectedSuggestion) === normalizeQuote(structuredSuggestions[field]);
         return {
           field,
           label: FIELD_LABELS[field],
           status: 'needs_update' as const,
-          reason: field === 'descriptionFa'
+          reason: isPlotTranslation
             ? 'متن فارسی پیشنهادی، ترجمهٔ متن Plot/Description منبع است؛ نقل‌قول انگلیسی مبنای محتوایی ترجمه را نشان می‌دهد و پیشنهاد باید پیش از ثبت بازبینی شود.'
-            : 'منبع ساختاریافته مقدار صریحی برای این فیلد دارد؛ پیشنهاد زیر از همان مقدار استخراج شده است.',
-          suggestion: structuredSuggestions[field],
+            : field === 'descriptionFa'
+              ? 'پیشنهاد توضیحات فارسی با تکیه بر مدرک مستقیم منبع ارائه شده است؛ پیش از ثبت، متن پیشنهادی را با نقل‌قول منبع مقایسه کنید.'
+              : 'منبع ساختاریافته مقدار صریحی برای این فیلد دارد؛ پیشنهاد زیر از همان مقدار استخراج شده است.',
+          suggestion: selectedSuggestion,
         };
       }
       if (!review) {
