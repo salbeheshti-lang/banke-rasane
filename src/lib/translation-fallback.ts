@@ -51,7 +51,7 @@ export function applyTelevisionGlossary(source: string, translated: string): str
     { source: /\bgabfest\b/i, translated: /جشن(?:‌|\s)+روز(?:‌|\s)+هفته/g, replacement: 'برنامهٔ گفت‌وگومحور روزانه' },
     { source: /\bgabfest\b/i, translated: /جشن(?:‌|\s)+گفت(?:‌|\s)*وگو(?:ی)?/g, replacement: 'برنامهٔ گفت‌وگومحور' },
     { source: /\btalk[ -]?show\b/i, translated: /نمایش(?:نامه)?(?:‌|\s)+(?:گفت(?:‌|\s)*وگو|گفت(?:‌|\s)*وگومحور)/g, replacement: 'تاک‌شو' },
-    { source: /\bdaytime talk[ -]?show\b/i, translated: /(?:نمایش(?:نامه)?(?:‌|\s)+(?:گفت(?:‌|\s)*وگو|گفت(?:‌|\s)*وگومحور)(?:‌|\s)+روزانه|تاک[‌ -]?شو(?:ی)?)/g, replacement: 'تاک‌شوی روزانه' },
+    { source: /\bdaytime talk[ -]?show\b/i, translated: /(?:نمایش(?:نامه)?(?:‌|\s)+(?:گفت(?:‌|\s)*وگو|گفت(?:‌|\s)*وگومحور)(?:‌|\s)+روزانه|تاک[‌ -]?شو(?:ی)?(?:‌|\s)+روزانه|تاک[‌ -]?شو(?:ی)?)/g, replacement: 'تاک‌شوی روزانه' },
     { source: /\blate[ -]?night show\b/i, translated: /نمایش(?:نامه)?(?:‌|\s)+(?:آخر شب|دیرهنگام)/g, replacement: 'برنامهٔ شبانه' },
     { source: /\bpanel discussion\b/i, translated: /بحث(?:‌|\s)+(?:پنل|گروهی)/g, replacement: 'گفت‌وگوی پنلی' },
     { source: /\bstudio audience\b/i, translated: /مخاطبان(?:‌|\s)+استودیو/g, replacement: 'تماشاگران استودیو' },
