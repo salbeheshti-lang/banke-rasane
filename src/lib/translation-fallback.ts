@@ -61,22 +61,28 @@ async function translateGoogleChunk(value: string): Promise<string | null> {
       url.searchParams.set('dt', 't');
       url.searchParams.set('q', value);
       const response = await fetch(url, {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(8_000),
+        headers: {
+          Accept: 'application/json',
+          'Accept-Language': 'fa,en-US;q=0.9,en;q=0.8',
+          'User-Agent': 'Mozilla/5.0 (compatible; BankResaneh/1.0; GoogleTranslate)',
+          Referer: 'https://translate.google.com/',
+        },
+        signal: AbortSignal.timeout(12_000),
         cache: 'no-store',
       });
       if (!response.ok) continue;
-      const payload = await response.json() as unknown;
+      const rawPayload = await response.text();
+      const payload = JSON.parse(rawPayload.replace(/^\)\]\}',?\s*/, '')) as unknown;
       if (!Array.isArray(payload) || !Array.isArray(payload[0])) continue;
       const translated = payload[0]
         .filter((part): part is unknown[] => Array.isArray(part))
         .map((part) => typeof part[0] === 'string' ? part[0] : '')
         .join('')
         .trim();
-      // Persian presence alone is not enough: reject echoes and implausibly
-      // short responses so the contextual translator can recover the chunk.
-      if (!translated || !PERSIAN_RE.test(translated) || translated === value) continue;
-      if (value.length > 80 && translated.length < Math.min(45, value.length * 0.22)) continue;
+      // Accept Google's complete translated segments, including mixed-language
+      // output for proper nouns. Reject only empty, echoed, or non-Persian data.
+      if (!translated || !PERSIAN_RE.test(translated) || translated.trim() === value.trim()) continue;
+      if (translated.replace(/\s+/g, '').length < 2) continue;
       return fixZwnj(translated);
     } catch {
       // Try the next free Google GTX endpoint for this chunk.

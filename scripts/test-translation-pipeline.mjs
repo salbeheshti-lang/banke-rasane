@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { translateFieldsWithFallback } from '../src/lib/translation-pipeline.ts';
 
-const fields = { summary: 'A new way of living', descriptionFa: 'Satirical newscaster Stephen Colbert', category: 'A talk show' };
+const fields = { summary: 'A new way of living', descriptionFa: 'Satirical newscaster Stephen Colbert', category: 'A talk show', mixed: 'برنامه The Talk airs on weekdays' };
 let forbiddenModelCalls = 0;
 let forbiddenMyMemoryCalls = 0;
 let googleCalls = 0;
@@ -15,18 +15,25 @@ const result = await translateFieldsWithFallback(
     if (value === 'A new way of living') return 'شیوه‌ای نو برای زندگی';
     if (value === 'Satirical newscaster Stephen Colbert') return 'استیون کولبر، مجری خبر طنزپرداز';
     if (value === 'A talk show') return 'تاک‌شو';
+    if (value === 'برنامه The Talk airs on weekdays') return 'برنامه The Talk در روزهای کاری هفته پخش می‌شود';
     return null;
   },
 );
 assert.equal(result.translations.summary, 'شیوه‌ای نو برای زندگی');
 assert.equal(result.translations.descriptionFa, 'استیون کولبر، مجری خبر طنزپرداز');
 assert.equal(result.translations.category, 'تاک‌شو');
+assert.equal(result.translations.mixed, 'برنامه The Talk در روزهای کاری هفته پخش می‌شود');
 assert.equal(result.engine, 'google-gtx');
 assert.equal(result.serviceError, false);
-assert.equal(result.translatedCount, 3);
+assert.equal(result.translatedCount, 4);
 assert.equal(forbiddenModelCalls, 0, 'non-Google AI providers must never be called');
 assert.equal(forbiddenMyMemoryCalls, 0, 'MyMemory must never be called');
-assert.equal(googleCalls, 3);
+assert.equal(googleCalls, 4);
+
+const alreadyPersian = await translateFieldsWithFallback({ summary: 'این متن از قبل فارسی است' }, async () => null, async () => null, async () => { throw new Error('Google must not be called for Persian-only text'); });
+assert.equal(alreadyPersian.translations.summary, 'این متن از قبل فارسی است');
+assert.equal(alreadyPersian.translatedCount, 0);
+assert.equal(alreadyPersian.serviceError, false);
 
 const failed = await translateFieldsWithFallback(
   { summary: 'No translation service available' },

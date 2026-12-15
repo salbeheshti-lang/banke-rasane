@@ -293,9 +293,9 @@ export async function POST(request: NextRequest) {
     const episodeSampleSeasonCount = Number(episodeSampleSource?.text.match(/Seasons represented in sample:\s*(\d+)/i)?.[1] || 0);
     const hasEpisodeSampleEvidence = episodeSampleCount >= 6 && episodeSampleSeasonCount >= 2;
     const hasEpisodeStructureEvidence = researchSources.some((source: any) =>
-      /catalogue|wikipedia|international_page_reader|tvmaze/i.test(source.type) &&
+      ['catalogue', 'wikipedia', 'international_page_reader', 'tv_catalogue', 'official_programme_page', 'official_broadcaster_page'].includes(source.type) &&
       (explicitStructureDescription.test(source.text) || explicitSegmentLine.test(source.text))
-    ) || explicitStructureDescription.test(researchFactText) || hasEpisodeSampleEvidence;
+    ) || explicitStructureDescription.test(researchFactText);
     // A form value or "Format: Talk Show" supports only a broad format label,
     // never a recurring segment list, episode sequence, duration, or comparison.
     const hasFormatEvidence = !!safeText(current.format, 1600) || formatSourceEvidence ||
@@ -308,16 +308,18 @@ export async function POST(request: NextRequest) {
     const researchText = [...researchSources.map((source: any) => source.text), ...Object.values(researchFacts)].join('\n');
     // Narrative claims may use only title-matched catalogue/primary-source text.
     // Search snippets and AI-generated discovery summaries are leads, not proof.
-    const trustedNarrativeText = researchSources
-      .filter((source: any) => ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'wikidata', 'tvmaze_episode_sample', 'official_programme_page', 'official_broadcaster_page'].includes(source.type))
+    const trustedProgrammeText = researchSources
+      .filter((source: any) => ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'wikidata', 'official_programme_page', 'official_broadcaster_page'].includes(source.type))
       .map((source: any) => source.text).join('\n');
-    const hasDirectGuestEvidence = /\bguest(?:s| star| host)?\b|مهمان/i.test(trustedNarrativeText);
+    const trustedNarrativeText = trustedProgrammeText;
+    const hasDirectGuestEvidence = /\bguest(?:s| star| host)?\b|مهمان/i.test(trustedProgrammeText);
     const hasDirectSocialEvidence = researchSources.some((source: any) => ['official_programme_page', 'official_broadcaster_page'].includes(source.type) &&
       /social media|social network|audience interaction|viewer interaction|رسانه‌های اجتماعی|شبکه‌های اجتماعی|تعامل با بینندگان/i.test(source.text));
-    const hasDirectHostEvidence = /\b(?:female|woman|women) hosts?\b|\bco-hosts?\b|مجریان زن|مجری زن/i.test(trustedNarrativeText);
-    const hasDirectPanelEvidence = /\bpanel(?:ists?)?\b|پنل|پنلیست/i.test(trustedNarrativeText);
-    const hasComparativeEvidence = /compared with|unlike other|distinctive|differentiates? from|مقایسه با|متفاوت از سایر|متمایز از/i.test(trustedNarrativeText);
-    const hasMultipleTopicEvidence = /variety of topics|wide range of topics|multiple subject areas|تنوع موضوعات|موضوعات گوناگون|حوزه‌های مختلف/i.test(trustedNarrativeText);
+    const hasDirectHostEvidence = /\b(?:female|woman|women) hosts?\b|\bco-hosts?\b|مجریان زن|مجری زن/i.test(trustedProgrammeText);
+    const hasMultipleHostEvidence = /(?:hosts?|co-hosts?)\s*(?:include|are|:)?\s*[A-Z][\p{L}'’. -]{1,50}(?:,|\s+and\s+|\s*&\s+)[A-Z][\p{L}'’. -]{1,50}/u.test(trustedProgrammeText);
+    const hasDirectPanelEvidence = /\bpanel(?:ists?)?\b|پنل|پنلیست/i.test(trustedProgrammeText);
+    const hasComparativeEvidence = /compared with|unlike other|distinctive|differentiates? from|مقایسه با|متفاوت از سایر|متمایز از/i.test(trustedProgrammeText);
+    const hasMultipleTopicEvidence = /variety of topics|wide range of topics|multiple subject areas|تنوع موضوعات|موضوعات گوناگون|حوزه‌های مختلف/i.test(trustedProgrammeText);
     const sanitizeContentClaims = (value: string): string => {
       const sentences = value.split(/(?<=[.!؟؛])\s+|\n+/).map((part) => part.trim()).filter(Boolean);
       return sentences.filter((sentence) => {
@@ -328,7 +330,7 @@ export async function POST(request: NextRequest) {
         if (/منحصربه‌فرد|منحصربفرد|unique|منظم و ساختارمند|فرمت منظم|regular format/i.test(sentence) && !hasComparativeEvidence && !hasEpisodeStructureEvidence) return false;
         if (/هماهنگ و یکپارچه|اطلاعات .* تصویر .* برنامه ارائه می‌دهند|coherent and integrated/i.test(sentence)) return false;
         if (/موضوعات زنانه|مسائل زنان|محوریت موضوعات زنان|women.?s issues/i.test(sentence) && !/women.?s issues|issues affecting women|مسائل زنان|موضوعات زنان/i.test(trustedNarrativeText)) return false;
-        if (/مجریان مختلف|چند مجری|مجری(?:ان)? مختلف|multiple hosts|different hosts/i.test(sentence) && !hasDirectHostEvidence) return false;
+        if (/مجریان مختلف|چند مجری|مجری(?:ان)? مختلف|multiple hosts|different hosts/i.test(sentence) && !hasMultipleHostEvidence) return false;
         if (/متمایز|تمایز|از سایر برنامه|distinctive|differentiat/i.test(sentence) && !hasComparativeEvidence) return false;
         if (/تنوع موضوعی|موضوعات متنوع|گستره موضوعی/i.test(sentence) && !hasMultipleTopicEvidence) return false;
         if (/محدودیت در موضوعات مورد بحث|موضوعات محدود|دامنه موضوعی محدود|limited topics|narrow topic range/i.test(sentence) && !hasMultipleTopicEvidence) return false;
@@ -357,7 +359,7 @@ export async function POST(request: NextRequest) {
     const sanitizeNarrative = (value: unknown, limit: number) => {
       let text = safeText(value, limit);
       if (!text) return '';
-      const hasSourceTerm = (terms: RegExp) => terms.test(researchText);
+      const hasSourceTerm = (terms: RegExp) => terms.test(trustedProgrammeText);
       text = text.split(/(?<=[.!؟؛])\s+|\n+/).map((sentence) => {
         const quotedClaims = [...sentence.matchAll(/[«“"]([^»”"]{3,90})[»”"]/g)].map(match => match[1].trim());
         const currentText = Object.values(currentFields).map((field: any) => field.value).join(' ');
@@ -384,13 +386,16 @@ export async function POST(request: NextRequest) {
           !hasSourceTerm(/open discussion|free discussion|بحث آزاد|گفتگوی آزاد|گفت‌وگوی آزاد/i)) return '';
         if (/وابستگی برنامه به مهمان|متکی به مهمان|وابسته به مهمان|guest[- ]dependent|reliance on guests/i.test(sentence) && !guestFocusEvidence) return '';
         if (/مهمان(?:ان)?(?: مختلف| متنوع)?/.test(sentence) && !hasSourceTerm(/guest|guests|مهمان/i)) return '';
-        if (/رویکردی? زنانه|دیدگاه زنانه|زن\s+محور|women.?s perspective|female perspective|women.?s issues/i.test(sentence) &&
-          !hasSourceTerm(/women.?s perspectives?|female perspective|women.?s issues|issues affecting women|دیدگاه زنان|مسائل زنان|رویکرد زنانه/i)) return '';
+        if (/رویکردی? زنانه|دیدگاه زنانه|زن\s*محور|women.?s perspective|female perspective|women.?s issues/i.test(sentence)) {
+          if (!hasSourceTerm(/women.?s perspectives?|female perspective|women.?s issues|issues affecting women|دیدگاه زنان|مسائل زنان|رویکرد زنانه/i)) return '';
+          return 'منبع، زاویهٔ ارائهٔ اخبار روز را دارای دیدگاه زنانه توصیف می‌کند؛ این عبارت به‌تنهایی ترکیب مجریان یا محور موضوعات برنامه را مشخص نمی‌کند.';
+        }
         if (/مادری|مادران|مادر\s+محور|motherhood|parenting/i.test(sentence) &&
           !hasSourceTerm(/motherhood|parenting|mothers.? issues|مسائل مادران|محوریت مادری/i)) return '';
         if (/شباهت|مشابه|همانند|مانند|similar|compared/i.test(sentence) && /The View/i.test(sentence) &&
           !/similar to The View|compared (?:with|to) The View|in the style of The View|مانند برنامه The View|مشابه برنامه The View/i.test(researchText)) return '';
-        if (/Everybody Talks/i.test(sentence) && !hasSourceTerm(/Everybody Talks/i)) return '';
+        if (/(?:Everybody Talks|Top Talker)/i.test(sentence) && !/(?:Everybody Talks|Top Talker)/i.test(trustedProgrammeText)) return '';
+        if (/داستان(?:‌های)? (?:مختلف|گوناگون)|various stories|different stories/i.test(sentence) && !hasSourceTerm(/various stories|different stories|داستان(?:‌های)? (?:مختلف|گوناگون)/i)) return '';
         if (/مصاحبه با مهمان|مصاحبه مهمان|guest interviews?|guest interview segments?/i.test(sentence) && !hasSourceTerm(/guest interviews?|guest interview segments?|مصاحبه با مهمان|مصاحبه مهمان/i)) return '';
         if (/آشپزی|آشپزخانه|پخت و پذیرایی|cooking|cookery/i.test(sentence) && !hasSourceTerm(/آشپزی|آشپزخانه|پخت و پذیرایی|cooking|cookery/i)) return '';
         if (/شبکه(?:‌| )های اجتماعی|social media/i.test(sentence) && !hasSourceTerm(/شبکه(?:‌| )های اجتماعی|social media/i)) return '';
