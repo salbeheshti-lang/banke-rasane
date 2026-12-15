@@ -455,15 +455,28 @@ export async function POST(request: NextRequest) {
       { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store, private' } });
   }
 
+  let internalCategoryOptions: InternalCategoryOption[] = [];
+  try {
+    const [customRows, storedRows] = await Promise.all([
+      db.prepare('SELECT name_fa, name, aliases FROM custom_genres WHERE is_active = 1 ORDER BY name_fa')
+        .all<{ name_fa: string; name: string; aliases: string }>(),
+      db.prepare("SELECT DISTINCT category FROM shows WHERE category IS NOT NULL AND category <> '' LIMIT 300")
+        .all<{ category: string }>(),
+    ]);
+    internalCategoryOptions = buildInternalCategoryOptions(customRows.results || [], storedRows.results || []);
+  } catch {
+    // The research review remains available if a legacy database lacks the genre catalogue.
+  }
+
   const config = getModelConfiguration();
-  let fallbackInput: { current: Record<string, unknown>; sourceInfo: Record<string, any>; sourceUrl: string } | null = null;
+  let fallbackInput: { current: Record<string, unknown>; sourceInfo: Record<string, any>; sourceUrl: string; internalCategoryOptions: InternalCategoryOption[] } | null = null;
 
   try {
     const body = await request.json();
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.slice(0, 1500) : '';
-    fallbackInput = { current, sourceInfo, sourceUrl };
+    fallbackInput = { current, sourceInfo, sourceUrl, internalCategoryOptions };
     const payload = JSON.stringify({ current, sourceInfo, sourceUrl });
     if (payload.length > 24000) {
       return NextResponse.json({ error: 'حجم اطلاعات برای بررسی زیاد است؛ توضیحات را کوتاه‌تر کنید.' }, { status: 413 });
@@ -601,9 +614,12 @@ export async function POST(request: NextRequest) {
       if (!item?.value || !item.source || item.quote.length < 12) return;
       if (evidence.some((entry) => entry.field === field && entry.source === item.source && normalizeQuote(entry.quote) === normalizeQuote(item.quote))) return;
       const currentValue = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
+      const categoryMatches = field === 'category' && !!localizedValue &&
+        categoryContainsOption(currentValue, { label: localizedValue, aliases: [] });
       if (currentValue && (
         normalizeQuote(currentValue) === normalizeQuote(item.value) ||
-        (!!localizedValue && normalizeQuote(currentValue) === normalizeQuote(localizedValue))
+        (!!localizedValue && normalizeQuote(currentValue) === normalizeQuote(localizedValue)) ||
+        categoryMatches
       )) {
         evidence.push({ field, source: item.source, note: 'مقدار فعلی با فیلد صریح منبع ساختاریافته یا نگاشت دقیق فارسی آن تطبیق دارد.', quote: item.quote });
         structuredMatches.add(field);
@@ -616,8 +632,11 @@ export async function POST(request: NextRequest) {
     };
     const structuredTitle = findStructuredLine('name', /^(?:title|name)\s*:\s*(.+)$/i);
     const structuredGenre = findStructuredLine('category', /^(?:genres?|category|categories)\s*:\s*(.+)$/i);
-    const localizedGenre = structuredGenre ? translateGenres(structuredGenre.value) : '';
-    if (structuredGenre) addStructuredEvidence('category', structuredGenre, localizedGenre);
+    const categoryCandidates = structuredGenre ? findInternalCategoryCandidates(structuredGenre.value, internalCategoryOptions) : [];
+    const mappedCategory = categoryCandidates.length === 1 ? categoryCandidates[0] : null;
+    if (structuredGenre && mappedCategory) {
+      addStructuredEvidence('category', structuredGenre, mappedCategory.label);
+    }
     addStructuredEvidence('name', structuredTitle);
     const structuredCountry = findStructuredLine('country', /^(?:country(?: of origin)?|origin country)\s*:\s*(.+)$/i);
     if (structuredCountry && !cleanText(current.country)) {
@@ -651,8 +670,8 @@ export async function POST(request: NextRequest) {
     const evidenceFields = new Set(evidence.map((item) => item.field));
 
     const suggestions: Record<string, string> = { ...structuredSuggestions };
-    // Do not let a broad genre quote justify a model-invented internal category.
-    if (cleanText(current.category) && !structuredMatches.has('category')) delete suggestions.category;
+    // A broad source genre is not an internal archive category unless it maps uniquely to the live archive taxonomy.
+    if (!mappedCategory || cleanText(current.category)) delete suggestions.category;
     for (const field of ALLOWED_FIELDS) {
       const review = reviewMap.get(field);
       const rawValue = rawSuggestions[field] ?? review?.suggestion;
@@ -665,14 +684,19 @@ export async function POST(request: NextRequest) {
     const fieldReviews = ALLOWED_FIELDS.map((field) => {
       const review = reviewMap.get(field);
       const currentValue = String(current[field] || '').trim();
-      if (field === 'category' && currentValue && !structuredMatches.has('category')) {
+      if (field === 'category' && !structuredMatches.has('category') && !structuredSuggestions.category) {
+        const reason = !structuredGenre
+          ? 'منبع معتبر فیلد ژانر صریحی برای تطبیق با دسته‌بندی داخلی آرشیو ارائه نکرده است.'
+          : categoryCandidates.length > 1
+            ? 'ژانر منبع «' + structuredGenre.value + '» با چند دسته‌بندی آرشیو تطبیق احتمالی دارد (' + categoryCandidates.slice(0, 4).map(item => item.label).join('، ') + ')؛ تعیین زیرگونه نیازمند بررسی مدیر است.'
+            : categoryCandidates.length === 1
+              ? 'ژانر منبع با دسته‌بندی «' + categoryCandidates[0].label + '» تطبیق دارد، اما مقدار فعلی آرشیو با آن یکسان نیست؛ پیش از تغییر باید بررسی شود.'
+              : 'ژانر منبع «' + structuredGenre.value + '» با هیچ دسته‌بندی داخلی موجود تطبیق یکتا ندارد؛ از تبدیل خودکار ژانر عمومی به دسته‌بندی آرشیو خودداری شد.';
         return {
           field,
           label: FIELD_LABELS[field],
-          status: 'unverified' as const,
-          reason: structuredGenre
-            ? 'منبع ژانر «' + structuredGenre.value + '» را گزارش می‌کند، اما این داده به‌تنهایی دسته‌بندی داخلی فعلی را تأیید نمی‌کند؛ نگاشت باید با فهرست دسته‌بندی‌های آرشیو تطبیق داده شود.'
-            : 'برای تطبیق دسته‌بندی فعلی با ژانر رسمی برنامه، فیلد ژانر در منبع معتبر در دسترس نیست.',
+          status: currentValue ? 'unverified' as const : 'missing' as const,
+          reason,
         };
       }
       if (structuredMatches.has(field)) {
@@ -768,7 +792,7 @@ export async function POST(request: NextRequest) {
         : 'AI_ANALYSIS_FAILED';
     const status = code === 'AI_PROVIDER_NOT_CONFIGURED' ? 503 : code === 'AI_QUOTA_EXCEEDED' ? 429 : 502;
     if (fallbackInput && ['AI_PROVIDER_NOT_CONFIGURED', 'AI_QUOTA_EXCEEDED', 'AI_INVALID_JSON', 'AI_EMPTY_RESPONSE', 'AI_REQUEST_FAILED', 'AI_CONTEXT_TOO_LARGE'].includes(code)) {
-      const fallback = await buildEvidenceFallback(fallbackInput.current, fallbackInput.sourceInfo, fallbackInput.sourceUrl);
+      const fallback = await buildEvidenceFallback(fallbackInput.current, fallbackInput.sourceInfo, fallbackInput.sourceUrl, fallbackInput.internalCategoryOptions);
       return NextResponse.json(fallback, { headers: { 'Cache-Control': 'no-store' } });
     }
     return NextResponse.json({
