@@ -51,6 +51,7 @@ const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
 type FallbackEvidence = { field: FieldKey; source: string; note: string; quote: string };
 
 const FIELD_EVIDENCE_GUIDANCE: Record<FieldKey, string> = {
+  category: 'ژانر صریح در رکورد معتبر و نگاشت دقیق آن به دسته‌بندی داخلی آرشیو',
   name: 'عنوان رسمی همان برنامه در IMDb، وب‌سایت تولیدکننده یا کاتالوگ معتبر',
   descriptionFa: 'متن معرفی یا خلاصه رسمیِ همان برنامه برای سنجش دقت و پوشش توضیحات فارسی',
   summary: 'خلاصه مستقل و مستقیم از منبع معتبر؛ نه صرفاً تکرار توضیحات فعلی',
@@ -81,7 +82,24 @@ function missingReviewReason(
 }
 
 
+const GENRE_TRANSLATIONS: Record<string, string> = {
+  'talk-show': 'تاک‌شو', 'talk show': 'تاک‌شو', 'news': 'اخبار',
+  'comedy': 'کمدی', 'reality-tv': 'واقع‌نما', 'reality': 'واقع‌نما',
+  'game-show': 'مسابقه', 'game show': 'مسابقه', 'drama': 'درام',
+  'documentary': 'مستند', 'sport': 'ورزشی', 'sports': 'ورزشی',
+  'family': 'خانوادگی', 'music': 'موسیقی', 'romance': 'عاشقانه',
+  'thriller': 'هیجان‌انگیز', 'mystery': 'معمایی', 'crime': 'جنایی',
+  'action': 'اکشن', 'adventure': 'ماجراجویی', 'fantasy': 'فانتزی',
+  'sci-fi': 'علمی‌تخیلی', 'animation': 'پویانمایی', 'history': 'تاریخی',
+  'biography': 'زندگی‌نامه',
+};
+function translateGenres(value: string): string {
+  const translated = value.split(/[,;|]/).map((part) => GENRE_TRANSLATIONS[part.trim().toLocaleLowerCase()] || '').filter(Boolean);
+  return translated.length ? [...new Set(translated)].join('، ') : '';
+}
+
 const FIELD_EVIDENCE_TERMS: Partial<Record<FieldKey, RegExp>> = {
+  category: /genre|genres|category|categories|ژانر|دسته‌بندی/i,
   format: /format|programme format|program format|episode structure|segment|round|interview|game|competition|talk show|talk-show|قالب|ساختار|بخش|مصاحبه|مسابقه|آیتم/i,
   style: /style|aesthetic|visual identity|decor style|modern|classic|traditional|industrial|minimalist|contemporary|سبک|مدرن|کلاسیک|سنتی|صنعتی|مینیمال|معاصر/i,
   layout: /layout|arrangement|seating|position|desk|table|sofa|chair|roundtable|u-shaped|چیدمان|میز|صندلی|مبل|میزگرد|جایگاه|سکو/i,
@@ -114,6 +132,7 @@ async function buildEvidenceFallback(
     return null;
   };
   const title = findLine('name', /^(?:title|name)\s*:\s*(.+)$/i);
+  const genre = findLine('category', /^(?:genres?|category|categories)\s*:\s*(.+)$/i);
   const country = findLine('country', /^(?:country(?: of origin)?|origin country)\s*:\s*(.+)$/i);
   const network = findLine('source', /^(?:network(?:\/platform)?|platform|channel|broadcaster)\s*:\s*(.+)$/i);
   const format = findLine('format', /^(?:format|programme format|program format|episode structure)\s*:\s*(.+)$/i);
@@ -140,6 +159,7 @@ async function buildEvidenceFallback(
     evidence.push({ field, source: item.source, note, quote: item.quote });
   };
   addSuggestion('name', title, 'نام دقیق از فیلد عنوانِ منبع ساختاریافته استخراج شد.');
+  addSuggestion('category', genre, 'ژانر فقط از فیلد صریح منبع ساختاریافته استخراج و با نگاشت محدود واژگان ترجمه شده است.', genre ? translateGenres(genre.value) : '');
   const countryTranslations: Record<string, string> = {
     'united states': 'ایالات متحده آمریکا',
     'united states of america': 'ایالات متحده آمریکا',
@@ -497,8 +517,11 @@ export async function POST(request: NextRequest) {
       if (!item?.value || !item.source || item.quote.length < 12) return;
       if (evidence.some((entry) => entry.field === field && entry.source === item.source && normalizeQuote(entry.quote) === normalizeQuote(item.quote))) return;
       const currentValue = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
-      if (currentValue && normalizeQuote(currentValue) === normalizeQuote(item.value)) {
-        evidence.push({ field, source: item.source, note: 'مقدار فعلی با فیلد صریح منبع ساختاریافته تطبیق دارد.', quote: item.quote });
+      if (currentValue && (
+        normalizeQuote(currentValue) === normalizeQuote(item.value) ||
+        (!!localizedValue && normalizeQuote(currentValue) === normalizeQuote(localizedValue))
+      )) {
+        evidence.push({ field, source: item.source, note: 'مقدار فعلی با فیلد صریح منبع ساختاریافته یا نگاشت دقیق فارسی آن تطبیق دارد.', quote: item.quote });
         structuredMatches.add(field);
         return;
       }
@@ -508,6 +531,9 @@ export async function POST(request: NextRequest) {
       }
     };
     const structuredTitle = findStructuredLine('name', /^(?:title|name)\s*:\s*(.+)$/i);
+    const structuredGenre = findStructuredLine('category', /^(?:genres?|category|categories)\s*:\s*(.+)$/i);
+    const localizedGenre = structuredGenre ? translateGenres(structuredGenre.value) : '';
+    if (structuredGenre) addStructuredEvidence('category', structuredGenre, localizedGenre);
     addStructuredEvidence('name', structuredTitle);
     const structuredCountry = findStructuredLine('country', /^(?:country(?: of origin)?|origin country)\s*:\s*(.+)$/i);
     if (structuredCountry && !cleanText(current.country)) {
@@ -541,6 +567,8 @@ export async function POST(request: NextRequest) {
     const evidenceFields = new Set(evidence.map((item) => item.field));
 
     const suggestions: Record<string, string> = { ...structuredSuggestions };
+    // Do not let a broad genre quote justify a model-invented internal category.
+    if (cleanText(current.category) && !structuredMatches.has('category')) delete suggestions.category;
     for (const field of ALLOWED_FIELDS) {
       const review = reviewMap.get(field);
       const rawValue = rawSuggestions[field] ?? review?.suggestion;
@@ -553,6 +581,16 @@ export async function POST(request: NextRequest) {
     const fieldReviews = ALLOWED_FIELDS.map((field) => {
       const review = reviewMap.get(field);
       const currentValue = String(current[field] || '').trim();
+      if (field === 'category' && currentValue && !structuredMatches.has('category')) {
+        return {
+          field,
+          label: FIELD_LABELS[field],
+          status: 'unverified' as const,
+          reason: structuredGenre
+            ? 'منبع ژانر «' + structuredGenre.value + '» را گزارش می‌کند، اما این داده به‌تنهایی دسته‌بندی داخلی فعلی را تأیید نمی‌کند؛ نگاشت باید با فهرست دسته‌بندی‌های آرشیو تطبیق داده شود.'
+            : 'برای تطبیق دسته‌بندی فعلی با ژانر رسمی برنامه، فیلد ژانر در منبع معتبر در دسترس نیست.',
+        };
+      }
       if (structuredMatches.has(field)) {
         return {
           field,
