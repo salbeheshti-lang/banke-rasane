@@ -310,12 +310,16 @@ export async function POST(request: NextRequest) {
     const hasDirectSocialEvidence = /social media|social network|audience interaction|viewer interaction|رسانه‌های اجتماعی|شبکه‌های اجتماعی|تعامل با بینندگان/i.test(researchText);
     const hasDirectHostEvidence = /\bhosts\b|\bco-hosts\b|multiple hosts|different hosts|مجریان|چند مجری/i.test(researchText);
     const hasComparativeEvidence = /compared with|unlike other|distinctive|differentiates? from|مقایسه با|متفاوت از سایر|متمایز از/i.test(researchText);
-    const hasMultipleTopicEvidence = /variety of topics|wide range of topics|multiple subject areas|تنوع موضوعات|موضوعات گوناگون|حوزه‌های مختلف/i.test(researchText);
+    const hasMultipleTopicEvidence = /variety of topics|wide range of topics|multiple subject areas|تنوع موضوعات|موضوعات گوناگون|حوزه‌های مختلف/i.test(trustedNarrativeText);
     const sanitizeContentClaims = (value: string): string => {
       const sentences = value.split(/(?<=[.!؟؛])\s+|\n+/).map((part) => part.trim()).filter(Boolean);
       return sentences.filter((sentence) => {
         if (/شبکه‌های اجتماعی|رسانه‌های اجتماعی|تعامل با بینندگان|social media|social network|viewer interaction/i.test(sentence) && !hasDirectSocialEvidence) return false;
         if (/مهمان|guest/i.test(sentence) && !hasDirectGuestEvidence) return false;
+        if (/پنل|پنلیست|شخصیت‌های سرگرمی|چهره‌های سرگرمی|panelists?|entertainment personalities/i.test(sentence) && !hasDirectPanelEvidence) return false;
+        if (/مجریان زن|مجری زن|پنل از مجریان|female hosts?/i.test(sentence) && !hasDirectHostEvidence) return false;
+        if (/منحصربه‌فرد|منحصربفرد|unique|منظم و ساختارمند|فرمت منظم|regular format/i.test(sentence) && !hasComparativeEvidence && !hasEpisodeStructureEvidence) return false;
+        if (/هماهنگ و یکپارچه|اطلاعات .* تصویر .* برنامه ارائه می‌دهند|coherent and integrated/i.test(sentence)) return false;
         if (/مجریان مختلف|چند مجری|مجری(?:ان)? مختلف|multiple hosts|different hosts/i.test(sentence) && !hasDirectHostEvidence) return false;
         if (/متمایز|تمایز|از سایر برنامه|distinctive|differentiat/i.test(sentence) && !hasComparativeEvidence) return false;
         if (/تنوع موضوعی|موضوعات متنوع|گستره موضوعی/i.test(sentence) && !hasMultipleTopicEvidence) return false;
