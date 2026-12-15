@@ -327,6 +327,7 @@ export async function POST(request: NextRequest) {
         if (/مجریان زن|مجری زن|پنل از مجریان|female hosts?/i.test(sentence) && !hasDirectHostEvidence) return false;
         if (/منحصربه‌فرد|منحصربفرد|unique|منظم و ساختارمند|فرمت منظم|regular format/i.test(sentence) && !hasComparativeEvidence && !hasEpisodeStructureEvidence) return false;
         if (/هماهنگ و یکپارچه|اطلاعات .* تصویر .* برنامه ارائه می‌دهند|coherent and integrated/i.test(sentence)) return false;
+        if (/موضوعات زنانه|مسائل زنان|محوریت موضوعات زنان|women.?s issues/i.test(sentence) && !/women.?s issues|issues affecting women|مسائل زنان|موضوعات زنان/i.test(trustedNarrativeText)) return false;
         if (/مجریان مختلف|چند مجری|مجری(?:ان)? مختلف|multiple hosts|different hosts/i.test(sentence) && !hasDirectHostEvidence) return false;
         if (/متمایز|تمایز|از سایر برنامه|distinctive|differentiat/i.test(sentence) && !hasComparativeEvidence) return false;
         if (/تنوع موضوعی|موضوعات متنوع|گستره موضوعی/i.test(sentence) && !hasMultipleTopicEvidence) return false;
