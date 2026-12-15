@@ -36,7 +36,8 @@ type WorkersAIClient = {
 
 type ModelConfiguration =
   | { kind: 'binding'; ai: WorkersAIClient; model: string }
-  | { kind: 'rest'; accountId: string; apiToken: string; model: string };
+  | { kind: 'rest'; accountId: string; apiToken: string; model: string }
+  | { kind: 'proxy'; url: string; key: string; model: string };
 
 const DEFAULT_WORKERS_AI_MODEL = '@cf/ibm-granite/granite-4.0-h-micro';
 
@@ -53,6 +54,10 @@ function getModelConfiguration(): ModelConfiguration | null {
 
   // Optional external-runtime path for Render QA. It uses the same Workers AI
   // account and free quota; credentials belong in Render secrets, never source.
+  const proxyUrl = String(process.env.AI_PROXY_URL || '').trim();
+  const proxyKey = String(process.env.AI_PROXY_KEY || '').trim();
+  if (proxyUrl && proxyKey) return { kind: 'proxy', url: proxyUrl, key: proxyKey, model: 'deepseek-chat' };
+
   const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
   const apiToken = String(process.env.CLOUDFLARE_AI_API_TOKEN || '').trim();
   if (accountId && apiToken) return { kind: 'rest', accountId, apiToken, model };
@@ -88,6 +93,19 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
       if (/quota|neurons|429|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
       throw error;
     }
+  } else if (config.kind === 'proxy') {
+    const response = await fetch(config.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Image-Fetch-Key': config.key },
+      body: JSON.stringify(requestBody),
+      signal: AbortSignal.timeout(90_000),
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      if (response.status === 402 || response.status === 429) throw new Error('AI_QUOTA_EXCEEDED');
+      throw new Error('AI_PROVIDER_HTTP_' + response.status);
+    }
+    result = await response.json();
   } else {
     const response = await fetch(
       `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(config.accountId)}/ai/run/${config.model.split('/').map((part) => encodeURIComponent(part)).join('/')}`,
@@ -131,7 +149,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
           : '';
   return {
     parsed: parseModelJsonContent(responseText),
-    provider: 'cloudflare-workers-ai',
+    provider: config.kind === 'proxy' ? 'deepseek' : 'cloudflare-workers-ai',
     model: config.model,
   };
 }
