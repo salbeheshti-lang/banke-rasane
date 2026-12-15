@@ -5601,7 +5601,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const decorCandidates = Array.isArray(info.decorImages)
           ? info.decorImages
           : (info.decorImage ? [{ url: info.decorImage }] : []);
-        let importedDecorCount = 0;
+        const newDecorReferences: string[] = [];
+        const knownDecorReferences = new Set(Array.isArray(updated.images) ? updated.images : []);
         for (const candidate of decorCandidates) {
           const candidateUrl = typeof candidate?.url === 'string' ? candidate.url : '';
           if (!/^https:\/\//i.test(candidateUrl)) continue;
@@ -5618,14 +5619,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               ? decorResult.mediaUrl : '';
             const decorReference = decorMediaUrl || decorDataUrl;
             if (decorResponse.ok && (decorDataUrl.startsWith('data:image/') || decorMediaUrl)) {
-              let added = false;
-              setForm(current => {
-                const existing = Array.isArray(current.images) ? current.images : [];
-                if (existing.includes(decorReference) || existing.length >= 8) return current;
-                added = true;
-                return { ...current, images: [...existing, decorReference] };
-              });
-              if (added) importedDecorCount++;
+              if (!knownDecorReferences.has(decorReference) && knownDecorReferences.size < 8) {
+                knownDecorReferences.add(decorReference);
+                newDecorReferences.push(decorReference);
+              }
             } else if (!imageFailure) {
               imageFailure = decorResult.error || 'یکی از تصاویر دکور دریافت نشد؛ تصاویر قبلی حفظ شدند.';
             }
@@ -5633,8 +5630,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             if (!imageFailure) imageFailure = 'دریافت یکی از تصاویر دکور ناموفق بود؛ تصاویر قبلی حفظ شدند.';
           }
         }
-        if (decorCandidates.length > importedDecorCount && !imageFailure) {
-          imageFailure = importedDecorCount
+        if (newDecorReferences.length) {
+          setForm(current => {
+            const existing = Array.isArray(current.images) ? current.images : [];
+            const additions = newDecorReferences.filter(reference => !existing.includes(reference));
+            return additions.length
+              ? { ...current, images: [...existing, ...additions].slice(0, 8) }
+              : current;
+          });
+        }
+        if (decorCandidates.length > newDecorReferences.length && !imageFailure) {
+          imageFailure = newDecorReferences.length
             ? 'بخشی از تصاویر دکور اضافه شد؛ موارد تکراری یا بیش از سقف ۸ تصویر کنار گذاشته شدند.'
             : 'تصویر دکور جدیدی اضافه نشد؛ ممکن است تصاویر تکراری باشند یا سقف ۸ تصویر تکمیل شده باشد.';
         }
