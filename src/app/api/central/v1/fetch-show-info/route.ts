@@ -113,7 +113,7 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
             'Translate idioms, sarcasm and wordplay by meaning, preserving the joke and tone.',
             'Preserve every sentence, quotation, negation, number, example and factual relationship. Never summarize, omit, embellish or invent.',
             'Use natural Persian grammar, correct نیم‌فاصله and readable punctuation. Return only the Persian translation.',
-          ].join('\\n') },
+          ].join('\n') },
           { role: 'user', content: protectedInput.text },
         ],
         temperature: 0.05,
@@ -672,7 +672,7 @@ function sampleEpisodesAcrossSeasons(episodes: any[], maxSamples = 24): Array<Re
       episode: Number(episode.number),
       title: String(episode.name || '').trim().slice(0, 180),
       airdate: String(episode.airdate || episode.airstamp || '').slice(0, 32),
-      summary: String(episode.summary || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/\\s+/g, ' ').trim().slice(0, 650),
+      summary: String(episode.summary || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 650),
     }));
 }
 
@@ -743,7 +743,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
         // Episode-level structure is accepted only when the TVmaze record carries
         // the exact IMDb ID supplied by the user. Title-only matches never reach here.
         const matchedExternalImdb = String(show?.externals?.imdb || '').trim().toLowerCase();
-        if (/^tt\\d+$/i.test(expectedId) && matchedExternalImdb === expectedId) {
+        if (/^tt\d+$/i.test(expectedId) && matchedExternalImdb === expectedId) {
           const episodesUrl = 'https://api.tvmaze.com/shows/' + encodeURIComponent(String(show.id)) + '/episodes?specials=1';
           try {
             const episodesResponse = await fetchRetry(episodesUrl, {
@@ -759,7 +759,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
                 const episodeText = episodeSample.map(item =>
                   'S' + item.season + 'E' + item.episode + ' — ' + item.title +
                   (item.airdate ? ' (' + item.airdate + ')' : '') +
-                  (item.summary ? '\\n' + item.summary : '')
+                  (item.summary ? '\n' + item.summary : '')
                 ).join('\\n\\n');
                 facts.tvmazeEpisodesUrl = episodesUrl;
                 facts.tvmazeEpisodeCount = String(allEpisodes.length);
