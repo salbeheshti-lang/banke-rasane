@@ -1221,11 +1221,13 @@ export async function POST(request: NextRequest) {
         if (omdbEvidenceText) {
           info.research.sources.unshift({
             type: 'omdb_title_metadata',
-            title: String(info.title || researchTitle).slice(0, 300),
-            url: 'https://www.omdbapi.com/',
-            domain: 'omdbapi.com',
+            title: (String(info.title || researchTitle).slice(0, 240) + (researchImdbId ? ' — رکورد متناظر IMDb' : ' — فراداده OMDb')).slice(0, 300),
+            url: researchImdbId ? 'https://www.imdb.com/title/' + researchImdbId + '/' : 'https://www.omdbapi.com/',
+            domain: researchImdbId ? 'imdb.com' : 'omdbapi.com',
             text: omdbEvidenceText,
-            evidenceNote: 'Structured OMDb record retrieved by exact IMDb title ID; no API credential is included in the source URL.',
+            evidenceNote: researchImdbId
+              ? 'Structured OMDb fields were retrieved using the exact IMDb title ID; this link opens the matching IMDb title page for human review.'
+              : 'Structured OMDb record; a public title-specific review URL was not available.',
           });
         }
         if (info.decorImageSource) {
