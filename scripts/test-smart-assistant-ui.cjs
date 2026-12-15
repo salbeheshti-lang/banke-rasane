@@ -102,7 +102,7 @@ assert.match(programAnalysis, /structuralClaim && !hasEpisodeStructureEvidence/,
 assert.match(programAnalysis, /Format: Talk Show/, 'broad format labels must be distinguished from episode structure in the analysis prompt');
 assert.match(programAnalysis, /current affairs\|current events\|topical issues/, 'news and current-affairs claims must be source-grounded');
 assert.doesNotMatch(formatEvidenceGate, /segment\|round|بخش\|ساختار/, 'generic segment or round mentions must not establish a detailed programme structure');
-assert.match(programAnalysis, /مادری\|مادران\|motherhood/, 'motherhood framing must be supported by retrieved research evidence');
+assert.match(programAnalysis, /motherhood\|parenting/, 'motherhood framing must be supported by retrieved research evidence');
 assert.match(programAnalysis, /similar to The View/, 'comparisons with another programme must be directly supported by source wording');
 assert.match(programAnalysis, /افزایش\\s\+تنوع(?:\\s\+در)?/, 'generic recommendations to increase topic or segment diversity must be rejected');
 
