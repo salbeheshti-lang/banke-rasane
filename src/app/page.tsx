@@ -6616,15 +6616,19 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                 .map((item: any) => typeof item?.url === 'string' ? item.url : '')
                 .filter((value: string) => /^https:\/\//i.test(value));
             }
+            // Decor mode must never fall back to IMDb/Wikipedia page artwork.
+            // Only explicitly resolved decor candidates are eligible for this gallery.
             const preferredImage = imageKind === 'decor'
-              ? (info.decorImage || info.image)
+              ? info.decorImage
               : (info.programImage || info.image || info.decorImage);
             if (gallerySourceUrls.length) {
               sourceUrl = gallerySourceUrls[0];
             } else if (typeof preferredImage === 'string' && /^https:\/\//i.test(preferredImage)) {
               sourceUrl = preferredImage;
             } else {
-              showToast('اطلاعات برنامه خوانده شد، اما تصویر مناسب برای این بخش پیدا نشد.');
+              showToast(imageKind === 'decor'
+                ? 'برای این برنامه تصویر مستقل دکور پیدا نشد؛ پوستر برنامه به گالری دکور اضافه نمی‌شود.'
+                : 'اطلاعات برنامه خوانده شد، اما تصویر مناسب برای این بخش پیدا نشد.');
               return;
             }
           } else {
