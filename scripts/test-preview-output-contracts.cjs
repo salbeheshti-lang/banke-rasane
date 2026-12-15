@@ -161,6 +161,14 @@ assert.ok(assistantRoute.includes('بسته پژوهش خارجی') && assistant
 assert.ok(centralMetadata.includes('images: candidates') && centralMetadata.includes('gsrlimit=30') && centralMetadata.includes('candidates.length >= 8') && imdbResolver.includes('info.decorImages = decor.images'), 'Decor resolver collects up to eight distinct, title-matched studio image candidates');
 assert.ok(autoFetchBlock.includes('Array.isArray(info.decorImages)') && autoFetchBlock.includes('newDecorReferences') && autoFetchBlock.includes('slice(0, 8)') && page.includes('gallerySourceUrls.length > 1'), 'Auto-fetch and manual URL import add multiple decor candidates to the gallery with an eight-image cap');
 assert.ok(centralMetadata.includes('Candidate image source; visual relevance must be confirmed') && imdbResolver.includes('info.decorImages'), 'Every imported decor candidate retains its own source URL and is labeled as an unverified visual candidate until reviewed');
+
+const episodeSamplerStart = centralMetadata.indexOf('function sampleEpisodesAcrossSeasons');
+const episodeSamplerEnd = centralMetadata.indexOf('async function fetchProgramResearch', episodeSamplerStart);
+const episodeSampler = centralMetadata.slice(episodeSamplerStart, episodeSamplerEnd);
+assert.ok(episodeSampler.includes('maxSamples = 24') && episodeSampler.includes('const indexes = [0, 0.5, 1]') && episodeSampler.includes('season: Number(episode.season)') && episodeSampler.includes('summary:'), 'TVmaze episode sampler caps the sample and distributes opening, middle and closing episodes across seasons with summaries');
+assert.ok(centralMetadata.includes('matchedExternalImdb === expectedId') && centralMetadata.includes("/^tt\\\\d+$/i.test(expectedId)") && centralMetadata.includes('/episodes?specials=1'), 'Episode retrieval requires an exact supplied IMDb ID match and uses the public TVmaze episodes endpoint');
+assert.ok(centralMetadata.includes('facts.tvmazeEpisodeSample') && centralMetadata.includes('facts.tvmazeEpisodeSeasonCount') && centralMetadata.includes('type: \'tvmaze_episode_sample\'') && centralMetadata.includes('recurring segments, episode timing, or a fixed programme rundown'), 'Episode samples retain provenance and are explicitly not presented as proof of recurring segments or a fixed rundown');
+
 assert.ok(page.includes('onClick={handleProgramAnalysis}') && page.includes('setProgramAnalysisPreview') && page.includes('approveProgramAnalysis') && page.includes('تأیید و انتقال به فیلد دائمی') && page.includes('هیچ اطلاعاتی خودکار تغییر نمی‌کند'), 'Text-only programme analysis shows a full review preview and requires explicit approval before saving to the permanent analysis field');
 
 
