@@ -5332,9 +5332,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         warnings: pipeline.warnings,
         serviceError: pipeline.serviceError,
       };
-      if (data.error) {
-        showToast(`خطای ترجمه: ${data.error}`);
-      } else if (data.translations) {
+      if (data.translations) {
         // Only show fields that actually changed (different from original).
         const changed: Record<string, string> = {};
         for (const [k, v] of Object.entries(data.translations as Record<string,string>)) {
