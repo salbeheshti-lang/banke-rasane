@@ -1305,6 +1305,7 @@ export async function POST(request: NextRequest) {
         info.decorImage = file.image;
         info.decorImageSource = file.sourceUrl;
         info.decorImageDescription = file.description;
+        info.decorImages = [{ url: file.image, sourceUrl: file.sourceUrl, description: file.description }];
         if (file.description) info.description = file.description;
         await ensurePersianDescription(info);
         const attribution = [
@@ -1495,12 +1496,17 @@ export async function POST(request: NextRequest) {
           evidenceNote: 'Title identity returned by IMDb public suggestion endpoint; it does not verify description, country, network or production details.',
         });
       }
-      if (info.decorImageSource) {
+      const decorEvidence = Array.isArray(info.decorImages) && info.decorImages.length
+        ? info.decorImages
+        : (info.decorImageSource ? [{ sourceUrl: info.decorImageSource, description: info.decorImageDescription }] : []);
+      for (const [index, item] of decorEvidence.entries()) {
+        if (!item?.sourceUrl) continue;
         info.research.sources.push({
           type: 'wikimedia_commons_decor',
-          title: 'تصویر دکور/استودیو',
-          url: info.decorImageSource,
-          text: String(info.decorImageDescription || '').slice(0, 1000),
+          title: 'تصویر دکور/استودیو ' + (index + 1),
+          url: item.sourceUrl,
+          text: String(item.description || '').slice(0, 1000),
+          evidenceNote: 'Candidate image source; visual relevance must be confirmed before treating it as programme-set evidence.',
         });
       }
     }
