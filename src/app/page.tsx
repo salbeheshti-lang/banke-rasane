@@ -5799,6 +5799,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             category: form.category, source: form.source, country: form.country,
             style: form.style, layout: form.layout, elements: form.elements,
             materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
+            // form.images is the programme's separate decor gallery (programme posters live elsewhere).
+            hasDecorImage: Array.isArray(form.images) && form.images.length > 0,
           },
           sourceInfo: sourceInfo || undefined,
         }),
