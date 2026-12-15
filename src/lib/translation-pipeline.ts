@@ -32,10 +32,9 @@ export async function translateFieldsWithFallback(
   let failedCount = 0;
   const entries = Object.entries(fields);
 
-  // Process a small number of fields concurrently. This avoids a long serial
-  // chain of Google requests while staying conservative with the free service.
-  for (let offset = 0; offset < entries.length; offset += 3) {
-    const batch = entries.slice(offset, offset + 3);
+  // Process only two fields concurrently to reduce free Google GTX rate pressure.
+  for (let offset = 0; offset < entries.length; offset += 2) {
+    const batch = entries.slice(offset, offset + 2);
     const results = await Promise.all(batch.map(async ([key, original]) => {
       const hasLatinText = /[A-Za-z]/.test(original);
       const hasPersianText = PERSIAN_RE.test(original);
