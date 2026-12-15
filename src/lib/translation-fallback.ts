@@ -44,14 +44,31 @@ function splitForGoogle(value: string, maxLength = 850): string[][] {
  */
 export function applyTelevisionGlossary(source: string, translated: string): string {
   let result = translated;
-  if (/\bgabfest\b/i.test(source)) {
-    // Google GTX sometimes renders the TV term "gabfest" literally as "جشن".
-    result = result.replace(/جشن(?:‌|\s)+روز(?:‌|\s)+هفته/g, 'برنامهٔ گفت‌وگومحور روزانه');
-    result = result.replace(/جشن(?:‌|\s)+گفت(?:‌|\s)*وگو(?:ی)?/g, 'برنامهٔ گفت‌وگومحور');
-    if (!/برنامهٔ?\s+گفت‌?وگومحور/.test(result) && /جشن/.test(result)) {
-      result = result.replace(/جشن[^،؛.!؟]*/g, 'برنامهٔ گفت‌وگومحور روزانه');
-    }
+
+  // Apply a correction only when the corresponding English term is present
+  // in the source. Keep replacements narrow so names and unrelated prose survive.
+  const rules: Array<{ source: RegExp; translated: RegExp; replacement: string }> = [
+    { source: /\bgabfest\b/i, translated: /جشن(?:‌|\s)+روز(?:‌|\s)+هفته/g, replacement: 'برنامهٔ گفت‌وگومحور روزانه' },
+    { source: /\bgabfest\b/i, translated: /جشن(?:‌|\s)+گفت(?:‌|\s)*وگو(?:ی)?/g, replacement: 'برنامهٔ گفت‌وگومحور' },
+    { source: /\btalk[ -]?show\b/i, translated: /نمایش(?:نامه)?(?:‌|\s)+(?:گفت(?:‌|\s)*وگو|گفت(?:‌|\s)*وگومحور)/g, replacement: 'تاک‌شو' },
+    { source: /\bdaytime talk[ -]?show\b/i, translated: /تاک[‌ -]?شو/g, replacement: 'تاک‌شوی روزانه' },
+    { source: /\blate[ -]?night show\b/i, translated: /نمایش(?:نامه)?(?:‌|\s)+(?:آخر شب|دیرهنگام)/g, replacement: 'برنامهٔ شبانه' },
+    { source: /\bpanel discussion\b/i, translated: /بحث(?:‌|\s)+(?:پنل|گروهی)/g, replacement: 'گفت‌وگوی پنلی' },
+    { source: /\bstudio audience\b/i, translated: /مخاطبان(?:‌|\s)+استودیو/g, replacement: 'تماشاگران استودیو' },
+    { source: /\bopening monologue\b/i, translated: /مونولوگ(?:‌|\s)+(?:افتتاحیه|آغاز)/g, replacement: 'مونولوگ آغازین' },
+    { source: /\bset design\b/i, translated: /طراحی(?:‌|\s)+(?:مجموعه|ست)/g, replacement: 'طراحی دکور' },
+  ];
+
+  for (const rule of rules) {
+    if (rule.source.test(source)) result = result.replace(rule.translated, rule.replacement);
   }
+
+  // Repair the known literal GTX rendering only when it is clearly the
+  // translation of "gabfest"; do not replace unrelated uses of "جشن".
+  if (/\bgabfest\b/i.test(source) && /جشن/.test(result) && !/برنامهٔ?\s+گفت‌?وگومحور/.test(result)) {
+    result = result.replace(/جشن[^،؛.!؟]*/g, 'برنامهٔ گفت‌وگومحور روزانه');
+  }
+
   return fixZwnj(result);
 }
 
