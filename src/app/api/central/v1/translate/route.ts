@@ -6,7 +6,7 @@ import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-interface TranslateRequest { fields: Record<string, string> }
+interface TranslateRequest { fields?: Record<string, string>; authorizeOnly?: boolean }
 const PRESERVED_FIELDS = new Set([
   'youtube', 'imdb', 'wikipedia', 'socialPost', 'num', 'source', 'images',
   'videos', 'tags', 'isFilm', 'imageSource', 'country', 'category', 'format',
@@ -52,6 +52,10 @@ export async function POST(request: Request) {
   if (rawBytes > MAX_TOTAL_BYTES) return fail('حجم درخواست بیش از حد است (حداکثر ۱۰۰ کیلوبایت)', 413);
   let body: TranslateRequest;
   try { body = JSON.parse(raw) as TranslateRequest; } catch { return fail('JSON نامعتبر', 400); }
+  if (body.authorizeOnly === true) {
+    return NextResponse.json({ authorized: true }, { headers: { 'Cache-Control': 'no-store, private' } });
+  }
+
   const fields = body?.fields;
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return fail('fields باید یک object باشد', 400);
   const keys = Object.keys(fields);
