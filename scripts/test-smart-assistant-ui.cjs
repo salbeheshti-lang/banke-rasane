@@ -37,6 +37,11 @@ assert.match(centralAssistant, /DEFAULT_WORKERS_AI_MODEL/, 'central Smart Assist
 assert.match(centralAssistant, /evidenceFields\.has\(field\)/, 'central Smart Assistant must preserve field-level evidence validation');
 assert.match(centralAssistant, /@cf\/meta\/llama-3\.3-70b-instruct-fp8-fast/, 'central Smart Assistant must use the stronger Workers AI model');
 assert.match(centralAssistant, /FIELD_EVIDENCE_TERMS/, 'decor and format evidence must be checked against field-specific vocabulary');
+assert.match(centralAssistant, /category: \/genre\|genres\|category\|categories/, 'category evidence must be tied to explicit genre fields');
+assert.match(centralAssistant, /const GENRE_TRANSLATIONS/, 'known structured genres must be translated through a controlled mapping');
+assert.match(centralAssistant, /const structuredGenre = findStructuredLine/, 'structured OMDb genre fields must be extracted independently');
+assert.match(centralAssistant, /structuredGenre\.value/, 'category review must explain the difference between source genre and internal archive category');
+assert.match(centralAssistant, /normalizeQuote\(localizedValue\)/, 'Persian category values may be verified only against an exact controlled genre translation');
 assert.match(centralAssistant, /fieldTerms\.test/, 'a source quote must contain terms relevant to the field it is used to support');
 assert.match(centralAssistant, /value\.field === 'name' \? 3 : 12/, 'short exact programme titles must not be rejected by the prose evidence length threshold');
 assert.match(centralAssistant, /findStructuredLine/, 'the assistant must independently extract explicit fields from structured source text');
@@ -83,5 +88,10 @@ assert.match(programAnalysis, /quotedClaims\.some/, 'quoted segment names must b
 assert.match(programAnalysis, /durations\.some/, 'numeric episode durations must be present in source evidence');
 assert.match(programAnalysis, /hasSourceTerm\(\/women\|female\|woman/, 'gender-framed editorial claims must be grounded in source evidence');
 assert.match(programAnalysis, /hasSourceTerm\(\/آشپزی\|آشپزخانه\|cooking/, 'cooking-segment claims must be grounded in source evidence');
+assert.match(programAnalysis, /explicitFormatLine/, 'programme structure must require an explicit format or episode-structure source field');
+assert.doesNotMatch(formatEvidenceGate, /segment\|round|بخش\|ساختار/, 'generic segment or round mentions must not establish a detailed programme structure');
+assert.match(programAnalysis, /مادری\|مادران\|motherhood/, 'motherhood framing must be supported by retrieved research evidence');
+assert.match(programAnalysis, /similar to The View/, 'comparisons with another programme must be directly supported by source wording');
+assert.match(programAnalysis, /افزایش\\s\+تنوع(?:\\s\+در)?/, 'generic recommendations to increase topic or segment diversity must be rejected');
 
 process.stdout.write('PASS: Smart Assistant UI submits research evidence, shows citations, and applies suggestions only after approval.\n');
