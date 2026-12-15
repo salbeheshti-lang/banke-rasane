@@ -89,48 +89,19 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
   const latinLetters = (description.match(/[A-Za-z]/g) || []).length;
   const mostlyPersian = persianLetters > 0 && persianLetters >= latinLetters * 1.25;
   if (!description || (mostlyPersian && !containsCjkText(description))) return;
-  // Never slice a long source description: the translator now chunks it safely.
   const protectedInput = protectProgrammeTitle(description, String(info.title || ''));
-  // Google Translate GTX is first; the exact programme title is protected.
   try {
     const translated = await translateWithGoogle(protectedInput.text);
     if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
       info.description = fixZwnj(protectedInput.restore(translated.trim()));
       info.descriptionAutoTranslated = true;
-      info.descriptionTranslationProvider = 'google-gtx-primary';
+      info.descriptionTranslationProvider = 'google-translate';
       return;
     }
-  } catch { /* use contextual Workers AI as recovery */ }
-  try {
-    const env = getCloudflareContext().env as { AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> } };
-    if (env.AI && typeof env.AI.run === 'function') {
-      const result = await env.AI.run('@cf/ibm-granite/granite-4.0-h-micro', {
-        messages: [
-          { role: 'system', content: [
-            'You are an expert English-to-Persian translator for a factual television archive.',
-            'Translate the complete text into fluent, idiomatic, publication-quality Persian.',
-            'Preserve people, programme titles, brands and place names; never translate a proper name as an unrelated common noun.',
-            'Translate idioms, sarcasm and wordplay by meaning, preserving the joke and tone.',
-            'Preserve every sentence, quotation, negation, number, example and factual relationship. Never summarize, omit, embellish or invent.',
-            'Use natural Persian grammar, correct نیم‌فاصله and readable punctuation. Return only the Persian translation.',
-          ].join('\n') },
-          { role: 'user', content: protectedInput.text },
-        ],
-        temperature: 0.05,
-        max_tokens: 6000,
-      });
-      const translated = typeof result === 'string' ? result
-        : typeof result?.response === 'string' ? result.response
-        : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
-      if (translated.trim() && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
-        info.description = fixZwnj(protectedInput.restore(translated.trim()));
-        info.descriptionAutoTranslated = true;
-        info.descriptionTranslationProvider = 'cloudflare-workers-ai-fallback';
-        return;
-      }
-    }
-  } catch { /* preserve original source text rather than a bad guess */ }
-  if (containsCjkText(info.description)) info.description = fixZwnj(stripCjkText(info.description));
+  } catch {
+    // Google Translate is the only approved translator; keep the original below.
+  }
+  info.descriptionTranslationError = 'google_translate_unavailable';
 }
 
 const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
