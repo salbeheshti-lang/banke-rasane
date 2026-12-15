@@ -306,13 +306,13 @@ export async function POST(request: NextRequest) {
       ...Object.values(researchFacts),
     ];
     const researchText = [...researchSources.map((source: any) => source.text), ...Object.values(researchFacts)].join('\n');
-    const hasDirectGuestEvidence = /\\bguest(?:s| star| host)?\\b|مهمان/i.test(researchText);
+    const hasDirectGuestEvidence = /\bguest(?:s| star| host)?\b|مهمان/i.test(researchText);
     const hasDirectSocialEvidence = /social media|social network|audience interaction|viewer interaction|رسانه‌های اجتماعی|شبکه‌های اجتماعی|تعامل با بینندگان/i.test(researchText);
-    const hasDirectHostEvidence = /\\bhosts?\\b|presenters?|مجری|میزبان/i.test(researchText);
+    const hasDirectHostEvidence = /\bhosts\b|\bco-hosts\b|multiple hosts|different hosts|مجریان|چند مجری/i.test(researchText);
     const hasComparativeEvidence = /compared with|unlike other|distinctive|differentiates? from|مقایسه با|متفاوت از سایر|متمایز از/i.test(researchText);
-    const hasMultipleTopicEvidence = /headlines|current affairs|politics|entertainment|lifestyle|health|news|موضوعات مختلف|محورهای متنوع/i.test(researchText);
+    const hasMultipleTopicEvidence = /variety of topics|wide range of topics|multiple subject areas|تنوع موضوعات|موضوعات گوناگون|حوزه‌های مختلف/i.test(researchText);
     const sanitizeContentClaims = (value: string): string => {
-      const sentences = value.split(/(?<=[.!؟؛])\\s+|\\n+/).map((part) => part.trim()).filter(Boolean);
+      const sentences = value.split(/(?<=[.!؟؛])\s+|\n+/).map((part) => part.trim()).filter(Boolean);
       return sentences.filter((sentence) => {
         if (/شبکه‌های اجتماعی|رسانه‌های اجتماعی|تعامل با بینندگان|social media|social network|viewer interaction/i.test(sentence) && !hasDirectSocialEvidence) return false;
         if (/مهمان|guest/i.test(sentence) && !hasDirectGuestEvidence) return false;
