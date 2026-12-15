@@ -776,6 +776,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
                     'Exact IMDb ID match: ' + expectedId,
                     'TVmaze show ID: ' + String(show.id),
                     'Episodes in catalogue: ' + String(allEpisodes.length),
+                    'Episodes in sample: ' + String(episodeSample.length),
                     'Seasons represented in sample: ' + String(seasonCount),
                     'Deterministic sample limit: 24 episodes, distributed across seasons.',
                     episodeText,
