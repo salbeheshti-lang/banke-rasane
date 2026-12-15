@@ -788,15 +788,19 @@ export async function POST(request: NextRequest) {
       } else if (status === 'needs_update' && !hasSuggestion) {
         status = currentValue ? 'unverified' : 'missing';
       }
+      const reviewReason = status !== review.status
+        ? !hasEvidence
+          ? 'مدرک مستقیم و قابل‌ردیابی برای این نتیجه ارائه نشده است؛ برای جلوگیری از تأیید یا پیشنهاد حدسی، این فیلد قطعی نیست.'
+          : 'پیشنهاد اصلاحیِ مستند و قابل انتقال تولید نشد؛ برای تکمیل این فیلد به مدرک مشخص‌شده نیاز است.'
+        : cleanText(review.reason, 500) || 'دلیل کافی ارائه نشده است.';
       return {
         field,
         label: FIELD_LABELS[field],
         status,
-        reason: status !== review.status
-          ? !hasEvidence
-            ? 'مدرک مستقیم و قابل‌ردیابی برای این نتیجه ارائه نشده است؛ برای جلوگیری از تأیید یا پیشنهاد حدسی، این فیلد قطعی نیست.'
-            : 'پیشنهاد اصلاحیِ مستند و قابل انتقال تولید نشد؛ برای تکمیل این فیلد به مدرک مشخص‌شده نیاز است.'
-          : cleanText(review.reason, 500) || 'دلیل کافی ارائه نشده است.',
+        currentValue,
+        reason: currentValue && status === 'unverified'
+          ? 'مقدار فعلی فرم «' + currentValue + '» است و حفظ می‌شود؛ اما این snapshot به‌تنهایی مدرک مستقل برای تأیید صحت یا کفایت آن نیست. ' + reviewReason
+          : reviewReason,
         suggestion: status === 'needs_update' ? suggestions[field] : undefined,
       };
     });
