@@ -624,6 +624,58 @@ function applyProgramStructure(info: Record<string, any>): void {
   }
 }
 
+function sampleEpisodesAcrossSeasons(episodes: any[], maxSamples = 24): Array<Record<string, string | number>> {
+  const bySeason = new Map<number, any[]>();
+  for (const episode of Array.isArray(episodes) ? episodes : []) {
+    const season = Number(episode?.season);
+    const number = Number(episode?.number);
+    if (!Number.isInteger(season) || season < 1 || !Number.isInteger(number) || number < 1) continue;
+    const group = bySeason.get(season) || [];
+    group.push(episode);
+    bySeason.set(season, group);
+  }
+  const seasons = [...bySeason.keys()].sort((a, b) => a - b);
+  for (const group of bySeason.values()) group.sort((a, b) => Number(a.number) - Number(b.number));
+  const selected: any[] = [];
+  // Round-robin across seasons; within each season choose opening, middle and
+  // closing episodes first, then fill remaining slots without over-weighting one season.
+  const indexes = [0, 0.5, 1];
+  for (const fraction of indexes) {
+    for (const season of seasons) {
+      if (selected.length >= maxSamples) break;
+      const group = bySeason.get(season)!;
+      const index = Math.round(fraction * (group.length - 1));
+      const episode = group[index];
+      if (episode && !selected.some(item => item.id === episode.id)) selected.push(episode);
+    }
+    if (selected.length >= maxSamples) break;
+  }
+  if (selected.length < maxSamples) {
+    for (let depth = 1; selected.length < maxSamples; depth++) {
+      let added = false;
+      for (const season of seasons) {
+        const group = bySeason.get(season)!;
+        const episode = group[depth];
+        if (episode && !selected.some(item => item.id === episode.id)) {
+          selected.push(episode);
+          added = true;
+          if (selected.length >= maxSamples) break;
+        }
+      }
+      if (!added) break;
+    }
+  }
+  return selected
+    .sort((a, b) => Number(a.season) - Number(b.season) || Number(a.number) - Number(b.number))
+    .map(episode => ({
+      season: Number(episode.season),
+      episode: Number(episode.number),
+      title: String(episode.name || '').trim().slice(0, 180),
+      airdate: String(episode.airdate || episode.airstamp || '').slice(0, 32),
+      summary: String(episode.summary || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/\\s+/g, ' ').trim().slice(0, 650),
+    }));
+}
+
 async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise<{ sources: any[]; facts: Record<string, string> }> {
   const query = cleanQuery(title);
   const sources: any[] = [];
@@ -687,6 +739,53 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
         facts.tvmazeMatchBasis = expectedId ? 'IMDb ID exact match' : 'Unique exact title';
         if (show.type) facts.tvmazeType = String(show.type);
         if (Array.isArray(show.genres) && show.genres.length) facts.tvmazeGenres = show.genres.join(', ');
+
+        // Episode-level structure is accepted only when the TVmaze record carries
+        // the exact IMDb ID supplied by the user. Title-only matches never reach here.
+        const matchedExternalImdb = String(show?.externals?.imdb || '').trim().toLowerCase();
+        if (/^tt\\d+$/i.test(expectedId) && matchedExternalImdb === expectedId) {
+          const episodesUrl = 'https://api.tvmaze.com/shows/' + encodeURIComponent(String(show.id)) + '/episodes?specials=1';
+          try {
+            const episodesResponse = await fetchRetry(episodesUrl, {
+              headers: { 'User-Agent': UA, 'Accept': 'application/json' },
+              signal: AbortSignal.timeout(8000),
+            }, 1);
+            if (episodesResponse?.ok) {
+              const episodesPayload = await episodesResponse.json();
+              const allEpisodes = Array.isArray(episodesPayload) ? episodesPayload : [];
+              const episodeSample = sampleEpisodesAcrossSeasons(allEpisodes, 24);
+              if (episodeSample.length) {
+                const seasonCount = new Set(episodeSample.map(item => item.season)).size;
+                const episodeText = episodeSample.map(item =>
+                  'S' + item.season + 'E' + item.episode + ' — ' + item.title +
+                  (item.airdate ? ' (' + item.airdate + ')' : '') +
+                  (item.summary ? '\\n' + item.summary : '')
+                ).join('\\n\\n');
+                facts.tvmazeEpisodesUrl = episodesUrl;
+                facts.tvmazeEpisodeCount = String(allEpisodes.length);
+                facts.tvmazeEpisodeSampleCount = String(episodeSample.length);
+                facts.tvmazeEpisodeSeasonCount = String(seasonCount);
+                facts.tvmazeEpisodeSample = JSON.stringify(episodeSample);
+                pushSource({
+                  type: 'tvmaze_episode_sample',
+                  language: 'en',
+                  title: String(show.name || query) + ' — selected episodes across seasons',
+                  url: episodesUrl,
+                  domain: 'api.tvmaze.com',
+                  text: [
+                    'Exact IMDb ID match: ' + expectedId,
+                    'TVmaze show ID: ' + String(show.id),
+                    'Episodes in catalogue: ' + String(allEpisodes.length),
+                    'Seasons represented in sample: ' + String(seasonCount),
+                    'Deterministic sample limit: 24 episodes, distributed across seasons.',
+                    episodeText,
+                  ].join('\\n\\n').slice(0, 18000),
+                  evidenceNote: 'Episode-level source material from the exact IMDb-matched TVmaze record. Episode descriptions are clues for later analysis; they do not independently confirm recurring segments, episode timing, or a fixed programme rundown.',
+                });
+              }
+            }
+          } catch { /* episode catalogue is optional; retain show-level evidence */ }
+        }
       }
     }
   } catch { /* continue with independent sources */ }
