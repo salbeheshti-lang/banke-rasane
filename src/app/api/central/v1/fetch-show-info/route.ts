@@ -503,13 +503,25 @@ async function fetchWikidataImageByImdbId(imdbId: string): Promise<string | null
  * A result is accepted only when its filename/description identifies the exact
  * programme title and contains set/studio/stage/decor context.
  */
-async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl: string; description: string } | null> {
+async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl: string; description: string; images: Array<{ url: string; sourceUrl: string; description: string }> } | null> {
   const query = cleanQuery(title);
   const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
   if (!query || tokens.length === 0) return null;
+
+  // Collect a gallery of verified candidates instead of returning the first hit.
+  // Search results are only candidates: programme title and studio/set context
+  // must both be present in file metadata or inspected page metadata.
+  const candidates: Array<{ url: string; sourceUrl: string; description: string }> = [];
+  const seen = new Set<string>();
+  const addCandidate = (candidate: { url: string; sourceUrl: string; description: string } | null) => {
+    if (!candidate || candidates.length >= 8 || seen.has(candidate.url)) return;
+    seen.add(candidate.url);
+    candidates.push(candidate);
+  };
+
   for (const suffix of ['television studio set', 'stage set decor', 'studio interior']) {
     try {
-      const endpoint = 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=12&gsrsearch=' +
+      const endpoint = 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=30&gsrsearch=' +
         encodeURIComponent(query + ' ' + suffix) +
         '&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1200&format=json';
       const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
@@ -517,68 +529,77 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
       const data = await response.json();
       const files = Object.values(data?.query?.pages || {}) as any[];
       for (const file of files) {
+        const imageInfo = file?.imageinfo?.[0];
         const titleText = String(file?.title || '').replace(/^File:/i, '').replace(/\.[a-z0-9]+$/i, '');
-        const ext = file?.imageinfo?.[0]?.extmetadata || {};
+        const ext = imageInfo?.extmetadata || {};
         const description = decodeHtml(String(ext.ImageDescription?.value || ext.ObjectName?.value || '').replace(/<[^>]*>/g, ' '));
         const searchable = normalizeTitle(titleText + ' ' + description);
         const matchingTokens = tokens.filter(token => searchable.includes(token)).length;
         const titleMatched = matchingTokens === tokens.length;
         const decorContext = /\b(?:studio|stage|set|decor|interior)\b|استودیو|دکور|صحنه|دکوراسیون/i.test(titleText + ' ' + description);
-        const candidate = file?.imageinfo?.[0]?.thumburl || file?.imageinfo?.[0]?.url;
+        const candidate = imageInfo?.thumburl || imageInfo?.url;
         if (!titleMatched || !decorContext || typeof candidate !== 'string') continue;
         try {
           const image = new URL(candidate);
           if (image.protocol !== 'https:' || image.hostname !== 'upload.wikimedia.org') continue;
-          const sourceUrl = String(file?.imageinfo?.[0]?.descriptionurl || `https://commons.wikimedia.org/wiki/${encodeURIComponent(String(file.title).replace(/ /g, '_'))}`);
-          return { url: image.href, sourceUrl, description: description.slice(0, 1000) };
-        } catch { /* skip malformed candidate */ }
+          const sourceUrl = String(imageInfo?.descriptionurl || ('https://commons.wikimedia.org/wiki/' + encodeURIComponent(String(file.title).replace(/ /g, '_'))));
+          addCandidate({ url: image.href, sourceUrl, description: description.slice(0, 1000) });
+        } catch { /* skip malformed candidates */ }
+        if (candidates.length >= 8) break;
       }
-    } catch { /* try next decor query */ }
+    } catch { /* continue with the next Commons query */ }
+    if (candidates.length >= 8) break;
   }
 
-  // If Commons has no exact programme-set photo, search the wider web for
-  // candidate pages and inspect their own share metadata. Accept only a page
-  // whose title/description matches the programme and explicitly describes
-  // a studio, stage, set or decor; never reuse a generic poster as decor.
-  try {
-    const endpoint = 'https://www.bing.com/search?format=rss&count=6&q=' +
-      encodeURIComponent(`"${query}" television studio set stage decor`);
-    const response = await fetchRetry(endpoint, {
-      headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/rss+xml, application/xml, text/xml' },
-      signal: AbortSignal.timeout(8000),
-    }, 0);
-    if (response) {
-      const xml = (await response.text()).slice(0, 120000);
-      const candidates = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
-        const field = (name: string) => {
-          const value = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
-          return decodeHtml(value.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
-        };
-        return { title: field('title'), url: field('link'), snippet: field('description') };
-      }).slice(0, 4);
-      const inspected = await Promise.all(candidates.map(async candidate => {
-        try {
-          const pageUrl = new URL(candidate.url);
-          if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return null;
-          const page = await scrapeGenericPage(pageUrl);
-          if (page.blocked || !page.image) return null;
-          const evidenceText = String(page.title || candidate.title || '') + ' ' + String(page.description || '') + ' ' + candidate.snippet;
-          const normalizedEvidence = normalizeTitle(evidenceText);
-          const titleMatched = tokens.every(token => normalizedEvidence.includes(token));
-          const decorContext = /\b(?:studio|stage|set|decor|interior)\b|استودیو|دکور|صحنه|دکوراسیون/i.test(evidenceText);
-          if (!titleMatched || !decorContext) return null;
-          const image = new URL(page.image);
-          if (image.protocol !== 'https:' || isPrivateOrReservedHost(image.hostname)) return null;
-          return { url: image.href, sourceUrl: pageUrl.href, description: String(page.description || candidate.snippet || '').slice(0, 1000) };
-        } catch { return null; }
-      }));
-      const accepted = inspected.find(Boolean);
-      if (accepted) return accepted;
+  // Broaden discovery when Commons alone does not provide a full gallery.
+  // Each page must independently identify the programme and studio/set context.
+  if (candidates.length < 8) {
+    const webQueries = [
+      '"' + query + '" television studio set stage decor',
+      '"' + query + '" studio audience set design',
+      '"' + query + '" television programme studio interior',
+    ];
+    for (const searchQuery of webQueries) {
+      if (candidates.length >= 8) break;
+      try {
+        const endpoint = 'https://www.bing.com/search?format=rss&count=10&q=' + encodeURIComponent(searchQuery);
+        const response = await fetchRetry(endpoint, {
+          headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/rss+xml, application/xml, text/xml' },
+          signal: AbortSignal.timeout(8000),
+        }, 0);
+        if (!response) continue;
+        const xml = (await response.text()).slice(0, 160000);
+        const pageCandidates = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
+          const field = (name: string) => {
+            const value = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
+            return decodeHtml(value.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+          };
+          return { title: field('title'), url: field('link'), snippet: field('description') };
+        }).slice(0, 8);
+        const inspected = await Promise.all(pageCandidates.map(async candidate => {
+          try {
+            const pageUrl = new URL(candidate.url);
+            if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return null;
+            const page = await scrapeGenericPage(pageUrl);
+            if (page.blocked || !page.image) return null;
+            const evidenceText = String(page.title || candidate.title || '') + ' ' + String(page.description || '') + ' ' + candidate.snippet;
+            const normalizedEvidence = normalizeTitle(evidenceText);
+            const titleMatched = tokens.every(token => normalizedEvidence.includes(token));
+            const decorContext = /\b(?:studio|stage|set|decor|interior|audience)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
+            if (!titleMatched || !decorContext) return null;
+            const image = new URL(page.image);
+            if (image.protocol !== 'https:' || isPrivateOrReservedHost(image.hostname)) return null;
+            return { url: image.href, sourceUrl: pageUrl.href, description: String(page.description || candidate.snippet || '').slice(0, 1000) };
+          } catch { return null; }
+        }));
+        for (const candidate of inspected) addCandidate(candidate);
+      } catch { /* Commons candidates remain usable if web search is unavailable */ }
     }
-  } catch { /* general web search is optional; Commons remains the first source */ }
-  return null;
-}
+  }
 
+  if (!candidates.length) return null;
+  return { ...candidates[0], images: candidates };
+}
 /**
  * Collect independent, title-matched reference evidence for the smart reviewer.
  * Broad/ambiguous search hits are excluded to avoid facts from similarly named shows.
@@ -1209,6 +1230,7 @@ export async function POST(request: NextRequest) {
           info.decorImage = decor.url;
           info.decorImageSource = decor.sourceUrl;
           info.decorImageDescription = decor.description;
+          info.decorImages = decor.images;
         }
       }
 
@@ -1358,7 +1380,8 @@ export async function POST(request: NextRequest) {
         } catch { /* OMDb metadata is a fallback; preserve any IMDb page data. */ }
       }
       info.imdbUrl = 'https://www.imdb.com/title/' + imdbId + '/';
-      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(showName || info.title || '')); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description; } }
+      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(showName || info.title || '')); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description;
+          info.decorImages = decor.images; } }
     }
     if (isWikipedia) {
       const lang = host.split('.')[0] && host.split('.')[0] !== 'www' ? host.split('.')[0] : 'en';
@@ -1398,6 +1421,7 @@ export async function POST(request: NextRequest) {
           info.decorImage = decor.url;
           info.decorImageSource = decor.sourceUrl;
           info.decorImageDescription = decor.description;
+          info.decorImages = decor.images;
         }
       }
     }
@@ -1434,6 +1458,7 @@ export async function POST(request: NextRequest) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
         info.decorImageDescription = decor.description;
+          info.decorImages = decor.images;
       }
     }
     if (researchTitle) {
