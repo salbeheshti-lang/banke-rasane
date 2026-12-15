@@ -49,7 +49,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'ساختار پیام‌های هوش مصنوعی معتبر نیست' }, { status: 400 });
   }
   let totalChars = 0;
-  const safeMessages = [];
+  const safeMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [];
   for (const message of messages) {
     const role = message?.role;
     const content = message?.content;
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
     if (content.length > 24_000 || totalChars > 40_000) {
       return NextResponse.json({ error: 'حجم اطلاعات برای تحلیل بیش از حد مجاز است' }, { status: 413 });
     }
-    safeMessages.push({ role, content });
+    safeMessages.push({ role: role as 'system' | 'user' | 'assistant', content });
   }
 
   const requestedTokens = Number(body?.max_tokens);
