@@ -211,9 +211,12 @@ async function buildEvidenceFallback(
   ) => {
     if (!item?.value || !item.source || item.quote.length < 12) return;
     const currentValue = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
+    const categoryMatches = field === 'category' && !!suggestedValue &&
+      categoryContainsOption(currentValue, { label: suggestedValue, aliases: [] });
     if (currentValue && (
       normalizeEvidenceValue(currentValue) === normalizeEvidenceValue(item.value) ||
-      (!!suggestedValue && normalizeEvidenceValue(currentValue) === normalizeEvidenceValue(suggestedValue))
+      (!!suggestedValue && normalizeEvidenceValue(currentValue) === normalizeEvidenceValue(suggestedValue)) ||
+      categoryMatches
     )) {
       verifiedCurrentFields.add(field);
       evidence.push({ field, source: item.source, note: 'مقدار فعلی با فیلد صریح منبع ساختاریافته یا نگاشت دقیق فارسی آن تطبیق دارد.', quote: item.quote });
@@ -612,24 +615,61 @@ export async function POST(request: NextRequest) {
     };
     const addStructuredEvidence = (field: FieldKey, item: { value: string; source: string; quote: string } | null, localizedValue?: string) => {
       if (!item?.value || !item.source || item.quote.length < 12) return;
-      if (evidence.some((entry) => entry.field === field && entry.source === item.source && normalizeQuote(entry.quote) === normalizeQuote(item.quote))) return;
+      const alreadyHasEvidence = evidence.some((entry) =>
+        entry.field === field && entry.source === item.source && normalizeQuote(entry.quote) === normalizeQuote(item.quote)
+      );
       const currentValue = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
       const categoryMatches = field === 'category' && !!localizedValue &&
         categoryContainsOption(currentValue, { label: localizedValue, aliases: [] });
+      const descriptionMatches = field === 'descriptionFa' && !!localizedValue &&
+        normalizeQuote(currentValue) === normalizeQuote(localizedValue);
       if (currentValue && (
         normalizeQuote(currentValue) === normalizeQuote(item.value) ||
         (!!localizedValue && normalizeQuote(currentValue) === normalizeQuote(localizedValue)) ||
-        categoryMatches
+        categoryMatches || descriptionMatches
       )) {
-        evidence.push({ field, source: item.source, note: 'مقدار فعلی با فیلد صریح منبع ساختاریافته یا نگاشت دقیق فارسی آن تطبیق دارد.', quote: item.quote });
+        if (!alreadyHasEvidence) {
+          evidence.push({ field, source: item.source, note: 'مقدار فعلی با فیلد صریح منبع ساختاریافته یا نگاشت دقیق فارسی آن تطبیق دارد.', quote: item.quote });
+        }
         structuredMatches.add(field);
         return;
       }
+      const shouldOfferDescriptionTranslation = field === 'descriptionFa' && !!localizedValue &&
+        (!currentValue || currentValue.length < 450 || reviewMap.get('descriptionFa')?.status === 'needs_update');
+      if (shouldOfferDescriptionTranslation) {
+        if (!alreadyHasEvidence) {
+          evidence.push({
+            field,
+            source: item.source,
+            note: 'پیشنهاد فارسی، ترجمهٔ متن Plot/Description منبع است؛ نقل‌قول انگلیسی، مبنای محتوایی ترجمه را نشان می‌دهد.',
+            quote: item.quote,
+          });
+        }
+        structuredSuggestions[field] = localizedValue!;
+        return;
+      }
+      if (alreadyHasEvidence) return;
       if (!currentValue && localizedValue) {
         evidence.push({ field, source: item.source, note: 'پیشنهاد از فیلد صریح منبع ساختاریافته استخراج شده است.', quote: item.quote });
         structuredSuggestions[field] = localizedValue;
       }
     };
+    const structuredPlot = findStructuredLine('descriptionFa', /^(?:plot|description|overview|summary)\\s*:\\s*(.+)$/i);
+    if (structuredPlot) {
+      const currentDescription = cleanText(current.descriptionFa, 5000);
+      const descriptionReview = reviewMap.get('descriptionFa');
+      const shouldTranslatePlot = !currentDescription ||
+        ((currentDescription.length < 450 || descriptionReview?.status === 'needs_update') && descriptionReview?.status !== 'adequate');
+      if (shouldTranslatePlot) {
+        try {
+          const translated = await translateWithGoogle(structuredPlot.value.slice(0, 3500));
+          if (translated && /[\\u0600-\\u06FF]/.test(translated) && !containsCjkText(translated)) {
+            const localizedPlot = fixZwnj(stripCjkText(translated.trim())).slice(0, 5000);
+            if (localizedPlot) addStructuredEvidence('descriptionFa', structuredPlot, localizedPlot);
+          }
+        } catch { /* free translation is optional; retain source evidence and never invent a translation */ }
+      }
+    }
     const structuredTitle = findStructuredLine('name', /^(?:title|name)\s*:\s*(.+)$/i);
     const structuredGenre = findStructuredLine('category', /^(?:genres?|category|categories)\s*:\s*(.+)$/i);
     const categoryCandidates = structuredGenre ? findInternalCategoryCandidates(structuredGenre.value, internalCategoryOptions) : [];
@@ -712,7 +752,9 @@ export async function POST(request: NextRequest) {
           field,
           label: FIELD_LABELS[field],
           status: 'needs_update' as const,
-          reason: 'منبع ساختاریافته مقدار صریحی برای این فیلد دارد؛ پیشنهاد زیر از همان مقدار استخراج شده است.',
+          reason: field === 'descriptionFa'
+            ? 'متن فارسی پیشنهادی، ترجمهٔ متن Plot/Description منبع است؛ نقل‌قول انگلیسی مبنای محتوایی ترجمه را نشان می‌دهد و پیشنهاد باید پیش از ثبت بازبینی شود.'
+            : 'منبع ساختاریافته مقدار صریحی برای این فیلد دارد؛ پیشنهاد زیر از همان مقدار استخراج شده است.',
           suggestion: structuredSuggestions[field],
         };
       }
