@@ -317,11 +317,6 @@ export async function POST(request: NextRequest) {
       let text = safeText(value, limit);
       if (!text) return '';
       const hasSourceTerm = (terms: RegExp) => terms.test(researchText);
-      const hasSourceNumber = (numberText: string) => {
-        const normalizedNumber = numberText.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
-        const normalizedResearch = researchText.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
-        return normalizedResearch.includes(normalizedNumber);
-      };
       text = text.split(/(?<=[.!؟؛])\s+|\n+/).map((sentence) => {
         const quotedClaims = [...sentence.matchAll(/[«“"]([^»”"]{3,90})[»”"]/g)].map(match => match[1].trim());
         const currentText = Object.values(currentFields).map((field: any) => field.value).join(' ');
