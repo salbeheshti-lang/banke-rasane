@@ -138,6 +138,81 @@ async function translateGoogleChunk(value: string): Promise<string | null> {
  * paragraph; a failed chunk rejects the whole Google result rather than
  * silently returning a partial translation.
  */
+
+/**
+ * Browser-side Google GTX transport. The user's browser makes the request
+ * directly, so Google sees the user's network rather than the shared
+ * Cloudflare Worker egress IP. No Google credentials or alternate provider
+ * are used. The authenticated same-origin API preflight is handled by the UI.
+ */
+async function translateGoogleChunkFromBrowser(value: string): Promise<string | null> {
+  const hosts = [
+    'https://translate.googleapis.com/translate_a/single',
+    'https://translate.google.com/translate_a/single',
+  ];
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let wasRateLimited = false;
+    for (const host of hosts) {
+      try {
+        const url = new URL(host);
+        url.searchParams.set('client', 'gtx');
+        url.searchParams.set('sl', 'auto');
+        url.searchParams.set('tl', 'fa');
+        url.searchParams.set('dt', 't');
+        url.searchParams.set('q', value);
+        const response = await fetch(url.toString(), {
+          method: 'GET',
+          mode: 'cors',
+          credentials: 'omit',
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (response.status === 429) {
+          wasRateLimited = true;
+          continue;
+        }
+        if (!response.ok) continue;
+        const rawPayload = await response.text();
+        const payload = JSON.parse(rawPayload.replace(/^\\)\\]\\}',?\\s*/, '')) as unknown;
+        if (!Array.isArray(payload) || !Array.isArray(payload[0])) continue;
+        const translated = payload[0]
+          .filter((part): part is unknown[] => Array.isArray(part))
+          .map((part) => typeof part[0] === 'string' ? part[0] : '')
+          .join('')
+          .trim();
+        if (!translated || !PERSIAN_RE.test(translated) || translated.trim() === value.trim()) continue;
+        if (translated.replace(/\\s+/g, '').length < 2) continue;
+        return applyTelevisionGlossary(value, translated);
+      } catch {
+        // A browser CORS/network failure tries the other Google hostname.
+      }
+    }
+    if (wasRateLimited && attempt === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    } else if (!wasRateLimited) {
+      break;
+    }
+  }
+  return null;
+}
+
+export async function translateWithGoogleFromBrowser(value: string): Promise<string | null> {
+  const chunks = splitForGoogle(String(value || '').trim());
+  if (!chunks.length) return null;
+  const translated: string[] = [];
+  for (const paragraph of chunks) {
+    const translatedParagraph: string[] = [];
+    for (const chunk of paragraph) {
+      const result = await translateGoogleChunkFromBrowser(chunk);
+      if (!result) return null;
+      translatedParagraph.push(result);
+    }
+    translated.push(translatedParagraph.join(' '));
+  }
+  return translated.join('\\n\\n');
+}
+
 export async function translateWithGoogle(value: string): Promise<string | null> {
   const chunks = splitForGoogle(String(value || '').trim());
   if (!chunks.length) return null;
