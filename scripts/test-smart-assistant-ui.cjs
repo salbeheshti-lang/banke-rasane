@@ -39,6 +39,13 @@ assert.match(centralAssistant, /@cf\/meta\/llama-3\.3-70b-instruct-fp8-fast/, 'c
 assert.match(centralAssistant, /FIELD_EVIDENCE_TERMS/, 'decor and format evidence must be checked against field-specific vocabulary');
 assert.match(centralAssistant, /category: \/genre\|genres\|category\|categories/, 'category evidence must be tied to explicit genre fields');
 assert.match(centralAssistant, /const GENRE_TRANSLATIONS/, 'known structured genres must be translated through a controlled mapping');
+assert.match(centralAssistant, /type InternalCategoryOption/, 'category mapping must use the live internal archive taxonomy');
+assert.match(centralAssistant, /SELECT DISTINCT category FROM shows/, 'category mapping must include actual categories already used in the archive');
+assert.match(centralAssistant, /custom_genres WHERE is_active = 1/, 'category mapping must include active managed genres and aliases');
+assert.match(centralAssistant, /findInternalCategoryCandidates/, 'source genres must map only to a unique internal category candidate');
+assert.match(centralAssistant, /categoryCandidates.length > 1/, 'ambiguous source genres must not be auto-mapped to an archive subtype');
+assert.match(centralAssistant, /categoryContainsOption/, 'numbered archive category labels must be normalized before exact matching');
+assert.doesNotMatch(centralAssistant.match(/format: \/[^\\n]+/i)?.[0] || '', /talk show|interview|competition|segment\|round/i, 'generic talk-show labels must not prove detailed episode structure');
 assert.match(centralAssistant, /const structuredGenre = findStructuredLine/, 'structured OMDb genre fields must be extracted independently');
 assert.match(centralAssistant, /structuredGenre\.value/, 'category review must explain the difference between source genre and internal archive category');
 assert.match(centralAssistant, /normalizeQuote\(localizedValue\)/, 'Persian category values may be verified only against an exact controlled genre translation');
@@ -89,6 +96,11 @@ assert.match(programAnalysis, /durations\.some/, 'numeric episode durations must
 assert.match(programAnalysis, /women\.?s perspectives\?|female perspective/, 'gender-framed editorial claims must require evidence of editorial perspective, not merely women hosts');
 assert.match(programAnalysis, /hasSourceTerm\(\/آشپزی\|آشپزخانه\|پخت و پذیرایی\|cooking/, 'cooking-segment claims must be grounded in source evidence');
 assert.match(programAnalysis, /explicitFormatLine/, 'programme structure must require an explicit format or episode-structure source field');
+assert.match(programAnalysis, /hasEpisodeStructureEvidence/, 'recurring segments and episode sequence must have separate evidence from a broad format label');
+assert.match(programAnalysis, /explicitMissingStructure/, 'the analysis may report missing structure evidence without inventing segment details');
+assert.match(programAnalysis, /structuralClaim && !hasEpisodeStructureEvidence/, 'segment and sequence claims must be removed without explicit structure evidence');
+assert.match(programAnalysis, /Format: Talk Show/, 'broad format labels must be distinguished from episode structure in the analysis prompt');
+assert.match(programAnalysis, /current affairs\|current events\|topical issues/, 'news and current-affairs claims must be source-grounded');
 assert.doesNotMatch(formatEvidenceGate, /segment\|round|بخش\|ساختار/, 'generic segment or round mentions must not establish a detailed programme structure');
 assert.match(programAnalysis, /مادری\|مادران\|motherhood/, 'motherhood framing must be supported by retrieved research evidence');
 assert.match(programAnalysis, /similar to The View/, 'comparisons with another programme must be directly supported by source wording');
