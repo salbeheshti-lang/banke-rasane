@@ -122,17 +122,20 @@ jobs:
       - name: Verify browser PDF with real embedded logos and cover
         run: bun run test:pdf-client
 
+      - name: Test live Google Translate connection
+        run: bun run test:google-translate-live
+
+      - name: Test programme-analysis evidence guardrails
+        run: bun run test:program-analysis-guardrails
+
+      - name: Test partial LLM and per-field Persian translation recovery
+        run: bun run test:translation-pipeline
+
       - name: Verify preview output contracts
         run: bun run test:preview-output-contracts
 
       - name: Test Persian translation provider fallback
         run: bun run test:translation-provider
-
-      - name: Test live Google Translate connection
-        run: bun run test:google-translate-live
-
-      - name: Test partial LLM and per-field Persian translation recovery
-        run: bun run test:translation-pipeline
 
       - name: Verify backend translation rate-limit concurrency and persistence
         run: bun run test:rate-limit
