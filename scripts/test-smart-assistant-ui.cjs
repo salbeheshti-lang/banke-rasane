@@ -55,6 +55,8 @@ assert.match(centralAssistant, /findStructuredLine/, 'the assistant must indepen
 assert.match(centralAssistant, /const structuredPlot = findStructuredLine\('descriptionFa'/, 'the research assistant must extract a source-backed Plot or Description field');
 assert.match(centralAssistant, /translateWithGoogle\(structuredPlot\.value/, 'Plot-based Persian proposals must use the existing free translation fallback');
 assert.match(centralAssistant, /پیشنهاد فارسی، ترجمهٔ متن Plot\/Description منبع است/, 'a translated description must cite the original-language source quote as its translation basis');
+assert.match(centralAssistant, /const selectedSuggestion = suggestions\[field\] \|\| structuredSuggestions\[field\]/, 'the field preview and the apply payload must show the exact same final suggestion');
+assert.match(centralAssistant, /suggestion: selectedSuggestion/, 'the displayed field suggestion must match the value that the apply action will use');
 assert.match(centralAssistant, /currentDescription\.length < 450/, 'short or weak descriptions may receive a reviewable source-based translation proposal');
 assert.match(centralAssistant, /categoryContainsOption\(currentValue/, 'fallback category verification must normalize numbered archive category labels');
 assert.match(centralAssistant, /structuredMatches\.has\(field\)/, 'an exact current title or source value must be verifiable without relying on model-generated evidence');
@@ -71,6 +73,8 @@ assert.ok(fetchShowInfo.includes("entry?.show?.externals?.imdb || '').trim().toL
 assert.ok(fetchShowInfo.includes('exactMatches.length === 1'), 'ambiguous title-only TV catalogue matches must be rejected');
 assert.ok(fetchShowInfo.includes('resolvedImdbId = imdbId'), 'the validated IMDb title ID must remain available after the IMDb metadata block');
 assert.ok(fetchShowInfo.includes('fetchProgramResearch(researchTitle, isImdb ? resolvedImdbId'), 'IMDb URL research must carry the exact title ID into catalogue matching');
+assert.match(fetchShowInfo, /url: researchImdbId \? 'https:\/\/www\.imdb\.com\/title\//, 'OMDb evidence must open the exact corresponding IMDb title page instead of the generic OMDb homepage');
+assert.match(fetchShowInfo, /matching IMDb title page for human review/, 'the OMDb evidence link destination must be described transparently');
 assert.ok(fetchShowInfo.includes("'?item wdt:P345 \"' + imdbId + '\".'"), 'Wikidata research must resolve the entity by exact IMDb identifier');
 assert.ok(fetchShowInfo.includes('facts.wikidataImdbId = imdbId'), 'the exact IMDb match must be recorded with the Wikidata evidence');
 assert.ok(fetchShowInfo.includes('schema:isPartOf <https://en.wikipedia.org/>'), 'the exact Wikidata entity must provide its linked English Wikipedia article');
