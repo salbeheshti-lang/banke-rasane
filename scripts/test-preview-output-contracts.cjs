@@ -30,6 +30,8 @@ const centralMediaRoute = read('src/app/api/central/v1/media/route.ts');
 const centralMediaFile = read('src/app/api/media/[id]/route.ts');
 const imageFetchProxy = read('src/app/api/internal/image-fetch/route.ts');
 const legacyImageImport = read('src/app/api/import-image/route.ts');
+const deepSeekProxy = read('src/app/api/internal/ai/route.ts');
+const smartAssistantRoute = read('src/app/api/smart-assistant/route.ts');
 const centralShowImage = read('src/app/api/central/v1/shows/[num]/image/route.ts');
 const centralMediaAudit = read('src/app/api/central/v1/media/audit/route.ts');
 const videoClient = read('src/lib/video-transcode-client.ts');
@@ -203,6 +205,8 @@ assert.ok(centralMediaFile.includes("media_type IN ('image','images','video','vi
 assert.ok(centralMediaFile.includes('getConfiguredApiBase') && centralMediaFile.includes('proxyRenderMedia') && centralMediaFile.includes("new URL('/api/media/' + encodeURIComponent(id)") && centralMediaFile.includes("['authorization', 'range', 'if-none-match']"), 'Render media references proxy reads to the legacy API service while Cloudflare continues using D1/B2');
 assert.ok(imageFetchProxy.includes('IMAGE_FETCH_PROXY_KEY') && imageFetchProxy.includes('constantTimeEqual') && imageFetchProxy.includes('fetchImageOnEdge') && imageFetchProxy.includes('X-Image-Mime'), 'Cloudflare edge image fetch proxy requires a server-side shared secret and returns validated image bytes');
 assert.ok(legacyImageImport.includes('IMAGE_FETCH_PROXY_URL') && legacyImageImport.includes('IMAGE_FETCH_PROXY_KEY') && legacyImageImport.includes('fetchImageForRender') && legacyImageImport.includes('X-Image-Fetch-Key'), 'Render image import retrieves external image bytes through the authenticated Cloudflare edge proxy before storing them in its existing media backend');
+assert.ok(deepSeekProxy.includes('DEEPSEEK_API_KEY') && deepSeekProxy.includes('IMAGE_FETCH_PROXY_KEY') && deepSeekProxy.includes('constantTimeEqual') && deepSeekProxy.includes('https://api.deepseek.com/chat/completions') && deepSeekProxy.includes("model: 'deepseek-chat'"), 'Cloudflare provides an authenticated, bounded DeepSeek JSON proxy using the existing Worker secret');
+assert.ok(smartAssistantRoute.includes('AI_PROXY_URL') && smartAssistantRoute.includes('AI_PROXY_KEY') && smartAssistantRoute.includes("config.kind === 'proxy'") && smartAssistantRoute.includes("provider: config.kind === 'proxy' ? 'deepseek'"), 'Render Smart Assistant uses the configured DeepSeek proxy instead of the exhausted Workers AI REST quota');
 assert.ok(centralShowImage.includes('fetchImageOnEdge') && centralShowImage.includes('program_images') && centralShowImage.includes('imageMime'), 'Archive thumbnails resolve only stored artwork references with guarded remote fetching and MIME validation');
 assert.ok(pdfRoute.includes('authenticateCentralRequest') && pdfRoute.includes('useCentralAuth'), 'Cloudflare PDF client-mode export authenticates against D1');
 assert.ok(centralMediaAudit.includes("user.role !== 'manager'") && centralMediaAudit.includes('b2Head') && centralMediaAudit.includes('verifyB2ObjectSha256') && centralMediaAudit.includes('too_large_for_inline_sha256'), 'B2 integrity audit is manager-only, read-only and bounded per request');
