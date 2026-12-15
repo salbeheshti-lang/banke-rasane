@@ -128,6 +128,9 @@ jobs:
       - name: Test Persian translation provider fallback
         run: bun run test:translation-provider
 
+      - name: Test live Google Translate connection
+        run: bun run test:google-translate-live
+
       - name: Test partial LLM and per-field Persian translation recovery
         run: bun run test:translation-pipeline
 

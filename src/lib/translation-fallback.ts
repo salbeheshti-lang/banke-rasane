@@ -70,7 +70,10 @@ async function translateGoogleChunk(value: string): Promise<string | null> {
         signal: AbortSignal.timeout(12_000),
         cache: 'no-store',
       });
-      if (!response.ok) continue;
+      if (!response.ok) {
+        console.warn('[google-translate] endpoint returned HTTP', response.status, url.hostname);
+        continue;
+      }
       const rawPayload = await response.text();
       const payload = JSON.parse(rawPayload.replace(/^\)\]\}',?\s*/, '')) as unknown;
       if (!Array.isArray(payload) || !Array.isArray(payload[0])) continue;
@@ -84,7 +87,9 @@ async function translateGoogleChunk(value: string): Promise<string | null> {
       if (!translated || !PERSIAN_RE.test(translated) || translated.trim() === value.trim()) continue;
       if (translated.replace(/\s+/g, '').length < 2) continue;
       return fixZwnj(translated);
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn('[google-translate] request failed', endpoint.host, message.slice(0, 180));
       // Try the next free Google GTX endpoint for this chunk.
     }
   }
@@ -94,8 +99,8 @@ async function translateGoogleChunk(value: string): Promise<string | null> {
 /**
  * Free Google GTX remains the first provider. Long descriptions are translated
  * paragraph-by-paragraph in bounded chunks, preserving source order and every
- * paragraph; a failed chunk rejects the whole Google result so a contextual
- * fallback can translate the complete description instead of silently omitting it.
+ * paragraph; a failed chunk rejects the whole Google result rather than
+ * silently returning a partial translation.
  */
 export async function translateWithGoogle(value: string): Promise<string | null> {
   const chunks = splitForGoogle(String(value || '').trim());
