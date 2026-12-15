@@ -6696,7 +6696,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       // retry once with the page URL so the server-side candidate chain
       // (OMDb poster → IMDb suggestion → og:image → Wikidata) can pick
       // artwork that actually exists.
-      if (!importOutcome.stopped && !importOutcome.imageReference && sourceUrl !== trimmed) {
+      if (!importOutcome.stopped && !importOutcome.imageReference && sourceUrl !== trimmed && imageKind !== 'decor') {
         importOutcome = await importViaUrl(trimmed);
       }
       if (importOutcome.stopped) return;
