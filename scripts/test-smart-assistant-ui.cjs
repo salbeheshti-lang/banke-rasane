@@ -86,7 +86,7 @@ assert.doesNotMatch(formatEvidenceGate, /میزبان|مهمان|روزانه|we
 assert.match(programAnalysis, /(?:ایجاد|افزودن|طراحی|تولید)/, 'generic recommendations to create unspecified new segments must be rejected');
 assert.match(programAnalysis, /quotedClaims\.some/, 'quoted segment names must be present in source evidence or submitted fields');
 assert.match(programAnalysis, /durations\.some/, 'numeric episode durations must be present in source evidence');
-assert.match(programAnalysis, /hasSourceTerm\(\/women\|female\|woman/, 'gender-framed editorial claims must be grounded in source evidence');
+assert.match(programAnalysis, /women\.?s perspectives\?|female perspective/, 'gender-framed editorial claims must require evidence of editorial perspective, not merely women hosts');
 assert.match(programAnalysis, /hasSourceTerm\(\/آشپزی\|آشپزخانه\|cooking/, 'cooking-segment claims must be grounded in source evidence');
 assert.match(programAnalysis, /explicitFormatLine/, 'programme structure must require an explicit format or episode-structure source field');
 assert.doesNotMatch(formatEvidenceGate, /segment\|round|بخش\|ساختار/, 'generic segment or round mentions must not establish a detailed programme structure');
