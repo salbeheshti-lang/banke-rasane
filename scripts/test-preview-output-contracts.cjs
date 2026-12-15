@@ -17,6 +17,7 @@ const apiService = read('mini-services/api-service/index.js');
 const centralTranslation = read('src/app/api/central/v1/translate/route.ts');
 const centralAssistant = read('src/app/api/central/v1/smart-assistant/route.ts');
 const centralMetadata = read('src/app/api/central/v1/fetch-show-info/route.ts');
+const imdbResolver = read('src/app/api/fetch-show-info/route.ts');
 const apiClient = read('src/lib/api.ts');
 const centralReportSettings = read('src/app/api/central/v1/settings/report/route.ts');
 const centralReportLogo = read('src/app/api/central/v1/settings/logo/route.ts');
@@ -108,7 +109,6 @@ assert.ok(page.includes("const isRoleFixed = user.role === 'viewer' || !canEditA
 assert.ok(page.includes("{ key: 'reports', label: t('view.reports')") && page.includes("onExport(shows, r.type === 'pdf' ? 'pdf' : 'excel'") && page.includes("role === 'viewer' && permission === 'export_reports'"), 'Viewer can open Reports and download both PDF and Excel while report settings remain admin-only');
 assert.ok(page.includes('{u.phone ? <span dir="ltr">📱 {u.phone}</span>') && page.includes('{u.jobTitle ? <span>💼 {u.jobTitle}</span>'), 'Manager user list displays phone and professional profile fields');
 assert.ok(page.includes("change_password: 'تغییر رمز عبور'") && page.includes("restore_show_field: 'بازیابی یک فیلد برنامه'"), 'Activity log labels password and field-restore events');
-const imdbResolver = read('src/app/api/fetch-show-info/route.ts');
 assert.ok(imdbResolver.includes("imdbId.toLowerCase() === 'tt8596744'") && imdbResolver.includes("info.title = 'IMDb on the Scene - Interviews'"), 'IMDb tt8596744 resolves to the correct IMDb Originals interview series');
 assert.ok(imdbResolver.includes("info.summary = 'مجموعه مصاحبه‌های کوتاه IMDb Originals") && imdbResolver.includes("info.description = 'مجموعه‌ای آمریکایی از برنامه‌های کوتاه مصاحبه‌ای"), 'IMDb tt8596744 uses verified Persian description and a separate concise summary');
 assert.ok(page.includes("if (info.description && !updated.descriptionFa)") && page.includes('if (!updated.summary) updated.summary = cleanDescription.substring(0, 200);'), 'Link import fills missing description and derives a concise summary without overwriting existing curated text');
