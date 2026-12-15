@@ -306,6 +306,22 @@ export async function POST(request: NextRequest) {
       ...Object.values(researchFacts),
     ];
     const researchText = [...researchSources.map((source: any) => source.text), ...Object.values(researchFacts)].join('\n');
+    const hasDirectGuestEvidence = /\\bguest(?:s| star| host)?\\b|مهمان/i.test(researchText);
+    const hasDirectSocialEvidence = /social media|social network|audience interaction|viewer interaction|رسانه‌های اجتماعی|شبکه‌های اجتماعی|تعامل با بینندگان/i.test(researchText);
+    const hasDirectHostEvidence = /\\bhosts?\\b|presenters?|مجری|میزبان/i.test(researchText);
+    const hasComparativeEvidence = /compared with|unlike other|distinctive|differentiates? from|مقایسه با|متفاوت از سایر|متمایز از/i.test(researchText);
+    const hasMultipleTopicEvidence = /headlines|current affairs|politics|entertainment|lifestyle|health|news|موضوعات مختلف|محورهای متنوع/i.test(researchText);
+    const sanitizeContentClaims = (value: string): string => {
+      const sentences = value.split(/(?<=[.!؟؛])\\s+|\\n+/).map((part) => part.trim()).filter(Boolean);
+      return sentences.filter((sentence) => {
+        if (/شبکه‌های اجتماعی|رسانه‌های اجتماعی|تعامل با بینندگان|social media|social network|viewer interaction/i.test(sentence) && !hasDirectSocialEvidence) return false;
+        if (/مهمان|guest/i.test(sentence) && !hasDirectGuestEvidence) return false;
+        if (/مجریان مختلف|چند مجری|مجری(?:ان)? مختلف|multiple hosts|different hosts/i.test(sentence) && !hasDirectHostEvidence) return false;
+        if (/متمایز|تمایز|از سایر برنامه|distinctive|differentiat/i.test(sentence) && !hasComparativeEvidence) return false;
+        if (/تنوع موضوعی|موضوعات متنوع|گستره موضوعی/i.test(sentence) && !hasMultipleTopicEvidence) return false;
+        return true;
+      }).join(' ').trim();
+    };
     const weekdayEvidence = /\bweekdays?\b/i.test(researchText);
     const dailyEvidence = /\b(?:airs|broadcasts|is broadcast|is shown)\s+(?:every\s+)?day\b|\bevery day\b|\bdaily (?:episodes|broadcasts|schedule)\b/i.test(researchText);
     const countryOriginMatch = researchText.match(/(?:Country of origin|Country)\s*:\s*([^\n]+)/i);
@@ -488,8 +504,8 @@ export async function POST(request: NextRequest) {
       if (!decorSourceEvidence && hasUnsupportedDecorClaim(text)) return '';
       return text;
     };
-    const overview = cleanNarrative(parsed?.overview, 2200);
-    const identityAssessment = cleanNarrative(parsed?.identityAssessment, 1400);
+    const overview = sanitizeContentClaims(cleanNarrative(parsed?.overview, 2200));
+    const identityAssessment = sanitizeContentClaims(cleanNarrative(parsed?.identityAssessment, 1400));
     const modelFormatAssessment = cleanNarrative(parsed?.formatAssessment, 1400, { requireFormat: true });
     const registeredFormatValue = safeText(current.format, 500);
     const formatSnapshot = registeredFormatValue
