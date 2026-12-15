@@ -558,7 +558,7 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
             const evidenceText = String(page.title || candidate.title || '') + ' ' + String(page.description || '') + ' ' + candidate.snippet;
             const normalizedEvidence = normalizeTitle(evidenceText);
             const titleMatched = tokens.every(token => normalizedEvidence.includes(token));
-            const decorContext = /\\b(?:studio|stage|set|decor|interior|audience)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
+            const decorContext = /\b(?:studio|stage|set|decor|interior|audience)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
 
             // Page metadata can describe the programme while its OG image is only
             // a generic poster/thumbnail. The image itself must independently
@@ -568,7 +568,7 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
             const imageEvidenceText = String(page.imageAlt || '') + ' ' + imagePath;
             const normalizedImageEvidence = normalizeTitle(imageEvidenceText);
             const imageTitleMatched = tokens.every(token => normalizedImageEvidence.includes(token));
-            const imageDecorContext = /\\b(?:studio|stage|set|decor|interior|audience)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(imageEvidenceText);
+            const imageDecorContext = /\b(?:studio|stage|set|decor|interior|audience)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(imageEvidenceText);
             if (!titleMatched || !decorContext || !imageTitleMatched || !imageDecorContext) return null;
             const image = new URL(page.image);
             if (image.protocol !== 'https:' || isPrivateOrReservedHost(image.hostname)) return null;
