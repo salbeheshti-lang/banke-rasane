@@ -28,6 +28,8 @@ const centralMediaImport = read('src/app/api/central/v1/media/import-image/route
 const edgeImageFetch = read('src/lib/edge-image-fetch.ts');
 const centralMediaRoute = read('src/app/api/central/v1/media/route.ts');
 const centralMediaFile = read('src/app/api/media/[id]/route.ts');
+const imageFetchProxy = read('src/app/api/internal/image-fetch/route.ts');
+const legacyImageImport = read('src/app/api/import-image/route.ts');
 const centralShowImage = read('src/app/api/central/v1/shows/[num]/image/route.ts');
 const centralMediaAudit = read('src/app/api/central/v1/media/audit/route.ts');
 const videoClient = read('src/lib/video-transcode-client.ts');
@@ -199,6 +201,8 @@ assert.ok(centralMediaImport.includes('fetchImageOnEdge') && centralMediaImport.
 assert.ok(edgeImageFetch.includes('function parsePastedWebUrl') && edgeImageFetch.includes("value = 'https:' + value") && edgeImageFetch.includes("value = 'https://' + value") && edgeImageFetch.includes('const pageUrl = parsePastedWebUrl(rawUrl)'), 'Direct image import normalizes protocol-relative and bare-host pasted URLs before validation');
 assert.ok(centralMediaFile.includes("media_type IN ('image','images','video','videos','social-videos')") && centralMediaFile.includes('presignB2'), 'Central media references serve both legacy and new B2 image records');
 assert.ok(centralMediaFile.includes('getConfiguredApiBase') && centralMediaFile.includes('proxyRenderMedia') && centralMediaFile.includes("new URL('/api/media/' + encodeURIComponent(id)") && centralMediaFile.includes("request.headers.get('range')"), 'Render media references proxy reads to the legacy API service while Cloudflare continues using D1/B2');
+assert.ok(imageFetchProxy.includes('IMAGE_FETCH_PROXY_KEY') && imageFetchProxy.includes('constantTimeEqual') && imageFetchProxy.includes('fetchImageOnEdge') && imageFetchProxy.includes('X-Image-Mime'), 'Cloudflare edge image fetch proxy requires a server-side shared secret and returns validated image bytes');
+assert.ok(legacyImageImport.includes('IMAGE_FETCH_PROXY_URL') && legacyImageImport.includes('IMAGE_FETCH_PROXY_KEY') && legacyImageImport.includes('fetchImageForRender') && legacyImageImport.includes('X-Image-Fetch-Key'), 'Render image import retrieves external image bytes through the authenticated Cloudflare edge proxy before storing them in its existing media backend');
 assert.ok(centralShowImage.includes('fetchImageOnEdge') && centralShowImage.includes('program_images') && centralShowImage.includes('imageMime'), 'Archive thumbnails resolve only stored artwork references with guarded remote fetching and MIME validation');
 assert.ok(pdfRoute.includes('authenticateCentralRequest') && pdfRoute.includes('useCentralAuth'), 'Cloudflare PDF client-mode export authenticates against D1');
 assert.ok(centralMediaAudit.includes("user.role !== 'manager'") && centralMediaAudit.includes('b2Head') && centralMediaAudit.includes('verifyB2ObjectSha256') && centralMediaAudit.includes('too_large_for_inline_sha256'), 'B2 integrity audit is manager-only, read-only and bounded per request');
