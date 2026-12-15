@@ -146,9 +146,12 @@ async function buildEvidenceFallback(
   ) => {
     if (!item?.value || !item.source || item.quote.length < 12) return;
     const currentValue = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
-    if (currentValue && normalizeEvidenceValue(currentValue) === normalizeEvidenceValue(item.value)) {
+    if (currentValue && (
+      normalizeEvidenceValue(currentValue) === normalizeEvidenceValue(item.value) ||
+      (!!suggestedValue && normalizeEvidenceValue(currentValue) === normalizeEvidenceValue(suggestedValue))
+    )) {
       verifiedCurrentFields.add(field);
-      evidence.push({ field, source: item.source, note: 'مقدار فعلی با فیلد صریح منبع ساختاریافته تطبیق دارد.', quote: item.quote });
+      evidence.push({ field, source: item.source, note: 'مقدار فعلی با فیلد صریح منبع ساختاریافته یا نگاشت دقیق فارسی آن تطبیق دارد.', quote: item.quote });
       return;
     }
     const sourcePlaceholder = field === 'source' && /^(?:متن|نامشخص|ثبت نشده|مشخص نیست|ندارد|unknown|n\/?a)$/i.test(currentValue);
