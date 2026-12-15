@@ -51,7 +51,6 @@ const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
 type FallbackEvidence = { field: FieldKey; source: string; note: string; quote: string };
 
 const FIELD_EVIDENCE_GUIDANCE: Record<FieldKey, string> = {
-  category: 'ژانر صریح در رکورد معتبر و نگاشت دقیق آن به دسته‌بندی داخلی آرشیو',
   name: 'عنوان رسمی همان برنامه در IMDb، وب‌سایت تولیدکننده یا کاتالوگ معتبر',
   descriptionFa: 'متن معرفی یا خلاصه رسمیِ همان برنامه برای سنجش دقت و پوشش توضیحات فارسی',
   summary: 'خلاصه مستقل و مستقیم از منبع معتبر؛ نه صرفاً تکرار توضیحات فعلی',
