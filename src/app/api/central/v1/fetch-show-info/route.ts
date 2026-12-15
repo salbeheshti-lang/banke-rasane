@@ -634,7 +634,11 @@ function sampleEpisodesAcrossSeasons(episodes: any[], maxSamples = 24): Array<Re
     group.push(episode);
     bySeason.set(season, group);
   }
-  const seasons = [...bySeason.keys()].sort((a, b) => a - b);
+  const allSeasons = [...bySeason.keys()].sort((a, b) => a - b);
+  const seasons = allSeasons.length > maxSamples && maxSamples > 1
+    ? Array.from({ length: maxSamples }, (_, index) =>
+        allSeasons[Math.round(index * (allSeasons.length - 1) / (maxSamples - 1))])
+    : allSeasons;
   for (const group of bySeason.values()) group.sort((a, b) => Number(a.number) - Number(b.number));
   const selected: any[] = [];
   // Round-robin across seasons; within each season choose opening, middle and
