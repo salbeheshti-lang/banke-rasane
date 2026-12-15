@@ -44,11 +44,11 @@ function splitForGoogle(value: string, maxLength = 850): string[][] {
  */
 export function applyTelevisionGlossary(source: string, translated: string): string {
   let result = translated;
-  if (/\\bgabfest\\b/i.test(source)) {
+  if (/\bgabfest\b/i.test(source)) {
     // Google GTX sometimes renders the TV term "gabfest" literally as "جشن".
-    result = result.replace(/جشن(?:‌|\\s)+روز(?:‌|\\s)+هفته/g, 'برنامهٔ گفت‌وگومحور روزانه');
-    result = result.replace(/جشن(?:‌|\\s)+گفت(?:‌|\\s)*وگو(?:ی)?/g, 'برنامهٔ گفت‌وگومحور');
-    if (!/برنامهٔ?\\s+گفت‌?وگومحور/.test(result) && /جشن/.test(result)) {
+    result = result.replace(/جشن(?:‌|\s)+روز(?:‌|\s)+هفته/g, 'برنامهٔ گفت‌وگومحور روزانه');
+    result = result.replace(/جشن(?:‌|\s)+گفت(?:‌|\s)*وگو(?:ی)?/g, 'برنامهٔ گفت‌وگومحور');
+    if (!/برنامهٔ?\s+گفت‌?وگومحور/.test(result) && /جشن/.test(result)) {
       result = result.replace(/جشن[^،؛.!؟]*/g, 'برنامهٔ گفت‌وگومحور روزانه');
     }
   }
