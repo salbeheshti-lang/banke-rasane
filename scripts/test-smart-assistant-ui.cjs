@@ -44,6 +44,7 @@ assert.match(centralAssistant, /SELECT DISTINCT category FROM shows/, 'category 
 assert.match(centralAssistant, /custom_genres WHERE is_active = 1/, 'category mapping must include active managed genres and aliases');
 assert.match(centralAssistant, /findInternalCategoryCandidates/, 'source genres must map only to a unique internal category candidate');
 assert.match(centralAssistant, /categoryCandidates.length > 1/, 'ambiguous source genres must not be auto-mapped to an archive subtype');
+assert.doesNotMatch(centralAssistant, /categoryCandidates\.slice\(0, 4\)/, 'ambiguous internal category candidates must not be exposed as guessed options');
 assert.match(centralAssistant, /categoryContainsOption/, 'numbered archive category labels must be normalized before exact matching');
 assert.doesNotMatch(centralAssistant.match(/format: \/[^\\n]+/i)?.[0] || '', /talk show|interview|competition|segment\|round/i, 'generic talk-show labels must not prove detailed episode structure');
 assert.match(centralAssistant, /const structuredGenre = findStructuredLine/, 'structured OMDb genre fields must be extracted independently');
@@ -74,6 +75,7 @@ assert.ok(fetchShowInfo.includes('exactMatches.length === 1'), 'ambiguous title-
 assert.ok(fetchShowInfo.includes('resolvedImdbId = imdbId'), 'the validated IMDb title ID must remain available after the IMDb metadata block');
 assert.ok(fetchShowInfo.includes('fetchProgramResearch(researchTitle, isImdb ? resolvedImdbId'), 'IMDb URL research must carry the exact title ID into catalogue matching');
 assert.match(fetchShowInfo, /url: researchImdbId \? 'https:\/\/www\.imdb\.com\/title\//, 'OMDb evidence must open the exact corresponding IMDb title page instead of the generic OMDb homepage');
+assert.match(fetchShowInfo, /info\.imdbUrl = 'https:\/\/www\.imdb\.com\/title\/' \+ String\(record\.imdbID\)/, 'OMDb title lookup must retain its exact IMDb ID so research evidence links to that title');
 assert.match(fetchShowInfo, /matching IMDb title page for human review/, 'the OMDb evidence link destination must be described transparently');
 assert.ok(fetchShowInfo.includes("'?item wdt:P345 \"' + imdbId + '\".'"), 'Wikidata research must resolve the entity by exact IMDb identifier');
 assert.ok(fetchShowInfo.includes('facts.wikidataImdbId = imdbId'), 'the exact IMDb match must be recorded with the Wikidata evidence');
@@ -106,6 +108,10 @@ assert.match(programAnalysis, /women\.?s perspectives\?|female perspective/, 'ge
 assert.match(programAnalysis, /hasSourceTerm\(\/آشپزی\|آشپزخانه\|پخت و پذیرایی\|cooking/, 'cooking-segment claims must be grounded in source evidence');
 assert.match(programAnalysis, /explicitFormatLine/, 'programme structure must require an explicit format or episode-structure source field');
 assert.match(programAnalysis, /hasEpisodeStructureEvidence/, 'recurring segments and episode sequence must have separate evidence from a broad format label');
+assert.match(programAnalysis, /entertainment personalities\|panelists\?/, 'panel and entertainment-personality claims must require direct source evidence');
+assert.match(programAnalysis, /popular culture\|pop culture/, 'popular-culture claims must require direct source evidence');
+assert.match(programAnalysis, /options\.requireDecor && !decorSourceEvidence/, 'form snapshots alone must not authorize independent decor analysis');
+assert.match(programAnalysis, /!decorSourceEvidence \? \[hasDecorInput/, 'decor warnings must distinguish form values from independent set evidence');
 assert.match(programAnalysis, /explicitMissingStructure/, 'the analysis may report missing structure evidence without inventing segment details');
 assert.match(programAnalysis, /structuralClaim && !hasEpisodeStructureEvidence/, 'segment and sequence claims must be removed without explicit structure evidence');
 assert.match(programAnalysis, /Format: Talk Show/, 'broad format labels must be distinguished from episode structure in the analysis prompt');
