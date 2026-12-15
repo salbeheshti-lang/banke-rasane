@@ -740,6 +740,14 @@ export async function POST(request: NextRequest) {
         };
       }
       if (structuredMatches.has(field)) {
+        if (field === 'descriptionFa' && currentValue.length < 450) {
+          return {
+            field,
+            label: FIELD_LABELS[field],
+            status: 'needs_update' as const,
+            reason: 'متن فعلی از نظر تطبیق با Plot/Description منبع درست است، اما کوتاه و کلی است و برای شرح آرشیوی کفایت ندارد؛ صحت منبع و کامل‌بودن توضیحات دو معیار جدا هستند.',
+          };
+        }
         return {
           field,
           label: FIELD_LABELS[field],
