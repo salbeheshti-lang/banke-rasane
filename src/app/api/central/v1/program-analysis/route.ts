@@ -284,8 +284,8 @@ export async function POST(request: NextRequest) {
       /catalogue|wikipedia|international_page_reader|tvmaze|omdb_title_metadata/i.test(source.type) &&
       (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
     );
-    // A generic "talk show", interview, guest, segment, or genre label does
-    // not establish a programme's recurring structure or segment order.
+    // Guest/host mentions and broadcast frequency do not establish recurring programme structure.
+    // A generic talk show, interview, guest, segment, or genre label is not sufficient.
     const hasFormatEvidence = !!safeText(current.format, 1600) || formatSourceEvidence ||
       explicitStructureDescription.test(safeText(current.descriptionFa, 1600) + ' ' + safeText(current.summary, 1600) + ' ' + researchFactText);
     const sourceValues = [
@@ -328,10 +328,15 @@ export async function POST(request: NextRequest) {
         if (quotedClaims.some(claim => !normalizedAnalysisText(researchText).includes(normalizedAnalysisText(claim)) &&
           !normalizedAnalysisText(currentText).includes(normalizedAnalysisText(claim)))) return '';
         const durations = [...sentence.matchAll(/([0-9۰-۹]{1,3})\s*(?:تا|[-–])\s*([0-9۰-۹]{1,3})\s*(?:دقیقه|ثانیه|ساعت)/g)];
-        if (durations.some(match => !hasSourceNumber(match[1]) || !hasSourceNumber(match[2]))) return '';
+        const normalizedRange = (value: string) => value.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/\s+/g, '');
+        if (durations.some(match => {
+          const range = normalizedRange(match[0]);
+          return !researchText.split(/\r?\n/).some((line: string) => normalizedRange(line).includes(range));
+        })) return '';
         if (/زنانه|زنان|زن\s+محور|women|female\s+hosts?/i.test(sentence) && !hasSourceTerm(/women|female|woman|زنانه|زنان|زن\s+محور/i)) return '';
         if (/مادری|مادران|مادر\s+محور|motherhood|mothers?|parenting/i.test(sentence) && !hasSourceTerm(/مادری|مادران|motherhood|mothers?|parenting/i)) return '';
-        if (/شباهت|مشابه|همانند|مانند|similar|compared/i.test(sentence) && /The View/i.test(sentence) && !hasSourceTerm(/The View/i)) return '';
+        if (/شباهت|مشابه|همانند|مانند|similar|compared/i.test(sentence) && /The View/i.test(sentence) &&
+          !/similar to The View|compared (?:with|to) The View|in the style of The View|مانند برنامه The View|مشابه برنامه The View/i.test(researchText)) return '';
         if (/Everybody Talks/i.test(sentence) && !hasSourceTerm(/Everybody Talks/i)) return '';
         if (/مصاحبه با مهمان|مصاحبه مهمان|guest interviews?|guest interview segments?/i.test(sentence) && !hasSourceTerm(/guest interviews?|guest interview segments?|مصاحبه با مهمان|مصاحبه مهمان/i)) return '';
         if (/آشپزی|آشپزخانه|پخت و پذیرایی|cooking|cookery/i.test(sentence) && !hasSourceTerm(/آشپزی|آشپزخانه|پخت و پذیرایی|cooking|cookery/i)) return '';
