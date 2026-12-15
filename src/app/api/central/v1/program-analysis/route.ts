@@ -240,6 +240,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
+    const hasDecorImage = current.hasDecorImage === true;
     fallbackCurrent = current as Record<string, unknown>;
     const contentValues = [safeText(current.descriptionFa, 1600), safeText(current.summary, 1600)].filter(Boolean);
     const availableFields = FIELDS.filter(([key]) => {
@@ -249,8 +250,8 @@ export async function POST(request: NextRequest) {
       }
       return true;
     });
-    if (availableFields.length === 0) {
-      return NextResponse.json({ error: 'برای تحلیل، ابتدا اطلاعات قابل استناد برنامه را در فرم وارد یا از لینک دریافت کنید.' }, { status: 422 });
+    if (availableFields.length === 0 && !hasDecorImage) {
+      return NextResponse.json({ error: 'برای تحلیل، ابتدا اطلاعات قابل استناد برنامه یا دست‌کم یک تصویر در گالری دکور ثبت کنید.' }, { status: 422 });
     }
     const currentFields = Object.fromEntries(availableFields.map(([key, label]) => [
       key, { label, value: safeText(current[key], 1600) },
@@ -280,7 +281,9 @@ export async function POST(request: NextRequest) {
       /decor|studio|stage|set/i.test(key) && String(value).length >= 50 && decorEvidenceTextPattern.test(String(value))
     );
     const hasDecorInput = DECOR_FIELDS.some(key => availableFields.some(([availableKey]) => availableKey === key));
-    const hasDecorEvidence = hasDecorInput || decorSourceEvidence;
+    // A non-empty decor gallery triggers the decor review even when its text fields are blank.
+    // Image presence alone proves only that an image is stored, not what it depicts.
+    const hasDecorEvidence = hasDecorInput || hasDecorImage || decorSourceEvidence;
     const explicitFormatLine = /^(?:format|programme format|program format|episode structure|قالب برنامه|فرمت برنامه|ساختار قسمت)\s*:/im;
     const explicitStructureDescription = /(?:episode|programme|program|قسمت|برنامه)\s+(?:is structured around|is divided into|consists of|follows a recurring sequence)|(?:ترتیب|روند اجرای|ساختار قسمت|بخش‌های تکرارشونده|آیتم‌های ثابت|مراحل اجرای)\s*(?:برنامه|قسمت|آن)?/i;
     const formatSourceEvidence = researchSources.some((source: any) =>
@@ -465,7 +468,7 @@ export async function POST(request: NextRequest) {
     const input = {
       messages: [
         { role: 'system', content: system },
-        { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nمنابع پژوهشیِ بازیابی‌شده:\n' + JSON.stringify(researchSources) + '\nاطلاعات ساختاریافته منابع:\n' + JSON.stringify(researchFacts) + '\nوجود شواهد دکور: ' + (hasDecorEvidence ? 'بله' : 'خیر') + '\nوجود شواهد فرمت: ' + (hasFormatEvidence ? 'بله' : 'خیر') + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن؛ توضیحات را تکرار نکن.' },
+        { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nوجود تصویر در گالری دکور: ' + (hasDecorImage ? 'بله' : 'خیر') + '\nتوجه: وجود تصویر فقط وجود فایل در گالری را ثابت می‌کند؛ اگر خود تصویر به‌صورت ورودی قابل مشاهده یا شرح/فراداده مستقیم آن در منابع پیوست‌شده نیست، درباره رنگ، چیدمان، مصالح، عناصر یا ظرفیت از روی آن حدس نزن.\nمنابع پژوهشیِ بازیابی‌شده:\n' + JSON.stringify(researchSources) + '\nاطلاعات ساختاریافته منابع:\n' + JSON.stringify(researchFacts) + '\nوجود شواهد دکور: ' + (hasDecorEvidence ? 'بله' : 'خیر') + '\nوجود شواهد فرمت: ' + (hasFormatEvidence ? 'بله' : 'خیر') + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن؛ توضیحات را تکرار نکن.' },
       ],
       temperature: 0.15,
       max_tokens: 3500,
