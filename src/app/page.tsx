@@ -5595,32 +5595,48 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
       }
 
-      // When a programme is decor-enabled and both assets were found,
-      // import the decor photo separately without replacing the programme poster.
-      if (hasDecor(form) && info.decorImage && info.programImage && info.decorImage !== info.programImage) {
-        try {
-          const decorResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeaders() },
-            body: JSON.stringify({ url: info.decorImage }),
-          });
-          if (await confirmSessionExpiry(decorResponse)) return;
-          const decorResult = await decorResponse.json().catch(() => ({}));
-          const decorDataUrl = typeof decorResult.dataUrl === 'string' ? decorResult.dataUrl : '';
-          const decorMediaUrl = typeof decorResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(decorResult.mediaUrl)
-            ? decorResult.mediaUrl : '';
-          const decorReference = decorMediaUrl || decorDataUrl;
-          if (decorResponse.ok && (decorDataUrl.startsWith('data:image/') || decorMediaUrl)) {
-            setForm(current => {
-              const existing = Array.isArray(current.images) ? current.images : [];
-              if (existing.includes(decorReference) || existing.length >= 8) return current;
-              return { ...current, images: [...existing, decorReference] };
+      // Import every verified decor candidate into the decor gallery.
+      // Keep the programme poster separate and respect the eight-image limit.
+      if (hasDecor(form)) {
+        const decorCandidates = Array.isArray(info.decorImages)
+          ? info.decorImages
+          : (info.decorImage ? [{ url: info.decorImage }] : []);
+        let importedDecorCount = 0;
+        for (const candidate of decorCandidates) {
+          const candidateUrl = typeof candidate?.url === 'string' ? candidate.url : '';
+          if (!/^https:\/\//i.test(candidateUrl)) continue;
+          try {
+            const decorResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...authHeaders() },
+              body: JSON.stringify({ url: candidateUrl }),
             });
-          } else if (!imageFailure) {
-            imageFailure = decorResult.error || 'تصویر دکور دریافت نشد؛ تصویر برنامه حفظ شد.';
+            if (await confirmSessionExpiry(decorResponse)) return;
+            const decorResult = await decorResponse.json().catch(() => ({}));
+            const decorDataUrl = typeof decorResult.dataUrl === 'string' ? decorResult.dataUrl : '';
+            const decorMediaUrl = typeof decorResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(decorResult.mediaUrl)
+              ? decorResult.mediaUrl : '';
+            const decorReference = decorMediaUrl || decorDataUrl;
+            if (decorResponse.ok && (decorDataUrl.startsWith('data:image/') || decorMediaUrl)) {
+              let added = false;
+              setForm(current => {
+                const existing = Array.isArray(current.images) ? current.images : [];
+                if (existing.includes(decorReference) || existing.length >= 8) return current;
+                added = true;
+                return { ...current, images: [...existing, decorReference] };
+              });
+              if (added) importedDecorCount++;
+            } else if (!imageFailure) {
+              imageFailure = decorResult.error || 'یکی از تصاویر دکور دریافت نشد؛ تصاویر قبلی حفظ شدند.';
+            }
+          } catch {
+            if (!imageFailure) imageFailure = 'دریافت یکی از تصاویر دکور ناموفق بود؛ تصاویر قبلی حفظ شدند.';
           }
-        } catch {
-          if (!imageFailure) imageFailure = 'دریافت تصویر دکور ناموفق بود؛ تصویر برنامه حفظ شد.';
+        }
+        if (decorCandidates.length > importedDecorCount && !imageFailure) {
+          imageFailure = importedDecorCount
+            ? 'بخشی از تصاویر دکور اضافه شد؛ موارد تکراری یا بیش از سقف ۸ تصویر کنار گذاشته شدند.'
+            : 'تصویر دکور جدیدی اضافه نشد؛ ممکن است تصاویر تکراری باشند یا سقف ۸ تصویر تکمیل شده باشد.';
         }
       }
 
@@ -6574,8 +6590,9 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     setImportingUrl(true);
     try {
       let sourceUrl = trimmed;
+      let gallerySourceUrls: string[] = [];
       // Page URLs can also enrich programme metadata. Merge only empty fields,
-      // then import artwork into the gallery selected by the user.
+      // then import all verified decor candidates into the selected gallery.
       if (!trimmed.startsWith('data:image/')) {
         try {
           const infoResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
@@ -6587,12 +6604,19 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           if (await confirmSessionExpiry(infoResponse)) return;
           const infoPayload = await infoResponse.json().catch(() => ({}));
           if (infoResponse.ok && infoPayload.info) {
-            const info = infoPayload.info as Record<string, string>;
-            onMetadata?.(info);
+            const info = infoPayload.info as Record<string, any>;
+            onMetadata?.(info as Record<string, string>);
+            if (imageKind === 'decor' && Array.isArray(info.decorImages)) {
+              gallerySourceUrls = info.decorImages
+                .map((item: any) => typeof item?.url === 'string' ? item.url : '')
+                .filter((value: string) => /^https:\/\//i.test(value));
+            }
             const preferredImage = imageKind === 'decor'
               ? (info.decorImage || info.image)
               : (info.programImage || info.image || info.decorImage);
-            if (typeof preferredImage === 'string' && /^https:\/\//i.test(preferredImage)) {
+            if (gallerySourceUrls.length) {
+              sourceUrl = gallerySourceUrls[0];
+            } else if (typeof preferredImage === 'string' && /^https:\/\//i.test(preferredImage)) {
               sourceUrl = preferredImage;
             } else {
               showToast('اطلاعات برنامه خوانده شد، اما تصویر مناسب برای این بخش پیدا نشد.');
@@ -6633,6 +6657,32 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         }
         return { imageReference: mediaUrl || dataUrl };
       };
+      if (gallerySourceUrls.length > 1) {
+        const currentImages = imagesRef.current;
+        let nextImages = [...currentImages];
+        let addedCount = 0;
+        for (const candidateUrl of gallerySourceUrls) {
+          if (nextImages.length >= MAX_IMAGES) break;
+          try {
+            const outcome = await importViaUrl(candidateUrl);
+            if (outcome.stopped) return;
+            if (outcome.imageReference && !nextImages.includes(outcome.imageReference)) {
+              nextImages = [...nextImages, outcome.imageReference];
+              addedCount++;
+            }
+          } catch {
+            // Keep successfully imported candidates; continue with the rest.
+          }
+        }
+        if (addedCount) {
+          onChange(nextImages);
+          setUrlInput('');
+          showToast('✓ ' + addedCount.toLocaleString('fa-IR') + ' تصویر دکور دریافت شد (' + nextImages.length.toLocaleString('fa-IR') + ' از ' + MAX_IMAGES.toLocaleString('fa-IR') + ')');
+        } else {
+          showToast('تصویر جدیدی اضافه نشد؛ ممکن است تصاویر تکراری باشند یا سقف ۸ تصویر تکمیل شده باشد.');
+        }
+        return;
+      }
       let importOutcome = await importViaUrl(sourceUrl);
       // Metadata resolvers regularly hand out artwork URLs that were later
       // deleted from the CDN (an OMDb poster URL 404s on m.media-amazon.com
