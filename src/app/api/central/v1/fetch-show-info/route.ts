@@ -1115,8 +1115,8 @@ async function fetchWikipediaShowImage(title: string): Promise<string | null> {
  * program link works in the add/edit flow — network sites, news pages, show
  * pages, streaming portals — not just IMDb/Wikipedia.
  */
-async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; description?: string; image?: string; blocked?: boolean }> {
-  const out: { title?: string; description?: string; image?: string; blocked?: boolean } = {};
+async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; description?: string; image?: string; imageAlt?: string; blocked?: boolean }> {
+  const out: { title?: string; description?: string; image?: string; imageAlt?: string; blocked?: boolean } = {};
   if (isPrivateOrReservedHost(pageUrl.hostname)) return { blocked: true };
   const response = await fetchRetry(pageUrl.href, {
     headers: {
@@ -1145,6 +1145,8 @@ async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; descri
   const rawTitle = meta('og:title') || meta('twitter:title');
   const rawDescription = meta('og:description') || meta('twitter:description') || meta('description');
   const rawImage = meta('og:image:secure_url') || meta('og:image') || meta('twitter:image');
+  const rawImageAlt = meta('og:image:alt') || meta('twitter:image:alt');
+  if (rawImageAlt) out.imageAlt = decode(rawImageAlt).slice(0, 500);
   if (rawTitle) {
     const title = decode(rawTitle);
     if (title) out.title = title.slice(0, 300);
