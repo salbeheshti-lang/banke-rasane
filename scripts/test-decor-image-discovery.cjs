@@ -3,12 +3,17 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 
 const route = readFileSync('src/app/api/central/v1/fetch-show-info/route.ts', 'utf8');
+const legacyRoute = readFileSync('src/app/api/fetch-show-info/route.ts', 'utf8');
 const page = readFileSync('src/app/page.tsx', 'utf8');
 
 const start = route.indexOf('async function fetchDecorImage(');
 const end = route.indexOf('\n/**\n * Collect independent', start);
 assert.ok(start >= 0 && end > start, 'decor image discovery function must exist');
 const discovery = route.slice(start, end);
+const legacyStart = legacyRoute.indexOf('async function fetchDecorImage(');
+const legacyEnd = legacyRoute.indexOf('\n/**\n * Collect independent', legacyStart);
+assert.ok(legacyStart >= 0 && legacyEnd > legacyStart, 'legacy decor image discovery function must exist');
+assert.equal(legacyRoute.slice(legacyStart, legacyEnd), discovery, 'legacy and central APIs must use identical decor discovery and poster-separation logic');
 
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
 assert.match(discovery, /imageLooksLikePoster/, 'explicit posters and logos must be rejected');
