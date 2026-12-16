@@ -259,6 +259,9 @@ export async function POST(request: NextRequest) {
     ) || Object.entries(researchFacts).some(([key, value]) =>
       /decor|studio|stage|set/i.test(key) && String(value).length >= 50 && decorEvidenceTextPattern.test(String(value))
     );
+    const decorEvidenceSources = researchSources.filter((source: any) =>
+      /decor|studio|stage|set/i.test(source.type) && source.text.length >= 50 && decorEvidenceTextPattern.test(source.text)
+    );
     const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600));
     // Any populated decor text field or a non-empty decor gallery triggers review.
     // Image presence alone proves only that an image is stored, not what it depicts.
@@ -268,6 +271,13 @@ export async function POST(request: NextRequest) {
     const formatSourceEvidence = researchSources.some((source: any) =>
       /catalogue|wikipedia|international_page_reader|tvmaze|omdb_title_metadata/i.test(source.type) &&
       (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
+    );
+    const formatEvidenceSources = researchSources.filter((source: any) =>
+      /catalogue|wikipedia|international_page_reader|tvmaze|omdb_title_metadata|official_programme_page|official_broadcaster_page/i.test(source.type) &&
+      (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
+    );
+    const operationalCapacitySources = researchSources.filter((source: any) =>
+      /capacity|seating capacity|maximum occupancy|number of seats|audience seats|تعداد صندلی|ظرفیت سالن|گنجایش/i.test(source.text)
     );
     const explicitSegmentLine = /^(?:segments?|recurring segments?|segment order|episode structure|programme structure|program structure|بخش‌های ثابت|بخش‌های تکرارشونده|ترتیب آیتم‌ها)\s*:/im;
     const episodeSampleSource = researchSources.find((source: any) => source.type === 'tvmaze_episode_sample');
@@ -495,7 +505,9 @@ export async function POST(request: NextRequest) {
         const confidence = ['high', 'medium', 'low'].includes(proposal.confidence) ? proposal.confidence : 'low';
         const label = FIELDS.find(([key]) => key === proposal.field)?.[1] || proposal.field;
         if (!proposedValue || !evidence || !rationale || sourceUrls.length === 0) return [];
-        if (DECOR_FIELDS.includes(proposal.field) && !decorSourceEvidence) return [];
+        if (proposal.field === 'format' && !sourceUrls.some((url: string) => formatEvidenceSources.some((source: any) => source.url === url))) return [];
+        if (DECOR_FIELDS.includes(proposal.field) && (!decorSourceEvidence || !sourceUrls.some((url: string) => decorEvidenceSources.some((source: any) => source.url === url)))) return [];
+        if (proposal.field === 'operationalCapacity' && !sourceUrls.some((url: string) => operationalCapacitySources.some((source: any) => source.url === url))) return [];
         return [{ field: proposal.field, label, proposedValue, rationale, evidence, sourceUrls, confidence }];
       });
     const rawReviews = Array.isArray(parsed?.fieldReviews) ? parsed.fieldReviews : [];
