@@ -53,7 +53,10 @@ assert.ok(route.includes('imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES)') && rou
 assert.ok(route.includes('decorImageAssessments') && route.includes('تحلیل بصری تصاویر دکور'), 'the text analysis receives per-image visual findings for cross-image synthesis');
 assert.ok(route.includes('categoryOptions') && route.includes('resolveCanonicalCategoryProposal') && route.includes('option.aliases'), 'category proposals map source-language names and aliases to one unique existing archive category');
 assert.ok(route.includes("SELECT name_fa, aliases FROM custom_genres WHERE is_active = 1"), 'AI category choices come from the active central genre catalogue, not browser-supplied values');
-assert.ok(route.includes('خارج از ژانر تاک‌شو: مسابقه/رئالیتی/مستند') && route.includes('reality television') && route.includes('ریلیتی شو'), 'Reality TV is mapped to the exact existing reality/competition/documentary genre');
+assert.ok(route.includes("'ریلیتی شو / مسابقه'") && route.includes('reality television') && route.includes('Reality Competition'), 'Reality TV is mapped to the exact built-in reality/competition genre');
+assert.ok(route.includes('BUILTIN_CATEGORY_LABELS') && route.includes('databaseCategoryOptions'), 'the analysis API includes built-in archive genres even when the shared custom_genres table is empty');
+assert.ok(route.includes("return 'data:' + dataUrl[1].toLowerCase() + ';base64,' + payload") && route.includes("return 'data:' + responseType + ';base64,' + btoa(binary)"), 'Moondream receives a MIME-qualified base64 data URI rather than raw base64 bytes');
+assert.ok(page.includes('if (categories.some(category => NO_DECOR_CATEGORIES.includes(category))) return false') && !page.includes('NO_DECOR_PREFIXES'), 'reality/competition programmes remain eligible for décor analysis when they have gallery images');
 assert.ok(route.includes('if (!canonicalCategory) return []') && route.includes('proposedValue = canonicalCategory'), 'unknown or ambiguous category labels are rejected and accepted labels are canonicalized');
 assert.ok(route.includes('const hasDecorInput = DECOR_FIELDS.some'), 'existing decor values remain available only for the explanatory no-evidence warning');
 
@@ -79,4 +82,4 @@ assert.match(page, /رفتن به فیلدهای دکور و تصاویر/, 'dec
 assert.match(page, /تحلیل محتوایی و هویت برنامه/ && /تحلیل ساختار و فرمت برنامه/ && /تحلیل دکور و بهره‌برداری/, 'the established report sections remain separately visible');
 assert.doesNotMatch(page, /اعمال گزینه‌های تیک‌خورده به فرم/, 'the report no longer forces users into a global checkbox proposal panel');
 
-console.log('PASS programme-analysis guardrails and provider routing: structure claims require direct evidence; configured DeepSeek is preferred over Workers AI and quota errors are explicit.');
+console.log('PASS programme-analysis guardrails: canonical built-in genres, Reality TV mapping, Moondream data-URI image input, and décor eligibility are enforced.');
