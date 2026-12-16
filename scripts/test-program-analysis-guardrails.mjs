@@ -62,7 +62,7 @@ const pageGenresStart = page.indexOf('const GENRES: Genre[] = [');
 const pageGenresEnd = page.indexOf('];', pageGenresStart);
 assert.ok(builtinStart >= 0 && builtinEnd > builtinStart && pageGenresStart >= 0 && pageGenresEnd > pageGenresStart, 'built-in genre catalogue sources must be explicit');
 const apiBuiltinLabels = [...route.slice(builtinStart, builtinEnd).matchAll(/'([^']+)'/g)].map(match => match[1]).sort();
-const uiBuiltinLabels = [...page.slice(pageGenresStart, pageGenresEnd).matchAll(/nameFa:\\s*'([^']+)'/g)].map(match => match[1]).filter(label => label !== 'دکور برنامه‌ها').sort();
+const uiBuiltinLabels = [...page.slice(pageGenresStart, pageGenresEnd).matchAll(/nameFa:\s*'([^']+)'/g)].map(match => match[1]).filter(label => label !== 'دکور برنامه‌ها').sort();
 assert.deepEqual(apiBuiltinLabels, uiBuiltinLabels, 'analysis category choices must exactly match all existing built-in archive genres, excluding only the technical decor view');
 assert.ok(route.includes("return 'data:' + dataUrl[1].toLowerCase() + ';base64,' + payload") && route.includes("return 'data:' + responseType + ';base64,' + btoa(binary)"), 'Moondream receives a MIME-qualified base64 data URI rather than raw base64 bytes');
 assert.ok(page.includes('if (categories.some(category => NO_DECOR_CATEGORIES.includes(category))) return false') && !page.includes('NO_DECOR_PREFIXES'), 'reality/competition programmes remain eligible for décor analysis when they have gallery images');
