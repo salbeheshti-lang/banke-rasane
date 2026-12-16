@@ -20,8 +20,8 @@ assert.match(page, /bankresaneh_program_analysis_cache_/, 'successful analysis r
 assert.match(page, /sourceInfo: sourceInfo \|\| undefined/, 'programme analysis must receive validated research context');
 assert.match(page, /promptVersion: 'independent-field-research-v1'/, 'the independent research prompt must invalidate stale cached audits');
 assert.match(page, /programAnalysisPreview\.proposedFields/, 'the preview must display independent field proposals');
-assert.match(page, /applySelectedProgramProposals/, 'field proposals must be applied only through an explicit user action');
-assert.match(page, /selectedProgramProposalFields/, 'each proposed field must be individually selectable before applying');
+assert.match(page, /applyProgramAnalysisSection/, 'field proposals must be applied through an explicit per-section user action');
+assert.match(page, /sectionFields: Record<typeof section, string\[\]\>/, 'each section apply action must be restricted to its corresponding form fields');
 assert.match(page, /item\.sourceUrls/, 'each displayed proposal must expose its source links');
 assert.match(assistant, /payload\.length > 24000/, 'the endpoint must enforce a bounded research payload');
 assert.match(assistant, /evidenceFields\.has\(field\)/, 'the endpoint must reject suggestions without field-specific evidence');
