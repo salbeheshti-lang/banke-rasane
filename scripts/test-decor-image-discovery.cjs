@@ -31,6 +31,9 @@ assert.ok(route.includes('studio interior set materials colors audience seating 
 assert.ok(route.includes("item.topic === 'decor'") && route.includes("item.topic === 'format'") && route.includes('.slice(0, 12)'), 'format and decor search leads must be prioritized for page inspection instead of only taking the first general results');
 assert.match(route, /visibleText = decode\(html/, 'source-page visible body text must be extracted in addition to share metadata');
 assert.match(discovery, /page\.text/, 'decor candidates must be checked against the source page body when image metadata is sparse');
+assert.match(discovery, /inspectedImageSourcePages >= 6/, 'source-page verification must be bounded so image search cannot fan out without limit');
+assert.match(discovery, /page\.title \|\| ''\).*page\.description/, 'poster detection must inspect publisher page metadata as well as image filename and alt text');
+assert.ok(route.includes("topic: programmeFormatSection || programmeFormat ? 'format' : 'general'"), 'Wikipedia format-section evidence must survive source prioritization');
 assert.ok(discovery.includes(String.raw`/<a\b[^>]*class=["'][^"']*\biusc\b`), 'Bing image cards must be matched with real word-boundary regexes');
 assert.ok(discovery.includes(String.raw`tag.match(/\bm=["']`), 'Bing image metadata attributes must be parsed with a real word-boundary regex');
 assert.ok(discovery.includes(String.raw`let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b`), 'studio/set context must be checked using working word boundaries');
