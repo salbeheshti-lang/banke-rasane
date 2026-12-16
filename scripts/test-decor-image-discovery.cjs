@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
 
 const route = readFileSync('src/app/api/central/v1/fetch-show-info/route.ts', 'utf8');
 const page = readFileSync('src/app/page.tsx', 'utf8');
