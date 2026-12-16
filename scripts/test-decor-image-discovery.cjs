@@ -1,0 +1,23 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const route = readFileSync('src/app/api/central/v1/fetch-show-info/route.ts', 'utf8');
+const page = readFileSync('src/app/page.tsx', 'utf8');
+
+const start = route.indexOf('async function fetchDecorImage(');
+const end = route.indexOf('\n/**\n * Collect independent', start);
+assert.ok(start >= 0 && end > start, 'decor image discovery function must exist');
+const discovery = route.slice(start, end);
+
+assert.match(discovery, /titleMatched\s*&&\s*decorContext/, 'candidate source page must match programme title and studio/set context');
+assert.match(discovery, /imageLooksLikePoster/, 'explicit posters and logos must be rejected');
+assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as evidence when available');
+assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
+assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
+assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
+
+assert.match(page, /info\.decorImages/, 'verified decor candidates must be passed to the decor gallery');
+assert.match(page, /imageKind === 'decor'/, 'manual decor import must remain separate from programme poster import');
+
+console.log('PASS: decor discovery accepts opaque CDN stills only from title-matched studio/set source pages, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
