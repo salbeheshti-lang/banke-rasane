@@ -5677,6 +5677,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast(imageFailure);
       } else if (info.titleMismatch) {
         showToast(`لینک IMDb مربوط به «${info.detectedTitle}» است؛ عنوان «${info.title}» حفظ شد و تصویر از منبع رسمی دریافت شد.`);
+      } else if (canAnalyzeDecor(updated) && !Array.isArray(info.decorImages) && !info.decorImage) {
+        showToast('اطلاعات برنامه دریافت شد؛ اما عکس دکور قابل‌استناد پیدا نشد. فیلدهای دکور را از بخش دستیار تحلیل بررسی کن.');
       } else {
         showToast(t('add.autoFetchSuccess'));
       }
