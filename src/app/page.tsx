@@ -702,9 +702,8 @@ function adjustColor(hex: string, amount: number): string {
 // Gallery images (URL, data URL, or uploaded /program-images path) take priority,
 // then dedicated programme artwork, then the database-backed image endpoint.
 // Decor classification and login state must never suppress an existing image.
-function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
+function getShowThumbnail(show: TalkShow, preferDecor = false): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
-
   const isRenderableImage = (value: unknown): value is string =>
     typeof value === 'string' && (
       /^https?:\/\//i.test(value) ||
@@ -712,11 +711,21 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
       /^\/api\/media\/[0-9a-f-]{36}$/i.test(value) ||
       /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
     );
+  const decorImages = Array.isArray(show.images) ? show.images : [];
+  const programmeImages = Array.isArray(show.programImages) ? show.programImages : [];
 
-  // Explicit programme posters/imports always win on programme cards.
-  // Choose the newest item so a new IMDb/Wikipedia image replaces older artwork.
-  const cardImages = Array.isArray(show.programImages) ? show.programImages : [];
-  const latestProgramImage = [...cardImages].reverse().find(isRenderableImage);
+  // In the Decor genre, show the selected decor/studio image first.
+  if (preferDecor) {
+    const selectedDecorImage = decorImages.find(isRenderableImage);
+    if (selectedDecorImage) return { ...thumb, image: resolveMediaReference(selectedDecorImage) };
+    // If no decor photo exists, use the selected programme poster instead.
+    const posterFallback = programmeImages.find(isRenderableImage);
+    if (posterFallback) return { ...thumb, image: resolveMediaReference(posterFallback) };
+    return { ...thumb, image: null };
+  }
+
+  // Other genres retain programme-artwork-first behavior.
+  const latestProgramImage = [...programmeImages].reverse().find(isRenderableImage);
   if (latestProgramImage) {
     const revision = Number(show.imageUpdatedAt || 0);
     const image = revision && !/^data:image\//i.test(latestProgramImage)
@@ -724,24 +733,12 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
       : latestProgramImage;
     return { ...thumb, image: resolveMediaReference(image) };
   }
-
-  // The database-backed programme image is also programme artwork.
-  // Login controls editing, not whether visitors can see catalogue covers.
   if (show.decorIncluded !== true && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
     const cacheBuster = encodeURIComponent(String(show.imageUpdatedAt || show.imageSource || '0'));
-    // NOTE: the query string must be part of the path passed to getApiUrl —
-    // appending '?v=' after the call produced URLs like
-    //   /api/image/3?XTransformPort=3002?v=0
-    // behind preview gateways (a second '?' instead of '&'), which the
-    // gateway refused with 502, breaking every BLOB-backed card image.
     return { ...thumb, image: getShowImageUrl(show.num, cacheBuster) };
   }
-
-  // Decor/studio gallery images are fallback only when no programme artwork exists.
-  const galleryImages = show.decorIncluded !== true && Array.isArray(show.images) ? show.images : [];
-  const latestGalleryImage = [...galleryImages].reverse().find(isRenderableImage);
+  const latestGalleryImage = [...decorImages].reverse().find(isRenderableImage);
   if (latestGalleryImage) return { ...thumb, image: resolveMediaReference(latestGalleryImage) };
-
   return { ...thumb, image: null };
 }
 
@@ -4297,7 +4294,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, isFavorite, on
   onClick: () => void;
   genre?: Genre | null;
 }) {
-  const thumb = getShowThumbnail(show);
+  const thumb = getShowThumbnail(show, genre?.id === 'decor');
   // Section-specific tags derived from the genre (fallback to decor's style/size/viewers).
   const genreTags = renderGenreTags(show, genre);
   // User-defined tags on the show itself (purple badges).
@@ -4533,7 +4530,7 @@ function ProgramListRow({ show, selectionMode, selected, isUploaded, isFavorite,
   onClick: () => void;
   genre?: Genre | null;
 }) {
-  const thumb = getShowThumbnail(show);
+  const thumb = getShowThumbnail(show, genre?.id === 'decor');
   const genreTags = renderGenreTags(show, genre);
   const userTags = show.tags && show.tags.length > 0 ? show.tags : [];
   return (
@@ -6857,23 +6854,25 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                   {imageKind === 'program' ? 'کاور انتخاب‌شده' : 'اولویت کاور'}
                 </span>
               )}
-              {imageKind === 'program' && (
-                <button
-                  type="button"
-                  onClick={() => selectAsCover(idx)}
-                  disabled={idx === 0}
-                  className="absolute bottom-1 right-1 text-[10px] px-2 py-1 rounded-md font-bold"
-                  style={{
-                    background: idx === 0 ? '#10b981' : 'rgba(7, 63, 59, 0.94)',
-                    color: 'white',
-                    border: '1px solid rgba(255,255,255,0.65)',
-                    cursor: idx === 0 ? 'default' : 'pointer',
-                  }}
-                  title={idx === 0 ? 'این تصویر کاور انتشار است' : 'انتخاب این تصویر به‌عنوان کاور انتشار'}
-                >
-                  {idx === 0 ? 'کاور انتشار' : 'انتخاب کاور'}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => selectAsCover(idx)}
+                disabled={idx === 0}
+                className="absolute bottom-1 right-1 text-[10px] px-2 py-1 rounded-md font-bold"
+                style={{
+                  background: idx === 0 ? '#10b981' : 'rgba(7, 63, 59, 0.94)',
+                  color: 'white',
+                  border: '1px solid rgba(255,255,255,0.65)',
+                  cursor: idx === 0 ? 'default' : 'pointer',
+                }}
+                title={idx === 0
+                  ? (imageKind === 'decor' ? 'این تصویر اولویت کاور ژانر دکور است' : 'این تصویر کاور جایگزین است')
+                  : (imageKind === 'decor' ? 'انتخاب این تصویر به‌عنوان کاور ژانر دکور' : 'انتخاب این تصویر به‌عنوان کاور جایگزین')}
+              >
+                {idx === 0
+                  ? (imageKind === 'decor' ? 'کاور دکور' : 'کاور جایگزین')
+                  : (imageKind === 'decor' ? 'انتخاب کاور دکور' : 'انتخاب کاور')}
+              </button>
               {programLogo === img && (
                 <span
                   className="absolute bottom-1 right-1 text-[10px] px-2 py-1 rounded-md font-bold"
