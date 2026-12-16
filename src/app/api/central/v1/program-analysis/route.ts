@@ -545,6 +545,25 @@ export async function POST(request: NextRequest) {
         confidence, suggestion,
       }];
     });
+    const modelFieldReviewCount = fieldReviews.length;
+    // Keep the established 13-field report shape even when Llama omits or
+    // emits non-Persian field reviews. These rows are explicitly marked as
+    // incomplete and never create an actionable proposal or form mutation.
+    for (const [field, label] of FIELDS) {
+      if (fieldReviews.some((review: any) => review.field === field)) continue;
+      const currentValue = safeText(current[field], 500);
+      fieldReviews.push({
+        field,
+        label,
+        analysis: currentValue
+          ? 'مقدار ثبت‌شده در فرم «' + currentValue + '» است؛ اما پاسخ مدل برای این فیلد ارزیابی مستقل و مستند برنگرداند. این مقدار صرفاً snapshot فرم است.'
+          : 'این فیلد در فرم خالی است و پاسخ مدل برای آن ارزیابی مستقل و مستند برنگرداند.',
+        strengths: [],
+        issues: ['پاسخ مدل برای این فیلد ناقص است؛ تا دریافت شواهد مستقل، پیشنهاد قابل‌اعمالی وجود ندارد.'],
+        confidence: 'low',
+        suggestion: '',
+      });
+    }
     const cleanNarrative = (value: unknown, limit: number, options: { requireDecor?: boolean; requireFormat?: boolean } = {}) => {
       const text = sanitizeNarrative(value, limit);
       if (!text || copiesSourceText(text, sourceValues)) return '';
@@ -587,6 +606,7 @@ export async function POST(request: NextRequest) {
           !/گسترش موضوعات|افزایش تعامل در شبکه‌های اجتماعی|دعوت از مهمانان بیشتر/i.test(value) &&
           (decorSourceEvidence || !hasUnsupportedDecorClaim(value))).slice(0, 5) : [];
     const warnings = [
+      ...(modelFieldReviewCount < FIELDS.length ? ['مدل برای ' + (FIELDS.length - modelFieldReviewCount) + ' فیلد از ۱۳ فیلد، بررسی جزئی برنگرداند؛ ردیف‌های آن‌ها با وضعیت ناقص مشخص شده‌اند و پیشنهاد قابل‌اعمال ندارند.'] : []),
       ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 400), current as Record<string, unknown>)).filter(Boolean) : []),
       ...(!decorSourceEvidence ? [hasDecorInput ? 'فقط مقادیر فرم درباره دکور دریافت شد؛ چون منبع مستقل درباره استودیو یا صحنه وجود ندارد، صحت این مقادیر و کارکرد طراحی آن‌ها قابل ارزیابی نیست.' : 'اطلاعات مستند درباره دکور و طراحی صحنه در ورودی یا منابع پیدا نشد؛ بنابراین ارزیابی دکور انجام نشد.'] : []),
       ...(!hasFormatEvidence ? ['اطلاعات کافی درباره ترتیب بخش‌ها و سازوکار اجرای برنامه برای تحلیل ساختار در دسترس نیست.'] : []),
@@ -599,7 +619,7 @@ export async function POST(request: NextRequest) {
     if (containsCjkText(outputText)) {
       throw new Error('AI_NON_PERSIAN_OUTPUT_UNSANITIZED');
     }
-    if (fieldReviews.length === 0 && proposedFields.length === 0 && !overview && !identityAssessment && !formatAssessment && !coherenceAssessment && !productionAssessment && recommendations.length === 0) {
+    if (modelFieldReviewCount === 0 && proposedFields.length === 0 && !overview && !identityAssessment && !formatAssessment && !coherenceAssessment && !productionAssessment && recommendations.length === 0) {
       return NextResponse.json({ error: 'مدل نتوانست از اطلاعات فعلی تحلیل مستدل و قابل استفاده‌ای ارائه کند؛ اطلاعات برنامه تغییر نکرد.' }, { status: 422 });
     }
     const suggestions = Object.fromEntries(fieldReviews.filter(item => item.suggestion).map(item => [item.field, item.suggestion]));
