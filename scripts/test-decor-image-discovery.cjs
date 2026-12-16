@@ -16,6 +16,13 @@ assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as 
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
 assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
+assert.match(discovery, /images\\/search/, 'decor discovery must query image search, not only page-share posters');
+assert.match(discovery, /metadata\\.murl/, 'image search must use the actual image URL');
+assert.match(discovery, /metadata\\.purl/, 'image search must retain the publisher/source page URL');
+
+const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
+assert.match(analysis, /international_page_metadata/, 'inspected title-matched pages must be eligible evidence for field analysis');
+assert.match(analysis, /hasEpisodeSampleEvidence/, 'episode samples must enable cautious format analysis');
 
 assert.match(page, /info\.decorImages/, 'verified decor candidates must be passed to the decor gallery');
 assert.match(page, /imageKind === 'decor'/, 'manual decor import must remain separate from programme poster import');
