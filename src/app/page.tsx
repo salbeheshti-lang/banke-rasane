@@ -5137,15 +5137,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       name: '',
       category: presetCategory || '',
       source: '',
-      size: 'متوسط/استاندارد',
-      viewers: 'بدون تماشاگر',
-      style: 'مدرن',
+      size: '',
+      viewers: '',
+      style: '',
       effects: 'ترکیبی',
-      layout: 'پنل/میزگرد',
+      layout: '',
       elements: '',
       materials: '',
       colors: '',
-      lighting: 'خنثی',
+      lighting: '',
       summary: '',
       descriptionFa: '',
       operationalCapacity: '',
@@ -5498,9 +5498,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (info.description && !updated.descriptionFa) {
         const cleanDescription = normalizePersianDisplay(info.description);
         updated.descriptionFa = cleanDescription;
-        if (!updated.summary) updated.summary = cleanDescription.substring(0, 200);
       }
       if (info.country && !updated.country) updated.country = info.country;
+      if (info.country && updated.summary && normalizeTitle(updated.summary) === normalizeTitle(info.country)) updated.summary = '';
       if (info.format) updated.isFilm = Boolean(info.isFilm);
       // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
@@ -5842,11 +5842,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
+  const goToProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
+    const targetId = section === 'content' ? 'program-content-fields' : section === 'format' ? 'program-format-fields' : 'program-decor-fields';
+    document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
   const applyProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
     const sectionFields: Record<typeof section, string[]> = {
-      content: ['name', 'descriptionFa', 'summary', 'category', 'source', 'country'],
+      content: ['name', 'descriptionFa', 'category', 'source', 'country'],
       format: ['format'],
-      decor: ['style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity'],
+      decor: ['style', 'layout', 'elements', 'materials', 'colors', 'summary', 'operationalCapacity'],
     };
     const allowed = new Set(sectionFields[section]);
     const selectedItems = (programAnalysisPreview?.proposedFields || [])
@@ -6053,9 +6058,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 <div className="space-y-2">
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل محتوایی و هویت برنامه</h6>
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.identityAssessment}</p>
-                  {programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','category','source','country'].includes(item.field)) && (
+                  <button type="button" onClick={() => goToProgramAnalysisSection('content')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای اطلاعات محتوایی</button>
+                  {programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','category','source','country'].includes(item.field)) && (
                     <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
-                      {programAnalysisPreview.proposedFields.filter(item => ['name','descriptionFa','summary','category','source','country'].includes(item.field)).map(item => (
+                      {programAnalysisPreview.proposedFields.filter(item => ['name','descriptionFa','category','source','country'].includes(item.field)).map(item => (
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
                           <strong>{item.label}</strong>: {item.proposedValue}
                           <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
@@ -6071,6 +6077,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 <div className="space-y-2">
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل ساختار و فرمت برنامه</h6>
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.formatAssessment}</p>
+                  <button type="button" onClick={() => goToProgramAnalysisSection('format')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلد ساختار برنامه</button>
                   {programAnalysisPreview.proposedFields.some(item => item.field === 'format') && (
                     <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
                       {programAnalysisPreview.proposedFields.filter(item => item.field === 'format').map(item => (
@@ -6089,15 +6096,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 <div className="space-y-2">
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>انسجام اطلاعات</h6>
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.coherenceAssessment}</p>
+                  <button type="button" onClick={() => goToProgramAnalysisSection('content')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای مرتبط</button>
                 </div>
               )}
               {programAnalysisPreview.productionAssessment && (
                 <div className="space-y-2">
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل دکور و بهره‌برداری</h6>
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.productionAssessment}</p>
-                  {programAnalysisPreview.proposedFields.some(item => ['style','layout','elements','materials','colors','operationalCapacity'].includes(item.field)) && (
+                  <button type="button" onClick={() => goToProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای دکور و تصاویر</button>
+                  {programAnalysisPreview.proposedFields.some(item => ['style','layout','elements','materials','colors','summary','operationalCapacity'].includes(item.field)) && (
                     <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
-                      {programAnalysisPreview.proposedFields.filter(item => ['style','layout','elements','materials','colors','operationalCapacity'].includes(item.field)).map(item => (
+                      {programAnalysisPreview.proposedFields.filter(item => ['style','layout','elements','materials','colors','summary','operationalCapacity'].includes(item.field)).map(item => (
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
                           <strong>{item.label}</strong>: {item.proposedValue}
                           <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
@@ -6223,8 +6232,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           )}
         </div>
 
+        <div id="program-format-fields" className="sm:col-span-2">
+        </div>
         <FormField label="نام برنامه *" value={form.name || ''} onChange={v => setForm({ ...form, name: v })} placeholder="مثلاً: BBC Breakfast" />
-        <FormField label="ساختار برنامه (یک ساختار اصلی)" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و...؛ همچنین گزارش، مصاحبه، مناظره و ویدئوپادکست" />
         <MultiTagField label="موضوع‌ها" values={form.topicTags || []} onChange={values => setForm({ ...form, topicTags: values })} placeholder="موضوع را بنویسید و Enter بزنید؛ مثل تاریخی، سیاسی، اجتماعی" />
         <MultiTagField label="هدف و کارکرد" values={form.purposeTags || []} onChange={values => setForm({ ...form, purposeTags: values })} placeholder="هدف را بنویسید و Enter بزنید؛ مثل آموزشی، فرهنگ‌سازی، مواسات" />
         <MultiTagField label="ویژگی‌ها" values={form.featureTags || []} onChange={values => setForm({ ...form, featureTags: values })} placeholder="ویژگی را بنویسید و Enter بزنید؛ مثل پخش زنده، مناسبتی، رصد عمیق" />
@@ -6236,7 +6246,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div id="program-decor-fields" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormSelect
             label="دسته‌بندی"
             value={cleanReportCategory(form.category || '')}
@@ -6314,7 +6324,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         {/* Persian description */}
-        <div>
+        <div id="program-content-fields">
           <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه (فارسی)</label>
           <textarea
             value={normalizePersianDisplay(form.descriptionFa || '')}
