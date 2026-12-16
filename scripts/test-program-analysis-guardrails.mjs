@@ -33,6 +33,10 @@ assert.match(route, /const fieldStatus = Object\.fromEntries\(FIELDS\.map/, 'the
 assert.match(route, /وضعیت تکمیل تمام ۱۳ فیلد آرشیو/, 'empty archive fields are explicitly sent as independent research targets');
 assert.match(route, /fieldReviews را برای هر ۱۳ فیلد فهرست‌شده جداگانه تولید کن/, 'the report reviews all 13 fields, including fields that are currently empty');
 assert.match(route, /!FIELDS\.some\(\(\[key\]\) => key === review\.field\)/, 'field review results are no longer discarded merely because the corresponding form field is empty');
+assert.match(route, /const modelFieldReviewCount = fieldReviews\.length/, 'the report must distinguish model-authored reviews from transparent fallback rows');
+assert.match(route, /for \(const \[field, label\] of FIELDS\)/, 'the report must always render all 13 archive fields');
+assert.match(route, /پاسخ مدل برای این فیلد ناقص است/, 'omitted model reviews must be clearly marked incomplete and non-actionable');
+assert.match(route, /modelFieldReviewCount === 0/, 'fallback rows alone must never disguise a completely empty model response');
 assert.match(route, /مقدار فعلی فرم هرگز شاهد صحت یا مبنای پیشنهاد نیست/, 'current form values must not steer independent field research');
 assert.match(route, /allowedSourceUrls/, 'each actionable proposal must cite an exact URL from the retrieved research bundle');
 assert.match(route, /formatEvidenceSources/, 'format proposals must cite a source with explicit programme-format evidence');
