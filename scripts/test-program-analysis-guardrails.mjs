@@ -54,6 +54,10 @@ assert.ok(route.includes('const decorEvidenceTextPattern = /\\b(?:'), 'English d
 assert.match(route, /const hasDecorEvidence = decorSourceEvidence \|\| decorImageEvidence/, 'decor analysis requires independent source evidence or a successfully inspected gallery image');
 assert.ok(route.includes("@cf/moondream/moondream3.1-9B-A2B") && route.includes('ai.binding.run(VISION_MODEL') && route.includes("task: 'query'"), 'decor photos are sent to a real Cloudflare Workers AI vision model');
 assert.ok(route.includes('resolveDecorImageInput') && route.includes('media_objects') && route.includes('presignB2'), 'vision analysis resolves only authenticated central media IDs or validated image data URLs');
+assert.ok(route.includes("task: 'caption'") && route.includes('caption_length: \'long\''), 'an empty visual query response gets one dedicated long-caption fallback');
+assert.ok(route.includes('value?.result?.answer') && route.includes('value?.data?.answer'), 'vision response parsing accepts direct and nested Workers AI response envelopes');
+assert.ok(route.includes('هر دو روش پرسش بصری و توصیف جایگزین') && route.includes('دسترسی B2 باید بررسی شود'), 'image failures report actionable per-image storage, access or model diagnostics');
+assert.ok(route.includes('توصیف جایگزین تصویر (حالت caption') && route.includes('تحلیل بصری تصویر (حالت query)'), 'the report distinguishes detailed visual analysis from fallback captions');
 assert.ok(route.includes('imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES)') && route.includes('MAX_DECOR_ANALYSIS_IMAGES = 8'), 'visual analysis is bounded to eight decor images');
 assert.ok(route.includes('decorImageAssessments') && route.includes('تحلیل بصری تصاویر دکور'), 'the text analysis receives per-image visual findings for cross-image synthesis');
 assert.ok(route.includes('categoryOptions') && route.includes('resolveCanonicalCategoryProposal') && route.includes('option.aliases'), 'category proposals map source-language names and aliases to one unique existing archive category');
