@@ -185,7 +185,7 @@ assert.ok(centralProgramAnalysisRoute.includes("source?.type === 'tvmaze_episode
 assert.ok(centralProgramAnalysisRoute.includes('episodeSampleCount >= 6 && episodeSampleSeasonCount >= 2') && centralProgramAnalysisRoute.includes('هر الگوی تکرارشونده فقط قرینه') && centralProgramAnalysisRoute.includes('به‌معنای تأیید rundown'), 'Episode-derived structure is qualified as a tentative multi-season pattern rather than a confirmed official rundown');
 
 
-assert.ok(page.includes('onClick={handleProgramAnalysis}') && page.includes('setProgramAnalysisPreview') && page.includes('approveProgramAnalysis') && page.includes('تأیید و انتقال به فیلد دائمی') && page.includes('نتیجه فقط با تأیید شما ثبت می‌شود'), 'Unified programme analysis shows a full review preview and requires explicit approval before saving to the permanent analysis field');
+assert.ok(page.includes('onClick={handleProgramAnalysis}') && page.includes('setProgramAnalysisPreview') && page.includes('approveProgramAnalysis') && page.includes('ثبت گزارش کامل در فیلد «تحلیل برنامه»') && page.includes('نتیجه فقط با تأیید شما ثبت می‌شود'), 'Sectioned programme analysis shows a full review preview and requires explicit approval before saving to the permanent analysis field');
 
 
 
