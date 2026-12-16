@@ -492,15 +492,15 @@ export async function POST(request: NextRequest) {
     // of spending quota on a second repair request.
     const nonPersianOutputRecovered = containsCjkText(parsed);
     if (nonPersianOutputRecovered) parsed = stripCjkText(parsed);
-    const allowedSourceUrls = new Set(researchSources.map((source: any) => source.url).filter(Boolean));
+    const allowedSourceUrls = new Set<string>(researchSources.map((source: any) => source.url).filter((url: unknown): url is string => typeof url === 'string' && !!url));
     const proposedFields = (Array.isArray(parsed?.proposedFields) ? parsed.proposedFields : [])
       .flatMap((proposal: any) => {
         if (!proposal || !FIELDS.some(([key]) => key === proposal.field)) return [];
         const proposedValue = safeText(proposal.proposedValue, 1800);
         const evidence = safeText(proposal.evidence, 700);
         const rationale = safeText(proposal.rationale, 900);
-        const sourceUrls = Array.isArray(proposal.sourceUrls)
-          ? [...new Set(proposal.sourceUrls.map((url: unknown) => safeText(url, 500)).filter((url: string) => allowedSourceUrls.has(url)))].slice(0, 4)
+        const sourceUrls: string[] = Array.isArray(proposal.sourceUrls)
+          ? Array.from(new Set<string>(proposal.sourceUrls.map((url: unknown) => safeText(url, 500)).filter((url: string) => allowedSourceUrls.has(url)))).slice(0, 4)
           : [];
         const confidence = ['high', 'medium', 'low'].includes(proposal.confidence) ? proposal.confidence : 'low';
         const label = FIELDS.find(([key]) => key === proposal.field)?.[1] || proposal.field;
