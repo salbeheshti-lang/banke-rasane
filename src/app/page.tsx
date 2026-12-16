@@ -5401,7 +5401,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     const rankedSources = Array.isArray(info?.research?.sources)
       ? [...info.research.sources].sort((a: any, b: any) => sourceRank(a) - sourceRank(b))
       : [];
-    const sources = rankedSources.slice(0, 10).map((source: any) => ({
+    const sources = rankedSources.slice(0, 14).map((source: any) => ({
       type: String(source?.type || 'unknown').slice(0, 80),
       topic: String(source?.topic || '').slice(0, 40),
       url: String(source?.url || '').slice(0, 1500),
