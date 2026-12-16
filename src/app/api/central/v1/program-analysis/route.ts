@@ -624,7 +624,7 @@ export async function POST(request: NextRequest) {
     const message = error instanceof Error ? error.message : '';
     console.error('[program-analysis] Programme analysis failed', message);
     if (message === 'AI_DEEPSEEK_KEY_MISSING') {
-      return NextResponse.json({ error: 'کلید DeepSeek در محیط اجرای سرور تنظیم نشده است؛ هیچ مدل جایگزینی اجرا نشد.', code: message, provider: 'deepseek' },
+      return NextResponse.json({ error: 'کلید DeepSeek در محیط اجرای سرور تنظیم نشده است؛ هیچ مدل جایگزینی اجرا نشد.', code: message, provider: 'none', attemptedProvider: 'deepseek' },
         { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
     }
     if (message === 'AI_DEEPSEEK_AUTH_FAILED') {
