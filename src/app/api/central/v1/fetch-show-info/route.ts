@@ -831,10 +831,13 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     const existingIndex = sources.findIndex(item => item.url === source.url);
     if (existingIndex >= 0) {
       const existing = sources[existingIndex];
-      const strength = (item: any) =>
-        item?.type === 'international_page_metadata' || item?.type === 'wikipedia' || item?.type === 'tv_catalogue' ? 3
+      const strength = (item: any) => {
+        const typeStrength = item?.type === 'international_page_metadata' || item?.type === 'wikipedia' || item?.type === 'tv_catalogue' ? 3
           : /decor_image_candidate|wikimedia_commons_decor/.test(String(item?.type || '')) ? 2
             : item?.type === 'international_web_search' ? 1 : 2;
+        const topicStrength = item?.topic === 'decor' ? 3 : item?.topic === 'format' ? 2 : 0;
+        return typeStrength * 10 + topicStrength;
+      };
       const preferred = strength(source) > strength(existing) ? source : existing;
       const secondary = preferred === source ? existing : source;
       sources[existingIndex] = {
@@ -1185,14 +1188,21 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
 
   // Prefer sources whose page metadata was actually read over search-result
   // snippets. This keeps the strongest evidence inside the assistant payload.
-  const prioritizedSources = [...new Map([
+  const orderedSources = [
     ...sources.filter(source => source.topic === 'decor' && source.type !== 'international_web_search'),
     ...sources.filter(source => source.topic === 'format' && source.type !== 'international_web_search'),
     ...sources.filter(source => source.type !== 'international_web_search'),
     ...sources.filter(source => source.topic === 'decor' && source.type === 'international_web_search'),
     ...sources.filter(source => source.topic === 'format' && source.type === 'international_web_search'),
     ...sources.filter(source => source.type === 'international_web_search' && source.topic === 'general'),
-  ].map(source => [source.url, source])).values()];
+  ];
+  const prioritizedSources: any[] = [];
+  const prioritizedUrls = new Set<string>();
+  for (const source of orderedSources) {
+    if (!source?.url || prioritizedUrls.has(source.url)) continue;
+    prioritizedUrls.add(source.url);
+    prioritizedSources.push(source);
+  }
   facts.webSearchCount = String(sources.filter(source => ['international_web_search', 'ai_web_search'].includes(source.type)).length);
   facts.webSearchProvider = 'Bing RSS + TVmaze + Wikipedia + Wikidata';
   facts.researchScope = 'international_external_sources_only';
