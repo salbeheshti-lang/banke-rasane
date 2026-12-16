@@ -475,6 +475,7 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
   // must both be present in file metadata or inspected page metadata.
   const candidates: Array<{ url: string; sourceUrl: string; description: string }> = [];
   const seen = new Set<string>();
+  let inspectedImageSourcePages = 0;
   const addCandidate = (candidate: { url: string; sourceUrl: string; description: string } | null) => {
     if (!candidate || candidates.length >= 8 || seen.has(candidate.url)) return;
     seen.add(candidate.url);
@@ -554,6 +555,8 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
             let titleMatched = tokens.every(token => metadataNormalized.includes(token));
             let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b|استودیو|دکور|صحنه|تماشاگر/i.test(metadataText);
             if (!titleMatched || !decorContext) {
+              if (inspectedImageSourcePages >= 6) continue;
+              inspectedImageSourcePages += 1;
               page = await scrapeGenericPage(sourceUrl);
               const pageEvidence = [page.title, page.description, page.text].filter(Boolean).join(' ');
               const combinedEvidence = metadataText + ' ' + pageEvidence;
@@ -563,7 +566,7 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
             const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b|پوستر|لوگو/i.test(
-              metadataText + ' ' + String(page.imageAlt || '') + ' ' + imagePath
+              metadataText + ' ' + String(page.imageAlt || '') + ' ' + String(page.title || '') + ' ' + String(page.description || '') + ' ' + imagePath
             );
             if (!titleMatched || !decorContext || posterLike) continue;
             addCandidate({
@@ -622,7 +625,7 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
             // studio/set context instead; reject explicitly poster/logo artwork.
             let imagePath = '';
             try { imagePath = decodeURIComponent(new URL(page.image).pathname); } catch { return null; }
-            const imageEvidenceText = String(page.imageAlt || '') + ' ' + imagePath;
+            const imageEvidenceText = String(page.imageAlt || '') + ' ' + String(page.title || '') + ' ' + String(page.description || '') + ' ' + imagePath;
             const imageLooksLikePoster = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b|پوستر|لوگو/i.test(imageEvidenceText);
             if (!titleMatched || !decorContext || imageLooksLikePoster) return null;
             const image = new URL(page.image);
