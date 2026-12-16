@@ -5467,7 +5467,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: canAnalyzeDecor(form) }),
+        // Fetch decor candidates independently of stale form state. The fetched
+        // programme type below decides whether they may be added to its decor gallery.
+        body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: true }),
       });
       const metadataDurationMs = Date.now() - metadataStartedAt;
       const data = await res.json().catch(() => ({}));
@@ -5527,7 +5529,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // decorImage belongs in the decor gallery; otherwise keep it visible on
       // archive cards by storing it in programImages.
       const hasDecorGalleryCandidates = Array.isArray(info.decorImages) && info.decorImages.length > 0;
-      const isDecorArtwork = !info.programImage && !!info.decorImage && canAnalyzeDecor(form) && !hasDecorGalleryCandidates;
+      const isDecorArtwork = !info.titleMismatch && !info.programImage && !!info.decorImage && canAnalyzeDecor(updated) && !hasDecorGalleryCandidates;
       // If the metadata parser did not expose an image, pass the original page URL
       // to the image resolver. It can extract og:image/twitter:image or use the
       // provider-specific Wikipedia/Commons/IMDb resolver. Never do this for a
@@ -5622,7 +5624,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
       // Import every verified decor candidate into the decor gallery.
       // Keep the programme poster separate and respect the eight-image limit.
-      if (canAnalyzeDecor(form)) {
+      if (!info.titleMismatch && canAnalyzeDecor(updated)) {
         const decorCandidates = Array.isArray(info.decorImages)
           ? info.decorImages
           : (info.decorImage ? [{ url: info.decorImage }] : []);
