@@ -276,7 +276,7 @@ export async function POST(request: NextRequest) {
         })).filter((option: { value: string }) => option.value).slice(0, 100)
       : [];
     const decorImageRefs = Array.isArray(current.decorImageRefs)
-      ? current.decorImageRefs.filter((value: unknown): value is string => typeof value === 'string' && value.trim()).slice(0, MAX_DECOR_ANALYSIS_IMAGES)
+      ? current.decorImageRefs.filter((value: unknown): value is string => typeof value === 'string' && !!value.trim()).slice(0, MAX_DECOR_ANALYSIS_IMAGES)
       : [];
     const hasDecorImage = current.hasDecorImage === true || decorImageRefs.length > 0;
     const availableFields = FIELDS.filter(([key]) => {
