@@ -241,13 +241,19 @@ export async function POST(request: NextRequest) {
     };
     const researchSources = (Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [])
       .slice()
-      .sort((a: any, b: any) => Number(b?.type === 'tvmaze_episode_sample') - Number(a?.type === 'tvmaze_episode_sample'))
-      .slice(0, 8)
+      .sort((a: any, b: any) => {
+        const rank = (source: any) => source?.topic === 'decor' ? 0
+          : source?.topic === 'format' ? 1
+            : source?.type === 'tvmaze_episode_sample' ? 2 : 3;
+        return rank(a) - rank(b);
+      })
+      .slice(0, 10)
       .map((source: any) => ({
         type: safeText(source?.type, 80),
+        topic: safeText(source?.topic, 40),
         title: safeText(source?.title, 220),
         url: safeText(source?.url, 500),
-        text: safeText(source?.text, source?.type === 'tvmaze_episode_sample' ? 7000 : 1800),
+        text: safeText(source?.text, source?.type === 'tvmaze_episode_sample' ? 7000 : 3000),
       }))
       .filter((source: any) => !isImageSourceUrl(source.url) && source.text.length > 40);
     const researchFacts: Record<string, string> = {};
@@ -265,7 +271,7 @@ export async function POST(request: NextRequest) {
     // "international_page_metadata". The former type-only gate excluded those
     // pages even when their title-matched metadata explicitly described a studio.
     const isDecorEvidenceSource = (source: any) =>
-      (/decor|studio|stage|set/i.test(String(source.type || '')) ||
+      (source.topic === 'decor' || /decor|studio|stage|set/i.test(String(source.type || '')) ||
         source.type === 'international_page_metadata') &&
       source.text.length >= 50 && decorEvidenceTextPattern.test(source.text);
     const decorSourceEvidence = researchSources.some(isDecorEvidenceSource) ||
@@ -278,13 +284,13 @@ export async function POST(request: NextRequest) {
     // Image presence alone proves only that an image is stored, not what it depicts.
     const hasDecorEvidence = hasDecorInput || hasDecorImage || decorSourceEvidence;
     const explicitFormatLine = /^(?:format|programme format|program format|episode structure|قالب برنامه|فرمت برنامه|ساختار قسمت)\s*:/im;
-    const explicitStructureDescription = /(?:episode|programme|program|قسمت|برنامه)\s+(?:is structured around|is divided into|consists of|follows a recurring sequence)|(?:ترتیب|روند اجرای|ساختار قسمت|بخش‌های تکرارشونده|آیتم‌های ثابت|مراحل اجرای)\s*(?:برنامه|قسمت|آن)?/i;
+    const explicitStructureDescription = /(?:episode|programme|program|قسمت|برنامه)\s+(?:is structured around|is divided into|consists of|follows a recurring sequence)|(?:recurring|regular|weekly)\s+(?:segments?|features?|items?)|(?:segments?|features?)\s+(?:include|included|such as)|(?:ترتیب|روند اجرای|ساختار قسمت|بخش‌های ثابت|بخش‌های تکرارشونده|آیتم‌های ثابت|مراحل اجرای)\s*(?:برنامه|قسمت|آن)?/i;
     const formatSourceEvidence = researchSources.some((source: any) =>
-      /catalogue|wikipedia|international_page_reader|international_page_metadata|tvmaze|omdb_title_metadata/i.test(source.type) &&
+      (source.topic === 'format' || /catalogue|wikipedia|international_page_reader|international_page_metadata|tvmaze|omdb_title_metadata/i.test(source.type)) &&
       (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
     );
     const formatEvidenceSources = researchSources.filter((source: any) =>
-      /catalogue|wikipedia|international_page_reader|international_page_metadata|tvmaze|omdb_title_metadata|official_programme_page|official_broadcaster_page/i.test(source.type) &&
+      (source.topic === 'format' || /catalogue|wikipedia|international_page_reader|international_page_metadata|tvmaze|omdb_title_metadata|official_programme_page|official_broadcaster_page/i.test(source.type)) &&
       (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
     );
     const operationalCapacitySources = researchSources.filter((source: any) =>
