@@ -55,7 +55,15 @@ assert(!/user\.passwordHash|user\.password_hash|row\.password_hash/.test(central
 assert(api.includes('syncShowImageBlob(body.num, body.images, body.programImages, body.decorIncluded)'));
 assert(api.includes('syncShowImageBlob(num, merged.images, merged.programImages, merged.decorIncluded)'));
 assert(api.includes('decorIncluded !== true && Array.isArray(images)'), 'decor-only galleries must never become programme-card artwork');
-assert(page.includes('const latestProgramImage = [...cardImages].reverse().find(isRenderableImage)'));
+assert(page.includes('function getShowThumbnail(show: TalkShow, preferDecor = false)'));
+assert(page.includes('const selectedDecorImage = decorImages.find(isRenderableImage)') &&
+  page.includes('const posterFallback = programmeImages.find(isRenderableImage)') &&
+  page.includes("getShowThumbnail(show, genre?.id === 'decor')"),
+  'the Decor genre must use its decor gallery first and fall back to programme posters only when no decor photo exists');
+assert(page.includes('انتخاب این تصویر به‌عنوان کاور ژانر دکور') &&
+  page.includes('انتخاب این تصویر به‌عنوان کاور جایگزین') &&
+  page.includes('onClick={() => selectAsCover(idx)}'),
+  'both decor and poster galleries must let the user choose an image as the genre cover');
 assert(!/s\.images\[0\]|show\.images\[0\]|programImages/.test(pdfHtml));
 assert(!/programImages|show\.images|s\.images/.test(pdfFile));
 assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('organizationLogoDataUrl'));
