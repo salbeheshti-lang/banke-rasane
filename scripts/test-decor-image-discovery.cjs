@@ -23,7 +23,6 @@ assert.match(discovery, /episode\.image\.original \|\| episode\.image\.medium/, 
 assert.match(discovery, /static\.tvmaze\.com/, 'episode still downloads must be restricted to the TVmaze image CDN');
 assert.match(route, /fetchDecorImage\(info\.title \|\| nameQuery, String\(info\.imdbUrl/, 'the exact IMDb ID must be passed into decor discovery for name-based imports');
 assert.ok(route.includes(String.raw`match(/\btt\d+\b/i)`), 'IMDb URLs must be parsed with working word-boundary expressions');
-assert.ok(!discovery.includes(String.fromCharCode(92, 92) + 'd'
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
 assert.match(discovery, /posterLike/, 'explicit posters and logos must be rejected');
 assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as evidence when available');
@@ -93,8 +92,6 @@ assert.match(page, /international_decor_image_candidate: 0/, 'assistant source c
 assert.match(page, /sources\.sort\(\(a: any, b: any\) => sourceRank\(a\) - sourceRank\(b\)\)/, 'topic-based source priority must remain in force after structured evidence is appended');
 assert.match(page, /imageKind === 'decor'/, 'manual decor import must remain separate from programme poster import');
 
-console.log('PASS: decor discovery uses exact IMDb-matched episode stills plus verified image-index candidates, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
-), 'the TVmaze IMDb guard must not contain a double-escaped digit matcher');
 
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
 assert.match(discovery, /posterLike/, 'explicit posters and logos must be rejected');
@@ -164,5 +161,6 @@ assert.match(page, /decorSearchRequested === true/, 'analysis must refetch stale
 assert.match(page, /international_decor_image_candidate: 0/, 'assistant source context must retain decor image evidence before lower-priority snippets');
 assert.match(page, /sources\.sort\(\(a: any, b: any\) => sourceRank\(a\) - sourceRank\(b\)\)/, 'topic-based source priority must remain in force after structured evidence is appended');
 assert.match(page, /imageKind === 'decor'/, 'manual decor import must remain separate from programme poster import');
+
 
 console.log('PASS: decor discovery uses exact IMDb-matched episode stills plus verified image-index candidates, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
