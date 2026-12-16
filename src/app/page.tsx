@@ -5246,6 +5246,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     productionAssessment: string;
     recommendations: string[];
     fieldReviews: Array<{ field: string; label: string; analysis: string; strengths: string[]; issues: string[]; confidence: string; suggestion: string }>;
+    proposedFields: Array<{ field: string; label: string; proposedValue: string; rationale: string; evidence: string; sourceUrls: string[]; confidence: string }>;
     suggestions: Record<string, string>;
     warnings: string[];
     note: string;
@@ -5253,6 +5254,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   } | null>(null);
 
   const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
+  const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
 
 
   // Translate text fields to Persian via the /api/translate endpoint.
@@ -5730,7 +5732,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         style: form.style, layout: form.layout, elements: form.elements,
         materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
       };
-      const cachePayload = JSON.stringify({ current: analysisCurrent, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const cachePayload = JSON.stringify({ promptVersion: 'independent-field-research-v1', current: analysisCurrent, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -5785,6 +5787,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const productionAssessment = typeof result.productionAssessment === 'string' ? result.productionAssessment.trim() : '';
       const recommendations = Array.isArray(result.recommendations) ? result.recommendations.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
       const fieldReviews = Array.isArray(result.fieldReviews) ? result.fieldReviews : [];
+      const proposedFields = Array.isArray(result.proposedFields) ? result.proposedFields.filter((item: any) => item && typeof item.field === 'string' && typeof item.proposedValue === 'string' && item.proposedValue.trim() && Array.isArray(item.sourceUrls) && item.sourceUrls.length) : [];
+      setSelectedProgramProposalFields(proposedFields.map((item: any) => item.field));
       const warnings = Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
       const note = typeof result.note === 'string' ? result.note.trim() : '';
       const providerLabel = result.provider === 'deepseek' ? 'DeepSeek' :
@@ -5797,6 +5801,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         formatAssessment ? 'تحلیل ساختار و فرمت برنامه\n' + formatAssessment : '',
         coherenceAssessment ? 'انسجام اطلاعات\n' + coherenceAssessment : '',
         productionAssessment ? 'تحلیل دکور و بهره‌برداری\n' + productionAssessment : '',
+        proposedFields.length ? 'پیشنهادهای مستقل برای تکمیل فیلدها (هر مورد دارای منبع است)\\n' + proposedFields.map((item: any) => [item.label || item.field, 'مقدار پیشنهادی: ' + item.proposedValue, 'دلیل: ' + item.rationale, 'شاهد: ' + item.evidence, 'اطمینان: ' + item.confidence, 'منابع: ' + item.sourceUrls.join('، ')].join('\\n')).join('\\n\\n') : '',
         ...fieldReviews.map((review: any) => [
           review.label || review.field, review.analysis,
           review.strengths?.length ? 'نقاط قوت: ' + review.strengths.join('؛ ') : '',
@@ -5815,7 +5820,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setProgramAnalysisPreview({
         providerLabel, modelLabel,
         overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
-        recommendations, fieldReviews,
+        recommendations, fieldReviews, proposedFields,
         suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
         warnings, note, fullText,
       });
@@ -5825,6 +5830,22 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     } finally {
       setProgramAnalysisLoading(false);
     }
+  };
+
+  const applySelectedProgramProposals = () => {
+    if (!programAnalysisPreview?.proposedFields?.length || selectedProgramProposalFields.length === 0) {
+      showToast('ابتدا دست‌کم یک پیشنهاد مستند را انتخاب کنید.');
+      return;
+    }
+    const selected = new Set(selectedProgramProposalFields);
+    const updates = programAnalysisPreview.proposedFields
+      .filter(item => selected.has(item.field))
+      .reduce((acc: Record<string, string>, item) => {
+        acc[item.field] = item.proposedValue;
+        return acc;
+      }, {});
+    setForm(current => ({ ...current, ...updates } as TalkShow));
+    showToast('فیلدهای انتخاب‌شده در فرم اعمال شدند؛ برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
   };
 
   const approveProgramAnalysis = () => {
@@ -6006,6 +6027,31 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   <button type="button" onClick={approveProgramAnalysis} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>تأیید و انتقال به فیلد دائمی</button>
                 </div>
               </div>
+              {programAnalysisPreview.proposedFields.length > 0 && (
+                <div className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.28)' }}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong className="text-sm" style={{ color: '#a7f3d0' }}>پژوهش مستقل و پیشنهاد تکمیل فیلدها</strong>
+                    <button type="button" onClick={applySelectedProgramProposals} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای انتخاب‌شده</button>
+                  </div>
+                  <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>این مقادیر از منابع پژوهشی استخراج شده‌اند، نه از مقدار فعلی فرم. هر پیشنهاد را جداگانه بررسی و انتخاب کنید؛ هیچ موردی خودکار ذخیره نمی‌شود.</p>
+                  {programAnalysisPreview.proposedFields.map((item) => (
+                    <label key={item.field} className="flex gap-2 items-start rounded-lg p-2" style={{ background: 'rgba(0,0,0,0.18)' }}>
+                      <input type="checkbox" checked={selectedProgramProposalFields.includes(item.field)}
+                        onChange={(event) => setSelectedProgramProposalFields(current => event.target.checked
+                          ? [...new Set([...current, item.field])]
+                          : current.filter(field => field !== item.field))}
+                        className="mt-1 accent-emerald-400" />
+                      <span className="min-w-0 text-sm leading-7" style={{ color: '#f0fdf4' }}>
+                        <strong>{item.label}</strong> · <span style={{ color: '#a7f3d0' }}>{item.confidence === 'high' ? 'اطمینان بالا' : item.confidence === 'medium' ? 'اطمینان متوسط' : 'اطمینان محدود'}</span>
+                        <span className="block whitespace-pre-wrap">{item.proposedValue}</span>
+                        <span className="block text-xs" style={{ color: 'rgba(244,255,255,0.75)' }}>دلیل: {item.rationale}</span>
+                        <span className="block text-xs" style={{ color: 'rgba(244,255,255,0.75)' }}>شاهد: {item.evidence}</span>
+                        <span className="block text-xs break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
               <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.fullText}</p>
             </div>
           )}
