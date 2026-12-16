@@ -524,6 +524,54 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
     if (candidates.length >= 8) break;
   }
 
+  // Search image indexes directly as well as ordinary web pages. Broadcaster
+  // articles often expose a poster as og:image; image search provides the
+  // actual editorial still and its publisher page separately.
+  if (candidates.length < 8) {
+    const imageQueries = [
+      '"' + query + '" studio set audience',
+      '"' + query + '" television set stage',
+      '"' + query + '" filming studio interior',
+    ];
+    for (const imageQuery of imageQueries) {
+      if (candidates.length >= 8) break;
+      try {
+        const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(imageQuery) + '&form=HDRSC3';
+        const response = await fetchRetry(endpoint, {
+          headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml' },
+          signal: AbortSignal.timeout(8000),
+        }, 0);
+        if (!response) continue;
+        const html = (await response.text()).slice(0, 2_500_000);
+        const cards = [...html.matchAll(/<a\\b[^>]*class=["'][^"']*\\biusc\\b[^"']*["'][^>]*>/gi)].slice(0, 30);
+        for (const match of cards) {
+          const tag = match[0];
+          const raw = tag.match(/\\bm=["']([^"']+)["']/i)?.[1];
+          if (!raw) continue;
+          try {
+            const metadata = JSON.parse(decodeHtml(raw));
+            const metadataText = String([metadata.t, metadata.desc, metadata.alt].filter(Boolean).join(' '));
+            const normalized = normalizeTitle(metadataText);
+            const titleMatched = tokens.every(token => normalized.includes(token));
+            const decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming)\\b|استودیو|دکور|صحنه|تماشاگر/i.test(metadataText);
+            const imageUrl = new URL(String(metadata.murl || ''));
+            const sourceUrl = new URL(String(metadata.purl || ''));
+            const posterLike = /\\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\\b|پوستر|لوگو/i.test(metadataText + ' ' + imageUrl.pathname);
+            if (!titleMatched || !decorContext || posterLike ||
+                imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
+                isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname)) continue;
+            addCandidate({
+              url: imageUrl.href,
+              sourceUrl: sourceUrl.href,
+              description: metadataText.slice(0, 1200),
+            });
+            if (candidates.length >= 8) break;
+          } catch { /* malformed image metadata is ignored */ }
+        }
+      } catch { /* image search is optional; retain other discovery sources */ }
+    }
+  }
+
   // Broaden discovery when Commons alone does not provide a full gallery.
   // Each page must independently identify the programme and studio/set context.
   if (candidates.length < 8) {
