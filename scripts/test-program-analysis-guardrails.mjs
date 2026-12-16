@@ -48,6 +48,7 @@ assert.ok(route.includes("source.topic === 'decor'") && route.includes("'interna
 assert.match(route, /filming location|real estate office|office|property|home/, 'documentary decor evidence includes programme workplaces, homes, properties and filming locations');
 assert.match(route, /تحلیل مستندات متنی.*topic=decor/s, 'decor analysis can use title-matched documentary text independently of images');
 assert.match(route, /خطای پردازش تصویر نباید مانع تحلیل مستندات متنی/, 'visual processing failures must not suppress documentary decor analysis');
+assert.ok(route.includes('با برچسب‌های جداگانه «تحلیل مستندات متنی» و «تحلیل بصری تصاویر»'), 'documentary and visual decor findings must be reported as separate evidence paths');
 assert.match(route, /decorFieldEvidencePatterns/, 'specific decor field proposals require field-matched documentary evidence');
 assert.ok(route.includes('const decorEvidenceTextPattern = /\\b(?:'), 'English decor evidence terms use actual regex word boundaries');
 assert.match(route, /const hasDecorEvidence = decorSourceEvidence \|\| decorImageEvidence/, 'decor analysis requires independent source evidence or a successfully inspected gallery image');
