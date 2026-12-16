@@ -6,6 +6,7 @@ import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 export const runtime = 'nodejs';
 
 const TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const DEEPSEEK_MODEL = 'deepseek-chat';
 const FIELDS = [
   ['name', 'نام برنامه'],
   ['descriptionFa', 'توضیحات فارسی'],
@@ -27,9 +28,15 @@ type AIClient = { run: (model: string, input: Record<string, unknown>) => Promis
 function getAI() {
   try {
     const env = getCloudflareContext().env as Record<string, unknown>;
+    // Prefer the configured DeepSeek key over Workers AI so analysis does not
+    // consume the exhausted Cloudflare Workers AI free allowance.
+    const deepseekApiKey = String(env.DEEPSEEK_API_KEY || '').trim();
+    if (deepseekApiKey) return { kind: 'deepseek' as const, apiKey: deepseekApiKey };
     const ai = env.AI as AIClient | undefined;
     if (ai && typeof ai.run === 'function') return { kind: 'binding' as const, ai };
   } catch { /* Non-Cloudflare runtime */ }
+  const deepseekApiKey = String(process.env.DEEPSEEK_API_KEY || '').trim();
+  if (deepseekApiKey) return { kind: 'deepseek' as const, apiKey: deepseekApiKey };
   const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
   const apiToken = String(process.env.CLOUDFLARE_AI_API_TOKEN || '').trim();
   return accountId && apiToken ? { kind: 'rest' as const, accountId, apiToken } : null;
@@ -190,6 +197,37 @@ function buildRuleBasedAnalysis(current: Record<string, unknown>) {
 }
 
 async function requestAI(ai: AIConfiguration, input: Record<string, unknown>) {
+  if (ai.kind === 'deepseek') {
+    const response = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + ai.apiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        ...input,
+        model: DEEPSEEK_MODEL,
+        response_format: { type: 'json_object' },
+        stream: false,
+      }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(90_000),
+    });
+    if (response.status === 402 || response.status === 429) throw new Error('AI_QUOTA_EXCEEDED');
+    if (!response.ok) {
+      const details = await response.text().catch(() => '');
+      if (/insufficient[_ ]balance|quota|rate.?limit|billing|payment/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
+      throw new Error('AI_HTTP_' + response.status);
+    }
+    const payload = await response.json() as any;
+    if (payload?.error) {
+      const details = JSON.stringify(payload.error);
+      if (/insufficient[_ ]balance|quota|rate.?limit|billing|payment/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
+      throw new Error('AI_REQUEST_FAILED');
+    }
+    return payload;
+  }
   if (ai.kind === 'binding') {
     try {
       return await ai.ai.run(TEXT_MODEL, input);
@@ -570,8 +608,8 @@ export async function POST(request: NextRequest) {
     const suggestions = Object.fromEntries(fieldReviews.filter(item => item.suggestion).map(item => [item.field, item.suggestion]));
     return NextResponse.json({
       analysisAvailable: true,
-      provider: 'cloudflare-workers-ai',
-      model: TEXT_MODEL,
+      provider: ai.kind === 'deepseek' ? 'deepseek' : 'cloudflare-workers-ai',
+      model: ai.kind === 'deepseek' ? DEEPSEEK_MODEL : TEXT_MODEL,
       overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
       recommendations, fieldReviews,
       suggestions,
