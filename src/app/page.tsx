@@ -5736,8 +5736,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         sourceInfo = buildAssistantSourceInfo(lookupData.info || {}, lookupUrl);
         setAssistantSourceInfo(sourceInfo);
       }
+      const summaryIsCountry = !!String(form.summary || '').trim() && !!String(form.country || '').trim() &&
+        normalizeTitle(form.summary) === normalizeTitle(form.country);
+      if (summaryIsCountry) setForm(current => ({ ...current, summary: '' }));
       const analysisCurrent = {
-        name: form.name, descriptionFa: form.descriptionFa, summary: form.summary, format: form.format,
+        name: form.name, descriptionFa: form.descriptionFa, summary: summaryIsCountry ? '' : form.summary, format: form.format,
         category: form.category, source: form.source, country: form.country,
         style: form.style, layout: form.layout, elements: form.elements,
         materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
