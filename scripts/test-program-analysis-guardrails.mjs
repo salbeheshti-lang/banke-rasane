@@ -38,7 +38,7 @@ assert.match(route, /allowedSourceUrls/, 'each actionable proposal must cite an 
 assert.match(route, /formatEvidenceSources/, 'format proposals must cite a source with explicit programme-format evidence');
 assert.match(route, /decorEvidenceSources/, 'decor proposals must cite a programme-specific decor or studio source');
 assert.match(route, /operationalCapacitySources/, 'operating capacity proposals must cite explicit seating or capacity evidence');
-assert.match(route, /هرگز پیشنهاد نده که برای برنامه ساختار تکرارشونده، بخش ثابت یا مهمان اضافه «ایجاد» شود/, 'the assistant must not recommend inventing programme segments or guests');
+assert.match(route, /ایجاد ساختار تکرارشونده\\|ایجاد بخش(?:های)? ثابت\\|استفاده از مهمانان مختلف/, 'generic invented programme-structure recommendations are filtered from actionable recommendations');
 assert.match(route, /!proposedValue \|\| !evidence \|\| !rationale \|\| sourceUrls\.length === 0/, 'unsupported or uncited field proposals must be rejected');
 
 assert.ok(route.includes('trustedProgrammeText);') && route.includes('const hasSourceTerm = (terms: RegExp) => terms.test(trustedProgrammeText)'), 'Episode descriptions and search snippets cannot substantiate programme-wide narrative claims');
