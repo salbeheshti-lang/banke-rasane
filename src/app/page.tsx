@@ -157,6 +157,10 @@ const NO_DECOR_PREFIXES: string[] = [
   'خارج از ژانر تاک‌شو:',  // competition/reality/documentary — not analyzable as decor
 ];
 
+function normalizeComparableText(value: unknown): string {
+  return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
 function canAnalyzeDecor(show: Partial<TalkShow>): boolean {
   if (show.isFilm) return false;
   const categories = String(show.category || '').split('|').map(value => value.trim()).filter(Boolean);
@@ -5500,7 +5504,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         updated.descriptionFa = cleanDescription;
       }
       if (info.country && !updated.country) updated.country = info.country;
-      if (info.country && updated.summary && normalizeTitle(updated.summary) === normalizeTitle(info.country)) updated.summary = '';
+      if (info.country && updated.summary && normalizeComparableText(updated.summary) === normalizeComparableText(info.country)) updated.summary = '';
       if (info.format) updated.isFilm = Boolean(info.isFilm);
       // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
@@ -5737,7 +5741,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         setAssistantSourceInfo(sourceInfo);
       }
       const summaryIsCountry = !!String(form.summary || '').trim() && !!String(form.country || '').trim() &&
-        normalizeTitle(form.summary) === normalizeTitle(form.country);
+        normalizeComparableText(form.summary) === normalizeComparableText(form.country);
       if (summaryIsCountry) setForm(current => ({ ...current, summary: '' }));
       const analysisCurrent = {
         name: form.name, descriptionFa: form.descriptionFa, summary: summaryIsCountry ? '' : form.summary, format: form.format,
