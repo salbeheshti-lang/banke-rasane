@@ -24,15 +24,23 @@ const FIELDS = [
 ] as const;
 
 function getAI() {
-  // DeepSeek is the only permitted provider for programme analysis.
-  // Never fall back to Cloudflare Workers AI/Llama when the key is absent.
   try {
-    const env = getCloudflareContext().env as Record<string, unknown>;
-    const key = String(env.DEEPSEEK_API_KEY || '').trim();
+    const env = getCloudflareContext().env as Record<string, any>;
+    const key = String(env.DEEPSEEK_API_KEY || process.env.DEEPSEEK_API_KEY || '').trim();
     if (key) return { kind: 'deepseek' as const, apiKey: key };
-  } catch { /* Use the server environment for non-Worker execution. */ }
+    if (env.AI && typeof env.AI.run === 'function') return { kind: 'workers-ai' as const, binding: env.AI };
+  } catch { /* Continue with the server environment. */ }
   const key = String(process.env.DEEPSEEK_API_KEY || '').trim();
   return key ? { kind: 'deepseek' as const, apiKey: key } : null;
+}
+
+function getWorkersAI() {
+  try {
+    const env = getCloudflareContext().env as Record<string, any>;
+    return env.AI && typeof env.AI.run === 'function'
+      ? { kind: 'workers-ai' as const, binding: env.AI }
+      : null;
+  } catch { return null; }
 }
 
 function safeText(value: unknown, limit = 1800) {
@@ -52,7 +60,7 @@ function parseResponse(result: any) {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
-type AIConfiguration = Extract<NonNullable<ReturnType<typeof getAI>>, { kind: 'deepseek' }>;
+type AIConfiguration = NonNullable<ReturnType<typeof getAI>> | NonNullable<ReturnType<typeof getWorkersAI>>;
 
 const DECOR_FIELDS = ['style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity'] as const;
 
@@ -189,7 +197,17 @@ function buildRuleBasedAnalysis(current: Record<string, unknown>) {
   };
 }
 
+function aiUnavailableMessage(code: string) {
+  if (code === 'AI_DEEPSEEK_KEY_MISSING') return 'کلید DeepSeek تنظیم نشده و سرویس جایگزین Workers AI نیز در دسترس نیست.';
+  if (code === 'AI_DEEPSEEK_AUTH_FAILED') return 'کلید DeepSeek معتبر نیست؛ برای جلوگیری از پنهان‌شدن خطای تنظیمات، مدل جایگزین اجرا نشد.';
+  if (code === 'AI_DEEPSEEK_QUOTA_EXCEEDED') return 'سهمیه DeepSeek تمام شده و سرویس جایگزین Workers AI نیز در دسترس نیست.';
+  return 'تحلیل با سرویس اصلی و جایگزین انجام نشد؛ اطلاعات برنامه تغییر نکرد.';
+}
+
 async function requestAI(ai: AIConfiguration, input: Record<string, unknown>) {
+  if (ai.kind === 'workers-ai') {
+    return await ai.binding.run(TEXT_MODEL, input);
+  }
   const response = await fetch('https://api.deepseek.com/chat/completions', {
     method: 'POST',
     headers: {
@@ -449,7 +467,7 @@ export async function POST(request: NextRequest) {
         .replace(/\s+،/g, '،').replace(/،\s*،/g, '،').replace(/\s{2,}/g, ' ').trim();
       return text;
     };
-    const ai = getAI();
+    let ai = getAI();
     if (!ai) throw new Error('AI_DEEPSEEK_KEY_MISSING');
 
     const system = [
@@ -490,7 +508,27 @@ export async function POST(request: NextRequest) {
       temperature: 0.15,
       max_tokens: 3500,
     };
-    let parsed = parseResponse(await requestAI(ai, input));
+    let modelResponse: any;
+    if (ai.kind === 'deepseek') {
+      try {
+        modelResponse = await requestAI(ai, input);
+      } catch (providerError) {
+        const reason = providerError instanceof Error ? providerError.message : '';
+        const temporarilyUnavailable = reason === 'AI_DEEPSEEK_KEY_MISSING' ||
+          reason === 'AI_DEEPSEEK_QUOTA_EXCEEDED' ||
+          /^AI_DEEPSEEK_HTTP_5\\d\\d$/.test(reason) ||
+          providerError instanceof TypeError ||
+          (providerError instanceof Error && providerError.name === 'TimeoutError');
+        const fallback = temporarilyUnavailable ? getWorkersAI() : null;
+        if (!fallback) throw providerError;
+        ai = fallback;
+        console.warn('[program-analysis] DeepSeek unavailable; using Cloudflare Workers AI fallback', reason);
+        modelResponse = await requestAI(ai, input);
+      }
+    } else {
+      modelResponse = await requestAI(ai, input);
+    }
+    let parsed = parseResponse(modelResponse);
     // Keep analysis to exactly one model request. If the model emits stray
     // CJK characters, sanitize the returned JSON deterministically instead
     // of spending quota on a second repair request.
@@ -584,7 +622,7 @@ export async function POST(request: NextRequest) {
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    console.error('[program-analysis] DeepSeek request failed', message);
+    console.error('[program-analysis] Programme analysis failed', message);
     if (message === 'AI_DEEPSEEK_KEY_MISSING') {
       return NextResponse.json({ error: 'کلید DeepSeek در محیط اجرای سرور تنظیم نشده است؛ هیچ مدل جایگزینی اجرا نشد.', code: message, provider: 'deepseek' },
         { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
@@ -597,8 +635,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'اعتبار یا سهمیه DeepSeek کافی نیست؛ برای جلوگیری از اجرای مدل دیگر، تحلیل متوقف شد.', code: message, provider: 'deepseek' },
         { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
     }
-    return NextResponse.json({ error: 'تحلیل با DeepSeek انجام نشد. هیچ درخواست جایگزینی به Llama یا Workers AI ارسال نشده است.',
-      code: message.startsWith('AI_DEEPSEEK_HTTP_') ? message : 'AI_DEEPSEEK_ANALYSIS_FAILED', provider: 'deepseek' },
+    return NextResponse.json({ error: aiUnavailableMessage(message),
+      code: message.startsWith('AI_DEEPSEEK_HTTP_') ? message : 'AI_DEEPSEEK_ANALYSIS_FAILED',
+      provider: 'none' },
       { status: 502, headers: { 'Cache-Control': 'no-store, private' } });
   }
 }
