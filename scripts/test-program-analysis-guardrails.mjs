@@ -46,6 +46,7 @@ assert.match(route, /const presentFields = DECOR_FIELDS\.filter\(\(field\) => sa
 assert.match(route, /Country of origin.*خلاصهٔ دکور/, 'the model is explicitly told that origin country is not decor summary');
 assert.ok(route.includes("source.topic === 'decor'") && route.includes("'international_page_metadata'"), 'decor proposals require inspected pages from decor-focused research');
 assert.match(route, /studio set|studio audience|set design|stage design/, 'decor evidence requires explicit studio or stage design context');
+assert.ok(route.includes('const decorEvidenceTextPattern = /\\b(?:'), 'English decor evidence terms use actual regex word boundaries');
 assert.match(route, /const hasDecorEvidence = decorSourceEvidence \|\| decorImageEvidence/, 'decor analysis requires independent source evidence or a successfully inspected gallery image');
 assert.ok(route.includes("@cf/moondream/moondream3.1-9B-A2B") && route.includes('ai.binding.run(VISION_MODEL') && route.includes("task: 'query'"), 'decor photos are sent to a real Cloudflare Workers AI vision model');
 assert.ok(route.includes('resolveDecorImageInput') && route.includes('media_objects') && route.includes('presignB2'), 'vision analysis resolves only authenticated central media IDs or validated image data URLs');
