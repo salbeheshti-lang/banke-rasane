@@ -474,8 +474,8 @@ export async function POST(request: NextRequest) {
     const decorSourceEvidence = decorEvidenceSources.length > 0;
     const decorFieldEvidencePatterns: Record<string, RegExp> = {
       summary: decorEvidenceTextPattern,
-      style: /\b(?:interior design|production design|set design|design style|art direction|aesthetic|modern|minimalist|traditional|industrial)\b|طراحی داخلی|طراحی صحنه|سبک طراحی|هویت بصری|جهت‌گیری هنری|مدرن|مینیمال|سنتی|صنعتی/i,
-      layout: /\b(?:floor plan|layout|arrangement|open plan|open-plan|seating arrangement|desk placement|room configuration)\b|پلان|چیدمان|آرایش فضا|نحوه قرارگیری|جایگاه صندلی/i,
+      style: /\b(?:interior design|production design|set design|design style|art direction|aesthetic)\b|\b(?:modern|minimalist|traditional|industrial)\s+(?:interior|office|studio|set|design)\b|طراحی داخلی|طراحی صحنه|سبک طراحی|هویت بصری|جهت‌گیری هنری/i,
+      layout: /\b(?:floor plan|room layout|office layout|studio layout|spatial arrangement|seating arrangement|desk placement|room configuration|open plan|open-plan)\b|پلان|چیدمان|آرایش فضا|نحوه قرارگیری|جایگاه صندلی/i,
       elements: /\b(?:furniture|desk|chair|sofa|table|counter|shelving|lighting rig|backdrop|display unit)\b|مبلمان|میز|صندلی|مبل|پیشخوان|قفسه|نورپردازی|پس‌زمینه|ویترین/i,
       materials: /\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
       colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی/i,
