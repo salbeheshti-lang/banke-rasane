@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint @typescript-eslint/no-require-imports: off */
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 
