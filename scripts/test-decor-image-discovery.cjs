@@ -75,6 +75,7 @@ assert.match(page, /info\.decorImages/, 'verified decor candidates must be passe
 assert.match(page, /isDecor: canAnalyzeDecor\(form\)/, 'decor research must not depend on the separate Decor-view inclusion checkbox');
 assert.match(page, /decorSearchRequested === true/, 'analysis must refetch stale source context when decor discovery has not run');
 assert.match(page, /international_decor_image_candidate: 0/, 'assistant source context must retain decor image evidence before lower-priority snippets');
+assert.match(page, /sources\.sort\(\(a: any, b: any\) => sourceRank\(a\) - sourceRank\(b\)\)/, 'topic-based source priority must remain in force after structured evidence is appended');
 assert.match(page, /imageKind === 'decor'/, 'manual decor import must remain separate from programme poster import');
 
 console.log('PASS: decor discovery accepts opaque CDN stills only from title-matched studio/set source pages, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
