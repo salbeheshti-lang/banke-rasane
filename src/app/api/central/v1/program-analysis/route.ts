@@ -278,7 +278,6 @@ export async function POST(request: NextRequest) {
     const decorImageRefs = Array.isArray(current.decorImageRefs)
       ? current.decorImageRefs.filter((value: unknown): value is string => typeof value === 'string' && !!value.trim()).slice(0, MAX_DECOR_ANALYSIS_IMAGES)
       : [];
-    const hasDecorImage = current.hasDecorImage === true || decorImageRefs.length > 0;
     const availableFields = FIELDS.filter(([key]) => {
       if (!safeText(current[key], 1600)) return false;
       // Existing decor values are never evidence for themselves. Keep them in
