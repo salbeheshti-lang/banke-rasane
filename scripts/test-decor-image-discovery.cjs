@@ -17,7 +17,7 @@ assert.ok(legacyStart >= 0 && legacyEnd > legacyStart, 'legacy decor image disco
 assert.equal(legacyRoute.slice(legacyStart, legacyEnd), discovery, 'legacy and central APIs must use identical decor discovery and poster-separation logic');
 
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
-assert.match(discovery, /imageLooksLikePoster/, 'explicit posters and logos must be rejected');
+assert.match(discovery, /posterLike/, 'explicit posters and logos must be rejected');
 assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as evidence when available');
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
 assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
@@ -28,7 +28,9 @@ assert.ok(discovery.includes('metadata.purl'), 'image search must retain the pub
 assert.ok(route.includes('official broadcaster channel network country of origin'), 'programme research must target official network and origin evidence');
 assert.ok(route.includes('episode format recurring segments programme structure'), 'programme research must target format and episode-structure evidence');
 assert.ok(route.includes('studio interior set materials colors audience seating capacity'), 'programme research must target studio and capacity evidence');
-assert.ok(route.includes('searchLeads.slice(0, 8)'), 'the strongest eight search leads must be inspected as page metadata rather than stopping at four');
+assert.ok(route.includes("item.topic === 'decor'") && route.includes("item.topic === 'format'") && route.includes('.slice(0, 12)'), 'format and decor search leads must be prioritized for page inspection instead of only taking the first general results');
+assert.match(route, /visibleText = decode\(html/, 'source-page visible body text must be extracted in addition to share metadata');
+assert.match(discovery, /page\.text/, 'decor candidates must be checked against the source page body when image metadata is sparse');
 assert.ok(discovery.includes(String.raw`/<a\b[^>]*class=["'][^"']*\biusc\b`), 'Bing image cards must be matched with real word-boundary regexes');
 assert.ok(discovery.includes(String.raw`tag.match(/\bm=["']`), 'Bing image metadata attributes must be parsed with a real word-boundary regex');
 assert.ok(discovery.includes(String.raw`const decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b`), 'studio/set context must be checked using working word boundaries');
@@ -37,8 +39,8 @@ assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.
 
 const cardLiteral = discovery.match(/const cards = \[\.\.\.html\.matchAll\((\/.*?\/gi)\)\]/s)?.[1];
 const attrLiteral = discovery.match(/const raw = tag\.match\((\/.*?\/i)\)/)?.[1];
-const contextLiteral = discovery.match(/const decorContext = (\/.*?\/i)\.test\(metadataText\)/)?.[1];
-const posterLiteral = discovery.match(/const posterLike = (\/.*?\/i)\.test\(metadataText \+ ' ' \+ imageUrl\.pathname\)/)?.[1];
+const contextLiteral = discovery.match(/let decorContext = (\/.*?\/i)\.test\(metadataText\)/)?.[1];
+const posterLiteral = discovery.match(/const posterLike = (\/.*?\/i)\.test\(/)?.[1];
 assert.ok(cardLiteral && attrLiteral && contextLiteral && posterLiteral, 'the live image-search regular expressions must be extractable for fixture testing');
 const toRegExp = literal => {
   const slash = literal.lastIndexOf('/');
@@ -63,8 +65,13 @@ assert.equal(toRegExp(posterLiteral).test('The Last Leg official poster /poster.
 const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
 assert.match(analysis, /international_page_metadata/, 'inspected title-matched pages must be eligible evidence for field analysis');
 assert.match(analysis, /hasEpisodeSampleEvidence/, 'episode samples must enable cautious format analysis');
+assert.match(analysis, /source\.topic === 'decor'/, 'analysis must prioritize independently researched decor sources');
+assert.match(analysis, /source\.topic === 'format'/, 'analysis must prioritize independently researched format sources');
 
 assert.match(page, /info\.decorImages/, 'verified decor candidates must be passed to the decor gallery');
+assert.match(page, /isDecor: canAnalyzeDecor\(form\)/, 'decor research must not depend on the separate Decor-view inclusion checkbox');
+assert.match(page, /decorSearchRequested === true/, 'analysis must refetch stale source context when decor discovery has not run');
+assert.match(page, /international_decor_image_candidate: 0/, 'assistant source context must retain decor image evidence before lower-priority snippets');
 assert.match(page, /imageKind === 'decor'/, 'manual decor import must remain separate from programme poster import');
 
 console.log('PASS: decor discovery accepts opaque CDN stills only from title-matched studio/set source pages, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
