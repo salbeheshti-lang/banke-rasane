@@ -6233,6 +6233,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         <div id="program-format-fields" className="sm:col-span-2">
+          <FormField label="ساختار برنامه (یک ساختار اصلی)" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و...؛ همچنین گزارش، مصاحبه، مناظره و ویدئوپادکست" />
         </div>
         <FormField label="نام برنامه *" value={form.name || ''} onChange={v => setForm({ ...form, name: v })} placeholder="مثلاً: BBC Breakfast" />
         <MultiTagField label="موضوع‌ها" values={form.topicTags || []} onChange={values => setForm({ ...form, topicTags: values })} placeholder="موضوع را بنویسید و Enter بزنید؛ مثل تاریخی، سیاسی، اجتماعی" />
