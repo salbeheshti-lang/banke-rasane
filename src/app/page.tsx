@@ -5749,8 +5749,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         style: form.style, layout: form.layout, elements: form.elements,
         materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
         hasDecorImage: canAnalyzeDecor(form) && Array.isArray(form.images) && form.images.length > 0,
+        decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [],
       };
-      const cachePayload = JSON.stringify({ promptVersion: 'independent-field-research-v2', current: analysisCurrent, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const categoryOptions = genres.map((genre: any) => cleanReportCategory(genre.nameFa || '')).filter(Boolean);
+      const cachePayload = JSON.stringify({ promptVersion: 'independent-field-research-v3-vision-category-options', current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -5780,6 +5782,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           body: JSON.stringify({
             current: analysisCurrent,
             sourceInfo: sourceInfo || undefined,
+            categoryOptions,
           }),
         });
         if (await confirmSessionExpiry(response)) return;
@@ -5867,13 +5870,35 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       showToast('برای این بخش پیشنهاد مستقلِ دارای منبع و مقدار قابل اعمال وجود ندارد؛ هیچ فیلدی تغییر نکرد.');
       return;
     }
-    const updates = selectedItems.reduce((acc: Record<string, string>, item) => {
-      acc[item.field] = item.proposedValue.trim();
-      return acc;
-    }, {});
+    const updates: Record<string, string> = {};
+    let categorySkipped = false;
+    for (const item of selectedItems) {
+      let proposedValue = item.proposedValue.trim();
+      if (item.field === 'category') {
+        const proposedCategory = cleanReportCategory(proposedValue);
+        const matchingGenre = genres.find((genre: any) =>
+          normalizeComparableText(cleanReportCategory(genre.nameFa || '')) === normalizeComparableText(proposedCategory)
+        );
+        if (!matchingGenre) {
+          categorySkipped = true;
+          continue;
+        }
+        proposedValue = matchingGenre.nameFa;
+      }
+      updates[item.field] = proposedValue;
+    }
+    if (Object.keys(updates).length === 0) {
+      showToast(categorySkipped
+        ? 'دسته‌بندی پیشنهادی با هیچ‌یک از دسته‌بندی‌های موجود آرشیو منطبق نیست؛ هیچ تغییری اعمال نشد.'
+        : 'هیچ پیشنهاد قابل اعمالی باقی نماند؛ فرم بدون تغییر ماند.');
+      return;
+    }
     setForm(current => ({ ...current, ...updates } as TalkShow));
-    const appliedLabels = selectedItems.map(item => item.label || item.field).join('، ');
-    showToast('پیشنهادهای همین بخش به فیلدهای فرم منتقل شدند: ' + appliedLabels + '. برای ثبت در آرشیو، ذخیره برنامه را بزنید.');
+    const appliedLabels = selectedItems.filter(item => Object.prototype.hasOwnProperty.call(updates, item.field))
+      .map(item => item.label || item.field).join('، ');
+    showToast('پیشنهادهای همین بخش به فیلدهای فرم منتقل شدند: ' + appliedLabels +
+      (categorySkipped ? '؛ دسته‌بندی به دلیل نبود تطبیق دقیق اعمال نشد.' : '') +
+      '. برای ثبت در آرشیو، ذخیره برنامه را بزنید.');
   };
 
   const approveProgramAnalysis = () => {
