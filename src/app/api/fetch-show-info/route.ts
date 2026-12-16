@@ -465,7 +465,7 @@ async function fetchWikidataImageByImdbId(imdbId: string): Promise<string | null
  * A result is accepted only when its filename/description identifies the exact
  * programme title and contains set/studio/stage/decor context.
  */
-async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl: string; description: string; images: Array<{ url: string; sourceUrl: string; description: string }> } | null> {
+async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ url: string; sourceUrl: string; description: string; images: Array<{ url: string; sourceUrl: string; description: string }> } | null> {
   const query = cleanQuery(title);
   const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
   if (!query || tokens.length === 0) return null;
@@ -481,6 +481,61 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
     seen.add(candidate.url);
     candidates.push(candidate);
   };
+
+  // Prefer episode stills from the exact IMDb-matched TVmaze record. These
+  // are actual programme frames, not title posters; their CDN filenames and
+  // alt text are often opaque, so text-only studio keyword checks rejected
+  // valid images from this source in the previous discovery path.
+  const exactImdbId = String(expectedImdbId || '').trim().toLowerCase();
+  if (/^tt\\d+$/.test(exactImdbId)) {
+    try {
+      const lookupUrl = 'https://api.tvmaze.com/lookup/shows?imdb=' + encodeURIComponent(exactImdbId);
+      const lookupResponse = await fetchRetry(lookupUrl, {
+        headers: { 'User-Agent': UA, 'Accept': 'application/json' },
+        signal: AbortSignal.timeout(8000),
+      }, 1);
+      if (lookupResponse?.ok) {
+        const show = await lookupResponse.json();
+        const matchedId = String(show?.externals?.imdb || '').trim().toLowerCase();
+        if (matchedId === exactImdbId && Number.isInteger(Number(show?.id))) {
+          const episodesUrl = 'https://api.tvmaze.com/shows/' + encodeURIComponent(String(show.id)) + '/episodes?specials=1';
+          const episodesResponse = await fetchRetry(episodesUrl, {
+            headers: { 'User-Agent': UA, 'Accept': 'application/json' },
+            signal: AbortSignal.timeout(10000),
+          }, 1);
+          if (episodesResponse?.ok) {
+            const episodes = await episodesResponse.json();
+            const imageEpisodes = (Array.isArray(episodes) ? episodes : [])
+              .filter((episode: any) => typeof (episode?.image?.original || episode?.image?.medium) === 'string')
+              .sort((a: any, b: any) => {
+                const dateA = Date.parse(String(a?.airstamp || a?.airdate || '')) || 0;
+                const dateB = Date.parse(String(b?.airstamp || b?.airdate || '')) || 0;
+                return dateB - dateA;
+              });
+            for (const episode of imageEpisodes) {
+              if (candidates.length >= 8) break;
+              try {
+                const image = new URL(String(episode.image.original || episode.image.medium));
+                if (image.protocol !== 'https:' || image.hostname !== 'static.tvmaze.com') continue;
+                const sourceUrl = String(episode.url || show.url || '');
+                const summary = String(episode.summary || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();
+                addCandidate({
+                  url: image.href,
+                  sourceUrl,
+                  description: [
+                    String(show.name || query),
+                    String(episode.name || 'Episode still'),
+                    'تصویر ثابت از قسمتِ رکوردی که شناسه IMDb آن دقیقاً تطبیق داده شده است.',
+                    summary,
+                  ].filter(Boolean).join(' — ').slice(0, 1200),
+                });
+              } catch { /* skip malformed episode images */ }
+            }
+          }
+        }
+      }
+    } catch { /* continue with the independent image indexes below */ }
+  }
 
   for (const suffix of ['television studio set', 'stage set decor', 'studio interior']) {
     try {
@@ -1216,7 +1271,7 @@ export async function POST(request: NextRequest) {
 
       // 3) Decor artwork is resolved independently from programme artwork.
       if (isDecor) {
-        const decor = await fetchDecorImage(info.title || nameQuery);
+        const decor = await fetchDecorImage(info.title || nameQuery, String(info.imdbUrl || '').match(/\\btt\\d+\\b/i)?.[0] || '');
         if (decor) {
           info.decorImage = decor.url;
           info.decorImageSource = decor.sourceUrl;
@@ -1351,7 +1406,7 @@ export async function POST(request: NextRequest) {
         } catch { /* OMDb metadata is a fallback; preserve any IMDb page data. */ }
       }
       info.imdbUrl = 'https://www.imdb.com/title/' + imdbId + '/';
-      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(showName || info.title || '')); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description;
+      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(showName || info.title || ''), String(info.imdbUrl || url || '').match(/\\btt\\d+\\b/i)?.[0] || ''); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description;
           info.decorImages = decor.images; } }
     }
     if (isWikipedia) {
@@ -1388,7 +1443,7 @@ export async function POST(request: NextRequest) {
         if (fallbackImage) { info.programImage = fallbackImage; info.image = fallbackImage; }
       }
       if (isDecor && !info.decorImage) {
-        const decor = await fetchDecorImage(String(showName || info.title || pageTitle || ''));
+        const decor = await fetchDecorImage(String(showName || info.title || pageTitle || ''), String(info.imdbUrl || url || '').match(/\\btt\\d+\\b/i)?.[0] || '');
         if (decor) {
           info.decorImage = decor.url;
           info.decorImageSource = decor.sourceUrl;
@@ -1425,7 +1480,7 @@ export async function POST(request: NextRequest) {
     // it ever reaches the editor form.
     const researchTitle = String(showName || info.title || '').trim();
     if (isDecor && !info.decorImage && researchTitle) {
-      const decor = await fetchDecorImage(researchTitle);
+      const decor = await fetchDecorImage(researchTitle, String(info.imdbUrl || url || '').match(/\\btt\\d+\\b/i)?.[0] || '');
       if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
