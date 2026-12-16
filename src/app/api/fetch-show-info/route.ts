@@ -532,7 +532,7 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
         }, 0);
         if (!response) continue;
         const html = (await response.text()).slice(0, 2_500_000);
-        const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)].slice(0, 30);
+        const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)].slice(0, 10);
         for (const match of cards) {
           const tag = match[0];
           const raw = tag.match(/\bm=["']([^"']+)["']/i)?.[1];
@@ -540,19 +540,36 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
           try {
             const metadata = JSON.parse(decodeHtml(raw));
             const metadataText = String([metadata.t, metadata.desc, metadata.alt].filter(Boolean).join(' '));
-            const normalized = normalizeTitle(metadataText);
-            const titleMatched = tokens.every(token => normalized.includes(token));
-            const decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b|استودیو|دکور|صحنه|تماشاگر/i.test(metadataText);
             const imageUrl = new URL(String(metadata.murl || ''));
             const sourceUrl = new URL(String(metadata.purl || ''));
-            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b|پوستر|لوگو/i.test(metadataText + ' ' + imageUrl.pathname);
-            if (!titleMatched || !decorContext || posterLike ||
-                imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
+            if (imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
                 isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname)) continue;
+
+            // Image-index metadata is frequently sparse: the programme title
+            // may be on the publisher page and the image CDN path may be opaque.
+            // Verify the source page before rejecting a candidate for missing
+            // title/studio words in the image alt text or filename.
+            let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
+            const metadataNormalized = normalizeTitle(metadataText);
+            let titleMatched = tokens.every(token => metadataNormalized.includes(token));
+            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b|استودیو|دکور|صحنه|تماشاگر/i.test(metadataText);
+            if (!titleMatched || !decorContext) {
+              page = await scrapeGenericPage(sourceUrl);
+              const pageEvidence = [page.title, page.description, page.text].filter(Boolean).join(' ');
+              const combinedEvidence = metadataText + ' ' + pageEvidence;
+              const normalizedEvidence = normalizeTitle(combinedEvidence);
+              titleMatched = tokens.every(token => normalizedEvidence.includes(token));
+              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b|استودیو|دکور|صحنه|تماشاگر/i.test(combinedEvidence);
+            }
+            const imagePath = decodeURIComponent(imageUrl.pathname);
+            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b|پوستر|لوگو/i.test(
+              metadataText + ' ' + String(page.imageAlt || '') + ' ' + imagePath
+            );
+            if (!titleMatched || !decorContext || posterLike) continue;
             addCandidate({
               url: imageUrl.href,
               sourceUrl: sourceUrl.href,
-              description: metadataText.slice(0, 1200),
+              description: String([metadataText, page.title, page.description].filter(Boolean).join(' — ')).slice(0, 1200),
             });
             if (candidates.length >= 8) break;
           } catch { /* malformed image metadata is ignored */ }
@@ -1020,8 +1037,8 @@ async function fetchWikipediaShowImage(title: string): Promise<string | null> {
  * program link works in the add/edit flow — network sites, news pages, show
  * pages, streaming portals — not just IMDb/Wikipedia.
  */
-async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; description?: string; image?: string; imageAlt?: string; blocked?: boolean }> {
-  const out: { title?: string; description?: string; image?: string; imageAlt?: string; blocked?: boolean } = {};
+async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; description?: string; image?: string; imageAlt?: string; text?: string; blocked?: boolean }> {
+  const out: { title?: string; description?: string; image?: string; imageAlt?: string; text?: string; blocked?: boolean } = {};
   if (isPrivateOrReservedHost(pageUrl.hostname)) return { blocked: true };
   const response = await fetchRetry(pageUrl.href, {
     headers: {
@@ -1052,6 +1069,17 @@ async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; descri
   const rawImage = meta('og:image:secure_url') || meta('og:image') || meta('twitter:image');
   const rawImageAlt = meta('og:image:alt') || meta('twitter:image:alt');
   if (rawImageAlt) out.imageAlt = decode(rawImageAlt).slice(0, 500);
+  // Read visible page copy as well as Open Graph metadata. Broadcaster pages
+  // often describe the programme/studio in their body while share tags contain
+  // only a generic title and image URL.
+  const visibleText = decode(html
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|svg|iframe)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/[\t\r\n]+/g, ' ')
+  ).replace(/\s+/g, ' ').trim();
+  if (visibleText) out.text = visibleText.slice(0, 7000);
   if (rawTitle) {
     const title = decode(rawTitle);
     if (title) out.title = title.slice(0, 300);
