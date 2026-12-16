@@ -62,7 +62,7 @@ function parseResponse(result: any) {
 
 type AIConfiguration = NonNullable<ReturnType<typeof getAI>> | NonNullable<ReturnType<typeof getWorkersAI>>;
 
-const DECOR_FIELDS = ['style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity'] as const;
+const DECOR_FIELDS = ['style', 'layout', 'elements', 'materials', 'colors', 'summary', 'operationalCapacity'] as const;
 
 function normalizedAnalysisText(value: unknown): string {
   return typeof value === 'string'
@@ -92,6 +92,7 @@ const DECOR_FIELD_LABELS: Record<(typeof DECOR_FIELDS)[number], string> = {
   elements: 'عناصر دکور',
   materials: 'مواد و مصالح',
   colors: 'رنگ‌ها',
+  summary: 'خلاصهٔ دکور',
   operationalCapacity: 'ظرفیت بهره‌برداری',
 };
 
@@ -214,7 +215,7 @@ export async function POST(request: NextRequest) {
     // Preserve every populated decor text field for review, even when the
     // rule-based plausibility filter keeps it out of the trusted field set.
     const submittedDecorFields = Object.fromEntries(DECOR_FIELDS
-      .filter(key => safeText(current[key], 1600))
+      .filter(key => safeText(current[key], 1600) && !(key === 'summary' && normalizedAnalysisText(current.summary) === normalizedAnalysisText(current.country)))
       .map(key => [key, safeText(current[key], 1600)]));
     const isImageSourceUrl = (value: unknown) => {
       try {
@@ -264,7 +265,7 @@ export async function POST(request: NextRequest) {
         /decor|studio|stage|set/i.test(key) && String(value).length >= 50 && decorEvidenceTextPattern.test(String(value))
       );
     const decorEvidenceSources = researchSources.filter(isDecorEvidenceSource);
-    const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600)); // Used only to explain why an unverified stored value was not assessed.
+    const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600) && !(key === 'summary' && normalizedAnalysisText(current.summary) === normalizedAnalysisText(current.country))); // Used only to explain why an unverified stored value was not assessed.
     // Existing form values and stored image files are review context only.
     // A decor assessment is unlocked exclusively by an inspected source that
     // explicitly describes this programme's studio or stage.
@@ -544,7 +545,7 @@ export async function POST(request: NextRequest) {
     );
     const registeredDecorValues = DECOR_FIELDS
       .map((field) => ({ field, value: safeText(current[field], 1600) }))
-      .filter((item) => item.value);
+      .filter((item) => item.value && !(item.field === 'summary' && normalizedAnalysisText(item.value) === normalizedAnalysisText(current.country)));
     const registeredDecorSummary = registeredDecorValues.length
       ? 'مقادیر دریافتی از فرم در زمان تحلیل: ' + registeredDecorValues
           .map((item) => DECOR_FIELD_LABELS[item.field] + ' «' + item.value + '»')
