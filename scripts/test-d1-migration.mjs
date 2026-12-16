@@ -4,16 +4,22 @@ import { Database } from 'bun:sqlite';
 
 const db = new Database(':memory:');
 try {
-  db.exec(readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('../migrations/0002_central_import_parity.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('../migrations/0003_add_program_analysis.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('../migrations/0004_add_login_challenges.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('../migrations/0005_media_upload_reservations.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('../migrations/0006_social_discovery_rate_limits.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('../migrations/0007_smart_assistant_rate_limits.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('../migrations/0008_fetch_show_info_rate_limits.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('../migrations/0009_program_analysis_rate_limits.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('../migrations/0010_program_metadata_dimensions.sql', import.meta.url), 'utf8'));
+  for (const migration of [
+    '0001_initial.sql',
+    '0002_central_import_parity.sql',
+    '0003_add_program_analysis.sql',
+    '0004_add_login_challenges.sql',
+    '0005_media_upload_reservations.sql',
+    '0006_social_discovery_rate_limits.sql',
+    '0007_smart_assistant_rate_limits.sql',
+    '0008_fetch_show_info_rate_limits.sql',
+    '0009_program_analysis_rate_limits.sql',
+    '0010_program_metadata_dimensions.sql',
+    '0011_user_favorites.sql',
+    '0012_activity_log_show_creation_index.sql',
+  ]) {
+    db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
+  }
 
   const columns = (table) => new Set(
     db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name)
@@ -24,18 +30,18 @@ try {
     assert.ok(columns('shows').has(name), `shows.${name} must exist`);
   }
   assert.ok(columns('media_objects').has('show_num'), 'media_objects.show_num must exist');
+  assert.ok(columns('user_favorites').has('user_id'), 'user_favorites must exist');
 
   const tables = new Set(
     db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((row) => row.name)
   );
-  assert.ok(tables.has('central_migration_runs'), 'migration run ledger must exist');
-  assert.ok(tables.has('central_migration_chunks'), 'chunk idempotency ledger must exist');
-  assert.ok(tables.has('login_challenges'), 'one-time central login challenges must exist');
-  assert.ok(tables.has('social_discovery_rate_limits'), 'social channel discovery rate limits must exist');
-  assert.ok(tables.has('smart_assistant_rate_limits'), 'Smart Assistant rate limits must exist');
-  assert.ok(tables.has('fetch_show_info_rate_limits'), 'metadata import rate limits must exist');
-  assert.ok(tables.has('program_analysis_rate_limits'), 'narrative programme analysis rate limits must exist');
-  assert.ok(tables.has('media_upload_reservations'), 'B2 upload quota reservations must exist');
+  for (const name of [
+    'central_migration_runs', 'central_migration_chunks', 'login_challenges',
+    'social_discovery_rate_limits', 'smart_assistant_rate_limits',
+    'fetch_show_info_rate_limits', 'program_analysis_rate_limits',
+    'media_upload_reservations',
+  ]) assert.ok(tables.has(name), name + ' must exist');
+
   const reservationColumns = columns('media_upload_reservations');
   for (const name of ['id', 'object_key', 'media_type', 'mime_type', 'size_bytes', 'checksum_sha256', 'created_by', 'created_at', 'expires_at']) {
     assert.ok(reservationColumns.has(name), `media_upload_reservations.${name} must exist`);
@@ -43,6 +49,26 @@ try {
   const reservationIndexes = new Set(db.prepare('PRAGMA index_list(media_upload_reservations)').all().map((row) => row.name));
   assert.ok(reservationIndexes.has('idx_media_upload_reservations_expiry'), 'expired B2 reservations must be indexed');
   assert.ok(reservationIndexes.has('idx_media_upload_reservations_user'), 'B2 reservation user history must be indexed');
+
+  const showActivityIndexes = new Set(db.prepare('PRAGMA index_list(activity_log)').all().map((row) => row.name));
+  assert.ok(showActivityIndexes.has('idx_activity_log_show_creation'), 'programme creation lookup must have a covering index');
+
+  db.exec("INSERT INTO shows (num, name) VALUES (1, 'One'), (2, 'Two'), (3, 'Three')");
+  const insertActivity = db.prepare(
+    "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (1, 'qa', 'create', 'show', ?, '', ?)"
+  );
+  insertActivity.run('1', 100);
+  insertActivity.run('2', 300);
+  insertActivity.run('1', 200);
+
+  const orderingSql = "SELECT s.num FROM shows s ORDER BY COALESCE((SELECT MAX(a.created_at) FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT)), 0) DESC, s.num ASC LIMIT ? OFFSET ?";
+  const plan = db.prepare('EXPLAIN QUERY PLAN ' + orderingSql).all(100, 0);
+  assert.ok(
+    plan.some((row) => String(row.detail || '').includes('idx_activity_log_show_creation')),
+    'programme ordering must use idx_activity_log_show_creation instead of scanning activity_log for every programme'
+  );
+  const ordered = db.prepare(orderingSql).all(100, 0).map((row) => row.num);
+  assert.deepEqual(ordered, [2, 1, 3], 'programme ordering must preserve latest-created-first behavior');
 
   const runColumns = columns('central_migration_runs');
   for (const name of ['migration_id', 'source_counts_json', 'source_manifest_sha256', 'status']) {
@@ -54,8 +80,8 @@ try {
   }
 
   const rows = db.prepare('SELECT COUNT(*) AS count FROM shows').get().count;
-  assert.equal(rows, 0, 'schema migrations must not seed or import application rows');
-  process.stdout.write('PASS: D1 parity/import ledger migrations are additive and leave application tables empty.\n');
+  assert.equal(rows, 3, 'the test fixture should contain only its three explicitly inserted programme rows');
+  process.stdout.write('PASS: D1 migrations are additive and programme creation ordering uses the covering activity_log index.\\n');
 } finally {
   db.close();
 }
