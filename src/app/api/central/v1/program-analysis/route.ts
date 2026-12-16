@@ -176,6 +176,39 @@ function copiesSourceText(candidate: string, sourceValues: string[]): boolean {
   return false;
 }
 
+function normalizeCategoryLabel(value: unknown): string {
+  return normalizedAnalysisText(value)
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[ۀة]/g, 'ه')
+    .replace(/[\\u064B-\\u065F\\u0670]/g, '')
+    .replace(/[\\u200c\\u200d\\uFEFF]/g, ' ')
+    .replace(/\\s+/g, ' ').trim();
+}
+
+function resolveCanonicalCategoryProposal(
+  proposedValue: string,
+  options: Array<{ value: string; aliases: string[] }>,
+): string | null {
+  const proposed = normalizeCategoryLabel(proposedValue);
+  if (!proposed || !options.length) return null;
+  const exactMatches = options.filter((option) =>
+    [option.value, ...option.aliases].some((candidate) => normalizeCategoryLabel(candidate) === proposed),
+  );
+  if (exactMatches.length === 1) return exactMatches[0].value;
+  if (exactMatches.length > 1) return null;
+
+  const realityAliases = new Set([
+    'reality tv', 'reality television', 'reality show', 'reality series',
+    'ریلیتی شو', 'رئالیتی شو', 'برنامه رئالیتی', 'برنامه واقع نما',
+    'واقع نما', 'reality competition',
+  ]);
+  if (realityAliases.has(proposed)) {
+    const target = normalizeCategoryLabel('خارج از ژانر تاک‌شو: مسابقه/رئالیتی/مستند');
+    const matches = options.filter((option) => normalizeCategoryLabel(option.value) === target);
+    return matches.length === 1 ? matches[0].value : null;
+  }
+  return null;
+}
+
 const DECOR_FIELD_LABELS: Record<(typeof DECOR_FIELDS)[number], string> = {
   style: 'سبک دکور',
   layout: 'چیدمان',
@@ -290,12 +323,19 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
-    const categoryOptions = Array.isArray(body?.categoryOptions)
-      ? body.categoryOptions.map((value: any) => ({
-          value: safeText(typeof value === 'string' ? value : value?.value, 120),
-          aliases: Array.isArray(value?.aliases) ? Array.from(new Set<string>(value.aliases.map((alias: unknown) => safeText(alias, 120)).filter(Boolean))).slice(0, 12) : [],
-        })).filter((option: { value: string }) => option.value).slice(0, 100)
-      : [];
+    // The central genre catalogue is authoritative. Never trust a client-supplied
+    // category list when generating or validating a category proposal.
+    const genreRows = await db.prepare(
+      'SELECT name_fa, aliases FROM custom_genres WHERE is_active = 1 ORDER BY created_at, name_fa',
+    ).all<{ name_fa: string; aliases: string }>();
+    const categoryOptions = (genreRows.results || []).map((row) => {
+      let aliases: string[] = [];
+      try {
+        const parsed = JSON.parse(String(row.aliases || '[]'));
+        if (Array.isArray(parsed)) aliases = parsed.filter((item): item is string => typeof item === 'string').slice(0, 20);
+      } catch {}
+      return { value: safeText(row.name_fa, 120), aliases };
+    }).filter((option) => option.value).slice(0, 100);
     const decorImageRefs = Array.isArray(current.decorImageRefs)
       ? current.decorImageRefs.filter((value: unknown): value is string => typeof value === 'string' && !!value.trim()).slice(0, MAX_DECOR_ANALYSIS_IMAGES)
       : [];
@@ -533,7 +573,8 @@ export async function POST(request: NextRequest) {
     if (!ai) throw new Error('AI_DEEPSEEK_KEY_MISSING');
 
     const system = [
-      'برای فیلد دسته‌بندی فقط مقدار value یکی از گزینه‌های موجود در آرشیو را انتخاب کن؛ نام تازه نساز. مقدارهای aliases فقط برای تشخیص مترادف و نام انگلیسی‌اند و خروجی باید دقیقاً value فارسی باشد. اگر هیچ گزینه‌ای با شواهد منبع سازگار نیست، برای category پیشنهاد نده.',
+      'برای فیلد دسته‌بندی فقط یکی از نام‌های دقیق ژانرهای فعال در فهرست مجاز را انتخاب کن؛ هرگز ژانر تازه، دسته‌بندی عمومی یا عنوان ترکیبیِ خارج از فهرست نساز. خروجی category باید عیناً با value یکی از گزینه‌ها برابر باشد. aliases فقط برای فهم مترادف‌ها هستند و نباید به‌عنوان نام خروجی استفاده شوند.',
+      'ابتدا نوع واقعی برنامه را از شواهد پژوهشی تشخیص بده، سپس آن را به نزدیک‌ترین ژانر موجود در فهرست مجاز نگاشت کن. Reality TV / Reality Show / Reality Television و «ریلیتی شو» برای برنامه‌هایی مانند Selling Sunset باید دقیقاً به «خارج از ژانر تاک‌شو: مسابقه/رئالیتی/مستند» نگاشت شوند، البته فقط اگر همین عنوان دقیق در فهرست مجاز وجود دارد. عنوان‌هایی مثل «ریلیتی شو / مسابقه» را به‌عنوان ژانر مستقل پیشنهاد نده. اگر شواهد یا نگاشت قطعی نیست، پیشنهاد category را حذف کن و در warnings عدم قطعیت را توضیح بده.'
       'تو سرپرست ارزیابی محتوایی و تولید برنامه‌های تلویزیونی در سامانه تخصصی بانک رسانه هستی.',
       'تو کارشناس ارشد تحلیل محتوا، طراحی فرمت و ارزیابی تولید برنامه‌های تلویزیونی هستی. وظیفه تو تحلیل خودِ محصول برنامه است، نه بازنویسی توضیحات فرم.',
       'تحلیل محتوا باید فراتر از خلاصه‌کردن متن باشد: موضوع و مسئله محوری، محورهای محتوایی، نوع روایت، شیوه ارائه، تعامل میزبان/شرکت‌کننده/مهمان، ریتم و کشش، مخاطب قابل استنباط و تمایز تحریریه‌ای را فقط تا جایی بررسی کن که داده‌ها واقعاً پشتیبانی می‌کنند. اگر متن فقط معرفی کلی یا خلاصه داستان است، صریحاً بگو برای تحلیل عمیق‌تر محتوایی داده کافی نیست.',
@@ -614,14 +655,9 @@ export async function POST(request: NextRequest) {
         const label = FIELDS.find(([key]) => key === proposal.field)?.[1] || proposal.field;
         if (!proposedValue || !evidence || !rationale || sourceUrls.length === 0) return [];
         if (proposal.field === 'category') {
-          const normalizedProposal = normalizedAnalysisText(proposedValue);
-          const matchingCategories = categoryOptions.filter((option: { value: string; aliases: string[] }) => {
-            const candidates = [option.value, ...option.aliases].map(normalizedAnalysisText).filter(Boolean);
-            const canonical = normalizedAnalysisText(option.value);
-            return candidates.includes(normalizedProposal) || (normalizedProposal.length >= 3 && canonical.includes(normalizedProposal));
-          });
-          if (matchingCategories.length !== 1) return [];
-          proposedValue = matchingCategories[0].value;
+          const canonicalCategory = resolveCanonicalCategoryProposal(proposedValue, categoryOptions);
+          if (!canonicalCategory) return [];
+          proposedValue = canonicalCategory;
         }
         if (proposal.field === 'format' && !sourceUrls.some((url: string) => formatEvidenceSources.some((source: any) => source.url === url))) return [];
         if (DECOR_FIELDS.includes(proposal.field) && (!decorSourceEvidence || !sourceUrls.some((url: string) => decorEvidenceSources.some((source: any) => source.url === url)))) return [];
