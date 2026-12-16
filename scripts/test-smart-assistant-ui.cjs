@@ -13,7 +13,10 @@ assert.doesNotMatch(page, /handleSmartAssistant|smartAssistantPreview|smartAssis
 assert.match(page, /onClick=\{handleProgramAnalysis\}/, 'the unified assistant must run the full programme analysis');
 assert.match(page, /buildAssistantSourceInfo\(info, fetchUrl\)/, 'metadata research sources must be retained for the unified analysis');
 assert.match(page, /sourcePriority: Record<string, number>/, 'structured programme evidence must be prioritized over search snippets');
-assert.match(page, /rankedSources\.slice\(0, 8\)/, 'the unified analysis must receive enough ranked sources');
+assert.match(page, /rankedSources\.slice\(0, 10\)/, 'the unified analysis must retain a wider evidence bundle, including specialist format and decor sources');
+assert.match(page, /source\?\.topic === 'decor'/, 'decor research must be prioritized before generic snippets');
+assert.match(page, /source\?\.topic === 'format'/, 'format research must be prioritized before generic snippets');
+assert.match(page, /decorSearchRequested: info\?\.decorSearchRequested === true/, 'the source context must remember whether decor discovery actually ran');
 assert.match(page, /const lookupCandidate = String\(form\.imdb \|\| form\.wikipedia \|\| fetchUrl/, 'the selected programme source must be resolved from IMDb/Wikipedia before a generic URL');
 assert.match(page, /const isImageUrl =/, 'poster and cover URLs must be excluded from programme research');
 assert.match(page, /bankresaneh_program_analysis_cache_/, 'successful analysis results must be cached locally to avoid repeat model calls');
