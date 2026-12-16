@@ -29,14 +29,10 @@ assert.ok(route.includes("AI_DEEPSEEK_QUOTA_EXCEEDED") && route.includes("AI_DEE
 assert.ok(route.includes('temporarilyUnavailable') && route.includes('getWorkersAI()') && route.includes('DeepSeek unavailable; using Cloudflare Workers AI fallback'), 'Workers AI fallback is restricted to genuine DeepSeek availability failures and is logged');
 assert.ok(!route.includes('buildRuleBasedAnalysis(fallbackCurrent)'), 'A deterministic checklist is never presented as an AI analysis');
 assert.match(route, /proposedFields/, 'the analysis must return independent field proposals separately from current-field reviews');
-assert.match(route, /const fieldStatus = Object\.fromEntries\(FIELDS\.map/, 'the model receives an explicit populated/empty status for every archive field');
-assert.match(route, /وضعیت تکمیل تمام ۱۳ فیلد آرشیو/, 'empty archive fields are explicitly sent as independent research targets');
-assert.match(route, /fieldReviews را برای هر ۱۳ فیلد فهرست‌شده جداگانه تولید کن/, 'the report reviews all 13 fields, including fields that are currently empty');
-assert.match(route, /!FIELDS\.some\(\(\[key\]\) => key === review\.field\)/, 'field review results are no longer discarded merely because the corresponding form field is empty');
-assert.match(route, /const modelFieldReviewCount = fieldReviews\.length/, 'the report must distinguish model-authored reviews from transparent fallback rows');
-assert.match(route, /for \(const \[field, label\] of FIELDS\)/, 'the report must always render all 13 archive fields');
-assert.match(route, /پاسخ مدل برای این فیلد ناقص است/, 'omitted model reviews must be clearly marked incomplete and non-actionable');
-assert.match(route, /modelFieldReviewCount === 0/, 'fallback rows alone must never disguise a completely empty model response');
+assert.match(route, /fieldReviews همیشه آرایه خالی باشد/, 'the report preserves the established narrative structure instead of generating 13 filler rows');
+assert.match(route, /const fieldReviews: any\[\] = \[\]/, 'the UI receives no synthetic per-field review rows');
+assert.doesNotMatch(route, /modelFieldReviewCount|پاسخ مدل برای این فیلد ناقص است/, 'omitted field reviews are not disguised as analysis');
+assert.match(route, /ایجاد ساختار تکرارشونده\|ایجاد بخش/, 'generic invented programme-structure recommendations are rejected');
 assert.match(route, /مقدار فعلی فرم هرگز شاهد صحت یا مبنای پیشنهاد نیست/, 'current form values must not steer independent field research');
 assert.match(route, /allowedSourceUrls/, 'each actionable proposal must cite an exact URL from the retrieved research bundle');
 assert.match(route, /formatEvidenceSources/, 'format proposals must cite a source with explicit programme-format evidence');
