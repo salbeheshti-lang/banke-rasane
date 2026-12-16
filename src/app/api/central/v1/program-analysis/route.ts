@@ -451,7 +451,7 @@ export async function POST(request: NextRequest) {
     // research query AND explicit studio/set-design language. Search snippets,
     // episode descriptions, posters and generic uses of the word "set" are leads,
     // not evidence of this programme's physical studio.
-    const decorEvidenceTextPattern = /\\b(?:television studio|broadcast studio|filming studio|studio set|studio audience|studio interior|studio design|set design|stage design|stage layout|audience seating|filmed in a studio|recorded in a studio)\\b|دکور استودیو|استودیوی برنامه|استودیوی تلویزیونی|طراحی صحنه|چیدمان استودیو|صحنه برنامه|جایگاه تماشاگران|محل ضبط برنامه/i;
+    const decorEvidenceTextPattern = /\b(?:television studio|broadcast studio|filming studio|studio set|studio audience|studio interior|studio design|set design|stage design|stage layout|audience seating|filmed in a studio|recorded in a studio)\b|دکور استودیو|استودیوی برنامه|استودیوی تلویزیونی|طراحی صحنه|چیدمان استودیو|صحنه برنامه|جایگاه تماشاگران|محل ضبط برنامه/i;
     const isDecorEvidenceSource = (source: any) =>
       source.topic === 'decor' &&
       ['international_page_metadata', 'official_programme_page', 'official_broadcaster_page'].includes(String(source.type || '')) &&
