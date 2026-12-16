@@ -152,10 +152,6 @@ const NO_DECOR_CATEGORIES: string[] = [
   'سفرنامه و ماجراجویی', // travel/adventure formats do not imply a studio set
   'سفر جاده‌ای',          // legacy alias for travel/adventure
 ];
-// Shows whose category starts with one of these prefixes are also excluded from Decor
-const NO_DECOR_PREFIXES: string[] = [
-  'خارج از ژانر تاک‌شو:',  // competition/reality/documentary — not analyzable as decor
-];
 
 function normalizeComparableText(value: unknown): string {
   return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -164,10 +160,7 @@ function normalizeComparableText(value: unknown): string {
 function canAnalyzeDecor(show: Partial<TalkShow>): boolean {
   if (show.isFilm) return false;
   const categories = String(show.category || '').split('|').map(value => value.trim()).filter(Boolean);
-  if (categories.some(category =>
-    NO_DECOR_CATEGORIES.includes(category) ||
-    NO_DECOR_PREFIXES.some(prefix => category.startsWith(prefix))
-  )) return false;
+  if (categories.some(category => NO_DECOR_CATEGORIES.includes(category))) return false;
   return true;
 }
 
