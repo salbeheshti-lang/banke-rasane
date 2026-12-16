@@ -16,11 +16,13 @@ const legacyEnd = legacyRoute.indexOf('\n/**\n * Collect independent', legacySta
 assert.ok(legacyStart >= 0 && legacyEnd > legacyStart, 'legacy decor image discovery function must exist');
 assert.equal(legacyRoute.slice(legacyStart, legacyEnd), discovery, 'legacy and central APIs must use identical decor discovery and poster-separation logic');
 assert.match(discovery, /lookup\/shows\?imdb=/, 'an exact IMDb ID must unlock episode stills from the matched TVmaze record');
+assert.ok(discovery.includes(String.raw`if (/^tt\d+$/.test(exactImdbId))`), 'the exact IMDb ID guard must use a working digit regex, not a double-escaped literal');
 assert.match(discovery, /search\/shows\?q=/, 'TVmaze title search is used as a fallback when its IMDb lookup endpoint has no record');
 assert.ok(discovery.includes("String(candidate?.externals?.imdb || '').trim().toLowerCase() === exactImdbId"), 'TVmaze title-search fallback must still require the exact IMDb ID, never title-only matching');
 assert.match(discovery, /episode\.image\.original \|\| episode\.image\.medium/, 'the decor gallery should use actual episode stills, not the series poster');
 assert.match(discovery, /static\.tvmaze\.com/, 'episode still downloads must be restricted to the TVmaze image CDN');
 assert.match(route, /fetchDecorImage\(info\.title \|\| nameQuery, String\(info\.imdbUrl/, 'the exact IMDb ID must be passed into decor discovery for name-based imports');
+assert.ok(route.includes(String.raw`match(/\btt\d+\b/i)`), 'IMDb URLs must be parsed with working word-boundary expressions');
 
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
 assert.match(discovery, /posterLike/, 'explicit posters and logos must be rejected');
