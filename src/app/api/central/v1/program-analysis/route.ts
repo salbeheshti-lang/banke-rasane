@@ -302,7 +302,7 @@ export async function POST(request: NextRequest) {
     const episodeSampleSeasonCount = Number(episodeSampleSource?.text.match(/Seasons represented in sample:\s*(\d+)/i)?.[1] || 0);
     const hasEpisodeSampleEvidence = episodeSampleCount >= 6 && episodeSampleSeasonCount >= 2;
     const hasEpisodeStructureEvidence = researchSources.some((source: any) =>
-      ['catalogue', 'wikipedia', 'international_page_reader', 'tv_catalogue', 'official_programme_page', 'official_broadcaster_page'].includes(source.type) &&
+      (source.topic === 'format' || ['catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata', 'tv_catalogue', 'official_programme_page', 'official_broadcaster_page'].includes(source.type)) &&
       (explicitStructureDescription.test(source.text) || explicitSegmentLine.test(source.text))
     ) || explicitStructureDescription.test(researchFactText);
     // A form value or "Format: Talk Show" supports only a broad format label,
