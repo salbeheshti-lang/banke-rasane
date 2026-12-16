@@ -543,20 +543,20 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
         }, 0);
         if (!response) continue;
         const html = (await response.text()).slice(0, 2_500_000);
-        const cards = [...html.matchAll(/<a\\b[^>]*class=["'][^"']*\\biusc\\b[^"']*["'][^>]*>/gi)].slice(0, 30);
+        const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)].slice(0, 30);
         for (const match of cards) {
           const tag = match[0];
-          const raw = tag.match(/\\bm=["']([^"']+)["']/i)?.[1];
+          const raw = tag.match(/\bm=["']([^"']+)["']/i)?.[1];
           if (!raw) continue;
           try {
             const metadata = JSON.parse(decodeHtml(raw));
             const metadataText = String([metadata.t, metadata.desc, metadata.alt].filter(Boolean).join(' '));
             const normalized = normalizeTitle(metadataText);
             const titleMatched = tokens.every(token => normalized.includes(token));
-            const decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming)\\b|استودیو|دکور|صحنه|تماشاگر/i.test(metadataText);
+            const decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b|استودیو|دکور|صحنه|تماشاگر/i.test(metadataText);
             const imageUrl = new URL(String(metadata.murl || ''));
             const sourceUrl = new URL(String(metadata.purl || ''));
-            const posterLike = /\\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\\b|پوستر|لوگو/i.test(metadataText + ' ' + imageUrl.pathname);
+            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b|پوستر|لوگو/i.test(metadataText + ' ' + imageUrl.pathname);
             if (!titleMatched || !decorContext || posterLike ||
                 imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
                 isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname)) continue;
