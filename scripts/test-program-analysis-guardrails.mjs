@@ -56,6 +56,14 @@ assert.ok(route.includes('categoryOptions') && route.includes('resolveCanonicalC
 assert.ok(route.includes("SELECT name_fa, aliases FROM custom_genres WHERE is_active = 1"), 'AI category choices come from the active central genre catalogue, not browser-supplied values');
 assert.ok(route.includes("'ریلیتی شو / مسابقه'") && route.includes('reality television') && route.includes('Reality Competition'), 'Reality TV is mapped to the exact built-in reality/competition genre');
 assert.ok(route.includes('BUILTIN_CATEGORY_LABELS') && route.includes('databaseCategoryOptions'), 'the analysis API includes built-in archive genres even when the shared custom_genres table is empty');
+const builtinStart = route.indexOf('const BUILTIN_CATEGORY_LABELS = [');
+const builtinEnd = route.indexOf('] as const;', builtinStart);
+const pageGenresStart = page.indexOf('const GENRES: Genre[] = [');
+const pageGenresEnd = page.indexOf('\\n];', pageGenresStart);
+assert.ok(builtinStart >= 0 && builtinEnd > builtinStart && pageGenresStart >= 0 && pageGenresEnd > pageGenresStart, 'built-in genre catalogue sources must be explicit');
+const apiBuiltinLabels = [...route.slice(builtinStart, builtinEnd).matchAll(/'([^']+)'/g)].map(match => match[1]).sort();
+const uiBuiltinLabels = [...page.slice(pageGenresStart, pageGenresEnd).matchAll(/nameFa:\\s*'([^']+)'/g)].map(match => match[1]).filter(label => label !== 'دکور برنامه‌ها').sort();
+assert.deepEqual(apiBuiltinLabels, uiBuiltinLabels, 'analysis category choices must exactly match all existing built-in archive genres, excluding only the technical decor view');
 assert.ok(route.includes("return 'data:' + dataUrl[1].toLowerCase() + ';base64,' + payload") && route.includes("return 'data:' + responseType + ';base64,' + btoa(binary)"), 'Moondream receives a MIME-qualified base64 data URI rather than raw base64 bytes');
 assert.ok(page.includes('if (categories.some(category => NO_DECOR_CATEGORIES.includes(category))) return false') && !page.includes('NO_DECOR_PREFIXES'), 'reality/competition programmes remain eligible for décor analysis when they have gallery images');
 assert.ok(route.includes('if (!canonicalCategory) return []') && route.includes('proposedValue = canonicalCategory'), 'unknown or ambiguous category labels are rejected and accepted labels are canonicalized');
