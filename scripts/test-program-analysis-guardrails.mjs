@@ -59,7 +59,7 @@ assert.ok(route.includes('BUILTIN_CATEGORY_LABELS') && route.includes('databaseC
 const builtinStart = route.indexOf('const BUILTIN_CATEGORY_LABELS = [');
 const builtinEnd = route.indexOf('] as const;', builtinStart);
 const pageGenresStart = page.indexOf('const GENRES: Genre[] = [');
-const pageGenresEnd = page.indexOf('\\n];', pageGenresStart);
+const pageGenresEnd = page.indexOf('];', pageGenresStart);
 assert.ok(builtinStart >= 0 && builtinEnd > builtinStart && pageGenresStart >= 0 && pageGenresEnd > pageGenresStart, 'built-in genre catalogue sources must be explicit');
 const apiBuiltinLabels = [...route.slice(builtinStart, builtinEnd).matchAll(/'([^']+)'/g)].map(match => match[1]).sort();
 const uiBuiltinLabels = [...page.slice(pageGenresStart, pageGenresEnd).matchAll(/nameFa:\\s*'([^']+)'/g)].map(match => match[1]).filter(label => label !== 'دکور برنامه‌ها').sort();
