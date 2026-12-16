@@ -21,11 +21,12 @@ const providerEnd = route.indexOf('function safeText', providerStart);
 assert.ok(providerStart >= 0 && providerEnd > providerStart, 'AI provider selection must be explicit');
 const providerConfig = route.slice(providerStart, providerEnd);
 assert.ok(providerConfig.includes('env.DEEPSEEK_API_KEY') && providerConfig.includes('process.env.DEEPSEEK_API_KEY'), 'DeepSeek key must be read from Worker Secrets or server environment');
-assert.ok(!providerConfig.includes('env.AI') && !providerConfig.includes('CLOUDFLARE_AI_API_TOKEN'), 'Llama/Workers AI must never be selected as a fallback provider');
+assert.ok(providerConfig.includes('env.AI') && providerConfig.includes('typeof env.AI.run') && route.includes('getWorkersAI'), 'Cloudflare Workers AI binding is available only as a secondary provider');
 assert.ok(route.includes("https://api.deepseek.com/chat/completions") && route.includes("model: DEEPSEEK_MODEL") && route.includes("response_format: { type: 'json_object' }"), 'DeepSeek analysis requests must use the chat-completions JSON mode');
-assert.ok(route.includes("provider: 'deepseek'") && route.includes("model: DEEPSEEK_MODEL"), 'Successful analysis must identify DeepSeek as its provider and model');
-assert.ok(route.includes("AI_DEEPSEEK_QUOTA_EXCEEDED") && route.includes("AI_DEEPSEEK_AUTH_FAILED") && route.includes("AI_DEEPSEEK_KEY_MISSING"), 'DeepSeek quota, key and authentication failures must be reported explicitly');
-assert.ok(route.includes('هیچ درخواست جایگزینی به Llama یا Workers AI ارسال نشده است') && !route.includes('buildRuleBasedAnalysis(fallbackCurrent)'), 'DeepSeek failures must not silently fall back to Llama or a fake rule-based analysis');
+assert.ok(route.includes("provider: ai.kind === 'deepseek' ? 'deepseek' : 'cloudflare-workers-ai'") && route.includes("model: ai.kind === 'deepseek' ? DEEPSEEK_MODEL : TEXT_MODEL"), 'Successful analysis identifies the actual provider and model');
+assert.ok(route.includes("AI_DEEPSEEK_QUOTA_EXCEEDED") && route.includes("AI_DEEPSEEK_AUTH_FAILED") && route.includes("AI_DEEPSEEK_KEY_MISSING"), 'DeepSeek quota, key and authentication failures must be classified explicitly');
+assert.ok(route.includes('temporarilyUnavailable') && route.includes('getWorkersAI()') && route.includes('DeepSeek unavailable; using Cloudflare Workers AI fallback'), 'Workers AI fallback is restricted to genuine DeepSeek availability failures and is logged');
+assert.ok(!route.includes('buildRuleBasedAnalysis(fallbackCurrent)'), 'A deterministic checklist is never presented as an AI analysis');
 
 assert.ok(route.includes('trustedProgrammeText);') && route.includes('const hasSourceTerm = (terms: RegExp) => terms.test(trustedProgrammeText)'), 'Episode descriptions and search snippets cannot substantiate programme-wide narrative claims');
 assert.ok(route.includes('(?:Everybody Talks|Top Talker)') && route.includes('trustedProgrammeText'), 'Named segment claims are gated by programme-level sources, not episode samples');
