@@ -5406,7 +5406,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (existing) {
         existing.text = [text, existing.text].filter(Boolean).join('\n\n').slice(0, 2200);
       } else if (sources.length < 10) {
-        sources.push({ type, url, title: title.slice(0, 300), text: text.slice(0, 2200) });
+        sources.push({ type, topic: type === 'wikipedia' ? 'format' : 'general', url, title: title.slice(0, 300), text: text.slice(0, 2200) });
       }
     };
     const researchFacts = info?.research?.facts || {};
