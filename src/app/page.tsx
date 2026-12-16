@@ -6304,7 +6304,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             label="دسته‌بندی"
             value={cleanReportCategory(form.category || '')}
             onChange={v => setForm({ ...form, category: v })}
-            options={genres.filter(g => !g.legacyOnly).map(g => ({ value: g.nameFa, label: g.nameFa }))}
+            options={genres.filter(g => !g.legacyOnly || cleanReportCategory(form.category || '') === g.nameFa).map(g => ({ value: g.nameFa, label: g.legacyOnly ? g.nameFa + ' (سوابق قدیمی)' : g.nameFa }))}
           />
           <FormField label="کشور مبدا" value={form.country || ''} onChange={v => setForm({ ...form, country: v })} placeholder="مثلاً: ایران، ترکیه" />
           <label className="flex items-center gap-3 rounded-xl p-3 sm:col-span-2" style={{ background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(255,255,255,0.22)', color: '#f0fdf4', cursor: 'pointer' }}>
