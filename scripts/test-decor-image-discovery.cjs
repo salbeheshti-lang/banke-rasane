@@ -72,6 +72,7 @@ assert.match(analysis, /international_page_metadata/, 'inspected title-matched p
 assert.match(analysis, /hasEpisodeSampleEvidence/, 'episode samples must enable cautious format analysis');
 assert.match(analysis, /source\.topic === 'decor'/, 'analysis must prioritize independently researched decor sources');
 assert.match(analysis, /source\.topic === 'format'/, 'analysis must prioritize independently researched format sources');
+assert.match(analysis, /source\.topic === 'format' \|\| \['catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'/, 'inspected format pages must survive structural-claim evidence validation');
 
 assert.match(page, /info\.decorImages/, 'verified decor candidates must be passed to the decor gallery');
 assert.match(page, /isDecor: canAnalyzeDecor\(form\)/, 'decor research must not depend on the separate Decor-view inclusion checkbox');
