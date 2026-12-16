@@ -439,9 +439,12 @@ export async function POST(request: NextRequest) {
       'اگر منابع پژوهشی وجود دارند، عنوان و نشانی آن‌ها را برای فهم موضوع و فرمت استفاده کن؛ خلاصه جست‌وجو را متن کامل صفحه یا تأیید مستقل معرفی نکن.',
       'برای هر فیلد قابل ارزیابی، تحلیل اختصاصی بده که نقش آن در محصول برنامه، ارتباط با یک فیلد دیگر، نقطه قوت و ابهام واقعی را روشن کند؛ متن فیلد را تکرار نکن.',
       'فقط مهم‌ترین ۳ تا ۵ اقدام مشخص و قابل توجیه را پیشنهاد بده. پیشنهاد کلی، تکراری یا مبتنی بر داده غایب ممنوع است.',
-      'فیلد خالی یا غیرقابل ارزیابی را در fieldReviews نیاور. فیلدهای دکور خالی را تحلیل نکن. اگر داده کافی نیست، یک هشدار کوتاه و روشن ثبت کن.',
+      'دو خروجی کاملاً جدا تولید کن: fieldReviews فقط ممیزی مقادیر فعلی فرم است؛ proposedFields پژوهش مستقل برای تکمیل آرشیو است. برای proposedFields ابتدا هویت برنامه را از منابع پژوهشی تطبیق بده و هر فیلد را مستقل بررسی کن. مقدار فعلی فرم هرگز شاهد صحت یا مبنای پیشنهاد نیست؛ فقط پس از نتیجه مستقل برای مقایسه استفاده می‌شود. فیلد خالی نیز باید پژوهش شود و اگر منبع کافی دارد مقدار پیشنهادی بگیرد. اگر منبع کافی ندارد proposedValue را خالی بگذار و کمبود مدرک را توضیح بده؛ حدس نزن.',
+      'در proposedFields برای این کلیدها خروجی جدا بده: name, descriptionFa, summary, format, category, source, country, style, layout, elements, materials, colors, operationalCapacity. هر مورد شامل field، proposedValue، rationale، evidence، sourceUrls، confidence باشد. sourceUrls فقط URL دقیق یکی از منابع پژوهشی ورودی باشد. evidence شاهد مشخص منبع را خلاصه کند و rationale ارتباط آن شاهد با فیلد را توضیح دهد. اگر تصویر واقعی به مدل داده نشده، از روی پوستر یا وجود تصویر درباره دکور چیزی نتیجه نگیر. ظرفیت، مصالح دقیق و ابعاد را بدون سند صریح پیشنهاد نکن.',
+      'برای format، talk show یا interview فقط گونه کلی است؛ جزئیات ساختار و بخش‌های تکرارشونده را فقط از منابعی پیشنهاد بده که آن را توضیح می‌دهند. برای دکور فقط منابع صریح درباره استودیو/صحنه همین برنامه مدرک هستند. تفاوت فصل‌ها و دوره‌های تولید را در rationale ذکر کن. اطلاعات نامطمئن یا مربوط به برنامه هم‌نام را کنار بگذار.',
+      'fieldReviews را فقط برای فیلدهای موجود در فرم تولید کن و از proposedFields جدا نگه دار. توصیه کلیشه‌ای مثل افزایش مهمان یا مجری بدون شاهد و دلیل مشخص ممنوع است.',
       'خروجی فقط JSON معتبر و فارسی روان باشد. کلیدها دقیقاً مطابق قالب باشند. confidence فقط یکی از high, medium, low باشد. strengths و issues کوتاه و مشخص باشند. suggestions فقط برای اصلاحی باشد که با شواهد موجود قابل اعمال است؛ در غیر این صورت رشته خالی.',
-      'قالب: {"overview":"جمع‌بندی ارزیابی کلی","identityAssessment":"تحلیل محتوایی و هویت برنامه","formatAssessment":"ارزیابی فرمت و ساختار برنامه","coherenceAssessment":"انسجام و تناقض‌های میان اطلاعات","productionAssessment":"ارزیابی دکور و امکان بهره‌برداری؛ فقط با مدرک دکور و در غیر این صورت رشته خالی","fieldReviews":[{"field":"format","analysis":"...","strengths":["..."],"issues":["..."],"confidence":"medium","suggestion":""}],"recommendations":["اقدام اول و دلیل آن","اقدام دوم و دلیل آن"],"warnings":["..."]}.',
+      'قالب: {"overview":"جمع‌بندی ارزیابی کلی","identityAssessment":"تحلیل محتوایی و هویت برنامه","formatAssessment":"ارزیابی فرمت و ساختار برنامه","coherenceAssessment":"انسجام و تناقض‌های میان اطلاعات","productionAssessment":"ارزیابی دکور و امکان بهره‌برداری","proposedFields":[{"field":"format","proposedValue":"...","rationale":"...","evidence":"...","sourceUrls":["URL دقیق منبع ورودی"],"confidence":"medium"}],"fieldReviews":[{"field":"format","analysis":"...","strengths":["..."],"issues":["..."],"confidence":"medium","suggestion":""}],"recommendations":["اقدام مشخص و مستند"],"warnings":["..."]}.'
       'تمام متن‌ها فقط فارسی باشند؛ از نویسه چینی، ژاپنی، انگلیسی غیرضروری، رونویسی از توضیحات و ساختن اطلاعات خودداری کن. اگر بخشی شواهد کافی ندارد، آن را رشته خالی یا آرایه خالی برگردان.',
     ].join('\n');
 
@@ -451,7 +454,7 @@ export async function POST(request: NextRequest) {
         { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nمقادیر فعلی فیلدهای دکور برای بررسی (این مقادیر مدرک صحت خودشان نیستند):\n' + JSON.stringify(submittedDecorFields) + '\nوجود تصویر در گالری دکور: ' + (hasDecorImage ? 'بله' : 'خیر') + '\nتوجه: وجود تصویر فقط وجود فایل در گالری را ثابت می‌کند؛ اگر خود تصویر به‌صورت ورودی قابل مشاهده یا شرح/فراداده مستقیم آن در منابع پیوست‌شده نیست، درباره رنگ، چیدمان، مصالح، عناصر یا ظرفیت از روی آن حدس نزن.\nمنابع پژوهشیِ بازیابی‌شده:\n' + JSON.stringify(researchSources) + '\nاطلاعات ساختاریافته منابع:\n' + JSON.stringify(researchFacts) + '\nوجود شواهد دکور: ' + (hasDecorEvidence ? 'بله' : 'خیر') + '\nوجود شواهد فرمت: ' + (hasFormatEvidence ? 'بله' : 'خیر') + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن؛ توضیحات را تکرار نکن.' },
       ],
       temperature: 0.15,
-      max_tokens: 3500,
+      max_tokens: 5000,
     };
     let modelResponse: any;
     if (ai.kind === 'deepseek') {
@@ -479,6 +482,22 @@ export async function POST(request: NextRequest) {
     // of spending quota on a second repair request.
     const nonPersianOutputRecovered = containsCjkText(parsed);
     if (nonPersianOutputRecovered) parsed = stripCjkText(parsed);
+    const allowedSourceUrls = new Set(researchSources.map((source: any) => source.url).filter(Boolean));
+    const proposedFields = (Array.isArray(parsed?.proposedFields) ? parsed.proposedFields : [])
+      .flatMap((proposal: any) => {
+        if (!proposal || !FIELDS.some(([key]) => key === proposal.field)) return [];
+        const proposedValue = safeText(proposal.proposedValue, 1800);
+        const evidence = safeText(proposal.evidence, 700);
+        const rationale = safeText(proposal.rationale, 900);
+        const sourceUrls = Array.isArray(proposal.sourceUrls)
+          ? [...new Set(proposal.sourceUrls.map((url: unknown) => safeText(url, 500)).filter((url: string) => allowedSourceUrls.has(url)))].slice(0, 4)
+          : [];
+        const confidence = ['high', 'medium', 'low'].includes(proposal.confidence) ? proposal.confidence : 'low';
+        const label = FIELDS.find(([key]) => key === proposal.field)?.[1] || proposal.field;
+        if (!proposedValue || !evidence || !rationale || sourceUrls.length === 0) return [];
+        if (DECOR_FIELDS.includes(proposal.field) && !decorSourceEvidence) return [];
+        return [{ field: proposal.field, label, proposedValue, rationale, evidence, sourceUrls, confidence }];
+      });
     const rawReviews = Array.isArray(parsed?.fieldReviews) ? parsed.fieldReviews : [];
     const fieldReviews = rawReviews.flatMap((review: any) => {
       if (!review || !availableFields.some(([key]) => key === review.field)) return [];
@@ -547,11 +566,12 @@ export async function POST(request: NextRequest) {
     ].slice(0, 8);
     const outputText = [overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
       ...fieldReviews.flatMap((item: any) => [item.analysis, ...item.strengths, ...item.issues, item.suggestion]),
+      ...proposedFields.flatMap((item: any) => [item.proposedValue, item.rationale, item.evidence]),
       ...recommendations, ...warnings].filter(Boolean).join(' ');
     if (containsCjkText(outputText)) {
       throw new Error('AI_NON_PERSIAN_OUTPUT_UNSANITIZED');
     }
-    if (fieldReviews.length === 0 && !overview && !identityAssessment && !formatAssessment && !coherenceAssessment && !productionAssessment && recommendations.length === 0) {
+    if (fieldReviews.length === 0 && proposedFields.length === 0 && !overview && !identityAssessment && !formatAssessment && !coherenceAssessment && !productionAssessment && recommendations.length === 0) {
       return NextResponse.json({ error: 'مدل نتوانست از اطلاعات فعلی تحلیل مستدل و قابل استفاده‌ای ارائه کند؛ اطلاعات برنامه تغییر نکرد.' }, { status: 422 });
     }
     const suggestions = Object.fromEntries(fieldReviews.filter(item => item.suggestion).map(item => [item.field, item.suggestion]));
@@ -560,7 +580,7 @@ export async function POST(request: NextRequest) {
       provider: ai.kind === 'deepseek' ? 'deepseek' : 'cloudflare-workers-ai',
       model: ai.kind === 'deepseek' ? DEEPSEEK_MODEL : TEXT_MODEL,
       overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
-      recommendations, fieldReviews,
+      recommendations, fieldReviews, proposedFields,
       suggestions,
       warnings,
       note: 'این تحلیل فقط بر اساس اطلاعات ثبت‌شده تولید شده است. هیچ فیلدی خودکار تغییر نکرده و ثبت پیشنهادها نیازمند تأیید مدیر یا ادمین است.',
