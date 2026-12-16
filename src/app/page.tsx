@@ -5801,7 +5801,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         formatAssessment ? 'تحلیل ساختار و فرمت برنامه\n' + formatAssessment : '',
         coherenceAssessment ? 'انسجام اطلاعات\n' + coherenceAssessment : '',
         productionAssessment ? 'تحلیل دکور و بهره‌برداری\n' + productionAssessment : '',
-        proposedFields.length ? 'پیشنهادهای مستقل برای تکمیل فیلدها (هر مورد دارای منبع است)\\n' + proposedFields.map((item: any) => [item.label || item.field, 'مقدار پیشنهادی: ' + item.proposedValue, 'دلیل: ' + item.rationale, 'شاهد: ' + item.evidence, 'اطمینان: ' + item.confidence, 'منابع: ' + item.sourceUrls.join('، ')].join('\n')).join('\\n\\n') : '',
+        proposedFields.length ? 'پیشنهادهای مستقل برای تکمیل فیلدها (هر مورد دارای منبع است)\n' + proposedFields.map((item: any) => [item.label || item.field, 'مقدار پیشنهادی: ' + item.proposedValue, 'دلیل: ' + item.rationale, 'شاهد: ' + item.evidence, 'اطمینان: ' + item.confidence, 'منابع: ' + item.sourceUrls.join('، ')].join('\n')).join('\n\n') : '',
         ...fieldReviews.map((review: any) => [
           review.label || review.field, review.analysis,
           review.strengths?.length ? 'نقاط قوت: ' + review.strengths.join('؛ ') : '',
