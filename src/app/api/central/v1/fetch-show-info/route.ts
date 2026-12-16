@@ -952,6 +952,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
       if (extract || programmeFormatSection || programmeFormat) {
         pushSource({
           type: 'wikipedia',
+          topic: programmeFormatSection || programmeFormat ? 'format' : 'general',
           language: lang,
           title: String(summary?.title || pageTitle),
           url,
