@@ -19,6 +19,10 @@ assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must
 assert.ok(discovery.includes('/images/search'), 'decor discovery must query image search, not only page-share posters');
 assert.ok(discovery.includes('metadata.murl'), 'image search must use the actual image URL');
 assert.ok(discovery.includes('metadata.purl'), 'image search must retain the publisher/source page URL');
+assert.ok(route.includes('official broadcaster channel network country of origin'), 'programme research must target official network and origin evidence');
+assert.ok(route.includes('episode format recurring segments programme structure'), 'programme research must target format and episode-structure evidence');
+assert.ok(route.includes('studio interior set materials colors audience seating capacity'), 'programme research must target studio and capacity evidence');
+assert.ok(route.includes('searchLeads.slice(0, 8)'), 'the strongest eight search leads must be inspected as page metadata rather than stopping at four');
 assert.ok(discovery.includes(String.raw`/<a\b[^>]*class=["'][^"']*\biusc\b`), 'Bing image cards must be matched with real word-boundary regexes');
 assert.ok(discovery.includes(String.raw`tag.match(/\bm=["']`), 'Bing image metadata attributes must be parsed with a real word-boundary regex');
 assert.ok(discovery.includes(String.raw`const decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b`), 'studio/set context must be checked using working word boundaries');
