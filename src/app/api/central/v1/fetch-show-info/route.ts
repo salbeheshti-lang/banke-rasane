@@ -751,7 +751,24 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   const excludedDomainsForResearch = (domain: string) =>
     excludedDomains.some(known => domain === known || domain.endsWith('.' + known));
   const pushSource = (source: any) => {
-    if (!source?.url || sources.some(item => item.url === source.url)) return;
+    if (!source?.url) return;
+    const existingIndex = sources.findIndex(item => item.url === source.url);
+    if (existingIndex >= 0) {
+      const existing = sources[existingIndex];
+      const strength = (item: any) =>
+        item?.type === 'international_page_metadata' || item?.type === 'wikipedia' || item?.type === 'tv_catalogue' ? 3
+          : /decor_image_candidate|wikimedia_commons_decor/.test(String(item?.type || '')) ? 2
+            : item?.type === 'international_web_search' ? 1 : 2;
+      const preferred = strength(source) > strength(existing) ? source : existing;
+      const secondary = preferred === source ? existing : source;
+      sources[existingIndex] = {
+        ...secondary,
+        ...preferred,
+        topic: preferred.topic || secondary.topic || 'general',
+        text: [preferred.text, secondary.text].filter(Boolean).join('\\n\\n').slice(0, 6000),
+      };
+      return;
+    }
     sources.push(source);
   };
 
