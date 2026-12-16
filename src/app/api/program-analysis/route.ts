@@ -74,17 +74,20 @@ export async function POST(request: NextRequest) {
       text: safeText(source?.text, 1200),
     })).filter((source: any) => source.title || source.url || source.text);
     const rawFacts = sourceInfo?.facts && typeof sourceInfo.facts === 'object' ? sourceInfo.facts : {};
-    const researchFacts = Object.fromEntries(Object.entries(rawFacts).slice(0, 18).map(([key, value]) => [
-      safeText(key, 80), safeText(value, 700),
-    ]).filter(([key, value]) => key && value));
+    const researchFacts: Record<string, string> = {};
+    for (const [key, value] of Object.entries(rawFacts).slice(0, 18)) {
+      const cleanKey = safeText(key, 80);
+      const cleanValue = safeText(value, 700);
+      if (cleanKey && cleanValue) researchFacts[cleanKey] = cleanValue;
+    }
     const researchContext = {
       title: safeText(sourceInfo?.title, 240),
       url: safeText(sourceInfo?.url, 1000),
       facts: researchFacts,
       sources: researchSources,
     };
-    const hasResearchContext = !!(researchContext.title || researchContext.url ||
-      Object.keys(researchFacts).length || researchSources.length);
+    const hasResearchContext = Object.keys(researchFacts).length > 0 ||
+      researchSources.some((source: any) => source.text.length > 40);
     const availableFields = FIELDS.filter(([key]) => safeText(current[key], 1600));
     if (availableFields.length === 0 && !hasResearchContext) {
       return NextResponse.json({ error: 'برای تحلیل، اطلاعات متنی برنامه یا منبع معتبر IMDb/ویکی‌پدیا لازم است؛ لینک عکس یا کاور به‌تنهایی اطلاعات ساختار برنامه را ثابت نمی‌کند.' }, { status: 422 });
