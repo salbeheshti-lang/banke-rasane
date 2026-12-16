@@ -573,7 +573,7 @@ export async function POST(request: NextRequest) {
         { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
     }
     if (message === 'AI_DEEPSEEK_AUTH_FAILED') {
-      return NextResponse.json({ error: 'کلید DeepSeek معتبر نیست یا دسترسی آن رد شده است؛ کلید را در Secrets مربوط به Worker بررسی کنید.', code: message, provider: 'deepseek' },
+      return NextResponse.json({ error: 'کلید DeepSeek معتبر نیست یا دسترسی آن رد شده است؛ کلید را در Secrets مربوط به Worker بررسی کنید.', code: message, provider: 'none', attemptedProvider: 'deepseek' },
         { status: 502, headers: { 'Cache-Control': 'no-store, private' } });
     }
     if (message === 'AI_DEEPSEEK_QUOTA_EXCEEDED') {
