@@ -67,12 +67,19 @@ export async function POST(request: NextRequest) {
     const hasDecorImage = current.hasDecorImage === true;
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     const rawSources = Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [];
+    const isImageSourceUrl = (value: unknown) => {
+      try {
+        const pathname = new URL(String(value || '')).pathname;
+        return /\.(?:jpe?g|png|webp|gif|avif|bmp|svg)$/i.test(pathname) ||
+          /\/(?:image|images|poster|posters|cover|covers)\//i.test(pathname);
+      } catch { return false; }
+    };
     const researchSources = rawSources.slice(0, 8).map((source: any) => ({
       type: safeText(source?.type, 80),
       title: safeText(source?.title, 240),
       url: safeText(source?.url, 1000),
       text: safeText(source?.text, 1200),
-    })).filter((source: any) => source.title || source.url || source.text);
+    })).filter((source: any) => !isImageSourceUrl(source.url) && source.text.length > 40);
     const rawFacts = sourceInfo?.facts && typeof sourceInfo.facts === 'object' ? sourceInfo.facts : {};
     const researchFacts: Record<string, string> = {};
     for (const [key, value] of Object.entries(rawFacts).slice(0, 18)) {
