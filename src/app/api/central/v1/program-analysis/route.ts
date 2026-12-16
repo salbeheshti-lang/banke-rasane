@@ -225,13 +225,6 @@ export async function POST(request: NextRequest) {
     const submittedDecorFields = Object.fromEntries(DECOR_FIELDS
       .filter(key => safeText(current[key], 1600))
       .map(key => [key, safeText(current[key], 1600)]));
-    // Send an explicit completeness map for every archive field. Empty fields
-    // are research targets, not omitted inputs; populated values remain audit
-    // context only and are never accepted as evidence for a proposal.
-    const fieldStatus = Object.fromEntries(FIELDS.map(([key, label]) => {
-      const value = safeText(current[key], 1600);
-      return [key, { label, status: value ? 'مقدار ثبت‌شده؛ نیازمند راستی‌آزمایی' : 'خالی؛ نیازمند پژوهش مستقل', value }];
-    }));
     const isImageSourceUrl = (value: unknown) => {
       try {
         const pathname = new URL(String(value || '')).pathname;
@@ -466,19 +459,19 @@ export async function POST(request: NextRequest) {
       'اگر منابع پژوهشی وجود دارند، عنوان و نشانی آن‌ها را برای فهم موضوع و فرمت استفاده کن؛ خلاصه جست‌وجو را متن کامل صفحه یا تأیید مستقل معرفی نکن.',
       'برای هر فیلد قابل ارزیابی، تحلیل اختصاصی بده که نقش آن در محصول برنامه، ارتباط با یک فیلد دیگر، نقطه قوت و ابهام واقعی را روشن کند؛ متن فیلد را تکرار نکن.',
       'فقط مهم‌ترین ۳ تا ۵ اقدام مشخص و قابل توجیه را پیشنهاد بده. پیشنهاد کلی، تکراری یا مبتنی بر داده غایب ممنوع است.',
-      'دو خروجی کاملاً جدا تولید کن: fieldReviews فقط ممیزی مقادیر فعلی فرم است؛ proposedFields پژوهش مستقل برای تکمیل آرشیو است. برای proposedFields ابتدا هویت برنامه را از منابع پژوهشی تطبیق بده و هر فیلد را مستقل بررسی کن. مقدار فعلی فرم هرگز شاهد صحت یا مبنای پیشنهاد نیست؛ فقط پس از نتیجه مستقل برای مقایسه استفاده می‌شود. فیلد خالی نیز باید پژوهش شود و اگر منبع کافی دارد مقدار پیشنهادی بگیرد. اگر منبع کافی ندارد proposedValue را خالی بگذار و کمبود مدرک را توضیح بده؛ حدس نزن.',
+      'گزارش اصلی را به شکل یک ارزیابی حرفه‌ای و پیوسته در پنج بخش overview، identityAssessment، formatAssessment، coherenceAssessment و productionAssessment بنویس. از ساختن ردیف جداگانه برای تک‌تک فیلدها خودداری کن؛ fieldReviews همیشه آرایه خالی باشد. proposedFields خروجی جداگانه و مستقل برای تکمیل آرشیو است: ابتدا هویت برنامه را با منابع تطبیق بده و فقط فیلدهایی را پیشنهاد کن که برایشان شاهد کافی داری. مقدار فعلی فرم هرگز شاهد صحت یا مبنای پیشنهاد نیست؛ فقط برای مقایسه ثانویه استفاده می‌شود. فیلد خالی را فقط در صورت وجود منبع معتبر پیشنهاد بده و در نبود مدرک حدس نزن.',
       'در proposedFields برای این کلیدها خروجی جدا بده: name, descriptionFa, summary, format, category, source, country, style, layout, elements, materials, colors, operationalCapacity. هر مورد شامل field، proposedValue، rationale، evidence، sourceUrls، confidence باشد. sourceUrls فقط URL دقیق یکی از منابع پژوهشی ورودی باشد. evidence شاهد مشخص منبع را خلاصه کند و rationale ارتباط آن شاهد با فیلد را توضیح دهد. اگر تصویر واقعی به مدل داده نشده، از روی پوستر یا وجود تصویر درباره دکور چیزی نتیجه نگیر. ظرفیت، مصالح دقیق و ابعاد را بدون سند صریح پیشنهاد نکن.',
       'برای format، talk show یا interview فقط گونه کلی است؛ جزئیات ساختار و بخش‌های تکرارشونده را فقط از منابعی پیشنهاد بده که آن را توضیح می‌دهند. برای دکور فقط منابع صریح درباره استودیو/صحنه همین برنامه مدرک هستند. تفاوت فصل‌ها و دوره‌های تولید را در rationale ذکر کن. اطلاعات نامطمئن یا مربوط به برنامه هم‌نام را کنار بگذار.',
-      'fieldReviews را برای هر ۱۳ فیلد فهرست‌شده جداگانه تولید کن، نه فقط فیلدهای پرشده. برای فیلد پرشده، مقدار فرم را ممیزی کن؛ برای فیلد خالی، وضعیت خالی‌بودن و اینکه منابع مستقل چه چیزی را تأیید یا رد می‌کنند توضیح بده. اگر مدرک کافی نیست، صریحاً «شواهد کافی پیدا نشد» بنویس و تحلیل را حذف نکن. fieldReviews از proposedFields جداست و هیچ پیشنهاد یا مقدار جدیدی را بدون منبع در fieldReviews قطعی جلوه نده. توصیه کلیشه‌ای مثل افزایش مهمان یا مجری بدون شاهد و دلیل مشخص ممنوع است. هرگز پیشنهاد نده که برای برنامه ساختار تکرارشونده، بخش ثابت یا مهمان اضافه «ایجاد» شود؛ دستیار فقط باید ساختار واقعیِ مستند را تحلیل کند. recommendations فقط شامل اقدام عملی و مستند برای اصلاح داده/ثبت/بهره‌برداری باشد؛ اگر اقدام مشخصی از شواهد به دست نمی‌آید، آرایه خالی برگردان.',
-      'خروجی فقط JSON معتبر و فارسی روان باشد. کلیدها دقیقاً مطابق قالب باشند. confidence فقط یکی از high, medium, low باشد. strengths و issues کوتاه و مشخص باشند. suggestions فقط برای اصلاحی باشد که با شواهد موجود قابل اعمال است؛ در غیر این صورت رشته خالی.',
-      'قالب: {"overview":"جمع‌بندی ارزیابی کلی","identityAssessment":"تحلیل محتوایی و هویت برنامه","formatAssessment":"ارزیابی فرمت و ساختار برنامه","coherenceAssessment":"انسجام و تناقض‌های میان اطلاعات","productionAssessment":"ارزیابی دکور و امکان بهره‌برداری","proposedFields":[{"field":"format","proposedValue":"...","rationale":"...","evidence":"...","sourceUrls":["URL دقیق منبع ورودی"],"confidence":"medium"}],"fieldReviews":[{"field":"format","analysis":"...","strengths":["..."],"issues":["..."],"confidence":"medium","suggestion":""}],"recommendations":["اقدام مشخص و مستند"],"warnings":["..."]}.',
+      'fieldReviews همیشه آرایه خالی باشد؛ گزارش نباید به جدول ممیزی ۱۳ فیلد تبدیل شود. هرگز پیشنهاد نده برای برنامه ساختار تکرارشونده، بخش ثابت یا مهمان اضافه «ایجاد» شود؛ دستیار فقط باید ساختار واقعیِ مستند را تحلیل کند. recommendations فقط شامل اقدام عملی و مستند برای اصلاح داده/ثبت/بهره‌برداری باشد؛ پیشنهادهای کلی مانند «ایجاد ساختار تکرارشونده»، «استفاده از مهمانان مختلف» یا «اطلاعات بیشتر لازم است» اقدام معتبر نیستند. اگر اقدام مشخصی از شواهد به دست نمی‌آید، آرایه خالی برگردان.',
+      'خروجی فقط JSON معتبر و فارسی روان باشد. کلیدها دقیقاً مطابق قالب باشند. confidence فقط یکی از high, medium, low باشد. fieldReviews باید آرایه خالی باشد. پیشنهادها فقط برای اصلاحی باشند که با شواهد موجود قابل اعمال است؛ در غیر این صورت آرایه خالی.',
+      'قالب: {"overview":"جمع‌بندی ارزیابی کلی","identityAssessment":"تحلیل محتوایی و هویت برنامه","formatAssessment":"ارزیابی فرمت و ساختار برنامه","coherenceAssessment":"انسجام و تناقض‌های میان اطلاعات","productionAssessment":"ارزیابی دکور و امکان بهره‌برداری","proposedFields":[{"field":"format","proposedValue":"...","rationale":"...","evidence":"...","sourceUrls":["URL دقیق منبع ورودی"],"confidence":"medium"}],"fieldReviews":[],"recommendations":["اقدام مشخص و مستند"],"warnings":["..."]}.',
       'تمام متن‌ها فقط فارسی باشند؛ از نویسه چینی، ژاپنی، انگلیسی غیرضروری، رونویسی از توضیحات و ساختن اطلاعات خودداری کن. اگر بخشی شواهد کافی ندارد، آن را رشته خالی یا آرایه خالی برگردان.',
     ].join('\n');
 
     const input = {
       messages: [
         { role: 'system', content: system },
-        { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nوضعیت تکمیل تمام ۱۳ فیلد آرشیو (فیلدهای خالی نیز باید مستقل پژوهش شوند):\n' + JSON.stringify(fieldStatus) + '\nمقادیر فعلی فیلدهای دکور برای ممیزی ثانویه (این مقادیر مدرک صحت خودشان نیستند):\n' + JSON.stringify(submittedDecorFields) + '\nوجود تصویر در گالری دکور: ' + (hasDecorImage ? 'بله' : 'خیر') + '\nتوجه: وجود تصویر فقط وجود فایل در گالری را ثابت می‌کند؛ اگر خود تصویر به‌صورت ورودی قابل مشاهده یا شرح/فراداده مستقیم آن در منابع پیوست‌شده نیست، درباره رنگ، چیدمان، مصالح، عناصر یا ظرفیت از روی آن حدس نزن.\nمنابع پژوهشیِ بازیابی‌شده:\n' + JSON.stringify(researchSources) + '\nاطلاعات ساختاریافته منابع:\n' + JSON.stringify(researchFacts) + '\nوجود شواهد دکور: ' + (hasDecorEvidence ? 'بله' : 'خیر') + '\nوجود شواهد فرمت: ' + (hasFormatEvidence ? 'بله' : 'خیر') + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن؛ توضیحات را تکرار نکن.' },
+        { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nمقادیر فعلی فیلدهای دکور برای ممیزی ثانویه (این مقادیر مدرک صحت خودشان نیستند):\n' + JSON.stringify(submittedDecorFields) + '\nوجود تصویر در گالری دکور: ' + (hasDecorImage ? 'بله' : 'خیر') + '\nتوجه: وجود تصویر فقط وجود فایل در گالری را ثابت می‌کند؛ اگر خود تصویر به‌صورت ورودی قابل مشاهده یا شرح/فراداده مستقیم آن در منابع پیوست‌شده نیست، درباره رنگ، چیدمان، مصالح، عناصر یا ظرفیت از روی آن حدس نزن.\nمنابع پژوهشیِ بازیابی‌شده:\n' + JSON.stringify(researchSources) + '\nاطلاعات ساختاریافته منابع:\n' + JSON.stringify(researchFacts) + '\nوجود شواهد دکور: ' + (hasDecorEvidence ? 'بله' : 'خیر') + '\nوجود شواهد فرمت: ' + (hasFormatEvidence ? 'بله' : 'خیر') + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن؛ توضیحات را تکرار نکن.' },
       ],
       temperature: 0.15,
       max_tokens: 5000,
@@ -527,43 +520,8 @@ export async function POST(request: NextRequest) {
         if (proposal.field === 'operationalCapacity' && !sourceUrls.some((url: string) => operationalCapacitySources.some((source: any) => source.url === url))) return [];
         return [{ field: proposal.field, label, proposedValue, rationale, evidence, sourceUrls, confidence }];
       });
-    const rawReviews = Array.isArray(parsed?.fieldReviews) ? parsed.fieldReviews : [];
-    const fieldReviews = rawReviews.flatMap((review: any) => {
-      if (!review || !FIELDS.some(([key]) => key === review.field)) return [];
-      const analysis = sanitizeContentClaims(sanitizeNarrative(review.analysis, 1800));
-      if (!analysis || copiesSourceText(analysis, sourceValues)) return [];
-      const label = FIELDS.find(([key]) => key === review.field)?.[1] || review.field;
-      const confidence = ['high', 'medium', 'low'].includes(review.confidence) ? review.confidence : 'low';
-      const suggestionText = confidence === 'high' || confidence === 'medium' ? sanitizeContentClaims(sanitizeNarrative(review.suggestion, 1800)) : '';
-      const suggestion = suggestionText && !copiesSourceText(suggestionText, sourceValues) ? suggestionText : '';
-      return [{
-        field: review.field, label, analysis,
-        strengths: Array.isArray(review.strengths) ? review.strengths.map((v: unknown) => sanitizeContentClaims(sanitizeNarrative(v, 300)))
-          .filter((value: string) => value && !copiesSourceText(value, sourceValues)).slice(0, 4) : [],
-        issues: Array.isArray(review.issues) ? review.issues.map((v: unknown) => sanitizeContentClaims(sanitizeNarrative(v, 300)))
-          .filter((value: string) => value && !copiesSourceText(value, sourceValues)).slice(0, 4) : [],
-        confidence, suggestion,
-      }];
-    });
-    const modelFieldReviewCount = fieldReviews.length;
-    // Keep the established 13-field report shape even when Llama omits or
-    // emits non-Persian field reviews. These rows are explicitly marked as
-    // incomplete and never create an actionable proposal or form mutation.
-    for (const [field, label] of FIELDS) {
-      if (fieldReviews.some((review: any) => review.field === field)) continue;
-      const currentValue = safeText(current[field], 500);
-      fieldReviews.push({
-        field,
-        label,
-        analysis: currentValue
-          ? 'مقدار ثبت‌شده در فرم «' + currentValue + '» است؛ اما پاسخ مدل برای این فیلد ارزیابی مستقل و مستند برنگرداند. این مقدار صرفاً snapshot فرم است.'
-          : 'این فیلد در فرم خالی است و پاسخ مدل برای آن ارزیابی مستقل و مستند برنگرداند.',
-        strengths: [],
-        issues: ['پاسخ مدل برای این فیلد ناقص است؛ تا دریافت شواهد مستقل، پیشنهاد قابل‌اعمالی وجود ندارد.'],
-        confidence: 'low',
-        suggestion: '',
-      });
-    }
+    // Keep the established narrative report; synthetic per-field rows obscured the actual analysis.
+    const fieldReviews: any[] = [];
     const cleanNarrative = (value: unknown, limit: number, options: { requireDecor?: boolean; requireFormat?: boolean } = {}) => {
       const text = sanitizeNarrative(value, limit);
       if (!text || copiesSourceText(text, sourceValues)) return '';
@@ -603,10 +561,9 @@ export async function POST(request: NextRequest) {
     const recommendations = Array.isArray(parsed?.recommendations)
       ? parsed.recommendations.map((v: unknown) => sanitizeContentClaims(removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 500), current as Record<string, unknown>)))
         .filter((value: string) => value && isActionableRecommendation(value) && !copiesSourceText(value, sourceValues) &&
-          !/گسترش موضوعات|افزایش تعامل در شبکه‌های اجتماعی|دعوت از مهمانان بیشتر/i.test(value) &&
+          !/گسترش موضوعات|افزایش تعامل در شبکه‌های اجتماعی|دعوت از مهمانان بیشتر|ایجاد ساختار تکرارشونده|ایجاد بخش(?:های)? ثابت|استفاده از مهمانان مختلف|اطلاعات بیشتر لازم است/i.test(value) &&
           (decorSourceEvidence || !hasUnsupportedDecorClaim(value))).slice(0, 5) : [];
     const warnings = [
-      ...(modelFieldReviewCount < FIELDS.length ? ['مدل برای ' + (FIELDS.length - modelFieldReviewCount) + ' فیلد از ۱۳ فیلد، بررسی جزئی برنگرداند؛ ردیف‌های آن‌ها با وضعیت ناقص مشخص شده‌اند و پیشنهاد قابل‌اعمال ندارند.'] : []),
       ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 400), current as Record<string, unknown>)).filter(Boolean) : []),
       ...(!decorSourceEvidence ? [hasDecorInput ? 'فقط مقادیر فرم درباره دکور دریافت شد؛ چون منبع مستقل درباره استودیو یا صحنه وجود ندارد، صحت این مقادیر و کارکرد طراحی آن‌ها قابل ارزیابی نیست.' : 'اطلاعات مستند درباره دکور و طراحی صحنه در ورودی یا منابع پیدا نشد؛ بنابراین ارزیابی دکور انجام نشد.'] : []),
       ...(!hasFormatEvidence ? ['اطلاعات کافی درباره ترتیب بخش‌ها و سازوکار اجرای برنامه برای تحلیل ساختار در دسترس نیست.'] : []),
@@ -619,7 +576,7 @@ export async function POST(request: NextRequest) {
     if (containsCjkText(outputText)) {
       throw new Error('AI_NON_PERSIAN_OUTPUT_UNSANITIZED');
     }
-    if (modelFieldReviewCount === 0 && proposedFields.length === 0 && !overview && !identityAssessment && !formatAssessment && !coherenceAssessment && !productionAssessment && recommendations.length === 0) {
+    if (fieldReviews.length === 0 && proposedFields.length === 0 && !overview && !identityAssessment && !formatAssessment && !coherenceAssessment && !productionAssessment && recommendations.length === 0) {
       return NextResponse.json({ error: 'مدل نتوانست از اطلاعات فعلی تحلیل مستدل و قابل استفاده‌ای ارائه کند؛ اطلاعات برنامه تغییر نکرد.' }, { status: 422 });
     }
     const suggestions = Object.fromEntries(fieldReviews.filter(item => item.suggestion).map(item => [item.field, item.suggestion]));
