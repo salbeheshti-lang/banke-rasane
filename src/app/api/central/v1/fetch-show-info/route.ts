@@ -1161,7 +1161,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
       if (page.blocked || pageDescription.length < 100 || !hasTitleMatch(pageText)) return null;
       return {
         type: 'international_page_metadata',
-        topic: candidate.researchTopic || 'general',
+        topic: candidate.topic || 'general',
         language: /[\u0600-\u06FF]/.test(pageText) ? 'fa' : 'en',
         title: pageTitle.slice(0, 300),
         url: pageUrl.href,
