@@ -225,6 +225,13 @@ export async function POST(request: NextRequest) {
     const submittedDecorFields = Object.fromEntries(DECOR_FIELDS
       .filter(key => safeText(current[key], 1600))
       .map(key => [key, safeText(current[key], 1600)]));
+    // Send an explicit completeness map for every archive field. Empty fields
+    // are research targets, not omitted inputs; populated values remain audit
+    // context only and are never accepted as evidence for a proposal.
+    const fieldStatus = Object.fromEntries(FIELDS.map(([key, label]) => {
+      const value = safeText(current[key], 1600);
+      return [key, { label, status: value ? 'مقدار ثبت‌شده؛ نیازمند راستی‌آزمایی' : 'خالی؛ نیازمند پژوهش مستقل', value }];
+    }));
     const isImageSourceUrl = (value: unknown) => {
       try {
         const pathname = new URL(String(value || '')).pathname;
@@ -456,7 +463,7 @@ export async function POST(request: NextRequest) {
       'دو خروجی کاملاً جدا تولید کن: fieldReviews فقط ممیزی مقادیر فعلی فرم است؛ proposedFields پژوهش مستقل برای تکمیل آرشیو است. برای proposedFields ابتدا هویت برنامه را از منابع پژوهشی تطبیق بده و هر فیلد را مستقل بررسی کن. مقدار فعلی فرم هرگز شاهد صحت یا مبنای پیشنهاد نیست؛ فقط پس از نتیجه مستقل برای مقایسه استفاده می‌شود. فیلد خالی نیز باید پژوهش شود و اگر منبع کافی دارد مقدار پیشنهادی بگیرد. اگر منبع کافی ندارد proposedValue را خالی بگذار و کمبود مدرک را توضیح بده؛ حدس نزن.',
       'در proposedFields برای این کلیدها خروجی جدا بده: name, descriptionFa, summary, format, category, source, country, style, layout, elements, materials, colors, operationalCapacity. هر مورد شامل field، proposedValue، rationale، evidence، sourceUrls، confidence باشد. sourceUrls فقط URL دقیق یکی از منابع پژوهشی ورودی باشد. evidence شاهد مشخص منبع را خلاصه کند و rationale ارتباط آن شاهد با فیلد را توضیح دهد. اگر تصویر واقعی به مدل داده نشده، از روی پوستر یا وجود تصویر درباره دکور چیزی نتیجه نگیر. ظرفیت، مصالح دقیق و ابعاد را بدون سند صریح پیشنهاد نکن.',
       'برای format، talk show یا interview فقط گونه کلی است؛ جزئیات ساختار و بخش‌های تکرارشونده را فقط از منابعی پیشنهاد بده که آن را توضیح می‌دهند. برای دکور فقط منابع صریح درباره استودیو/صحنه همین برنامه مدرک هستند. تفاوت فصل‌ها و دوره‌های تولید را در rationale ذکر کن. اطلاعات نامطمئن یا مربوط به برنامه هم‌نام را کنار بگذار.',
-      'fieldReviews را فقط برای فیلدهای موجود در فرم تولید کن و از proposedFields جدا نگه دار. توصیه کلیشه‌ای مثل افزایش مهمان یا مجری بدون شاهد و دلیل مشخص ممنوع است. هرگز پیشنهاد نده که برای برنامه ساختار تکرارشونده، بخش ثابت یا مهمان اضافه «ایجاد» شود؛ دستیار فقط باید ساختار واقعیِ مستند را تحلیل کند. recommendations فقط شامل اقدام عملی و مستند برای اصلاح داده/ثبت/بهره‌برداری باشد؛ اگر اقدام مشخصی از شواهد به دست نمی‌آید، آرایه خالی برگردان.',
+      'fieldReviews را برای هر ۱۳ فیلد فهرست‌شده جداگانه تولید کن، نه فقط فیلدهای پرشده. برای فیلد پرشده، مقدار فرم را ممیزی کن؛ برای فیلد خالی، وضعیت خالی‌بودن و اینکه منابع مستقل چه چیزی را تأیید یا رد می‌کنند توضیح بده. اگر مدرک کافی نیست، صریحاً «شواهد کافی پیدا نشد» بنویس و تحلیل را حذف نکن. fieldReviews از proposedFields جداست و هیچ پیشنهاد یا مقدار جدیدی را بدون منبع در fieldReviews قطعی جلوه نده. توصیه کلیشه‌ای مثل افزایش مهمان یا مجری بدون شاهد و دلیل مشخص ممنوع است. هرگز پیشنهاد نده که برای برنامه ساختار تکرارشونده، بخش ثابت یا مهمان اضافه «ایجاد» شود؛ دستیار فقط باید ساختار واقعیِ مستند را تحلیل کند. recommendations فقط شامل اقدام عملی و مستند برای اصلاح داده/ثبت/بهره‌برداری باشد؛ اگر اقدام مشخصی از شواهد به دست نمی‌آید، آرایه خالی برگردان.',
       'خروجی فقط JSON معتبر و فارسی روان باشد. کلیدها دقیقاً مطابق قالب باشند. confidence فقط یکی از high, medium, low باشد. strengths و issues کوتاه و مشخص باشند. suggestions فقط برای اصلاحی باشد که با شواهد موجود قابل اعمال است؛ در غیر این صورت رشته خالی.',
       'قالب: {"overview":"جمع‌بندی ارزیابی کلی","identityAssessment":"تحلیل محتوایی و هویت برنامه","formatAssessment":"ارزیابی فرمت و ساختار برنامه","coherenceAssessment":"انسجام و تناقض‌های میان اطلاعات","productionAssessment":"ارزیابی دکور و امکان بهره‌برداری","proposedFields":[{"field":"format","proposedValue":"...","rationale":"...","evidence":"...","sourceUrls":["URL دقیق منبع ورودی"],"confidence":"medium"}],"fieldReviews":[{"field":"format","analysis":"...","strengths":["..."],"issues":["..."],"confidence":"medium","suggestion":""}],"recommendations":["اقدام مشخص و مستند"],"warnings":["..."]}.',
       'تمام متن‌ها فقط فارسی باشند؛ از نویسه چینی، ژاپنی، انگلیسی غیرضروری، رونویسی از توضیحات و ساختن اطلاعات خودداری کن. اگر بخشی شواهد کافی ندارد، آن را رشته خالی یا آرایه خالی برگردان.',
@@ -465,7 +472,7 @@ export async function POST(request: NextRequest) {
     const input = {
       messages: [
         { role: 'system', content: system },
-        { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nمقادیر فعلی فیلدهای دکور برای بررسی (این مقادیر مدرک صحت خودشان نیستند):\n' + JSON.stringify(submittedDecorFields) + '\nوجود تصویر در گالری دکور: ' + (hasDecorImage ? 'بله' : 'خیر') + '\nتوجه: وجود تصویر فقط وجود فایل در گالری را ثابت می‌کند؛ اگر خود تصویر به‌صورت ورودی قابل مشاهده یا شرح/فراداده مستقیم آن در منابع پیوست‌شده نیست، درباره رنگ، چیدمان، مصالح، عناصر یا ظرفیت از روی آن حدس نزن.\nمنابع پژوهشیِ بازیابی‌شده:\n' + JSON.stringify(researchSources) + '\nاطلاعات ساختاریافته منابع:\n' + JSON.stringify(researchFacts) + '\nوجود شواهد دکور: ' + (hasDecorEvidence ? 'بله' : 'خیر') + '\nوجود شواهد فرمت: ' + (hasFormatEvidence ? 'بله' : 'خیر') + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن؛ توضیحات را تکرار نکن.' },
+        { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nوضعیت تکمیل تمام ۱۳ فیلد آرشیو (فیلدهای خالی نیز باید مستقل پژوهش شوند):\n' + JSON.stringify(fieldStatus) + '\nمقادیر فعلی فیلدهای دکور برای ممیزی ثانویه (این مقادیر مدرک صحت خودشان نیستند):\n' + JSON.stringify(submittedDecorFields) + '\nوجود تصویر در گالری دکور: ' + (hasDecorImage ? 'بله' : 'خیر') + '\nتوجه: وجود تصویر فقط وجود فایل در گالری را ثابت می‌کند؛ اگر خود تصویر به‌صورت ورودی قابل مشاهده یا شرح/فراداده مستقیم آن در منابع پیوست‌شده نیست، درباره رنگ، چیدمان، مصالح، عناصر یا ظرفیت از روی آن حدس نزن.\nمنابع پژوهشیِ بازیابی‌شده:\n' + JSON.stringify(researchSources) + '\nاطلاعات ساختاریافته منابع:\n' + JSON.stringify(researchFacts) + '\nوجود شواهد دکور: ' + (hasDecorEvidence ? 'بله' : 'خیر') + '\nوجود شواهد فرمت: ' + (hasFormatEvidence ? 'بله' : 'خیر') + '\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن؛ توضیحات را تکرار نکن.' },
       ],
       temperature: 0.15,
       max_tokens: 5000,
@@ -516,8 +523,7 @@ export async function POST(request: NextRequest) {
       });
     const rawReviews = Array.isArray(parsed?.fieldReviews) ? parsed.fieldReviews : [];
     const fieldReviews = rawReviews.flatMap((review: any) => {
-      if (!review || !availableFields.some(([key]) => key === review.field)) return [];
-      if (DECOR_FIELDS.includes(review.field) && !hasDecorEvidence) return [];
+      if (!review || !FIELDS.some(([key]) => key === review.field)) return [];
       const analysis = sanitizeContentClaims(sanitizeNarrative(review.analysis, 1800));
       if (!analysis || copiesSourceText(analysis, sourceValues)) return [];
       const label = FIELDS.find(([key]) => key === review.field)?.[1] || review.field;
