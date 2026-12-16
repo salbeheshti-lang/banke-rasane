@@ -45,7 +45,10 @@ assert.match(route, /item\.field === 'summary'.*current\.country/, 'a country-of
 assert.match(route, /const presentFields = DECOR_FIELDS\.filter\(\(field\) => safeText\(current\[field\], 1600\) && !\(field === 'summary'/, 'a country copied into summary must not be counted as existing decor evidence');
 assert.match(route, /Country of origin.*خلاصهٔ دکور/, 'the model is explicitly told that origin country is not decor summary');
 assert.ok(route.includes("source.topic === 'decor'") && route.includes("'international_page_metadata'"), 'decor proposals require inspected pages from decor-focused research');
-assert.match(route, /studio set|studio audience|set design|stage design/, 'decor evidence requires explicit studio or stage design context');
+assert.match(route, /filming location|real estate office|office|property|home/, 'documentary decor evidence includes programme workplaces, homes, properties and filming locations');
+assert.match(route, /تحلیل مستندات متنی.*topic=decor/s, 'decor analysis can use title-matched documentary text independently of images');
+assert.match(route, /خطای پردازش تصویر نباید مانع تحلیل مستندات متنی/, 'visual processing failures must not suppress documentary decor analysis');
+assert.match(route, /decorFieldEvidencePatterns/, 'specific decor field proposals require field-matched documentary evidence');
 assert.ok(route.includes('const decorEvidenceTextPattern = /\\b(?:'), 'English decor evidence terms use actual regex word boundaries');
 assert.match(route, /const hasDecorEvidence = decorSourceEvidence \|\| decorImageEvidence/, 'decor analysis requires independent source evidence or a successfully inspected gallery image');
 assert.ok(route.includes("@cf/moondream/moondream3.1-9B-A2B") && route.includes('ai.binding.run(VISION_MODEL') && route.includes("task: 'query'"), 'decor photos are sent to a real Cloudflare Workers AI vision model');
@@ -54,7 +57,9 @@ assert.ok(route.includes('imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES)') && rou
 assert.ok(route.includes('decorImageAssessments') && route.includes('تحلیل بصری تصاویر دکور'), 'the text analysis receives per-image visual findings for cross-image synthesis');
 assert.ok(route.includes('categoryOptions') && route.includes('resolveCanonicalCategoryProposal') && route.includes('option.aliases'), 'category proposals map source-language names and aliases to one unique existing archive category');
 assert.ok(route.includes("SELECT name_fa, aliases FROM custom_genres WHERE is_active = 1"), 'AI category choices come from the active central genre catalogue, not browser-supplied values');
-assert.ok(route.includes("'ریلیتی شو / مسابقه'") && route.includes('reality television') && route.includes('Reality Competition'), 'Reality TV is mapped to the exact built-in reality/competition genre');
+assert.ok(route.includes("'رئالیتی‌شو'") && route.includes("'مسابقه'") && route.includes('reality television') && route.includes('game show'), 'Reality TV and competition are mapped to separate exact built-in genres');
+assert.ok(page.includes("id: 'reality-legacy'") && page.includes('legacyOnly: true') && page.includes("id: 'reality-show'") && page.includes("id: 'competition'"), 'the old combined genre remains only as a legacy view while new programs use separate categories');
+assert.ok(page.includes('genres.filter((genre: any) => !genre.legacyOnly)') && page.includes('genres.filter(g => !g.legacyOnly)'), 'the legacy combined genre is excluded from new category choices and AI suggestions');
 assert.ok(route.includes('BUILTIN_CATEGORY_LABELS') && route.includes('databaseCategoryOptions'), 'the analysis API includes built-in archive genres even when the shared custom_genres table is empty');
 const builtinStart = route.indexOf('const BUILTIN_CATEGORY_LABELS = [');
 const builtinEnd = route.indexOf('] as const;', builtinStart);
@@ -62,7 +67,7 @@ const pageGenresStart = page.indexOf('const GENRES: Genre[] = [');
 const pageGenresEnd = page.indexOf('];', pageGenresStart);
 assert.ok(builtinStart >= 0 && builtinEnd > builtinStart && pageGenresStart >= 0 && pageGenresEnd > pageGenresStart, 'built-in genre catalogue sources must be explicit');
 const apiBuiltinLabels = [...route.slice(builtinStart, builtinEnd).matchAll(/'([^']+)'/g)].map(match => match[1]).sort();
-const uiBuiltinLabels = [...page.slice(pageGenresStart, pageGenresEnd).matchAll(/nameFa:\s*'([^']+)'/g)].map(match => match[1]).filter(label => label !== 'دکور برنامه‌ها').sort();
+const uiBuiltinLabels = [...page.slice(pageGenresStart, pageGenresEnd).matchAll(/nameFa:\s*'([^']+)'/g)].map(match => match[1]).filter(label => label !== 'دکور برنامه‌ها' && label !== 'ریلیتی شو / مسابقه').sort();
 assert.deepEqual(apiBuiltinLabels, uiBuiltinLabels, 'analysis category choices must exactly match all existing built-in archive genres, excluding only the technical decor view');
 assert.ok(route.includes("return 'data:' + dataUrl[1].toLowerCase() + ';base64,' + payload") && route.includes("return 'data:' + responseType + ';base64,' + btoa(binary)"), 'Moondream receives a MIME-qualified base64 data URI rather than raw base64 bytes');
 assert.ok(page.includes('if (categories.some(category => NO_DECOR_CATEGORIES.includes(category))) return false') && !page.includes('NO_DECOR_PREFIXES'), 'reality/competition programmes remain eligible for décor analysis when they have gallery images');
@@ -91,4 +96,4 @@ assert.match(page, /رفتن به فیلدهای دکور و تصاویر/, 'dec
 assert.match(page, /تحلیل محتوایی و هویت برنامه/ && /تحلیل ساختار و فرمت برنامه/ && /تحلیل دکور و بهره‌برداری/, 'the established report sections remain separately visible');
 assert.doesNotMatch(page, /اعمال گزینه‌های تیک‌خورده به فرم/, 'the report no longer forces users into a global checkbox proposal panel');
 
-console.log('PASS programme-analysis guardrails: canonical built-in genres, Reality TV mapping, Moondream data-URI image input, and décor eligibility are enforced.');
+console.log('PASS programme-analysis guardrails: separate reality/competition genres, documentary decor analysis, Moondream data-URI image input, and decor evidence gates are enforced.');
