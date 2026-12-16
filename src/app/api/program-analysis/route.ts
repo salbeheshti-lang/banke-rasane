@@ -95,7 +95,7 @@ export async function POST(request: NextRequest) {
     };
     const hasResearchContext = Object.keys(researchFacts).length > 0 ||
       researchSources.some((source: any) => source.text.length > 40);
-    const availableFields = FIELDS.filter(([key]) => key !== 'summary' && safeText(current[key], 1600) && !(key === 'summary' && countryCopiedIntoDecorSummary));
+    const availableFields = FIELDS.filter(([key]) => key !== 'summary' && safeText(current[key], 1600));
     if (availableFields.length === 0 && !hasResearchContext) {
       return NextResponse.json({ error: 'برای تحلیل، اطلاعات متنی برنامه یا منبع معتبر IMDb/ویکی‌پدیا لازم است؛ لینک عکس یا کاور به‌تنهایی اطلاعات ساختار برنامه را ثابت نمی‌کند.' }, { status: 422 });
     }
