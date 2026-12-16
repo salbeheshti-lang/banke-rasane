@@ -15,6 +15,11 @@ const legacyStart = legacyRoute.indexOf('async function fetchDecorImage(');
 const legacyEnd = legacyRoute.indexOf('\n/**\n * Collect independent', legacyStart);
 assert.ok(legacyStart >= 0 && legacyEnd > legacyStart, 'legacy decor image discovery function must exist');
 assert.equal(legacyRoute.slice(legacyStart, legacyEnd), discovery, 'legacy and central APIs must use identical decor discovery and poster-separation logic');
+assert.match(discovery, /lookup\/shows\?imdb=/, 'an exact IMDb ID must unlock episode stills from the matched TVmaze record');
+assert.match(discovery, /matchedId === exactImdbId/, 'TVmaze episode stills must be rejected unless the IMDb ID matches exactly');
+assert.match(discovery, /episode\.image\.original \|\| episode\.image\.medium/, 'the decor gallery should use actual episode stills, not the series poster');
+assert.match(discovery, /static\.tvmaze\.com/, 'episode still downloads must be restricted to the TVmaze image CDN');
+assert.match(route, /fetchDecorImage\(info\.title \|\| nameQuery, String\(info\.imdbUrl/, 'the exact IMDb ID must be passed into decor discovery for name-based imports');
 
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
 assert.match(discovery, /posterLike/, 'explicit posters and logos must be rejected');
@@ -81,4 +86,4 @@ assert.match(page, /international_decor_image_candidate: 0/, 'assistant source c
 assert.match(page, /sources\.sort\(\(a: any, b: any\) => sourceRank\(a\) - sourceRank\(b\)\)/, 'topic-based source priority must remain in force after structured evidence is appended');
 assert.match(page, /imageKind === 'decor'/, 'manual decor import must remain separate from programme poster import');
 
-console.log('PASS: decor discovery accepts opaque CDN stills only from title-matched studio/set source pages, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
+console.log('PASS: decor discovery uses exact IMDb-matched episode stills plus verified image-index candidates, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
