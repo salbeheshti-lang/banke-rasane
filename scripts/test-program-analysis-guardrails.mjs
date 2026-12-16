@@ -49,7 +49,7 @@ assert.ok(route.includes("@cf/moondream/moondream3.1-9B-A2B") && route.includes(
 assert.ok(route.includes('resolveDecorImageInput') && route.includes('media_objects') && route.includes('presignB2'), 'vision analysis resolves only authenticated central media IDs or validated image data URLs');
 assert.ok(route.includes('imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES)') && route.includes('MAX_DECOR_ANALYSIS_IMAGES = 8'), 'visual analysis is bounded to eight decor images');
 assert.ok(route.includes('decorImageAssessments') && route.includes('تحلیل بصری تصاویر دکور'), 'the text analysis receives per-image visual findings for cross-image synthesis');
-assert.ok(route.includes('categoryOptions') && route.includes('exactCategory'), 'category proposals are constrained to exact existing archive categories');
+assert.ok(route.includes('categoryOptions') && route.includes('matchingCategories') && route.includes('option.aliases'), 'category proposals map source-language names and aliases to one unique existing archive category');
 assert.ok(route.includes('const hasDecorInput = DECOR_FIELDS.some'), 'existing decor values remain available only for the explanatory no-evidence warning');
 
 assert.match(route, /operationalCapacitySources/, 'operating capacity proposals must cite explicit seating or capacity evidence');
