@@ -530,7 +530,8 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
     const webQueries = [
       '"' + query + '" television studio set stage decor',
       '"' + query + '" studio audience set design',
-      '"' + query + '" television programme studio interior',
+      '"' + query + '" episode still hosts desk studio',
+      '"' + query + '" live filming set studio audience',
     ];
     for (const searchQuery of webQueries) {
       if (candidates.length >= 8) break;
@@ -548,7 +549,7 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
             return decodeHtml(value.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
           };
           return { title: field('title'), url: field('link'), snippet: field('description') };
-        }).slice(0, 8);
+        }).slice(0, 6);
         const inspected = await Promise.all(pageCandidates.map(async candidate => {
           try {
             const pageUrl = new URL(candidate.url);
