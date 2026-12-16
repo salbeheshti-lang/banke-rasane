@@ -38,6 +38,8 @@ assert.match(route, /allowedSourceUrls/, 'each actionable proposal must cite an 
 assert.match(route, /formatEvidenceSources/, 'format proposals must cite a source with explicit programme-format evidence');
 assert.match(route, /decorEvidenceSources/, 'decor proposals must cite a programme-specific decor or studio source');
 assert.ok(route.includes("if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[number])) return false"), 'unverified current decor values are excluded from trusted current-field context');
+assert.match(route, /const DECOR_FIELDS = \[[^\]]*'summary'/, 'the decor summary must be evidence-gated as a decor field');
+assert.match(route, /item\.field === 'summary'.*current\.country/, 'a country-of-origin value must not be treated as an existing decor summary');
 assert.ok(route.includes("source.topic === 'decor'") && route.includes("'international_page_metadata'"), 'decor proposals require inspected pages from decor-focused research');
 assert.match(route, /studio set|studio audience|set design|stage design/, 'decor evidence requires explicit studio or stage design context');
 assert.match(route, /const hasDecorEvidence = decorSourceEvidence/, 'a gallery image or existing form value alone cannot unlock decor claims');
@@ -52,12 +54,14 @@ assert.ok(route.includes('(?:Everybody Talks|Top Talker)') && route.includes('tr
 assert.ok(route.includes('زاویهٔ ارائهٔ اخبار روز را دارای دیدگاه زنانه') && route.includes('ترکیب مجریان یا محور موضوعات برنامه'), 'Female-perspective source wording cannot be expanded into women-centred content or host-composition claims');
 assert.ok(route.includes('ساختار منسجم') && route.includes('!hasEpisodeStructureEvidence') && route.includes('موضوعات مختلف') && route.includes('!hasMultipleTopicEvidence'), 'Unsupported claims of coherent structure and broad topic variety are removed when direct evidence is absent');
 assert.match(page, /applyProgramAnalysisSection\s*=\s*\(section:\s*'content'\s*\|\s*'format'\s*\|\s*'decor'/, 'analysis can be applied independently by report section');
-assert.match(page, /content:\s*\['name',\s*'descriptionFa',\s*'summary',\s*'category',\s*'source',\s*'country'\]/, 'content analysis maps only to related archive fields');
+assert.match(page, /content:\s*\['name',\s*'descriptionFa',\s*'category',\s*'source',\s*'country'\]/, 'content analysis maps only to related archive fields');
 assert.match(page, /format:\s*\['format'\]/, 'format analysis maps only to the programme format field');
-assert.match(page, /decor:\s*\['style',\s*'layout',\s*'elements',\s*'materials',\s*'colors',\s*'operationalCapacity'\]/, 'decor analysis maps only to decor fields');
+assert.match(page, /decor:\s*\['style',\s*'layout',\s*'elements',\s*'materials',\s*'colors',\s*'summary',\s*'operationalCapacity'\]/, 'decor analysis maps only to decor fields');
 assert.match(page, /اعمال پیشنهادهای بخش محتوایی به فیلدهای مربوط/, 'content section has its own apply action');
 assert.match(page, /اعمال پیشنهاد ساختار به فیلد مربوط/, 'format section has its own apply action');
 assert.match(page, /اعمال پیشنهادهای دکور به فیلدهای مربوط/, 'decor section has its own apply action');
+assert.match(page, /goToProgramAnalysisSection/, 'analysis sections provide direct navigation to their corresponding form fields');
+assert.match(page, /رفتن به فیلدهای دکور و تصاویر/, 'decor analysis provides a direct-entry action to decor fields and images');
 assert.match(page, /تحلیل محتوایی و هویت برنامه/ && /تحلیل ساختار و فرمت برنامه/ && /تحلیل دکور و بهره‌برداری/, 'the established report sections remain separately visible');
 assert.doesNotMatch(page, /اعمال گزینه‌های تیک‌خورده به فرم/, 'the report no longer forces users into a global checkbox proposal panel');
 
