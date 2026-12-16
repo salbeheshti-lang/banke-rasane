@@ -5730,7 +5730,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         category: form.category, source: form.source, country: form.country,
         style: form.style, layout: form.layout, elements: form.elements,
         materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
-        hasDecorImage: Array.isArray(form.images) && form.images.length > 0,
       };
       const cachePayload = JSON.stringify({ current: analysisCurrent, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
