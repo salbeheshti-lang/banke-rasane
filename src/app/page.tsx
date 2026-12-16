@@ -5237,6 +5237,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [translatePreview, setTranslatePreview] = useState<Record<string, string> | null>(null);
   const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
   const [programAnalysisPreview, setProgramAnalysisPreview] = useState<{
+    providerLabel: string;
+    modelLabel: string;
     overview: string;
     identityAssessment: string;
     formatAssessment: string;
@@ -5785,7 +5787,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const fieldReviews = Array.isArray(result.fieldReviews) ? result.fieldReviews : [];
       const warnings = Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
       const note = typeof result.note === 'string' ? result.note.trim() : '';
+      const providerLabel = result.provider === 'deepseek' ? 'DeepSeek' :
+        result.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI (Llama)' : 'نامشخص';
+      const modelLabel = typeof result.model === 'string' ? result.model : 'مدل اعلام نشده';
       const fullText = [
+        'موتور تحلیل: ' + providerLabel + ' — مدل: ' + modelLabel,
         overview,
         identityAssessment ? 'تحلیل محتوایی و هویت برنامه\n' + identityAssessment : '',
         formatAssessment ? 'تحلیل ساختار و فرمت برنامه\n' + formatAssessment : '',
@@ -5807,6 +5813,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         return;
       }
       setProgramAnalysisPreview({
+        providerLabel, modelLabel,
         overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
         recommendations, fieldReviews,
         suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
@@ -5990,7 +5997,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           {programAnalysisPreview && (
             <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(16,185,129,0.35)' }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش تحلیل محتوایی، ساختار و دکور برنامه</h5>
+                <div className="min-w-0">
+                  <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش تحلیل محتوایی، ساختار و دکور برنامه</h5>
+                  <p className="text-xs mt-1" style={{ color: '#a7f3d0' }}>موتور تحلیل: {programAnalysisPreview.providerLabel} · مدل: {programAnalysisPreview.modelLabel}</p>
+                </div>
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setProgramAnalysisPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد تحلیل</button>
                   <button type="button" onClick={approveProgramAnalysis} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>تأیید و انتقال به فیلد دائمی</button>
