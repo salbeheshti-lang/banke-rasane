@@ -5736,7 +5736,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
       }
-      const cacheKey = 'bankresaneh_program_analysis_cache_' + String(currentUser?.id || 'user');
+      let cacheUserKey = 'user';
+      try {
+        const cachedUser = JSON.parse(localStorage.getItem('bankresaneh_user') || 'null');
+        if (cachedUser?.id !== undefined && cachedUser?.id !== null) cacheUserKey = String(cachedUser.id);
+      } catch { /* Keep a browser-local cache key when the user cache is unavailable. */ }
+      const cacheKey = 'bankresaneh_program_analysis_cache_' + cacheUserKey;
       let result: any = null;
       try {
         const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
