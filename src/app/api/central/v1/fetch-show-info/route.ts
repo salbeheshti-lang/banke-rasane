@@ -1167,7 +1167,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
       const pageTitle = String(page.title || candidate.title || '').trim();
       const pageDescription = String(page.description || '').trim();
       const pageText = pageTitle + ' ' + pageDescription + ' ' + String(page.text || '');
-      if (page.blocked || pageDescription.length < 100 || !hasTitleMatch(pageText)) return null;
+      if (page.blocked || pageText.length < 180 || !hasTitleMatch(pageText)) return null;
       return {
         type: 'international_page_metadata',
         topic: candidate.topic || 'general',
