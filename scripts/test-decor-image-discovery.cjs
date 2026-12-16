@@ -10,7 +10,7 @@ const end = route.indexOf('\n/**\n * Collect independent', start);
 assert.ok(start >= 0 && end > start, 'decor image discovery function must exist');
 const discovery = route.slice(start, end);
 
-assert.match(discovery, /titleMatched\s*&&\s*decorContext/, 'candidate source page must match programme title and studio/set context');
+assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
 assert.match(discovery, /imageLooksLikePoster/, 'explicit posters and logos must be rejected');
 assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as evidence when available');
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
