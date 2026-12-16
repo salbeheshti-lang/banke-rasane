@@ -394,9 +394,10 @@ export async function POST(request: NextRequest) {
           ? ['Competition', 'Game Show', 'Contest', 'Competition Show', 'مسابقه تلویزیونی']
           : [],
     }));
+    const legacyCombinedCategoryKey = normalizeCategoryLabel('ریلیتی شو / مسابقه');
     for (const option of [...builtInOptions, ...databaseCategoryOptions]) {
       const key = normalizeCategoryLabel(option.value);
-      if (!key) continue;
+      if (!key || key === legacyCombinedCategoryKey) continue;
       const existing = categoryOptionMap.get(key);
       if (existing) existing.aliases = [...new Set([...existing.aliases, ...option.aliases])].slice(0, 20);
       else categoryOptionMap.set(key, { value: option.value, aliases: [...new Set(option.aliases)].slice(0, 20) });
