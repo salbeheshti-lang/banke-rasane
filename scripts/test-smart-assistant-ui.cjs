@@ -21,7 +21,7 @@ assert.match(page, /const lookupCandidate = String\(form\.imdb \|\| form\.wikipe
 assert.match(page, /const isImageUrl =/, 'poster and cover URLs must be excluded from programme research');
 assert.match(page, /bankresaneh_program_analysis_cache_/, 'successful analysis results must be cached locally to avoid repeat model calls');
 assert.match(page, /sourceInfo: sourceInfo \|\| undefined/, 'programme analysis must receive validated research context');
-assert.match(page, /promptVersion: 'independent-field-research-v3-vision-category-options'/, 'visual inputs and live category options must invalidate stale cached audits');
+assert.match(page, /promptVersion: 'independent-field-research-v4-category-aliases'/, 'visual inputs and category aliases must invalidate stale cached audits');
 assert.match(page, /programAnalysisPreview\.proposedFields/, 'the preview must display independent field proposals');
 assert.match(page, /applyProgramAnalysisSection/, 'field proposals must be applied through an explicit per-section user action');
 assert.match(page, /sectionFields: Record<typeof section, string\[\]\>/, 'each section apply action must be restricted to its corresponding form fields');
