@@ -560,19 +560,19 @@ async function fetchDecorImage(title: string): Promise<{ url: string; sourceUrl:
             const titleMatched = tokens.every(token => normalizedEvidence.includes(token));
             const decorContext = /\b(?:studio|stage|set|decor|interior|audience)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
 
-            // Page metadata can describe the programme while its OG image is only
-            // a generic poster/thumbnail. The image itself must independently
-            // identify both the programme and a studio/set/decor context.
+            // Many legitimate broadcasters/CDNs use opaque image URLs and
+            // omit programme names from filenames/alt text. Requiring the image
+            // URL itself to contain "The Last Leg" and "studio" rejected almost
+            // every real studio still. Verify the source page identity and its
+            // studio/set context instead; reject explicitly poster/logo artwork.
             let imagePath = '';
             try { imagePath = decodeURIComponent(new URL(page.image).pathname); } catch { return null; }
             const imageEvidenceText = String(page.imageAlt || '') + ' ' + imagePath;
-            const normalizedImageEvidence = normalizeTitle(imageEvidenceText);
-            const imageTitleMatched = tokens.every(token => normalizedImageEvidence.includes(token));
-            const imageDecorContext = /\b(?:studio|stage|set|decor|interior|audience)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(imageEvidenceText);
-            if (!titleMatched || !decorContext || !imageTitleMatched || !imageDecorContext) return null;
+            const imageLooksLikePoster = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b|پوستر|لوگو/i.test(imageEvidenceText);
+            if (!titleMatched || !decorContext || imageLooksLikePoster) return null;
             const image = new URL(page.image);
             if (image.protocol !== 'https:' || isPrivateOrReservedHost(image.hostname)) return null;
-            return { url: image.href, sourceUrl: pageUrl.href, description: String(page.description || candidate.snippet || '').slice(0, 1000) };
+            return { url: image.href, sourceUrl: pageUrl.href, description: String([page.imageAlt, page.description, candidate.snippet].filter(Boolean).join(' — ')).slice(0, 1200) };
           } catch { return null; }
         }));
         for (const candidate of inspected) addCandidate(candidate);
