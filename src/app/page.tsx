@@ -125,6 +125,7 @@ interface Genre {
   // True for user-created genres (stored in localStorage)
   isCustom?: boolean;
   isActive?: boolean;
+  legacyOnly?: boolean;
 }
 
 // Reusable tag specifications — each Genre picks a subset for its `tags` array.
@@ -260,11 +261,30 @@ const GENRES: Genre[] = [
     searchFields: ['name', 'summary', 'category', 'viewers'],
   },
   {
-    id: 'reality', key: 'reality', nameFa: 'ریلیتی شو / مسابقه', name: 'Reality/Competition',
-    aliases: ["مسابقه","رئالیتی"],
-    color: '#ea580c', description: '۱۹ برنامه', filterFn: s => s.category.includes('مسابقه') || s.category.includes('رئالیتی'),
+    id: 'reality-legacy', key: 'reality-legacy', nameFa: 'ریلیتی شو / مسابقه', name: 'Legacy Reality/Competition',
+    legacyOnly: true,
+    color: '#94a3b8', description: 'سوابق قدیمی؛ برای برنامه‌های جدید از «رئالیتی‌شو» یا «مسابقه» استفاده کنید.',
+    filterFn: s => s.category === 'ریلیتی شو / مسابقه',
     tags: [TAG_LIBRARY.effects, TAG_LIBRARY.style],
-    presetTags: ['مسابقه', 'رئالیتی', 'داورمحور', 'پیروز', 'تعاملی'],
+    presetTags: ['رئالیتی‌شو', 'مسابقه'],
+    searchFields: ['name', 'summary', 'style', 'effects'],
+  },
+  {
+    id: 'reality-show', key: 'reality-show', nameFa: 'رئالیتی‌شو', name: 'Reality TV',
+    aliases: ['Reality TV', 'Reality Show', 'Reality Television', 'Reality Series', 'رئالیتی شو', 'ریلیتی شو'],
+    color: '#ea580c', description: 'برنامه‌های واقع‌نما درباره زندگی، کار یا تعاملات واقعی افراد',
+    filterFn: s => ['رئالیتی‌شو', 'رئالیتی شو', 'ریلیتی شو'].includes(s.category),
+    tags: [TAG_LIBRARY.effects, TAG_LIBRARY.style],
+    presetTags: ['واقع‌نما', 'مستندگونه', 'شخصیت‌محور', 'محیط واقعی'],
+    searchFields: ['name', 'summary', 'style', 'effects'],
+  },
+  {
+    id: 'competition', key: 'competition', nameFa: 'مسابقه', name: 'Competition / Game Show',
+    aliases: ['Competition', 'Game Show', 'Contest', 'Competition Show', 'مسابقه تلویزیونی'],
+    color: '#c2410c', description: 'برنامه‌های مبتنی بر رقابت، چالش، امتیازگیری یا انتخاب برنده',
+    filterFn: s => ['مسابقه', 'مسابقه تلویزیونی'].includes(s.category),
+    tags: [TAG_LIBRARY.effects, TAG_LIBRARY.style],
+    presetTags: ['رقابت', 'چالش', 'داوری', 'امتیازگیری', 'برنده'],
     searchFields: ['name', 'summary', 'style', 'effects'],
   },
   {
@@ -5744,11 +5764,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         hasDecorImage: canAnalyzeDecor(form) && Array.isArray(form.images) && form.images.length > 0,
         decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [],
       };
-      const categoryOptions = genres.map((genre: any) => ({
+      const categoryOptions = genres.filter((genre: any) => !genre.legacyOnly).map((genre: any) => ({
         value: cleanReportCategory(genre.nameFa || ''),
         aliases: [genre.name, ...(Array.isArray(genre.aliases) ? genre.aliases : [])].filter(Boolean),
       })).filter((option: any) => option.value);
-      const cachePayload = JSON.stringify({ promptVersion: 'independent-field-research-v4-category-aliases', current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const cachePayload = JSON.stringify({ promptVersion: 'independent-field-research-v5-reality-competition-documentary-decor', current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -6284,7 +6304,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             label="دسته‌بندی"
             value={cleanReportCategory(form.category || '')}
             onChange={v => setForm({ ...form, category: v })}
-            options={genres.map(g => ({ value: g.nameFa, label: g.nameFa }))}
+            options={genres.filter(g => !g.legacyOnly).map(g => ({ value: g.nameFa, label: g.nameFa }))}
           />
           <FormField label="کشور مبدا" value={form.country || ''} onChange={v => setForm({ ...form, country: v })} placeholder="مثلاً: ایران، ترکیه" />
           <label className="flex items-center gap-3 rounded-xl p-3 sm:col-span-2" style={{ background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(255,255,255,0.22)', color: '#f0fdf4', cursor: 'pointer' }}>
