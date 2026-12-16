@@ -270,7 +270,10 @@ export async function POST(request: NextRequest) {
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     const categoryOptions = Array.isArray(body?.categoryOptions)
-      ? Array.from(new Set<string>(body.categoryOptions.map((value: unknown) => safeText(value, 120)).filter(Boolean))).slice(0, 100)
+      ? body.categoryOptions.map((value: any) => ({
+          value: safeText(typeof value === 'string' ? value : value?.value, 120),
+          aliases: Array.isArray(value?.aliases) ? Array.from(new Set<string>(value.aliases.map((alias: unknown) => safeText(alias, 120)).filter(Boolean))).slice(0, 12) : [],
+        })).filter((option: { value: string }) => option.value).slice(0, 100)
       : [];
     const decorImageRefs = Array.isArray(current.decorImageRefs)
       ? current.decorImageRefs.filter((value: unknown): value is string => typeof value === 'string' && value.trim()).slice(0, MAX_DECOR_ANALYSIS_IMAGES)
@@ -510,7 +513,7 @@ export async function POST(request: NextRequest) {
     if (!ai) throw new Error('AI_DEEPSEEK_KEY_MISSING');
 
     const system = [
-      'برای فیلد دسته‌بندی فقط دقیقاً یکی از گزینه‌های موجود در آرشیو را انتخاب کن؛ نام تازه نساز و اگر هیچ گزینه‌ای با شواهد منبع سازگار نیست، برای category پیشنهاد نده. گزینه‌های مجاز در پیام کاربر آمده‌اند.',
+      'برای فیلد دسته‌بندی فقط مقدار value یکی از گزینه‌های موجود در آرشیو را انتخاب کن؛ نام تازه نساز. مقدارهای aliases فقط برای تشخیص مترادف و نام انگلیسی‌اند و خروجی باید دقیقاً value فارسی باشد. اگر هیچ گزینه‌ای با شواهد منبع سازگار نیست، برای category پیشنهاد نده.',
       'تو سرپرست ارزیابی محتوایی و تولید برنامه‌های تلویزیونی در سامانه تخصصی بانک رسانه هستی.',
       'تو کارشناس ارشد تحلیل محتوا، طراحی فرمت و ارزیابی تولید برنامه‌های تلویزیونی هستی. وظیفه تو تحلیل خودِ محصول برنامه است، نه بازنویسی توضیحات فرم.',
       'تحلیل محتوا باید فراتر از خلاصه‌کردن متن باشد: موضوع و مسئله محوری، محورهای محتوایی، نوع روایت، شیوه ارائه، تعامل میزبان/شرکت‌کننده/مهمان، ریتم و کشش، مخاطب قابل استنباط و تمایز تحریریه‌ای را فقط تا جایی بررسی کن که داده‌ها واقعاً پشتیبانی می‌کنند. اگر متن فقط معرفی کلی یا خلاصه داستان است، صریحاً بگو برای تحلیل عمیق‌تر محتوایی داده کافی نیست.',
@@ -591,9 +594,14 @@ export async function POST(request: NextRequest) {
         const label = FIELDS.find(([key]) => key === proposal.field)?.[1] || proposal.field;
         if (!proposedValue || !evidence || !rationale || sourceUrls.length === 0) return [];
         if (proposal.field === 'category') {
-          const exactCategory = categoryOptions.find((option: string) => normalizedAnalysisText(option) === normalizedAnalysisText(proposedValue));
-          if (!exactCategory) return [];
-          proposedValue = exactCategory;
+          const normalizedProposal = normalizedAnalysisText(proposedValue);
+          const matchingCategories = categoryOptions.filter((option: { value: string; aliases: string[] }) => {
+            const candidates = [option.value, ...option.aliases].map(normalizedAnalysisText).filter(Boolean);
+            const canonical = normalizedAnalysisText(option.value);
+            return candidates.includes(normalizedProposal) || (normalizedProposal.length >= 3 && canonical.includes(normalizedProposal));
+          });
+          if (matchingCategories.length !== 1) return [];
+          proposedValue = matchingCategories[0].value;
         }
         if (proposal.field === 'format' && !sourceUrls.some((url: string) => formatEvidenceSources.some((source: any) => source.url === url))) return [];
         if (DECOR_FIELDS.includes(proposal.field) && (!decorSourceEvidence || !sourceUrls.some((url: string) => decorEvidenceSources.some((source: any) => source.url === url)))) return [];
