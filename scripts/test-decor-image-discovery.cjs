@@ -29,6 +29,31 @@ assert.ok(discovery.includes(String.raw`const decorContext = /\b(?:studio|stage|
 assert.ok(discovery.includes(String.raw`const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b`), 'poster rejection must use working word boundaries');
 assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.raw`tag.match(/\\bm=`), 'image-search regular expressions must not contain accidentally double-escaped boundaries');
 
+const cardLiteral = discovery.match(/const cards = \[\.\.\.html\.matchAll\((\/.*?\/gi)\)\]/s)?.[1];
+const attrLiteral = discovery.match(/const raw = tag\.match\((\/.*?\/i)\)/)?.[1];
+const contextLiteral = discovery.match(/const decorContext = (\/.*?\/i)\.test\(metadataText\)/)?.[1];
+const posterLiteral = discovery.match(/const posterLike = (\/.*?\/i)\.test\(metadataText \+ ' ' \+ imageUrl\.pathname\)/)?.[1];
+assert.ok(cardLiteral && attrLiteral && contextLiteral && posterLiteral, 'the live image-search regular expressions must be extractable for fixture testing');
+const toRegExp = literal => {
+  const slash = literal.lastIndexOf('/');
+  return new RegExp(literal.slice(1, slash), literal.slice(slash + 1));
+};
+const fixtureMetadata = {
+  t: 'The Last Leg studio audience',
+  desc: 'The Last Leg television studio with audience seating and stage set',
+  alt: 'Hosts at studio desk',
+  murl: 'https://cdn.example.test/editorial-still.jpg',
+  purl: 'https://publisher.example.test/the-last-leg-studio',
+};
+const fixtureTag = `<a class="iusc" m='${JSON.stringify(fixtureMetadata)}'></a>`;
+const fixtureCard = [...fixtureTag.matchAll(toRegExp(cardLiteral))][0]?.[0];
+assert.ok(fixtureCard, 'Bing image-card fixture must be discovered');
+const fixtureRaw = fixtureCard.match(toRegExp(attrLiteral))?.[1];
+assert.equal(JSON.parse(fixtureRaw).murl, fixtureMetadata.murl, 'Bing image metadata must expose the actual still URL');
+assert.equal(toRegExp(contextLiteral).test(fixtureMetadata.desc), true, 'studio/set fixture must pass the context check');
+assert.equal(toRegExp(posterLiteral).test(fixtureMetadata.desc + ' ' + new URL(fixtureMetadata.murl).pathname), false, 'editorial still must not be mistaken for a poster');
+assert.equal(toRegExp(posterLiteral).test('The Last Leg official poster /poster.jpg'), true, 'poster artwork must be rejected');
+
 const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
 assert.match(analysis, /international_page_metadata/, 'inspected title-matched pages must be eligible evidence for field analysis');
 assert.match(analysis, /hasEpisodeSampleEvidence/, 'episode samples must enable cautious format analysis');
