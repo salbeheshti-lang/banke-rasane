@@ -41,6 +41,7 @@ assert.ok(route.includes("if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[n
 assert.ok(route.includes("source.topic === 'decor'") && route.includes("'international_page_metadata'"), 'decor proposals require inspected pages from decor-focused research');
 assert.match(route, /studio set|studio audience|set design|stage design/, 'decor evidence requires explicit studio or stage design context');
 assert.match(route, /const hasDecorEvidence = decorSourceEvidence/, 'a gallery image or existing form value alone cannot unlock decor claims');
+assert.ok(route.includes('const hasDecorInput = DECOR_FIELDS.some'), 'existing decor values remain available only for the explanatory no-evidence warning');
 
 assert.match(route, /operationalCapacitySources/, 'operating capacity proposals must cite explicit seating or capacity evidence');
 assert.match(route, /ایجاد ساختار تکرارشونده|ایجاد بخش(?:های)? ثابت|استفاده از مهمانان مختلف/, 'generic invented programme-structure recommendations are filtered from actionable recommendations');
