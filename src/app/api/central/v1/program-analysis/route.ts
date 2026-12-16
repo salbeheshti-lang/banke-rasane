@@ -349,9 +349,9 @@ export async function POST(request: NextRequest) {
     const decorImageWarnings = decorImageResult.warnings;
     const decorImageEvidence = decorImageAssessments.length > 0;
     const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600) && !(key === 'summary' && normalizedAnalysisText(current.summary) === normalizedAnalysisText(current.country))); // Used only to explain why an unverified stored value was not assessed.
-    // Existing form values and stored image files are review context only.
-    // A decor assessment is unlocked exclusively by an inspected source that
-    // explicitly describes this programme's studio or stage.
+    // Existing form values remain review context; gallery images are inspected separately.
+    // A decor assessment is unlocked only by a title-matched studio/set source
+    // or a successful visual inspection of the programme's own decor images.
     const hasDecorEvidence = decorSourceEvidence || decorImageEvidence;
     const explicitFormatLine = /^(?:format|programme format|program format|episode structure|قالب برنامه|فرمت برنامه|ساختار قسمت)\s*:/im;
     const explicitStructureDescription = /(?:episode|programme|program|قسمت|برنامه)\s+(?:is structured around|is divided into|consists of|follows a recurring sequence)|(?:recurring|regular|weekly)\s+(?:segments?|features?|items?)|(?:segments?|features?)\s+(?:include|included|such as)|(?:ترتیب|روند اجرای|ساختار قسمت|بخش‌های ثابت|بخش‌های تکرارشونده|آیتم‌های ثابت|مراحل اجرای)\s*(?:برنامه|قسمت|آن)?/i;
