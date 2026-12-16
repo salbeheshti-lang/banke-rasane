@@ -261,8 +261,8 @@ export async function POST(request: NextRequest) {
     const isImageSourceUrl = (value: unknown) => {
       try {
         const pathname = new URL(String(value || '')).pathname;
-        return /\\.(?:jpe?g|png|webp|gif|avif|bmp|svg)$/i.test(pathname) ||
-          /\\/(?:image|images|poster|posters|cover|covers)\\//i.test(pathname);
+        return /\.(?:jpe?g|png|webp|gif|avif|bmp|svg)$/i.test(pathname) ||
+          /\/(?:image|images|poster|posters|cover|covers)\//i.test(pathname);
       } catch { return false; }
     };
     const researchSources = (Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [])
