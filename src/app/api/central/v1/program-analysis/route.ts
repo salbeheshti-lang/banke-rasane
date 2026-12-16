@@ -12,6 +12,49 @@ const DEEPSEEK_MODEL = 'deepseek-chat';
 const VISION_MODEL = '@cf/moondream/moondream3.1-9B-A2B';
 const MAX_DECOR_ANALYSIS_IMAGES = 8;
 
+// Built-in archive categories. Keep labels identical to the built-in GENRES in
+// src/app/page.tsx; custom_genres adds user-managed categories on top of these.
+const BUILTIN_CATEGORY_LABELS = [
+  'تاک‌شوی مصاحبه‌محور',
+  'تاک‌شوی طنز و کمدی',
+  'تاک‌شوی سیاسی و خبری',
+  'تاک‌شوی تخصصی و سبک زندگی',
+  'تاک‌شوی فرهنگی، هنری',
+  'تاک‌شوی گروهی سلبریتی‌ها',
+  'تاک‌شوی پنلی و میزگرد',
+  'تاک‌شوی روزانه/صبحگاهی',
+  'ریلیتی شو / مسابقه',
+  'تاک‌شوی شبانه',
+  'صنعت سرگرمی / پشت‌صحنه',
+  'موقعیت‌محور / خارج از استودیو',
+  'تاک‌شوی دیجیتال / اینترنتی',
+  'تاک‌شوی روابط و تعارض',
+  'تاک‌شوی رادیویی / صوتی',
+  'تاک‌شوی انسانی و داستان‌محور',
+  'پایش تحلیلی',
+  'سوگواری و خاکسپاری',
+  'برنامه‌های جنگ و بحران',
+  'مناظرات انتخاباتی',
+  'آگهی‌های تبلیغاتی',
+  'درختکاری',
+  'کریسمس',
+  'پلیسی',
+  'برنامه‌های ماه مبارک رمضان',
+  'سفرنامه و ماجراجویی',
+  'مدرسه و دانش‌آموزی',
+  'نقد فیلم',
+  'قانون اساسی',
+  'پخش زنده',
+  'ستون پنجم',
+  'زندان و اصلاح',
+  'اهدا و پیوند اعضا',
+  'تاریخ و تمدن',
+  'رادیو و پادکست',
+  'روستا و کشاورزی',
+  'کتاب و کتاب‌خوانی',
+  'سرمایه‌گذاری در تولید',
+] as const;
+
 type DecorAnalysisDatabase = NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>;
 
 async function resolveDecorImageInput(reference: string, db: DecorAnalysisDatabase): Promise<string | null> {
@@ -23,8 +66,7 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
     try {
       if (atob(payload).length > 9 * 1024 * 1024) return null;
     } catch { return null; }
-    // Workers AI vision inputs expect raw base64 bytes, not a data: URL.
-    return payload;
+    return 'data:' + dataUrl[1].toLowerCase() + ';base64,' + payload;
   }
   const mediaId = value.match(/\/api\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:[/?#]|$)/i)?.[1];
   if (!mediaId) return null;
@@ -54,7 +96,7 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
   for (let offset = 0; offset < bytes.length; offset += 0x8000) {
     binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
   }
-  return btoa(binary);
+  return 'data:' + responseType + ';base64,' + btoa(binary);
 }
 
 async function analyzeDecorImages(
@@ -78,7 +120,7 @@ async function analyzeDecorImages(
       const result = await ai.binding.run(VISION_MODEL, {
         task: 'query',
         image,
-        question: 'این تصویر یکی از نماهای دکور و استودیوی یک برنامه تلویزیونی است. فقط آنچه واقعاً در تصویر دیده می‌شود را به فارسی توصیف کن: چیدمان فضایی و جایگاه عناصر، مبلمان و میزها، پس‌زمینه و سازه‌های صحنه، رنگ‌های غالب، نورپردازی قابل مشاهده، مصالح فقط وقتی از ظاهر قابل تشخیص‌اند، تجهیزات قابل مشاهده و رابطه اجزای صحنه با کارکرد احتمالی برنامه. میان مشاهده مستقیم و برداشت تحلیلی تفاوت بگذار. تعداد صندلی، ظرفیت دقیق، ابعاد، جنس قطعی، هزینه، ایمنی یا تجهیزات خارج از قاب را حدس نزن. اگر جزئیاتی روشن نیست، صریحاً نامشخص بنویس.',
+        question: 'این تصویر یکی از تصاویر گالری دکور، فضای داخلی، محل ضبط یا لوکیشن‌های یک برنامه تلویزیونی است؛ ممکن است استودیو نباشد. فقط آنچه واقعاً در تصویر دیده می‌شود را به فارسی توصیف کن: نوع فضا و نشانه‌های تشخیص آن، چیدمان و ارتباط بخش‌ها، مبلمان و اشیای شاخص، عناصر معماری و طراحی داخلی، پس‌زمینه و اجزای صحنه، رنگ‌های غالب، نور طبیعی یا مصنوعی قابل مشاهده، مصالح فقط وقتی از ظاهر قابل تشخیص‌اند، و رابطه عناصر بصری با کارکرد احتمالی برنامه. اگر تصویر مربوط به خانه، دفتر کار، ملک، فضای بیرونی یا محل فعالیت برنامه است، همان را دقیق مشخص کن و آن را استودیو فرض نکن. میان مشاهده مستقیم و برداشت تحلیلی تفاوت بگذار. تعداد صندلی، ظرفیت دقیق، ابعاد، جنس قطعی، هزینه، ایمنی یا تجهیزات خارج از قاب را حدس نزن. اگر جزئیاتی روشن نیست، صریحاً نامشخص بنویس.',
         reasoning: true,
         temperature: 0.1,
         max_tokens: 900,
@@ -202,7 +244,7 @@ function resolveCanonicalCategoryProposal(
     'واقع نما', 'reality competition',
   ]);
   if (realityAliases.has(proposed)) {
-    const target = normalizeCategoryLabel('خارج از ژانر تاک‌شو: مسابقه/رئالیتی/مستند');
+    const target = normalizeCategoryLabel('ریلیتی شو / مسابقه');
     const matches = options.filter((option) => normalizeCategoryLabel(option.value) === target);
     return matches.length === 1 ? matches[0].value : null;
   }
@@ -328,14 +370,29 @@ export async function POST(request: NextRequest) {
     const genreRows = await db.prepare(
       'SELECT name_fa, aliases FROM custom_genres WHERE is_active = 1 ORDER BY created_at, name_fa',
     ).all<{ name_fa: string; aliases: string }>();
-    const categoryOptions = (genreRows.results || []).map((row) => {
+    const databaseCategoryOptions = (genreRows.results || []).map((row) => {
       let aliases: string[] = [];
       try {
         const parsed = JSON.parse(String(row.aliases || '[]'));
         if (Array.isArray(parsed)) aliases = parsed.filter((item): item is string => typeof item === 'string').slice(0, 20);
       } catch {}
       return { value: safeText(row.name_fa, 120), aliases };
-    }).filter((option) => option.value).slice(0, 100);
+    }).filter((option) => option.value);
+    const categoryOptionMap = new Map<string, { value: string; aliases: string[] }>();
+    const builtInOptions = BUILTIN_CATEGORY_LABELS.map((value) => ({
+      value,
+      aliases: value === 'ریلیتی شو / مسابقه'
+        ? ['Reality TV', 'Reality Television', 'Reality Show', 'Reality Series', 'Reality Competition', 'ریلیتی شو', 'رئالیتی شو', 'رئالیتی', 'مسابقه']
+        : [],
+    }));
+    for (const option of [...builtInOptions, ...databaseCategoryOptions]) {
+      const key = normalizeCategoryLabel(option.value);
+      if (!key) continue;
+      const existing = categoryOptionMap.get(key);
+      if (existing) existing.aliases = [...new Set([...existing.aliases, ...option.aliases])].slice(0, 20);
+      else categoryOptionMap.set(key, { value: option.value, aliases: [...new Set(option.aliases)].slice(0, 20) });
+    }
+    const categoryOptions = [...categoryOptionMap.values()].slice(0, 100);
     const decorImageRefs = Array.isArray(current.decorImageRefs)
       ? current.decorImageRefs.filter((value: unknown): value is string => typeof value === 'string' && !!value.trim()).slice(0, MAX_DECOR_ANALYSIS_IMAGES)
       : [];
@@ -574,7 +631,7 @@ export async function POST(request: NextRequest) {
 
     const system = [
       'برای فیلد دسته‌بندی فقط یکی از نام‌های دقیق ژانرهای فعال در فهرست مجاز را انتخاب کن؛ هرگز ژانر تازه، دسته‌بندی عمومی یا عنوان ترکیبیِ خارج از فهرست نساز. خروجی category باید عیناً با value یکی از گزینه‌ها برابر باشد. aliases فقط برای فهم مترادف‌ها هستند و نباید به‌عنوان نام خروجی استفاده شوند.',
-      'ابتدا نوع واقعی برنامه را از شواهد پژوهشی تشخیص بده، سپس آن را به نزدیک‌ترین ژانر موجود در فهرست مجاز نگاشت کن. Reality TV / Reality Show / Reality Television و «ریلیتی شو» برای برنامه‌هایی مانند Selling Sunset باید دقیقاً به «خارج از ژانر تاک‌شو: مسابقه/رئالیتی/مستند» نگاشت شوند، البته فقط اگر همین عنوان دقیق در فهرست مجاز وجود دارد. عنوان‌هایی مثل «ریلیتی شو / مسابقه» را به‌عنوان ژانر مستقل پیشنهاد نده. اگر شواهد یا نگاشت قطعی نیست، پیشنهاد category را حذف کن و در warnings عدم قطعیت را توضیح بده.',
+      'ابتدا نوع واقعی برنامه را از شواهد پژوهشی تشخیص بده، سپس آن را به نزدیک‌ترین ژانر موجود در فهرست مجاز نگاشت کن. Reality TV / Reality Show / Reality Television و «ریلیتی شو» برای برنامه‌هایی مانند Selling Sunset باید دقیقاً به «ریلیتی شو / مسابقه» نگاشت شوند، البته فقط اگر همین عنوان دقیق در فهرست مجاز وجود دارد. عنوان‌هایی مثل «ریلیتی شو / مسابقه» را به‌عنوان ژانر مستقل پیشنهاد نده. اگر شواهد یا نگاشت قطعی نیست، پیشنهاد category را حذف کن و در warnings عدم قطعیت را توضیح بده.',
       'تو سرپرست ارزیابی محتوایی و تولید برنامه‌های تلویزیونی در سامانه تخصصی بانک رسانه هستی.',
       'تو کارشناس ارشد تحلیل محتوا، طراحی فرمت و ارزیابی تولید برنامه‌های تلویزیونی هستی. وظیفه تو تحلیل خودِ محصول برنامه است، نه بازنویسی توضیحات فرم.',
       'تحلیل محتوا باید فراتر از خلاصه‌کردن متن باشد: موضوع و مسئله محوری، محورهای محتوایی، نوع روایت، شیوه ارائه، تعامل میزبان/شرکت‌کننده/مهمان، ریتم و کشش، مخاطب قابل استنباط و تمایز تحریریه‌ای را فقط تا جایی بررسی کن که داده‌ها واقعاً پشتیبانی می‌کنند. اگر متن فقط معرفی کلی یا خلاصه داستان است، صریحاً بگو برای تحلیل عمیق‌تر محتوایی داده کافی نیست.',
