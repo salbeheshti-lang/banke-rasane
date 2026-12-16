@@ -121,4 +121,4 @@ assert.match(programAnalysis, /motherhood\|parenting/, 'motherhood framing must 
 assert.match(programAnalysis, /similar to The View/, 'comparisons with another programme must be directly supported by source wording');
 assert.match(programAnalysis, /افزایش\\s\+تنوع(?:\\s\+در)?/, 'generic recommendations to increase topic or segment diversity must be rejected');
 
-process.stdout.write('PASS: Smart Assistant UI submits research evidence, shows citations, and applies suggestions only after approval.\n');
+process.stdout.write('PASS: One unified programme-analysis assistant uses research evidence, rejects cover URLs, and caches successful results.\\n');
