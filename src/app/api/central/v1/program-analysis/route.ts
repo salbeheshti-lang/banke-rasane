@@ -254,14 +254,18 @@ export async function POST(request: NextRequest) {
     }
     const researchFactText = Object.values(researchFacts).join('\n');
     const decorEvidenceTextPattern = /دکور|چیدمان|میز|صندلی|مبل|پیشخوان|نورپردازی|رنگ|مصالح|چوب|پارچه|فلز|سکو|جایگاه|desk|chair|sofa|counter|wood|fabric|upholstery|metal|lighting|backdrop|set design|stage layout/i;
-    const decorSourceEvidence = researchSources.some((source: any) =>
-      /decor|studio|stage|set/i.test(source.type) && source.text.length >= 50 && decorEvidenceTextPattern.test(source.text)
-    ) || Object.entries(researchFacts).some(([key, value]) =>
-      /decor|studio|stage|set/i.test(key) && String(value).length >= 50 && decorEvidenceTextPattern.test(String(value))
-    );
-    const decorEvidenceSources = researchSources.filter((source: any) =>
-      /decor|studio|stage|set/i.test(source.type) && source.text.length >= 50 && decorEvidenceTextPattern.test(source.text)
-    );
+    // fetchProgramResearch stores inspected public pages as
+    // "international_page_metadata". The former type-only gate excluded those
+    // pages even when their title-matched metadata explicitly described a studio.
+    const isDecorEvidenceSource = (source: any) =>
+      (/decor|studio|stage|set/i.test(String(source.type || '')) ||
+        source.type === 'international_page_metadata') &&
+      source.text.length >= 50 && decorEvidenceTextPattern.test(source.text);
+    const decorSourceEvidence = researchSources.some(isDecorEvidenceSource) ||
+      Object.entries(researchFacts).some(([key, value]) =>
+        /decor|studio|stage|set/i.test(key) && String(value).length >= 50 && decorEvidenceTextPattern.test(String(value))
+      );
+    const decorEvidenceSources = researchSources.filter(isDecorEvidenceSource);
     const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600));
     // Any populated decor text field or a non-empty decor gallery triggers review.
     // Image presence alone proves only that an image is stored, not what it depicts.
@@ -269,11 +273,11 @@ export async function POST(request: NextRequest) {
     const explicitFormatLine = /^(?:format|programme format|program format|episode structure|قالب برنامه|فرمت برنامه|ساختار قسمت)\s*:/im;
     const explicitStructureDescription = /(?:episode|programme|program|قسمت|برنامه)\s+(?:is structured around|is divided into|consists of|follows a recurring sequence)|(?:ترتیب|روند اجرای|ساختار قسمت|بخش‌های تکرارشونده|آیتم‌های ثابت|مراحل اجرای)\s*(?:برنامه|قسمت|آن)?/i;
     const formatSourceEvidence = researchSources.some((source: any) =>
-      /catalogue|wikipedia|international_page_reader|tvmaze|omdb_title_metadata/i.test(source.type) &&
+      /catalogue|wikipedia|international_page_reader|international_page_metadata|tvmaze|omdb_title_metadata/i.test(source.type) &&
       (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
     );
     const formatEvidenceSources = researchSources.filter((source: any) =>
-      /catalogue|wikipedia|international_page_reader|tvmaze|omdb_title_metadata|official_programme_page|official_broadcaster_page/i.test(source.type) &&
+      /catalogue|wikipedia|international_page_reader|international_page_metadata|tvmaze|omdb_title_metadata|official_programme_page|official_broadcaster_page/i.test(source.type) &&
       (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
     );
     const operationalCapacitySources = researchSources.filter((source: any) =>
@@ -290,7 +294,7 @@ export async function POST(request: NextRequest) {
     ) || explicitStructureDescription.test(researchFactText);
     // A form value or "Format: Talk Show" supports only a broad format label,
     // never a recurring segment list, episode sequence, duration, or comparison.
-    const hasFormatEvidence = !!safeText(current.format, 1600) || formatSourceEvidence ||
+    const hasFormatEvidence = !!safeText(current.format, 1600) || formatSourceEvidence || hasEpisodeSampleEvidence ||
       explicitStructureDescription.test(safeText(current.descriptionFa, 1600) + ' ' + safeText(current.summary, 1600) + ' ' + researchFactText);
     const sourceValues = [
       ...Object.values(currentFields).map((field: any) => String(field.value || '')),
