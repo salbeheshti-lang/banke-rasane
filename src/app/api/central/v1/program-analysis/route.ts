@@ -264,6 +264,7 @@ export async function POST(request: NextRequest) {
         /decor|studio|stage|set/i.test(key) && String(value).length >= 50 && decorEvidenceTextPattern.test(String(value))
       );
     const decorEvidenceSources = researchSources.filter(isDecorEvidenceSource);
+    const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600)); // Used only to explain why an unverified stored value was not assessed.
     // Existing form values and stored image files are review context only.
     // A decor assessment is unlocked exclusively by an inspected source that
     // explicitly describes this programme's studio or stage.
