@@ -37,6 +37,7 @@ assert.ok(route.includes('studio interior set materials colors audience seating 
 assert.ok(route.includes("item.topic === 'decor'") && route.includes("item.topic === 'format'") && route.includes('.slice(0, 12)'), 'format and decor search leads must be prioritized for page inspection instead of only taking the first general results');
 assert.match(route, /visibleText = decode\(html/, 'source-page visible body text must be extracted in addition to share metadata');
 assert.match(route, /const existingIndex = sources\.findIndex/, 'inspected page evidence must upgrade an earlier search-result snippet for the same URL');
+assert.match(route, /topic: candidate\.topic \|\| 'general'/, 'inspected page metadata must preserve whether the source came from decor research');
 assert.match(route, /strength\(source\) > strength\(existing\)/, 'stronger page evidence must replace weaker search snippets while retaining their context');
 assert.match(discovery, /page\.text/, 'decor candidates must be checked against the source page body when image metadata is sparse');
 assert.match(discovery, /inspectedImageSourcePages >= 6/, 'source-page verification must be bounded so image search cannot fan out without limit');
@@ -81,7 +82,9 @@ assert.match(analysis, /source\.topic === 'format'/, 'analysis must prioritize i
 assert.match(analysis, /source\.topic === 'format' \|\| \['catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'/, 'inspected format pages must survive structural-claim evidence validation');
 
 assert.match(page, /info\.decorImages/, 'verified decor candidates must be passed to the decor gallery');
-assert.match(page, /isDecor: canAnalyzeDecor\(form\)/, 'decor research must not depend on the separate Decor-view inclusion checkbox');
+assert.match(page, /isDecor: true/, 'initial metadata import must request independent decor discovery without relying on stale form type');
+assert.match(page, /!info\.titleMismatch && canAnalyzeDecor\(updated\)/, 'decor candidates are imported only after fetched identity and programme type are checked');
+assert.match(page, /const isDecorArtwork = !info\.titleMismatch/, 'mismatched programme links cannot add an unrelated decor image');
 assert.match(page, /decorSearchRequested === true/, 'analysis must refetch stale source context when decor discovery has not run');
 assert.match(page, /international_decor_image_candidate: 0/, 'assistant source context must retain decor image evidence before lower-priority snippets');
 assert.match(page, /sources\.sort\(\(a: any, b: any\) => sourceRank\(a\) - sourceRank\(b\)\)/, 'topic-based source priority must remain in force after structured evidence is appended');
