@@ -17,7 +17,7 @@ assert.ok(legacyStart >= 0 && legacyEnd > legacyStart, 'legacy decor image disco
 assert.equal(legacyRoute.slice(legacyStart, legacyEnd), discovery, 'legacy and central APIs must use identical decor discovery and poster-separation logic');
 assert.match(discovery, /lookup\/shows\?imdb=/, 'an exact IMDb ID must unlock episode stills from the matched TVmaze record');
 assert.match(discovery, /search\/shows\?q=/, 'TVmaze title search is used as a fallback when its IMDb lookup endpoint has no record');
-assert.match(discovery, /externals\\?\.imdb[\s\S]*exactImdbId/, 'TVmaze title-search fallback must still require the exact IMDb ID, never title-only matching');
+assert.ok(discovery.includes("String(candidate?.externals?.imdb || '').trim().toLowerCase() === exactImdbId"), 'TVmaze title-search fallback must still require the exact IMDb ID, never title-only matching');
 assert.match(discovery, /episode\.image\.original \|\| episode\.image\.medium/, 'the decor gallery should use actual episode stills, not the series poster');
 assert.match(discovery, /static\.tvmaze\.com/, 'episode still downloads must be restricted to the TVmaze image CDN');
 assert.match(route, /fetchDecorImage\(info\.title \|\| nameQuery, String\(info\.imdbUrl/, 'the exact IMDb ID must be passed into decor discovery for name-based imports');
@@ -37,7 +37,7 @@ assert.ok(route.includes('studio interior set materials colors audience seating 
 assert.ok(route.includes("item.topic === 'decor'") && route.includes("item.topic === 'format'") && route.includes('.slice(0, 12)'), 'format and decor search leads must be prioritized for page inspection instead of only taking the first general results');
 assert.match(route, /visibleText = decode\(html/, 'source-page visible body text must be extracted in addition to share metadata');
 assert.match(route, /const existingIndex = sources\.findIndex/, 'inspected page evidence must upgrade an earlier search-result snippet for the same URL');
-assert.match(route, /topic: candidate\.topic \|\| 'general'/, 'inspected page metadata must preserve whether the source came from decor research');
+assert.ok(route.includes("topic: candidate.topic || 'general'"), 'inspected page metadata must preserve whether the source came from decor research');
 assert.match(route, /strength\(source\) > strength\(existing\)/, 'stronger page evidence must replace weaker search snippets while retaining their context');
 assert.match(discovery, /page\.text/, 'decor candidates must be checked against the source page body when image metadata is sparse');
 assert.match(discovery, /inspectedImageSourcePages >= 6/, 'source-page verification must be bounded so image search cannot fan out without limit');
