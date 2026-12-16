@@ -437,7 +437,7 @@ export async function POST(request: NextRequest) {
             : source?.type === 'tvmaze_episode_sample' ? 2 : 3;
         return rank(a) - rank(b);
       })
-      .slice(0, 10)
+      .slice(0, 14)
       .map((source: any) => ({
         type: safeText(source?.type, 80),
         topic: safeText(source?.topic, 40),
