@@ -16,9 +16,9 @@ assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as 
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
 assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
-assert.match(discovery, /images\\/search/, 'decor discovery must query image search, not only page-share posters');
-assert.match(discovery, /metadata\\.murl/, 'image search must use the actual image URL');
-assert.match(discovery, /metadata\\.purl/, 'image search must retain the publisher/source page URL');
+assert.ok(discovery.includes('/images/search'), 'decor discovery must query image search, not only page-share posters');
+assert.ok(discovery.includes('metadata.murl'), 'image search must use the actual image URL');
+assert.ok(discovery.includes('metadata.purl'), 'image search must retain the publisher/source page URL');
 
 const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
 assert.match(analysis, /international_page_metadata/, 'inspected title-matched pages must be eligible evidence for field analysis');
