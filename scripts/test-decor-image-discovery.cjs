@@ -23,7 +23,7 @@ assert.match(discovery, /episode\.image\.original \|\| episode\.image\.medium/, 
 assert.match(discovery, /static\.tvmaze\.com/, 'episode still downloads must be restricted to the TVmaze image CDN');
 assert.match(route, /fetchDecorImage\(info\.title \|\| nameQuery, String\(info\.imdbUrl/, 'the exact IMDb ID must be passed into decor discovery for name-based imports');
 assert.ok(route.includes(String.raw`match(/\btt\d+\b/i)`), 'IMDb URLs must be parsed with working word-boundary expressions');
-assert.ok(!discovery.includes('if (/^tt\\\\d+
+assert.ok(!discovery.includes(String.fromCharCode(92, 92) + 'd'), 'the TVmaze IMDb guard must not contain a double-escaped digit matcher');
 
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
 assert.match(discovery, /posterLike/, 'explicit posters and logos must be rejected');
