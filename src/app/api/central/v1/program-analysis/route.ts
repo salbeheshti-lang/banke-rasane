@@ -179,9 +179,9 @@ function copiesSourceText(candidate: string, sourceValues: string[]): boolean {
 function normalizeCategoryLabel(value: unknown): string {
   return normalizedAnalysisText(value)
     .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[ۀة]/g, 'ه')
-    .replace(/[\\u064B-\\u065F\\u0670]/g, '')
-    .replace(/[\\u200c\\u200d\\uFEFF]/g, ' ')
-    .replace(/\\s+/g, ' ').trim();
+    .replace(/\p{M}/gu, '')
+    .replace(/[‌‍﻿]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
 }
 
 function resolveCanonicalCategoryProposal(
