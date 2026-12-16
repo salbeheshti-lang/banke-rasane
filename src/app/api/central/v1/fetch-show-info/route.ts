@@ -974,8 +974,11 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     `"${query}" television programme TV show series`,
     `"${query}" site:imdb.com/title OR site:thetvdb.com OR site:tvmaze.com OR site:themoviedb.org`,
     `"${query}" television cast episodes release date review`,
-    `"${query}" television studio set design stage decor`,
-    `"${query}" studio interior set materials colors capacity audience seating`,
+    `"${query}" official broadcaster channel network country of origin`,
+    `"${query}" synopsis themes genre subject matter`,
+    `"${query}" episode format recurring segments programme structure`,
+    `"${query}" television studio set design stage decor audience`,
+    `"${query}" studio interior set materials colors audience seating capacity`,
   ];
   const webResults = await Promise.all(webQueries.map(async searchQuery => {
     try {
@@ -1020,13 +1023,13 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   const searchLeads = webResults.flat().filter(Boolean);
   for (const result of searchLeads) {
     pushSource(result);
-    if (sources.filter(source => source.type === 'international_web_search').length >= 6) break;
+    if (sources.filter(source => source.type === 'international_web_search').length >= 8) break;
   }
 
   // Inspect a small number of matching public pages, rather than treating a
   // search snippet as verified evidence. Only page metadata that independently
   // repeats the programme title and contains relevant programme context is kept.
-  const pageCandidates = searchLeads.slice(0, 4);
+  const pageCandidates = searchLeads.slice(0, 8);
   const inspectedPages = await Promise.all(pageCandidates.map(async (candidate: any) => {
     try {
       const pageUrl = new URL(String(candidate.url || ''));
