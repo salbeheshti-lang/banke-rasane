@@ -37,8 +37,8 @@ assert.match(route, /مقدار فعلی فرم هرگز شاهد صحت یا م
 assert.match(route, /allowedSourceUrls/, 'each actionable proposal must cite an exact URL from the retrieved research bundle');
 assert.match(route, /formatEvidenceSources/, 'format proposals must cite a source with explicit programme-format evidence');
 assert.match(route, /decorEvidenceSources/, 'decor proposals must cite a programme-specific decor or studio source');
-assert.match(route, /DECOR_FIELDS\\.includes\\(key as typeof DECOR_FIELDS\\[number\\]\\)\\) return false/, 'unverified current decor values are excluded from trusted current-field context');
-assert.match(route, /source\\.topic === 'decor'[\\s\\S]*international_page_metadata/, 'decor proposals require inspected pages from decor-focused research');
+assert.ok(route.includes("if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[number])) return false"), 'unverified current decor values are excluded from trusted current-field context');
+assert.ok(route.includes("source.topic === 'decor'") && route.includes("'international_page_metadata'"), 'decor proposals require inspected pages from decor-focused research');
 assert.match(route, /studio set|studio audience|set design|stage design/, 'decor evidence requires explicit studio or stage design context');
 assert.match(route, /const hasDecorEvidence = decorSourceEvidence/, 'a gallery image or existing form value alone cannot unlock decor claims');
 
