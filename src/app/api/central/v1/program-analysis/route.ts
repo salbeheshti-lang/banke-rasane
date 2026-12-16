@@ -212,9 +212,11 @@ export async function POST(request: NextRequest) {
     const contentValues = [safeText(current.descriptionFa, 1600), safeText(current.summary, 1600)].filter(Boolean);
     const availableFields = FIELDS.filter(([key]) => {
       if (!safeText(current[key], 1600)) return false;
-      if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[number])) {
-        return isPlausibleDecorFieldValue(current[key], contentValues);
-      }
+      // Existing decor values are never evidence for themselves. Keep them in
+      // submittedDecorFields for a secondary audit, not in the model's trusted
+      // current-field context; only independently retrieved sources can justify
+      // a decor assessment or a proposed replacement.
+      if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[number])) return false;
       return true;
     });
     const currentFields = Object.fromEntries(availableFields.map(([key, label]) => [
@@ -259,14 +261,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'برای تحلیل، اطلاعات متنی برنامه یا منبع پژوهشی معتبر لازم است؛ لینک عکس یا کاور به‌تنهایی ساختار برنامه را ثابت نمی‌کند.' }, { status: 422 });
     }
     const researchFactText = Object.values(researchFacts).join('\n');
-    const decorEvidenceTextPattern = /دکور|چیدمان|میز|صندلی|مبل|پیشخوان|نورپردازی|رنگ|مصالح|چوب|پارچه|فلز|سکو|جایگاه|desk|chair|sofa|counter|wood|fabric|upholstery|metal|lighting|backdrop|set design|stage layout/i;
-    // fetchProgramResearch stores inspected public pages as
-    // "international_page_metadata". The former type-only gate excluded those
-    // pages even when their title-matched metadata explicitly described a studio.
+    // A decor claim needs an inspected, title-matched page from a decor-focused
+    // research query AND explicit studio/set-design language. Search snippets,
+    // episode descriptions, posters and generic uses of the word "set" are leads,
+    // not evidence of this programme's physical studio.
+    const decorEvidenceTextPattern = /\\b(?:television studio|broadcast studio|filming studio|studio set|studio audience|studio interior|studio design|set design|stage design|stage layout|audience seating|filmed in a studio|recorded in a studio)\\b|دکور استودیو|استودیوی برنامه|استودیوی تلویزیونی|طراحی صحنه|چیدمان استودیو|صحنه برنامه|جایگاه تماشاگران|محل ضبط برنامه/i;
     const isDecorEvidenceSource = (source: any) =>
-      (source.topic === 'decor' || /decor|studio|stage|set/i.test(String(source.type || '')) ||
-        source.type === 'international_page_metadata') &&
-      source.text.length >= 50 && decorEvidenceTextPattern.test(source.text);
+      source.topic === 'decor' &&
+      ['international_page_metadata', 'official_programme_page', 'official_broadcaster_page'].includes(String(source.type || '')) &&
+      source.text.length >= 100 && decorEvidenceTextPattern.test(source.text);
     const decorSourceEvidence = researchSources.some(isDecorEvidenceSource) ||
       Object.entries(researchFacts).some(([key, value]) =>
         /decor|studio|stage|set/i.test(key) && String(value).length >= 50 && decorEvidenceTextPattern.test(String(value))
@@ -275,7 +278,7 @@ export async function POST(request: NextRequest) {
     const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600));
     // Any populated decor text field or a non-empty decor gallery triggers review.
     // Image presence alone proves only that an image is stored, not what it depicts.
-    const hasDecorEvidence = hasDecorInput || hasDecorImage || decorSourceEvidence;
+    const hasDecorEvidence = decorSourceEvidence;
     const explicitFormatLine = /^(?:format|programme format|program format|episode structure|قالب برنامه|فرمت برنامه|ساختار قسمت)\s*:/im;
     const explicitStructureDescription = /(?:episode|programme|program|قسمت|برنامه)\s+(?:is structured around|is divided into|consists of|follows a recurring sequence)|(?:recurring|regular|weekly)\s+(?:segments?|features?|items?)|(?:segments?|features?)\s+(?:include|included|such as)|(?:ترتیب|روند اجرای|ساختار قسمت|بخش‌های ثابت|بخش‌های تکرارشونده|آیتم‌های ثابت|مراحل اجرای)\s*(?:برنامه|قسمت|آن)?/i;
     const formatSourceEvidence = researchSources.some((source: any) =>
