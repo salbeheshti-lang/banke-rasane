@@ -118,8 +118,8 @@ assert.match(programAnalysis, /explicitFormatLine/, 'programme structure must re
 assert.match(programAnalysis, /hasEpisodeStructureEvidence/, 'recurring segments and episode sequence must have separate evidence from a broad format label');
 assert.match(programAnalysis, /entertainment personalities\|panelists\?/, 'panel and entertainment-personality claims must require direct source evidence');
 assert.match(programAnalysis, /popular culture\|pop culture/, 'popular-culture claims must require direct source evidence');
-assert.match(programAnalysis, /options\.requireDecor && !decorSourceEvidence/, 'form snapshots alone must not authorize independent decor analysis');
-assert.match(programAnalysis, /!decorSourceEvidence \? \[hasDecorInput/, 'decor warnings must distinguish form values from independent set evidence');
+assert.match(programAnalysis, /options\.requireDecor && !hasDecorEvidence/, 'decor narrative requires either an inspected programme-specific source or successful image vision analysis');
+assert.match(programAnalysis, /!hasDecorEvidence \? \[hasDecorInput/, 'decor warnings must distinguish form values from independently inspected images or sources');
 assert.match(programAnalysis, /explicitMissingStructure/, 'the analysis may report missing structure evidence without inventing segment details');
 assert.match(programAnalysis, /structuralClaim && !hasEpisodeStructureEvidence/, 'segment and sequence claims must be removed without explicit structure evidence');
 assert.match(programAnalysis, /Format: Talk Show/, 'broad format labels must be distinguished from episode structure in the analysis prompt');
