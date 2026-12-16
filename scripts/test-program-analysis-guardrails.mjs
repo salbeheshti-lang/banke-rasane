@@ -58,7 +58,7 @@ assert.ok(route.includes('decorImageAssessments') && route.includes('تحلیل 
 assert.ok(route.includes('categoryOptions') && route.includes('resolveCanonicalCategoryProposal') && route.includes('option.aliases'), 'category proposals map source-language names and aliases to one unique existing archive category');
 assert.ok(route.includes("SELECT name_fa, aliases FROM custom_genres WHERE is_active = 1"), 'AI category choices come from the active central genre catalogue, not browser-supplied values');
 assert.ok(route.includes("'رئالیتی‌شو'") && route.includes("'مسابقه'") && route.includes('reality television') && route.includes('game show'), 'Reality TV and competition are mapped to separate exact built-in genres');
-assert.ok(page.includes("id: 'reality-legacy'") && page.includes('legacyOnly: true') && page.includes("id: 'reality-show'") && page.includes("id: 'competition'"), 'the old combined genre remains only as a legacy view while new programs use separate categories');
+assert.ok(page.includes("id: 'reality'") && page.includes('legacyOnly: true') && page.includes("id: 'reality-show'") && page.includes("id: 'competition'"), 'the old combined genre remains only as a legacy view while new programs use separate categories');
 assert.ok(page.includes('genres.filter((genre: any) => !genre.legacyOnly)') && page.includes('genres.filter(g => !g.legacyOnly)'), 'the legacy combined genre is excluded from new category choices and AI suggestions');
 assert.ok(route.includes('BUILTIN_CATEGORY_LABELS') && route.includes('databaseCategoryOptions'), 'the analysis API includes built-in archive genres even when the shared custom_genres table is empty');
 const builtinStart = route.indexOf('const BUILTIN_CATEGORY_LABELS = [');
