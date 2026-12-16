@@ -40,6 +40,8 @@ assert.match(route, /decorEvidenceSources/, 'decor proposals must cite a program
 assert.ok(route.includes("if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[number])) return false"), 'unverified current decor values are excluded from trusted current-field context');
 assert.match(route, /const DECOR_FIELDS = \[[^\]]*'summary'/, 'the decor summary must be evidence-gated as a decor field');
 assert.match(route, /item\.field === 'summary'.*current\.country/, 'a country-of-origin value must not be treated as an existing decor summary');
+assert.match(route, /const presentFields = DECOR_FIELDS\.filter\(\(field\) => safeText\(current\[field\], 1600\) && !\(field === 'summary'/, 'a country copied into summary must not be counted as existing decor evidence');
+assert.match(route, /Country of origin.*خلاصهٔ دکور/, 'the model is explicitly told that origin country is not decor summary');
 assert.ok(route.includes("source.topic === 'decor'") && route.includes("'international_page_metadata'"), 'decor proposals require inspected pages from decor-focused research');
 assert.match(route, /studio set|studio audience|set design|stage design/, 'decor evidence requires explicit studio or stage design context');
 assert.match(route, /const hasDecorEvidence = decorSourceEvidence/, 'a gallery image or existing form value alone cannot unlock decor claims');
