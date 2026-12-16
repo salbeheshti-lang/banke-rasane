@@ -30,6 +30,9 @@ assert.ok(!route.includes('buildRuleBasedAnalysis(fallbackCurrent)'), 'A determi
 assert.match(route, /proposedFields/, 'the analysis must return independent field proposals separately from current-field reviews');
 assert.match(route, /مقدار فعلی فرم هرگز شاهد صحت یا مبنای پیشنهاد نیست/, 'current form values must not steer independent field research');
 assert.match(route, /allowedSourceUrls/, 'each actionable proposal must cite an exact URL from the retrieved research bundle');
+assert.match(route, /formatEvidenceSources/, 'format proposals must cite a source with explicit programme-format evidence');
+assert.match(route, /decorEvidenceSources/, 'decor proposals must cite a programme-specific decor or studio source');
+assert.match(route, /operationalCapacitySources/, 'operating capacity proposals must cite explicit seating or capacity evidence');
 assert.match(route, /!proposedValue \|\| !evidence \|\| !rationale \|\| sourceUrls\.length === 0/, 'unsupported or uncited field proposals must be rejected');
 
 assert.ok(route.includes('trustedProgrammeText);') && route.includes('const hasSourceTerm = (terms: RegExp) => terms.test(trustedProgrammeText)'), 'Episode descriptions and search snippets cannot substantiate programme-wide narrative claims');
