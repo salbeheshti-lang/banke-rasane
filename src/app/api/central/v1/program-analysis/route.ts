@@ -108,36 +108,108 @@ async function analyzeDecorImages(
   const analyses: Array<{ imageNumber: number; description: string }> = [];
   const warnings: string[] = [];
   if (!refs.length) return { analyses, warnings };
+
   const ai = getWorkersAI();
-  if (!ai) return { analyses, warnings: ['اتصال بینایی Workers AI در این محیط در دسترس نیست؛ تصاویر برای تحلیل بصری پردازش نشدند.'] };
-  for (let index = 0; index < refs.length; index += 1) {
-    let image: string | null = null;
-    try { image = await resolveDecorImageInput(refs[index], db); } catch { image = null; }
-    if (!image) {
-      warnings.push('تصویر ' + (index + 1) + ' به رسانه معتبر و قابل دسترس در فضای مرکزی متصل نبود و تحلیل نشد.');
-      continue;
+  if (!ai) {
+    return {
+      analyses,
+      warnings: ['اتصال بینایی Workers AI در این محیط در دسترس نیست؛ تصاویر برای تحلیل بصری پردازش نشدند.'],
+    };
+  }
+
+  // A query response is preferred because it can inspect layout and design
+  // details. Caption is a bounded fallback for valid images where query returns
+  // an empty/unsupported payload; it is not treated as equivalent evidence.
+  const readText = (value: any): string => {
+    const candidates = [
+      value?.answer, value?.caption, value?.response,
+      value?.result?.answer, value?.result?.caption, value?.result?.response,
+      value?.data?.answer, value?.data?.caption, value?.data?.response,
+    ];
+    for (const candidate of candidates) {
+      const text = safeText(candidate, 2600);
+      if (text) return text;
     }
+    return '';
+  };
+
+  for (let index = 0; index < refs.length; index += 1) {
+    const imageNumber = index + 1;
+    let image: string | null = null;
     try {
-      const result = await ai.binding.run(VISION_MODEL, {
-        task: 'query',
-        image,
-        question: 'این تصویر یکی از تصاویر گالری دکور، فضای داخلی، محل ضبط یا لوکیشن‌های یک برنامه تلویزیونی است؛ ممکن است استودیو نباشد. فقط آنچه واقعاً در تصویر دیده می‌شود را به فارسی توصیف کن: نوع فضا و نشانه‌های تشخیص آن، چیدمان و ارتباط بخش‌ها، مبلمان و اشیای شاخص، عناصر معماری و طراحی داخلی، پس‌زمینه و اجزای صحنه، رنگ‌های غالب، نور طبیعی یا مصنوعی قابل مشاهده، مصالح فقط وقتی از ظاهر قابل تشخیص‌اند، و رابطه عناصر بصری با کارکرد احتمالی برنامه. اگر تصویر مربوط به خانه، دفتر کار، ملک، فضای بیرونی یا محل فعالیت برنامه است، همان را دقیق مشخص کن و آن را استودیو فرض نکن. میان مشاهده مستقیم و برداشت تحلیلی تفاوت بگذار. تعداد صندلی، ظرفیت دقیق، ابعاد، جنس قطعی، هزینه، ایمنی یا تجهیزات خارج از قاب را حدس نزن. اگر جزئیاتی روشن نیست، صریحاً نامشخص بنویس.',
-        reasoning: true,
-        temperature: 0.1,
-        max_tokens: 900,
-        stream: false,
-      });
-      const description = safeText(result?.answer || result?.caption || result?.response, 2200);
-      if (description) analyses.push({ imageNumber: index + 1, description });
-      else warnings.push('مدل بینایی برای تصویر ' + (index + 1) + ' توضیح قابل استفاده‌ای برنگرداند.');
+      image = await resolveDecorImageInput(refs[index], db);
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
-      warnings.push(/quota|429/i.test(message)
-        ? 'سهمیه مدل بینایی برای ادامه تحلیل تصاویر کافی نبود؛ تصاویر باقی‌مانده پردازش نشدند.'
-        : 'پردازش بصری یکی از تصاویر ناموفق بود؛ تصاویر دیگر در صورت امکان بررسی شدند.');
-      if (/quota|429|401|403/i.test(message)) break;
+      warnings.push(/timeout|abort/i.test(message)
+        ? 'دریافت تصویر ' + imageNumber + ' از فضای ذخیره‌سازی در زمان مقرر کامل نشد.'
+        : 'دریافت تصویر ' + imageNumber + ' از فضای ذخیره‌سازی ناموفق بود.');
+    }
+
+    if (!image) {
+      warnings.push('تصویر ' + imageNumber + ' به فایل تصویری معتبر و قابل دریافت در فضای مرکزی متصل نبود؛ قالب، شناسه رسانه و دسترسی B2 باید بررسی شود.');
+      continue;
+    }
+
+    let description = '';
+    let usedCaptionFallback = false;
+    try {
+      const queryResult = await ai.binding.run(VISION_MODEL, {
+        task: 'query',
+        image,
+        question: 'این تصویر را برای ارزیابی تخصصی دکور و طراحی محیط برنامه تلویزیونی بررسی کن. پاسخ را به فارسی و با تیترهای کوتاه بنویس: ۱) نوع فضا و نشانه‌های قابل مشاهده برای تشخیص آن؛ ۲) چیدمان، زاویه دوربین و ارتباط اجزای فضا؛ ۳) مبلمان، میز، صندلی، پس‌زمینه و عناصر شاخص؛ ۴) رنگ‌های غالب و کنتراست؛ ۵) نورپردازی و جهت نور، فقط در حد قابل مشاهده؛ ۶) مصالح و بافت‌ها فقط اگر از تصویر قابل تشخیص‌اند؛ ۷) حس بصری و تناسب طراحی با کارکرد احتمالی فضا؛ ۸) محدودیت دید و موارد نامشخص. میان مشاهده مستقیم و برداشت احتمالی صریحاً تفاوت بگذار. اگر تصویر پوستر، لوگو، عکس چهره، نمای نزدیک یا تصویر نامرتبط است، نوع آن را اعلام کن و ادعای وجود دکور نساز. خانه، دفتر، فروشگاه، فضای بیرونی یا لوکیشن را استودیو فرض نکن. تعداد صندلی، ظرفیت دقیق، ابعاد، جنس قطعی، هزینه، ایمنی و تجهیزات خارج از قاب را حدس نزن.',
+        reasoning: false,
+        temperature: 0.1,
+        max_tokens: 1100,
+        stream: false,
+      });
+      description = readText(queryResult);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/quota|429|401|403/i.test(message)) {
+        warnings.push(/quota|429/i.test(message)
+          ? 'سهمیه یا محدودیت دسترسی مدل بینایی هنگام بررسی تصویر ' + imageNumber + ' مانع ادامه پردازش شد.'
+          : 'دسترسی مدل بینایی برای تصویر ' + imageNumber + ' رد شد؛ تنظیمات دسترسی Workers AI باید بررسی شود.');
+        break;
+      }
+    }
+
+    // Some model responses can be empty even when the image was accepted.
+    // Retry once with the dedicated caption task before marking the image failed.
+    if (!description) {
+      try {
+        const captionResult = await ai.binding.run(VISION_MODEL, {
+          task: 'caption',
+          image,
+          caption_length: 'long',
+          temperature: 0.1,
+          max_tokens: 900,
+          stream: false,
+        });
+        description = readText(captionResult);
+        usedCaptionFallback = !!description;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (/quota|429|401|403/i.test(message)) {
+          warnings.push(/quota|429/i.test(message)
+            ? 'سهمیه یا محدودیت دسترسی مدل بینایی برای تصویر ' + imageNumber + ' کافی نبود.'
+            : 'مدل بینایی اجازه تحلیل تصویر ' + imageNumber + ' را نداد.');
+          break;
+        }
+      }
+    }
+
+    if (description) {
+      analyses.push({
+        imageNumber,
+        description: (usedCaptionFallback
+          ? 'توصیف جایگزین تصویر (حالت caption؛ جزئیات تخصصی دکور نیازمند بازبینی است): '
+          : 'تحلیل بصری تصویر (حالت query): ') + description,
+      });
+    } else {
+      warnings.push('فایل تصویر ' + imageNumber + ' دریافت شد، اما هر دو روش پرسش بصری و توصیف جایگزین پاسخ متنی قابل استفاده ندادند؛ این مورد خطای تحلیل مدل است، نه مدرک نبود دکور.');
     }
   }
+
   return { analyses, warnings: [...new Set(warnings)] };
 }
 const FIELDS = [
