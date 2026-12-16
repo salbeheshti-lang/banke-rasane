@@ -23,23 +23,16 @@ const FIELDS = [
   ['operationalCapacity', 'ظرفیت بهره‌برداری'],
 ] as const;
 
-type AIClient = { run: (model: string, input: Record<string, unknown>) => Promise<any> };
-
 function getAI() {
+  // DeepSeek is the only permitted provider for programme analysis.
+  // Never fall back to Cloudflare Workers AI/Llama when the key is absent.
   try {
     const env = getCloudflareContext().env as Record<string, unknown>;
-    // Prefer the configured DeepSeek key over Workers AI so analysis does not
-    // consume the exhausted Cloudflare Workers AI free allowance.
-    const deepseekApiKey = String(env.DEEPSEEK_API_KEY || '').trim();
-    if (deepseekApiKey) return { kind: 'deepseek' as const, apiKey: deepseekApiKey };
-    const ai = env.AI as AIClient | undefined;
-    if (ai && typeof ai.run === 'function') return { kind: 'binding' as const, ai };
-  } catch { /* Non-Cloudflare runtime */ }
-  const deepseekApiKey = String(process.env.DEEPSEEK_API_KEY || '').trim();
-  if (deepseekApiKey) return { kind: 'deepseek' as const, apiKey: deepseekApiKey };
-  const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
-  const apiToken = String(process.env.CLOUDFLARE_AI_API_TOKEN || '').trim();
-  return accountId && apiToken ? { kind: 'rest' as const, accountId, apiToken } : null;
+    const key = String(env.DEEPSEEK_API_KEY || '').trim();
+    if (key) return { kind: 'deepseek' as const, apiKey: key };
+  } catch { /* Use the server environment for non-Worker execution. */ }
+  const key = String(process.env.DEEPSEEK_API_KEY || '').trim();
+  return key ? { kind: 'deepseek' as const, apiKey: key } : null;
 }
 
 function safeText(value: unknown, limit = 1800) {
@@ -59,7 +52,7 @@ function parseResponse(result: any) {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
-type AIConfiguration = NonNullable<ReturnType<typeof getAI>>;
+type AIConfiguration = Extract<NonNullable<ReturnType<typeof getAI>>, { kind: 'deepseek' }>;
 
 const DECOR_FIELDS = ['style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity'] as const;
 
@@ -197,58 +190,31 @@ function buildRuleBasedAnalysis(current: Record<string, unknown>) {
 }
 
 async function requestAI(ai: AIConfiguration, input: Record<string, unknown>) {
-  if (ai.kind === 'deepseek') {
-    const response = await fetch('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + ai.apiKey,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        ...input,
-        model: DEEPSEEK_MODEL,
-        response_format: { type: 'json_object' },
-        stream: false,
-      }),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(90_000),
-    });
-    if (response.status === 402 || response.status === 429) throw new Error('AI_QUOTA_EXCEEDED');
-    if (!response.ok) {
-      const details = await response.text().catch(() => '');
-      if (/insufficient[_ ]balance|quota|rate.?limit|billing|payment/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
-      throw new Error('AI_HTTP_' + response.status);
-    }
-    const payload = await response.json() as any;
-    if (payload?.error) {
-      const details = JSON.stringify(payload.error);
-      if (/insufficient[_ ]balance|quota|rate.?limit|billing|payment/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
-      throw new Error('AI_REQUEST_FAILED');
-    }
-    return payload;
-  }
-  if (ai.kind === 'binding') {
-    try {
-      return await ai.ai.run(TEXT_MODEL, input);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (/quota|neurons|402|429|payment|billing|daily limit/i.test(message)) throw new Error('AI_QUOTA_EXCEEDED');
-      throw error;
-    }
-  }
-  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(ai.accountId)}/ai/run/${TEXT_MODEL.split('/').map(encodeURIComponent).join('/')}`, {
+  const response = await fetch('https://api.deepseek.com/chat/completions', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + ai.apiToken, 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
+    headers: {
+      Authorization: 'Bearer ' + ai.apiKey,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({ ...input, model: DEEPSEEK_MODEL, response_format: { type: 'json_object' }, stream: false }),
     cache: 'no-store',
     signal: AbortSignal.timeout(90_000),
   });
-  if (response.status === 402 || response.status === 429) throw new Error('AI_QUOTA_EXCEEDED');
-  if (!response.ok) throw new Error('AI_HTTP_' + response.status);
+  if (response.status === 401 || response.status === 403) throw new Error('AI_DEEPSEEK_AUTH_FAILED');
+  if (response.status === 402 || response.status === 429) throw new Error('AI_DEEPSEEK_QUOTA_EXCEEDED');
+  if (!response.ok) {
+    const details = await response.text().catch(() => '');
+    if (/insufficient[_ ]balance|quota|rate.?limit|billing|payment/i.test(details)) throw new Error('AI_DEEPSEEK_QUOTA_EXCEEDED');
+    throw new Error('AI_DEEPSEEK_HTTP_' + response.status);
+  }
   const payload = await response.json() as any;
-  if (payload.success === false) throw new Error('AI_REQUEST_FAILED');
-  return payload.result;
+  if (payload?.error) {
+    const details = JSON.stringify(payload.error);
+    if (/insufficient[_ ]balance|quota|rate.?limit|billing|payment/i.test(details)) throw new Error('AI_DEEPSEEK_QUOTA_EXCEEDED');
+    throw new Error('AI_DEEPSEEK_REQUEST_FAILED');
+  }
+  return payload;
 }
 
 export async function POST(request: NextRequest) {
@@ -484,7 +450,7 @@ export async function POST(request: NextRequest) {
       return text;
     };
     const ai = getAI();
-    if (!ai) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
+    if (!ai) throw new Error('AI_DEEPSEEK_KEY_MISSING');
 
     const system = [
       'تو سرپرست ارزیابی محتوایی و تولید برنامه‌های تلویزیونی در سامانه تخصصی بانک رسانه هستی.',
@@ -618,15 +584,21 @@ export async function POST(request: NextRequest) {
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    console.error('[program-analysis] failed', message);
-    if (/AI_QUOTA_EXCEEDED|AI_PROVIDER_NOT_CONFIGURED|AI_NON_PERSIAN_OUTPUT_UNSANITIZED|AI_INVALID_JSON|AI_EMPTY_RESPONSE|AI_REQUEST_FAILED/.test(message)) {
-      return NextResponse.json(buildRuleBasedAnalysis(fallbackCurrent), {
-        headers: { 'Cache-Control': 'no-store, private' },
-      });
+    console.error('[program-analysis] DeepSeek request failed', message);
+    if (message === 'AI_DEEPSEEK_KEY_MISSING') {
+      return NextResponse.json({ error: 'کلید DeepSeek در محیط اجرای سرور تنظیم نشده است؛ هیچ مدل جایگزینی اجرا نشد.', code: message, provider: 'deepseek' },
+        { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
     }
-    return NextResponse.json({
-      error: 'تحلیل متنی برنامه انجام نشد. تنظیمات اتصال هوش مصنوعی یا پاسخ مدل را بررسی کنید.',
-      code: 'AI_ANALYSIS_FAILED',
-    }, { status: 502 });
+    if (message === 'AI_DEEPSEEK_AUTH_FAILED') {
+      return NextResponse.json({ error: 'کلید DeepSeek معتبر نیست یا دسترسی آن رد شده است؛ کلید را در Secrets مربوط به Worker بررسی کنید.', code: message, provider: 'deepseek' },
+        { status: 502, headers: { 'Cache-Control': 'no-store, private' } });
+    }
+    if (message === 'AI_DEEPSEEK_QUOTA_EXCEEDED') {
+      return NextResponse.json({ error: 'اعتبار یا سهمیه DeepSeek کافی نیست؛ برای جلوگیری از اجرای مدل دیگر، تحلیل متوقف شد.', code: message, provider: 'deepseek' },
+        { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
+    }
+    return NextResponse.json({ error: 'تحلیل با DeepSeek انجام نشد. هیچ درخواست جایگزینی به Llama یا Workers AI ارسال نشده است.',
+      code: message.startsWith('AI_DEEPSEEK_HTTP_') ? message : 'AI_DEEPSEEK_ANALYSIS_FAILED', provider: 'deepseek' },
+      { status: 502, headers: { 'Cache-Control': 'no-store, private' } });
   }
 }
