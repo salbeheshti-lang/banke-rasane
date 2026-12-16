@@ -6683,6 +6683,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const selectAsCover = (idx: number) => {
+    if (idx <= 0 || idx >= images.length) return;
+    const selected = images[idx];
+    onChange([selected, ...images.filter((_, imageIndex) => imageIndex !== idx)]);
+    showToast('کاور انتشار برنامه تغییر کرد.');
+  };
+
   const removeImage = (idx: number) => {
     const removed = images[idx];
     onChange(images.filter((_, i) => i !== idx));
@@ -6841,14 +6848,31 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                   </div>
                 </div>
               )}
-              {/* Cover badge */}
+              {/* The first image is the default cover candidate in this gallery. */}
               {idx === 0 && (
                 <span
                   className="absolute top-1 right-1 text-xs px-2 py-0.5 rounded-md font-bold"
                   style={{ background: '#10b981', color: 'white' }}
                 >
-                  کاور
+                  {imageKind === 'program' ? 'کاور انتخاب‌شده' : 'اولویت کاور'}
                 </span>
+              )}
+              {imageKind === 'program' && (
+                <button
+                  type="button"
+                  onClick={() => selectAsCover(idx)}
+                  disabled={idx === 0}
+                  className="absolute bottom-1 right-1 text-[10px] px-2 py-1 rounded-md font-bold"
+                  style={{
+                    background: idx === 0 ? '#10b981' : 'rgba(7, 63, 59, 0.94)',
+                    color: 'white',
+                    border: '1px solid rgba(255,255,255,0.65)',
+                    cursor: idx === 0 ? 'default' : 'pointer',
+                  }}
+                  title={idx === 0 ? 'این تصویر کاور انتشار است' : 'انتخاب این تصویر به‌عنوان کاور انتشار'}
+                >
+                  {idx === 0 ? 'کاور انتشار' : 'انتخاب کاور'}
+                </button>
               )}
               {programLogo === img && (
                 <span
@@ -8002,10 +8026,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
         }
         const isImageReference = (image: unknown): image is string => typeof image === 'string'
           && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image));
-        return programImages.slice().reverse().find(isImageReference)
-          || (show.decorIncluded !== true && show.decor_included !== 1
-            ? (Array.isArray(show.images) ? show.images : []).slice().reverse().find(isImageReference)
-            : undefined)
+        const decorImages = Array.isArray(show.images) ? show.images : [];
+        return decorImages.find(isImageReference)
+          || programImages.find(isImageReference)
           || ((show.hasImage === true || show.has_image === 1 || (show.hasImage === undefined && (show.imageSource || show.image_source)))
             ? getShowImageUrl(show.num, show.imageSource || show.image_source || '0') : undefined);
       })()
