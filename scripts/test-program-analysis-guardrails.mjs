@@ -44,7 +44,12 @@ assert.match(route, /const presentFields = DECOR_FIELDS\.filter\(\(field\) => sa
 assert.match(route, /Country of origin.*خلاصهٔ دکور/, 'the model is explicitly told that origin country is not decor summary');
 assert.ok(route.includes("source.topic === 'decor'") && route.includes("'international_page_metadata'"), 'decor proposals require inspected pages from decor-focused research');
 assert.match(route, /studio set|studio audience|set design|stage design/, 'decor evidence requires explicit studio or stage design context');
-assert.match(route, /const hasDecorEvidence = decorSourceEvidence/, 'a gallery image or existing form value alone cannot unlock decor claims');
+assert.match(route, /const hasDecorEvidence = decorSourceEvidence \|\| decorImageEvidence/, 'decor analysis requires independent source evidence or a successfully inspected gallery image');
+assert.ok(route.includes("@cf/moondream/moondream3.1-9B-A2B") && route.includes('ai.binding.run(VISION_MODEL') && route.includes("task: 'query'"), 'decor photos are sent to a real Cloudflare Workers AI vision model');
+assert.ok(route.includes('resolveDecorImageInput') && route.includes('media_objects') && route.includes('presignB2'), 'vision analysis resolves only authenticated central media IDs or validated image data URLs');
+assert.ok(route.includes('imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES)') && route.includes('MAX_DECOR_ANALYSIS_IMAGES = 8'), 'visual analysis is bounded to eight decor images');
+assert.ok(route.includes('decorImageAssessments') && route.includes('تحلیل بصری تصاویر دکور'), 'the text analysis receives per-image visual findings for cross-image synthesis');
+assert.ok(route.includes('categoryOptions') && route.includes('exactCategory'), 'category proposals are constrained to exact existing archive categories');
 assert.ok(route.includes('const hasDecorInput = DECOR_FIELDS.some'), 'existing decor values remain available only for the explanatory no-evidence warning');
 
 assert.match(route, /operationalCapacitySources/, 'operating capacity proposals must cite explicit seating or capacity evidence');
@@ -56,6 +61,8 @@ assert.ok(route.includes('(?:Everybody Talks|Top Talker)') && route.includes('tr
 assert.ok(route.includes('زاویهٔ ارائهٔ اخبار روز را دارای دیدگاه زنانه') && route.includes('ترکیب مجریان یا محور موضوعات برنامه'), 'Female-perspective source wording cannot be expanded into women-centred content or host-composition claims');
 assert.ok(route.includes('ساختار منسجم') && route.includes('!hasEpisodeStructureEvidence') && route.includes('موضوعات مختلف') && route.includes('!hasMultipleTopicEvidence'), 'Unsupported claims of coherent structure and broad topic variety are removed when direct evidence is absent');
 assert.match(page, /applyProgramAnalysisSection\s*=\s*\(section:\s*'content'\s*\|\s*'format'\s*\|\s*'decor'/, 'analysis can be applied independently by report section');
+assert.ok(page.includes('decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : []') && page.includes('categoryOptions,'), 'the analysis request sends up to eight actual gallery references and current archive category options');
+assert.ok(page.includes('genres.find') && page.includes('normalizeComparableText(proposedCategory)') && page.includes('matchingGenre.nameFa'), 'applying a category proposal selects the exact existing genre option instead of an unsupported free-text value');
 assert.match(page, /content:\s*\['name',\s*'descriptionFa',\s*'category',\s*'source',\s*'country'\]/, 'content analysis maps only to related archive fields');
 assert.match(page, /format:\s*\['format'\]/, 'format analysis maps only to the programme format field');
 assert.match(page, /decor:\s*\['style',\s*'layout',\s*'elements',\s*'materials',\s*'colors',\s*'summary',\s*'operationalCapacity'\]/, 'decor analysis maps only to decor fields');
