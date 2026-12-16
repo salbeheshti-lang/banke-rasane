@@ -9,15 +9,15 @@ const centralAssistant = fs.readFileSync(path.join(__dirname, '..', 'src', 'app'
 const programAnalysis = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'program-analysis', 'route.ts'), 'utf8');
 const fetchShowInfo = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'fetch-show-info', 'route.ts'), 'utf8');
 
-assert.match(page, /fetchWithSessionRecovery\(usesCentralApi\(\) \? '\/api\/central\/v1\/smart-assistant' : '\/api\/smart-assistant'/, 'Add/Edit UI must use central D1 Smart Assistant on Cloudflare and preserve the legacy endpoint elsewhere');
-assert.match(page, /buildAssistantSourceInfo\(info, fetchUrl\)/, 'metadata research sources must be retained for assistant review');
+assert.doesNotMatch(page, /handleSmartAssistant|smartAssistantPreview|smartAssistantLoading|applySmartAssistantSuggestions/, 'the Add/Edit UI must expose only one analysis assistant');
+assert.match(page, /onClick=\{handleProgramAnalysis\}/, 'the unified assistant must run the full programme analysis');
+assert.match(page, /buildAssistantSourceInfo\(info, fetchUrl\)/, 'metadata research sources must be retained for the unified analysis');
 assert.match(page, /sourcePriority: Record<string, number>/, 'structured programme evidence must be prioritized over search snippets');
-assert.match(page, /rankedSources\.slice\(0, 8\)/, 'the assistant must receive enough ranked sources for field-level review');
-assert.match(page, /sourceInfoSize\(\) > 10_000/, 'source context must be bounded before posting the AI review request');
-assert.match(page, /sourceInfo,\s*sourceUrl/, 'the UI must send source evidence and the selected source URL');
-assert.match(page, /applySmartAssistantSuggestions/, 'suggestions must require an explicit user approval action');
-assert.match(page, /مشاهده منبع/, 'the preview must expose source links');
-assert.match(page, /تأیید و اعمال پیشنهادهای مستند/, 'the preview must offer an explicit apply action');
+assert.match(page, /rankedSources\.slice\(0, 8\)/, 'the unified analysis must receive enough ranked sources');
+assert.match(page, /const lookupCandidate = String\(form\.imdb \|\| form\.wikipedia \|\| fetchUrl/, 'the selected programme source must be resolved from IMDb/Wikipedia before a generic URL');
+assert.match(page, /const isImageUrl =/, 'poster and cover URLs must be excluded from programme research');
+assert.match(page, /bankresaneh_program_analysis_cache_/, 'successful analysis results must be cached locally to avoid repeat model calls');
+assert.match(page, /sourceInfo: sourceInfo \|\| undefined/, 'programme analysis must receive validated research context');
 assert.match(assistant, /payload\.length > 24000/, 'the endpoint must enforce a bounded research payload');
 assert.match(assistant, /evidenceFields\.has\(field\)/, 'the endpoint must reject suggestions without field-specific evidence');
 assert.match(assistant, /AI_QUOTA_EXCEEDED/, 'the endpoint must report quota exhaustion without a paid fallback');
