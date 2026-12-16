@@ -5834,18 +5834,24 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const applySelectedProgramProposals = () => {
     if (!programAnalysisPreview?.proposedFields?.length || selectedProgramProposalFields.length === 0) {
-      showToast('ابتدا دست‌کم یک پیشنهاد مستند را انتخاب کنید.');
+      showToast('ابتدا از میان پیشنهادهای مستقل، دست‌کم یک گزینه دارای چک‌باکس را انتخاب کنید.');
       return;
     }
     const selected = new Set(selectedProgramProposalFields);
-    const updates = programAnalysisPreview.proposedFields
-      .filter(item => selected.has(item.field))
-      .reduce((acc: Record<string, string>, item) => {
-        acc[item.field] = item.proposedValue;
-        return acc;
-      }, {});
+    const selectedItems = programAnalysisPreview.proposedFields
+      .filter(item => selected.has(item.field) && typeof item.proposedValue === 'string' && item.proposedValue.trim());
+    if (selectedItems.length === 0) {
+      showToast('پیشنهاد انتخاب‌شده مقدار معتبر و قابل انتقال ندارد؛ فرم تغییر نکرد.');
+      return;
+    }
+    const updates = selectedItems.reduce((acc: Record<string, string>, item) => {
+      acc[item.field] = item.proposedValue.trim();
+      return acc;
+    }, {});
     setForm(current => ({ ...current, ...updates } as TalkShow));
-    showToast('فیلدهای انتخاب‌شده در فرم اعمال شدند؛ برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
+    setSelectedProgramProposalFields([]);
+    const appliedLabels = selectedItems.map(item => item.label || item.field).join('، ');
+    showToast('این فیلدها در فرم ویرایش به‌روزرسانی شدند: ' + appliedLabels + '. برای ثبت دائمی در آرشیو، دکمه ذخیره برنامه را هم بزنید.');
   };
 
   const approveProgramAnalysis = () => {
@@ -6024,16 +6030,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 </div>
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setProgramAnalysisPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد تحلیل</button>
-                  <button type="button" onClick={approveProgramAnalysis} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>تأیید و انتقال به فیلد دائمی</button>
+                  <button type="button" onClick={approveProgramAnalysis} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>ثبت فقط متن تحلیل در فیلد «تحلیل برنامه»</button>
                 </div>
               </div>
               {programAnalysisPreview.proposedFields.length > 0 && (
                 <div className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.28)' }}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <strong className="text-sm" style={{ color: '#a7f3d0' }}>پژوهش مستقل و پیشنهاد تکمیل فیلدها</strong>
-                    <button type="button" onClick={applySelectedProgramProposals} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای انتخاب‌شده</button>
+                    <button type="button" onClick={applySelectedProgramProposals} disabled={selectedProgramProposalFields.length === 0} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: selectedProgramProposalFields.length ? 'rgba(16,185,129,0.85)' : 'rgba(255,255,255,0.12)', color: selectedProgramProposalFields.length ? '#10251c' : 'rgba(244,255,255,0.45)', cursor: selectedProgramProposalFields.length ? 'pointer' : 'not-allowed' }}>اعمال گزینه‌های تیک‌خورده به فرم ({selectedProgramProposalFields.length})</button>
                   </div>
-                  <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>این مقادیر از منابع پژوهشی استخراج شده‌اند، نه از مقدار فعلی فرم. هر پیشنهاد را جداگانه بررسی و انتخاب کنید؛ هیچ موردی خودکار ذخیره نمی‌شود.</p>
+                  <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>فقط مواردی که در همین فهرست به‌صورت جداگانه و با چک‌باکس نمایش داده شده‌اند قابل انتقال به فیلدهای فرم هستند. جمله‌های داخل متن تحلیل (مثلاً توصیف «سبک دکور») پیشنهاد قابل اعمال محسوب نمی‌شوند، مگر اینکه اینجا به‌صورت یک گزینه مستقل نمایش داده شوند. پس از اعمال به فرم، برای ثبت در آرشیو باید دکمه ذخیره برنامه را بزنید.</p>
                   {programAnalysisPreview.proposedFields.map((item) => (
                     <label key={item.field} className="flex gap-2 items-start rounded-lg p-2" style={{ background: 'rgba(0,0,0,0.18)' }}>
                       <input type="checkbox" checked={selectedProgramProposalFields.includes(item.field)}
