@@ -5678,8 +5678,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const isImageUrl = (value: string) => {
         try {
           const parsed = new URL(value);
-          return /\\.(?:jpe?g|png|webp|gif|avif|bmp|svg)(?:$|[?#])/i.test(parsed.pathname) ||
-            /\\/(?:image|images|poster|posters|cover|covers)\\//i.test(parsed.pathname);
+          return /\.(?:jpe?g|png|webp|gif|avif|bmp|svg)(?:$|[?#])/i.test(parsed.pathname) ||
+            /\/(?:image|images|poster|posters|cover|covers)\//i.test(parsed.pathname);
         } catch { return false; }
       };
       // A poster/cover URL is never a programme-information source.
