@@ -22,7 +22,7 @@ assert.match(assistant, /payload\.length > 24000/, 'the endpoint must enforce a 
 assert.match(assistant, /evidenceFields\.has\(field\)/, 'the endpoint must reject suggestions without field-specific evidence');
 assert.match(assistant, /AI_QUOTA_EXCEEDED/, 'the endpoint must report quota exhaustion without a paid fallback');
 assert.match(page, /handleProgramAnalysis/, 'the existing narrative program analysis must remain available');
-assert.match(page, /const lookupUrl = String\(fetchUrl \|\| form\.imdb \|\| form\.wikipedia/, 'programme analysis must resolve the currently selected source when cached research is missing or stale');
+assert.match(page, /const lookupCandidate = String\(form\.imdb \|\| form\.wikipedia \|\| fetchUrl/, 'programme analysis must prefer the explicit IMDb/Wikipedia source over generic input');
 assert.match(page, /cachedIdentityVerified/, 'cached research must be verified against the exact IMDb identifier before reuse');
 assert.match(page, /Array\.isArray\(existingSources\) && existingSources\.some/, 'cached source identity validation must tolerate malformed or absent source arrays');
 assert.match(page, /sourceInfo: sourceInfo \|\| undefined/, 'narrative programme analysis must receive the freshly validated research context');
