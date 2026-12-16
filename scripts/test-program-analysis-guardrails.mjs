@@ -13,7 +13,9 @@ const structureStart = route.indexOf('const hasEpisodeStructureEvidence =');
 const structureEnd = route.indexOf('const hasFormatEvidence =', structureStart);
 assert.ok(structureStart >= 0 && structureEnd > structureStart, 'Explicit structure evidence gate must exist');
 const structureGate = route.slice(structureStart, structureEnd);
-assert.ok(!structureGate.includes('hasEpisodeSampleEvidence'), 'A sampled episode list cannot unlock official segment/rundown claims');
+assert.ok(structureGate.includes('hasEpisodeSampleEvidence'), 'Episode samples may support cautious recurring-pattern inference');
+assert.ok(route.includes('در نمونه قسمت‌های بررسی‌شده'), 'Episode-sample inferences must be explicitly qualified as sample-based');
+assert.ok(route.includes('هیچ الگوی احتمالی را واقعیت قطعی یا بخش رسمی برنامه معرفی نکن'), 'Episode samples must never be represented as official rundown or fixed segments');
 assert.ok(structureGate.includes('official_programme_page') && structureGate.includes('official_broadcaster_page'), 'Official programme sources may support directly documented structure');
 
 assert.ok(route.includes('const hasMultipleHostEvidence =') && route.includes('!hasMultipleHostEvidence'), 'Multiple-host claims require direct evidence listing more than one host');
@@ -49,7 +51,10 @@ assert.ok(route.includes("@cf/moondream/moondream3.1-9B-A2B") && route.includes(
 assert.ok(route.includes('resolveDecorImageInput') && route.includes('media_objects') && route.includes('presignB2'), 'vision analysis resolves only authenticated central media IDs or validated image data URLs');
 assert.ok(route.includes('imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES)') && route.includes('MAX_DECOR_ANALYSIS_IMAGES = 8'), 'visual analysis is bounded to eight decor images');
 assert.ok(route.includes('decorImageAssessments') && route.includes('تحلیل بصری تصاویر دکور'), 'the text analysis receives per-image visual findings for cross-image synthesis');
-assert.ok(route.includes('categoryOptions') && route.includes('matchingCategories') && route.includes('option.aliases'), 'category proposals map source-language names and aliases to one unique existing archive category');
+assert.ok(route.includes('categoryOptions') && route.includes('resolveCanonicalCategoryProposal') && route.includes('option.aliases'), 'category proposals map source-language names and aliases to one unique existing archive category');
+assert.ok(route.includes("SELECT name_fa, aliases FROM custom_genres WHERE is_active = 1"), 'AI category choices come from the active central genre catalogue, not browser-supplied values');
+assert.ok(route.includes('خارج از ژانر تاک‌شو: مسابقه/رئالیتی/مستند') && route.includes('reality television') && route.includes('ریلیتی شو'), 'Reality TV is mapped to the exact existing reality/competition/documentary genre');
+assert.ok(route.includes('if (!canonicalCategory) return []') && route.includes('proposedValue = canonicalCategory'), 'unknown or ambiguous category labels are rejected and accepted labels are canonicalized');
 assert.ok(route.includes('const hasDecorInput = DECOR_FIELDS.some'), 'existing decor values remain available only for the explanatory no-evidence warning');
 
 assert.match(route, /operationalCapacitySources/, 'operating capacity proposals must cite explicit seating or capacity evidence');
