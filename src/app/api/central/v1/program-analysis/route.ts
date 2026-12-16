@@ -106,6 +106,7 @@ function removeContradictedDecorAbsenceClaims(value: string, current: Record<str
     elements: /عناصر(?: دکور)?|اجزای دکور|elements/i,
     materials: /مصالح|مواد(?: و مصالح)?|materials/i,
     colors: /رنگ(?:‌ها)?|رنگ‌آمیزی|colors?/i,
+    summary: /خلاصه(?:ٔ|‌)? دکور|summary/i,
     operationalCapacity: /ظرفیت|گنجایش|تعداد صندلی|operational capacity/i,
   };
   return value.split(/(?<=[.!؟؛])\s+|\n+/).map((sentence) => {
