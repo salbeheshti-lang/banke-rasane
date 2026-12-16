@@ -254,6 +254,8 @@ export const dict: Dict = {
   'genre.panel': { fa: 'تاک‌شوی پنلی و میزگرد', en: 'Panel & roundtable talk show' },
   'genre.morning': { fa: 'تاک‌شوی روزانه/صبحگاهی', en: 'Daily / morning talk show' },
   'genre.reality': { fa: 'ریلیتی شو / مسابقه', en: 'Reality show / competition' },
+  'genre.reality-show': { fa: 'رئالیتی‌شو', en: 'Reality TV' },
+  'genre.competition': { fa: 'مسابقه', en: 'Competition / game show' },
   'genre.nighttime': { fa: 'تاک‌شوی شبانه', en: 'Late-night talk show' },
   'genre.entertainment': { fa: 'صنعت سرگرمی / پشت‌صحنه', en: 'Entertainment industry / backstage' },
   'genre.location': { fa: 'موقعیت‌محور / خارج از استودیو', en: 'Location-based / outside studio' },
