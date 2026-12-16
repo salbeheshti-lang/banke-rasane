@@ -765,7 +765,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
         ...secondary,
         ...preferred,
         topic: preferred.topic || secondary.topic || 'general',
-        text: [preferred.text, secondary.text].filter(Boolean).join('\\n\\n').slice(0, 6000),
+        text: [preferred.text, secondary.text].filter(Boolean).join('\n\n').slice(0, 6000),
       };
       return;
     }
