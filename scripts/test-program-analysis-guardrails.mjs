@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
+const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const programmeEvidenceStart = route.indexOf('const trustedProgrammeText = researchSources');
 const programmeEvidenceEnd = route.indexOf('const hasDirectGuestEvidence', programmeEvidenceStart);
 assert.ok(programmeEvidenceStart >= 0 && programmeEvidenceEnd > programmeEvidenceStart, 'Programme-level trusted evidence must be explicitly defined');
@@ -40,4 +41,14 @@ assert.ok(route.includes('trustedProgrammeText);') && route.includes('const hasS
 assert.ok(route.includes('(?:Everybody Talks|Top Talker)') && route.includes('trustedProgrammeText'), 'Named segment claims are gated by programme-level sources, not episode samples');
 assert.ok(route.includes('زاویهٔ ارائهٔ اخبار روز را دارای دیدگاه زنانه') && route.includes('ترکیب مجریان یا محور موضوعات برنامه'), 'Female-perspective source wording cannot be expanded into women-centred content or host-composition claims');
 assert.ok(route.includes('ساختار منسجم') && route.includes('!hasEpisodeStructureEvidence') && route.includes('موضوعات مختلف') && route.includes('!hasMultipleTopicEvidence'), 'Unsupported claims of coherent structure and broad topic variety are removed when direct evidence is absent');
+assert.match(page, /applyProgramAnalysisSection\s*=\s*\(section:\s*'content'\s*\|\s*'format'\s*\|\s*'decor'/, 'analysis can be applied independently by report section');
+assert.match(page, /content:\s*\['name',\s*'descriptionFa',\s*'summary',\s*'category',\s*'source',\s*'country'\]/, 'content analysis maps only to related archive fields');
+assert.match(page, /format:\s*\['format'\]/, 'format analysis maps only to the programme format field');
+assert.match(page, /decor:\s*\['style',\s*'layout',\s*'elements',\s*'materials',\s*'colors',\s*'operationalCapacity'\]/, 'decor analysis maps only to decor fields');
+assert.match(page, /اعمال پیشنهادهای بخش محتوایی به فیلدهای مربوط/, 'content section has its own apply action');
+assert.match(page, /اعمال پیشنهاد ساختار به فیلد مربوط/, 'format section has its own apply action');
+assert.match(page, /اعمال پیشنهادهای دکور به فیلدهای مربوط/, 'decor section has its own apply action');
+assert.match(page, /تحلیل محتوایی و هویت برنامه/ && /تحلیل ساختار و فرمت برنامه/ && /تحلیل دکور و بهره‌برداری/, 'the established report sections remain separately visible');
+assert.doesNotMatch(page, /اعمال گزینه‌های تیک‌خورده به فرم/, 'the report no longer forces users into a global checkbox proposal panel');
+
 console.log('PASS programme-analysis guardrails and provider routing: structure claims require direct evidence; configured DeepSeek is preferred over Workers AI and quota errors are explicit.');
