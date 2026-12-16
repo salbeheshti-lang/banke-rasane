@@ -261,7 +261,7 @@ const GENRES: Genre[] = [
     searchFields: ['name', 'summary', 'category', 'viewers'],
   },
   {
-    id: 'reality-legacy', key: 'reality-legacy', nameFa: 'ریلیتی شو / مسابقه', name: 'Legacy Reality/Competition',
+    id: 'reality', key: 'reality', nameFa: 'ریلیتی شو / مسابقه', name: 'Legacy Reality/Competition',
     legacyOnly: true,
     color: '#94a3b8', description: 'سوابق قدیمی؛ برای برنامه‌های جدید از «رئالیتی‌شو» یا «مسابقه» استفاده کنید.',
     filterFn: s => cleanReportCategory(s.category) === 'ریلیتی شو / مسابقه',
