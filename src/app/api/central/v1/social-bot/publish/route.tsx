@@ -182,42 +182,31 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
     } catch { /* a single image URL/data URI is also a valid stored value */ }
     return [value.trim()];
   };
-  // The programme gallery is authoritative. The legacy images[] field is
-  // the decor gallery for decor-enabled shows and must never replace a poster.
-  candidates.push(...parseImageList(rawProgramImages).reverse());
-  const decorIncluded = Number(show.decor_included ?? show.decorIncluded ?? 0) === 1
-    || show.decor_included === true || show.decorIncluded === true;
-
+  // Cover priority is intentional: studio/decor photographs first, then
+  // the user's selected programme cover (first item in program_images).
+  // The programme gallery remains the fallback when no decor photo is saved.
+  const decorCandidates = parseImageList(show.images);
+  const programCandidates = parseImageList(rawProgramImages);
   const loadArtworkCandidate = async (candidate: string) => {
     if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(candidate)) {
       return fetchB2Image(db, candidate.split('/').pop() || '');
     }
     return fetchSafeImage(candidate);
   };
-  for (const candidate of candidates) {
+  for (const candidate of [...decorCandidates, ...programCandidates]) {
     try { artwork = await loadArtworkCandidate(candidate); }
     catch {
-      // Continue to the next programme poster if a stored reference is stale.
+      // A stale reference must not block trying the next image or gallery.
       artwork = null;
     }
     if (artwork) break;
   }
 
-  // image_key is the central B2 copy of the programme's primary artwork.
-  // Try it before the legacy images[] gallery so a decor image can never win.
+  // image_key is a legacy B2 copy of the programme's primary artwork.
+  // It is only considered after both explicit galleries have been checked.
   if (!artwork && typeof show.image_key === 'string' && show.image_key.trim()) {
     try { artwork = await fetchB2Image(db, show.image_key.trim()); }
     catch { artwork = null; }
-  }
-
-  // Older records may keep programme artwork in images[]. Only use this
-  // legacy field when the show is not marked as having a separate decor gallery.
-  if (!artwork && !decorIncluded) {
-    for (const candidate of parseImageList(show.images).reverse()) {
-      try { artwork = await loadArtworkCandidate(candidate); }
-      catch { artwork = null; }
-      if (artwork) break;
-    }
   }
   const artworkData = artwork ? toDataUrl(artwork.bytes, artwork.mime) : '';
   const title = String(show.name || 'برنامه منتخب').slice(0, 160);
