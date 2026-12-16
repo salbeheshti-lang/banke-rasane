@@ -464,7 +464,7 @@ export async function POST(request: NextRequest) {
     // programme environments and filming locations, not only studio/set design.
     // The model may analyse documented spaces and their function, but cannot infer
     // unseen colours, furniture, materials or dimensions from a programme synopsis.
-    const decorEvidenceTextPattern = /\\b(?:television studio|broadcast studio|filming studio|studio set|studio audience|studio interior|studio design|set design|stage design|stage layout|audience seating|filmed in a studio|recorded in a studio|filming location|production location|real estate office|office interior|workplace|office|property|properties|house|houses|home|homes|apartment|apartments|interior|interiors|architecture|restaurant|kitchen|hotel|store|shop|warehouse|factory|courtroom|classroom|hospital)\\b|دکور استودیو|استودیوی برنامه|استودیوی تلویزیونی|طراحی صحنه|چیدمان استودیو|صحنه برنامه|جایگاه تماشاگران|محل ضبط برنامه|محل فیلمبرداری|لوکیشن ضبط|دفتر کار|دفتر املاک|املاک|ملک|خانه|منزل|آپارتمان|فضای داخلی|معماری|محیط کار|رستوران|آشپزخانه|هتل|فروشگاه|کارگاه|کارخانه|دادگاه|کلاس درس|بیمارستان/i;
+    const decorEvidenceTextPattern = /\b(?:television studio|broadcast studio|filming studio|studio set|studio audience|studio interior|studio design|set design|stage design|stage layout|audience seating|filmed in a studio|recorded in a studio|filming location|production location|real estate office|office interior|workplace|office|property|properties|house|houses|home|homes|apartment|apartments|interior|interiors|architecture|restaurant|kitchen|hotel|store|shop|warehouse|factory|courtroom|classroom|hospital)\b|دکور استودیو|استودیوی برنامه|استودیوی تلویزیونی|طراحی صحنه|چیدمان استودیو|صحنه برنامه|جایگاه تماشاگران|محل ضبط برنامه|محل فیلمبرداری|لوکیشن ضبط|دفتر کار|دفتر املاک|املاک|ملک|خانه|منزل|آپارتمان|فضای داخلی|معماری|محیط کار|رستوران|آشپزخانه|هتل|فروشگاه|کارگاه|کارخانه|دادگاه|کلاس درس|بیمارستان/i;
     const isDecorEvidenceSource = (source: any) =>
       source.topic === 'decor' &&
       ['international_page_metadata', 'official_programme_page', 'official_broadcaster_page'].includes(String(source.type || '')) &&
@@ -473,12 +473,12 @@ export async function POST(request: NextRequest) {
     const decorSourceEvidence = decorEvidenceSources.length > 0;
     const decorFieldEvidencePatterns: Record<string, RegExp> = {
       summary: decorEvidenceTextPattern,
-      style: /\\b(?:interior design|production design|set design|design style|art direction|aesthetic|modern|minimalist|traditional|industrial)\\b|طراحی داخلی|طراحی صحنه|سبک طراحی|هویت بصری|جهت‌گیری هنری|مدرن|مینیمال|سنتی|صنعتی/i,
-      layout: /\\b(?:floor plan|layout|arrangement|open plan|open-plan|seating arrangement|desk placement|room configuration)\\b|پلان|چیدمان|آرایش فضا|نحوه قرارگیری|جایگاه صندلی/i,
-      elements: /\\b(?:furniture|desk|chair|sofa|table|counter|shelving|lighting rig|backdrop|display unit)\\b|مبلمان|میز|صندلی|مبل|پیشخوان|قفسه|نورپردازی|پس‌زمینه|ویترین/i,
-      materials: /\\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
-      colors: /\\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?)\\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی/i,
-      operationalCapacity: /\\b(?:capacity|seating capacity|maximum occupancy|number of seats|audience seats)\\b|تعداد صندلی|ظرفیت سالن|گنجایش/i,
+      style: /\b(?:interior design|production design|set design|design style|art direction|aesthetic|modern|minimalist|traditional|industrial)\b|طراحی داخلی|طراحی صحنه|سبک طراحی|هویت بصری|جهت‌گیری هنری|مدرن|مینیمال|سنتی|صنعتی/i,
+      layout: /\b(?:floor plan|layout|arrangement|open plan|open-plan|seating arrangement|desk placement|room configuration)\b|پلان|چیدمان|آرایش فضا|نحوه قرارگیری|جایگاه صندلی/i,
+      elements: /\b(?:furniture|desk|chair|sofa|table|counter|shelving|lighting rig|backdrop|display unit)\b|مبلمان|میز|صندلی|مبل|پیشخوان|قفسه|نورپردازی|پس‌زمینه|ویترین/i,
+      materials: /\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
+      colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی/i,
+      operationalCapacity: /\b(?:capacity|seating capacity|maximum occupancy|number of seats|audience seats)\b|تعداد صندلی|ظرفیت سالن|گنجایش/i,
     };
     const decorImageResult = await analyzeDecorImages(db, decorImageRefs);
     const decorImageAssessments = decorImageResult.analyses;
