@@ -5751,8 +5751,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         hasDecorImage: canAnalyzeDecor(form) && Array.isArray(form.images) && form.images.length > 0,
         decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [],
       };
-      const categoryOptions = genres.map((genre: any) => cleanReportCategory(genre.nameFa || '')).filter(Boolean);
-      const cachePayload = JSON.stringify({ promptVersion: 'independent-field-research-v3-vision-category-options', current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const categoryOptions = genres.map((genre: any) => ({
+        value: cleanReportCategory(genre.nameFa || ''),
+        aliases: [genre.name, ...(Array.isArray(genre.aliases) ? genre.aliases : [])].filter(Boolean),
+      })).filter((option: any) => option.value);
+      const cachePayload = JSON.stringify({ promptVersion: 'independent-field-research-v4-category-aliases', current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -5875,10 +5878,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     for (const item of selectedItems) {
       let proposedValue = item.proposedValue.trim();
       if (item.field === 'category') {
-        const proposedCategory = cleanReportCategory(proposedValue);
-        const matchingGenre = genres.find((genre: any) =>
-          normalizeComparableText(cleanReportCategory(genre.nameFa || '')) === normalizeComparableText(proposedCategory)
-        );
+        const proposedCategory = normalizeComparableText(cleanReportCategory(proposedValue));
+        const matchingGenres = genres.filter((genre: any) => {
+          const candidates = [genre.nameFa, genre.name, ...(Array.isArray(genre.aliases) ? genre.aliases : [])]
+            .map(value => normalizeComparableText(cleanReportCategory(value || ''))).filter(Boolean);
+          const canonical = normalizeComparableText(cleanReportCategory(genre.nameFa || ''));
+          return candidates.includes(proposedCategory) || (proposedCategory.length >= 3 && canonical.includes(proposedCategory));
+        });
+        const matchingGenre = matchingGenres.length === 1 ? matchingGenres[0] : null;
         if (!matchingGenre) {
           categorySkipped = true;
           continue;
