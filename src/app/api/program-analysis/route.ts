@@ -65,9 +65,29 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const hasDecorImage = current.hasDecorImage === true;
+    const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
+    const rawSources = Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [];
+    const researchSources = rawSources.slice(0, 8).map((source: any) => ({
+      type: safeText(source?.type, 80),
+      title: safeText(source?.title, 240),
+      url: safeText(source?.url, 1000),
+      text: safeText(source?.text, 1200),
+    })).filter((source: any) => source.title || source.url || source.text);
+    const rawFacts = sourceInfo?.facts && typeof sourceInfo.facts === 'object' ? sourceInfo.facts : {};
+    const researchFacts = Object.fromEntries(Object.entries(rawFacts).slice(0, 18).map(([key, value]) => [
+      safeText(key, 80), safeText(value, 700),
+    ]).filter(([key, value]) => key && value));
+    const researchContext = {
+      title: safeText(sourceInfo?.title, 240),
+      url: safeText(sourceInfo?.url, 1000),
+      facts: researchFacts,
+      sources: researchSources,
+    };
+    const hasResearchContext = !!(researchContext.title || researchContext.url ||
+      Object.keys(researchFacts).length || researchSources.length);
     const availableFields = FIELDS.filter(([key]) => safeText(current[key], 1600));
-    if (availableFields.length === 0 && !hasDecorImage) {
-      return NextResponse.json({ error: 'برای تحلیل، ابتدا اطلاعات قابل استناد برنامه یا دست‌کم یک تصویر در گالری دکور ثبت کنید.' }, { status: 422 });
+    if (availableFields.length === 0 && !hasResearchContext) {
+      return NextResponse.json({ error: 'برای تحلیل، اطلاعات متنی برنامه یا منبع معتبر IMDb/ویکی‌پدیا لازم است؛ لینک عکس یا کاور به‌تنهایی اطلاعات ساختار برنامه را ثابت نمی‌کند.' }, { status: 422 });
     }
     const currentFields = Object.fromEntries(availableFields.map(([key, label]) => [
       key, { label, value: safeText(current[key], 1600) },
@@ -81,7 +101,9 @@ export async function POST(request: NextRequest) {
     const system = [
       'تو سرپرست ارزیابی محتوایی و تولید برنامه‌های تلویزیونی در سامانه تخصصی بانک رسانه هستی.',
       'وظیفه تو ارزیابی خودِ برنامه به‌عنوان یک محصول تلویزیونی است؛ نه تصحیح ادبی متن فرم. از داده‌های ورودی یک تصویر کارشناسی منسجم بساز و رابطه میان هویت، قالب، محتوا، ژانر، شبکه و طراحی صحنه را بررسی کن.',
-      'فقط از فیلدهای موجود در ورودی استفاده کن. هیچ واقعیت بیرونی، مخاطب هدف، زمان‌بندی، بودجه، عوامل، تعداد قسمت، بخش ثابت، شیوه تولید یا ویژگی فنی را حدس نزن. استنباط تحلیلی مجاز است، اما باید روشن باشد که استنباط است و از داده‌های مشخص پشتیبانی شود.',
+      'از فیلدهای فرم و بسته منابع پژوهش ارسالی استفاده کن. هیچ واقعیت بیرونی، مخاطب هدف، زمان‌بندی، بودجه، عوامل، تعداد قسمت، بخش ثابت، شیوه تولید یا ویژگی فنی را حدس نزن. استنباط تحلیلی مجاز است، اما باید روشن باشد که استنباط است و از داده‌های مشخص پشتیبانی شود.',
+      'بسته منابع پژوهش می‌تواند شامل مشخصات ساختاریافته IMDb، ویکی‌پدیا و صفحات معتبر برنامه باشد. فقط گزاره‌های صریح و مرتبط با همان برنامه را شاهد بگیر؛ اگر منبعی صرفاً عنوان یا پوستر است، از آن برای ساختن فرمت، بخش‌ها یا روند اجرای برنامه استفاده نکن.',
+      'نشانی تصویر، پوستر یا کاور منبع معتبر برای تحلیل ساختار برنامه نیست. تصویر به‌صورت بصری در اختیار تو قرار نگرفته و نباید از URL، نام فایل یا وجود تصویر، محتوای برنامه یا دکور را حدس بزنی.',
       'اگر یک یا چند فیلد متنی دکور پر است، همان مقدارها را از نظر کفایت و شواهد بررسی کن. اگر فقط تصویر در گالری دکور وجود دارد، این فقط وجود فایل را ثابت می‌کند؛ چون خود تصویر در این درخواست به‌صورت بصری در اختیار تو نیست، درباره رنگ، چیدمان، مصالح، عناصر یا ظرفیت از روی آن حدس نزن.',
       'ابتدا هویت برنامه را در چند جمله تعریف کن: این برنامه بر اساس شواهد موجود چه نوع محصول تلویزیونی است، چه ویژگی متمایزی دارد و چه چیزی هنوز برای شناخت دقیق آن روشن نیست.',
       'قالب/فرمت برنامه را جداگانه ارزیابی کن: آیا قالب ثبت‌شده با توضیحات، خلاصه و دسته‌بندی هم‌خوان است؟ آیا ساختار قابل تکرار برنامه از اطلاعات موجود فهمیده می‌شود؟ اگر بخش‌ها یا سازوکار اجرا ثبت نشده‌اند، آن‌ها را اختراع نکن.',
@@ -100,7 +122,7 @@ export async function POST(request: NextRequest) {
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: system },
-        { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nوجود تصویر در گالری دکور: ' + (hasDecorImage ? 'بله' : 'خیر') + '\nتوجه: وجود تصویر به‌تنهایی محتوای بصری آن را ثابت نمی‌کند؛ جزئیات دکور را حدس نزن.\nبر اساس همین داده‌ها، خود برنامه را تحلیل کن.' },
+        { role: 'user', content: 'اطلاعات ثبت‌شده برنامه:\n' + JSON.stringify(currentFields) + '\nبسته منابع پژوهش (فقط شواهد متنی و فراداده):\n' + JSON.stringify(researchContext) + '\nوجود تصویر در گالری دکور: ' + (hasDecorImage ? 'بله' : 'خیر') + '\nتوجه: وجود تصویر یا لینک کاور به‌تنهایی محتوای بصری یا ساختار برنامه را ثابت نمی‌کند. اگر منبع صریحی درباره فرمت و روند اجرا وجود ندارد، این کمبود را اعلام کن و چیزی نساز.\nبر اساس فیلدها و شواهد قابل اتکا، خود برنامه را تحلیل کن.' },
       ],
       temperature: 0.15,
       max_tokens: 3500,
@@ -171,7 +193,7 @@ export async function POST(request: NextRequest) {
     const suggestions = Object.fromEntries(fieldReviews.filter(item => item.suggestion).map(item => [item.field, item.suggestion]));
     return NextResponse.json({
       analysisAvailable: true,
-      provider: 'cloudflare-workers-ai',
+      provider: ai.kind === 'proxy' ? 'deepseek' : 'cloudflare-workers-ai',
       model: TEXT_MODEL,
       overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
       recommendations, fieldReviews,
