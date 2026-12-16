@@ -45,11 +45,11 @@ const fixtureMetadata = {
   murl: 'https://cdn.example.test/editorial-still.jpg',
   purl: 'https://publisher.example.test/the-last-leg-studio',
 };
-const fixtureTag = `<a class="iusc" m='${JSON.stringify(fixtureMetadata)}'></a>`;
+const fixtureTag = `<a class="iusc" m="${JSON.stringify(fixtureMetadata).replace(/"/g, '&quot;')}"></a>`;
 const fixtureCard = [...fixtureTag.matchAll(toRegExp(cardLiteral))][0]?.[0];
 assert.ok(fixtureCard, 'Bing image-card fixture must be discovered');
 const fixtureRaw = fixtureCard.match(toRegExp(attrLiteral))?.[1];
-assert.equal(JSON.parse(fixtureRaw).murl, fixtureMetadata.murl, 'Bing image metadata must expose the actual still URL');
+assert.equal(JSON.parse(fixtureRaw.replace(/&quot;/g, '"').replace(/&amp;/g, '&')).murl, fixtureMetadata.murl, 'Bing image metadata must expose the actual still URL');
 assert.equal(toRegExp(contextLiteral).test(fixtureMetadata.desc), true, 'studio/set fixture must pass the context check');
 assert.equal(toRegExp(posterLiteral).test(fixtureMetadata.desc + ' ' + new URL(fixtureMetadata.murl).pathname), false, 'editorial still must not be mistaken for a poster');
 assert.equal(toRegExp(posterLiteral).test('The Last Leg official poster /poster.jpg'), true, 'poster artwork must be rejected');
