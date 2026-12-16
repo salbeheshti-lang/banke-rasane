@@ -27,6 +27,10 @@ assert.ok(route.includes("provider: ai.kind === 'deepseek' ? 'deepseek' : 'cloud
 assert.ok(route.includes("AI_DEEPSEEK_QUOTA_EXCEEDED") && route.includes("AI_DEEPSEEK_AUTH_FAILED") && route.includes("AI_DEEPSEEK_KEY_MISSING"), 'DeepSeek quota, key and authentication failures must be classified explicitly');
 assert.ok(route.includes('temporarilyUnavailable') && route.includes('getWorkersAI()') && route.includes('DeepSeek unavailable; using Cloudflare Workers AI fallback'), 'Workers AI fallback is restricted to genuine DeepSeek availability failures and is logged');
 assert.ok(!route.includes('buildRuleBasedAnalysis(fallbackCurrent)'), 'A deterministic checklist is never presented as an AI analysis');
+assert.match(route, /proposedFields/, 'the analysis must return independent field proposals separately from current-field reviews');
+assert.match(route, /مقدار فعلی فرم هرگز شاهد صحت یا مبنای پیشنهاد نیست/, 'current form values must not steer independent field research');
+assert.match(route, /allowedSourceUrls/, 'each actionable proposal must cite an exact URL from the retrieved research bundle');
+assert.match(route, /!proposedValue \|\| !evidence \|\| !rationale \|\| sourceUrls\.length === 0/, 'unsupported or uncited field proposals must be rejected');
 
 assert.ok(route.includes('trustedProgrammeText);') && route.includes('const hasSourceTerm = (terms: RegExp) => terms.test(trustedProgrammeText)'), 'Episode descriptions and search snippets cannot substantiate programme-wide narrative claims');
 assert.ok(route.includes('(?:Everybody Talks|Top Talker)') && route.includes('trustedProgrammeText'), 'Named segment claims are gated by programme-level sources, not episode samples');
