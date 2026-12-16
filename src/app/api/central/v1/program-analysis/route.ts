@@ -133,16 +133,6 @@ function hasUnsupportedDecorClaim(value: string): boolean {
   return /دکور|چیدمان|استودیو|صحنه|مصالح|ظرفیت|نورپردازی|studio|stage set|set design|decor/i.test(value);
 }
 
-function isPlausibleDecorFieldValue(value: unknown, contentValues: string[]): boolean {
-  const text = safeText(value, 1600);
-  if (!text || text.length > 700 || /^(?:not specified|unknown|n\/?a|none|نامشخص|ثبت نشده|مشخص نیست|ندارد)$/i.test(text) ||
-      copiesSourceText(text, contentValues)) return false;
-  const decorSpecificTerms = /دکور|چیدمان|میز|صندلی|مبل|پیشخوان|نورپردازی|رنگ|مصالح|چوب|پارچه|فلز|سکو|جایگاه|desk|chair|sofa|counter|wood|fabric|upholstery|metal|lighting|backdrop|set design|stage layout/i;
-  const genericProgrammeText = /برنامه تلویزیونی|television (?:program|show)|talk show|hosted by|comedian|cast members|میزبانی|کمدین|بازیگر|مجری|مهمان|از سال|شبکه|پخش/i;
-  if (genericProgrammeText.test(text) && !decorSpecificTerms.test(text)) return false;
-  if (/برنامه تلویزیونی.{0,100}(?:از سال|شبکه|پخش|میزبانی)|شبکه\s*NBC|از سال\s*\d{4}|hosted by|aired on|since 19\d{2}/i.test(text)) return false;
-  return true;
-}
 
 function aiUnavailableMessage(code: string) {
   if (code === 'AI_DEEPSEEK_KEY_MISSING') return 'کلید DeepSeek تنظیم نشده و سرویس جایگزین Workers AI نیز در دسترس نیست.';
@@ -209,7 +199,6 @@ export async function POST(request: NextRequest) {
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     const hasDecorImage = current.hasDecorImage === true;
-    const contentValues = [safeText(current.descriptionFa, 1600), safeText(current.summary, 1600)].filter(Boolean);
     const availableFields = FIELDS.filter(([key]) => {
       if (!safeText(current[key], 1600)) return false;
       // Existing decor values are never evidence for themselves. Keep them in
@@ -275,9 +264,9 @@ export async function POST(request: NextRequest) {
         /decor|studio|stage|set/i.test(key) && String(value).length >= 50 && decorEvidenceTextPattern.test(String(value))
       );
     const decorEvidenceSources = researchSources.filter(isDecorEvidenceSource);
-    const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600));
-    // Any populated decor text field or a non-empty decor gallery triggers review.
-    // Image presence alone proves only that an image is stored, not what it depicts.
+    // Existing form values and stored image files are review context only.
+    // A decor assessment is unlocked exclusively by an inspected source that
+    // explicitly describes this programme's studio or stage.
     const hasDecorEvidence = decorSourceEvidence;
     const explicitFormatLine = /^(?:format|programme format|program format|episode structure|قالب برنامه|فرمت برنامه|ساختار قسمت)\s*:/im;
     const explicitStructureDescription = /(?:episode|programme|program|قسمت|برنامه)\s+(?:is structured around|is divided into|consists of|follows a recurring sequence)|(?:recurring|regular|weekly)\s+(?:segments?|features?|items?)|(?:segments?|features?)\s+(?:include|included|such as)|(?:ترتیب|روند اجرای|ساختار قسمت|بخش‌های ثابت|بخش‌های تکرارشونده|آیتم‌های ثابت|مراحل اجرای)\s*(?:برنامه|قسمت|آن)?/i;
