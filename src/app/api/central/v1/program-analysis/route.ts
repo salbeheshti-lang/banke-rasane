@@ -595,7 +595,7 @@ export async function POST(request: NextRequest) {
       recommendations, fieldReviews, proposedFields,
       suggestions,
       warnings,
-      note: 'این تحلیل فقط بر اساس اطلاعات ثبت‌شده تولید شده است. هیچ فیلدی خودکار تغییر نکرده و ثبت پیشنهادها نیازمند تأیید مدیر یا ادمین است.',
+      note: 'پیشنهادهای تکمیل فیلدها بر پایه منابع پژوهشیِ پیوست‌شده‌اند؛ مقادیر فعلی فرم فقط برای ممیزی ثانویه استفاده شده‌اند. هیچ فیلدی خودکار تغییر نکرده و اعمال پیشنهادها نیازمند انتخاب و تأیید مدیر یا ادمین است.',
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
