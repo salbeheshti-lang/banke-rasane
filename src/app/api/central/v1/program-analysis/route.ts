@@ -318,7 +318,7 @@ export async function POST(request: NextRequest) {
     // Narrative claims may use only title-matched catalogue/primary-source text.
     // Search snippets and AI-generated discovery summaries are leads, not proof.
     const trustedProgrammeText = researchSources
-      .filter((source: any) => ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'wikidata', 'official_programme_page', 'official_broadcaster_page'].includes(source.type))
+      .filter((source: any) => ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'wikidata', 'official_programme_page', 'official_broadcaster_page', 'international_page_metadata'].includes(source.type))
       .map((source: any) => source.text).join('\n');
     const trustedNarrativeText = trustedProgrammeText;
     const hasDirectGuestEvidence = /\bguest(?:s| star| host)?\b|مهمان/i.test(trustedProgrammeText);
