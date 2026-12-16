@@ -1477,7 +1477,7 @@ export async function POST(request: NextRequest) {
 
       // 3) Decor artwork is resolved independently from programme artwork.
       if (isDecor) {
-        const decor = await fetchDecorImage(info.title || nameQuery, String(info.imdbUrl || '').match(/\\btt\\d+\\b/i)?.[0] || '');
+        const decor = await fetchDecorImage(info.title || nameQuery, String(info.imdbUrl || '').match(/\\btt\d+\b/i)?.[0] || '');
         if (decor) {
           info.decorImage = decor.url;
           info.decorImageSource = decor.sourceUrl;
@@ -1638,7 +1638,7 @@ export async function POST(request: NextRequest) {
         } catch { /* OMDb metadata is a fallback; preserve any IMDb page data. */ }
       }
       info.imdbUrl = 'https://www.imdb.com/title/' + imdbId + '/';
-      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(showName || info.title || ''), String(info.imdbUrl || url || '').match(/\\btt\\d+\\b/i)?.[0] || ''); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description;
+      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(showName || info.title || ''), String(info.imdbUrl || url || '').match(/\\btt\d+\b/i)?.[0] || ''); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description;
           info.decorImages = decor.images; } }
     }
     if (isWikipedia) {
@@ -1674,7 +1674,7 @@ export async function POST(request: NextRequest) {
         if (fallbackImage) { info.programImage = fallbackImage; info.image = fallbackImage; }
       }
       if (isDecor && !info.decorImage) {
-        const decor = await fetchDecorImage(String(showName || info.title || pageTitle || ''), String(info.imdbUrl || url || '').match(/\\btt\\d+\\b/i)?.[0] || '');
+        const decor = await fetchDecorImage(String(showName || info.title || pageTitle || ''), String(info.imdbUrl || url || '').match(/\\btt\d+\b/i)?.[0] || '');
         if (decor) {
           info.decorImage = decor.url;
           info.decorImageSource = decor.sourceUrl;
@@ -1711,7 +1711,7 @@ export async function POST(request: NextRequest) {
     // it ever reaches the editor form.
     const researchTitle = String(showName || info.title || '').trim();
     if (isDecor && !info.decorImage && researchTitle) {
-      const decor = await fetchDecorImage(researchTitle, String(info.imdbUrl || url || '').match(/\\btt\\d+\\b/i)?.[0] || '');
+      const decor = await fetchDecorImage(researchTitle, String(info.imdbUrl || url || '').match(/\\btt\d+\b/i)?.[0] || '');
       if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
