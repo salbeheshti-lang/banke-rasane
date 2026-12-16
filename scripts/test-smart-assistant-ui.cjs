@@ -18,6 +18,11 @@ assert.match(page, /const lookupCandidate = String\(form\.imdb \|\| form\.wikipe
 assert.match(page, /const isImageUrl =/, 'poster and cover URLs must be excluded from programme research');
 assert.match(page, /bankresaneh_program_analysis_cache_/, 'successful analysis results must be cached locally to avoid repeat model calls');
 assert.match(page, /sourceInfo: sourceInfo \|\| undefined/, 'programme analysis must receive validated research context');
+assert.match(page, /promptVersion: 'independent-field-research-v1'/, 'the independent research prompt must invalidate stale cached audits');
+assert.match(page, /programAnalysisPreview\.proposedFields/, 'the preview must display independent field proposals');
+assert.match(page, /applySelectedProgramProposals/, 'field proposals must be applied only through an explicit user action');
+assert.match(page, /selectedProgramProposalFields/, 'each proposed field must be individually selectable before applying');
+assert.match(page, /item\.sourceUrls/, 'each displayed proposal must expose its source links');
 assert.match(assistant, /payload\.length > 24000/, 'the endpoint must enforce a bounded research payload');
 assert.match(assistant, /evidenceFields\.has\(field\)/, 'the endpoint must reject suggestions without field-specific evidence');
 assert.match(assistant, /AI_QUOTA_EXCEEDED/, 'the endpoint must report quota exhaustion without a paid fallback');
