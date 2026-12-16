@@ -19,6 +19,11 @@ assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must
 assert.ok(discovery.includes('/images/search'), 'decor discovery must query image search, not only page-share posters');
 assert.ok(discovery.includes('metadata.murl'), 'image search must use the actual image URL');
 assert.ok(discovery.includes('metadata.purl'), 'image search must retain the publisher/source page URL');
+assert.ok(discovery.includes(String.raw`/<a\b[^>]*class=["'][^"']*\biusc\b`), 'Bing image cards must be matched with real word-boundary regexes');
+assert.ok(discovery.includes(String.raw`tag.match(/\bm=["']`), 'Bing image metadata attributes must be parsed with a real word-boundary regex');
+assert.ok(discovery.includes(String.raw`const decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b`), 'studio/set context must be checked using working word boundaries');
+assert.ok(discovery.includes(String.raw`const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b`), 'poster rejection must use working word boundaries');
+assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.raw`tag.match(/\\bm=`), 'image-search regular expressions must not contain accidentally double-escaped boundaries');
 
 const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
 assert.match(analysis, /international_page_metadata/, 'inspected title-matched pages must be eligible evidence for field analysis');
