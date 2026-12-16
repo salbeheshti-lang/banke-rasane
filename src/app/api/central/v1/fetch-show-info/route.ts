@@ -1093,6 +1093,8 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     `"${query}" episode format recurring segments programme structure`,
     `"${query}" television studio set design stage decor audience`,
     `"${query}" studio interior set materials colors audience seating capacity`,
+    `"${query}" filming locations office workplace homes houses properties interiors`,
+    `"${query}" production design interior architecture office real estate filming locations`,
   ];
   const webResults = await Promise.all(webQueries.map(async (searchQuery, queryIndex) => {
     const researchTopic = queryIndex === 5 ? 'format' : queryIndex >= 6 ? 'decor' : 'general';
@@ -1137,18 +1139,25 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     } catch { return []; }
   }));
   const searchLeads = webResults.flat().filter(Boolean);
-  for (const result of searchLeads) {
+  // Prioritize programme-environment research so general synopsis hits cannot
+  // crowd out the documentary sources needed by the decor-analysis pathway.
+  const orderedSearchLeads = [
+    ...searchLeads.filter((item: any) => item.topic === 'decor').slice(0, 12),
+    ...searchLeads.filter((item: any) => item.topic === 'format').slice(0, 4),
+    ...searchLeads.filter((item: any) => item.topic === 'general').slice(0, 4),
+  ];
+  for (const result of orderedSearchLeads) {
     pushSource(result);
-    if (sources.filter(source => source.type === 'international_web_search').length >= 8) break;
+    if (sources.filter(source => source.type === 'international_web_search').length >= 16) break;
   }
 
   // Inspect a small number of matching public pages, rather than treating a
   // search snippet as verified evidence. Only page metadata that independently
   // repeats the programme title and contains relevant programme context is kept.
   const pageCandidates = [...new Map([
-    ...searchLeads.filter((item: any) => item.topic === 'decor').slice(0, 4),
-    ...searchLeads.filter((item: any) => item.topic === 'format').slice(0, 4),
-    ...searchLeads.filter((item: any) => item.topic === 'general').slice(0, 4),
+    ...orderedSearchLeads.filter((item: any) => item.topic === 'decor').slice(0, 6),
+    ...orderedSearchLeads.filter((item: any) => item.topic === 'format').slice(0, 3),
+    ...orderedSearchLeads.filter((item: any) => item.topic === 'general').slice(0, 3),
   ].map((item: any) => [item.url, item])).values()].slice(0, 12);
   const inspectedPages = await Promise.all(pageCandidates.map(async (candidate: any) => {
     try {
@@ -1176,14 +1185,18 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
 
   // Prefer sources whose page metadata was actually read over search-result
   // snippets. This keeps the strongest evidence inside the assistant payload.
-  const prioritizedSources = [
+  const prioritizedSources = [...new Map([
+    ...sources.filter(source => source.topic === 'decor' && source.type !== 'international_web_search'),
+    ...sources.filter(source => source.topic === 'format' && source.type !== 'international_web_search'),
     ...sources.filter(source => source.type !== 'international_web_search'),
-    ...sources.filter(source => source.type === 'international_web_search'),
-  ];
+    ...sources.filter(source => source.topic === 'decor' && source.type === 'international_web_search'),
+    ...sources.filter(source => source.topic === 'format' && source.type === 'international_web_search'),
+    ...sources.filter(source => source.type === 'international_web_search' && source.topic === 'general'),
+  ].map(source => [source.url, source])).values()];
   facts.webSearchCount = String(sources.filter(source => ['international_web_search', 'ai_web_search'].includes(source.type)).length);
   facts.webSearchProvider = 'Bing RSS + TVmaze + Wikipedia + Wikidata';
   facts.researchScope = 'international_external_sources_only';
-  return { sources: prioritizedSources.slice(0, 10), facts };
+  return { sources: prioritizedSources.slice(0, 14), facts };
 }
 
 async function fetchCommonsFileDetails(fileTitle: string): Promise<{ image: string; sourceUrl: string; description: string; artist: string; date: string; license: string } | null> {
