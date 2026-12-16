@@ -5432,7 +5432,19 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
   const handleAutoFetch = async () => {
     const nameQuery = String(form.name || '').trim();
-    if (!String(fetchUrl || '').trim() && !nameQuery) {
+    const autoFetchUrl = String(fetchUrl || '').trim();
+    if (autoFetchUrl) {
+      try {
+        const parsed = new URL(autoFetchUrl);
+        const imageOnlyLink = /\.(?:jpe?g|png|webp|gif|avif|bmp|svg)$/i.test(parsed.pathname) ||
+          /\/(?:image|images|poster|posters|cover|covers)\//i.test(parsed.pathname);
+        if (imageOnlyLink) {
+          showToast('لینک کاور یا پوستر را در بخش تصویر برنامه وارد کنید؛ برای دریافت اطلاعات و ساختار، لینک IMDb یا ویکی‌پدیا را بدهید.');
+          return;
+        }
+      } catch { /* Invalid URLs are handled by the normal metadata resolver. */ }
+    }
+    if (!autoFetchUrl && !nameQuery) {
       showToast('برای دریافت خودکار، نام برنامه یا لینک IMDb/ویکی‌پدیا را وارد کنید.');
       return;
     }
