@@ -23,7 +23,8 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
     try {
       if (atob(payload).length > 9 * 1024 * 1024) return null;
     } catch { return null; }
-    return 'data:' + dataUrl[1].toLowerCase() + ';base64,' + payload;
+    // Workers AI vision inputs expect raw base64 bytes, not a data: URL.
+    return payload;
   }
   const mediaId = value.match(/\/api\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:[/?#]|$)/i)?.[1];
   if (!mediaId) return null;
@@ -33,7 +34,27 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
   if (!media || !/^image\/(?:jpeg|png|webp|gif|avif)$/i.test(media.mime_type) ||
       !Number.isSafeInteger(Number(media.size_bytes)) || Number(media.size_bytes) < 1 ||
       Number(media.size_bytes) > 20 * 1024 * 1024) return null;
-  return presignB2('GET', media.object_key, '', '', 300);
+  // Fetch the signed B2 object inside this Worker and pass image bytes to
+  // Moondream. Passing a presigned URL directly is unreliable because the
+  // model-side fetcher may not be able to access short-lived private URLs.
+  const signedUrl = await presignB2('GET', media.object_key, '', '', 300);
+  const response = await fetch(signedUrl, {
+    method: 'GET',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) return null;
+  const responseType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!/^image\/(?:jpeg|png|webp|gif|avif)$/.test(responseType)) return null;
+  const declaredLength = Number(response.headers.get('content-length') || 0);
+  if (declaredLength > 9 * 1024 * 1024) return null;
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (!bytes.length || bytes.length > 9 * 1024 * 1024) return null;
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+  }
+  return btoa(binary);
 }
 
 async function analyzeDecorImages(
@@ -74,7 +95,7 @@ async function analyzeDecorImages(
       if (/quota|429|401|403/i.test(message)) break;
     }
   }
-  return { analyses, warnings };
+  return { analyses, warnings: [...new Set(warnings)] };
 }
 const FIELDS = [
   ['name', 'نام برنامه'],
@@ -370,7 +391,7 @@ export async function POST(request: NextRequest) {
     const episodeSampleCount = Number(episodeSampleSource?.text.match(/Episodes in sample:\s*(\d+)/i)?.[1] || 0);
     const episodeSampleSeasonCount = Number(episodeSampleSource?.text.match(/Seasons represented in sample:\s*(\d+)/i)?.[1] || 0);
     const hasEpisodeSampleEvidence = episodeSampleCount >= 6 && episodeSampleSeasonCount >= 2;
-    const hasEpisodeStructureEvidence = researchSources.some((source: any) =>
+    const hasEpisodeStructureEvidence = hasEpisodeSampleEvidence || researchSources.some((source: any) =>
       (source.topic === 'format' || ['catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata', 'tv_catalogue', 'official_programme_page', 'official_broadcaster_page'].includes(source.type)) &&
       (explicitStructureDescription.test(source.text) || explicitSegmentLine.test(source.text))
     ) || explicitStructureDescription.test(researchFactText);
