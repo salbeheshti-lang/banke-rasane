@@ -116,7 +116,7 @@ assert.ok(page.includes('{u.phone ? <span dir="ltr">📱 {u.phone}</span>') && p
 assert.ok(page.includes("change_password: 'تغییر رمز عبور'") && page.includes("restore_show_field: 'بازیابی یک فیلد برنامه'"), 'Activity log labels password and field-restore events');
 assert.ok(imdbResolver.includes("imdbId.toLowerCase() === 'tt8596744'") && imdbResolver.includes("info.title = 'IMDb on the Scene - Interviews'"), 'IMDb tt8596744 resolves to the correct IMDb Originals interview series');
 assert.ok(imdbResolver.includes("info.summary = 'مجموعه مصاحبه‌های کوتاه IMDb Originals") && imdbResolver.includes("info.description = 'مجموعه‌ای آمریکایی از برنامه‌های کوتاه مصاحبه‌ای"), 'IMDb tt8596744 uses verified Persian description and a separate concise summary');
-assert.ok(page.includes("if (info.description && !updated.descriptionFa)") && !page.includes('if (!updated.summary) updated.summary = cleanDescription.substring(0, 200);') && page.includes('normalizeTitle(updated.summary) === normalizeTitle(info.country)'), 'Link import fills programme description but never copies it or origin country into decor summary');
+assert.ok(page.includes("if (info.description && !updated.descriptionFa)") && !page.includes('if (!updated.summary) updated.summary = cleanDescription.substring(0, 200);') && page.includes('normalizeComparableText(updated.summary) === normalizeComparableText(info.country)'), 'Link import fills programme description but never copies it or origin country into decor summary');
 const autoFetchStart = page.indexOf('const handleAutoFetch');
 const autoFetchEnd = page.indexOf('const handleSubmit', autoFetchStart);
 const autoFetchBlock = page.slice(autoFetchStart, autoFetchEnd);
