@@ -39,6 +39,9 @@ jobs:
       - name: Test programme structure classification from source evidence
         run: bun run test:program-structure
 
+      - name: Test decor image discovery and poster separation
+        run: bun run test:decor-image-discovery
+
       - name: Test central-server selection, validation and fallback
         run: bun run test:central-server
 
