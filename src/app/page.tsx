@@ -5371,20 +5371,25 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const buildAssistantSourceInfo = (info: any, sourceUrl: string) => {
     // Prioritize structured records so search snippets cannot crowd them out.
     const sourcePriority: Record<string, number> = {
-      imdb_title_metadata: 0, omdb_title_metadata: 1, tv_catalogue: 2,
-      wikipedia: 3, wikidata: 4, international_page_reader: 5,
-      international_page_metadata: 6, wikimedia_commons_decor: 7,
-      ai_web_search: 8, international_web_search: 9,
+      international_decor_image_candidate: 0, wikimedia_commons_decor: 1,
+      international_page_metadata: 2, tv_catalogue: 3, imdb_title_metadata: 4,
+      omdb_title_metadata: 5, wikipedia: 6, wikidata: 7,
+      international_page_reader: 8, tvmaze_episode_sample: 9,
+      ai_web_search: 10, international_web_search: 11,
     };
+    const sourceRank = (source: any) =>
+      source?.topic === 'decor' ? -2 :
+      source?.topic === 'format' ? -1 :
+      (sourcePriority[String(source?.type || '')] ?? 50);
     const rankedSources = Array.isArray(info?.research?.sources)
-      ? [...info.research.sources].sort((a: any, b: any) =>
-          (sourcePriority[String(a?.type || '')] ?? 50) - (sourcePriority[String(b?.type || '')] ?? 50))
+      ? [...info.research.sources].sort((a: any, b: any) => sourceRank(a) - sourceRank(b))
       : [];
-    const sources = rankedSources.slice(0, 8).map((source: any) => ({
+    const sources = rankedSources.slice(0, 10).map((source: any) => ({
       type: String(source?.type || 'unknown').slice(0, 80),
+      topic: String(source?.topic || '').slice(0, 40),
       url: String(source?.url || '').slice(0, 1500),
       title: String(source?.title || '').slice(0, 300),
-      text: String(source?.text || '').slice(0, 2200),
+      text: String(source?.text || '').slice(0, 3000),
     }));
     const rawFacts = info?.research?.facts && typeof info.research.facts === 'object'
       ? Object.entries(info.research.facts).slice(0, 16)
@@ -5420,6 +5425,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       url: selectedUrl,
       sourceUrl: selectedUrl,
       facts,
+      decorSearchRequested: info?.decorSearchRequested === true,
       research: { sources },
     };
     // Keep source context below the API payload ceiling even when a show has
@@ -5462,7 +5468,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
+        body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: canAnalyzeDecor(form) }),
       });
       const metadataDurationMs = Date.now() - metadataStartedAt;
       const data = await res.json().catch(() => ({}));
@@ -5522,7 +5528,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // decorImage belongs in the decor gallery; otherwise keep it visible on
       // archive cards by storing it in programImages.
       const hasDecorGalleryCandidates = Array.isArray(info.decorImages) && info.decorImages.length > 0;
-      const isDecorArtwork = !info.programImage && !!info.decorImage && hasDecor(form) && !hasDecorGalleryCandidates;
+      const isDecorArtwork = !info.programImage && !!info.decorImage && canAnalyzeDecor(form) && !hasDecorGalleryCandidates;
       // If the metadata parser did not expose an image, pass the original page URL
       // to the image resolver. It can extract og:image/twitter:image or use the
       // provider-specific Wikipedia/Commons/IMDb resolver. Never do this for a
@@ -5617,7 +5623,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
       // Import every verified decor candidate into the decor gallery.
       // Keep the programme poster separate and respect the eight-image limit.
-      if (hasDecor(form)) {
+      if (canAnalyzeDecor(form)) {
         const decorCandidates = Array.isArray(info.decorImages)
           ? info.decorImages
           : (info.decorImage ? [{ url: info.decorImage }] : []);
@@ -5709,13 +5715,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           lookupUrl === String((sourceInfo as any)?.imdbUrl || '') ||
           lookupUrl === String((sourceInfo as any)?.wikipediaUrl || '')) &&
         (!requestedTitle || requestedTitle.toLowerCase() === cachedTitle.toLowerCase()) &&
-        cachedIdentityVerified;
+        cachedIdentityVerified &&
+        (!canAnalyzeDecor(form) || (sourceInfo as any)?.decorSearchRequested === true);
       if (!Array.isArray(existingSources) || existingSources.length === 0 || !sourceContextMatches) {
         const lookupResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
           method: 'POST',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ url: lookupUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
+          body: JSON.stringify({ url: lookupUrl, category: form.category, showName: form.name, isDecor: canAnalyzeDecor(form) }),
         });
         if (await confirmSessionExpiry(lookupResponse)) return;
         const lookupData = await lookupResponse.json().catch(() => ({}));
@@ -5731,8 +5738,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         category: form.category, source: form.source, country: form.country,
         style: form.style, layout: form.layout, elements: form.elements,
         materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
+        hasDecorImage: canAnalyzeDecor(form) && Array.isArray(form.images) && form.images.length > 0,
       };
-      const cachePayload = JSON.stringify({ promptVersion: 'independent-field-research-v1', current: analysisCurrent, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const cachePayload = JSON.stringify({ promptVersion: 'independent-field-research-v2', current: analysisCurrent, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
