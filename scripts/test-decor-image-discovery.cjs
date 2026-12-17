@@ -6,6 +6,8 @@ const { readFileSync } = require('node:fs');
 const route = readFileSync('src/app/api/central/v1/fetch-show-info/route.ts', 'utf8');
 const legacyRoute = readFileSync('src/app/api/fetch-show-info/route.ts', 'utf8');
 const page = readFileSync('src/app/page.tsx', 'utf8');
+const mediaImportRoute = readFileSync('src/app/api/central/v1/media/import-image/route.ts', 'utf8');
+const attributionMigration = readFileSync('migrations/0015_media_attributions.sql', 'utf8');
 
 const start = route.indexOf('async function fetchDecorImage(');
 const end = route.indexOf('\n/**\n * Collect independent', start);
@@ -139,3 +141,10 @@ assert.match(page, /candidate\.creator/, 'the decor review UI exposes image crea
 assert.match(page, /candidate\.licenseStatus === 'reusable'/, 'the manual approval action is restricted to reusable discovered images');
 assert.match(page, /autoReviewedCandidates\.current\.add\(nextLicensedCandidate\.url\)/, 'reusable licensed candidates are automatically sent for visual verification');
 assert.match(page, /void reviewPendingCandidate\(nextLicensedCandidate\)/, 'licensed candidates are automatically stored only after the visual classifier confirms decor');
+assert.match(mediaImportRoute, /normalizeImageAttribution/, 'the media API independently validates attribution instead of trusting browser-supplied license status');
+assert.match(mediaImportRoute, /INSERT INTO media_attributions/, 'source and license metadata are persisted with the imported media object');
+assert.match(mediaImportRoute, /ON CONFLICT\(media_id, source_url\)/, 're-importing the same image source updates its attribution without duplicating rows');
+assert.match(mediaImportRoute, /(?:NC|ND)/, 'non-commercial and no-derivatives licenses are not automatically accepted');
+assert.match(page, /attribution: candidate\.discovered && candidate\.licenseStatus === 'reusable'/, 'the browser submits the full source attribution only for explicitly reusable discovered images');
+assert.match(attributionMigration, /CREATE TABLE IF NOT EXISTS media_attributions/, 'D1 has a durable attribution table for imported decor images');
+assert.match(attributionMigration, /UNIQUE\(media_id, source_url\)/, 'each image can retain multiple distinct source attributions without duplicate records');
