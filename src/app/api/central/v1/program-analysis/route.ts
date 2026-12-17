@@ -435,6 +435,8 @@ function hasUnsupportedDecorClaim(value: string): boolean {
 
 
 function aiUnavailableMessage(code: string) {
+  if (code === 'AI_DEEPSEEK_QUOTA_EXCEEDED') return 'اعتبار یا سهمیه حساب DeepSeek کافی نیست (HTTP 402/429). برای جلوگیری از نمایش تحلیل ضعیف‌تر، مدل جایگزین اجرا نشد؛ اعتبار حساب DeepSeek را بررسی کنید و دوباره تلاش کنید.';
+  if (code === 'AI_DEEPSEEK_AUTH_FAILED') return 'کلید DeepSeek معتبر نیست یا مجوز دسترسی ندارد؛ مدل جایگزین اجرا نشد. کلید DEEPSEEK_API_KEY را در Worker QA بررسی کنید.';
   if (code === 'AI_WORKERS_BINDING_MISSING') return 'اتصال Cloudflare Workers AI در محیط مرکزی فعال نیست؛ Binding با نام AI را در تنظیمات Worker بررسی کنید.';
   if (code === 'AI_WORKERS_AI_QUOTA_EXCEEDED') return 'سهمیهٔ فعلی Cloudflare Workers AI در دسترس نیست؛ پس از بازیابی سهمیه دوباره تلاش کنید. اطلاعات فرم تغییر نکرد.';
   if (code === 'AI_WORKERS_AI_TIMEOUT') return 'پاسخ Cloudflare Workers AI در مهلت مقرر نرسید؛ دوباره تلاش کنید. اطلاعات فرم تغییر نکرد.';
@@ -480,7 +482,15 @@ async function requestAI(
     } catch (error) {
       const details = error instanceof Error ? error.message : String(error);
       if (!deepSeekFailure) deepSeekFailure = details;
-      console.error('[program-analysis] DeepSeek primary request failed; trying Cloudflare fallback', deepSeekFailure.slice(0, 240));
+      console.error('[program-analysis] DeepSeek primary request failed', deepSeekFailure.slice(0, 240));
+      // Never disguise a billing/quota or authentication failure as a successful
+      // lower-quality Llama analysis. Surface an actionable error instead.
+      if (/HTTP 402|HTTP 429|insufficient[_ ]balance|quota|billing|payment/i.test(deepSeekFailure)) {
+        throw new Error('AI_DEEPSEEK_QUOTA_EXCEEDED');
+      }
+      if (/HTTP 401|HTTP 403|unauthorized|invalid.*api.?key/i.test(deepSeekFailure)) {
+        throw new Error('AI_DEEPSEEK_AUTH_FAILED');
+      }
     }
   }
 
@@ -1209,7 +1219,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'کلید DeepSeek در محیط اجرای Cloudflare برای مسیر تحلیل تنظیم نشده است. کلید را با نام DEEPSEEK_API_KEY یا DEEPSEEK_KEY در Worker مربوط به QA ثبت کنید.', code: message, provider: 'none' },
         { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
     }
-    if (message === 'AI_WORKERS_BINDING_MISSING' || message === 'AI_WORKERS_AI_QUOTA_EXCEEDED') {
+    if (message === 'AI_DEEPSEEK_QUOTA_EXCEEDED' || message === 'AI_DEEPSEEK_AUTH_FAILED' || message === 'AI_WORKERS_BINDING_MISSING' || message === 'AI_WORKERS_AI_QUOTA_EXCEEDED') {
       return NextResponse.json({ error: aiUnavailableMessage(message), code: message, provider: 'none' },
         { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
     }
