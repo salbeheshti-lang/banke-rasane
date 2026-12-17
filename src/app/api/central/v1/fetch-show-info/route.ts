@@ -891,6 +891,8 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           Array.isArray(show.genres) && show.genres.length ? 'Genres: ' + show.genres.join(', ') : '',
           show.premiered ? 'Premiered: ' + show.premiered : '',
           show.ended ? 'Ended: ' + show.ended : '',
+          show.status ? 'Status: ' + show.status : '',
+          show.averageRuntime || show.runtime ? 'Runtime: ' + (show.averageRuntime || show.runtime) + ' minutes' : '',
           network ? 'Network/platform: ' + network : '',
           show.officialSite ? 'Official site: ' + show.officialSite : '',
         ].filter(Boolean);
