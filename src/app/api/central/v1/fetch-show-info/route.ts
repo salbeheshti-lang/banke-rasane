@@ -1700,7 +1700,10 @@ export async function POST(request: NextRequest) {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
       const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
-      const decor = await fetchDecorImage(decorTitle, imdbId, { ...decorSearchContext, titleAliases: [decorTitle] });
+      const decor = await fetchDecorImage(decorTitle, imdbId, {
+        ...decorSearchContext,
+        titleAliases: [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])])].slice(0, 5),
+      });
       if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
