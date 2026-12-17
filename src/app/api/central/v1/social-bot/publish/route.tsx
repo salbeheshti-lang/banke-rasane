@@ -76,9 +76,15 @@ async function fetchSafeImage(value: string): Promise<{ bytes: Uint8Array; mime:
   }
 }
 async function fetchB2Image(db: NonNullable<Awaited<ReturnType<typeof import('@/lib/central-d1').getCentralDatabase>>>, idOrKey: string) {
-  const media = await db.prepare("SELECT object_key, mime_type, size_bytes FROM media_objects WHERE (id = ? OR object_key = ?) AND media_type IN ('image','images') AND deleted_at IS NULL LIMIT 1")
-    .bind(idOrKey, idOrKey).first<{ object_key: string; mime_type: string; size_bytes: number }>();
+  const media = await db.prepare("SELECT id, object_key, mime_type, size_bytes FROM media_objects WHERE (id = ? OR object_key = ?) AND media_type IN ('image','images') AND deleted_at IS NULL LIMIT 1")
+    .bind(idOrKey, idOrKey).first<{ id: string; object_key: string; mime_type: string; size_bytes: number }>();
   if (!media || media.size_bytes <= 0 || media.size_bytes > MAX_SOURCE_IMAGE_BYTES || !IMAGE_MIMES.has(media.mime_type)) return null;
+  const internalOnlyAttribution = await db.prepare(
+    "SELECT 1 FROM media_attributions WHERE media_id = ? AND license_name = 'UNKNOWN — internal archive only; not licensed for redistribution' LIMIT 1",
+  ).bind(media.id).first();
+  // Internal-only reference images may remain in the decor archive, but they
+  // must never be published as a public programme cover.
+  if (internalOnlyAttribution) return null;
   const signed = await presignB2('GET', media.object_key, '', '', 120);
   const response = await fetch(signed, { signal: AbortSignal.timeout(12000), cache: 'no-store' }).catch(() => null);
   const bytes = response ? await readBounded(response, MAX_SOURCE_IMAGE_BYTES) : null;
