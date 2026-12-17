@@ -1024,6 +1024,47 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
         if (show.status) facts.tvmazeStatus = String(show.status);
         if (show.averageRuntime || show.runtime) facts.tvmazeRuntime = String(show.averageRuntime || show.runtime) + ' دقیقه';
 
+        // Credits are fetched only after the TVmaze record has matched the
+        // supplied IMDb identifier (or a unique exact title when no ID exists).
+        // Keep host/presenter roles separate from ordinary cast members.
+        try {
+          const [castResponse, crewResponse] = await Promise.all([
+            fetchRetry('https://api.tvmaze.com/shows/' + encodeURIComponent(String(show.id)) + '/cast', {
+              headers: { 'User-Agent': UA, 'Accept': 'application/json' }, signal: AbortSignal.timeout(8000),
+            }, 1),
+            fetchRetry('https://api.tvmaze.com/shows/' + encodeURIComponent(String(show.id)) + '/crew', {
+              headers: { 'User-Agent': UA, 'Accept': 'application/json' }, signal: AbortSignal.timeout(8000),
+            }, 1),
+          ]);
+          const castPayload = castResponse?.ok ? await castResponse.json() : [];
+          const crewPayload = crewResponse?.ok ? await crewResponse.json() : [];
+          const castNames = [...new Set((Array.isArray(castPayload) ? castPayload : [])
+            .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean))].slice(0, 40);
+          const crewItems = Array.isArray(crewPayload) ? crewPayload : [];
+          const directorNames = [...new Set(crewItems
+            .filter((item: any) => /director/i.test(String(item?.type || '')))
+            .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean))].slice(0, 20);
+          const hostNames = [...new Set(crewItems
+            .filter((item: any) => /host|presenter/i.test(String(item?.type || '')))
+            .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean))].slice(0, 20);
+          if (castNames.length) facts.tvmazeCast = castNames.join(', ');
+          if (directorNames.length) facts.tvmazeDirectors = directorNames.join(', ');
+          if (hostNames.length) facts.tvmazeHosts = hostNames.join(', ');
+          if (castNames.length || directorNames.length || hostNames.length) {
+            const creditLines = [
+              castNames.length ? 'Cast: ' + castNames.join(', ') : '',
+              directorNames.length ? 'Director: ' + directorNames.join(', ') : '',
+              hostNames.length ? 'Host: ' + hostNames.join(', ') : '',
+            ].filter(Boolean);
+            pushSource({
+              type: 'tv_catalogue', language: 'en', title: String(show.name || query) + ' — credits',
+              url: String(show.url), domain: 'tvmaze.com',
+              text: ['Exact IMDb ID match: ' + (expectedId || 'unique exact title'), ...creditLines].join('\\n').slice(0, 3500),
+              evidenceNote: 'Cast and crew roles from the exact-matched TVmaze programme record; only explicitly labelled Director/Host/Presenter roles are mapped to those fields.',
+            });
+          }
+        } catch { /* credit catalogue is optional; retain other structured facts */ }
+
         // Episode-level structure is accepted only when the TVmaze record carries
         // the exact IMDb ID supplied by the user. Title-only matches never reach here.
         const matchedExternalImdb = String(show?.externals?.imdb || '').trim().toLowerCase();
