@@ -5569,6 +5569,19 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         updated.descriptionFa = cleanDescription;
       }
       if (info.country && !updated.country) updated.country = info.country;
+      if (info.source && !String(updated.source || '').trim()) updated.source = normalizePersianDisplay(String(info.source));
+      if (info.summary && !String(updated.summary || '').trim()) updated.summary = normalizePersianDisplay(String(info.summary));
+      const splitImportedTags = (value: unknown): string[] => {
+        const values = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,،;؛|\\n]+/) : [];
+        return [...new Set(values.map(item => normalizePersianDisplay(String(item || '').trim())).filter(Boolean))].slice(0, 24);
+      };
+      const incomingTopics = splitImportedTags(info.topicTags || info.imdbGenres || info.genres ||
+        (info.research as any)?.facts?.tvmazeGenres || (info.research as any)?.facts?.wikidataGenres);
+      if ((!Array.isArray(updated.topicTags) || updated.topicTags.length === 0) && incomingTopics.length) updated.topicTags = incomingTopics;
+      const incomingPurposes = splitImportedTags(info.purposeTags);
+      if ((!Array.isArray(updated.purposeTags) || updated.purposeTags.length === 0) && incomingPurposes.length) updated.purposeTags = incomingPurposes;
+      const incomingFeatures = splitImportedTags(info.featureTags);
+      if ((!Array.isArray(updated.featureTags) || updated.featureTags.length === 0) && incomingFeatures.length) updated.featureTags = incomingFeatures;
       if (info.country && updated.summary && normalizeComparableText(updated.summary) === normalizeComparableText(info.country)) updated.summary = '';
       // Import complete date spans (e.g. 2010–2018 or 2010–اکنون), not just
       // the first year. Keep curated values untouched.
@@ -5811,10 +5824,33 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         normalizeComparableText(form.summary) === normalizeComparableText(form.country);
       if (summaryIsCountry) setForm(current => ({ ...current, summary: '' }));
       const analysisCurrent = {
-        name: form.name, descriptionFa: form.descriptionFa, summary: summaryIsCountry ? '' : form.summary, format: form.format,
-        category: form.category, source: form.source, country: form.country,
-        style: form.style, layout: form.layout, elements: form.elements,
-        colors: form.colors, decorSummary: form.decorSummary,
+        name: form.name,
+        descriptionFa: form.descriptionFa,
+        summary: summaryIsCountry ? '' : form.summary,
+        format: form.format,
+        category: form.category,
+        source: form.source,
+        country: form.country,
+        topicTags: form.topicTags || [],
+        purposeTags: form.purposeTags || [],
+        featureTags: form.featureTags || [],
+        releaseYear: form.releaseYear || '',
+        runtime: form.runtime || '',
+        broadcastStatus: form.broadcastStatus || '',
+        keyCredits: form.keyCredits || { cast: [], directors: [], hosts: [] },
+        operationalCapacity: form.operationalCapacity || '',
+        size: form.size,
+        viewers: form.viewers,
+        style: form.style,
+        layout: form.layout,
+        elements: form.elements,
+        materials: form.materials,
+        effects: form.effects,
+        lighting: form.lighting,
+        colors: form.colors,
+        decorSummary: form.decorSummary,
+        hasProgramImage: Array.isArray(form.programImages) && form.programImages.length > 0,
+        programImageCount: Array.isArray(form.programImages) ? form.programImages.length : 0,
         hasDecorImage: canAnalyzeDecor(form) && Array.isArray(form.images) && form.images.length > 0,
         decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [],
       };
@@ -5835,7 +5871,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           else selectedAnalysisModel = settingsData.deepSeekModel;
         } catch { canUseAnalysisCache = false; }
       }
-      const cachePayload = JSON.stringify({ promptVersion: 'deepseek-primary-field-research-v8-shared-model-cache', selectedAnalysisModel, current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const cachePayload = JSON.stringify({ promptVersion: 'deepseek-primary-field-research-v9-complete-form-metadata', selectedAnalysisModel, current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
