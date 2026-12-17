@@ -25,10 +25,10 @@ assert.match(page, /sourceInfo: sourceInfo \|\| undefined/, 'programme analysis 
 assert.match(page, /researchVersion: 'documentary-decor-v4-production-design-sources'/, 'old source bundles are refreshed to fetch documentary decor evidence and licensing metadata');
 assert.match(page, /promptVersion: 'deepseek-primary-field-research-v7-cache-provider-isolated'/, 'provider and licensing changes must invalidate stale cached audits');
 assert.match(page, /programAnalysisPreview\.proposedFields/, 'the preview must display independent field proposals');
-assert.match(page, /updated\\.releaseYear =/, 'automatic import must preserve a complete production-year span');
-assert.match(page, /updated\\.keyCredits =/, 'automatic import must fill the nested cast, director and presenter fields');
+assert.ok(page.includes('updated.releaseYear ='), 'automatic import must preserve a complete production-year span');
+assert.ok(page.includes('updated.keyCredits ='), 'automatic import must fill the nested cast, director and presenter fields');
 assert.match(programAnalysis, /structuredMetadataProposals/, 'analysis must generate deterministic field proposals from structured source metadata');
-assert.match(programAnalysis, /field: 'keyCredits\\.cast'/, 'structured actor and participant metadata must map to the content section');
+assert.ok(programAnalysis.includes("field: 'keyCredits.cast'"), 'structured actor and participant metadata must map to the content section');
 assert.match(programAnalysis, /field: 'releaseYear'/, 'structured year metadata must map to the production-year field');
 assert.match(page, /applyProgramAnalysisSection/, 'field proposals must be applied through an explicit per-section user action');
 assert.match(page, /sectionFields: Record<typeof section, string\[\]\>/, 'each section apply action must be restricted to its corresponding form fields');
