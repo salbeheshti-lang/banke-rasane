@@ -6589,6 +6589,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           title="تصاویر دکور و استودیو"
           imageKind="decor"
           discoveredCandidates={discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') + ':' + String(form.name || '') ? discoveredDecorCandidates.items : []}
+          allowInternalArchiveApproval={currentUser?.role === 'manager'}
           images={form.images || []}
           onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
           programLogo={form.programLogo || ''}
@@ -6882,7 +6883,7 @@ function ProgramAIEngineStatus() {
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata, onMoveToProgramGallery, discoveredCandidates = [] }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata, onMoveToProgramGallery, discoveredCandidates = [], allowInternalArchiveApproval = false }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
@@ -6896,6 +6897,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   onMetadata?: (info: Record<string, string>) => void;
   onMoveToProgramGallery?: (imageReference: string) => boolean;
   discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string }>;
+  allowInternalArchiveApproval?: boolean;
 }) {
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
@@ -7147,10 +7149,60 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     }
   };
 
+  const approveInternalArchiveCandidate = async (candidate: PendingDecorCandidate) => {
+    if (!allowInternalArchiveApproval || checkingCandidate) return;
+    if (imagesRef.current.length >= MAX_IMAGES && !imagesRef.current.includes(candidate.mediaRef || candidate.url)) {
+      showToast('گالری دکور پر است؛ ابتدا یک تصویر را حذف کنید.');
+      return;
+    }
+    const sourceUrl = candidate.sourceUrl || candidate.url;
+    if (!/^https:\/\//i.test(sourceUrl)) {
+      showToast('صفحهٔ منبع معتبر برای ثبت داخلی این تصویر موجود نیست.');
+      return;
+    }
+    setCheckingCandidate(candidate.url);
+    try {
+      const response = await fetchWithSessionRecovery('/api/central/v1/media/import-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          url: candidate.url,
+          attribution: {
+            sourceUrl,
+            license: 'UNKNOWN — internal archive only; not licensed for redistribution',
+            licenseUrl: candidate.licenseUrl || '',
+            creator: candidate.creator || '',
+            date: candidate.date || '',
+          },
+        }),
+        cache: 'no-store',
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      const mediaReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
+        ? payload.mediaUrl : '';
+      if (!response.ok || !mediaReference) throw new Error(payload.error || 'ثبت داخلی تصویر در فضای مرکزی ناموفق بود');
+      const current = imagesRef.current;
+      if (!current.includes(mediaReference)) {
+        const nextImages = [...current, mediaReference];
+        imagesRef.current = nextImages;
+        onChange(nextImages);
+      }
+      setPendingCandidates((previous) => previous.map((item) => item.url === candidate.url
+        ? { ...item, mediaRef: mediaReference, status: 'approved_internal', label: 'تأیید مدیر؛ فقط آرشیو داخلی' }
+        : item));
+      showToast('تصویر با تأیید مدیر در گالری دکور ذخیره شد؛ مجوز بازنشر عمومی ندارد و برای انتشار اجتماعی استفاده نخواهد شد.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'ثبت داخلی تصویر ناموفق بود.');
+    } finally {
+      setCheckingCandidate('');
+    }
+  };
+
   const reviewPendingCandidate = async (candidate: PendingDecorCandidate) => {
     if (checkingCandidate) return;
     if (candidate.discovered && candidate.licenseStatus !== 'reusable') {
-      showToast('مجوز بازنشر این تصویر تأیید نشده است؛ فقط پیش‌نمایش مجاز است و تصویر در فضای رسانه یا گالری ذخیره نمی‌شود.');
+      showToast('برای ذخیرهٔ این تصویر، مدیر باید گزینهٔ «تأیید مدیر و ثبت داخلی» را انتخاب کند؛ این تأیید مجوز بازنشر عمومی ایجاد نمی‌کند.');
       return;
     }
     setCheckingCandidate(candidate.url);
@@ -7464,11 +7516,20 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                   {candidate.licenseUrl && <a href={candidate.licenseUrl} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#a7f3d0' }}>مشاهده متن مجوز</a>}
                   {candidate.details && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>{candidate.details}</p>}
                   <div className="flex flex-wrap gap-2">
-                    {candidate.discovered && candidate.licenseStatus !== 'reusable'
-                      ? <span className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#fcdba5' }}>مجوز نامشخص</span>
-                      : <button type="button" onClick={() => reviewPendingCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.2)', color: '#d8ffff' }}>
-                          {checkingCandidate === candidate.url ? 'در حال بررسی…' : candidate.mediaRef ? 'بررسی دوباره' : 'بررسی نوع تصویر'}
-                        </button>}
+                    {candidate.discovered && candidate.licenseStatus !== 'reusable' ? (
+                      <>
+                        <span className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#fcdba5' }}>مجوز نامشخص؛ بازنشر عمومی ممنوع</span>
+                        {allowInternalArchiveApproval && candidate.status !== 'approved_internal' && (
+                          <button type="button" onClick={() => approveInternalArchiveCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.22)', color: '#ffe4f1' }}>
+                            {checkingCandidate === candidate.url ? 'در حال ثبت…' : 'تأیید مدیر و ثبت داخلی'}
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button type="button" onClick={() => reviewPendingCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.2)', color: '#d8ffff' }}>
+                        {checkingCandidate === candidate.url ? 'در حال بررسی…' : candidate.mediaRef ? 'بررسی دوباره' : 'بررسی نوع تصویر'}
+                      </button>
+                    )}
                     {candidate.mediaRef && candidate.status === 'program' && onMoveToProgramGallery && (
                       <button type="button" onClick={() => moveCandidateToProgramGallery(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(56,169,177,0.20)', color: '#d8ffff' }}>انتقال به تصاویر برنامه</button>
                     )}
