@@ -1756,6 +1756,7 @@ const server = Bun.serve({
         let imageBytes = null;
         let imageMime = 'image/jpeg';
         let imageUrl = '';
+        let coverSource = rows.length === 1 ? 'default-no-programme-image' : 'text-only';
         let videoBytes = null;
         let videoUrl = '';
         if (rows.length === 1) {
@@ -1767,10 +1768,13 @@ const server = Bun.serve({
           const isImageSource = value => typeof value === 'string' && (/^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value) || (() => {
             try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
           })());
-          const imageCandidates = [
-            ...(Array.isArray(programImages) ? [...programImages].reverse().filter(isImageSource) : []),
-            ...(show.decor_included !== 1 && Array.isArray(legacyImages) ? [...legacyImages].reverse().filter(isImageSource) : []),
-          ];
+          const programImageCandidates = Array.isArray(programImages)
+            ? programImages.filter(isImageSource).map(value => ({ value, source: 'program_images' }))
+            : [];
+          const legacyImageCandidates = show.decor_included !== 1 && Array.isArray(legacyImages)
+            ? legacyImages.filter(isImageSource).map(value => ({ value, source: 'legacy_images' }))
+            : [];
+          const imageCandidates = [...programImageCandidates, ...legacyImageCandidates];
           const decodeImageDataUrl = value => {
             const match = typeof value === 'string' ? value.match(/^data:(image\/(?:jpeg|png|webp|gif|avif));base64,([A-Za-z0-9+/=\r\n]+)$/i) : null;
             if (!match) return null;
@@ -1779,7 +1783,8 @@ const server = Bun.serve({
           };
           // Try every saved image from newest to oldest. A stale first URL or
           // missing B2 object must not hide an older valid programme photo.
-          for (const selectedImage of imageCandidates) {
+          for (const candidate of imageCandidates) {
+            const selectedImage = candidate.value;
             try {
               if (selectedImage.startsWith('data:')) {
                 const decoded = decodeImageDataUrl(selectedImage);
@@ -1797,7 +1802,7 @@ const server = Bun.serve({
                 if (decoded) { imageBytes = decoded.bytes; imageMime = decoded.mime; }
               }
             } catch { /* try the next saved image reference */ }
-            if (imageBytes) break;
+            if (imageBytes) { coverSource = candidate.source; break; }
           }
           // If a preferred programme-image reference is stale or cannot be decoded,
           // still try the persisted binary artwork before generating the fallback cover.
@@ -1805,7 +1810,17 @@ const server = Bun.serve({
             imageBytes = Buffer.from(show.image_data);
             imageMime = String(show.image_mime || 'image/jpeg');
             if (imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
+            if (imageBytes) coverSource = 'legacy-image-data';
           }
+
+          // A saved programme image reference must never silently turn into the
+          // no-image template. Stop publication when all saved references fail.
+          if (!imageBytes && (imageCandidates.length > 0 || Boolean(show.image_data))) {
+            publishStage = 'resolve-programme-artwork';
+            markAuditFailure('saved programme artwork could not be loaded; no-image fallback refused');
+            return json({ error: 'تصویر ثبت‌شدهٔ برنامه دریافت نشد؛ برای جلوگیری از ارسال کاور اشتباه، انتشار متوقف شد' }, 502, req);
+          }
+          if (!imageBytes) coverSource = 'default-no-programme-image';
 
           // A single selected programme always gets a branded image:
           // use its artwork when present, otherwise create an emerald fallback
@@ -1960,7 +1975,7 @@ const server = Bun.serve({
           : [result.result?.message_id].filter(Number.isSafeInteger);
         try {
           db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
-            .run('publish_social_post', 'platform=' + platform + '; destination=' + credential.chat_id + '; shows=' + showNums.join(',') + '; method=' + methodName + '; image=' + hasImage + '; video=' + hasVideo + '; messageIds=' + messageIds.join(','), auditId);
+            .run('publish_social_post', 'platform=' + platform + '; destination=' + credential.chat_id + '; shows=' + showNums.join(',') + '; method=' + methodName + '; image=' + hasImage + '; coverSource=' + coverSource + '; video=' + hasVideo + '; messageIds=' + messageIds.join(','), auditId);
         } catch { /* the pre-send audit entry still records the action */ }
         return json({ ok: true, method: methodName, messageIds, destination, platform }, req);
       } catch (error) {
