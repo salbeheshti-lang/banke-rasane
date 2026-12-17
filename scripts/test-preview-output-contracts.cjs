@@ -37,8 +37,11 @@ const centralMediaAudit = read('src/app/api/central/v1/media/audit/route.ts');
 const videoClient = read('src/lib/video-transcode-client.ts');
 const centralB2 = read('src/lib/central-b2.ts');
 const media = centralMediaImport;
+const packageJson = read('package.json');
+const bunLock = read('bun.lock');
 
 assert.ok(reportCategory.includes('0-9۰-۹٠-٩') && reportCategory.includes("split('|')"), 'Shared report cleaner strips all numeral systems from each category segment');
+assert.ok(!packageJson.includes('z-ai-web-dev-sdk') && !bunLock.includes('z-ai-web-dev-sdk') && !imdbResolver.includes('ZAI.create()') && !centralMetadata.includes('ZAI.create()'), 'No runtime package, lockfile, legacy metadata route or central metadata route depends on Z AI');
 assert.ok(pdfClient.includes('cleanReportCategory') && pdfClient.includes('cleanCategory(show.category)'), 'Browser PDF detailed rows use the shared category cleaner');
 assert.ok(pdfRoute.includes('cleanReportCategory'), 'Server PDF uses the shared category cleaner for summaries and detail rows');
 assert.ok(socialText.includes('0-9۰-۹٠-٩'), 'Social captions strip all category numeral systems');
@@ -161,7 +164,7 @@ assert.ok(page.includes('format?: string') && page.includes('فرمت برنام
 assert.ok(imdbResolver.includes('fetchCommonsFileDetails') && imdbResolver.includes('ImageDescription') && imdbResolver.includes('LicenseShortName') && imdbResolver.includes('info.decorImageSource'), 'Wikimedia Commons decor links import the image, source description, author/date and license metadata');
 assert.ok(page.includes('if (info.format) updated.format = normalizePersianDisplay(info.format)') && page.includes('گزارش اکسل بدون لوگو ساخته شد'), 'Wikipedia format is applied to the main form and Excel download remains available if logo embedding fails');
 assert.ok(imdbResolver.includes('bing.com/search?format=rss') && imdbResolver.includes('international_web_search') && imdbResolver.includes('excludedDomains') && imdbResolver.includes('api.tvmaze.com/search/shows'), 'Smart research uses international web references and a public TV catalogue, excluding domestic broadcaster sources');
-assert.ok(imdbResolver.includes("zai.functions.invoke('web_search'") && imdbResolver.includes("zai.functions.invoke('page_reader'") && imdbResolver.includes("facts.researchScope = 'international_external_sources_only'"), 'Smart research uses AI web search and page reading when configured, with public international-source fallbacks');
+assert.ok(!imdbResolver.includes('ZAI.create()') && !imdbResolver.includes('zai.functions.invoke') && imdbResolver.includes('bing.com/search?format=rss') && imdbResolver.includes('scrapeGenericPage(pageUrl)') && imdbResolver.includes("facts.webSearchProvider = 'Bing RSS + TVmaze + Wikipedia + Wikidata'"), 'Legacy metadata research uses direct public sources and page inspection without a Z AI dependency');
 assert.ok(imdbResolver.includes('translateWithGoogle(protectedInput.text)') && imdbResolver.includes('const protectedInput = protectProgrammeTitle(description,') && assistantRoute.includes('requestModelJson(config') && !assistantRoute.includes('translateWithGoogle(original)'), 'Foreign programme descriptions retain Persian translation fallback while smart review uses a real configured or platform-managed model');
 assert.ok(assistantRoute.includes('تحلیل هوشمند کامل نشد') && assistantRoute.includes('اتصال رایگان Cloudflare Workers AI') && assistantRoute.includes('AI_QUOTA_EXCEEDED') && assistantRoute.includes('fieldReviews') && !assistantRoute.includes('ZAI.create()'), 'Assistant reports missing Workers AI configuration and exhausted free quota explicitly and never substitutes metadata-only recovery for analysis');
 assert.ok(imdbResolver.includes('Search-result excerpt only') && assistantRoute.includes('منابع صداوسیما و رسانه‌ها یا پخش‌کننده‌های داخلی') && assistantRoute.includes('TVmaze'), 'Smart reviewer distinguishes international search snippets from structured catalogue evidence and excludes domestic broadcaster sources');
