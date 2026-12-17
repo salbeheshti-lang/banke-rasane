@@ -4769,12 +4769,11 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
             <ShowImageGallery images={show.images} showName={show.name} title="تصاویر دکور و استودیو" />
           )}
 
-          {((show.keyCredits?.cast?.length || 0) + (show.keyCredits?.directors?.length || 0) + (show.keyCredits?.hosts?.length || 0) > 0) && (
+          {((show.keyCredits?.cast?.length || 0) + (show.keyCredits?.hosts?.length || 0) > 0) && (
             <section className="mb-6 p-4 rounded-xl" style={{ background: 'rgba(16,185,129,0.07)', border: '1px solid rgba(16,185,129,0.2)' }}>
-              <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>عوامل اصلی برنامه</h4>
-              {show.keyCredits?.cast?.length ? <DetailField label="بازیگران و شرکت‌کنندگان اصلی" value={show.keyCredits.cast.join('، ')} /> : null}
-              {show.keyCredits?.directors?.length ? <DetailField label="کارگردان" value={show.keyCredits.directors.join('، ')} /> : null}
+              <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>چهره‌های اصلی برنامه</h4>
               {show.keyCredits?.hosts?.length ? <DetailField label="مجری یا مجریان" value={show.keyCredits.hosts.join('، ')} /> : null}
+              {show.keyCredits?.cast?.length ? <DetailField label="بازیگران و شرکت‌کنندگان اصلی" value={show.keyCredits.cast.join('، ')} /> : null}
             </section>
           )}
           <div className="mb-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
@@ -5636,9 +5635,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       // Render direct metadata immediately; optional decor discovery must never block the first populated form.
       setForm(updated);
-      // Decor discovery is a second request, retaining the exact existing eligibility/review rules.
-      // Its evidence is merged before structured analysis so verified candidates can still inform decor fields.
-      try {
+      // Run optional decor discovery in the background: core metadata and field extraction must not wait for image search.
+      void (async () => {
+        try {
         const decorResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
           method: 'POST',
           cache: 'no-store',
@@ -5679,9 +5678,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           }
           setAssistantSourceInfo(buildAssistantSourceInfo(info, sourceUrl || lookupName));
         }
-      } catch (decorError) {
-        console.warn('[show-import] decor_discovery_failed', { errorName: decorError instanceof Error ? decorError.name : 'UnknownError' });
-      }
+        } catch (decorError) {
+          console.warn('[show-import] decor_discovery_failed', { errorName: decorError instanceof Error ? decorError.name : 'UnknownError' });
+        }
+      })();
       // Use the entire international research bundle for a structured AI extraction pass.
       // Apply only evidence-backed proposals to empty fields; never change archive category
       // or operational capacity, and keep the existing decor-eligibility gate.
@@ -5748,7 +5748,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               }
             } else if (field.startsWith('keyCredits.')) {
               const role = field.slice('keyCredits.'.length);
-              if (['cast', 'directors', 'hosts'].includes(role)) {
+              if (['cast', 'hosts'].includes(role)) {
                 const existing = updated.keyCredits || { cast: [], directors: [], hosts: [] };
                 if (!Array.isArray((existing as any)[role]) || (existing as any)[role].length === 0) {
                   const values = splitResearchValues(proposal.proposedValue);
@@ -6125,7 +6125,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const applyProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
     const sectionFields: Record<typeof section, string[]> = {
-      content: ['name', 'descriptionFa', 'summary', 'topicTags', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits.cast', 'keyCredits.directors', 'keyCredits.hosts'],
+      content: ['name', 'descriptionFa', 'summary', 'topicTags', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits.hosts', 'keyCredits.cast'],
       format: ['format'],
       decor: ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'],
     };
@@ -6431,12 +6431,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.overview}</p>
                 </div>
               )}
-              {(programAnalysisPreview.identityAssessment || programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','topicTags','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.cast','keyCredits.directors','keyCredits.hosts'].includes(item.field))) && (
+              {(programAnalysisPreview.identityAssessment || programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','topicTags','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.hosts','keyCredits.cast'].includes(item.field))) && (
                 <div className="space-y-2">
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل محتوایی و هویت برنامه</h6>
                   {programAnalysisPreview.identityAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.identityAssessment}</p>}
                   <button type="button" onClick={() => goToProgramAnalysisSection('content')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای اطلاعات محتوایی</button>
-                  {programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.cast','keyCredits.directors','keyCredits.hosts'].includes(item.field)) && (
+                  {programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.hosts','keyCredits.cast'].includes(item.field)) && (
                     <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
                       {programAnalysisPreview.proposedFields.filter(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.cast','keyCredits.directors','keyCredits.hosts'].includes(item.field)).map(item => (
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
