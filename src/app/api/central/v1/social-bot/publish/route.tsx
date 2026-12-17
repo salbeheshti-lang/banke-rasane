@@ -84,23 +84,33 @@ async function fetchSafeImage(value: string): Promise<{ bytes: Uint8Array; mime:
   }
 }
 async function fetchB2Image(db: NonNullable<Awaited<ReturnType<typeof import('@/lib/central-d1').getCentralDatabase>>>, idOrKey: string) {
+  const reject = (reason: string) => {
+    console.warn('[central-social-cover] B2 programme image unavailable', { mediaId: idOrKey, reason });
+    return null;
+  };
   const media = await db.prepare("SELECT id, object_key, mime_type, size_bytes FROM media_objects WHERE (id = ? OR object_key = ?) AND media_type IN ('image','images') AND deleted_at IS NULL LIMIT 1")
     .bind(idOrKey, idOrKey).first<{ id: string; object_key: string; mime_type: string; size_bytes: number }>();
-  if (!media || media.size_bytes <= 0 || media.size_bytes > MAX_SOURCE_IMAGE_BYTES || !IMAGE_MIMES.has(media.mime_type)) return null;
+  if (!media) return reject('media-record-not-found');
+  if (media.size_bytes <= 0 || media.size_bytes > MAX_SOURCE_IMAGE_BYTES || !IMAGE_MIMES.has(media.mime_type)) return reject('unsupported-media-metadata');
   const internalOnlyAttribution = await db.prepare(
     "SELECT 1 FROM media_attributions WHERE media_id = ? AND license_name = 'UNKNOWN — internal archive only; not licensed for redistribution' LIMIT 1",
   ).bind(media.id).first();
   // Internal-only reference images may remain in the decor archive, but they
   // must never be published as a public programme cover.
-  if (internalOnlyAttribution) return null;
-  const signed = await presignB2('GET', media.object_key, '', '', 120);
+  if (internalOnlyAttribution) return reject('internal-only-attribution');
+  let signed: string;
+  try { signed = await presignB2('GET', media.object_key, '', '', 120); }
+  catch { return reject('b2-signing-failed'); }
   const response = await fetch(signed, { signal: AbortSignal.timeout(12000), cache: 'no-store' }).catch(() => null);
-  const image = response ? await readBounded(response, MAX_SOURCE_IMAGE_BYTES, media.mime_type) : null;
-  if (!image || image.bytes.byteLength !== media.size_bytes) return null;
+  if (!response) return reject('b2-fetch-failed');
+  if (!response.ok) return reject('b2-http-' + response.status);
+  const image = await readBounded(response, MAX_SOURCE_IMAGE_BYTES, media.mime_type);
+  if (!image) return reject('invalid-image-body-or-mime');
+  if (image.bytes.byteLength !== media.size_bytes) return reject('size-mismatch');
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', image.bytes.buffer as ArrayBuffer));
   const checksum = [...digest].map(v => v.toString(16).padStart(2, '0')).join('');
   const row = await db.prepare("SELECT checksum_sha256 FROM media_objects WHERE object_key = ?").bind(media.object_key).first<{ checksum_sha256: string }>();
-  if (row?.checksum_sha256 && checksum !== row.checksum_sha256) return null;
+  if (row?.checksum_sha256 && checksum !== row.checksum_sha256) return reject('checksum-mismatch');
   return image;
 }
 async function readBoundedVideo(response: Response): Promise<Uint8Array | null> {
