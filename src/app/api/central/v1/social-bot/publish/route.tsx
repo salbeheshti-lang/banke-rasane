@@ -171,34 +171,7 @@ async function loadStaticAsset(path: string, mime: string, baseUrl: string) {
   if (!bytes.byteLength) throw new Error('brand_asset_empty:' + path);
   return toDataUrl(bytes, mime);
 }
-async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string, width = 960, height = 540, preferredArtworkReference = ''): Promise<{ bytes: Uint8Array; artworkSource: string }> {
-  const [appLogoSource, orgLogoSource, fontResponse] = await Promise.all([
-    loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
-    loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
-    fetchStaticAsset('/fonts/social-cover-vazirmatn-bold-v1.ttf', baseUrl),
-  ]);
-  if (!fontResponse.ok) throw new Error('brand_font_unavailable');
-  const fontBytes = new Uint8Array(await fontResponse.arrayBuffer());
-  const fontSignature = [...fontBytes.subarray(0, 4)].map(value => value.toString(16).padStart(2, '0')).join('');
-  if (fontSignature !== '00010000' && fontSignature !== '4f54544f' && fontSignature !== '74727565' && fontSignature !== '74797031') {
-    throw new Error('brand_font_invalid_opentype_signature:' + (fontSignature || 'empty'));
-  }
-  const fontData = fontBytes.buffer.slice(fontBytes.byteOffset, fontBytes.byteOffset + fontBytes.byteLength);
-  // Social publishing always uses the official organisation identity,
-  // not the separately configurable report-export logo.
-  // Crop transparent PNG canvas padding before placing the marks: zero CSS gap alone
-  // still leaves a visible gap when the source files contain transparent margins.
-  const [appMark, orgMark] = await Promise.all([
-    trimTransparentPngDataUrl(appLogoSource),
-    trimTransparentPngDataUrl(orgLogoSource),
-  ]);
-  const appLogo = appMark.dataUrl;
-  const orgLogo = orgMark.dataUrl;
-  const scale = width / 1280;
-  const logoHeight = Math.max(1, Math.round(54 * scale));
-  const appLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * appMark.width / appMark.height));
-  const orgLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * orgMark.width / orgMark.height));
-
+async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string, width = 960, height = 540, preferredArtworkReference = ''): Promise<{ bytes: Uint8Array; mime: string; artworkSource: string }> {
   let artwork: { bytes: Uint8Array; mime: string } | null = null;
   let artworkSource = 'default-no-programme-image';
   const candidates: string[] = [];
@@ -293,7 +266,39 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
       (!decorIncluded && parseImageList(show.images).length > 0))) {
     throw new Error('programme_artwork_unavailable');
   }
-  const artworkData = artwork ? toDataUrl(artwork.bytes, artwork.mime) : '';
+
+  // Critical split: when a real programme image exists, send its original bytes
+  // and MIME type to Bale. Do not rasterize it into the emerald no-image template.
+  if (artwork) return { bytes: artwork.bytes, mime: artwork.mime, artworkSource };
+
+  const [appLogoSource, orgLogoSource, fontResponse] = await Promise.all([
+    loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
+    loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
+    fetchStaticAsset('/fonts/social-cover-vazirmatn-bold-v1.ttf', baseUrl),
+  ]);
+  if (!fontResponse.ok) throw new Error('brand_font_unavailable');
+  const fontBytes = new Uint8Array(await fontResponse.arrayBuffer());
+  const fontSignature = [...fontBytes.subarray(0, 4)].map(value => value.toString(16).padStart(2, '0')).join('');
+  if (fontSignature !== '00010000' && fontSignature !== '4f54544f' && fontSignature !== '74727565' && fontSignature !== '74797031') {
+    throw new Error('brand_font_invalid_opentype_signature:' + (fontSignature || 'empty'));
+  }
+  const fontData = fontBytes.buffer.slice(fontBytes.byteOffset, fontBytes.byteOffset + fontBytes.byteLength);
+  // Social publishing always uses the official organisation identity,
+  // not the separately configurable report-export logo.
+  // Crop transparent PNG canvas padding before placing the marks: zero CSS gap alone
+  // still leaves a visible gap when the source files contain transparent margins.
+  const [appMark, orgMark] = await Promise.all([
+    trimTransparentPngDataUrl(appLogoSource),
+    trimTransparentPngDataUrl(orgLogoSource),
+  ]);
+  const appLogo = appMark.dataUrl;
+  const orgLogo = orgMark.dataUrl;
+  const scale = width / 1280;
+  const logoHeight = Math.max(1, Math.round(54 * scale));
+  const appLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * appMark.width / appMark.height));
+  const orgLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * orgMark.width / orgMark.height));
+
+  const artworkData = '';
   const title = String(show.name || 'برنامه منتخب').slice(0, 160);
   const hasArtwork = Boolean(artworkData);
   const image = new ImageResponse(
@@ -311,7 +316,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
     </div>,
     { width, height, fonts: [{ name: 'Vazirmatn', data: fontData, weight: 700, style: 'normal' }] },
   );
-  return { bytes: new Uint8Array(await image.arrayBuffer()), artworkSource };
+  return { bytes: new Uint8Array(await image.arrayBuffer()), mime: 'image/png', artworkSource };
 }
 
 export async function POST(request: Request) {
@@ -457,18 +462,23 @@ export async function POST(request: Request) {
       publishStage = 'create-official-cover';
       let coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 960, 540, requestedCoverImage);
       let cover = coverResult.bytes;
+      let coverMime = coverResult.mime;
       coverSource = coverResult.artworkSource;
-      if (cover.byteLength > MAX_MEDIA_BYTES) {
-        // PNG photo covers can exceed the platform's upload cap. Re-render at
-        // a smaller 16:9 size before rejecting the post.
+      if (cover.byteLength > MAX_MEDIA_BYTES && coverSource === 'default-no-programme-image') {
+        // Only the generated no-image template may be re-rendered smaller.
+        // Real programme artwork is never silently cropped, blurred or recomposed.
         coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 720, 405, requestedCoverImage);
         cover = coverResult.bytes;
+        coverMime = coverResult.mime;
         coverSource = coverResult.artworkSource;
       }
       if (cover.byteLength > MAX_MEDIA_BYTES) {
-        await markAudit(false, 'stage=create-official-cover; cover_bytes=' + cover.byteLength + '; exceeds_5mb_after_resize');
-        return fail('حجم کاور رسمی حتی پس از کاهش اندازه از سقف ۵ مگابایت بیشتر است؛ ارسال انجام نشد', 413);
+        await markAudit(false, 'stage=create-official-cover; image_bytes=' + cover.byteLength + '; exceeds_5mb; source=' + coverSource);
+        return fail(coverSource === 'default-no-programme-image'
+          ? 'حجم کاور پیش‌فرض پس از کاهش اندازه هنوز از سقف ۵ مگابایت بیشتر است؛ ارسال انجام نشد'
+          : 'حجم عکس اصلی برنامه بیش از ۵ مگابایت است؛ برای جلوگیری از تغییر کیفیت یا ظاهر عکس، انتشار انجام نشد', 413);
       }
+      const coverExtension = coverMime === 'image/jpeg' ? 'jpg' : coverMime === 'image/webp' ? 'webp' : 'png';
       if (videoId) {
         publishStage = 'load-branded-video';
         const videoBytes = await fetchB2SocialVideo(db, videoId);
@@ -485,14 +495,14 @@ export async function POST(request: Request) {
         form.set('chat_id', String(credential.chat_id));
         form.set('media', JSON.stringify(media));
         form.set('program_video', new Blob([videoBytes.buffer as ArrayBuffer], { type: 'video/mp4' }), 'bankresaneh-social.mp4');
-        form.set('program_image', new Blob([cover.buffer as ArrayBuffer], { type: 'image/png' }), 'bankresaneh-cover.png');
+        form.set('program_image', new Blob([cover.buffer as ArrayBuffer], { type: coverMime }), 'bankresaneh-programme.' + coverExtension);
         response = await fetch(apiBase + '/bot' + token + '/sendMediaGroup', { method: 'POST', body: form, signal: AbortSignal.timeout(120000) });
         methodName = 'sendMediaGroup';
       } else {
         publishStage = 'send-photo-to-platform';
         const form = new FormData();
         form.set('chat_id', String(credential.chat_id));
-        form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: 'image/png' }), 'bankresaneh-cover.png');
+        form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: coverMime }), 'bankresaneh-programme.' + coverExtension);
         form.set('caption', caption);
         response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(60000) });
         methodName = 'sendPhoto';
