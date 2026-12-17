@@ -204,21 +204,38 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   const candidates: string[] = [];
   const rawProgramImages = show.program_images ?? show.programImages ?? show.program_image ?? show.programImage;
   const parseImageList = (value: unknown): string[] => {
-    if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
-    if (typeof value !== 'string' || !value.trim()) return [];
+    let parsed: unknown = value;
+    if (typeof value === 'string' && value.trim()) {
+      try { parsed = JSON.parse(value); } catch { parsed = value.trim(); }
+    }
+    const entries = Array.isArray(parsed) ? parsed : [parsed];
+    return entries.flatMap((item): string[] => {
+      if (typeof item === 'string' && item.trim()) return [item.trim()];
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const record = item as Record<string, unknown>;
+        const reference = [record.url, record.src, record.reference, record.mediaUrl, record.media_url, record.id]
+          .find(candidate => typeof candidate === 'string' && candidate.trim());
+        return typeof reference === 'string' ? [reference.trim()] : [];
+      }
+      return [];
+    });
+  };
+  const mediaReferenceId = (value: string): string => {
+    const trimmed = value.trim();
+    if (/^[0-9a-f-]{36}$/i.test(trimmed)) return trimmed;
     try {
-      const parsed = JSON.parse(value);
-      if (Array.isArray(parsed)) return parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
-    } catch { /* a single image URL/data URI is also a valid stored value */ }
-    return [value.trim()];
+      const parsed = new URL(trimmed, baseUrl);
+      const match = parsed.pathname.match(/\/api\/media\/([0-9a-f-]{36})\/?$/i);
+      return match?.[1] || '';
+    } catch { return ''; }
   };
   const programCandidates = parseImageList(rawProgramImages);
   const decorIncluded = Number(show.decor_included ?? show.decorIncluded ?? 0) === 1
     || show.decor_included === true || show.decorIncluded === true;
   const loadArtworkCandidate = async (candidate: string) => {
-    if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(candidate)) {
-      return fetchB2Image(db, candidate.split('/').pop() || '');
-    }
+    const mediaId = mediaReferenceId(candidate);
+    if (mediaId) return fetchB2Image(db, mediaId);
+    if (candidate.startsWith('/')) return fetchSafeImage(new URL(candidate, baseUrl).toString());
     return fetchSafeImage(candidate);
   };
 
@@ -239,7 +256,9 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   // Older central records may keep the primary programme cover in image_key.
   if (!artwork && typeof show.image_key === 'string' && show.image_key.trim()) {
     try {
-      artwork = await fetchB2Image(db, show.image_key.trim());
+      const imageKey = show.image_key.trim();
+      const mediaId = mediaReferenceId(imageKey);
+      artwork = await fetchB2Image(db, mediaId || imageKey);
       if (artwork) artworkSource = 'legacy-image-key';
     } catch { artwork = null; }
   }
@@ -253,6 +272,19 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
         if (artwork) { artworkSource = 'legacy-images-gallery'; break; }
       } catch { artwork = null; }
     }
+  }
+
+  // Resolve the canonical archive route as a final source of truth. This mode
+  // is restricted to programme artwork and never reads the decor gallery.
+  if (!artwork) {
+    try {
+      const imageUrl = new URL('/api/central/v1/shows/' + encodeURIComponent(String(show.num)) + '/image?kind=program', baseUrl);
+      const response = await fetch(imageUrl, { signal: AbortSignal.timeout(20000), cache: 'no-store' }).catch(() => null);
+      if (response?.ok) {
+        const resolved = await readBounded(response, MAX_SOURCE_IMAGE_BYTES, response.headers.get('content-type') || '');
+        if (resolved) { artwork = resolved; artworkSource = 'archive-program-image-route'; }
+      }
+    } catch { /* preserve fail-closed behavior below */ }
   }
 
   // If the record says a programme image exists but every reference is broken,

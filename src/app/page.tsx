@@ -9021,9 +9021,10 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     ];
     return options.filter((item, index) => options.findIndex(candidate => candidate.reference === item.reference) === index);
   }, [shows]);
+  const defaultProgramCoverReference = programCoverOptions.find(item => item.label.startsWith('تصویر برنامه'))?.reference || '';
   const effectiveCoverImageReference = programCoverOptions.some(item => item.reference === selectedCoverImageReference)
     ? selectedCoverImageReference
-    : (programCoverOptions[0]?.reference || '');
+    : defaultProgramCoverReference;
   const directProgramImageReference = shows.length === 1
     ? (() => {
         const show = shows[0] as any;
@@ -9035,12 +9036,10 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
         }
         const isImageReference = (image: unknown): image is string => typeof image === 'string'
           && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image));
-        const decorImages = Array.isArray(show.images) ? show.images : [];
         return (effectiveCoverImageReference && isImageReference(effectiveCoverImageReference) ? effectiveCoverImageReference : undefined)
-          || decorImages.find(isImageReference)
           || programImages.find(isImageReference)
           || ((show.hasImage === true || show.has_image === 1 || (show.hasImage === undefined && (show.imageSource || show.image_source)))
-            ? getShowImageUrl(show.num, show.imageSource || show.image_source || '0') : undefined);
+            ? getShowImageUrl(show.num, show.imageUpdatedAt || show.imageSource || show.image_source || '0') : undefined);
       })()
     : undefined;
   const directProgramImageUrl = directProgramImageReference ? resolveMediaReference(directProgramImageReference) : undefined;
@@ -9214,7 +9213,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     const legacyImageList = firstShow?.decorIncluded !== true && firstShow?.decor_included !== 1 && Array.isArray(firstShow?.images) ? firstShow.images : [];
     const isCoverImageReference = (value: unknown): value is string => typeof value === 'string'
       && (/^data:image\//i.test(value) || /^https:\/\//i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value));
-    const coverSource = imageList.find(isCoverImageReference) || legacyImageList.find(isCoverImageReference) || undefined;
+    const coverSource = imageList.find(isCoverImageReference)
+      || (effectiveCoverImageReference && isCoverImageReference(effectiveCoverImageReference) ? effectiveCoverImageReference : undefined)
+      || legacyImageList.find(isCoverImageReference) || undefined;
     if (typeof coverSource === 'string') {
       try {
         cover = await loadImage(resolveMediaReference(coverSource));
@@ -11422,6 +11423,22 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   const [visionProvider, setVisionProvider] = useState<'deepseek' | 'workers-ai'>('deepseek');
   const [providers, setProviders] = useState<{ deepseekText: boolean; deepseekVision: boolean; workersAi: boolean; gemini: boolean; openai: boolean }>({ deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false });
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false);
+  const [balance, setBalance] = useState<{ configured?: boolean; isAvailable?: boolean; balances?: Array<{ currency: string; totalBalance: string; grantedBalance: string; toppedUpBalance: string }>; checkedAt?: string; error?: string } | null>(null);
+  const [balanceLoading, setBalanceLoading] = useState(false);
+  const refreshBalance = useCallback(async (notify = false) => {
+    setBalanceLoading(true);
+    try {
+      const response = await fetch('/api/central/v1/settings/ai/balance', { headers: authHeaders(), cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'دریافت موجودی DeepSeek ناموفق بود');
+      setBalance(data);
+      if (notify) showToast(data.error || 'موجودی DeepSeek به‌روزرسانی شد.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'دریافت موجودی DeepSeek ناموفق بود';
+      setBalance({ configured: true, error: message });
+      if (notify) showToast(message);
+    } finally { setBalanceLoading(false); }
+  }, [showToast]);
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -11434,11 +11451,12 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         setFallbackMode(data.fallbackMode === 'workers-ai' ? 'workers-ai' : 'manual');
         setVisionProvider(data.visionProvider === 'workers-ai' ? 'workers-ai' : 'deepseek');
         setProviders(data.providers || { deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false });
+        void refreshBalance(false);
       } catch (error) { if (!cancelled) showToast(error instanceof Error ? error.message : 'دریافت تنظیمات هوش مصنوعی ناموفق بود'); }
       finally { if (!cancelled) setLoading(false); }
     })();
     return () => { cancelled = true; };
-  }, [showToast]);
+  }, [showToast, refreshBalance]);
   const save = async () => {
     setSaving(true);
     try {
@@ -11468,6 +11486,33 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
           <option value="manual">فقط اعلام خطا؛ بدون جایگزینی خودکار (پیش‌فرض)</option><option value="workers-ai">جایگزینی خودکار با Cloudflare Llama 3.3 70B</option>
         </select>
         <button type="button" onClick={save} disabled={loading || saving} className="btn-enter-premium w-full mt-3" style={{ opacity: loading || saving ? 0.55 : 1 }}>{saving ? 'در حال ذخیره…' : 'ذخیره تنظیمات مشترک برای همه کاربران'}</button>
+      </div>
+      <div className="rounded-2xl p-4 space-y-3" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.28)' }}>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <div className="font-bold" style={{ color: '#f0fdf4' }}>اعتبار حساب DeepSeek</div>
+            <p className="text-xs mt-1" style={{ color: 'rgba(240,253,244,0.68)' }}>موجودی واقعی حساب متصل؛ شامل اعتبار هدیه و مبلغ شارژشده</p>
+          </div>
+          <button type="button" onClick={() => void refreshBalance(true)} disabled={balanceLoading || loading} className="rounded-lg px-3 py-2 text-xs font-bold" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)', border: '1px solid rgba(56,169,177,0.35)', opacity: balanceLoading || loading ? 0.55 : 1 }}>
+            {balanceLoading ? 'در حال دریافت…' : 'به‌روزرسانی موجودی'}
+          </button>
+        </div>
+        {balanceLoading && !balance ? <p className="text-sm" style={{ color: '#fcdba5' }}>در حال خواندن موجودی حساب…</p> : null}
+        {balance?.error ? <p className="text-sm" style={{ color: '#fcdba5' }}>{balance.error}</p> : null}
+        {balance?.configured === false ? <p className="text-sm" style={{ color: '#fcdba5' }}>کلید DeepSeek برای خواندن موجودی تنظیم نشده است.</p> : null}
+        {Array.isArray(balance?.balances) && balance.balances.length ? (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {balance.balances.map((item) => <div key={item.currency} className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.06)' }}>
+              <div className="text-xs" style={{ color: 'rgba(240,253,244,0.68)' }}>موجودی کل · {item.currency}</div>
+              <div className="text-xl font-bold mt-1" dir="ltr" style={{ color: '#6ee7b7' }}>{item.totalBalance} {item.currency}</div>
+              <div className="text-xs mt-2" style={{ color: 'rgba(240,253,244,0.72)' }}>هدیه: <span dir="ltr">{item.grantedBalance} {item.currency}</span></div>
+              <div className="text-xs mt-1" style={{ color: 'rgba(240,253,244,0.72)' }}>شارژشده: <span dir="ltr">{item.toppedUpBalance} {item.currency}</span></div>
+            </div>)}
+          </div>
+        ) : null}
+        {typeof balance?.isAvailable === 'boolean' ? <div className="text-xs font-bold" style={{ color: balance.isAvailable ? '#6ee7b7' : '#fca5a5' }}>{balance.isAvailable ? 'حساب برای درخواست‌های API اعتبار دارد' : 'موجودی برای درخواست‌های API کافی نیست'}</div> : null}
+        {balance?.checkedAt ? <div className="text-[11px]" style={{ color: 'rgba(240,253,244,0.55)' }}>آخرین بررسی: {new Date(balance.checkedAt).toLocaleString('fa-IR')}</div> : null}
+        <p className="text-[11px]" style={{ color: 'rgba(240,253,244,0.55)' }}>این API موجودی فعلی را گزارش می‌کند؛ تاریخچهٔ مصرف و سهمیهٔ روزانه/ماهانه را ارائه نمی‌دهد.</p>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {[
