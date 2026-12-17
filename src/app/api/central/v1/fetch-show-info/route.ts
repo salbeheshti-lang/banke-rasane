@@ -906,8 +906,8 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
         facts.tvmazeMatchBasis = expectedId ? 'IMDb ID exact match' : 'Unique exact title';
         if (show.type) facts.tvmazeType = String(show.type);
         if (Array.isArray(show.genres) && show.genres.length) facts.tvmazeGenres = show.genres.join(', ');
-        const premieredYear = String(show.premiered || '').match(/\\b(19|20)\\d{2}\\b/)?.[0] || '';
-        const endedYear = String(show.ended || '').match(/\\b(19|20)\\d{2}\\b/)?.[0] || '';
+        const premieredYear = String(show.premiered || '').match(/\b(19|20)\d{2}\b/)?.[0] || '';
+        const endedYear = String(show.ended || '').match(/\b(19|20)\d{2}\b/)?.[0] || '';
         if (premieredYear) facts.tvmazeYearRange = endedYear && endedYear !== premieredYear
           ? premieredYear + '–' + endedYear
           : (!show.ended && /running|in development/i.test(String(show.status || ''))
