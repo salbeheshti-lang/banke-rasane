@@ -200,7 +200,7 @@ async function analyzeDecorImages(
 
     if (description) {
       const firstLine = description.split('\n', 1)[0].replace(/\r/g, '').trim().replace('：', ':');
-      const verifiedDecorLabel = firstLine.replace(/^[*#\\s]+|[*#\\s]+$/g, '').replace(/[.!؟]+$/g, '') === 'رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه';
+      const verifiedDecorLabel = firstLine.replace(/^[*#]+|[*#]+$/g, '').replace(/[.!؟]+$/g, '') === 'رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه';
       if (usedCaptionFallback || !verifiedDecorLabel) {
         warnings.push('تصویر ' + imageNumber + ' برای تحلیل دکور تأیید نشد؛ مدل آن را دکور یا لوکیشن اصلیِ قابل انتساب به همین برنامه تشخیص نداد. تصویر در شواهد دکور استفاده نشد.');
         continue;
