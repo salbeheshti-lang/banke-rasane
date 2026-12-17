@@ -5523,20 +5523,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         // Fetch decor candidates independently of stale form state. The fetched
         // programme type below decides whether they may be added to its decor gallery.
-        body: JSON.stringify({
-          url: sourceUrl,
-          category: form.category,
-          showName: lookupName,
-          isDecor: true,
-          // Search context is derived from existing form data; no manual decor tags are required.
-          decorSearchContext: {
-            format: form.format || '',
-            category: form.category || '',
-            genres: form.summary || '',
-            description: form.descriptionFa || '',
-            topics: [...(form.topicTags || []), ...(form.purposeTags || []), ...(form.featureTags || [])].slice(0, 12),
-          },
-        }),
+        body: JSON.stringify({ url: sourceUrl, category: form.category, showName: lookupName, isDecor: true }),
       });
       const metadataDurationMs = Date.now() - metadataStartedAt;
       const data = await res.json().catch(() => ({}));
@@ -5597,8 +5584,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         directors: currentCredits.directors?.length ? currentCredits.directors : incomingDirectors,
         hosts: currentCredits.hosts?.length ? currentCredits.hosts : incomingHosts,
       };
-      if (info.format && !String(updated.format || '').trim()) updated.isFilm = Boolean(info.isFilm);
-      // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format && !String(updated.format || '').trim()) updated.format = normalizePersianDisplay(info.format);
+      if (info.format) updated.isFilm = Boolean(info.isFilm);
+      // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
       if (info.titleMismatch && updated.imdb && sourceUrl && updated.imdb === sourceUrl) updated.imdb = '';
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
@@ -6225,7 +6212,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               className="px-4 py-2 rounded-xl text-sm font-bold"
               style={{ background: 'rgba(16,185,129,0.16)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.42)', opacity: programAnalysisLoading ? 0.6 : 1 }}
             >
-              {programAnalysisLoading ? '⏳ در حال تحلیل متن و تصاویر برنامه…' : '✦ تحلیل هوشمند برنامه'}
+              {programAnalysisLoading ? '⏳ در حال تحلیل متن و تصاویر برنامه…' : '✦ اجرای تحلیل متن و دکور با موتورهای مشخص‌شده'}
             </button>
             <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>یک تحلیل یکپارچه بر پایه اطلاعات فرم و منابع معتبر؛ افزودن عکس به‌تنهایی تحلیل را اجرا نمی‌کند و نتیجه فقط با تأیید شما ثبت می‌شود.</span>
           </div>
@@ -7388,6 +7375,23 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         />
       </div>
 
+      {imageKind === 'decor' && showName.trim() && (
+        <div className="mb-4 rounded-xl p-3 space-y-2" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.24)' }}>
+          <div className="text-xs font-bold" style={{ color: '#d8ffff' }}>جست‌وجوی تکمیلی در Google Images</div>
+          <p className="text-[11px]" style={{ color: 'rgba(244,255,255,0.72)' }}>این پیوندها جست‌وجوی مستقیم گوگل را برای بررسی دستی باز می‌کنند؛ تصاویر گوگل بدون بررسی منبع و مجوز وارد گالری نمی‌شوند.</p>
+          <div className="flex flex-wrap gap-2">
+            {[
+              { label: 'نام برنامه + decor', query: showName.trim() + ' decor' },
+              { label: 'نام برنامه + set design', query: showName.trim() + ' set design' },
+              { label: 'نام برنامه + studio interior', query: showName.trim() + ' studio interior' },
+            ].map((item) => (
+              <a key={item.label} href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(item.query)}`} target="_blank" rel="noreferrer" className="rounded-lg px-3 py-2 text-[11px] font-bold" style={{ background: 'rgba(56,169,177,0.16)', color: '#d8ffff', border: '1px solid rgba(56,169,177,0.28)' }}>
+                {item.label}
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
 
       {imageKind === 'decor' && pendingCandidates.length > 0 && (
         <div className="mb-4 rounded-xl p-3 space-y-3" style={{ background: 'rgba(211,142,175,0.10)', border: '1px solid rgba(211,142,175,0.35)' }}>
@@ -7396,7 +7400,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {pendingCandidates.map((candidate) => (
               <div key={candidate.url} className="rounded-lg p-2 flex gap-3 items-center" style={{ background: 'rgba(0,0,0,0.18)' }}>
-                <img src={resolveMediaReference(candidate.mediaRef || candidate.url)} alt="نامزد تصویر" className="w-20 h-16 rounded-lg object-cover shrink-0" />
+                <img src={candidate.mediaRef || candidate.url} alt="نامزد تصویر" className="w-20 h-16 rounded-lg object-cover shrink-0" />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="text-xs font-bold" style={{ color: candidate.status === 'decor' ? '#6ee7b7' : '#fcdba5' }}>{candidate.label || 'نیازمند بررسی'}</div>
                   {candidate.sourceDescription && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>شرح منبع: {candidate.sourceDescription}</p>}
@@ -7450,7 +7454,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               }}
             >
               <img
-                src={resolveMediaReference(img)}
+                src={img}
                 alt={`تصویر ${(idx + 1).toLocaleString('fa-IR')}`}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 onLoad={() => {
