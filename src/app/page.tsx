@@ -7039,7 +7039,16 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         const response = await fetchWithSessionRecovery('/api/central/v1/media/import-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ url: candidate.url }),
+          body: JSON.stringify({
+            url: candidate.url,
+            attribution: candidate.discovered && candidate.licenseStatus === 'reusable' ? {
+              sourceUrl: candidate.sourceUrl,
+              license: candidate.license,
+              licenseUrl: candidate.licenseUrl,
+              creator: candidate.creator,
+              date: candidate.date,
+            } : undefined,
+          }),
           cache: 'no-store',
         });
         if (await confirmSessionExpiry(response)) return;
