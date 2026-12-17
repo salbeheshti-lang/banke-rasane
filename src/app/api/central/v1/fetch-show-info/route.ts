@@ -528,6 +528,21 @@ function buildDecorSearchHints(context: Record<string, any> = {}): string[] {
   return [...new Set(hints)].slice(0, 4);
 }
 
+function buildDecorSearchContext(info: Record<string, any>, base: Record<string, any>, formTitle = ''): Record<string, any> {
+  const facts = info?.research?.facts || {};
+  return {
+    ...base,
+    titleAliases: [formTitle, info.originalTitle, info.title].filter((value) => typeof value === 'string' && value.trim()).slice(0, 3),
+    format: info.format || facts.tvmazeType || facts.wikipediaFormat || base.format,
+    category: info.category || base.category,
+    genres: info.imdbGenres || info.genres || facts.tvmazeGenres || base.genres,
+    description: info.description || facts.wikidataDescription || base.description,
+    year: info.year || facts.tvmazeYearRange || base.year,
+    country: info.country || facts.tvmazeCountry || base.country,
+    topics: [...(Array.isArray(base.topics) ? base.topics : []), ...(Array.isArray(facts.tvmazeGenres) ? facts.tvmazeGenres : [])].slice(0, 16),
+  };
+}
+
 async function fetchDecorImage(title: string, expectedImdbId = '', searchContext: Record<string, any> = {}): Promise<(DecorImageCandidate & { images: DecorImageCandidate[] }) | null> {
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
@@ -1652,7 +1667,7 @@ export async function POST(request: NextRequest) {
 
       // 3) Decor artwork is resolved independently from programme artwork.
       if (isDecor) {
-        const decor = await fetchDecorImage(info.title || nameQuery, String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '', { ...decorSearchContext, format: info.format || decorSearchContext.format, genres: info.imdbGenres || info.genres || decorSearchContext.genres, description: info.description || decorSearchContext.description });
+        const decor = await fetchDecorImage(info.title || nameQuery, String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, nameQuery));
         if (decor) {
           info.decorImage = decor.url;
           info.decorImageSource = decor.sourceUrl;
@@ -1822,7 +1837,7 @@ export async function POST(request: NextRequest) {
         } catch { /* OMDb metadata is a fallback; preserve any IMDb page data. */ }
       }
       info.imdbUrl = 'https://www.imdb.com/title/' + imdbId + '/';
-      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(showName || info.title || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', { ...decorSearchContext, format: info.format || decorSearchContext.format, genres: info.imdbGenres || info.genres || decorSearchContext.genres, description: info.description || decorSearchContext.description }); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description;
+      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(info.title || showName || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, String(showName || ''))); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description;
           info.decorImages = decor.images; } }
     }
     if (isWikipedia) {
@@ -1858,7 +1873,7 @@ export async function POST(request: NextRequest) {
         if (fallbackImage) { info.programImage = fallbackImage; info.image = fallbackImage; }
       }
       if (isDecor && !info.decorImage) {
-        const decor = await fetchDecorImage(String(showName || info.title || pageTitle || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', { ...decorSearchContext, format: info.format || decorSearchContext.format, genres: info.imdbGenres || info.genres || decorSearchContext.genres, description: info.description || decorSearchContext.description });
+        const decor = await fetchDecorImage(String(info.title || pageTitle || showName || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, String(showName || pageTitle || '')));
         if (decor) {
           info.decorImage = decor.url;
           info.decorImageSource = decor.sourceUrl;
@@ -1895,7 +1910,7 @@ export async function POST(request: NextRequest) {
     // it ever reaches the editor form.
     const researchTitle = String(showName || info.title || '').trim();
     if (isDecor && !info.decorImage && researchTitle) {
-      const decor = await fetchDecorImage(researchTitle, String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', { ...decorSearchContext, format: info.format || decorSearchContext.format, genres: info.imdbGenres || info.genres || decorSearchContext.genres, description: info.description || decorSearchContext.description });
+      const decor = await fetchDecorImage(String(info.title || researchTitle), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, researchTitle));
       if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
