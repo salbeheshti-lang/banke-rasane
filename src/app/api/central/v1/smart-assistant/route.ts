@@ -323,6 +323,18 @@ async function buildEvidenceFallback(
   };
 }
 
+function parseModelJsonContent(message: unknown) {
+  const raw = typeof message === 'string'
+    ? message.trim()
+    : Array.isArray(message)
+      ? message.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('').trim()
+      : '';
+  if (!raw) throw new Error('AI_DEEPSEEK_UNAVAILABLE');
+  const jsonText = raw.replace(/^\`{3}(?:json)?\s*/i, '').replace(/\s*\`{3}$/, '');
+  try { return JSON.parse(jsonText); }
+  catch { throw new Error('AI_DEEPSEEK_UNAVAILABLE'); }
+}
+
 function getDeepSeekApiKey(): string {
   let env: Record<string, unknown> = {};
   try { env = getCloudflareContext().env as Record<string, unknown>; } catch { /* Node/Render runtime */ }
