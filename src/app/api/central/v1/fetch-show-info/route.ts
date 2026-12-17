@@ -1635,7 +1635,7 @@ export async function POST(request: NextRequest) {
   try {
     failureStage = 'request_body';
     const requestBody = await request.json();
-    const { url, category = '', showName = '', isDecor: explicitIsDecor } = requestBody || {};
+    const { url, category = '', showName = '', isDecor: explicitIsDecor, mode, skipDecorSearch = false } = requestBody || {};
     const rawDecorSearchContext = requestBody?.decorSearchContext && typeof requestBody.decorSearchContext === 'object'
       ? requestBody.decorSearchContext : {};
     const decorSearchContext = {
@@ -1652,6 +1652,19 @@ export async function POST(request: NextRequest) {
       ? explicitIsDecor
       : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
     const info: Record<string, any> = { decorSearchRequested: isDecor };
+    if (mode === 'decorOnly') {
+      const decorTitle = cleanQuery(String(showName || ''));
+      if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
+      const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
+      const decor = await fetchDecorImage(decorTitle, imdbId, { ...decorSearchContext, titleAliases: [decorTitle] });
+      if (decor) {
+        info.decorImage = decor.url;
+        info.decorImageSource = decor.sourceUrl;
+        info.decorImageDescription = decor.description;
+        info.decorImages = decor.images;
+      }
+      return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v3', 'x-request-id': requestId } });
+    }
     let imdbEvidenceText = '';
     let omdbEvidenceText = '';
     let imdbSuggestionTitle = '';
@@ -2029,7 +2042,7 @@ export async function POST(request: NextRequest) {
           return null;
         })
       : Promise.resolve(null);
-    const decorTask = isDecor && !info.decorImage && researchTitle
+    const decorTask = !skipDecorSearch && isDecor && !info.decorImage && researchTitle
       ? fetchDecorImage(String(info.title || researchTitle), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, researchTitle)).catch((error) => {
           console.warn('[fetch-show-info] optional_decor_search_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
           return null;
