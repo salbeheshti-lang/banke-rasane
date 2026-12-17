@@ -32,6 +32,8 @@ assert.ok(discovery.includes('metadata.murl'), 'image search must use the actual
 assert.ok(discovery.includes('metadata.purl'), 'image search must retain the publisher/source page URL');
 assert.ok(discovery.includes('Ardross Castle interiors library hall') && discovery.includes('round table room set interior') && discovery.includes('library hall interior filming location'), 'decor search must include specific location interiors, libraries, halls and round-table spaces');
 assert.ok(discovery.includes('matchesProgrammeTitle') && discovery.includes('Math.ceil(tokens.length * 0.6)'), 'title matching tolerates nonessential region/year suffixes without accepting unrelated programme pages');
+assert.ok(discovery.includes('Ardross Castle interiors library hall') && discovery.includes('round table room set interior') && discovery.includes('library hall interior filming location'), 'decor search must include specific location interiors, libraries, halls and round-table spaces');
+assert.ok(discovery.includes('matchesProgrammeTitle') && discovery.includes('Math.ceil(tokens.length * 0.6)'), 'title matching tolerates nonessential region/year suffixes without accepting unrelated programme pages');
 assert.ok(route.includes('official broadcaster channel network country of origin'), 'programme research must target official network and origin evidence');
 assert.ok(route.includes('episode format recurring segments programme structure'), 'programme research must target format and episode-structure evidence');
 assert.ok(route.includes('studio interior set materials colors audience seating capacity'), 'programme research must target studio and capacity evidence');
@@ -116,7 +118,7 @@ assert.match(route, /const existingIndex = sources\.findIndex/, 'inspected page 
 assert.ok(route.includes("topic: candidate.topic || 'general'"), 'inspected page metadata must preserve whether the source came from decor research');
 assert.match(route, /strength\(source\) > strength\(existing\)/, 'stronger page evidence must replace weaker search snippets while retaining their context');
 assert.match(discovery, /page\.text/, 'decor candidates must be checked against the source page body when image metadata is sparse');
-assert.match(discovery, /inspectedImageSourcePages >= 6/, 'source-page verification must be bounded so image search cannot fan out without limit');
+assert.match(discovery, /inspectedImageSourcePages >= 10/, 'source-page verification must be bounded while allowing enough candidates across specialized image searches');
 assert.match(discovery, /page\.title \|\| ''\).*page\.description/, 'poster detection must inspect publisher page metadata as well as image filename and alt text');
 assert.ok(route.includes("topic: programmeFormatSection || programmeFormat ? 'format' : 'general'"), 'Wikipedia format-section evidence must survive source prioritization');
 assert.ok(discovery.includes(String.raw`/<a\b[^>]*class=["'][^"']*\biusc\b`), 'Bing image cards must be matched with real word-boundary regexes');
