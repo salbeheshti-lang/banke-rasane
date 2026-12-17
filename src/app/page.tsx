@@ -5558,14 +5558,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // the first year. Keep curated values untouched.
       const rawYearSpan = Array.isArray(info.years) ? info.years.join('، ') : String(info.year || info.releaseYear || '').trim();
       if (rawYearSpan && !updated.releaseYear) {
-        const cleanedYearSpan = rawYearSpan.replace(/[–—]/g, '-').replace(/\\s*[-/]\\s*/g, '–').replace(/\\b(present|current|ongoing|now)\\b/ig, 'اکنون');
-        const yearMatch = cleanedYearSpan.match(/\\b(19|20)\\d{2}\\b(?:–(?:\\b(19|20)\\d{2}\\b|اکنون))?/);
+        const cleanedYearSpan = rawYearSpan.replace(/[–—]/g, '-').replace(/\s*[-/]\s*/g, '–').replace(/\b(present|current|ongoing|now)\b/ig, 'اکنون');
+        const yearMatch = cleanedYearSpan.match(/\b(19|20)\d{2}\b(?:–(?:\b(19|20)\d{2}\b|اکنون))?/);
         if (yearMatch) {
-          const ongoing = /\\b(?:running|returning series|in production|ongoing)\\b/i.test(String(info.status || info.broadcastStatus || ''));
-          const openEnded = /[-–—]\\s*$/.test(rawYearSpan) || /\\b(?:present|current|ongoing|now)\\b/i.test(rawYearSpan);
-          updated.releaseYear = openEnded && /^\\d{4}$/.test(yearMatch[0])
+          const ongoing = /\b(?:running|returning series|in production|ongoing)\b/i.test(String(info.status || info.broadcastStatus || ''));
+          const openEnded = /[-–—]\s*$/.test(rawYearSpan) || /\b(?:present|current|ongoing|now)\b/i.test(rawYearSpan);
+          updated.releaseYear = openEnded && /^\d{4}$/.test(yearMatch[0])
             ? yearMatch[0] + '–اکنون'
-            : (ongoing && /^\\d{4}$/.test(yearMatch[0]) ? yearMatch[0] + '–اکنون' : yearMatch[0]);
+            : (ongoing && /^\d{4}$/.test(yearMatch[0]) ? yearMatch[0] + '–اکنون' : yearMatch[0]);
         }
       }
       if (info.runtime && !updated.runtime) updated.runtime = String(info.runtime).trim();
