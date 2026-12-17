@@ -5414,13 +5414,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       ai_web_search: 10, international_web_search: 11,
     };
     const sourceRank = (source: any) =>
-      source?.topic === 'decor' ? -2 :
-      source?.topic === 'format' ? -1 :
-      (sourcePriority[String(source?.type || '')] ?? 50);
+      source?.topic === 'decor' ? 20 :
+      source?.topic === 'format' ? 6 :
+      (sourcePriority[String(source?.type || '')] ?? 10);
     const rankedSources = Array.isArray(info?.research?.sources)
       ? [...info.research.sources].sort((a: any, b: any) => sourceRank(a) - sourceRank(b))
       : [];
-    const sources = rankedSources.slice(0, 14).map((source: any) => ({
+    const sources = rankedSources.slice(0, 18).map((source: any) => ({
       type: String(source?.type || 'unknown').slice(0, 80),
       topic: String(source?.topic || '').slice(0, 40),
       url: String(source?.url || '').slice(0, 1500),
@@ -5441,7 +5441,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const existing = sources.find((source: any) => source.type === type && source.url === url);
       if (existing) {
         existing.text = [text, existing.text].filter(Boolean).join('\n\n').slice(0, 2200);
-      } else if (sources.length < 10) {
+      } else if (sources.length < 18) {
         sources.push({ type, topic: type === 'wikipedia' ? 'format' : 'general', url, title: title.slice(0, 300), text: text.slice(0, 2200) });
       }
     };
@@ -5632,6 +5632,88 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       if (updated.name && !updated.socialPost) {
         updated.socialPost = `🎬 ${updated.name}\n\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\n\n#بانک_رسانه #تاک_شو`;
+      }
+      // Use the entire international research bundle for a structured AI extraction pass.
+      // Apply only evidence-backed proposals to empty fields; never change archive category
+      // or operational capacity, and keep the existing decor-eligibility gate.
+      try {
+        const categoryOptions = genres.filter((genre: any) => !genre.legacyOnly).map((genre: any) => ({
+          value: cleanReportCategory(genre.nameFa || ''),
+          aliases: [genre.name, ...(Array.isArray(genre.aliases) ? genre.aliases : [])].filter(Boolean),
+        })).filter((option: any) => option.value);
+        const eligibleForDecor = canAnalyzeDecor(updated);
+        const analysisCurrent = {
+          name: updated.name || '',
+          descriptionFa: updated.descriptionFa || '',
+          summary: updated.summary || '',
+          format: updated.format || '',
+          category: updated.category || '',
+          source: updated.source || '',
+          country: updated.country || '',
+          topicTags: updated.topicTags || [],
+          releaseYear: updated.releaseYear || '',
+          runtime: updated.runtime || '',
+          broadcastStatus: updated.broadcastStatus || '',
+          keyCredits: updated.keyCredits || { cast: [], directors: [], hosts: [] },
+          size: updated.size || '',
+          viewers: updated.viewers || '',
+          style: updated.style || '',
+          layout: updated.layout || '',
+          elements: updated.elements || '',
+          materials: updated.materials || '',
+          effects: updated.effects || '',
+          lighting: updated.lighting || '',
+          colors: updated.colors || '',
+          decorSummary: updated.decorSummary || '',
+          hasProgramImage: Array.isArray(updated.programImages) && updated.programImages.length > 0,
+          programImageCount: Array.isArray(updated.programImages) ? updated.programImages.length : 0,
+          hasDecorImage: eligibleForDecor && Array.isArray(updated.images) && updated.images.length > 0,
+          decorImageRefs: eligibleForDecor && Array.isArray(updated.images) ? updated.images.slice(0, 8) : [],
+        };
+        const researchResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/program-analysis' : '/api/program-analysis', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ current: analysisCurrent, sourceInfo: buildAssistantSourceInfo(info, sourceUrl || lookupName), categoryOptions }),
+        });
+        if (researchResponse.ok) {
+          const researchData = await researchResponse.json().catch(() => ({}));
+          const proposals = Array.isArray(researchData.proposedFields) ? researchData.proposedFields : [];
+          const splitResearchValues = (value: unknown) => Array.isArray(value)
+            ? value.map(item => normalizePersianDisplay(String(item || '').trim())).filter(Boolean)
+            : typeof value === 'string'
+              ? value.split(/[,،;؛|\\n]+/).map(item => normalizePersianDisplay(item.trim())).filter(Boolean)
+              : [];
+          const decorKeys = new Set(['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']);
+          for (const proposal of proposals) {
+            if (!proposal || typeof proposal.proposedValue !== 'string' || !proposal.proposedValue.trim() ||
+                !Array.isArray(proposal.sourceUrls) || proposal.sourceUrls.length === 0 || proposal.confidence === 'low') continue;
+            const field = String(proposal.field || '');
+            if (field === 'topicTags') {
+              if ((!updated.topicTags || updated.topicTags.length === 0)) {
+                const values = splitResearchValues(proposal.proposedValue);
+                if (values.length) updated.topicTags = [...new Set(values)].slice(0, 24);
+              }
+            } else if (field.startsWith('keyCredits.')) {
+              const role = field.slice('keyCredits.'.length);
+              if (['cast', 'directors', 'hosts'].includes(role)) {
+                const existing = updated.keyCredits || { cast: [], directors: [], hosts: [] };
+                if (!Array.isArray(existing[role]) || existing[role].length === 0) {
+                  const values = splitResearchValues(proposal.proposedValue);
+                  if (values.length) updated.keyCredits = { ...existing, [role]: [...new Set(values)].slice(0, 40) };
+                }
+              }
+            } else if (decorKeys.has(field)) {
+              if (eligibleForDecor && !String(updated[field] || '').trim()) updated[field] = normalizePersianDisplay(proposal.proposedValue.trim());
+            } else if (['name', 'descriptionFa', 'summary', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'format'].includes(field)) {
+              if (!String(updated[field] || '').trim()) updated[field] = normalizePersianDisplay(proposal.proposedValue.trim());
+            }
+          }
+        }
+      } catch (researchError) {
+        console.warn('[show-import] structured_research_enrichment_failed', {
+          errorName: researchError instanceof Error ? researchError.name : 'UnknownError',
+        });
       }
       setForm(updated);
 
