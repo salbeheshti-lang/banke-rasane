@@ -554,8 +554,7 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
         const date = decodeHtml(String(ext.DateTimeOriginal?.value || ext.DateTime?.value || '').replace(/<[^>]*>/g, ' ')).trim().slice(0, 120);
         const licenseStatus = isReusableDecorLicense(license, licenseUrl) ? 'reusable' : 'unknown';
         const searchable = normalizeTitle(titleText + ' ' + description);
-        const matchingTokens = tokens.filter(token => searchable.includes(token)).length;
-        const titleMatched = matchingTokens === tokens.length;
+        const titleMatched = matchesProgrammeTitle(titleText + ' ' + description);
         const decorContext = /\b(?:studio|stage|set|decor|interior)\b|استودیو|دکور|صحنه|دکوراسیون/i.test(titleText + ' ' + description);
         const candidate = imageInfo?.thumburl || imageInfo?.url;
         if (!titleMatched || !decorContext || typeof candidate !== 'string') continue;
@@ -592,6 +591,10 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
       '"' + query + '" library hall interior filming location',
       '"' + query + '" behind the scenes production design set designer',
       '"' + query + '" production designer studio interior set photography',
+      query + ' television studio set design wide shot',
+      query + ' production design interior set designer photos',
+      query + ' filming location interior rooms hall library',
+      query + ' behind the scenes stage studio decor photography',
       '"' + query + '" site:architecturaldigest.com OR site:rts.org.uk studio set design',
       '"' + query + '" site:aputure.com lighting designer television set',
       '"' + query + '" site:housebeautiful.com OR site:goodhomesmagazine.com OR site:graziadaily.co.uk decor set',
@@ -693,7 +696,7 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
             if (page.blocked || !page.image) return null;
             const evidenceText = String(page.title || candidate.title || '') + ' ' + String(page.description || '') + ' ' + candidate.snippet;
             const normalizedEvidence = normalizeTitle(evidenceText);
-            const titleMatched = tokens.every(token => normalizedEvidence.includes(token));
+            const titleMatched = matchesProgrammeTitle(evidenceText);
             const decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|castle|library|hall|round table|production design|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|قلعه|کتابخانه|تالار/i.test(evidenceText);
 
             // Many legitimate broadcasters/CDNs use opaque image URLs and

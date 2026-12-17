@@ -7,6 +7,8 @@ import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 
 export const runtime = 'nodejs';
 
+const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+
 const ALLOWED_FIELDS = [
   'name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'format',
   'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity',
@@ -190,61 +192,62 @@ function parseModelJsonContent(message: unknown) {
 function getDeepSeekApiKey(): string {
   let env: Record<string, unknown> = {};
   try { env = getCloudflareContext().env as Record<string, unknown>; } catch { /* Node/Render runtime */ }
-  const candidates = [env.DEEPSEEK_API_KEY, env.DEEPSEEK_KEY, process.env.DEEPSEEK_API_KEY, process.env.DEEPSEEK_KEY];
+  const candidates = [env.DEEPSEEK_TEXT_API_KEY, env.DEEPSEEK_API_KEY, env.DEEPSEEK_KEY, process.env.DEEPSEEK_TEXT_API_KEY, process.env.DEEPSEEK_API_KEY, process.env.DEEPSEEK_KEY];
   const value = candidates.find(candidate => typeof candidate === 'string' && candidate.trim());
   return typeof value === 'string' ? value.trim() : '';
 }
+function getWorkersAI() {
+  try {
+    const env = getCloudflareContext().env as Record<string, any>;
+    return env.AI && typeof env.AI.run === 'function' ? { binding: env.AI } : null;
+  } catch { return null; }
+}
 
-async function requestModelJson(
-  db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>,
-  userId: string,
-  messages: Array<{ role: 'system' | 'user'; content: string }>,
-) {
+async function requestModelJson(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, userId: string, messages: Array<{ role: 'system' | 'user'; content: string }>) {
   const apiKey = getDeepSeekApiKey();
-  if (!apiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
   const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
-  let model = 'deepseek-v4-pro';
+  let model = 'deepseek-v4-pro', fallbackMode = 'manual';
   try {
     const saved = row?.setting_json ? JSON.parse(row.setting_json) : {};
     if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') model = saved.deepSeekModel;
-  } catch { /* stable default */ }
+    if (saved?.fallbackMode === 'workers-ai') fallbackMode = 'workers-ai';
+  } catch { /* stable defaults */ }
+  let primaryFailure = 'AI_DEEPSEEK_UNAVAILABLE';
   try {
+    if (!apiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
     const response = await fetch('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        messages,
-        thinking: { type: 'enabled' },
-        reasoning_effort: model === 'deepseek-v4-pro' ? 'max' : 'high',
-        max_tokens: 4500,
-        response_format: { type: 'json_object' },
-        user_id: String(userId || 'bankresaneh').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120),
-        stream: false,
-      }),
-      signal: AbortSignal.timeout(105_000),
-      cache: 'no-store',
+      method: 'POST', headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages, thinking: { type: 'enabled' }, reasoning_effort: model === 'deepseek-v4-pro' ? 'max' : 'high',
+        max_tokens: 4500, response_format: { type: 'json_object' },
+        user_id: String(userId || 'bankresaneh').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120), stream: false }),
+      signal: AbortSignal.timeout(105_000), cache: 'no-store',
     });
     if (!response.ok) {
-      const details = (await response.text()).slice(0, 500);
-      const failure = 'HTTP ' + response.status + ' ' + details;
+      const failure = 'HTTP ' + response.status + ' ' + (await response.text()).slice(0, 500);
       console.error('[smart-assistant] DeepSeek request failed', failure.slice(0, 240));
       if (/HTTP 402|HTTP 429|insufficient[_ ]balance|quota|billing|payment/i.test(failure)) throw new Error('AI_DEEPSEEK_QUOTA_EXCEEDED');
       if (/HTTP 401|HTTP 403|unauthorized|invalid.*api.?key/i.test(failure)) throw new Error('AI_DEEPSEEK_AUTH_FAILED');
       throw new Error('AI_DEEPSEEK_UNAVAILABLE');
     }
-    const payload = await response.json() as any;
-    const responseText = payload?.choices?.[0]?.message?.content;
+    const payload = await response.json() as any, responseText = payload?.choices?.[0]?.message?.content;
     if (typeof responseText !== 'string' || !responseText.trim()) throw new Error('AI_DEEPSEEK_UNAVAILABLE');
-    return {
-      parsed: parseModelJsonContent(responseText),
-      provider: 'deepseek',
-      model: String(payload?.model || model),
-    };
+    return { parsed: parseModelJsonContent(responseText), provider: 'deepseek', model: String(payload?.model || model) };
   } catch (error) {
-    if (error instanceof Error && /^AI_DEEPSEEK_/.test(error.message)) throw error;
-    console.error('[smart-assistant] DeepSeek request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
-    throw new Error('AI_DEEPSEEK_UNAVAILABLE');
+    primaryFailure = error instanceof Error && /^AI_DEEPSEEK_/.test(error.message) ? error.message : 'AI_DEEPSEEK_UNAVAILABLE';
+    if (fallbackMode !== 'workers-ai') throw new Error(primaryFailure);
+  }
+  const workersAI = getWorkersAI();
+  if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+  try {
+    const fallbackResult = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, { messages, max_tokens: 4500, temperature: 0.15, response_format: { type: 'json_object' } });
+    const responseText = typeof fallbackResult?.response === 'string' ? fallbackResult.response : fallbackResult?.choices?.[0]?.message?.content;
+    if (typeof responseText !== 'string' || !responseText.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+    return { parsed: parseModelJsonContent(responseText), provider: 'cloudflare-workers-ai', model: WORKERS_AI_TEXT_MODEL,
+      providerWarning: 'DeepSeek در دسترس نبود (' + primaryFailure + ')؛ این تحلیل با Cloudflare Llama 3.3 70B انجام شد.' };
+  } catch (error) {
+    if (error instanceof Error && /^AI_WORKERS_/.test(error.message)) throw error;
+    console.error('[smart-assistant] Workers AI fallback failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
+    throw new Error('AI_WORKERS_AI_UNAVAILABLE');
   }
 }
 
@@ -648,7 +651,7 @@ export async function POST(request: NextRequest) {
       suggestions,
       descriptionDecision,
       descriptionReason,
-      warnings,
+      warnings: [...(modelResult.providerWarning ? [modelResult.providerWarning] : []), ...warnings],
       missing,
       evidence,
       sourceUrl,
@@ -658,7 +661,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('[smart-assistant] analysis failed', error instanceof Error ? error.message : 'unknown');
     const errorMessage = error instanceof Error ? error.message : '';
-    const code = ['AI_DEEPSEEK_KEY_MISSING', 'AI_DEEPSEEK_QUOTA_EXCEEDED', 'AI_DEEPSEEK_AUTH_FAILED', 'AI_DEEPSEEK_UNAVAILABLE'].includes(errorMessage)
+    const code = ['AI_DEEPSEEK_KEY_MISSING', 'AI_DEEPSEEK_QUOTA_EXCEEDED', 'AI_DEEPSEEK_AUTH_FAILED', 'AI_DEEPSEEK_UNAVAILABLE', 'AI_WORKERS_BINDING_MISSING', 'AI_WORKERS_AI_UNAVAILABLE'].includes(errorMessage)
       ? errorMessage
       : 'AI_ANALYSIS_FAILED';
     const status = code === 'AI_ANALYSIS_FAILED' ? 502 : 503;
@@ -670,8 +673,12 @@ export async function POST(request: NextRequest) {
           : code === 'AI_DEEPSEEK_AUTH_FAILED'
             ? 'کلید DeepSeek معتبر نیست یا مجوز دسترسی ندارد؛ تحلیل متوقف شد و هیچ مدل جایگزینی اجرا نشد.'
             : code === 'AI_DEEPSEEK_UNAVAILABLE'
-              ? 'سرویس DeepSeek پاسخ‌گو نیست؛ تحلیل متوقف شد و هیچ مدل جایگزینی اجرا نشد.'
-              : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
+              ? 'سرویس DeepSeek پاسخ‌گو نیست و جایگزینی خودکار فعال نیست.'
+              : code === 'AI_WORKERS_BINDING_MISSING'
+                ? 'اتصال Workers AI برای مدل جایگزین فعال نیست؛ Binding با نام AI را در Worker QA بررسی کنید.'
+                : code === 'AI_WORKERS_AI_UNAVAILABLE'
+                  ? 'مدل جایگزین Llama در Workers AI پاسخ معتبر نداد؛ فرم بدون تغییر باقی ماند.'
+                  : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
       code,
     }, { status, headers: { 'Cache-Control': 'no-store' } });
   }
