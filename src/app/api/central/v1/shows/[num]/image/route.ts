@@ -13,12 +13,21 @@ function fail(error: string, status: number) {
   return NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store, private' } });
 }
 function parseArray(value: unknown): string[] {
-  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string');
-  if (typeof value !== 'string' || !value) return [];
-  try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
-  } catch { return []; }
+  let parsed: unknown = value;
+  if (typeof value === 'string' && value.trim()) {
+    try { parsed = JSON.parse(value); } catch { parsed = value.trim(); }
+  }
+  const entries = Array.isArray(parsed) ? parsed : [parsed];
+  return entries.flatMap((item): string[] => {
+    if (typeof item === 'string' && item.trim()) return [item.trim()];
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      const record = item as Record<string, unknown>;
+      const reference = [record.url, record.src, record.reference, record.mediaUrl, record.media_url, record.id]
+        .find(candidate => typeof candidate === 'string' && candidate.trim());
+      return typeof reference === 'string' ? [reference.trim()] : [];
+    }
+    return [];
+  });
 }
 function imageMime(bytes: Uint8Array, declared: string): string {
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
@@ -58,7 +67,7 @@ async function mediaResponse(db: NonNullable<Awaited<ReturnType<typeof getCentra
 }
 
 /** Serve only artwork references already stored on the selected archive row. */
-export async function GET(_request: Request, context: Context) {
+export async function GET(request: Request, context: Context) {
   const db = await getCentralDatabase();
   if (!db) return fail('پایگاه مرکزی در دسترس نیست', 503);
   const { num: rawNum } = await context.params;
@@ -69,22 +78,54 @@ export async function GET(_request: Request, context: Context) {
     .bind(num).first<{ image_key: string; program_images: unknown; images: unknown }>();
   if (!show) return fail('برنامه پیدا نشد', 404);
 
+  const mediaReferenceId = (value: string): string => {
+    const trimmed = value.trim();
+    if (/^[0-9a-f-]{36}$/i.test(trimmed)) return trimmed;
+    try {
+      const segments = new URL(trimmed, request.url).pathname.split('/').filter(Boolean);
+      const apiIndex = segments.findIndex((segment, index) => segment === 'api' && segments[index + 1] === 'media');
+      const id = apiIndex >= 0 ? segments[apiIndex + 2] : '';
+      return /^[0-9a-f-]{36}$/i.test(id) ? id : '';
+    } catch { return ''; }
+  };
   const imageKey = String(show.image_key || '').trim();
   if (imageKey) {
     try {
-      const redirect = await mediaResponse(db, imageKey);
+      const mediaId = mediaReferenceId(imageKey);
+      const redirect = await mediaResponse(db, mediaId || imageKey);
       if (redirect) return redirect;
     } catch { return fail('دریافت تصویر از فضای رسانه ناموفق بود', 503); }
   }
 
-  const candidates = [...parseArray(show.program_images).reverse(), ...parseArray(show.images).reverse()];
+  const kind = new URL(request.url).searchParams.get('kind') || 'all';
+  const candidates = [
+    ...parseArray(show.program_images).reverse(),
+    ...(kind === 'program' ? [] : parseArray(show.images).reverse()),
+  ];
   for (const candidate of candidates) {
-    const mediaPath = candidate.match(/^\/api\/media\/([0-9a-f-]{36})$/i);
-    if (mediaPath) {
+    const mediaId = mediaReferenceId(candidate);
+    if (mediaId) {
       try {
-        const redirect = await mediaResponse(db, mediaPath[1]);
+        const redirect = await mediaResponse(db, mediaId);
         if (redirect) return redirect;
+
       } catch { /* try the next explicitly stored candidate */ }
+      continue;
+    }
+    if (kind === 'program' && candidate.startsWith('/')) {
+      const sameOrigin = new URL(candidate, request.url);
+      if (sameOrigin.origin === new URL(request.url).origin) {
+        try {
+          const response = await fetch(sameOrigin, { signal: AbortSignal.timeout(15000), cache: 'no-store' }).catch(() => null);
+          if (response?.ok) {
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            const mime = imageMime(bytes, response.headers.get('content-type') || '');
+            if (bytes.byteLength && bytes.byteLength <= 20 * 1024 * 1024 && mime) {
+              return new Response(bytes, { status: 200, headers: { 'Content-Type': mime, 'Content-Length': String(bytes.byteLength), 'Cache-Control': 'private, max-age=60', 'X-Content-Type-Options': 'nosniff' } });
+            }
+          }
+        } catch { /* try the next stored candidate */ }
+      }
       continue;
     }
     if (!/^https:\/\//i.test(candidate)) continue;
