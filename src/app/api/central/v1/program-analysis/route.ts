@@ -602,6 +602,16 @@ export async function POST(request: NextRequest) {
     // IMDb/Wikipedia and other text sources establish programme identity only.
     // Physical decor claims and field proposals require verified visual evidence.
     const hasDecorEvidence = decorImageEvidence;
+    const visualDecorEvidenceTokens = new Set(normalizedAnalysisText(decorImageAssessments.map((item: any) => item.description).join(' '))
+      .split(' ').filter((token) => token.length > 2));
+    const visualDecorStopWords = new Set(['این', 'آن', 'برای', 'است', 'هست', 'شود', 'شده', 'دارد', 'دارند', 'می', 'در', 'از', 'به', 'با', 'و', 'یا', 'که', 'یک', 'روی', 'بین', 'همراه', 'تصویر', 'برنامه', 'دکور', 'فضا', 'محیط']);
+    const hasVisualDecorSupport = (value: string): boolean => {
+      if (!decorImageEvidence || !value) return false;
+      const tokens = [...new Set(normalizedAnalysisText(value).split(' ').filter((token) => token.length > 2 && !visualDecorStopWords.has(token)))];
+      if (!tokens.length) return false;
+      const shared = tokens.filter((token) => visualDecorEvidenceTokens.has(token));
+      return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.25;
+    };
     const explicitFormatLine = /^(?:format|programme format|program format|episode structure|قالب برنامه|فرمت برنامه|ساختار قسمت)\s*:/im;
     const explicitStructureDescription = /(?:episode|programme|program|قسمت|برنامه)\s+(?:is structured around|is divided into|consists of|follows a recurring sequence)|(?:recurring|regular|weekly)\s+(?:segments?|features?|items?)|(?:segments?|features?)\s+(?:include|included|such as)|(?:ترتیب|روند اجرای|ساختار قسمت|بخش‌های ثابت|بخش‌های تکرارشونده|آیتم‌های ثابت|مراحل اجرای)\s*(?:برنامه|قسمت|آن)?/i;
     const formatSourceEvidence = researchSources.some((source: any) =>
@@ -871,7 +881,7 @@ export async function POST(request: NextRequest) {
       if (!text || copiesSourceText(text, sourceValues)) return '';
       if (options.requireDecor && !hasDecorEvidence) return '';
       if (options.requireFormat && !hasFormatEvidence) return '';
-      if (!hasDecorEvidence && hasUnsupportedDecorClaim(text)) return '';
+      if (hasUnsupportedDecorClaim(text) && !hasVisualDecorSupport(text)) return '';
       return text;
     };
     const overview = sanitizeContentClaims(cleanNarrative(parsed?.overview, 2200));
@@ -901,12 +911,15 @@ export async function POST(request: NextRequest) {
           .map((item) => DECOR_FIELD_LABELS[item.field] + ' «' + item.value + '»')
           .join('؛ ') + '. این‌ها snapshot فرم هنگام اجرای تحلیل هستند؛ صحت مستقل آن‌ها تأیید نشده و ممکن است با آخرین نسخه ذخیره‌شده در آرشیو تفاوت داشته باشند.'
       : '';
-    const productionAssessment = [registeredDecorSummary, modelProductionAssessment].filter(Boolean).join('\n\n');
+    const visualEvidenceNote = decorImageAssessments.length
+      ? 'تصاویر شاهد برای ارزیابی دکور: ' + decorImageAssessments.map((item: any) => 'شماره ' + item.imageNumber).join('، ') + '.'
+      : '';
+    const productionAssessment = [registeredDecorSummary, visualEvidenceNote, modelProductionAssessment].filter(Boolean).join('\n\n');
     const recommendations = Array.isArray(parsed?.recommendations)
       ? parsed.recommendations.map((v: unknown) => sanitizeContentClaims(removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 500), current as Record<string, unknown>)))
         .filter((value: string) => value && isActionableRecommendation(value) && !copiesSourceText(value, sourceValues) &&
           !/گسترش موضوعات|افزایش تعامل در شبکه‌های اجتماعی|دعوت از مهمانان بیشتر|ایجاد ساختار تکرارشونده|ایجاد بخش(?:های)? ثابت|استفاده از مهمانان مختلف|اطلاعات بیشتر لازم است/i.test(value) &&
-          (hasDecorEvidence || !hasUnsupportedDecorClaim(value))).slice(0, 5) : [];
+          (!hasUnsupportedDecorClaim(value) || hasVisualDecorSupport(value))).slice(0, 5) : [];
     const warnings = [
       ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 400), current as Record<string, unknown>)).filter(Boolean) : []),
       ...(!hasDecorEvidence ? [hasDecorInput ? 'فقط مقادیر فرم درباره دکور دریافت شد؛ تصویر تأییدشده‌ای برای سنجش مستقل وجود ندارد و این مقادیر شاهد صحت خودشان نیستند.' : 'تصویر تأییدشده‌ای از دکور در دسترس نیست؛ بنابراین تحلیل و پیشنهاد دکور انجام نشد.'] : []),
