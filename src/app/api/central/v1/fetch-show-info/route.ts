@@ -767,15 +767,14 @@ function applyProgramStructure(info: Record<string, any>): void {
     tvmazeType: evidence.tvmazeType,
     tvmazeGenres: evidence.tvmazeGenres,
     wikipediaType: evidence.wikipediaType,
+    wikipediaFormat: evidence.wikipediaFormat,
     wikidataDescription: evidence.wikidataDescription,
   });
   // This is the broad programme form, never the archive's user-defined category.
   if (structure) {
     info.format = structure.label;
     info.isFilm = structure.isFilm;
-  } else {
-    delete info.format;
-  }
+  } // If source evidence is inconclusive, preserve any explicit format already returned by a provider.
 }
 
 function sampleEpisodesAcrossSeasons(episodes: any[], maxSamples = 24): Array<Record<string, string | number>> {
