@@ -5293,6 +5293,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   } | null>(null);
 
   const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
+  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<Array<{ url: string; sourceUrl?: string; description?: string }>>([]);
   const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
 
 
@@ -5669,7 +5670,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ? info.decorImages
         : (info.decorImage ? [{ url: info.decorImage }] : []);
       if (decorCandidates.length && !imageFailure) {
-        imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند و ممکن است عکس چهره، صحنه داستانی یا تبلیغاتی باشند؛ برای جلوگیری از ثبت دکور اشتباه، به گالری اضافه نشدند. تصویر واقعی دکور را پس از بررسی دستی انتخاب کنید.';
+        setDiscoveredDecorCandidates(decorCandidates
+          .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+          .map((item: any) => ({ url: item.url, sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '', description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '' })));
+        imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ در صف بررسی گالری دکور قرار گرفتند و تا تأیید بینایی یا تأیید دستی وارد گالری نمی‌شوند.';
       }
 
       if (imageFailure) {
@@ -6478,6 +6482,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         <ImageGalleryEditor
           title="تصاویر دکور و استودیو"
           imageKind="decor"
+          discoveredCandidates={discoveredDecorCandidates}
           images={form.images || []}
           onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
           programLogo={form.programLogo || ''}
@@ -6733,7 +6738,7 @@ function FormSelect({ label, value, onChange, options }: {
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata, onMoveToProgramGallery }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata, onMoveToProgramGallery, discoveredCandidates = [] }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
@@ -6746,12 +6751,22 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   category?: string;
   onMetadata?: (info: Record<string, string>) => void;
   onMoveToProgramGallery?: (imageReference: string) => boolean;
+  discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string }>;
 }) {
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
   const [pendingCandidates, setPendingCandidates] = useState<Array<{ url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; status?: string; label?: string; details?: string }>>([]);
   const [checkingCandidate, setCheckingCandidate] = useState('');
+  useEffect(() => {
+    if (imageKind !== 'decor' || !discoveredCandidates.length) return;
+    setPendingCandidates((previous) => {
+      const known = new Set(previous.map((item) => item.url));
+      const incoming = discoveredCandidates.filter((item) => item && typeof item.url === 'string' && !known.has(item.url))
+        .map((item) => ({ url: item.url, sourceUrl: item.sourceUrl, sourceDescription: item.description, status: 'pending', label: 'نیازمند بررسی' }));
+      return [...previous, ...incoming].slice(0, 24);
+    });
+  }, [discoveredCandidates, imageKind]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Keep a ref to the latest images array so async FileReader callbacks always see current state
   const imagesRef = useRef<string[]>(images);
