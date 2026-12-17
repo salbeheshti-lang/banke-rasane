@@ -336,24 +336,20 @@ const DECOR_FIELD_LABELS: Record<(typeof DECOR_FIELDS)[number], string> = {
   style: 'سبک دکور',
   layout: 'چیدمان',
   elements: 'عناصر دکور',
-  materials: 'مواد و مصالح',
   colors: 'رنگ‌ها',
-  summary: 'خلاصهٔ دکور',
-  operationalCapacity: 'ظرفیت بهره‌برداری',
+  decorSummary: 'خلاصه دکور',
 };
 
 function removeContradictedDecorAbsenceClaims(value: string, current: Record<string, unknown>): string {
-  const presentFields = DECOR_FIELDS.filter((field) => safeText(current[field], 1600) && !(field === 'summary' && normalizedAnalysisText(current.summary) === normalizedAnalysisText(current.country)));
+  const presentFields = DECOR_FIELDS.filter((field) => safeText(current[field], 1600));
   if (!presentFields.length || !value) return value;
   const absenceClaim = /(?:عدم وجود|فاقد|اطلاعات کافی.{0,25}نیست|داده.{0,30}(?:نیست|ندارد|ثبت نشده)|شواهد.{0,30}(?:نیست|ندارد|ثبت نشده)|ثبت نشده|در دسترس نیست|وجود ندارد|موجود نیست|کافی نیست|نمی‌توان.{0,25}(?:ارزیابی|تعیین|بررسی))/i;
   const labelPatterns: Record<(typeof DECOR_FIELDS)[number], RegExp> = {
     style: /سبک(?: دکور)?|style/i,
     layout: /چیدمان|layout/i,
     elements: /عناصر(?: دکور)?|اجزای دکور|elements/i,
-    materials: /مصالح|مواد(?: و مصالح)?|materials/i,
     colors: /رنگ(?:‌ها)?|رنگ‌آمیزی|colors?/i,
-    summary: /خلاصه(?:ٔ|‌)? دکور|summary/i,
-    operationalCapacity: /ظرفیت|گنجایش|تعداد صندلی|operational capacity/i,
+    decorSummary: /خلاصه(?:ٔ|‌)? دکور|decor summary/i,
   };
   return value.split(/(?<=[.!؟؛])\s+|\n+/).map((sentence) => {
     if (!absenceClaim.test(sentence)) return sentence;
@@ -559,7 +555,7 @@ export async function POST(request: NextRequest) {
     const decorImageAssessments = decorImageResult.analyses;
     const decorImageWarnings = decorImageResult.warnings;
     const decorImageEvidence = decorImageAssessments.length > 0;
-    const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600) && !(key === 'summary' && normalizedAnalysisText(current.summary) === normalizedAnalysisText(current.country))); // Used only to explain why an unverified stored value was not assessed.
+    const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600)); // Used only to explain why an unverified stored value was not assessed.
     // Existing form values remain review context; gallery images are inspected separately.
     // A decor assessment is unlocked only by a title-matched studio/set source
     // or a successful visual inspection of the programme's own decor images.
@@ -846,7 +842,7 @@ export async function POST(request: NextRequest) {
     );
     const registeredDecorValues = DECOR_FIELDS
       .map((field) => ({ field, value: safeText(current[field], 1600) }))
-      .filter((item) => item.value && !(item.field === 'summary' && normalizedAnalysisText(item.value) === normalizedAnalysisText(current.country)));
+      .filter((item) => item.value);
     const registeredDecorSummary = registeredDecorValues.length
       ? 'مقادیر دریافتی از فرم در زمان تحلیل: ' + registeredDecorValues
           .map((item) => DECOR_FIELD_LABELS[item.field] + ' «' + item.value + '»')
