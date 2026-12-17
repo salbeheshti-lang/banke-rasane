@@ -504,7 +504,13 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
     const normalized = normalizeTitle(text);
     const matched = tokens.filter(token => normalized.includes(token)).length;
     const required = Math.min(tokens.length, Math.max(1, Math.ceil(tokens.length * 0.6)));
-    return matched >= required;
+    if (matched >= required) return true;
+    // Location/editorial coverage often names the franchise and castle, not
+    // the celebrity edition. Accept this narrow alias only with Ardross context.
+    const celebrityTraitorsQuery = /\bcelebrity\b/i.test(query) && /\btraitors?\b/i.test(query);
+    const franchiseAndLocation = /\bthe\s+traitors?\b/i.test(normalized) &&
+      /\bardross\b|\bcastle\b/i.test(normalized);
+    return celebrityTraitorsQuery && franchiseAndLocation;
   };
   if (!query || tokens.length === 0) return null;
 
@@ -520,11 +526,10 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
     candidates.push(candidate);
   };
 
-  // Episode stills are deliberately excluded from the decor gallery.
-  // They document programme content, not the physical set; a separate
-  // episode-image workflow may expose them without mislabelling them as decor.
-  // Continue with Wikimedia Commons and inspected publisher/editorial pages,
-  // which can provide actual studio, set-design and behind-the-scenes photos.
+  // Episode stills are not automatically accepted as decor, but may be
+  // surfaced as clearly-labelled visual candidates when their source page
+  // establishes the programme and a visible set/location context. Final
+  // gallery insertion still requires visual classification or human approval.
 
   for (const suffix of ['television studio set', 'stage set decor', 'studio interior']) {
     try {
@@ -618,7 +623,7 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
             // title/studio words in the image alt text or filename.
             let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
             let titleMatched = matchesProgrammeTitle(metadataText);
-            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b|استودیو|دکور|صحنه|تماشاگر/i.test(metadataText);
+            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|castle|library|hall|round table|production design|lighting)\b|استودیو|دکور|صحنه|تماشاگر|قلعه|کتابخانه|تالار/i.test(metadataText);
             if (!titleMatched || !decorContext) {
               if (inspectedImageSourcePages >= 10) continue;
               inspectedImageSourcePages += 1;
@@ -626,7 +631,7 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
               const pageEvidence = [page.title, page.description, page.text].filter(Boolean).join(' ');
               const combinedEvidence = metadataText + ' ' + pageEvidence;
               titleMatched = matchesProgrammeTitle(combinedEvidence);
-              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b|استودیو|دکور|صحنه|تماشاگر/i.test(combinedEvidence);
+              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|castle|library|hall|round table|production design|lighting)\b|استودیو|دکور|صحنه|تماشاگر|قلعه|کتابخانه|تالار/i.test(combinedEvidence);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
             const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b|پوستر|لوگو/i.test(
@@ -656,6 +661,9 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
       '"' + query + '" filming location castle interior rooms',
       '"' + query + '" production design set designer behind the scenes',
       '"' + query + '" round table library hall interior',
+      ...( /\bcelebrity\b/i.test(query) && /\btraitors?\b/i.test(query)
+        ? ['"The Traitors" "Ardross Castle" interior library hall', '"Celebrity Traitors" BBC castle set round table', '"Ardross Castle" Traitors filming location rooms interior']
+        : []),
     ];
     for (const searchQuery of webQueries) {
       if (candidates.length >= 8) break;
@@ -683,7 +691,7 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
             const evidenceText = String(page.title || candidate.title || '') + ' ' + String(page.description || '') + ' ' + candidate.snippet;
             const normalizedEvidence = normalizeTitle(evidenceText);
             const titleMatched = tokens.every(token => normalizedEvidence.includes(token));
-            const decorContext = /\b(?:studio|stage|set|decor|interior|audience)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
+            const decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|castle|library|hall|round table|production design|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|قلعه|کتابخانه|تالار/i.test(evidenceText);
 
             // Many legitimate broadcasters/CDNs use opaque image URLs and
             // omit programme names from filenames/alt text. Requiring the image
