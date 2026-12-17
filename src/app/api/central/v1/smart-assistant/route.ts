@@ -175,154 +175,6 @@ const FIELD_EVIDENCE_TERMS: Partial<Record<FieldKey, RegExp>> = {
 
 
 
-async function buildEvidenceFallback(
-  current: Record<string, unknown>,
-  sourceInfo: Record<string, any>,
-  sourceUrl: string,
-  internalCategoryOptions: InternalCategoryOption[] = [],
-) {
-  const sources = Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [];
-  const evidence: FallbackEvidence[] = [];
-  const suggestions: Record<string, string> = {};
-  const verifiedCurrentFields = new Set<FieldKey>();
-  const normalizeEvidenceValue = (value: string) => value.toLocaleLowerCase().replace(/\s+/g, ' ').trim();
-  const findLine = (field: FieldKey, pattern: RegExp) => {
-    for (const source of sources) {
-      if (!(FIELD_EVIDENCE_TYPES[field] || []).includes(String(source?.type || ''))) continue;
-      for (const line of cleanText(source?.text, 6000).split(/\r?\n/)) {
-        const match = line.trim().match(pattern);
-        if (match?.[1]) return { value: cleanText(match[1], 3500), source: String(source.url || ''), quote: line.trim().slice(0, 500) };
-      }
-    }
-    return null;
-  };
-  const title = findLine('name', /^(?:title|name)\s*:\s*(.+)$/i);
-  const genre = findLine('category', /^(?:genres?|category|categories)\s*:\s*(.+)$/i);
-  const country = findLine('country', /^(?:country(?: of origin)?|origin country)\s*:\s*(.+)$/i);
-  const network = findLine('source', /^(?:network(?:\/platform)?|platform|channel|broadcaster)\s*:\s*(.+)$/i);
-  const format = findLine('format', /^(?:format|programme format|program format|episode structure)\s*:\s*(.+)$/i);
-  const plot = findLine('descriptionFa', /^(?:plot|description|overview|summary)\s*:\s*(.+)$/i);
-
-  const addSuggestion = (
-    field: FieldKey,
-    item: { value: string; source: string; quote: string } | null,
-    note: string,
-    suggestedValue?: string,
-  ) => {
-    if (!item?.value || !item.source || item.quote.length < 12) return;
-    const currentValue = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
-    const categoryMatches = field === 'category' && !!suggestedValue &&
-      categoryContainsOption(currentValue, { label: suggestedValue, aliases: [] });
-    if (currentValue && (
-      normalizeEvidenceValue(currentValue) === normalizeEvidenceValue(item.value) ||
-      (!!suggestedValue && normalizeEvidenceValue(currentValue) === normalizeEvidenceValue(suggestedValue)) ||
-      categoryMatches
-    )) {
-      verifiedCurrentFields.add(field);
-      evidence.push({ field, source: item.source, note: 'مقدار فعلی با فیلد صریح منبع ساختاریافته یا نگاشت دقیق فارسی آن تطبیق دارد.', quote: item.quote });
-      return;
-    }
-    const sourcePlaceholder = field === 'source' && /^(?:متن|نامشخص|ثبت نشده|مشخص نیست|ندارد|unknown|n\/?a)$/i.test(currentValue);
-    if (currentValue && !sourcePlaceholder) return;
-    const proposal = cleanText(suggestedValue || item.value, field === 'descriptionFa' ? 5000 : 2000);
-    if (!proposal) return;
-    suggestions[field] = proposal;
-    evidence.push({ field, source: item.source, note, quote: item.quote });
-  };
-  addSuggestion('name', title, 'نام دقیق از فیلد عنوانِ منبع ساختاریافته استخراج شد.');
-  const categoryCandidates = genre ? findInternalCategoryCandidates(genre.value, internalCategoryOptions) : [];
-  const mappedCategory = categoryCandidates.length === 1 ? categoryCandidates[0] : null;
-  if (genre && mappedCategory) {
-    addSuggestion('category', genre, 'ژانر منبع با یک دسته‌بندی موجود در آرشیو و از طریق نام یا معادل ثبت‌شده آن تطبیق داده شد.', mappedCategory.label);
-  }
-  const countryTranslations: Record<string, string> = {
-    'united states': 'ایالات متحده آمریکا',
-    'united states of america': 'ایالات متحده آمریکا',
-    'usa': 'ایالات متحده آمریکا',
-    'united kingdom': 'بریتانیا',
-    'uk': 'بریتانیا',
-    'canada': 'کانادا',
-    'australia': 'استرالیا',
-    'france': 'فرانسه',
-    'germany': 'آلمان',
-    'japan': 'ژاپن',
-    'south korea': 'کره جنوبی',
-  };
-  const translatedCountry = country ? countryTranslations[country.value.toLocaleLowerCase()] || '' : '';
-  addSuggestion('country', country, 'کشور مبدأ فقط از فیلد صریح منبع ساختاریافته پیشنهاد شده است.', translatedCountry);
-  addSuggestion('source', network, 'شبکه یا بستر پخش از فیلد صریح منبع ساختاریافته استخراج شد.');
-  addSuggestion('format', format, 'قالب فقط از فیلد صریح قالب یا ساختار استخراج شد.');
-
-  let translatedPlot = '';
-  if (plot && (!cleanText(current.descriptionFa, 5000) || cleanText(current.descriptionFa, 5000).length < 120)) {
-    try {
-      const translated = await translateWithGoogle(plot.value.slice(0, 3500));
-      if (translated && /[\u0600-\u06FF]/.test(translated) && !containsCjkText(translated)) {
-        translatedPlot = fixZwnj(stripCjkText(translated).trim()).slice(0, 5000);
-      }
-    } catch { /* translation fallback is optional; do not invent content */ }
-  }
-  if (translatedPlot && cleanText(current.descriptionFa, 5000).length < 120) {
-    suggestions.descriptionFa = translatedPlot;
-    evidence.push({ field: 'descriptionFa', source: plot!.source, note: 'ترجمهٔ فارسی متن Plot/Description؛ نقل‌قول انگلیسی مبنای ترجمه است.', quote: plot!.quote });
-  }
-  if (translatedPlot && !cleanText(current.summary, 2000)) {
-    suggestions.summary = translatedPlot.slice(0, 220);
-    evidence.push({ field: 'summary', source: plot!.source, note: 'خلاصهٔ کوتاه‌شده از توضیح منبع؛ جزئیات تازه‌ای اضافه نشده است.', quote: plot!.quote });
-  }
-
-  const fieldReviews = ALLOWED_FIELDS.map((field) => {
-    const value = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
-    const suggestion = suggestions[field];
-    const status: ReviewStatus = suggestion ? 'needs_update' : verifiedCurrentFields.has(field) ? 'adequate' : value ? 'unverified' : 'missing';
-    return {
-      field,
-      label: FIELD_LABELS[field],
-      status,
-      reason: suggestion
-        ? 'سهمیهٔ مدل هوش مصنوعی در دسترس نبود؛ این پیشنهاد فقط از فیلد صریح منبع استخراج شده و پیش از ثبت باید بررسی شود.'
-        : verifiedCurrentFields.has(field)
-          ? 'مقدار فعلی با فیلد صریح منبع ساختاریافته تطبیق دارد؛ نقل‌قول منبع در بخش مدارک ثبت شده است.'
-          : value
-            ? field === 'category'
-              ? genre
-                ? categoryCandidates.length > 1
-                  ? 'ژانر منبع «' + genre.value + '» با بیش از یک دسته‌بندی داخلی تطبیق احتمالی دارد؛ شواهد برای انتخاب یک زیرگونه کافی نیست و دسته‌بندی فعلی قابل تأیید نیست.'
-                  : 'ژانر منبع «' + genre.value + '» است، اما با دسته‌بندی فعلی آرشیو تطبیق یکتایی ندارد؛ دسته‌بندی داخلی نباید صرفاً از ژانر عمومی حدس زده شود.'
-                : 'منبع معتبر فیلد ژانر صریحی برای تطبیق با دسته‌بندی داخلی آرشیو ارائه نکرده است.'
-              : 'مقدار فعلی حفظ شد؛ در حالت جایگزینِ بدون مدل، مدرک مستقیم کافی برای تأیید کفایت این فیلد پیدا نشد.'
-            : field === 'category'
-              ? genre
-                ? categoryCandidates.length > 1
-                  ? 'ژانر منبع «' + genre.value + '» با بیش از یک دسته‌بندی داخلی تطبیق احتمالی دارد؛ انتخاب زیرگونه نیازمند بررسی مدیر است.'
-                  : 'ژانر منبع «' + genre.value + '» با هیچ دسته‌بندی داخلی موجود تطبیق یکتا ندارد.'
-                : 'در منابع فعلی ژانر صریحی برای نگاشت به دسته‌بندی داخلی پیدا نشد.'
-              : 'در منابع فعلی مدرک مستقیم کافی برای تکمیل این فیلد پیدا نشد؛ از حدس‌زدن خودداری شد.',
-      suggestion: suggestion || undefined,
-    };
-  });
-  const missing = fieldReviews
-    .filter(item => item.status === 'missing' || item.status === 'unverified')
-    .map(item => FIELD_LABELS[item.field] + ': ' + item.reason).slice(0, 13);
-  return {
-    analysisAvailable: true,
-    provider: 'evidence-fallback',
-    model: null,
-    fieldReviews,
-    suggestions,
-    descriptionDecision: suggestions.descriptionFa ? 'revise' : 'insufficient_evidence',
-    descriptionReason: suggestions.descriptionFa
-      ? 'پیشنهاد توضیحات فقط ترجمهٔ متن صریح منبع است و باید پیش از اعمال بازبینی شود.'
-      : 'مدل هوش مصنوعی در دسترس نبود و شواهد کافی برای تصمیم قطعی دربارهٔ توضیحات فراهم نشد.',
-    warnings: ['سهمیه یا دسترسی مدل هوش مصنوعی در دسترس نبود؛ نتیجه با استخراج قطعی منابع و بدون حدس تولید شد.'],
-    missing,
-    evidence,
-    sourceUrl,
-    sourceTitle: cleanText(sourceInfo.title, 300),
-    note: 'این نتیجه حالت جایگزینِ بدون مدل است. هیچ فیلدی خودکار تغییر نکرده و پیشنهادهای مستند باید پیش از اعمال بررسی شوند.',
-  };
-}
-
 function parseModelJsonContent(message: unknown) {
   const raw = typeof message === 'string'
     ? message.trim()
@@ -441,14 +293,11 @@ export async function POST(request: NextRequest) {
     // The research review remains available if a legacy database lacks the genre catalogue.
   }
 
-  let fallbackInput: { current: Record<string, unknown>; sourceInfo: Record<string, any>; sourceUrl: string; internalCategoryOptions: InternalCategoryOption[] } | null = null;
-
   try {
     const body = await request.json();
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.slice(0, 1500) : '';
-    fallbackInput = { current, sourceInfo, sourceUrl, internalCategoryOptions };
     const payload = JSON.stringify({ current, sourceInfo, sourceUrl });
     if (payload.length > 24000) {
       return NextResponse.json({ error: 'حجم اطلاعات برای بررسی زیاد است؛ توضیحات را کوتاه‌تر کنید.' }, { status: 413 });
@@ -815,19 +664,15 @@ export async function POST(request: NextRequest) {
       ? errorMessage
       : 'AI_ANALYSIS_FAILED';
     const status = code === 'AI_ANALYSIS_FAILED' ? 502 : 503;
-    if (fallbackInput && ['AI_DEEPSEEK_KEY_MISSING', 'AI_DEEPSEEK_QUOTA_EXCEEDED', 'AI_DEEPSEEK_AUTH_FAILED', 'AI_DEEPSEEK_UNAVAILABLE', 'AI_INVALID_JSON', 'AI_EMPTY_RESPONSE', 'AI_REQUEST_FAILED', 'AI_CONTEXT_TOO_LARGE'].includes(code)) {
-      const fallback = await buildEvidenceFallback(fallbackInput.current, fallbackInput.sourceInfo, fallbackInput.sourceUrl, fallbackInput.internalCategoryOptions);
-      return NextResponse.json(fallback, { headers: { 'Cache-Control': 'no-store' } });
-    }
     return NextResponse.json({
       error: code === 'AI_DEEPSEEK_KEY_MISSING'
-        ? 'کلید DeepSeek در محیط مرکزی تنظیم نشده است؛ هیچ مدل جایگزینی اجرا نشد.'
+        ? 'کلید DeepSeek در محیط مرکزی تنظیم نشده است؛ تحلیل متوقف شد و هیچ مدل جایگزینی اجرا نشد.'
         : code === 'AI_DEEPSEEK_QUOTA_EXCEEDED'
-          ? 'اعتبار یا سهمیه DeepSeek کافی نیست؛ هیچ مدل جایگزینی اجرا نشد.'
+          ? 'اعتبار یا سهمیه DeepSeek کافی نیست؛ تحلیل متوقف شد و هیچ مدل جایگزینی اجرا نشد.'
           : code === 'AI_DEEPSEEK_AUTH_FAILED'
-            ? 'کلید DeepSeek معتبر نیست یا مجوز دسترسی ندارد؛ هیچ مدل جایگزینی اجرا نشد.'
+            ? 'کلید DeepSeek معتبر نیست یا مجوز دسترسی ندارد؛ تحلیل متوقف شد و هیچ مدل جایگزینی اجرا نشد.'
             : code === 'AI_DEEPSEEK_UNAVAILABLE'
-              ? 'سرویس DeepSeek پاسخ‌گو نیست؛ طبق تنظیم فعلی هیچ مدل جایگزینی اجرا نمی‌شود.'
+              ? 'سرویس DeepSeek پاسخ‌گو نیست؛ تحلیل متوقف شد و هیچ مدل جایگزینی اجرا نشد.'
               : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
       code,
     }, { status, headers: { 'Cache-Control': 'no-store' } });
