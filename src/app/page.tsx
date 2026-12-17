@@ -8334,25 +8334,50 @@ function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange }: 
       {/* Main YouTube search link field (auto-generated) */}
       <div className="mb-3">
         <label className="text-xs font-bold mb-1 block" style={{ color: '#99f6e4' }}>لینک جستجوی یوتیوب (خودکار)</label>
-        <input
-          type="text"
-          value={youtube}
-          onChange={(e) => onYoutubeChange(e.target.value)}
-          placeholder="https://www.youtube.com/results?search_query=..."
-          style={{
-            width: '100%',
-            padding: '8px 12px',
-            borderRadius: '10px',
-            border: '1px solid rgba(13, 124, 74,0.15)',
-            background: 'rgba(255, 255, 255, 0.12)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
-            color: '#f0fdf4',
-            fontFamily: 'inherit',
-            outline: 'none',
-            direction: 'ltr',
-            textAlign: 'left',
-            fontSize: '12px',
-          }}
-        />
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={youtube}
+            onChange={(e) => onYoutubeChange(e.target.value)}
+            placeholder="https://www.youtube.com/results?search_query=..."
+            style={{
+              flex: 1,
+              minWidth: '220px',
+              padding: '8px 12px',
+              borderRadius: '10px',
+              border: '1px solid rgba(13, 124, 74,0.15)',
+              background: 'rgba(255, 255, 255, 0.12)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
+              color: '#f0fdf4',
+              fontFamily: 'inherit',
+              outline: 'none',
+              direction: 'ltr',
+              textAlign: 'left',
+              fontSize: '12px',
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const target = String(youtube || '').trim();
+              if (!target) return;
+              try {
+                const parsed = new URL(target);
+                if (parsed.protocol !== 'https:' || !['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(parsed.hostname)) {
+                  showToast('لینک جستجوی یوتیوب معتبر نیست.');
+                  return;
+                }
+                window.open(parsed.href, '_blank', 'noopener,noreferrer');
+              } catch {
+                showToast('لینک جستجوی یوتیوب معتبر نیست.');
+              }
+            }}
+            disabled={!String(youtube || '').trim()}
+            className="px-4 py-2 rounded-lg text-xs font-bold"
+            style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.4)', opacity: String(youtube || '').trim() ? 1 : 0.5 }}
+          >
+            جست‌وجو در یوتیوب
+          </button>
+        </div>
       </div>
 
       <VideoClipEditor onAdd={(dataUrl) => onVideosChange([...videos, dataUrl])} />
