@@ -5874,13 +5874,21 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     for (const item of selectedItems) {
       let proposedValue = item.proposedValue.trim();
       if (item.field === 'category') {
-        const proposedCategory = normalizeComparableText(cleanReportCategory(proposedValue));
-        const matchingGenres = genres.filter((genre: any) => {
+        const normalizeGenreCategory = (value: unknown) => normalizeComparableText(cleanReportCategory(value || ''))
+          .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[ۀة]/g, 'ه').replace(/[‌‍﻿]/g, ' ');
+        const proposedCategory = normalizeGenreCategory(proposedValue);
+        // The form's genre list can be filtered or loaded from a partial remote
+        // response. Resolve against both the active list and the canonical
+        // archive catalogue, then deduplicate aliases by canonical category.
+        const genreCatalog = [...genres, ...GENRES];
+        const matchingByCanonical = new Map<string, any>();
+        for (const genre of genreCatalog) {
+          const canonical = normalizeGenreCategory(genre.nameFa || genre.name || '');
           const candidates = [genre.nameFa, genre.name, ...(Array.isArray(genre.aliases) ? genre.aliases : [])]
-            .map(value => normalizeComparableText(cleanReportCategory(value || ''))).filter(Boolean);
-          const canonical = normalizeComparableText(cleanReportCategory(genre.nameFa || ''));
-          return candidates.includes(proposedCategory) || (proposedCategory.length >= 3 && canonical.includes(proposedCategory));
-        });
+            .map(normalizeGenreCategory).filter(Boolean);
+          if (canonical && candidates.includes(proposedCategory)) matchingByCanonical.set(canonical, genre);
+        }
+        const matchingGenres = [...matchingByCanonical.values()];
         const matchingGenre = matchingGenres.length === 1 ? matchingGenres[0] : null;
         if (!matchingGenre) {
           categorySkipped = true;
