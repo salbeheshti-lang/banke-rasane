@@ -5285,7 +5285,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     productionAssessment: string;
     recommendations: string[];
     fieldReviews: Array<{ field: string; label: string; analysis: string; strengths: string[]; issues: string[]; confidence: string; suggestion: string }>;
-    proposedFields: Array<{ field: string; label: string; proposedValue: string; rationale: string; evidence: string; sourceUrls: string[]; confidence: string }>;
+    proposedFields: Array<{ field: string; label: string; proposedValue: string; rationale: string; evidence: string; sourceUrls: string[]; imageNumbers?: number[]; confidence: string }>;
     suggestions: Record<string, string>;
     warnings: string[];
     note: string;
