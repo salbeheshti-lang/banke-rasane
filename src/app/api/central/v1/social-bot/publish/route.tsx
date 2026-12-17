@@ -147,7 +147,7 @@ async function loadStaticAsset(path: string, mime: string, baseUrl: string) {
   if (!bytes.byteLength) throw new Error('brand_asset_empty:' + path);
   return toDataUrl(bytes, mime);
 }
-async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string, width = 960, height = 540, preferredArtworkReference = ''): Promise<Uint8Array> {
+async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string, width = 960, height = 540, preferredArtworkReference = ''): Promise<{ bytes: Uint8Array; artworkSource: string }> {
   const [appLogoSource, orgLogoSource, fontResponse] = await Promise.all([
     loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
     loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
@@ -396,15 +396,18 @@ export async function POST(request: Request) {
 
     let response: Response;
     let methodName: 'sendPhoto' | 'sendMessage' | 'sendMediaGroup';
+    let coverSource = 'text-only';
     if (hasImage) {
       publishStage = 'create-official-cover';
       let coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 960, 540, requestedCoverImage);
       let cover = coverResult.bytes;
+      coverSource = coverResult.artworkSource;
       if (cover.byteLength > MAX_MEDIA_BYTES) {
         // PNG photo covers can exceed the platform's upload cap. Re-render at
         // a smaller 16:9 size before rejecting the post.
         coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 720, 405, requestedCoverImage);
         cover = coverResult.bytes;
+        coverSource = coverResult.artworkSource;
       }
       if (cover.byteLength > MAX_MEDIA_BYTES) {
         await markAudit(false, 'stage=create-official-cover; cover_bytes=' + cover.byteLength + '; exceeds_5mb_after_resize');
@@ -456,7 +459,7 @@ export async function POST(request: Request) {
     const messageIds = Array.isArray(result.result)
       ? result.result.map((item: any) => item.message_id).filter(Number.isSafeInteger)
       : [result.result?.message_id].filter(Number.isSafeInteger);
-    await markAudit(true, 'method=' + methodName + '; image=' + hasImage + '; coverSource=' + (hasImage ? 'programme:' + coverResult.artworkSource : 'text-only') + '; video=' + Boolean(videoId) + '; messageIds=' + messageIds.join(','));
+    await markAudit(true, 'method=' + methodName + '; image=' + hasImage + '; coverSource=' + (hasImage ? 'programme:' + coverSource : 'text-only') + '; video=' + Boolean(videoId) + '; messageIds=' + messageIds.join(','));
     return NextResponse.json({ ok: true, method: methodName, messageIds, destination, platform }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
     const errorName = error instanceof Error ? error.name : 'UnknownError';
