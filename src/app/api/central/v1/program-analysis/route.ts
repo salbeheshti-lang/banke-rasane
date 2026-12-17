@@ -1023,8 +1023,9 @@ export async function POST(request: NextRequest) {
             const sharedTextTokens = [...evidenceTokens].filter((token) => sourceTokens.has(token));
             return sharedTextTokens.length >= 2;
           });
-          inspirationBacked = !imageBacked && sourceUrls.some((url: string) =>
-            decorInspirationSources.some((source: any) => source.url === url));
+          inspirationBacked = !imageBacked &&
+            sourceUrls.some((url: string) => decorInspirationSources.some((source: any) => source.url === url)) &&
+            !sourceUrls.some((url: string) => decorTextSources.some((source: any) => source.url === url));
           if (inspirationBacked && !['style', 'colors', 'materials', 'elements', 'lighting', 'decorSummary'].includes(proposal.field)) return [];
           if (!imageBacked && !textBacked) return [];
         }
