@@ -827,7 +827,7 @@ function ShowImageGallery({ images, showName, title = 'تصاویر برنامه
       <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>
         🖼 {title}
         <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          ({images.length.toLocaleString('fa-IR')} تصویر)
+          ({images.length.toLocaleString('fa-IR')} از ۸ تصویر تأییدشده · {pendingCandidates.length.toLocaleString('fa-IR')} نامزد در صف بررسی)
         </span>
       </h4>
 
