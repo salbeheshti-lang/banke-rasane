@@ -5572,7 +5572,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (info.source && !String(updated.source || '').trim()) updated.source = normalizePersianDisplay(String(info.source));
       if (info.summary && !String(updated.summary || '').trim()) updated.summary = normalizePersianDisplay(String(info.summary));
       const splitImportedTags = (value: unknown): string[] => {
-        const values = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,،;؛|\\n]+/) : [];
+        const values = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,،;؛|\n]+/) : [];
         return [...new Set(values.map(item => normalizePersianDisplay(String(item || '').trim())).filter(Boolean))].slice(0, 24);
       };
       const incomingTopics = splitImportedTags(info.topicTags || info.imdbGenres || info.genres ||
@@ -6058,7 +6058,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       if (['topicTags', 'purposeTags', 'featureTags'].includes(item.field)) {
         const tagField = item.field as 'topicTags' | 'purposeTags' | 'featureTags';
-        const tags = [...new Set(proposedValue.split(/[,،;؛|\\n]+/).map(value => value.trim()).filter(Boolean))].slice(0, 24);
+        const tags = [...new Set(proposedValue.split(/[,،;؛|\n]+/).map(value => value.trim()).filter(Boolean))].slice(0, 24);
         if (tags.length) tagUpdates[tagField] = tags;
       } else if (item.field.startsWith('keyCredits.')) {
         const role = item.field.slice('keyCredits.'.length) as 'cast' | 'directors' | 'hosts';
@@ -6106,7 +6106,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const alreadyAdded = existing.includes(heading);
       const nextDescription = !evaluation || alreadyAdded
         ? existing
-        : [existing, heading, evaluation].filter(Boolean).join('\\n\\n');
+        : [existing, heading, evaluation].filter(Boolean).join('\n\n');
       return { ...current, descriptionFa: nextDescription, programAnalysis: programAnalysisPreview.fullText };
     });
     setProgramAnalysisPreview(null);
