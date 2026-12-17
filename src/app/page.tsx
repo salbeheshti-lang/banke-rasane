@@ -5905,9 +5905,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const approveProgramAnalysis = () => {
     if (!programAnalysisPreview?.fullText.trim()) return;
-    setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }));
+    const evaluation = String(programAnalysisPreview.overview || '').trim();
+    setForm(current => {
+      const existing = String(current.descriptionFa || '').trim();
+      const heading = 'جمع‌بندی و ارزیابی';
+      const alreadyAdded = existing.includes(heading);
+      const nextDescription = !evaluation || alreadyAdded
+        ? existing
+        : [existing, heading, evaluation].filter(Boolean).join('\\n\\n');
+      return { ...current, descriptionFa: nextDescription, programAnalysis: programAnalysisPreview.fullText };
+    });
     setProgramAnalysisPreview(null);
-    showToast('متن کامل تحلیل در فیلد دائمی ثبت شد؛ برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
+    showToast('جمع‌بندی ارزیابی به انتهای «درباره برنامه» اضافه شد و گزارش کامل تحلیل نیز ثبت شد؛ برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
   };
 
 
