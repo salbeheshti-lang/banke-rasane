@@ -1125,6 +1125,13 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     `"${query}" site:rts.org.uk OR site:architecturaldigest.com production design set design`,
     `"${query}" site:aputure.com lighting designer studio set`,
     `"${query}" site:bbc.co.uk OR site:bbc.com filming location castle interior set design`,
+    `"${query}" site:housebeautiful.com decor set interior filming location`,
+    `"${query}" site:goodhomesmagazine.com decor set interior`,
+    `"${query}" site:graziadaily.co.uk set decor interior design`,
+    ...(/\\btraitors?\\b/i.test(query) ? [
+      '"The Traitors" Ardross Castle interiors set design',
+      '"The Traitors" round table room library hall set',
+    ] : []),
   ];
   const webResults = await Promise.all(webQueries.map(async (searchQuery, queryIndex) => {
     const researchTopic = queryIndex === 3 ? 'official' : queryIndex === 5 ? 'format' : queryIndex >= 6 ? 'decor' : 'general';
