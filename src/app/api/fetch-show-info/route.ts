@@ -605,7 +605,6 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
             // Verify the source page before rejecting a candidate for missing
             // title/studio words in the image alt text or filename.
             let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
-            const metadataNormalized = normalizeTitle(metadataText);
             let titleMatched = matchesProgrammeTitle(metadataText);
             let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b|استودیو|دکور|صحنه|تماشاگر/i.test(metadataText);
             if (!titleMatched || !decorContext) {
@@ -614,7 +613,6 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
               page = await scrapeGenericPage(sourceUrl);
               const pageEvidence = [page.title, page.description, page.text].filter(Boolean).join(' ');
               const combinedEvidence = metadataText + ' ' + pageEvidence;
-              const normalizedEvidence = normalizeTitle(combinedEvidence);
               titleMatched = matchesProgrammeTitle(combinedEvidence);
               decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b|استودیو|دکور|صحنه|تماشاگر/i.test(combinedEvidence);
             }
