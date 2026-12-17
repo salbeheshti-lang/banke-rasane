@@ -884,6 +884,12 @@ export async function POST(request: NextRequest) {
       if (hasUnsupportedDecorClaim(text) && !hasVisualDecorSupport(text)) return '';
       return text;
     };
+    const sanitizeVisualDecorNarrative = (value: string) => value
+      .split(/(?<=[.!؟؛])\\s+|\\n+/)
+      .map((sentence) => sentence.trim())
+      .filter((sentence) => sentence && hasVisualDecorSupport(sentence))
+      .join(' ')
+      .trim();
     const overview = sanitizeContentClaims(cleanNarrative(parsed?.overview, 2200));
     const identityAssessment = sanitizeContentClaims(cleanNarrative(parsed?.identityAssessment, 1400));
     const modelFormatAssessment = sanitizeContentClaims(cleanNarrative(parsed?.formatAssessment, 1400, { requireFormat: true }));
@@ -899,10 +905,10 @@ export async function POST(request: NextRequest) {
       : '';
     const formatAssessment = [formatSnapshot, modelFormatAssessment, episodeSampleCaution, structureEvidenceNote].filter(Boolean).join('\n\n');
     const coherenceAssessment = sanitizeContentClaims(cleanNarrative(parsed?.coherenceAssessment, 1400));
-    const modelProductionAssessment = removeContradictedDecorAbsenceClaims(
+    const modelProductionAssessment = sanitizeVisualDecorNarrative(removeContradictedDecorAbsenceClaims(
       cleanNarrative(parsed?.productionAssessment, 1400, { requireDecor: true }),
       current as Record<string, unknown>,
-    );
+    ));
     const registeredDecorValues = DECOR_FIELDS
       .map((field) => ({ field, value: safeText(current[field], 1600) }))
       .filter((item) => item.value);
