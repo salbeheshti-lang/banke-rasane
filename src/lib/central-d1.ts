@@ -146,7 +146,7 @@ export function centralRowToShow(row: Record<string, unknown>) {
     materials: fa(row.materials),
     colors: fa(row.colors),
     lighting: fa(row.lighting),
-    summary: fa(row.summary),
+    summary: fa(row.summary),\n    decorSummary: fa(row.decor_summary || ''),
     descriptionFa: fa(row.descriptionFa),
     format: fa(row.format || ''),
     releaseYear: fa(row.release_year || ''),
