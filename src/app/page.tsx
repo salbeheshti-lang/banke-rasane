@@ -5562,9 +5562,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const yearMatch = cleanedYearSpan.match(/\\b(19|20)\\d{2}\\b(?:–(?:\\b(19|20)\\d{2}\\b|اکنون))?/);
         if (yearMatch) {
           const ongoing = /\\b(?:running|returning series|in production|ongoing)\\b/i.test(String(info.status || info.broadcastStatus || ''));
-          updated.releaseYear = yearMatch[0].endsWith('–') ? yearMatch[0] + 'اکنون' :
-            (yearMatch[0].match(/–/) && /–$/.test(yearMatch[0]) ? yearMatch[0] + 'اکنون' :
-              (ongoing && /^\\d{4}$/.test(yearMatch[0]) ? yearMatch[0] + '–اکنون' : yearMatch[0]));
+          const openEnded = /[-–—]\\s*$/.test(rawYearSpan) || /\\b(?:present|current|ongoing|now)\\b/i.test(rawYearSpan);
+          updated.releaseYear = openEnded && /^\\d{4}$/.test(yearMatch[0])
+            ? yearMatch[0] + '–اکنون'
+            : (ongoing && /^\\d{4}$/.test(yearMatch[0]) ? yearMatch[0] + '–اکنون' : yearMatch[0]);
         }
       }
       if (info.runtime && !updated.runtime) updated.runtime = String(info.runtime).trim();
