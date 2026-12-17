@@ -108,6 +108,7 @@ export function centralShowChangedFields(before: Record<string, unknown>, after:
     : column === 'release_year' ? 'releaseYear'
     : column === 'broadcast_status' ? 'broadcastStatus'
     : column === 'key_credits' ? 'keyCredits'
+    : column === 'decor_summary' ? 'decorSummary'
     : column);
 }
 
