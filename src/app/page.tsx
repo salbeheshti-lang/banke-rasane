@@ -5743,7 +5743,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         name: form.name, descriptionFa: form.descriptionFa, summary: summaryIsCountry ? '' : form.summary, format: form.format,
         category: form.category, source: form.source, country: form.country,
         style: form.style, layout: form.layout, elements: form.elements,
-        materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
+        colors: form.colors, decorSummary: form.decorSummary,
         hasDecorImage: canAnalyzeDecor(form) && Array.isArray(form.images) && form.images.length > 0,
         decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [],
       };
