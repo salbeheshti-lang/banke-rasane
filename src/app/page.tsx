@@ -5866,6 +5866,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const proposedFields = Array.isArray(result.proposedFields) ? result.proposedFields.filter((item: any) => item && typeof item.field === 'string' && typeof item.proposedValue === 'string' && item.proposedValue.trim() && ((Array.isArray(item.sourceUrls) && item.sourceUrls.length) || (Array.isArray(item.imageNumbers) && item.imageNumbers.length))) : [];
       setSelectedProgramProposalFields(proposedFields.map((item: any) => item.field));
       const warnings = Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
+      if (typeof result.providerWarning === 'string' && result.providerWarning.trim()) warnings.unshift(result.providerWarning.trim());
       const note = typeof result.note === 'string' ? result.note.trim() : '';
       const providerLabel = result.provider === 'deepseek' ? 'DeepSeek' :
         result.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI (Llama)' : 'نامشخص';
