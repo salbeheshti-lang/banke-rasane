@@ -5886,7 +5886,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     const sectionFields: Record<typeof section, string[]> = {
       content: ['name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus'],
       format: ['format'],
-      decor: ['style', 'layout', 'elements', 'colors', 'decorSummary'],
+      decor: ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'],
     };
     const allowed = new Set(sectionFields[section]);
     const selectedItems = (programAnalysisPreview?.proposedFields || [])
@@ -6219,9 +6219,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل دکور و بهره‌برداری</h6>
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.productionAssessment}</p>
                   <button type="button" onClick={() => goToProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای دکور و تصاویر</button>
-                  {programAnalysisPreview.proposedFields.some(item => ['style','layout','elements','materials','colors','summary','operationalCapacity'].includes(item.field)) && (
+                  {programAnalysisPreview.proposedFields.some(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field)) && (
                     <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
-                      {programAnalysisPreview.proposedFields.filter(item => ['style','layout','elements','materials','colors','summary','operationalCapacity'].includes(item.field)).map(item => (
+                      {programAnalysisPreview.proposedFields.filter(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field)).map(item => (
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
                           <strong>{item.label}</strong>: {item.proposedValue}
                           <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
@@ -6436,6 +6436,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} placeholder="توصیف مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
         </div>
         <FormField label="عناصر دکور" value={form.elements || ''} onChange={v => setForm({ ...form, elements: v })} placeholder="مثلاً: plants, screens/monitors" />
+        <FormField label="مواد و مصالح دکور" value={form.materials || ''} onChange={v => setForm({ ...form, materials: v })} placeholder="مثلاً: چوب، سنگ، فلز، مخمل" />
+        <FormField label="جلوه‌های صحنه" value={form.effects || ''} onChange={v => setForm({ ...form, effects: v })} placeholder="مثلاً: مه، نمایشگر، جلوه‌های نوری" />
         
         <FormField label="رنگ‌آمیزی" value={form.colors || ''} onChange={v => setForm({ ...form, colors: v })} placeholder="مثلاً: red, blue, white" />
 
