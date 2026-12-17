@@ -5851,7 +5851,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const applyProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
     const sectionFields: Record<typeof section, string[]> = {
-      content: ['name', 'descriptionFa', 'category', 'source', 'country'],
+      content: ['name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus'],
       format: ['format'],
       decor: ['style', 'layout', 'elements', 'colors', 'decorSummary'],
     };
@@ -6397,7 +6397,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <textarea
             value={form.summary || ''}
             onChange={(e) => setForm({ ...form, summary: e.target.value })}
-            placeholder="توضیحات کامل دکور و صحنهٔ برنامه..."
+            placeholder="خلاصه‌ای از موضوع، محتوای اصلی و شیوه اجرای برنامه..."
             rows={4}
             style={{
               width: '100%',
