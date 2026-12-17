@@ -1,11 +1,21 @@
 const ARRAY_FIELDS = ['images', 'program_images', 'videos', 'tags', 'topic_tags', 'purpose_tags', 'feature_tags'] as const;
 
+function normalizeKeyCredits(value: unknown): string {
+  const fallback = { cast: [], directors: [], hosts: [] };
+  let parsed: any = value;
+  if (typeof value === 'string') { try { parsed = JSON.parse(value); } catch { parsed = fallback; } }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) parsed = fallback;
+  const clean = (items: unknown) => Array.isArray(items) ? [...new Set(items.map(item => String(item || '').trim()).filter(Boolean))].slice(0, 100) : [];
+  return JSON.stringify({ cast: clean(parsed.cast), directors: clean(parsed.directors), hosts: clean(parsed.hosts) });
+}
+
 export const CENTRAL_SHOW_COLUMNS = [
   'num', 'name', 'category', 'source', 'size', 'viewers', 'style', 'effects',
   'layout', 'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa',
   'operational_capacity', 'program_analysis', 'youtube', 'imdb', 'wikipedia', 'socialPost',
   'images', 'program_images', 'videos', 'program_logo_index', 'image_mime', 'image_source',
   'is_film', 'tags', 'topic_tags', 'purpose_tags', 'feature_tags', 'country', 'decor_included', 'format', 'image_key', 'image_updated_at',
+  'release_year', 'runtime', 'broadcast_status', 'key_credits',
 ] as const;
 
 const DEFAULTS: Record<string, unknown> = {
@@ -15,6 +25,7 @@ const DEFAULTS: Record<string, unknown> = {
   socialPost: '', images: [], program_images: [], videos: [], program_logo_index: -1,
   image_mime: 'image/jpeg', image_source: '', is_film: 0, tags: [], topic_tags: [], purpose_tags: [], feature_tags: [], country: '',
   decor_included: null, format: '', image_key: '', image_updated_at: 0,
+  release_year: '', runtime: '', broadcast_status: '', key_credits: '{"cast":[],"directors":[],"hosts":[]}',
 };
 
 const INPUT_TO_COLUMN: Record<string, string> = {
@@ -29,8 +40,10 @@ const INPUT_TO_COLUMN: Record<string, string> = {
   imageSource: 'image_source',
   isFilm: 'is_film',
   decorIncluded: 'decor_included',
+  releaseYear: 'release_year', broadcastStatus: 'broadcast_status', keyCredits: 'key_credits',
   imageKey: 'image_key',
   imageUpdatedAt: 'image_updated_at',
+  releaseYear: 'release_year', broadcastStatus: 'broadcast_status', keyCredits: 'key_credits',
 };
 
 function normalizeValue(column: string, value: unknown): unknown {
@@ -42,6 +55,7 @@ function normalizeValue(column: string, value: unknown): unknown {
     }
     return '[]';
   }
+  if (column === 'key_credits') return normalizeKeyCredits(value);
   if (column === 'is_film') return value === true || value === 1 ? 1 : 0;
   if (column === 'decor_included') return value === null || value === undefined ? null : (value === true || value === 1 ? 1 : 0);
   if (column === 'program_logo_index' || column === 'image_updated_at') {
@@ -89,6 +103,9 @@ export function centralShowChangedFields(before: Record<string, unknown>, after:
     : column === 'decor_included' ? 'decorIncluded'
     : column === 'image_key' ? 'imageKey'
     : column === 'image_updated_at' ? 'imageUpdatedAt'
+    : column === 'release_year' ? 'releaseYear'
+    : column === 'broadcast_status' ? 'broadcastStatus'
+    : column === 'key_credits' ? 'keyCredits'
     : column);
 }
 
@@ -97,7 +114,7 @@ export const CENTRAL_SHOW_REVISION_FIELDS = [
   'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa',
   'operationalCapacity', 'programAnalysis', 'youtube', 'imdb', 'wikipedia',
   'socialPost', 'images', 'programImages', 'videos', 'tags', 'topicTags', 'purposeTags', 'featureTags', 'isFilm', 'format',
-  'country', 'decorIncluded',
+  'country', 'decorIncluded', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits',
 ] as const;
 
 const REVISION_FIELD_COLUMNS: Record<string, string> = {
