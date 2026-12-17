@@ -136,3 +136,5 @@ assert.match(page, /فقط پیش‌نمایش و بدون ذخیره/, 'unknown
 assert.match(page, /candidate\.licenseUrl/, 'the decor review UI exposes the source license link');
 assert.match(page, /candidate\.creator/, 'the decor review UI exposes image creator attribution');
 assert.match(page, /candidate\.licenseStatus === 'reusable'/, 'the manual approval action is restricted to reusable discovered images');
+assert.match(page, /autoReviewedCandidates\.current\.add\(nextLicensedCandidate\.url\)/, 'reusable licensed candidates are automatically sent for visual verification');
+assert.match(page, /void reviewPendingCandidate\(nextLicensedCandidate\)/, 'licensed candidates are automatically stored only after the visual classifier confirms decor');
