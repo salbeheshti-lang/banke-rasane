@@ -5048,7 +5048,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           )}
 
           {show.decorSummary?.trim() && (
-            <div className="mt-4 p-4 rounded-xl" style={{ background: `${thumb.accent}08`, border: `1px solid `${thumb.accent}20` }}>
+            <div className="mt-4 p-4 rounded-xl" style={{ background: `${thumb.accent}08`, border: `1px solid ${thumb.accent}20` }}>
               <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصه دکور</h4>
               <p dir="rtl" style={{ color: 'rgba(255,255,255,0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap' }}>{normalizePersianDisplay(show.decorSummary)}</p>
             </div>
