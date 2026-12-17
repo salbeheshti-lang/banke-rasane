@@ -7336,6 +7336,24 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         />
       </div>
 
+      {imageKind === 'decor' && showName.trim() && (
+        <div className="mb-4 rounded-xl p-3 space-y-2" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.24)' }}>
+          <div className="text-xs font-bold" style={{ color: '#d8ffff' }}>جست‌وجوی تکمیلی در Google Images</div>
+          <p className="text-[11px]" style={{ color: 'rgba(244,255,255,0.72)' }}>این پیوندها جست‌وجوی مستقیم گوگل را برای بررسی دستی باز می‌کنند؛ تصاویر گوگل بدون بررسی منبع و مجوز وارد گالری نمی‌شوند.</p>
+          <div className="flex flex-wrap gap-2">
+            {[
+              { label: 'نام برنامه + decor', query: showName.trim() + ' decor' },
+              { label: 'نام برنامه + set design', query: showName.trim() + ' set design' },
+              { label: 'نام برنامه + studio interior', query: showName.trim() + ' studio interior' },
+            ].map((item) => (
+              <a key={item.label} href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(item.query)}`} target="_blank" rel="noreferrer" className="rounded-lg px-3 py-2 text-[11px] font-bold" style={{ background: 'rgba(56,169,177,0.16)', color: '#d8ffff', border: '1px solid rgba(56,169,177,0.28)' }}>
+                {item.label}
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
       {imageKind === 'decor' && pendingCandidates.length > 0 && (
         <div className="mb-4 rounded-xl p-3 space-y-3" style={{ background: 'rgba(211,142,175,0.10)', border: '1px solid rgba(211,142,175,0.35)' }}>
           <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>بررسی تصاویر پیش از ورود به گالری دکور</div>
