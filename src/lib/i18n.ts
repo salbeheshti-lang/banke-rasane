@@ -374,8 +374,8 @@ export const dict: Dict = {
   // ===== AddEditView =====
   'add.autoFetchTitle': { fa: '⚡ دریافت خودکار اطلاعات', en: '⚡ Auto-fetch info' },
   'add.autoFetchDesc': {
-    fa: 'لینک IMDb یا ویکی‌پدیا برنامه را وارد کنید تا نام، توضیحات، تصویر و سایر اطلاعات خودکار دریافت شود.',
-    en: 'Enter an IMDb or Wikipedia link to auto-fetch name, description, image and other info.'
+    fa: 'نام برنامه یا لینک IMDb و ویکی‌پدیا را وارد کنید تا نام، توضیحات، تصویر و سایر اطلاعات خودکار دریافت شود.',
+    en: 'Enter a programme name or an IMDb/Wikipedia link to auto-fetch its details and images.'
   },
   'add.autoFetchBtn': { fa: '⚡ دریافت', en: '⚡ Fetch' },
   'add.autoFetchFetching': { fa: '⏳ در حال دریافت...', en: '⏳ Fetching...' },
