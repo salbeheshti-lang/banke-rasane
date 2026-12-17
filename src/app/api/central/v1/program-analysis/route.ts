@@ -1059,7 +1059,7 @@ export async function POST(request: NextRequest) {
       { field: 'runtime', pattern: /^(?:Runtime|Average runtime|Duration):\s*/i, label: 'مدت زمان هر قسمت' },
       { field: 'broadcastStatus', pattern: /^(?:Status|Broadcast status):\s*/i, label: 'وضعیت پخش' },
       { field: 'country', pattern: /^(?:Country of origin|Country):\s*/i, label: 'کشور مبدأ' },
-      { field: 'source', pattern: /^(?:Network|Network\\/platform|Broadcaster):\s*/i, label: 'شبکه یا منبع پخش' },
+      { field: 'source', pattern: /^(?:Network|Network\/platform|Broadcaster):\s*/i, label: 'شبکه یا منبع پخش' },
       { field: 'keyCredits.cast', pattern: /^(?:Actors|Cast|Participants):\s*/i, label: 'بازیگران و شرکت‌کنندگان اصلی' },
       { field: 'keyCredits.directors', pattern: /^(?:Director|Directors):\s*/i, label: 'کارگردان' },
       { field: 'keyCredits.hosts', pattern: /^(?:Host|Hosts|Presenter|Presenters):\s*/i, label: 'مجری یا مجریان' },
