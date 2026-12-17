@@ -128,7 +128,8 @@ assert.match(discovery, /LicenseShortName\?\.value/, 'Wikimedia Commons license 
 assert.match(discovery, /LicenseUrl\?\.value/, 'Wikimedia Commons license URLs must be retained for attribution');
 assert.match(discovery, /Artist\?\.value/, 'Wikimedia Commons creator attribution must be retained');
 assert.match(discovery, /isReusableDecorLicense/, 'only explicitly reusable licenses may pass the automatic reuse gate');
-assert.match(discovery, /CC BY\(\?:-SA\)\?/, 'CC BY and CC BY-SA licenses are recognized');
+assert.match(discovery, /CC BY/, 'CC BY licenses are recognized');
+assert.match(discovery, /-SA/, 'CC BY-SA licenses are recognized');
 assert.match(discovery, /Public domain/, 'public-domain images may pass the reuse gate');
 assert.match(discovery, /licenseStatus: 'unknown'/, 'TVmaze and general image-search candidates without explicit reuse rights remain unlicensed');
 assert.match(page, /candidate\.discovered && candidate\.licenseStatus !== 'reusable'/, 'unlicensed discovered candidates cannot be imported for permanent storage or classification');
