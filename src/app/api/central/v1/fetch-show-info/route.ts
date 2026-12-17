@@ -1953,11 +1953,24 @@ export async function POST(request: NextRequest) {
       info.imdbUrl = 'https://www.imdb.com/title/' + imdbId + '/';
       // Normalize IMDb structured duration for the editor's runtime field.
       if (!info.runtime && info.duration) info.runtime = String(info.duration);
-      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(info.title || showName || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, String(showName || ''))); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description;
-          info.decorImages = decor.images; } }
+      if (isDecor && !info.decorImage) {
+        failureStage = 'imdb_decor_search';
+        try {
+          const decor = await fetchDecorImage(String(info.title || showName || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, String(showName || '')));
+          if (decor) {
+            info.decorImage = decor.url;
+            info.decorImageSource = decor.sourceUrl;
+            info.decorImageDescription = decor.description;
+            info.decorImages = decor.images;
+          }
+        } catch (error) {
+          console.warn('[fetch-show-info] optional_decor_search_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+        }
+      }
     }
     if (isWikipedia) {
       failureStage = 'wikipedia_page_metadata';
+      try {
       const lang = host.split('.')[0] && host.split('.')[0] !== 'www' ? host.split('.')[0] : 'en';
       let pageTitle = '';
       if (parsed.pathname.startsWith('/wiki/')) {
@@ -1997,6 +2010,9 @@ export async function POST(request: NextRequest) {
           info.decorImageDescription = decor.description;
           info.decorImages = decor.images;
         }
+      }
+      } catch (error) {
+        console.warn('[fetch-show-info] wikipedia_page_unavailable', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
       }
     }
 
