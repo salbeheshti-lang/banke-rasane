@@ -50,11 +50,11 @@ for (const source of [centralFetch, legacyFetch]) {
   assert.ok(!source.includes('info._formatSectionText'), 'Wikipedia format prose must not be copied into the structure field or description');
 }
 assert.ok(centralFetch.includes('[fetch-show-info] upstream_unavailable'), 'failed upstream requests must be recorded with a safe host/error classification');
-assert.match(centralFetch, /upstream_unavailable[\\s\\S]{0,180}return null;/, 'an unavailable optional provider must not throw and abort the whole import');
+assert.match(centralFetch, /upstream_unavailable[\s\S]{0,180}return null;/, 'an unavailable optional provider must not throw and abort the whole import');
 assert.ok(centralFetch.includes('optional_reference_research_failed'), 'secondary reference research must fail independently from core metadata');
 assert.ok(centralFetch.includes('optional_decor_search_failed'), 'decor image discovery must not block core programme metadata');
 assert.ok(centralFetch.includes('FETCH_INFO_INTERNAL_ERROR') && centralFetch.includes('requestId') && centralFetch.includes('failureStage'), 'unexpected server errors must return a correlation ID and log the failing stage without exposing internals');
-const categoryAutoMapping = /info\\.category\\s*=/;
+const categoryAutoMapping = /info\.category\s*=/;
 assert.ok(!categoryAutoMapping.test(centralFetch), 'automatic metadata import must not modify the user-managed archive category');
 const posterGallery = page.slice(page.indexOf('title="تصاویر معرفی و پوستر برنامه"'), page.indexOf('/* Tags editor'));
 assert.ok(posterGallery.includes("format: prev.format || info.format || ''"), 'IMDb programme structure must also merge when a link is imported from the programme poster gallery');
