@@ -106,6 +106,16 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
   info.descriptionTranslationError = 'google_translate_unavailable';
 }
 
+async function ensurePersianProgrammeText(info: Record<string, any>): Promise<void> {
+  await ensurePersianProgrammeText(info);
+  if (!String(info?.summary || '').trim()) return;
+  const summaryDraft: Record<string, any> = { title: info.title, description: String(info.summary) };
+  await ensurePersianDescription(summaryDraft);
+  info.summary = String(summaryDraft.description || '').slice(0, 5000);
+  if (summaryDraft.descriptionTranslationError) info.summaryTranslationError = summaryDraft.descriptionTranslationError;
+  else if (summaryDraft.descriptionAutoTranslated) info.summaryAutoTranslated = true;
+}
+
 const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
   ayuready: 'https://www.fujitv.co.jp/bangumi/basic/logo/img/702000020.gif',
 };
@@ -808,11 +818,16 @@ function splitImportedMetadataList(value: unknown): string[] {
  */
 function applyStructuredResearchMetadata(info: Record<string, any>): void {
   const facts = info?.research?.facts || {};
-  if (!info.country && facts.wikidataCountry) info.country = String(facts.wikidataCountry);
-  if (!info.source && facts.wikidataNetwork) info.source = String(facts.wikidataNetwork);
+  if (!info.country && (facts.wikidataCountry || facts.tvmazeCountry)) info.country = String(facts.wikidataCountry || facts.tvmazeCountry);
+  if (!info.source && (facts.wikidataNetwork || facts.tvmazeNetwork)) info.source = String(facts.wikidataNetwork || facts.tvmazeNetwork);
   if (!info.releaseYear && facts.tvmazeYearRange) info.year = String(facts.tvmazeYearRange);
   if (!info.broadcastStatus && facts.tvmazeStatus) info.broadcastStatus = String(facts.tvmazeStatus);
   if (!info.runtime && facts.tvmazeRuntime) info.runtime = String(facts.tvmazeRuntime);
+  const summaryCandidate = String(facts.wikipediaExtract || '').trim();
+  if (!info.summary && summaryCandidate.length > 120 &&
+      normalizeTitle(summaryCandidate) !== normalizeTitle(String(info.description || ''))) {
+    info.summary = summaryCandidate.slice(0, 5000);
+  }
   if (!Array.isArray(info.topicTags) || info.topicTags.length === 0) {
     const genres = info.imdbGenres || info.genres || facts.tvmazeGenres || facts.wikidataGenres;
     const tags = splitImportedMetadataList(genres);
@@ -967,6 +982,9 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
       if (show?.url) {
         const summary = String(show.summary || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
         const network = show.network?.name || show.webChannel?.name || '';
+        if (network) facts.tvmazeNetwork = String(network);
+        const tvmazeCountry = show.network?.country?.name || show.webChannel?.country?.name || '';
+        if (tvmazeCountry) facts.tvmazeCountry = String(tvmazeCountry);
         if (typeof show.officialSite === 'string' && show.officialSite.trim()) {
           try {
             const officialUrl = new URL(show.officialSite);
@@ -1762,7 +1780,7 @@ export async function POST(request: NextRequest) {
       }
       applyStructuredResearchMetadata(info);
       applyProgramStructure(info);
-      await ensurePersianDescription(info);
+      await ensurePersianProgrammeText(info);
       return NextResponse.json({ info });
     }
 
@@ -1804,7 +1822,7 @@ export async function POST(request: NextRequest) {
         info.decorImageDescription = file.description;
         info.decorImages = [{ url: file.image, sourceUrl: file.sourceUrl, description: file.description }];
         if (file.description) info.description = file.description;
-        await ensurePersianDescription(info);
+        await ensurePersianProgrammeText(info);
         const attribution = [
           file.artist ? 'پدیدآور: ' + file.artist : '',
           file.date ? 'تاریخ ثبت: ' + file.date : '',
@@ -2024,7 +2042,7 @@ export async function POST(request: NextRequest) {
     }
     applyStructuredResearchMetadata(info);
     applyProgramStructure(info);
-    await ensurePersianDescription(info);
+    await ensurePersianProgrammeText(info);
     return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v2' } });
   } catch (e) {
     return NextResponse.json({ error: 'خطا در دریافت اطلاعات' }, { status: 500 });
