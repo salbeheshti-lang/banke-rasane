@@ -1575,14 +1575,36 @@ async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; descri
 }
 
 async function fetchRetry(url: string, opts: any = {}, retries = 2) {
-  for (let i=0; i<=retries; i++) {
-    try { const r = await fetch(url, { ...opts, signal: opts.signal || AbortSignal.timeout(12000) }); if (r.ok) return r; if (r.status===429) { await new Promise(x=>setTimeout(x,3000*(i+1))); continue; } }
-    catch(e) { if (i===retries) throw e; await new Promise(x=>setTimeout(x,1500)); }
+  let hostname = 'unknown';
+  try { hostname = new URL(url).hostname; } catch { /* do not log malformed URLs */ }
+  for (let i = 0; i <= retries; i++) {
+    try {
+      const response = await fetch(url, { ...opts, signal: opts.signal || AbortSignal.timeout(12000) });
+      if (response.ok) return response;
+      if (response.status === 429 && i < retries) {
+        console.warn('[fetch-show-info] upstream_rate_limited', { hostname, status: 429, attempt: i + 1 });
+        await new Promise(resolve => setTimeout(resolve, 1500 * (i + 1)));
+        continue;
+      }
+      console.warn('[fetch-show-info] upstream_http_error', { hostname, status: response.status, attempt: i + 1 });
+      return null;
+    } catch (error) {
+      const errorName = error instanceof Error ? error.name : 'UnknownError';
+      if (i < retries) {
+        console.warn('[fetch-show-info] upstream_network_error', { hostname, errorName, attempt: i + 1 });
+        await new Promise(resolve => setTimeout(resolve, 1000 * (i + 1)));
+        continue;
+      }
+      console.error('[fetch-show-info] upstream_unavailable', { hostname, errorName, attempts: i + 1 });
+      return null;
+    }
   }
   return null;
 }
 
 export async function POST(request: NextRequest) {
+  const requestId = crypto.randomUUID();
+  let failureStage = 'database_initialization';
   const db = await getCentralDatabase();
   if (!db) return NextResponse.json({ error: 'پایگاه مرکزی در دسترس نیست' }, { status: 503 });
   const user = await authenticateCentralRequest(request);
@@ -1604,6 +1626,7 @@ export async function POST(request: NextRequest) {
   if (!rate) return NextResponse.json({ error: 'تعداد درخواست‌های دریافت اطلاعات زیاد است؛ یک دقیقه دیگر دوباره تلاش کنید' },
     { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store, private' } });
   try {
+    failureStage = 'request_body';
     const requestBody = await request.json();
     const { url, category = '', showName = '', isDecor: explicitIsDecor } = requestBody || {};
     const rawDecorSearchContext = requestBody?.decorSearchContext && typeof requestBody.decorSearchContext === 'object'
@@ -1637,6 +1660,7 @@ export async function POST(request: NextRequest) {
 
       // 1) OMDb by-title search
       try {
+        failureStage = 'name_search_omdb';
         const r = await fetchRetry(`https://www.omdbapi.com/?s=${encodeURIComponent(nameQuery)}&apikey=${encodeURIComponent(OMDB_API_KEY)}`, {}, 1);
         if (r) {
           const d = await r.json();
@@ -1686,6 +1710,7 @@ export async function POST(request: NextRequest) {
 
       // 2) Wikipedia search (English + Persian) — fill title/description/image if OMDb missed
       if (!info.title || !info.image) {
+        failureStage = 'name_search_wikipedia';
         for (const lang of ['en', 'fa']) {
           if (info.title && info.image) break;
           try {
@@ -1716,7 +1741,13 @@ export async function POST(request: NextRequest) {
 
       // 3) Decor artwork is resolved independently from programme artwork.
       if (isDecor) {
-        const decor = await fetchDecorImage(info.title || nameQuery, String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, nameQuery));
+        failureStage = 'name_decor_search';
+        let decor: Awaited<ReturnType<typeof fetchDecorImage>> = null;
+        try {
+          decor = await fetchDecorImage(info.title || nameQuery, String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, nameQuery));
+        } catch (error) {
+          console.warn('[fetch-show-info] optional_decor_search_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+        }
         if (decor) {
           info.decorImage = decor.url;
           info.decorImageSource = decor.sourceUrl;
@@ -1733,7 +1764,13 @@ export async function POST(request: NextRequest) {
       const researchTitle = String(info.title || showName || '').trim();
       if (researchTitle) {
         const researchImdbId = String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
-        info.research = await fetchProgramResearch(researchTitle, researchImdbId);
+        failureStage = 'name_reference_research';
+        try {
+          info.research = await fetchProgramResearch(researchTitle, researchImdbId);
+        } catch (error) {
+          console.warn('[fetch-show-info] optional_reference_research_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+          info.research = { sources: [], facts: { researchUnavailable: 'true' } };
+        }
         const researchFacts = info.research?.facts || {};
         if (!info.year && researchFacts.tvmazeYearRange) info.year = String(researchFacts.tvmazeYearRange);
         if (!info.broadcastStatus && researchFacts.tvmazeStatus) info.broadcastStatus = String(researchFacts.tvmazeStatus);
@@ -1771,7 +1808,12 @@ export async function POST(request: NextRequest) {
         }
       }
       if (!info.programImage && researchTitle) {
-        const fallbackPoster = await fetchWikipediaShowImage(researchTitle);
+        failureStage = 'name_poster_fallback';
+        let fallbackPoster: string | null = null;
+        try { fallbackPoster = await fetchWikipediaShowImage(researchTitle); }
+        catch (error) {
+          console.warn('[fetch-show-info] optional_poster_lookup_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+        }
         if (fallbackPoster) {
           info.programImage = fallbackPoster;
           if (!info.image) info.image = fallbackPoster;
@@ -1836,6 +1878,7 @@ export async function POST(request: NextRequest) {
 
     let resolvedImdbId = '';
     if (isImdb) {
+      failureStage = 'imdb_title_resolution';
       const imdbMatch = parsed.pathname.match(/(?:^|\/)title\/(tt\d+)/i) || parsed.href.match(/\b(tt\d+)\b/i);
       const searchQuery = parsed.searchParams.get('q') || parsed.searchParams.get('s');
       let imdbId = imdbMatch?.[1] || '';
@@ -1847,7 +1890,13 @@ export async function POST(request: NextRequest) {
       if (!imdbId) return NextResponse.json({ error: 'لینک IMDb باید به صفحهٔ مشخص یک برنامه (tt...) اشاره کند؛ لینک جست‌وجو کافی نیست.' }, { status: 400 });
       resolvedImdbId = imdbId;
       // Metadata comes from IMDb itself. OMDb is queried only for poster artwork.
-      const imdbMetadata = await fetchIMDbTitleMetadata(imdbId);
+      failureStage = 'imdb_page_metadata';
+      let imdbMetadata: Record<string, any> = {};
+      try {
+        imdbMetadata = await fetchIMDbTitleMetadata(imdbId);
+      } catch (error) {
+        console.warn('[fetch-show-info] imdb_page_unavailable', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+      }
       imdbSuggestionTitle = String(imdbMetadata.suggestionTitle || '');
       Object.assign(info, imdbMetadata);
       // Preserve only facts actually extracted from IMDb's page metadata.
@@ -1865,7 +1914,13 @@ export async function POST(request: NextRequest) {
       }
       // IMDb's public page may be blocked by its bot protection. In that case,
       // use OMDb's record for factual metadata as well as poster artwork.
-      const omdbResponse = await fetchRetry('https://www.omdbapi.com/?i=' + encodeURIComponent(imdbId) + '&apikey=' + encodeURIComponent(OMDB_API_KEY) + '&plot=full', {}, 1);
+      failureStage = 'imdb_omdb_fallback';
+      let omdbResponse: Response | null = null;
+      try {
+        omdbResponse = await fetchRetry('https://www.omdbapi.com/?i=' + encodeURIComponent(imdbId) + '&apikey=' + encodeURIComponent(OMDB_API_KEY) + '&plot=full', {}, 1);
+      } catch (error) {
+        console.warn('[fetch-show-info] omdb_fallback_unavailable', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+      }
       if (omdbResponse) {
         try {
           const omdbRecord: any = await omdbResponse.json();
@@ -1902,6 +1957,7 @@ export async function POST(request: NextRequest) {
           info.decorImages = decor.images; } }
     }
     if (isWikipedia) {
+      failureStage = 'wikipedia_page_metadata';
       const lang = host.split('.')[0] && host.split('.')[0] !== 'www' ? host.split('.')[0] : 'en';
       let pageTitle = '';
       if (parsed.pathname.startsWith('/wiki/')) {
@@ -1988,7 +2044,13 @@ export async function POST(request: NextRequest) {
       }
     }
     if (researchTitle) {
-      info.research = await fetchProgramResearch(researchTitle, isImdb ? resolvedImdbId : String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '');
+      failureStage = 'url_reference_research';
+      try {
+        info.research = await fetchProgramResearch(researchTitle, isImdb ? resolvedImdbId : String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '');
+      } catch (error) {
+        console.warn('[fetch-show-info] optional_reference_research_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+        info.research = { sources: [], facts: { researchUnavailable: 'true' } };
+      }
       if (omdbEvidenceText) {
         info.research.sources.unshift({
           type: 'omdb_title_metadata',
@@ -2040,11 +2102,18 @@ export async function POST(request: NextRequest) {
         });
       }
     }
+    failureStage = 'metadata_normalization';
     applyStructuredResearchMetadata(info);
     applyProgramStructure(info);
+    failureStage = 'persian_translation';
     await ensurePersianProgrammeText(info);
-    return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v2' } });
-  } catch (e) {
-    return NextResponse.json({ error: 'خطا در دریافت اطلاعات' }, { status: 500 });
+    return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v3', 'x-request-id': requestId } });
+  } catch (error) {
+    const errorName = error instanceof Error ? error.name : 'UnknownError';
+    console.error('[fetch-show-info] request_failed', { requestId, stage: failureStage, errorName });
+    return NextResponse.json(
+      { error: 'خطا در دریافت اطلاعات', errorCode: 'FETCH_INFO_INTERNAL_ERROR', requestId },
+      { status: 500, headers: { 'x-request-id': requestId, 'Cache-Control': 'no-store, private' } },
+    );
   }
 }
