@@ -147,7 +147,7 @@ async function loadStaticAsset(path: string, mime: string, baseUrl: string) {
   if (!bytes.byteLength) throw new Error('brand_asset_empty:' + path);
   return toDataUrl(bytes, mime);
 }
-async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string, width = 960, height = 540): Promise<Uint8Array> {
+async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string, width = 960, height = 540, preferredArtworkReference = ''): Promise<Uint8Array> {
   const [appLogoSource, orgLogoSource, fontResponse] = await Promise.all([
     loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
     loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
@@ -193,7 +193,8 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
     }
     return fetchSafeImage(candidate);
   };
-  for (const candidate of [...decorCandidates, ...programCandidates]) {
+  const orderedCandidates = [...new Set([preferredArtworkReference, ...decorCandidates, ...programCandidates].filter(Boolean))];
+  for (const candidate of orderedCandidates) {
     try { artwork = await loadArtworkCandidate(candidate); }
     catch {
       // A stale reference must not block trying the next image or gallery.
@@ -240,7 +241,8 @@ export async function POST(request: Request) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return fail('بدنه درخواست نامعتبر است', 400);
     body = value as Record<string, unknown>;
   } catch { return fail('بدنه درخواست نامعتبر است', 400); }
-  if (Object.keys(body).some(key => !['platform', 'destination', 'showNums'].includes(key))) return fail('فقط پلتفرم، مقصد و شناسه برنامه‌ها پذیرفته می‌شود', 400);
+  if (Object.keys(body).some(key => !['platform', 'destination', 'showNums', 'coverImageReference'].includes(key))) return fail('فقط پلتفرم، مقصد، شناسه برنامه‌ها و تصویر انتخاب‌شدهٔ پوستر پذیرفته می‌شود', 400);
+  const requestedCoverImage = typeof body.coverImageReference === 'string' ? body.coverImageReference.trim() : '';
   const platform = String(body.platform || '');
   const destination = String(body.destination || '');
   if (!['telegram', 'bale'].includes(platform) || !['official', 'personal'].includes(destination)) return fail('پلتفرم یا مقصد انتشار نامعتبر است', 400);
@@ -306,6 +308,17 @@ export async function POST(request: Request) {
   const caption = posts.join('\n\n').trim();
   if (!caption) return fail('برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد', 400);
   const hasImage = rows.results.length === 1;
+  if (requestedCoverImage) {
+    if (rows.results.length !== 1) return fail('انتخاب تصویر پوستر فقط برای انتشار یک برنامه در هر نوبت مجاز است', 400);
+    const parseStoredImages = (value: unknown): string[] => {
+      if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string');
+      if (typeof value !== 'string' || !value.trim()) return [];
+      try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [value]; }
+      catch { return [value]; }
+    };
+    const selectedExists = [...parseStoredImages(rows.results[0].program_images), ...parseStoredImages(rows.results[0].images)].includes(requestedCoverImage);
+    if (!selectedExists) return fail('تصویر انتخاب‌شده دیگر در گالری همین برنامه وجود ندارد؛ پنجره انتشار را تازه‌سازی کنید', 409);
+  }
   let videoId: string | null = null;
   const videosByShow = rows.results.map((row: any) => {
     try { return Array.isArray(row.videos) ? row.videos : JSON.parse(row.videos || '[]'); } catch { return []; }
@@ -352,11 +365,11 @@ export async function POST(request: Request) {
     let methodName: 'sendPhoto' | 'sendMessage' | 'sendMediaGroup';
     if (hasImage) {
       publishStage = 'create-official-cover';
-      let cover = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 960, 540);
+      let cover = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 960, 540, requestedCoverImage);
       if (cover.byteLength > MAX_MEDIA_BYTES) {
         // PNG photo covers can exceed the platform's upload cap. Re-render at
         // a smaller 16:9 size before rejecting the post.
-        cover = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 720, 405);
+        cover = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 720, 405, requestedCoverImage);
       }
       if (cover.byteLength > MAX_MEDIA_BYTES) {
         await markAudit(false, 'stage=create-official-cover; cover_bytes=' + cover.byteLength + '; exceeds_5mb_after_resize');
