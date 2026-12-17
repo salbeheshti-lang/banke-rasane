@@ -312,9 +312,14 @@ function resolveCanonicalCategoryProposal(
 ): string | null {
   const proposed = normalizeCategoryLabel(proposedValue);
   if (!proposed || !options.length) return null;
-  const exactMatches = options.filter((option) =>
-    [option.value, ...option.aliases].some((candidate) => normalizeCategoryLabel(candidate) === proposed),
-  );
+  const exactMatchesByCanonical = new Map<string, (typeof options)[number]>();
+  for (const option of options) {
+    if ([option.value, ...option.aliases].some((candidate) => normalizeCategoryLabel(candidate) === proposed)) {
+      const canonical = normalizeCategoryLabel(option.value);
+      if (canonical) exactMatchesByCanonical.set(canonical, option);
+    }
+  }
+  const exactMatches = [...exactMatchesByCanonical.values()];
   if (exactMatches.length === 1) return exactMatches[0].value;
   if (exactMatches.length > 1) return null;
 
