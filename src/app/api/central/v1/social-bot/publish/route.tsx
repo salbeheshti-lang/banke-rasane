@@ -36,10 +36,16 @@ function parseDataImage(value: string): { bytes: Uint8Array; mime: string } | nu
     return { bytes: Uint8Array.from(binary, ch => ch.charCodeAt(0)), mime: match[1].toLowerCase() };
   } catch { return null; }
 }
-async function readBounded(response: Response, maxBytes = MAX_MEDIA_BYTES): Promise<Uint8Array | null> {
+function detectStoredImageMime(bytes: Uint8Array, declared: string, fallback: string): string {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value)) return 'image/png';
+  if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(0, 4)) === 'RIFF' &&
+      new TextDecoder().decode(bytes.subarray(8, 12)) === 'WEBP') return 'image/webp';
+  const candidates = [declared, fallback].map(value => String(value || '').split(';')[0].trim().toLowerCase());
+  return candidates.find(value => IMAGE_MIMES.has(value)) || '';
+}
+async function readBounded(response: Response, maxBytes = MAX_MEDIA_BYTES, expectedMime = ''): Promise<{ bytes: Uint8Array; mime: string } | null> {
   if (!response.ok || !response.body) return null;
-  const mime = (response.headers.get('content-type') || '').split(';')[0].toLowerCase();
-  if (!IMAGE_MIMES.has(mime)) return null;
   const length = Number(response.headers.get('content-length') || 0);
   if (length > maxBytes) return null;
   const reader = response.body.getReader();
@@ -60,7 +66,9 @@ async function readBounded(response: Response, maxBytes = MAX_MEDIA_BYTES): Prom
   const bytes = new Uint8Array(total);
   let offset = 0;
   for (const part of chunks) { bytes.set(part, offset); offset += part.byteLength; }
-  return bytes;
+  const mime = detectStoredImageMime(bytes, response.headers.get('content-type') || '', expectedMime);
+  if (!mime || !bytes.byteLength) return null;
+  return { bytes, mime };
 }
 async function fetchSafeImage(value: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
   const data = parseDataImage(value);
@@ -87,13 +95,13 @@ async function fetchB2Image(db: NonNullable<Awaited<ReturnType<typeof import('@/
   if (internalOnlyAttribution) return null;
   const signed = await presignB2('GET', media.object_key, '', '', 120);
   const response = await fetch(signed, { signal: AbortSignal.timeout(12000), cache: 'no-store' }).catch(() => null);
-  const bytes = response ? await readBounded(response, MAX_SOURCE_IMAGE_BYTES) : null;
-  if (!bytes || bytes.byteLength !== media.size_bytes) return null;
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer));
+  const image = response ? await readBounded(response, MAX_SOURCE_IMAGE_BYTES, media.mime_type) : null;
+  if (!image || image.bytes.byteLength !== media.size_bytes) return null;
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', image.bytes.buffer as ArrayBuffer));
   const checksum = [...digest].map(v => v.toString(16).padStart(2, '0')).join('');
   const row = await db.prepare("SELECT checksum_sha256 FROM media_objects WHERE object_key = ?").bind(media.object_key).first<{ checksum_sha256: string }>();
   if (row?.checksum_sha256 && checksum !== row.checksum_sha256) return null;
-  return { bytes, mime: media.mime_type };
+  return image;
 }
 async function readBoundedVideo(response: Response): Promise<Uint8Array | null> {
   if (!response.ok || !response.body) return null;
