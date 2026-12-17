@@ -133,6 +133,9 @@ assert.ok(discovery.includes(String.raw`let decorContext = /\b(?:studio|stage|se
 assert.ok(discovery.includes(String.raw`const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b`), 'poster rejection must use working word boundaries');
 assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.raw`tag.match(/\\bm=`), 'image-search regular expressions must not contain accidentally double-escaped boundaries');
 
+assert.match(discovery, /buildDecorSearchHints\(searchContext\)/, 'decor image discovery derives search phrases from existing programme metadata');
+assert.ok(route.includes('decorSearchContext') && route.includes('topics: Array.isArray(rawDecorSearchContext.topics)'), 'automatic metadata import passes existing programme topics into decor discovery without requiring manual tags');
+
 console.log('PASS: decor discovery accepts title-verified set/location candidates for review, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
 
 assert.match(route, /LicenseShortName\?\.value/, 'Wikimedia Commons license labels must be captured with each decor candidate');
