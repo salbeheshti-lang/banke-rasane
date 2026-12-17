@@ -2027,7 +2027,12 @@ export async function POST(request: NextRequest) {
     // it ever reaches the editor form.
     const researchTitle = String(info.title || showName || '').trim();
     if (!info.programImage && !info.titleMismatch && researchTitle && (isImdb || isWikipedia)) {
-      const fallbackPoster = await fetchWikipediaShowImage(researchTitle);
+      failureStage = 'url_program_poster_fallback';
+      let fallbackPoster: string | null = null;
+      try { fallbackPoster = await fetchWikipediaShowImage(researchTitle); }
+      catch (error) {
+        console.warn('[fetch-show-info] optional_poster_lookup_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+      }
       if (fallbackPoster) {
         info.programImage = fallbackPoster;
         if (!info.image) info.image = fallbackPoster;
@@ -2035,7 +2040,13 @@ export async function POST(request: NextRequest) {
       }
     }
     if (isDecor && !info.decorImage && researchTitle) {
-      const decor = await fetchDecorImage(String(info.title || researchTitle), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, researchTitle));
+      failureStage = 'url_decor_search';
+      let decor: Awaited<ReturnType<typeof fetchDecorImage>> = null;
+      try {
+        decor = await fetchDecorImage(String(info.title || researchTitle), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, researchTitle));
+      } catch (error) {
+        console.warn('[fetch-show-info] optional_decor_search_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+      }
       if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
