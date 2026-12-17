@@ -6436,6 +6436,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
             summary: prev.summary || normalizePersianDisplay(info.summary || (info.description || '').slice(0, 200)),
             country: prev.country || info.country || '',
+            releaseYear: prev.releaseYear || info.year || '',
+            runtime: prev.runtime || info.duration || '',
+            keyCredits: {
+              cast: prev.keyCredits?.cast?.length ? prev.keyCredits.cast : String(info.actors || '').split(',').map((name: string) => name.trim()).filter(Boolean),
+              directors: prev.keyCredits?.directors?.length ? prev.keyCredits.directors : String(info.director || '').split(',').map((name: string) => name.trim()).filter(Boolean),
+              hosts: prev.keyCredits?.hosts || (Array.isArray(info.hosts) ? info.hosts : []),
+            },
             imdb: prev.imdb || info.imdbUrl || '',
             wikipedia: prev.wikipedia || info.wikiUrl || '',
           }))}
@@ -6458,6 +6465,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
             summary: prev.summary || normalizePersianDisplay(info.summary || (info.description || '').slice(0, 200)),
             country: prev.country || info.country || '',
+            releaseYear: prev.releaseYear || info.year || '',
+            runtime: prev.runtime || info.duration || '',
+            keyCredits: {
+              cast: prev.keyCredits?.cast?.length ? prev.keyCredits.cast : String(info.actors || '').split(',').map((name: string) => name.trim()).filter(Boolean),
+              directors: prev.keyCredits?.directors?.length ? prev.keyCredits.directors : String(info.director || '').split(',').map((name: string) => name.trim()).filter(Boolean),
+              hosts: prev.keyCredits?.hosts || (Array.isArray(info.hosts) ? info.hosts : []),
+            },
             imdb: prev.imdb || info.imdbUrl || '',
             wikipedia: prev.wikipedia || info.wikiUrl || '',
           }))}
