@@ -75,6 +75,7 @@ interface TalkShow {
   colors: string;
   lighting: string;
   summary: string;
+  decorSummary?: string;
   descriptionFa: string;
   format?: string;
   operationalCapacity?: string;
