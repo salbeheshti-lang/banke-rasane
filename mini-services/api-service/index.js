@@ -1702,7 +1702,7 @@ const server = Bun.serve({
       }
 
       const rows = db.prepare(
-        'SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, format, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (' +
+        'SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, format, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_key, image_updated_at, image_data, image_mime, image_source FROM shows WHERE num IN (' +
         showNums.map(() => '?').join(',') + ') ORDER BY num'
       ).all(...showNums);
       if (rows.length !== showNums.length) return json({ error: 'یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد' }, 404, req);
@@ -1774,7 +1774,22 @@ const server = Bun.serve({
           const legacyImageCandidates = show.decor_included !== 1 && Array.isArray(legacyImages)
             ? legacyImages.filter(isImageSource).map(value => ({ value, source: 'legacy_images' }))
             : [];
-          const imageCandidates = [...programImageCandidates, ...legacyImageCandidates];
+          const normalizeStoredImageRef = value => {
+            const raw = String(value || '').trim();
+            if (!raw) return '';
+            if (raw.toLowerCase().startsWith('data:image/')) return raw;
+            const mediaMarker = '/api/media/';
+            const markerIndex = raw.toLowerCase().lastIndexOf(mediaMarker);
+            const embeddedId = markerIndex >= 0 ? raw.slice(markerIndex + mediaMarker.length).split(/[?#]/, 1)[0] : '';
+            const bareId = /^[0-9a-f-]{36}$/i.test(raw) ? raw : '';
+            const mediaId = /^[0-9a-f-]{36}$/i.test(embeddedId) ? embeddedId : bareId;
+            return mediaId ? '/api/media/' + mediaId : raw;
+          };
+          const keyedImage = normalizeStoredImageRef(show.image_key);
+          const keyedImageCandidates = keyedImage
+            ? [{ value: keyedImage, source: 'image_key' }]
+            : [];
+          const imageCandidates = [...programImageCandidates, ...legacyImageCandidates, ...keyedImageCandidates];
           const decodeImageDataUrl = value => {
             const match = typeof value === 'string' ? value.match(/^data:(image\/(?:jpeg|png|webp|gif|avif));base64,([A-Za-z0-9+/=\r\n]+)$/i) : null;
             if (!match) return null;
