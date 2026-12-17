@@ -261,7 +261,7 @@ function getAI() {
 function getDeepSeekApiKey(): string {
   try {
     const env = getCloudflareContext().env as Record<string, any>;
-    const value = env.DEEPSEEK_API_KEY ?? env.DEEPSEEK_KEY;
+    const value = env.DEEPSEEK_API_KEY ?? env.DEEPSEEK_KEY ?? process.env.DEEPSEEK_API_KEY ?? process.env.DEEPSEEK_KEY;
     return typeof value === 'string' ? value.trim() : '';
   } catch { return ''; }
 }
