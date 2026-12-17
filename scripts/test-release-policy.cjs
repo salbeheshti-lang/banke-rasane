@@ -79,8 +79,9 @@ assert(pdfClient.includes("const summary = normalizePersianDisplay(show.summary 
 assert(pdfFile.includes("const summary = normalizePersianDisplay(show.summary || '').trim();") && pdfFile.includes("const description = normalizePersianDisplay(show.descriptionFa || '').trim();") && pdfFile.includes('...(summary ? [') && pdfFile.includes('...(description ? ['), 'server PDF must render summary and description as separate flowing blocks without forcing an empty paragraph');
 assert(pdfFile.includes('lineHeight: 1.18'), 'server PDF line spacing must remain compact and consistent with the client PDF');
 assert(/import \{[^}]*composeBrandedSocialCover[^}]*\} from '\.\/social-cover\.mjs'/.test(api) &&
-  api.includes('composeBrandedSocialCover({') && api.includes('programName: show.name || \'برنامه منتخب\''),
-  'direct Bale/Telegram publishing must generate a titled fallback cover when artwork is absent');
+  api.includes('if (!imageBytes) {') && api.includes('composeBrandedSocialCover({') &&
+  api.includes('artwork: null,') && api.includes('programName: show.name || \'برنامه منتخب\''),
+  'direct Bale/Telegram publishing must preserve real programme artwork and generate a titled fallback cover only when artwork is absent');
 assert(serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes("asset('banke-rasane-logo.png')"), 'server cover must use both official logos with a color-logo fallback');
 assert(serverCover.includes("stroke=\"#D6AE52\"") && serverCover.includes("asset('banke-rasane-logo.png')") && serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes('logoTop = HEIGHT - 99'), 'server cover must use the approved minimal gold outline and both official logos without a banner');
 assert(serverCover.includes('programName') && serverCover.includes('fallbackArtworkSvg(programName)') &&

@@ -1837,21 +1837,24 @@ const server = Bun.serve({
           }
           if (!imageBytes) coverSource = 'default-no-programme-image';
 
-          // A single selected programme always gets a branded image:
-          // use its artwork when present, otherwise create an emerald fallback
-          // carrying the programme name. This keeps Bale's post media complete.
-          try {
-            publishStage = 'create-official-cover';
-            imageBytes = await composeBrandedSocialCover({
-              artwork: imageBytes,
-              programName: show.name || 'برنامه منتخب',
-            });
-            imageMime = 'image/jpeg';
-            imageUrl = '';
-          } catch (error) {
-            markAuditFailure('official social cover composition failed');
-            console.error('[social-cover] composition failed:', error?.name || 'Error');
-            return json({ error: 'ساخت کاور رسمی برنامه ناموفق بود؛ تصویر و لوگوهای رسمی را بررسی کنید' }, 500, req);
+          // Preserve original programme artwork as-is. The branded emerald
+          // template is reserved strictly for programmes without an image;
+          // wrapping a real photo in that template shrinks it and obscures it.
+          if (!imageBytes) {
+            try {
+              publishStage = 'create-official-cover';
+              imageBytes = await composeBrandedSocialCover({
+                artwork: null,
+                programName: show.name || 'برنامه منتخب',
+              });
+              imageMime = 'image/jpeg';
+              imageUrl = '';
+              coverSource = 'default-no-programme-image';
+            } catch (error) {
+              markAuditFailure('official social cover composition failed');
+              console.error('[social-cover] composition failed:', error?.name || 'Error');
+              return json({ error: 'ساخت کاور رسمی برنامه ناموفق بود؛ تصویر و لوگوهای رسمی را بررسی کنید' }, 500, req);
+            }
           }
 
           let videos = [];
