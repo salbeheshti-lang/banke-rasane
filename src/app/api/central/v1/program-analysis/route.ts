@@ -269,7 +269,7 @@ function parseResponse(result: any) {
 
 type AIConfiguration = NonNullable<ReturnType<typeof getAI>> | NonNullable<ReturnType<typeof getWorkersAI>>;
 
-const DECOR_FIELDS = ['style', 'layout', 'elements', 'materials', 'colors', 'summary', 'operationalCapacity'] as const;
+const DECOR_FIELDS = ['style', 'layout', 'elements', 'colors', 'decorSummary'] as const;
 
 function normalizedAnalysisText(value: unknown): string {
   return typeof value === 'string'
