@@ -5898,10 +5898,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           continue;
         }
         if (!matchingGenre) {
-          const canonicalOptions = [...new Map(genreCatalog.map((genre: any) => [
-            normalizeGenreCategory(genre.nameFa || genre.name || ''),
-            genre,
-          ]).filter(([key]) => !!key)).values()];
+          const canonicalOptions = [...new Map<string, any>(genreCatalog
+            .map((genre: any): [string, any] => [normalizeGenreCategory(genre.nameFa || genre.name || ''), genre])
+            .filter(([key]) => !!key)).values()];
           const tokenSet = (value: string) => new Set(value.split(' ').filter((token) => token.length > 1));
           const proposalTokens = tokenSet(proposedCategory);
           const ranked = canonicalOptions.map((genre: any) => {
@@ -6758,9 +6757,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       return;
     }
     if (trimmed.startsWith('data:image/')) {
-      onChange([...images, trimmed]);
+      if (imageKind === 'decor') {
+        await classifyDecorImage(trimmed, trimmed);
+      } else {
+        onChange([...images, trimmed]);
+        showToast(`✓ تصویر اضافه شد (${(images.length + 1).toLocaleString('fa-IR')} از ${MAX_IMAGES.toLocaleString('fa-IR')})`);
+      }
       setUrlInput('');
-      showToast(`✓ تصویر اضافه شد (${(images.length + 1).toLocaleString('fa-IR')} از ${MAX_IMAGES.toLocaleString('fa-IR')})`);
       return;
     }
 
