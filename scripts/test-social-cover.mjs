@@ -81,11 +81,14 @@ assert(videoSource.includes("'-map_metadata', '-1'"), 'source rotation/display m
 assert(videoSource.includes("'-metadata:s:v:0', 'rotate=0'"), 'the branded output must clear portrait rotation metadata');
 
 const publishSource = await readFile(new URL('../mini-services/api-service/index.js', import.meta.url), 'utf8');
-assert(publishSource.includes('const imageCandidates = [') &&
-  publishSource.includes('for (const selectedImage of imageCandidates)') &&
+assert(publishSource.includes('const programImageCandidates =') &&
+  publishSource.includes('const legacyImageCandidates =') &&
+  publishSource.includes('for (const candidate of imageCandidates)') &&
   publishSource.includes("publishStage = 'create-official-cover'") &&
-  publishSource.includes("stageLabels[publishStage]"),
-  'legacy API publishing must try every saved image and return the actual failed publishing stage');
+  publishSource.includes("stageLabels[publishStage]") &&
+  publishSource.includes('saved programme artwork could not be loaded; no-image fallback refused') &&
+  publishSource.includes("coverSource=' + coverSource"),
+  'legacy API publishing must prioritize programme artwork, refuse silent no-image fallback for broken saved covers, record the cover source and return the actual failed stage');
 const mediaGroupStart = publishSource.indexOf('if (hasVideo && hasImage)');
 const mediaGroupEnd = publishSource.indexOf('methodName = \'sendMediaGroup\'', mediaGroupStart);
 assert(mediaGroupStart >= 0 && mediaGroupEnd > mediaGroupStart, 'image+video must use one media group');
