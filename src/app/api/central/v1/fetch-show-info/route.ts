@@ -107,7 +107,7 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
 }
 
 async function ensurePersianProgrammeText(info: Record<string, any>): Promise<void> {
-  await ensurePersianProgrammeText(info);
+  await ensurePersianDescription(info);
   if (!String(info?.summary || '').trim()) return;
   const summaryDraft: Record<string, any> = { title: info.title, description: String(info.summary) };
   await ensurePersianDescription(summaryDraft);
