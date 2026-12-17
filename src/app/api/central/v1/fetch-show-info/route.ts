@@ -815,6 +815,13 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   if (!query) return { sources, facts };
   const normalizeKey = (value: string) => normalizeTitle(value).replace(/\s+/g, '');
   const queryKey = normalizeKey(query);
+  let officialSiteUrl = '';
+  let officialSiteDomain = '';
+  const knownOfficialDomains = ['bbc.co.uk', 'itv.com', 'channel4.com', 'channel5.com', 'sky.com', 'abc.com', 'cbs.com', 'nbc.com', 'fox.com', 'netflix.com', 'primevideo.com', 'amazon.com', 'disneyplus.com', 'hulu.com', 'tv3.ir', 'irib.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
+  const isOfficialDomain = (domain: string) => !!domain && (
+    (!!officialSiteDomain && (domain === officialSiteDomain || domain.endsWith('.' + officialSiteDomain))) ||
+    knownOfficialDomains.some(known => domain === known || domain.endsWith('.' + known))
+  );
   const researchStopWords = new Set(['the', 'and', 'for', 'with', 'from', 'on', 'in', 'of', 'a', 'an', 'to', 'at', 'by', 'show', 'series', 'programme', 'program', 'tv', 'television']);
   const queryTokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 && !researchStopWords.has(token));
   const hasTitleMatch = (text: string) => {
@@ -873,6 +880,16 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
       if (show?.url) {
         const summary = String(show.summary || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
         const network = show.network?.name || show.webChannel?.name || '';
+        if (typeof show.officialSite === 'string' && show.officialSite.trim()) {
+          try {
+            const officialUrl = new URL(show.officialSite);
+            if (officialUrl.protocol === 'https:' && !isPrivateOrReservedHost(officialUrl.hostname)) {
+              officialSiteUrl = officialUrl.href;
+              officialSiteDomain = officialUrl.hostname.replace(/^www\./i, '').toLowerCase();
+              facts.officialSiteUrl = officialSiteUrl;
+            }
+          } catch { /* ignore malformed catalogue official-site URLs */ }
+        }
         const factsList = [
           show.type ? 'Type: ' + show.type : '',
           Array.isArray(show.genres) && show.genres.length ? 'Genres: ' + show.genres.join(', ') : '',
@@ -942,6 +959,25 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
       }
     }
   } catch { /* continue with independent sources */ }
+
+  if (officialSiteUrl) {
+    try {
+      const officialUrl = new URL(officialSiteUrl);
+      const page = await scrapeGenericPage(officialUrl);
+      const pageTitle = String(page.title || '').trim();
+      const pageDescription = String(page.description || '').trim();
+      const pageText = pageTitle + ' ' + pageDescription + ' ' + String(page.text || '');
+      if (!page.blocked && pageText.length > 120 && hasTitleMatch(pageText)) {
+        pushSource({
+          type: 'official_programme_page', topic: 'official', language: /[\u0600-\u06FF]/.test(pageText) ? 'fa' : 'en',
+          title: pageTitle.slice(0, 300) || query, url: officialUrl.href,
+          domain: officialUrl.hostname.replace(/^www\./i, '').toLowerCase(), sourceClass: 'official',
+          text: [pageDescription, page.text].filter(Boolean).join('\n\n').slice(0, 6000),
+          evidenceNote: 'Official programme website supplied by the exact-title TV catalogue; use it for presenter and broadcast-status facts only when explicitly stated.',
+        });
+      }
+    } catch { /* official programme page is optional */ }
+  }
 
   // Resolve the exact Wikidata item by the supplied IMDb ID before using
   // any title-only entity search. This prevents same-name programmes from
@@ -1100,7 +1136,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     `"${query}" production design interior architecture office real estate filming locations`,
   ];
   const webResults = await Promise.all(webQueries.map(async (searchQuery, queryIndex) => {
-    const researchTopic = queryIndex === 5 ? 'format' : queryIndex >= 6 ? 'decor' : 'general';
+    const researchTopic = queryIndex === 3 ? 'official' : queryIndex === 5 ? 'format' : queryIndex >= 6 ? 'decor' : 'general';
     try {
       const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(searchQuery);
       const response = await fetchRetry(endpoint, {
@@ -1125,15 +1161,17 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           const parsed = new URL(resultUrl);
           if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return null;
           const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
-          if (domain === 'ir' || domain.endsWith('.ir') || excludedDomainsForResearch(domain)) return null;
+          const officialResult = queryIndex === 3 && isOfficialDomain(domain);
+          if (queryIndex === 3 && !officialResult) return null;
+          if ((domain === 'ir' || domain.endsWith('.ir') || excludedDomainsForResearch(domain)) && !officialResult) return null;
           const normalizedEvidence = normalizeTitle(resultTitle + ' ' + snippet);
           if (!hasTitleMatch(normalizedEvidence)) return null;
           return {
-            type: 'international_web_search',
+            type: officialResult ? 'official_broadcaster_search' : 'international_web_search',
             topic: researchTopic,
             language: /[\u0600-\u06FF]/.test(resultTitle + ' ' + snippet) ? 'fa' : 'en',
             title: resultTitle.slice(0, 300), url: parsed.href, domain,
-            sourceClass: 'international_reference',
+            sourceClass: officialResult ? 'official' : 'international_reference',
             text: snippet,
             evidenceNote: 'Search-result excerpt only; not the full page. Treat as a lead until the linked page is checked.',
           };
@@ -1160,6 +1198,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   const pageCandidates = [...new Map([
     ...orderedSearchLeads.filter((item: any) => item.topic === 'decor').slice(0, 6),
     ...orderedSearchLeads.filter((item: any) => item.topic === 'format').slice(0, 3),
+    ...orderedSearchLeads.filter((item: any) => item.topic === 'official').slice(0, 4),
     ...orderedSearchLeads.filter((item: any) => item.topic === 'general').slice(0, 3),
   ].map((item: any) => [item.url, item])).values()].slice(0, 12);
   const inspectedPages = await Promise.all(pageCandidates.map(async (candidate: any) => {
@@ -1171,14 +1210,16 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
       const pageDescription = String(page.description || '').trim();
       const pageText = pageTitle + ' ' + pageDescription + ' ' + String(page.text || '');
       if (page.blocked || pageText.length < 180 || !hasTitleMatch(pageText)) return null;
+      const pageDomain = pageUrl.hostname.replace(/^www\./i, '').toLowerCase();
+      const officialPage = candidate.topic === 'official' && isOfficialDomain(pageDomain);
       return {
-        type: 'international_page_metadata',
+        type: officialPage ? (officialSiteDomain && (pageDomain === officialSiteDomain || pageDomain.endsWith('.' + officialSiteDomain)) ? 'official_programme_page' : 'official_broadcaster_page') : 'international_page_metadata',
         topic: candidate.topic || 'general',
         language: /[\u0600-\u06FF]/.test(pageText) ? 'fa' : 'en',
         title: pageTitle.slice(0, 300),
         url: pageUrl.href,
-        domain: pageUrl.hostname.replace(/^www\./i, '').toLowerCase(),
-        sourceClass: 'international_reference',
+        domain: pageDomain,
+        sourceClass: officialPage ? 'official' : 'international_reference',
         text: [pageDescription, page.text].filter(Boolean).join('\n\n').slice(0, 6000),
         evidenceNote: 'The linked public page title, metadata and visible page copy were read; use only the parts that directly support the field being assessed.',
       };
@@ -1191,9 +1232,11 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   const orderedSources = [
     ...sources.filter(source => source.topic === 'decor' && source.type !== 'international_web_search'),
     ...sources.filter(source => source.topic === 'format' && source.type !== 'international_web_search'),
-    ...sources.filter(source => source.type !== 'international_web_search'),
+    ...sources.filter(source => source.topic === 'official' && source.type !== 'official_broadcaster_search'),
+    ...sources.filter(source => source.type !== 'international_web_search' && source.topic !== 'official'),
     ...sources.filter(source => source.topic === 'decor' && source.type === 'international_web_search'),
     ...sources.filter(source => source.topic === 'format' && source.type === 'international_web_search'),
+    ...sources.filter(source => source.topic === 'official' && source.type === 'official_broadcaster_search'),
     ...sources.filter(source => source.type === 'international_web_search' && source.topic === 'general'),
   ];
   const prioritizedSources: any[] = [];
