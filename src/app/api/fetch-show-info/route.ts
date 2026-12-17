@@ -485,7 +485,15 @@ function isReusableDecorLicense(license: string, licenseUrl: string): boolean {
 
 async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(DecorImageCandidate & { images: DecorImageCandidate[] }) | null> {
   const query = cleanQuery(title);
-  const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
+  const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 &&
+    !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us', 'season', 'special'].includes(token) &&
+    !/^\d{4}$/.test(token));
+  const matchesProgrammeTitle = (text: string) => {
+    const normalized = normalizeTitle(text);
+    const matched = tokens.filter(token => normalized.includes(token)).length;
+    const required = Math.min(tokens.length, Math.max(1, Math.ceil(tokens.length * 0.6)));
+    return matched >= required;
+  };
   if (!query || tokens.length === 0) return null;
 
   // Collect a gallery of verified candidates instead of returning the first hit.
@@ -550,14 +558,24 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
   // articles often expose a poster as og:image; image search provides the
   // actual editorial still and its publisher page separately.
   if (candidates.length < 8) {
+    const traitorsQueries = /\btraitors?\b/i.test(query)
+      ? [
+          '"The Traitors" Ardross Castle interiors library hall',
+          '"The Traitors" Ardross Castle round table room set',
+        ]
+      : [];
     const imageQueries = [
       '"' + query + '" studio set audience',
       '"' + query + '" television set stage',
-      '"' + query + '" filming studio interior',
+      '"' + query + '" filming location interior architecture',
+      '"' + query + '" round table room set interior',
+      '"' + query + '" library hall interior filming location',
       '"' + query + '" behind the scenes production design set designer',
       '"' + query + '" production designer studio interior set photography',
       '"' + query + '" site:architecturaldigest.com OR site:rts.org.uk studio set design',
       '"' + query + '" site:aputure.com lighting designer television set',
+      '"' + query + '" site:housebeautiful.com OR site:goodhomesmagazine.com OR site:graziadaily.co.uk decor set',
+      ...traitorsQueries,
     ];
     for (const imageQuery of imageQueries) {
       if (candidates.length >= 8) break;
@@ -588,16 +606,16 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
             // title/studio words in the image alt text or filename.
             let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
             const metadataNormalized = normalizeTitle(metadataText);
-            let titleMatched = tokens.every(token => metadataNormalized.includes(token));
+            let titleMatched = matchesProgrammeTitle(metadataText);
             let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b|استودیو|دکور|صحنه|تماشاگر/i.test(metadataText);
             if (!titleMatched || !decorContext) {
-              if (inspectedImageSourcePages >= 6) continue;
+              if (inspectedImageSourcePages >= 10) continue;
               inspectedImageSourcePages += 1;
               page = await scrapeGenericPage(sourceUrl);
               const pageEvidence = [page.title, page.description, page.text].filter(Boolean).join(' ');
               const combinedEvidence = metadataText + ' ' + pageEvidence;
               const normalizedEvidence = normalizeTitle(combinedEvidence);
-              titleMatched = tokens.every(token => normalizedEvidence.includes(token));
+              titleMatched = matchesProgrammeTitle(combinedEvidence);
               decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming)\b|استودیو|دکور|صحنه|تماشاگر/i.test(combinedEvidence);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
@@ -625,8 +643,9 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
     const webQueries = [
       '"' + query + '" television studio set stage decor',
       '"' + query + '" studio audience set design',
-      '"' + query + '" episode still hosts desk studio',
-      '"' + query + '" live filming set studio audience',
+      '"' + query + '" filming location castle interior rooms',
+      '"' + query + '" production design set designer behind the scenes',
+      '"' + query + '" round table library hall interior',
     ];
     for (const searchQuery of webQueries) {
       if (candidates.length >= 8) break;
