@@ -6967,7 +6967,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     }
   };
 
-  const reviewPendingCandidate = async (candidate: { url: string; mediaRef?: string }) => {
+  const reviewPendingCandidate = async (candidate: { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string }) => {
     if (checkingCandidate) return;
     setCheckingCandidate(candidate.url);
     try {
