@@ -627,12 +627,12 @@ export async function POST(request: NextRequest) {
     // IMDb/Wikipedia and other text sources establish programme identity only.
     // Physical decor claims and field proposals require verified visual evidence.
     const hasDecorEvidence = decorImageEvidence;
-    const visualDecorEvidenceTokens = new Set(normalizedAnalysisText(decorImageAssessments.map((item: any) => item.description).join(' '))
+    const visualDecorEvidenceTokens = new Set(normalizeCategoryLabel(decorImageAssessments.map((item: any) => item.description).join(' '))
       .split(' ').filter((token) => token.length > 2));
     const visualDecorStopWords = new Set(['این', 'آن', 'برای', 'است', 'هست', 'شود', 'شده', 'دارد', 'دارند', 'می', 'در', 'از', 'به', 'با', 'و', 'یا', 'که', 'یک', 'روی', 'بین', 'همراه', 'تصویر', 'برنامه', 'دکور', 'فضا', 'محیط']);
     const hasVisualDecorSupport = (value: string): boolean => {
       if (!decorImageEvidence || !value) return false;
-      const tokens = [...new Set(normalizedAnalysisText(value).split(' ').filter((token) => token.length > 2 && !visualDecorStopWords.has(token)))];
+      const tokens = [...new Set(normalizeCategoryLabel(value).split(' ').filter((token) => token.length > 2 && !visualDecorStopWords.has(token)))];
       if (!tokens.length) return false;
       const shared = tokens.filter((token) => visualDecorEvidenceTokens.has(token));
       return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.25;
@@ -891,8 +891,8 @@ export async function POST(request: NextRequest) {
         if (isDecorProposal) {
           const imageEvidence = decorImageAssessments.filter((item: any) => imageNumbers.includes(item.imageNumber));
           const imageText = imageEvidence.map((item: any) => item.description).join(' ');
-          const evidenceTokens = new Set(normalizedAnalysisText(evidence).split(' ').filter((token) => token.length > 2));
-          const imageTokens = new Set(normalizedAnalysisText(imageText).split(' ').filter((token) => token.length > 2));
+          const evidenceTokens = new Set(normalizeCategoryLabel(evidence).split(' ').filter((token) => token.length > 2));
+          const imageTokens = new Set(normalizeCategoryLabel(imageText).split(' ').filter((token) => token.length > 2));
           const sharedEvidenceTokens = [...evidenceTokens].filter((token) => imageTokens.has(token));
           if (!decorImageEvidence || !imageEvidence.length || !decorFieldEvidencePatterns[proposal.field]?.test(imageText) || sharedEvidenceTokens.length < 2) return [];
         }
