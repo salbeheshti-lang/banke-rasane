@@ -127,6 +127,10 @@ export function centralRowToShow(row: Record<string, unknown>) {
   const topicTags = parseJsonArray(row.topic_tags).map(fa);
   const purposeTags = parseJsonArray(row.purpose_tags).map(fa);
   const featureTags = parseJsonArray(row.feature_tags).map(fa);
+  let keyCredits: any = { cast: [], directors: [], hosts: [] };
+  try { const parsed = JSON.parse(String(row.key_credits || '{}')); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) keyCredits = parsed; } catch {}
+  const cleanCredits = (items: unknown) => Array.isArray(items) ? items.map(fa).filter(Boolean) : [];
+  keyCredits = { cast: cleanCredits(keyCredits.cast), directors: cleanCredits(keyCredits.directors), hosts: cleanCredits(keyCredits.hosts) };
   const logoIndex = Number(row.program_logo_index);
   return {
     num: Number(row.num),
@@ -145,6 +149,10 @@ export function centralRowToShow(row: Record<string, unknown>) {
     summary: fa(row.summary),
     descriptionFa: fa(row.descriptionFa),
     format: fa(row.format || ''),
+    releaseYear: fa(row.release_year || ''),
+    runtime: fa(row.runtime || ''),
+    broadcastStatus: fa(row.broadcast_status || ''),
+    keyCredits,
     operationalCapacity: fa(row.operational_capacity || ''),
     programAnalysis: fa(row.program_analysis || ''),
     youtube: row.youtube || '',
