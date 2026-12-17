@@ -215,7 +215,8 @@ async function analyzeDecorImages(
 const FIELDS = [
   ['name', 'نام برنامه'],
   ['descriptionFa', 'توضیحات فارسی'],
-  ['summary', 'خلاصه محتوایی برنامه'],\n  ['decorSummary', 'خلاصه دکور'],
+  ['summary', 'خلاصه محتوایی برنامه'],
+  ['decorSummary', 'خلاصه دکور'],
   ['format', 'فرمت برنامه'],
   ['category', 'دسته‌بندی'],
   ['source', 'شبکه یا منبع پخش'],
@@ -223,9 +224,10 @@ const FIELDS = [
   ['style', 'سبک دکور'],
   ['layout', 'چیدمان'],
   ['elements', 'عناصر دکور'],
-  ['materials', 'مواد و مصالح'],
   ['colors', 'رنگ‌ها'],
-  ['operationalCapacity', 'ظرفیت بهره‌برداری'],
+  ['releaseYear', 'سال تولید'],
+  ['runtime', 'مدت زمان هر قسمت'],
+  ['broadcastStatus', 'وضعیت پخش'],
 ] as const;
 
 function getAI() {
