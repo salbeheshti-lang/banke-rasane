@@ -244,6 +244,19 @@ const FIELDS = [
   ['keyCredits.hosts', 'مجری یا مجریان'],
 ] as const;
 
+function getDeepSeekApiKey(): string {
+  let cloudflareEnv: Record<string, any> = {};
+  try { cloudflareEnv = getCloudflareContext().env as Record<string, any>; } catch { /* Node/preview runtime */ }
+  const candidates = [
+    cloudflareEnv.DEEPSEEK_API_KEY,
+    cloudflareEnv.DEEPSEEK_KEY,
+    process.env.DEEPSEEK_API_KEY,
+    process.env.DEEPSEEK_KEY,
+  ];
+  const value = candidates.find((candidate) => typeof candidate === 'string' && candidate.trim());
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 function getWorkersAI() {
   try {
     const env = getCloudflareContext().env as Record<string, any>;
