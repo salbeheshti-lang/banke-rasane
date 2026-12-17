@@ -466,6 +466,20 @@ export async function POST(request: NextRequest) {
 
   try {
     if (imageClassificationRequest) {
+      const imageWindowStart = Math.floor(now / 60) * 60;
+      const imageRate = await db.prepare(`INSERT INTO program_analysis_rate_limits
+        (user_id, window_start, window_count, image_window_start, image_window_count)
+        VALUES (?, 0, 0, ?, 1)
+        ON CONFLICT(user_id) DO UPDATE SET
+          image_window_start = excluded.image_window_start,
+          image_window_count = CASE
+            WHEN program_analysis_rate_limits.image_window_start = excluded.image_window_start
+            THEN program_analysis_rate_limits.image_window_count + 1 ELSE 1 END
+        WHERE program_analysis_rate_limits.image_window_start <> excluded.image_window_start
+           OR program_analysis_rate_limits.image_window_count < 8
+        RETURNING image_window_count`).bind(user.id, imageWindowStart).first<{ image_window_count: number }>();
+      if (!imageRate) return NextResponse.json({ error: 'برای بررسی تصاویر به سقف ۸ درخواست در دقیقه رسیدید؛ یک دقیقه دیگر دوباره تلاش کنید.' },
+        { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store, private' } });
       const imageReference = safeText(body?.imageReference, 2_000_000);
       const showName = safeText(body?.showName, 300);
       const sourceContext = body?.sourceContext && typeof body.sourceContext === 'object' ? body.sourceContext : {};
