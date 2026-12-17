@@ -554,6 +554,10 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
       '"' + query + '" studio set audience',
       '"' + query + '" television set stage',
       '"' + query + '" filming studio interior',
+      '"' + query + '" behind the scenes production design set designer',
+      '"' + query + '" production designer studio interior set photography',
+      '"' + query + '" site:architecturaldigest.com OR site:rts.org.uk studio set design',
+      '"' + query + '" site:aputure.com lighting designer television set',
     ];
     for (const imageQuery of imageQueries) {
       if (candidates.length >= 8) break;
