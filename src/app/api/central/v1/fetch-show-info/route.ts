@@ -1041,26 +1041,21 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           const castNames = [...new Set((Array.isArray(castPayload) ? castPayload : [])
             .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean))].slice(0, 40);
           const crewItems = Array.isArray(crewPayload) ? crewPayload : [];
-          const directorNames = [...new Set(crewItems
-            .filter((item: any) => /director/i.test(String(item?.type || '')))
-            .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean))].slice(0, 20);
           const hostNames = [...new Set(crewItems
             .filter((item: any) => /host|presenter/i.test(String(item?.type || '')))
             .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean))].slice(0, 20);
           if (castNames.length) facts.tvmazeCast = castNames.join(', ');
-          if (directorNames.length) facts.tvmazeDirectors = directorNames.join(', ');
           if (hostNames.length) facts.tvmazeHosts = hostNames.join(', ');
-          if (castNames.length || directorNames.length || hostNames.length) {
+          if (castNames.length || hostNames.length) {
             const creditLines = [
-              castNames.length ? 'Cast: ' + castNames.join(', ') : '',
-              directorNames.length ? 'Director: ' + directorNames.join(', ') : '',
               hostNames.length ? 'Host: ' + hostNames.join(', ') : '',
+              castNames.length ? 'Cast: ' + castNames.join(', ') : '',
             ].filter(Boolean);
             pushSource({
               type: 'tv_catalogue', language: 'en', title: String(show.name || query) + ' — credits',
               url: String(show.url), domain: 'tvmaze.com',
               text: ['Exact IMDb ID match: ' + (expectedId || 'unique exact title'), ...creditLines].join('\\n').slice(0, 3500),
-              evidenceNote: 'Cast and crew roles from the exact-matched TVmaze programme record; only explicitly labelled Director/Host/Presenter roles are mapped to those fields.',
+              evidenceNote: 'Host/Presenter and cast roles from the exact-matched TVmaze programme record; presenter roles are kept separate and prioritized for talk, reality and competition formats.',
             });
           }
         } catch { /* credit catalogue is optional; retain other structured facts */ }
