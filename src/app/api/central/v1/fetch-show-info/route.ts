@@ -823,6 +823,16 @@ function applyStructuredResearchMetadata(info: Record<string, any>): void {
   if (!info.releaseYear && facts.tvmazeYearRange) info.year = String(facts.tvmazeYearRange);
   if (!info.broadcastStatus && facts.tvmazeStatus) info.broadcastStatus = String(facts.tvmazeStatus);
   if (!info.runtime && facts.tvmazeRuntime) info.runtime = String(facts.tvmazeRuntime);
+  const credits = info.keyCredits && typeof info.keyCredits === 'object' ? info.keyCredits : { cast: [], hosts: [] };
+  if ((!Array.isArray(credits.hosts) || credits.hosts.length === 0) && facts.tvmazeHosts) {
+    credits.hosts = splitImportedMetadataList(String(facts.tvmazeHosts));
+  }
+  const programmeIdentity = String(info.format || facts.tvmazeType || facts.tvmazeGenres || info.imdbGenres || info.genres || '');
+  const presenterLedFormat = /talk|reality|competition|game.?show|contest|تاک.?شو|رئالیتی|مسابقه|مصاحبه|گفت.?وگو/i.test(programmeIdentity);
+  if (!presenterLedFormat && (!Array.isArray(credits.cast) || credits.cast.length === 0) && facts.tvmazeCast) {
+    credits.cast = splitImportedMetadataList(String(facts.tvmazeCast));
+  }
+  info.keyCredits = credits;
   const summaryCandidate = String(facts.wikipediaExtract || '').trim();
   if (!info.summary && summaryCandidate.length > 120 &&
       normalizeTitle(summaryCandidate) !== normalizeTitle(String(info.description || ''))) {
@@ -1041,26 +1051,21 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           const castNames = [...new Set((Array.isArray(castPayload) ? castPayload : [])
             .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean))].slice(0, 40);
           const crewItems = Array.isArray(crewPayload) ? crewPayload : [];
-          const directorNames = [...new Set(crewItems
-            .filter((item: any) => /director/i.test(String(item?.type || '')))
-            .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean))].slice(0, 20);
           const hostNames = [...new Set(crewItems
             .filter((item: any) => /host|presenter/i.test(String(item?.type || '')))
             .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean))].slice(0, 20);
           if (castNames.length) facts.tvmazeCast = castNames.join(', ');
-          if (directorNames.length) facts.tvmazeDirectors = directorNames.join(', ');
           if (hostNames.length) facts.tvmazeHosts = hostNames.join(', ');
-          if (castNames.length || directorNames.length || hostNames.length) {
+          if (castNames.length || hostNames.length) {
             const creditLines = [
-              castNames.length ? 'Cast: ' + castNames.join(', ') : '',
-              directorNames.length ? 'Director: ' + directorNames.join(', ') : '',
               hostNames.length ? 'Host: ' + hostNames.join(', ') : '',
+              castNames.length ? 'Cast: ' + castNames.join(', ') : '',
             ].filter(Boolean);
             pushSource({
               type: 'tv_catalogue', language: 'en', title: String(show.name || query) + ' — credits',
               url: String(show.url), domain: 'tvmaze.com',
               text: ['Exact IMDb ID match: ' + (expectedId || 'unique exact title'), ...creditLines].join('\\n').slice(0, 3500),
-              evidenceNote: 'Cast and crew roles from the exact-matched TVmaze programme record; only explicitly labelled Director/Host/Presenter roles are mapped to those fields.',
+              evidenceNote: 'Host/Presenter and cast roles from the exact-matched TVmaze programme record; presenter roles are kept separate and prioritized for talk, reality and competition formats.',
             });
           }
         } catch { /* credit catalogue is optional; retain other structured facts */ }
