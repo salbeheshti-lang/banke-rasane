@@ -149,7 +149,11 @@ db.exec(`
     images       TEXT NOT NULL DEFAULT '[]',
     program_images TEXT NOT NULL DEFAULT '[]',
     videos       TEXT NOT NULL DEFAULT '[]',
-    program_logo_index INTEGER NOT NULL DEFAULT -1
+    program_logo_index INTEGER NOT NULL DEFAULT -1,
+    release_year TEXT NOT NULL DEFAULT '',
+    runtime TEXT NOT NULL DEFAULT '',
+    broadcast_status TEXT NOT NULL DEFAULT '',
+    key_credits TEXT NOT NULL DEFAULT '{"cast":[],"directors":[],"hosts":[]}'
   );
 `);
 
@@ -344,6 +348,10 @@ addColumnIfMissing('shows', 'program_logo_index', 'INTEGER NOT NULL DEFAULT -1')
 // program cards after a reload.
 addColumnIfMissing('shows', 'program_images', "TEXT NOT NULL DEFAULT '[]'");
 addColumnIfMissing('shows', 'program_analysis', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('shows', 'release_year', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('shows', 'runtime', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('shows', 'broadcast_status', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('shows', 'key_credits', `TEXT NOT NULL DEFAULT '{"cast":[],"directors":[],"hosts":[]}'`);
 addColumnIfMissing('social_bot_credentials', 'token_fingerprint', "TEXT NOT NULL DEFAULT ''");
 try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_social_token_fingerprint ON social_bot_credentials(token_fingerprint) WHERE token_fingerprint <> ''"); } catch (e) { console.warn('[migration] social token fingerprint index:', e.message); }
 
