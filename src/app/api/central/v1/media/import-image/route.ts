@@ -28,6 +28,7 @@ function detectMime(bytes: Uint8Array, declared: string): string {
   return EXTENSIONS[mime] ? mime : '';
 }
 
+const INTERNAL_ONLY_LICENSE = 'UNKNOWN — internal archive only; not licensed for redistribution';
 type ImageAttribution = { sourceUrl: string; licenseName: string; licenseUrl: string; creator: string; sourceDate: string };
 
 function normalizeImageAttribution(value: unknown): ImageAttribution | null {
@@ -39,7 +40,7 @@ function normalizeImageAttribution(value: unknown): ImageAttribution | null {
   const creator = typeof input.creator === 'string' ? input.creator.trim().slice(0, 400) : '';
   const sourceDate = typeof input.date === 'string' ? input.date.trim().slice(0, 120) : '';
   if (!sourceUrl.toLowerCase().startsWith('https://') || !licenseName) return null;
-  const internalOnly = licenseName === 'UNKNOWN — internal archive only; not licensed for redistribution';
+  const internalOnly = licenseName === INTERNAL_ONLY_LICENSE;
   const explicitlyReusable = /^(?:CC0|CC BY(?:-SA)?|Public domain)/i.test(licenseName);
   const restricted = /(?:NC|ND)/i.test(licenseName);
   const hasLicenseUrl = licenseUrl.toLowerCase().startsWith('https://');
@@ -87,6 +88,9 @@ export async function POST(request: Request) {
     if (body.attribution !== undefined && body.attribution !== null) {
       attribution = normalizeImageAttribution(body.attribution);
       if (!attribution) return fail('اطلاعات منبع یا مجوز تصویر معتبر و قابل بازنشر نیست', 400);
+      if (attribution.licenseName === INTERNAL_ONLY_LICENSE && user.role !== 'manager') {
+        return fail('ثبت تصویر با مجوز نامشخص برای آرشیو داخلی فقط با تأیید مدیر مجاز است', 403);
+      }
     }
     try {
       const result = await fetchImageOnEdge(url);
