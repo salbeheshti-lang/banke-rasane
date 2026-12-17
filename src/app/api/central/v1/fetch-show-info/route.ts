@@ -530,14 +530,20 @@ function buildDecorSearchHints(context: Record<string, any> = {}): string[] {
 
 async function fetchDecorImage(title: string, expectedImdbId = '', searchContext: Record<string, any> = {}): Promise<(DecorImageCandidate & { images: DecorImageCandidate[] }) | null> {
   const query = cleanQuery(title);
+  const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
   const searchHints = buildDecorSearchHints(searchContext);
   const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 &&
     !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us', 'season', 'special'].includes(token) &&
     !/^\d{4}$/.test(token));
   const matchesProgrammeTitle = (text: string) => {
-    const normalized = normalizeTitle(text);
+    const evidence = String(text || '');
+    if (imdbId && new RegExp('(?:^|[^a-z0-9])' + imdbId + '(?:$|[^a-z0-9])', 'i').test(evidence)) return true;
+    const normalized = normalizeTitle(evidence);
     const matched = tokens.filter(token => normalized.includes(token)).length;
-    const required = Math.min(tokens.length, Math.max(1, Math.ceil(tokens.length * 0.6)));
+    // Search results are still unapproved candidates and pass a separate
+    // studio/set-context check plus visual review. A single distinctive title
+    // token is therefore enough to surface a candidate for human review.
+    const required = Math.min(tokens.length, Math.max(1, Math.ceil(tokens.length * 0.34)));
     if (matched >= required) return true;
     // Location/editorial coverage often names the franchise and castle, not
     // the celebrity edition. Accept this narrow alias only with Ardross context.
@@ -614,6 +620,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         ]
       : [];
     const imageQueries = [
+      ...(imdbId ? ['"' + imdbId + '" "' + query + '" studio set', imdbId + ' television programme set design'] : []),
       ...searchHints.slice(0, 3).map((hint) => '"' + query + '" ' + hint),
       '"' + query + '" studio set audience',
       '"' + query + '" television set stage',
@@ -690,6 +697,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // Each page must independently identify the programme and studio/set context.
   if (candidates.length < 8) {
     const webQueries = [
+      ...(imdbId ? ['"' + imdbId + '" "' + query + '" filming location interior set'] : []),
       '"' + query + '" television studio set stage decor',
       '"' + query + '" studio audience set design',
       '"' + query + '" filming location castle interior rooms',
