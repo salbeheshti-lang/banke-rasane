@@ -6485,10 +6485,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showToast={showToast}
           showName={form.name || ''}
           category={form.category || ''}
-          onMoveToProgramGallery={(imageReference) => setForm((prev) => ({
-            ...prev,
-            programImages: [...(prev.programImages || []).filter((item) => item !== imageReference), imageReference].slice(0, 8),
-          }))}
+          onMoveToProgramGallery={(imageReference) => {
+            const current = form.programImages || [];
+            if (current.includes(imageReference)) return true;
+            if (current.length >= 8) {
+              showToast('گالری تصاویر برنامه پر است؛ ابتدا یک تصویر را حذف کنید.');
+              return false;
+            }
+            setForm((prev) => ({ ...prev, programImages: [...(prev.programImages || []), imageReference] }));
+            return true;
+          }}
           onMetadata={(info) => setForm((prev) => ({
             ...prev,
             name: prev.name || info.title || '',
@@ -6739,7 +6745,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   showName?: string;
   category?: string;
   onMetadata?: (info: Record<string, string>) => void;
-  onMoveToProgramGallery?: (imageReference: string) => void;
+  onMoveToProgramGallery?: (imageReference: string) => boolean;
 }) {
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
@@ -6982,7 +6988,8 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
 
   const moveCandidateToProgramGallery = (candidate: { url: string; mediaRef?: string; status?: string }) => {
     if (!candidate.mediaRef || candidate.status !== 'program' || !onMoveToProgramGallery) return;
-    onMoveToProgramGallery(candidate.mediaRef);
+    const moved = onMoveToProgramGallery(candidate.mediaRef);
+    if (moved === false) return;
     setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
     showToast('تصویر پوستر/معرفی از صف دکور به گالری تصاویر برنامه منتقل شد.');
   };
