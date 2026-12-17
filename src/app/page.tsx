@@ -8622,11 +8622,14 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     };
     const valid = (value: string) => /^data:image\//i.test(value) || /^https:\/\//i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value);
     const options = [
-      ...parse(show.programImages ?? show.program_images ?? show.programImage ?? show.program_image).filter(valid).map((reference, index) => ({ reference, label: 'تصویر برنامه ' + (index + 1).toLocaleString('fa-IR') })),
       ...parse(show.images).filter(valid).map((reference, index) => ({ reference, label: 'تصویر دکور ' + (index + 1).toLocaleString('fa-IR') })),
+      ...parse(show.programImages ?? show.program_images ?? show.programImage ?? show.program_image).filter(valid).map((reference, index) => ({ reference, label: 'تصویر برنامه ' + (index + 1).toLocaleString('fa-IR') })),
     ];
     return options.filter((item, index) => options.findIndex(candidate => candidate.reference === item.reference) === index);
   }, [shows]);
+  useEffect(() => {
+    setSelectedCoverImageReference(programCoverOptions[0]?.reference || '');
+  }, [shows[0]?.num, programCoverOptions]);
 
   const directProgramName = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
   const directProgramLogoUrl = shows.length === 1 && typeof shows[0].programLogo === 'string'
@@ -8951,7 +8954,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                 <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(153,246,228,0.18)' }}>
                   <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>انتخاب تصویر پوستر از تصاویر همین برنامه</div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {programCoverOptions.map((item, index) => (
+                    {programCoverOptions.map((item) => (
                       <button key={item.reference} type="button" onClick={() => setSelectedCoverImageReference(item.reference)}
                         aria-pressed={selectedCoverImageReference === item.reference}
                         className="rounded-lg overflow-hidden text-right"

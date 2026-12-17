@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 
 const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+const aiSettingsRoute = readFileSync(new URL('../src/app/api/central/v1/settings/ai/route.ts', import.meta.url), 'utf8');
+const userPermissionsRoute = readFileSync(new URL('../src/app/api/central/v1/users/[id]/route.ts', import.meta.url), 'utf8');
 const programmeEvidenceStart = route.indexOf('const trustedProgrammeText = researchSources');
 const programmeEvidenceEnd = route.indexOf('const hasDirectGuestEvidence', programmeEvidenceStart);
 assert.ok(programmeEvidenceStart >= 0 && programmeEvidenceEnd > programmeEvidenceStart, 'Programme-level trusted evidence must be explicitly defined');
@@ -25,13 +27,14 @@ assert.ok(providerStart >= 0 && providerEnd > providerStart, 'DeepSeek secret lo
 const providerConfig = route.slice(providerStart, providerEnd);
 assert.ok(providerConfig.includes('env.DEEPSEEK_API_KEY') && providerConfig.includes('process.env.DEEPSEEK_API_KEY'), 'DeepSeek key lookup must support Worker and Node QA runtimes');
 assert.ok(route.includes('selectedDeepSeekModel') && route.includes('model: selectedModel') && route.includes("'deepseek-v4-pro'") && route.includes("'deepseek-flash'"), 'the shared settings value selects only supported current DeepSeek model IDs');
-assert.ok(route.includes('api.deepseek.com/chat/completions') && route.includes('reasoning_effort: selectedModel') && route.includes('response_format: { type: \'json_object\' }'), 'DeepSeek uses its official thinking and JSON completion API with model-specific effort');
+assert.ok(route.includes('api.deepseek.com/chat/completions') && route.includes("reasoning_effort: selectedModel === 'deepseek-v4-pro' ? 'max' : 'high'") && route.includes('response_format: { type: \'json_object\' }'), 'DeepSeek uses its official thinking and JSON completion API with model-specific effort');
 assert.ok(!route.includes('ai.binding.run(TEXT_MODEL, input)') && !route.includes('function getAI()') && !route.includes('TEXT_MODEL'), 'central narrative analysis must not silently fall back to Cloudflare Llama');
 assert.ok(route.includes('AI_DEEPSEEK_QUOTA_EXCEEDED') && route.includes('AI_DEEPSEEK_AUTH_FAILED') && route.includes('AI_DEEPSEEK_UNAVAILABLE'), 'DeepSeek billing, authentication and service failures are surfaced without fallback');
 assert.ok(route.includes('AI_DEEPSEEK_QUOTA_EXCEEDED') && route.includes('اعتبار یا سهمیه حساب DeepSeek کافی نیست'), 'HTTP 402/429 produces an actionable billing message instead of a misleading fallback analysis');
 assert.ok(route.includes("provider: 'deepseek'") && route.includes('model: modelExecution.model'), 'successful analysis reports the actual DeepSeek provider and model');
 assert.ok(route.includes('getWorkersAI()') && route.includes('vision.binding.run(VISION_MODEL'), 'the independent image-classification path must continue to use the Workers AI vision binding');
-assert.ok(route.includes("fallbackMode: 'manual'") === false || route.includes('selectedDeepSeekModel'), 'the selected model configuration remains separate from the independent image-vision model');
+assert.ok(aiSettingsRoute.includes("const ALLOWED_MODELS = new Set(['deepseek-v4-pro', 'deepseek-flash'])") && aiSettingsRoute.includes("fallbackMode: 'manual'") && aiSettingsRoute.includes('manage_ai_models'), 'shared AI settings expose only approved DeepSeek models and enforce manual failure policy');
+assert.ok(userPermissionsRoute.includes('manage_ai_models') && page.includes("currentUser.permissions?.includes('manage_ai_models')") && page.includes('manage_ai_models: { fa:'), 'a manager can explicitly grant admins access to the shared AI settings tab');
 assert.ok(route.includes('getWorkersAI()') && route.includes('vision.binding.run(VISION_MODEL'), 'the independent image-classification path must continue to use the Workers AI vision binding');
 assert.ok(!route.includes('buildRuleBasedAnalysis(fallbackCurrent)'), 'A deterministic checklist is never presented as an AI analysis');
 assert.match(route, /proposedFields/, 'the analysis must return independent field proposals separately from current-field reviews');
