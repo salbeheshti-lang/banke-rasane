@@ -673,7 +673,7 @@ export async function POST(request: NextRequest) {
     const isTrustedDecorSource = (source: any) => {
       if (source?.topic !== 'decor' || !source?.url || !source?.text) return false;
       try {
-        const host = new URL(String(source.url)).hostname.toLowerCase().replace(/^www\\./, '');
+        const host = new URL(String(source.url)).hostname.toLowerCase().replace(/^www\./, '');
         return trustedDecorSourceDomains.some(domain => host === domain || host.endsWith('.' + domain));
       } catch { return false; }
     };
