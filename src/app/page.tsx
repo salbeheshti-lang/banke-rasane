@@ -5464,13 +5464,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       decorSearchRequested: info?.decorSearchRequested === true,
       research: { sources },
     };
-    // Keep source context below the API payload ceiling even when a show has
-    // unusually long descriptions and many imported reference pages.
+    // Retain a genuinely multi-source research packet for automatic field extraction.
+    // Trim long page excerpts before discarding independent sources.
     const sourceInfoSize = () => new TextEncoder().encode(JSON.stringify(result)).byteLength;
-    while (sourceInfoSize() > 10_000 && result.research.sources.length > 3) result.research.sources.pop();
-    if (sourceInfoSize() > 10_000) {
-      for (const source of result.research.sources) source.text = String(source.text || '').slice(0, 800);
+    if (sourceInfoSize() > 20_000) {
+      for (const source of result.research.sources) source.text = String(source.text || '').slice(0, 1200);
     }
+    while (sourceInfoSize() > 20_000 && result.research.sources.length > 8) result.research.sources.pop();
     return result;
   };
   const handleAutoFetch = async () => {
