@@ -215,7 +215,7 @@ async function analyzeDecorImages(
 const FIELDS = [
   ['name', 'نام برنامه'],
   ['descriptionFa', 'توضیحات فارسی'],
-  ['summary', 'خلاصهٔ دکور'],
+  ['summary', 'خلاصه محتوایی برنامه'],\n  ['decorSummary', 'خلاصه دکور'],
   ['format', 'فرمت برنامه'],
   ['category', 'دسته‌بندی'],
   ['source', 'شبکه یا منبع پخش'],
