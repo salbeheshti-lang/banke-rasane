@@ -153,7 +153,8 @@ db.exec(`
     release_year TEXT NOT NULL DEFAULT '',
     runtime TEXT NOT NULL DEFAULT '',
     broadcast_status TEXT NOT NULL DEFAULT '',
-    key_credits TEXT NOT NULL DEFAULT '{"cast":[],"directors":[],"hosts":[]}'
+    key_credits TEXT NOT NULL DEFAULT '{"cast":[],"directors":[],"hosts":[]}',
+    decor_summary TEXT NOT NULL DEFAULT ''
   );
 `);
 
@@ -352,6 +353,7 @@ addColumnIfMissing('shows', 'release_year', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shows', 'runtime', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shows', 'broadcast_status', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shows', 'key_credits', `TEXT NOT NULL DEFAULT '{"cast":[],"directors":[],"hosts":[]}'`);
+addColumnIfMissing('shows', 'decor_summary', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('social_bot_credentials', 'token_fingerprint', "TEXT NOT NULL DEFAULT ''");
 try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_social_token_fingerprint ON social_bot_credentials(token_fingerprint) WHERE token_fingerprint <> ''"); } catch (e) { console.warn('[migration] social token fingerprint index:', e.message); }
 
@@ -539,7 +541,7 @@ function rowToShow(r) {
     size: fa(r.size), viewers: fa(r.viewers), style: fa(r.style), effects: fa(r.effects),
     layout: fa(r.layout), elements: fa(r.elements), materials: fa(r.materials),
     colors: fa(r.colors), lighting: fa(r.lighting), summary: fa(r.summary),
-    descriptionFa: fa(r.descriptionFa), format: fa(r.format || ''), releaseYear: fa(r.release_year || ''), runtime: fa(r.runtime || ''), broadcastStatus: fa(r.broadcast_status || ''), keyCredits, operationalCapacity: fa(r.operational_capacity || ''), programAnalysis: fa(r.program_analysis || ''), youtube: r.youtube, imdb: r.imdb,
+    descriptionFa: fa(r.descriptionFa), decorSummary: fa(r.decor_summary || ''), format: fa(r.format || ''), releaseYear: fa(r.release_year || ''), runtime: fa(r.runtime || ''), broadcastStatus: fa(r.broadcast_status || ''), keyCredits, operationalCapacity: fa(r.operational_capacity || ''), programAnalysis: fa(r.program_analysis || ''), youtube: r.youtube, imdb: r.imdb,
     wikipedia: r.wikipedia, socialPost: fa(r.socialPost), country: fa(r.country || ''),
     images, programImages, videos, tags, topicTags, purposeTags, featureTags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
     isFilm: !!(r.is_film),
@@ -554,7 +556,7 @@ const SHOW_COLUMNS = [
   'num', 'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
   'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa', 'format', 'operational_capacity', 'program_analysis',
   'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'program_images', 'videos', 'tags', 'topic_tags', 'purpose_tags', 'feature_tags',
-  'is_film', 'country', 'decor_included', 'program_logo_index', 'release_year', 'runtime', 'broadcast_status', 'key_credits',
+  'is_film', 'country', 'decor_included', 'program_logo_index', 'release_year', 'runtime', 'broadcast_status', 'key_credits', 'decor_summary',
 ];
 function showToValues(s) {
   return [
@@ -572,7 +574,7 @@ function showToValues(s) {
     s.isFilm ? 1 : 0, s.country || '',
     s.decorIncluded === undefined ? null : (s.decorIncluded ? 1 : 0),
     String(s.releaseYear || ''), String(s.runtime || ''), String(s.broadcastStatus || ''),
-    JSON.stringify({ cast: Array.isArray(s.keyCredits?.cast) ? s.keyCredits.cast : [], directors: Array.isArray(s.keyCredits?.directors) ? s.keyCredits.directors : [], hosts: Array.isArray(s.keyCredits?.hosts) ? s.keyCredits.hosts : [] }),
+    JSON.stringify({ cast: Array.isArray(s.keyCredits?.cast) ? s.keyCredits.cast : [], directors: Array.isArray(s.keyCredits?.directors) ? s.keyCredits.directors : [], hosts: Array.isArray(s.keyCredits?.hosts) ? s.keyCredits.hosts : [] }),\n    String(s.decorSummary || ''),
     Array.isArray(s.images) && typeof s.programLogo === 'string' ? s.images.indexOf(s.programLogo) : -1,
   ];
 }
