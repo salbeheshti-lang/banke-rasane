@@ -5669,11 +5669,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const decorCandidates = Array.isArray(info.decorImages)
         ? info.decorImages
         : (info.decorImage ? [{ url: info.decorImage }] : []);
-      if (decorCandidates.length && !imageFailure) {
+      if (decorCandidates.length) {
         setDiscoveredDecorCandidates(decorCandidates
           .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
           .map((item: any) => ({ url: item.url, sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '', description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '' })));
-        imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ در صف بررسی گالری دکور قرار گرفتند و تا تأیید بینایی یا تأیید دستی وارد گالری نمی‌شوند.';
+        if (!imageFailure) {
+          imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ در صف بررسی گالری دکور قرار گرفتند و تا تأیید بینایی یا تأیید دستی وارد گالری نمی‌شوند.';
+        }
       }
 
       if (imageFailure) {
