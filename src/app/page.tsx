@@ -5640,55 +5640,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
       }
 
-      // Import every verified decor candidate into the decor gallery.
-      // Keep the programme poster separate and respect the eight-image limit.
-      if (!info.titleMismatch && canAnalyzeDecor(updated)) {
-        const decorCandidates = Array.isArray(info.decorImages)
-          ? info.decorImages
-          : (info.decorImage ? [{ url: info.decorImage }] : []);
-        const newDecorReferences: string[] = [];
-        const knownDecorReferences = new Set(Array.isArray(updated.images) ? updated.images : []);
-        for (const candidate of decorCandidates) {
-          const candidateUrl = typeof candidate?.url === 'string' ? candidate.url : '';
-          if (!/^https:\/\//i.test(candidateUrl)) continue;
-          try {
-            const decorResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...authHeaders() },
-              body: JSON.stringify({ url: candidateUrl }),
-            });
-            if (await confirmSessionExpiry(decorResponse)) return;
-            const decorResult = await decorResponse.json().catch(() => ({}));
-            const decorDataUrl = typeof decorResult.dataUrl === 'string' ? decorResult.dataUrl : '';
-            const decorMediaUrl = typeof decorResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(decorResult.mediaUrl)
-              ? decorResult.mediaUrl : '';
-            const decorReference = decorMediaUrl || decorDataUrl;
-            if (decorResponse.ok && (decorDataUrl.startsWith('data:image/') || decorMediaUrl)) {
-              if (!knownDecorReferences.has(decorReference) && knownDecorReferences.size < 8) {
-                knownDecorReferences.add(decorReference);
-                newDecorReferences.push(decorReference);
-              }
-            } else if (!imageFailure) {
-              imageFailure = decorResult.error || 'یکی از تصاویر دکور دریافت نشد؛ تصاویر قبلی حفظ شدند.';
-            }
-          } catch {
-            if (!imageFailure) imageFailure = 'دریافت یکی از تصاویر دکور ناموفق بود؛ تصاویر قبلی حفظ شدند.';
-          }
-        }
-        if (newDecorReferences.length) {
-          setForm(current => {
-            const existing = Array.isArray(current.images) ? current.images : [];
-            const additions = newDecorReferences.filter(reference => !existing.includes(reference));
-            return additions.length
-              ? { ...current, images: [...existing, ...additions].slice(0, 8) }
-              : current;
-          });
-        }
-        if (decorCandidates.length > newDecorReferences.length && !imageFailure) {
-          imageFailure = newDecorReferences.length
-            ? 'بخشی از تصاویر دکور اضافه شد؛ موارد تکراری یا بیش از سقف ۸ تصویر کنار گذاشته شدند.'
-            : 'تصویر دکور جدیدی اضافه نشد؛ ممکن است تصاویر تکراری باشند یا سقف ۸ تصویر تکمیل شده باشد.';
-        }
+      // Automatically discovered decor images are research candidates, not verified
+      // photographs of this programme's actual set. Do not copy them into the
+      // permanent decor gallery until an operator has inspected and selected them.
+      const decorCandidates = Array.isArray(info.decorImages)
+        ? info.decorImages
+        : (info.decorImage ? [{ url: info.decorImage }] : []);
+      if (decorCandidates.length && !imageFailure) {
+        imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند و ممکن است عکس چهره، صحنه داستانی یا تبلیغاتی باشند؛ برای جلوگیری از ثبت دکور اشتباه، به گالری اضافه نشدند. تصویر واقعی دکور را پس از بررسی دستی انتخاب کنید.';
       }
 
       if (imageFailure) {
@@ -6380,7 +6339,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         {/* Persian description */}
         <div id="program-content-fields">
-          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه (فارسی)</label>
+          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه</label>
           <textarea
             value={normalizePersianDisplay(form.descriptionFa || '')}
             onChange={(e) => setForm({ ...form, descriptionFa: e.target.value })}
