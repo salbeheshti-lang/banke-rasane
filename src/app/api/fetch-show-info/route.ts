@@ -538,7 +538,6 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
         const creator = decodeHtml(String(ext.Artist?.value || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 400);
         const date = decodeHtml(String(ext.DateTimeOriginal?.value || ext.DateTime?.value || '').replace(/<[^>]*>/g, ' ')).trim().slice(0, 120);
         const licenseStatus = isReusableDecorLicense(license, licenseUrl) ? 'reusable' : 'unknown';
-        const searchable = normalizeTitle(titleText + ' ' + description);
         const titleMatched = matchesProgrammeTitle(titleText + ' ' + description);
         const decorContext = /\b(?:studio|stage|set|decor|interior)\b|استودیو|دکور|صحنه|دکوراسیون/i.test(titleText + ' ' + description);
         const candidate = imageInfo?.thumburl || imageInfo?.url;
@@ -680,7 +679,6 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
             const page = await scrapeGenericPage(pageUrl);
             if (page.blocked || !page.image) return null;
             const evidenceText = String(page.title || candidate.title || '') + ' ' + String(page.description || '') + ' ' + candidate.snippet;
-            const normalizedEvidence = normalizeTitle(evidenceText);
             const titleMatched = matchesProgrammeTitle(evidenceText);
             const decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|castle|library|hall|round table|production design|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|قلعه|کتابخانه|تالار/i.test(evidenceText);
 

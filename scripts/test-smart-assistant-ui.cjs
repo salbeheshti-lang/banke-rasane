@@ -53,8 +53,8 @@ assert.match(centralAssistant, /smart_assistant_rate_limits/, 'central Smart Ass
 assert.ok(centralAssistant.includes('saved?.deepSeekModel') && centralAssistant.includes("setting_key = 'ai_model_settings'"), 'central Smart Assistant must use the shared DeepSeek model selection');
 assert.match(centralAssistant, /evidenceFields\.has\(field\)/, 'central Smart Assistant must preserve field-level evidence validation');
 assert.ok(centralAssistant.includes('api.deepseek.com/chat/completions') && centralAssistant.includes("provider: 'deepseek'"), 'central Smart Assistant must use DeepSeek and report the actual model');
-assert.doesNotMatch(centralAssistant, /@cf\/meta\/llama-3\.3-70b-instruct-fp8-fast|CLOUDFLARE_AI_API_TOKEN/, 'central Smart Assistant must not silently use the Llama fallback');
-assert.ok(centralAssistant.includes('AI_DEEPSEEK_QUOTA_EXCEEDED') && centralAssistant.includes('api.deepseek.com/chat/completions'), 'central Smart Assistant must report DeepSeek quota errors without provider fallback');
+assert.ok(centralAssistant.includes('@cf/meta/llama-3.3-70b-instruct-fp8-fast') && centralAssistant.includes("fallbackMode !== 'workers-ai'") && centralAssistant.includes("provider: 'cloudflare-workers-ai'"), 'central Smart Assistant uses Llama only when the manager explicitly enables fallback');
+assert.ok(centralAssistant.includes('AI_DEEPSEEK_QUOTA_EXCEEDED') && centralAssistant.includes('api.deepseek.com/chat/completions') && centralAssistant.includes('primaryFailure'), 'central Smart Assistant records DeepSeek failures before any manager-enabled Workers AI fallback');
 assert.match(centralAssistant, /FIELD_EVIDENCE_TERMS/, 'decor and format evidence must be checked against field-specific vocabulary');
 assert.match(centralAssistant, /category: \/genre\|genres\|category\|categories/, 'category evidence must be tied to explicit genre fields');
 assert.match(centralAssistant, /const GENRE_TRANSLATIONS/, 'known structured genres must be translated through a controlled mapping');

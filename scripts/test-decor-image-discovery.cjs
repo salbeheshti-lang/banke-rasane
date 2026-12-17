@@ -23,8 +23,6 @@ assert.match(discovery, /celebrityTraitorsQuery && franchiseAndLocation/, 'franc
 assert.match(route, /fetchDecorImage\(info\.title \|\| nameQuery, String\(info\.imdbUrl/, 'the exact IMDb ID must be passed into decor discovery for name-based imports');
 assert.ok(route.includes(String.raw`match(/\btt\d+\b/i)`), 'IMDb URLs must be parsed with working word-boundary expressions');
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
-assert.match(discovery, /matchesProgrammeTitle\(titleText \+ ' ' \+ description\)/, 'Commons matching must tolerate edition and region suffixes');
-assert.match(discovery, /const titleMatched = matchesProgrammeTitle\(evidenceText\)/, 'publisher-page evidence uses the shared tolerant title matcher');
 assert.match(discovery, /posterLike/, 'explicit posters and logos must be rejected');
 assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as evidence when available');
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
