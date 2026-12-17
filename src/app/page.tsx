@@ -75,9 +75,14 @@ interface TalkShow {
   colors: string;
   lighting: string;
   summary: string;
+  decorSummary?: string;
   descriptionFa: string;
   format?: string;
   operationalCapacity?: string;
+  releaseYear?: string;
+  runtime?: string;
+  broadcastStatus?: string;
+  keyCredits?: { cast: string[]; directors: string[]; hosts: string[] };
   programAnalysis?: string;
   youtube: string;
   imdb: string;
@@ -136,7 +141,6 @@ const TAG_LIBRARY: Record<string, TagSpec> = {
   layout: { id: 'layout', label: s => s.layout || null },
   effects: { id: 'effects', label: s => s.effects || null },
   elements: { id: 'elements', label: s => s.elements || null },
-  materials: { id: 'materials', label: s => s.materials || null },
   colors: { id: 'colors', label: s => s.colors || null },
   lighting: { id: 'lighting', label: s => s.lighting || null },
 };
@@ -194,7 +198,7 @@ const GENRES: Genre[] = [
     color: '#10E98B', description: 'برنامه‌های قابل تحلیل از نظر دکور و صحنه', filterFn: hasDecor,
     tags: DEFAULT_GENRE_TAGS,
     presetTags: ['مدرن', 'مینیمال', 'چوب', 'تکنولوژی', 'گرم', 'لوکس', 'تاریک', 'روشن'],
-    searchFields: ['name', 'summary', 'materials', 'colors'],
+    searchFields: ['name', 'summary', 'decorSummary', 'colors'],
   },
   {
     id: 'interview', key: 'interview', nameFa: 'تاک‌شوی مصاحبه‌محور', name: 'Interview',
@@ -4767,7 +4771,14 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
             <ShowImageGallery images={show.images} showName={show.name} title="تصاویر دکور و استودیو" />
           )}
 
-          {/* Persian description */}
+          {((show.keyCredits?.cast?.length || 0) + (show.keyCredits?.directors?.length || 0) + (show.keyCredits?.hosts?.length || 0) > 0) && (
+            <section className="mb-6 p-4 rounded-xl" style={{ background: 'rgba(16,185,129,0.07)', border: '1px solid rgba(16,185,129,0.2)' }}>
+              <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>عوامل اصلی برنامه</h4>
+              {show.keyCredits?.cast?.length ? <DetailField label="بازیگران و شرکت‌کنندگان اصلی" value={show.keyCredits.cast.join('، ')} /> : null}
+              {show.keyCredits?.directors?.length ? <DetailField label="کارگردان" value={show.keyCredits.directors.join('، ')} /> : null}
+              {show.keyCredits?.hosts?.length ? <DetailField label="مجری یا مجریان" value={show.keyCredits.hosts.join('، ')} /> : null}
+            </section>
+          )}
           <div className="mb-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
             <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه</h4>
             <p dir="rtl" style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap', textAlign: 'right', overflowWrap: 'anywhere' }}>{normalizePersianDisplay(show.descriptionFa || '')}</p>
@@ -5022,7 +5033,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
               <DetailField label="چیدمان" value={show.layout} />
               <DetailField label="نورپردازی" value={show.lighting} />
               <DetailField label="عناصر دکور" value={show.elements} />
-              <DetailField label="مواد" value={show.materials} />
+              
               <div className="sm:col-span-2">
                 <DetailField label="رنگ‌آمیزی" value={show.colors} />
               </div>
@@ -5032,8 +5043,15 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           {/* Decor summary */}
           {show.summary && show.summary !== '—' && (
             <div className="mt-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
-              <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصهٔ دکور</h4>
+              <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصه محتوایی برنامه</h4>
               <p dir="rtl" style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textAlign: 'right' }}>{normalizePersianDisplay(show.summary || '')}</p>
+            </div>
+          )}
+
+          {show.decorSummary?.trim() && (
+            <div className="mt-4 p-4 rounded-xl" style={{ background: `${thumb.accent}08`, border: `1px solid ${thumb.accent}20` }}>
+              <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصه دکور</h4>
+              <p dir="rtl" style={{ color: 'rgba(255,255,255,0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap' }}>{normalizePersianDisplay(show.decorSummary)}</p>
             </div>
           )}
 
@@ -5166,6 +5184,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       summary: '',
       descriptionFa: '',
       operationalCapacity: '',
+      releaseYear: '',
+      runtime: '',
+      broadcastStatus: '',
+      keyCredits: { cast: [], directors: [], hosts: [] },
       programAnalysis: '',
       youtube: '',
       imdb: '',
@@ -5235,15 +5257,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
     topicTags: 'موضوع‌ها', purposeTags: 'هدف و کارکرد', featureTags: 'ویژگی‌ها',
     style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
-    materials: 'مواد', colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
+    colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
     descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
     imdb: 'IMDb', wikipedia: 'ویکی‌پدیا', socialPost: 'متن انتشار', images: 'تصاویر',
     programImages: 'تصاویر برنامه', videos: 'ویدئوها', tags: 'برچسب‌ها', isFilm: 'نوع اثر',
     country: 'کشور', decorIncluded: 'دارای دکور',
   };
   const completenessFields: Array<[keyof TalkShow, string]> = [
-    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه'], ['descriptionFa', 'توضیحات فارسی'],
-    ['style', 'سبک'], ['materials', 'مواد'], ['colors', 'رنگ‌آمیزی'], ['layout', 'چیدمان'], ['source', 'منبع اطلاعات'],
+    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه محتوایی برنامه'], ['decorSummary', 'خلاصه دکور'], ['descriptionFa', 'درباره برنامه'],
+    ['style', 'سبک'], ['colors', 'رنگ‌آمیزی'], ['layout', 'چیدمان'], ['source', 'منبع اطلاعات'],
   ];
   const missingCompletenessFields = completenessFields.filter(([key]) => !String(form[key] ?? '').trim());
   const completenessPercent = Math.round(((completenessFields.length - missingCompletenessFields.length) / completenessFields.length) * 100);
@@ -5640,55 +5662,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
       }
 
-      // Import every verified decor candidate into the decor gallery.
-      // Keep the programme poster separate and respect the eight-image limit.
-      if (!info.titleMismatch && canAnalyzeDecor(updated)) {
-        const decorCandidates = Array.isArray(info.decorImages)
-          ? info.decorImages
-          : (info.decorImage ? [{ url: info.decorImage }] : []);
-        const newDecorReferences: string[] = [];
-        const knownDecorReferences = new Set(Array.isArray(updated.images) ? updated.images : []);
-        for (const candidate of decorCandidates) {
-          const candidateUrl = typeof candidate?.url === 'string' ? candidate.url : '';
-          if (!/^https:\/\//i.test(candidateUrl)) continue;
-          try {
-            const decorResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...authHeaders() },
-              body: JSON.stringify({ url: candidateUrl }),
-            });
-            if (await confirmSessionExpiry(decorResponse)) return;
-            const decorResult = await decorResponse.json().catch(() => ({}));
-            const decorDataUrl = typeof decorResult.dataUrl === 'string' ? decorResult.dataUrl : '';
-            const decorMediaUrl = typeof decorResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(decorResult.mediaUrl)
-              ? decorResult.mediaUrl : '';
-            const decorReference = decorMediaUrl || decorDataUrl;
-            if (decorResponse.ok && (decorDataUrl.startsWith('data:image/') || decorMediaUrl)) {
-              if (!knownDecorReferences.has(decorReference) && knownDecorReferences.size < 8) {
-                knownDecorReferences.add(decorReference);
-                newDecorReferences.push(decorReference);
-              }
-            } else if (!imageFailure) {
-              imageFailure = decorResult.error || 'یکی از تصاویر دکور دریافت نشد؛ تصاویر قبلی حفظ شدند.';
-            }
-          } catch {
-            if (!imageFailure) imageFailure = 'دریافت یکی از تصاویر دکور ناموفق بود؛ تصاویر قبلی حفظ شدند.';
-          }
-        }
-        if (newDecorReferences.length) {
-          setForm(current => {
-            const existing = Array.isArray(current.images) ? current.images : [];
-            const additions = newDecorReferences.filter(reference => !existing.includes(reference));
-            return additions.length
-              ? { ...current, images: [...existing, ...additions].slice(0, 8) }
-              : current;
-          });
-        }
-        if (decorCandidates.length > newDecorReferences.length && !imageFailure) {
-          imageFailure = newDecorReferences.length
-            ? 'بخشی از تصاویر دکور اضافه شد؛ موارد تکراری یا بیش از سقف ۸ تصویر کنار گذاشته شدند.'
-            : 'تصویر دکور جدیدی اضافه نشد؛ ممکن است تصاویر تکراری باشند یا سقف ۸ تصویر تکمیل شده باشد.';
-        }
+      // Automatically discovered decor images are research candidates, not verified
+      // photographs of this programme's actual set. Do not copy them into the
+      // permanent decor gallery until an operator has inspected and selected them.
+      const decorCandidates = Array.isArray(info.decorImages)
+        ? info.decorImages
+        : (info.decorImage ? [{ url: info.decorImage }] : []);
+      if (decorCandidates.length && !imageFailure) {
+        imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند و ممکن است عکس چهره، صحنه داستانی یا تبلیغاتی باشند؛ برای جلوگیری از ثبت دکور اشتباه، به گالری اضافه نشدند. تصویر واقعی دکور را پس از بررسی دستی انتخاب کنید.';
       }
 
       if (imageFailure) {
@@ -5762,7 +5743,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         name: form.name, descriptionFa: form.descriptionFa, summary: summaryIsCountry ? '' : form.summary, format: form.format,
         category: form.category, source: form.source, country: form.country,
         style: form.style, layout: form.layout, elements: form.elements,
-        materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
+        colors: form.colors, decorSummary: form.decorSummary,
         hasDecorImage: canAnalyzeDecor(form) && Array.isArray(form.images) && form.images.length > 0,
         decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [],
       };
@@ -5877,9 +5858,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const applyProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
     const sectionFields: Record<typeof section, string[]> = {
-      content: ['name', 'descriptionFa', 'category', 'source', 'country'],
+      content: ['name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus'],
       format: ['format'],
-      decor: ['style', 'layout', 'elements', 'materials', 'colors', 'summary', 'operationalCapacity'],
+      decor: ['style', 'layout', 'elements', 'colors', 'decorSummary'],
     };
     const allowed = new Set(sectionFields[section]);
     const selectedItems = (programAnalysisPreview?.proposedFields || [])
@@ -5925,9 +5906,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const approveProgramAnalysis = () => {
     if (!programAnalysisPreview?.fullText.trim()) return;
-    setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }));
+    const evaluation = String(programAnalysisPreview.overview || '').trim();
+    setForm(current => {
+      const existing = String(current.descriptionFa || '').trim();
+      const heading = 'جمع‌بندی و ارزیابی';
+      const alreadyAdded = existing.includes(heading);
+      const nextDescription = !evaluation || alreadyAdded
+        ? existing
+        : [existing, heading, evaluation].filter(Boolean).join('\\n\\n');
+      return { ...current, descriptionFa: nextDescription, programAnalysis: programAnalysisPreview.fullText };
+    });
     setProgramAnalysisPreview(null);
-    showToast('متن کامل تحلیل در فیلد دائمی ثبت شد؛ برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
+    showToast('جمع‌بندی ارزیابی به انتهای «درباره برنامه» اضافه شد و گزارش کامل تحلیل نیز ثبت شد؛ برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
   };
 
 
@@ -6261,7 +6251,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   const fieldName = field === 'summary' ? 'خلاصه' :
                                     field === 'descriptionFa' ? 'توضیحات فارسی' :
                                     field === 'elements' ? 'عناصر' :
-                                    field === 'materials' ? 'مواد' :
                                     field === 'colors' ? 'رنگ‌ها' :
                                     field === 'lighting' ? 'نورپردازی' :
                                     field === 'layout' ? 'چیدمان' :
@@ -6300,6 +6289,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             <p className="text-xs mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>این فیلد فقط پس از تأیید تحلیل پر می‌شود و همراه پرونده برنامه ذخیره خواهد شد.</p>
           </div>
         )}
+
+        <section id="program-identity-fields" className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl p-4" style={{ background: 'rgba(16,185,129,0.06)', border: '1px solid rgba(16,185,129,0.2)' }}>
+          <h3 className="sm:col-span-2 font-bold" style={{ color: '#a7f3d0' }}>اطلاعات هویتی و عوامل اصلی</h3>
+          <FormField label="سال تولید" value={form.releaseYear || ''} onChange={v => setForm({ ...form, releaseYear: v })} placeholder="مثلاً ۲۰۲۵" />
+          <FormField label="مدت زمان هر قسمت" value={form.runtime || ''} onChange={v => setForm({ ...form, runtime: v })} placeholder="مثلاً ۶۰ دقیقه" />
+          <FormField label="وضعیت پخش" value={form.broadcastStatus || ''} onChange={v => setForm({ ...form, broadcastStatus: v })} placeholder="در حال پخش، پایان‌یافته، نامشخص" />
+          <FormField label="بازیگران و شرکت‌کنندگان اصلی" value={(form.keyCredits?.cast || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: v.split(/[،,]/).map(x => x.trim()).filter(Boolean), directors: form.keyCredits?.directors || [], hosts: form.keyCredits?.hosts || [] } })} placeholder="نام‌ها را با ویرگول جدا کنید" />
+          <FormField label="کارگردان" value={(form.keyCredits?.directors || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: form.keyCredits?.cast || [], directors: v.split(/[،,]/).map(x => x.trim()).filter(Boolean), hosts: form.keyCredits?.hosts || [] } })} placeholder="نام کارگردان" />
+          <FormField label="مجری یا مجریان" value={(form.keyCredits?.hosts || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: form.keyCredits?.cast || [], directors: form.keyCredits?.directors || [], hosts: v.split(/[،,]/).map(x => x.trim()).filter(Boolean) } })} placeholder="نام مجری‌ها" />
+        </section>
 
         <div id="program-decor-fields" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormSelect
@@ -6360,8 +6359,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           />
         </div>
 
+        <div>
+          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصه دکور</label>
+          <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} placeholder="توصیف مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
+        </div>
         <FormField label="عناصر دکور" value={form.elements || ''} onChange={v => setForm({ ...form, elements: v })} placeholder="مثلاً: plants, screens/monitors" />
-        <FormField label="مواد" value={form.materials || ''} onChange={v => setForm({ ...form, materials: v })} placeholder="مثلاً: wood, glass, metal" />
+        
         <FormField label="رنگ‌آمیزی" value={form.colors || ''} onChange={v => setForm({ ...form, colors: v })} placeholder="مثلاً: red, blue, white" />
 
         {/* Admin-maintained operational capacity — intentionally separate from imported show descriptions. */}
@@ -6380,7 +6383,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         {/* Persian description */}
         <div id="program-content-fields">
-          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه (فارسی)</label>
+          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه</label>
           <textarea
             value={normalizePersianDisplay(form.descriptionFa || '')}
             onChange={(e) => setForm({ ...form, descriptionFa: e.target.value })}
@@ -6405,11 +6408,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         <div>
-          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصهٔ دکور</label>
+          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصه محتوایی برنامه</label>
           <textarea
             value={form.summary || ''}
             onChange={(e) => setForm({ ...form, summary: e.target.value })}
-            placeholder="توضیحات کامل دکور و صحنهٔ برنامه..."
+            placeholder="خلاصه‌ای از موضوع، محتوای اصلی و شیوه اجرای برنامه..."
             rows={4}
             style={{
               width: '100%',
@@ -6443,6 +6446,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
             summary: prev.summary || normalizePersianDisplay(info.summary || (info.description || '').slice(0, 200)),
             country: prev.country || info.country || '',
+            releaseYear: prev.releaseYear || info.year || '',
+            runtime: prev.runtime || info.duration || '',
+            keyCredits: {
+              cast: prev.keyCredits?.cast?.length ? prev.keyCredits.cast : String(info.actors || '').split(',').map((name: string) => name.trim()).filter(Boolean),
+              directors: prev.keyCredits?.directors?.length ? prev.keyCredits.directors : String(info.director || '').split(',').map((name: string) => name.trim()).filter(Boolean),
+              hosts: prev.keyCredits?.hosts || (Array.isArray(info.hosts) ? info.hosts : []),
+            },
             imdb: prev.imdb || info.imdbUrl || '',
             wikipedia: prev.wikipedia || info.wikiUrl || '',
           }))}
@@ -6465,6 +6475,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
             summary: prev.summary || normalizePersianDisplay(info.summary || (info.description || '').slice(0, 200)),
             country: prev.country || info.country || '',
+            releaseYear: prev.releaseYear || info.year || '',
+            runtime: prev.runtime || info.duration || '',
+            keyCredits: {
+              cast: prev.keyCredits?.cast?.length ? prev.keyCredits.cast : String(info.actors || '').split(',').map((name: string) => name.trim()).filter(Boolean),
+              directors: prev.keyCredits?.directors?.length ? prev.keyCredits.directors : String(info.director || '').split(',').map((name: string) => name.trim()).filter(Boolean),
+              hosts: prev.keyCredits?.hosts || (Array.isArray(info.hosts) ? info.hosts : []),
+            },
             imdb: prev.imdb || info.imdbUrl || '',
             wikipedia: prev.wikipedia || info.wikiUrl || '',
           }))}
@@ -9559,11 +9576,11 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             ['جلوه‌ها', show.effects || ''],
             ['چیدمان', show.layout || ''],
             ['عناصر', show.elements || ''],
-            ['مصالح', show.materials || ''],
             ['رنگ‌ها', show.colors || ''],
             ['نورپردازی', show.lighting || ''],
             ['ظرفیت بهره‌برداری', normalizePersianDisplay(show.operationalCapacity || '')],
-            ['خلاصهٔ دکور', normalizePersianDisplay(show.summary || '')],
+            ['خلاصه محتوایی برنامه', normalizePersianDisplay(show.summary || '')],
+            ['خلاصه دکور', normalizePersianDisplay(show.decorSummary || '')],
             ['دربارهٔ برنامه', normalizePersianDisplay(show.descriptionFa || '')],
             ['برچسب‌ها', (show.tags || []).join('، ')],
             ['لینک یوتیوب', show.youtube || ''],
@@ -11047,7 +11064,6 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                             {m === 'name' ? 'نام' :
                              m === 'summary' ? 'خلاصه' :
                              m === 'descriptionFa' ? 'توضیح فارسی' :
-                             m === 'materials' ? 'مواد' :
                              m === 'style' ? 'سبک' :
                              m === 'colors' ? 'رنگ‌ها' :
                              m === 'layout' ? 'چیدمان' : m}

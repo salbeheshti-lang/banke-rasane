@@ -40,10 +40,9 @@ assert.match(route, /allowedSourceUrls/, 'each actionable proposal must cite an 
 assert.match(route, /formatEvidenceSources/, 'format proposals must cite a source with explicit programme-format evidence');
 assert.match(route, /decorEvidenceSources/, 'decor proposals must cite a programme-specific decor or studio source');
 assert.ok(route.includes("if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[number])) return false"), 'unverified current decor values are excluded from trusted current-field context');
-assert.match(route, /const DECOR_FIELDS = \[[^\]]*'summary'/, 'the decor summary must be evidence-gated as a decor field');
-assert.match(route, /item\.field === 'summary'.*current\.country/, 'a country-of-origin value must not be treated as an existing decor summary');
-assert.match(route, /const presentFields = DECOR_FIELDS\.filter\(\(field\) => safeText\(current\[field\], 1600\) && !\(field === 'summary'/, 'a country copied into summary must not be counted as existing decor evidence');
-assert.match(route, /Country of origin.*خلاصهٔ دکور/, 'the model is explicitly told that origin country is not decor summary');
+assert.match(route, /const DECOR_FIELDS = \[[^\]]*'decorSummary'/, 'the dedicated decor summary must be evidence-gated independently from content synopsis');
+assert.doesNotMatch(route, /const DECOR_FIELDS = \[[^\]]*'summary'/, 'the content synopsis must not be classified as decor');
+assert.match(route, /Country of origin.*decorSummary/, 'the model is explicitly told to separate origin country, content synopsis and decor summary');
 assert.ok(route.includes("source.topic === 'decor'") && route.includes("'international_page_metadata'"), 'decor proposals require inspected pages from decor-focused research');
 assert.match(route, /filming location|real estate office|office|property|home/, 'documentary decor evidence includes programme workplaces, homes, properties and filming locations');
 assert.match(route, /تحلیل مستندات متنی.*topic=decor/s, 'decor analysis can use title-matched documentary text independently of images');
@@ -90,9 +89,9 @@ assert.ok(route.includes('ساختار منسجم') && route.includes('!hasEpiso
 assert.match(page, /applyProgramAnalysisSection\s*=\s*\(section:\s*'content'\s*\|\s*'format'\s*\|\s*'decor'/, 'analysis can be applied independently by report section');
 assert.ok(page.includes('decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : []') && page.includes('categoryOptions,'), 'the analysis request sends up to eight actual gallery references and current archive category options');
 assert.ok(page.includes('genres.filter') && page.includes('normalizeComparableText(cleanReportCategory(proposedValue))') && page.includes('matchingGenres.length === 1 ? matchingGenres[0] : null') && page.includes('matchingGenre.nameFa'), 'applying a category proposal selects one unique existing genre through its canonical name or aliases');
-assert.match(page, /content:\s*\['name',\s*'descriptionFa',\s*'category',\s*'source',\s*'country'\]/, 'content analysis maps only to related archive fields');
+assert.match(page, /content:\s*\['name',\s*'descriptionFa',\s*'summary',\s*'category',\s*'source',\s*'country',\s*'releaseYear',\s*'runtime',\s*'broadcastStatus'\]/, 'content analysis maps only to related archive fields');
 assert.match(page, /format:\s*\['format'\]/, 'format analysis maps only to the programme format field');
-assert.match(page, /decor:\s*\['style',\s*'layout',\s*'elements',\s*'materials',\s*'colors',\s*'summary',\s*'operationalCapacity'\]/, 'decor analysis maps only to decor fields');
+assert.match(page, /decor:\s*\['style',\s*'layout',\s*'elements',\s*'colors',\s*'decorSummary'\]/, 'decor analysis maps only to decor fields');
 assert.match(page, /اعمال پیشنهادهای بخش محتوایی به فیلدهای مربوط/, 'content section has its own apply action');
 assert.match(page, /اعمال پیشنهاد ساختار به فیلد مربوط/, 'format section has its own apply action');
 assert.match(page, /اعمال پیشنهادهای دکور به فیلدهای مربوط/, 'decor section has its own apply action');
