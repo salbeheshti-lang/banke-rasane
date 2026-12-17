@@ -4769,12 +4769,11 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
             <ShowImageGallery images={show.images} showName={show.name} title="تصاویر دکور و استودیو" />
           )}
 
-          {((show.keyCredits?.cast?.length || 0) + (show.keyCredits?.directors?.length || 0) + (show.keyCredits?.hosts?.length || 0) > 0) && (
+          {((show.keyCredits?.cast?.length || 0) + (show.keyCredits?.hosts?.length || 0) > 0) && (
             <section className="mb-6 p-4 rounded-xl" style={{ background: 'rgba(16,185,129,0.07)', border: '1px solid rgba(16,185,129,0.2)' }}>
-              <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>عوامل اصلی برنامه</h4>
-              {show.keyCredits?.cast?.length ? <DetailField label="بازیگران و شرکت‌کنندگان اصلی" value={show.keyCredits.cast.join('، ')} /> : null}
-              {show.keyCredits?.directors?.length ? <DetailField label="کارگردان" value={show.keyCredits.directors.join('، ')} /> : null}
+              <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>چهره‌های اصلی برنامه</h4>
               {show.keyCredits?.hosts?.length ? <DetailField label="مجری یا مجریان" value={show.keyCredits.hosts.join('، ')} /> : null}
+              {show.keyCredits?.cast?.length ? <DetailField label="بازیگران و شرکت‌کنندگان اصلی" value={show.keyCredits.cast.join('، ')} /> : null}
             </section>
           )}
           <div className="mb-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
@@ -5249,7 +5248,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const historyFieldLabels: Record<string, string> = {
-    name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
+    name: 'نام برنامه', category: 'دسته‌بندی', source: 'شبکه پخش', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
     topicTags: 'موضوع‌ها',
     style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
     colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
@@ -5607,14 +5606,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ? value.map((item) => String(item || '').trim()).filter(Boolean)
         : typeof value === 'string' ? value.split(/\\s*,\\s*|\\s*;\\s*|\\s*\\|\\s*/).map((item) => item.trim()).filter(Boolean) : [];
       const currentCredits = updated.keyCredits || { cast: [], directors: [], hosts: [] };
-      const incomingCast = splitCredits(info.actors || info.cast);
-      const incomingDirectors = splitCredits(info.director || info.directors);
-      const incomingHosts = splitCredits(info.host || info.hosts || info.presenter || info.presenters);
+      const programmeIdentity = String(info.format || researchFacts.tvmazeType || researchFacts.tvmazeGenres || info.imdbGenres || info.genres || '');
+      const presenterLedFormat = /talk|reality|competition|game.?show|contest|تاک.?شو|رئالیتی|مسابقه|مصاحبه|گفت.?وگو/i.test(programmeIdentity);
+      const incomingCast = presenterLedFormat ? [] : splitCredits(info.actors || info.cast);
+      const incomingHosts = splitCredits(info.host || info.hosts || info.presenter || info.presenters || researchFacts.tvmazeHosts);
       updated.keyCredits = {
         cast: currentCredits.cast?.length ? currentCredits.cast : incomingCast,
-        directors: currentCredits.directors?.length ? currentCredits.directors : incomingDirectors,
+        directors: currentCredits.directors || [],
         hosts: currentCredits.hosts?.length ? currentCredits.hosts : incomingHosts,
       };
+      if (!String(updated.source || '').trim() && String(info.source || researchFacts.tvmazeNetwork || '').trim()) {
+        updated.source = String(info.source || researchFacts.tvmazeNetwork).trim();
+      }
       if (info.format && !String(updated.format || '').trim()) updated.isFilm = Boolean(info.isFilm);
       // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format && !String(updated.format || '').trim()) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
@@ -5636,9 +5639,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       // Render direct metadata immediately; optional decor discovery must never block the first populated form.
       setForm(updated);
-      // Decor discovery is a second request, retaining the exact existing eligibility/review rules.
-      // Its evidence is merged before structured analysis so verified candidates can still inform decor fields.
-      try {
+      // Run optional decor discovery in the background: core metadata and field extraction must not wait for image search.
+      void (async () => {
+        try {
         const decorResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
           method: 'POST',
           cache: 'no-store',
@@ -5665,6 +5668,19 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (decorResponse.ok && decorData.info) {
           Object.assign(info, decorData.info);
           const candidates = Array.isArray(decorData.info.decorImages) ? decorData.info.decorImages : [];
+          const validCandidates = candidates
+            .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+            .map((item: any) => ({
+              url: item.url,
+              sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+              description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+              licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
+              license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
+              licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
+              creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
+              date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
+            }));
+          setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new') + ':' + String(updated.name || form.name || ''), items: validCandidates });
           if (!info.research || typeof info.research !== 'object') info.research = { sources: [], facts: {} };
           if (!Array.isArray(info.research.sources)) info.research.sources = [];
           for (const [index, item] of candidates.entries()) {
@@ -5679,9 +5695,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           }
           setAssistantSourceInfo(buildAssistantSourceInfo(info, sourceUrl || lookupName));
         }
-      } catch (decorError) {
-        console.warn('[show-import] decor_discovery_failed', { errorName: decorError instanceof Error ? decorError.name : 'UnknownError' });
-      }
+        } catch (decorError) {
+          console.warn('[show-import] decor_discovery_failed', { errorName: decorError instanceof Error ? decorError.name : 'UnknownError' });
+        }
+      })();
       // Use the entire international research bundle for a structured AI extraction pass.
       // Apply only evidence-backed proposals to empty fields; never change archive category
       // or operational capacity, and keep the existing decor-eligibility gate.
@@ -5748,7 +5765,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               }
             } else if (field.startsWith('keyCredits.')) {
               const role = field.slice('keyCredits.'.length);
-              if (['cast', 'directors', 'hosts'].includes(role)) {
+              if (['cast', 'hosts'].includes(role)) {
                 const existing = updated.keyCredits || { cast: [], directors: [], hosts: [] };
                 if (!Array.isArray((existing as any)[role]) || (existing as any)[role].length === 0) {
                   const values = splitResearchValues(proposal.proposedValue);
@@ -5894,7 +5911,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
           date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
         }));
-      setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new') + ':' + String(updated.name || form.name || ''), items: validDecorCandidates });
+      if (validDecorCandidates.length) setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new') + ':' + String(updated.name || form.name || ''), items: validDecorCandidates });
       if (validDecorCandidates.length && !imageFailure) {
         imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ در صف بررسی گالری دکور قرار گرفتند و تا تأیید بینایی یا تأیید دستی وارد گالری نمی‌شوند.';
       }
@@ -5904,7 +5921,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       } else if (info.titleMismatch) {
         showToast(`لینک IMDb مربوط به «${info.detectedTitle}» است؛ عنوان «${info.title}» حفظ شد و تصویر از منبع رسمی دریافت شد.`);
       } else if (canAnalyzeDecor(updated) && !Array.isArray(info.decorImages) && !info.decorImage) {
-        showToast('عکس دکور قابل‌استناد پیدا نشد؛ اما در تحلیل برنامه، محیط‌ها و لوکیشن‌های مستندشده نیز جداگانه بررسی می‌شوند.');
+        showToast('اطلاعات اصلی سریع وارد شد؛ جست‌وجوی تصاویر دکور در پس‌زمینه ادامه دارد.');
       } else {
         showToast(t('add.autoFetchSuccess'));
       }
@@ -6125,7 +6142,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const applyProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
     const sectionFields: Record<typeof section, string[]> = {
-      content: ['name', 'descriptionFa', 'summary', 'topicTags', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits.cast', 'keyCredits.directors', 'keyCredits.hosts'],
+      content: ['name', 'descriptionFa', 'summary', 'topicTags', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits.hosts', 'keyCredits.cast'],
       format: ['format'],
       decor: ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'],
     };
@@ -6431,14 +6448,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.overview}</p>
                 </div>
               )}
-              {(programAnalysisPreview.identityAssessment || programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','topicTags','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.cast','keyCredits.directors','keyCredits.hosts'].includes(item.field))) && (
+              {(programAnalysisPreview.identityAssessment || programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','topicTags','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.hosts','keyCredits.cast'].includes(item.field))) && (
                 <div className="space-y-2">
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل محتوایی و هویت برنامه</h6>
                   {programAnalysisPreview.identityAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.identityAssessment}</p>}
                   <button type="button" onClick={() => goToProgramAnalysisSection('content')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای اطلاعات محتوایی</button>
-                  {programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.cast','keyCredits.directors','keyCredits.hosts'].includes(item.field)) && (
+                  {programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.hosts','keyCredits.cast'].includes(item.field)) && (
                     <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
-                      {programAnalysisPreview.proposedFields.filter(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.cast','keyCredits.directors','keyCredits.hosts'].includes(item.field)).map(item => (
+                      {programAnalysisPreview.proposedFields.filter(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.hosts','keyCredits.cast'].includes(item.field)).map(item => (
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
                           <strong>{item.label}</strong>: {item.proposedValue}
                           <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
@@ -6629,9 +6646,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <FormField label="سال تولید" value={form.releaseYear || ''} onChange={v => setForm({ ...form, releaseYear: v })} placeholder="مثلاً ۲۰۲۵" />
           <FormField label="مدت زمان هر قسمت" value={form.runtime || ''} onChange={v => setForm({ ...form, runtime: v })} placeholder="مثلاً ۶۰ دقیقه" />
           <FormField label="وضعیت پخش" value={form.broadcastStatus || ''} onChange={v => setForm({ ...form, broadcastStatus: v })} placeholder="در حال پخش، پایان‌یافته، نامشخص" />
-          <FormField label="بازیگران و شرکت‌کنندگان اصلی" value={(form.keyCredits?.cast || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: v.split(/[،,]/).map(x => x.trim()).filter(Boolean), directors: form.keyCredits?.directors || [], hosts: form.keyCredits?.hosts || [] } })} placeholder="نام‌ها را با ویرگول جدا کنید" />
-          <FormField label="کارگردان" value={(form.keyCredits?.directors || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: form.keyCredits?.cast || [], directors: v.split(/[،,]/).map(x => x.trim()).filter(Boolean), hosts: form.keyCredits?.hosts || [] } })} placeholder="نام کارگردان" />
+          <FormField label="شبکه پخش" value={form.source || ''} onChange={v => setForm({ ...form, source: v })} placeholder="نام شبکه یا پلتفرم پخش" />
           <FormField label="مجری یا مجریان" value={(form.keyCredits?.hosts || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: form.keyCredits?.cast || [], directors: form.keyCredits?.directors || [], hosts: v.split(/[،,]/).map(x => x.trim()).filter(Boolean) } })} placeholder="نام مجری‌ها" />
+          <FormField label="بازیگران و شرکت‌کنندگان اصلی (در صورت اهمیت)" value={(form.keyCredits?.cast || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: v.split(/[،,]/).map(x => x.trim()).filter(Boolean), directors: form.keyCredits?.directors || [], hosts: form.keyCredits?.hosts || [] } })} placeholder="نام‌ها را با ویرگول جدا کنید" />
         </section>
 
         <div id="program-decor-fields" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -6799,7 +6816,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             runtime: prev.runtime || info.duration || '',
             keyCredits: {
               cast: prev.keyCredits?.cast?.length ? prev.keyCredits.cast : String(info.actors || '').split(',').map((name: string) => name.trim()).filter(Boolean),
-              directors: prev.keyCredits?.directors?.length ? prev.keyCredits.directors : String(info.director || '').split(',').map((name: string) => name.trim()).filter(Boolean),
               hosts: prev.keyCredits?.hosts || (Array.isArray(info.hosts) ? info.hosts : []),
             },
             imdb: prev.imdb || info.imdbUrl || '',
@@ -6828,7 +6844,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             runtime: prev.runtime || info.duration || '',
             keyCredits: {
               cast: prev.keyCredits?.cast?.length ? prev.keyCredits.cast : String(info.actors || '').split(',').map((name: string) => name.trim()).filter(Boolean),
-              directors: prev.keyCredits?.directors?.length ? prev.keyCredits.directors : String(info.director || '').split(',').map((name: string) => name.trim()).filter(Boolean),
               hosts: prev.keyCredits?.hosts || (Array.isArray(info.hosts) ? info.hosts : []),
             },
             imdb: prev.imdb || info.imdbUrl || '',
