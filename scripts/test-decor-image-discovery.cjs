@@ -41,7 +41,7 @@ assert.match(route, /const existingIndex = sources\.findIndex/, 'inspected page 
 assert.ok(route.includes("topic: candidate.topic || 'general'"), 'inspected page metadata must preserve whether the source came from decor research');
 assert.match(route, /strength\(source\) > strength\(existing\)/, 'stronger page evidence must replace weaker search snippets while retaining their context');
 assert.match(discovery, /page\.text/, 'decor candidates must be checked against the source page body when image metadata is sparse');
-assert.match(discovery, /inspectedImageSourcePages >= 6/, 'source-page verification must be bounded so image search cannot fan out without limit');
+assert.match(discovery, /inspectedImageSourcePages >= 12/, 'source-page verification must be bounded so image search cannot fan out without limit');
 assert.match(discovery, /page\.title \|\| ''\).*page\.description/, 'poster detection must inspect publisher page metadata as well as image filename and alt text');
 assert.ok(route.includes("topic: programmeFormatSection || programmeFormat ? 'format' : 'general'"), 'Wikipedia format-section evidence must survive source prioritization');
 assert.ok(discovery.includes(String.raw`/<a\b[^>]*class=["'][^"']*\biusc\b`), 'Bing image cards must be matched with real word-boundary regexes');
@@ -122,4 +122,8 @@ assert.ok(discovery.includes(String.raw`let decorContext = /\b(?:studio|stage|se
 assert.ok(discovery.includes(String.raw`const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b`), 'poster rejection must use working word boundaries');
 assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.raw`tag.match(/\\bm=`), 'image-search regular expressions must not contain accidentally double-escaped boundaries');
 
-console.log('PASS: decor discovery uses exact IMDb-matched episode stills plus verified image-index candidates, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
+assert.ok(discovery.includes("'\\"' + query + '\\" production designer set design'"), 'image search must expand into production-designer and set-design queries');
+assert.ok(discovery.includes("'\\"' + query + '\\" villa castle house kitchen ballroom'"), 'image search must include real-world venue and room-type leads');
+assert.ok(discovery.includes("'\\"' + query + '\\" filming location interior rooms'"), 'web search must include filming-location and interior research');
+assert.ok(discovery.includes("candidates.length >= 12"), 'the candidate gallery must allow a wider but bounded set of results');
+console.log('PASS: decor discovery uses exact IMDb identity, location and production-design query expansion, bounded source inspection, and poster/logo rejection.');
