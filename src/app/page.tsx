@@ -5672,7 +5672,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const validDecorCandidates = decorCandidates
         .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
         .map((item: any) => ({ url: item.url, sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '', description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '' }));
-      setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new'), items: validDecorCandidates });
+      setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new') + ':' + String(updated.name || form.name || ''), items: validDecorCandidates });
       if (validDecorCandidates.length && !imageFailure) {
         imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ در صف بررسی گالری دکور قرار گرفتند و تا تأیید بینایی یا تأیید دستی وارد گالری نمی‌شوند.';
       }
@@ -6481,10 +6481,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         {/* Multi-image upload section — up to 8 images per show */}
         <ImageGalleryEditor
-          key={String(editingShow?.num ?? 'new') + ':' + String(form.name || '') + ':' + (discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') ? discoveredDecorCandidates.items.map((item) => item.url).join('|') : '')}
+          key={String(editingShow?.num ?? 'new') + ':' + String(form.name || '') + ':' + (discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') + ':' + String(form.name || '') ? discoveredDecorCandidates.items.map((item) => item.url).join('|') : '')}
           title="تصاویر دکور و استودیو"
           imageKind="decor"
-          discoveredCandidates={discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') ? discoveredDecorCandidates.items : []}
+          discoveredCandidates={discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') + ':' + String(form.name || '') ? discoveredDecorCandidates.items : []}
           images={form.images || []}
           onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
           programLogo={form.programLogo || ''}
