@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 
 const VISION_MODEL = '@cf/moondream/moondream3.1-9B-A2B';
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-const WORKERS_AI_VISION_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
+const WORKERS_AI_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
 const MAX_DECOR_ANALYSIS_IMAGES = 8;
 
 // Built-in archive categories. Keep labels identical to the built-in GENRES in
@@ -228,13 +228,13 @@ async function analyzeDecorImages(
         analyses.push({
           imageNumber: item.imageNumber,
           imageReference: item.imageReference,
-          description: 'تحلیل بصری تأییدشده برای «' + safeText(programName, 200) + '» با موتور ' + (visionProvider === 'workers-ai' ? 'Cloudflare Llama 4 Scout' : 'DeepSeek Flash Vision') + '؛ تطبیق با منبع مستند «' + safeText(matchedSource.title, 200) + '» (' + sourceUrl + '): ' + description,
+          description: 'تحلیل بصری تأییدشده برای «' + safeText(programName, 200) + '» با موتور ' + (visionProvider === 'workers-ai' ? 'Cloudflare Mistral Small 3.1' : 'DeepSeek Flash Vision') + '؛ تطبیق با منبع مستند «' + safeText(matchedSource.title, 200) + '» (' + sourceUrl + '): ' + description,
         });
       }
     } catch (error) {
       console.error('[program-analysis] Vision request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
       warnings.push(visionProvider === 'workers-ai'
-        ? 'درخواست تحلیل تصویری Cloudflare Llama 4 Scout ناموفق بود؛ تصویر بدون تأیید مستند باقی ماند.'
+        ? 'درخواست تحلیل تصویری Cloudflare Mistral Small 3.1 ناموفق بود؛ تصویر بدون تأیید مستند باقی ماند.'
         : 'درخواست تحلیل تصویری DeepSeek ناموفق بود؛ تصویر بدون تأیید مستند باقی ماند.');
       break;
     }

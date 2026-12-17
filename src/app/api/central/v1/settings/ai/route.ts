@@ -12,7 +12,7 @@ const ALLOWED_FALLBACK_MODES = new Set(['manual', 'workers-ai']);
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const DEFAULT_VISION_PROVIDER = 'deepseek';
 const ALLOWED_VISION_PROVIDERS = new Set(['deepseek', 'workers-ai']);
-const WORKERS_AI_VISION_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
+const WORKERS_AI_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
 function canManageAI(user: Awaited<ReturnType<typeof authenticateCentralRequest>>): boolean {
   return !!user && (user.role === 'manager' || hasCentralPermission(user, 'manage_ai_models'));
 }

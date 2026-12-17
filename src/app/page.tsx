@@ -11060,7 +11060,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>موتور مستقل تحلیل تصویری دکور</label>
         <select value={visionProvider} onChange={(event) => setVisionProvider(event.target.value as 'deepseek' | 'workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
           <option value="deepseek">DeepSeek Flash Vision — استفاده از کلید تصویری مستقل</option>
-          <option value="workers-ai">Cloudflare Llama 4 Scout 17B — بینایی چندوجهی با سهمیه Workers AI</option>
+          <option value="workers-ai">Cloudflare Mistral Small 3.1 24B — بینایی چندوجهی با سهمیه Workers AI</option>
         </select>
         <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>رفتار هنگام خطای DeepSeek در تحلیل متنی</label>
         <select value={fallbackMode} onChange={(event) => setFallbackMode(event.target.value as 'manual' | 'workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
@@ -11072,7 +11072,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         {[
           { id: 'deepseekText', name: 'DeepSeek — تحلیل متنی', detail: 'دستیار هوشمند و تحلیل محتوایی/ساختاری' },
           { id: 'deepseekVision', name: 'DeepSeek Flash Vision — تحلیل عکس', detail: 'تحلیل عمیق تصاویر تأییدشدهٔ دکور' },
-          { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Llama 3.3 70B برای متن جایگزین؛ Llama 4 Scout برای تحلیل کامل تصویر؛ Moondream برای تشخیص اولیه' },
+          { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Llama 3.3 70B برای متن جایگزین؛ Mistral Small 3.1 برای تحلیل کامل تصویر؛ Moondream برای تشخیص اولیه' },
           { id: 'gemini', name: 'Google Gemini', detail: 'کلید شناسایی می‌شود؛ اتصال اجرایی هنوز فعال نشده' },
           { id: 'openai', name: 'OpenAI API', detail: 'کلید شناسایی می‌شود؛ اتصال اجرایی هنوز فعال نشده' },
         ].map((item) => {
