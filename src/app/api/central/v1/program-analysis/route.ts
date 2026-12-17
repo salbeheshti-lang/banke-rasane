@@ -492,9 +492,9 @@ export async function POST(request: NextRequest) {
       const eventLabel = normalizeCategoryLabel('رده‌بندی تصویر: صحنه مأموریت یا رویداد');
       const unknownLabel = 'رده‌بندی تصویر: نامشخص';
       const sourceContextProvided = !!(sourceUrl || sourceDescription);
-      const titleTokens = normalizedAnalysisText(showName).split(' ')
+      const titleTokens = normalizeCategoryLabel(showName).split(' ')
         .filter((token) => token.length > 2 && !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us'].includes(token));
-      const normalizedSourceContext = normalizedAnalysisText(sourceUrl + ' ' + sourceDescription);
+      const normalizedSourceContext = normalizeCategoryLabel(sourceUrl + ' ' + sourceDescription);
       const sourceTitleMatch = !sourceContextProvided || (titleTokens.length > 0 &&
         titleTokens.filter((token) => normalizedSourceContext.includes(token)).length >= Math.min(2, titleTokens.length));
       const sourceDecorContext = !sourceContextProvided ||
