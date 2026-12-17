@@ -202,8 +202,8 @@ async function analyzeDecorImages(
       const normalizedFirstLine = normalizeCategoryLabel(firstLine.replace(/^[*#]+|[*#]+$/g, '').replace(/[.!؟]+$/g, ''));
       const normalizedDecorLabel = normalizeCategoryLabel('رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه');
       const verifiedDecorLabel = normalizedFirstLine.startsWith(normalizedDecorLabel);
-      const confidenceLine = description.split(/\\r?\\n/).map((line) => line.trim()).find((line) => /^(?:اطمینان|confidence)\\s*[:：]/i.test(line)) || '';
-      const lowConfidence = /(?:اطمینان|confidence)\\s*[:：]\\s*(?:پایین|low)/i.test(confidenceLine);
+      const confidenceLine = description.split(/\r?\n/).map((line) => line.trim()).find((line) => /^(?:اطمینان|confidence)\s*[:：]/i.test(line)) || '';
+      const lowConfidence = /(?:اطمینان|confidence)\s*[:：]\s*(?:پایین|low)/i.test(confidenceLine);
       if (usedCaptionFallback || !verifiedDecorLabel || lowConfidence) {
         warnings.push('تصویر ' + imageNumber + ' برای تحلیل دکور تأیید نشد؛ مدل آن را دکور یا لوکیشن اصلیِ قابل انتساب به همین برنامه تشخیص نداد. تصویر در شواهد دکور استفاده نشد.');
         continue;
@@ -1000,6 +1000,7 @@ export async function POST(request: NextRequest) {
         const confidence = ['high', 'medium', 'low'].includes(proposal.confidence) ? proposal.confidence : 'low';
         const label = FIELDS.find(([key]) => key === proposal.field)?.[1] || proposal.field;
         const isDecorProposal = DECOR_FIELDS.includes(proposal.field);
+        let inspirationBacked = false;
         if (!proposedValue || !evidence || !rationale || (!sourceUrls.length && !(isDecorProposal && imageNumbers.length))) return [];
         if (proposal.field === 'category') {
           const canonicalCategory = resolveCanonicalCategoryProposal(proposedValue, categoryOptions);
@@ -1022,7 +1023,7 @@ export async function POST(request: NextRequest) {
             const sharedTextTokens = [...evidenceTokens].filter((token) => sourceTokens.has(token));
             return sharedTextTokens.length >= 2;
           });
-          const inspirationBacked = !imageBacked && sourceUrls.some((url: string) =>
+          inspirationBacked = !imageBacked && sourceUrls.some((url: string) =>
             decorInspirationSources.some((source: any) => source.url === url));
           if (inspirationBacked && !['style', 'colors', 'materials', 'elements', 'lighting', 'decorSummary'].includes(proposal.field)) return [];
           if (!imageBacked && !textBacked) return [];
