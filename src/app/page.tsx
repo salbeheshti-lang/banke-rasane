@@ -5196,8 +5196,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       decorIncluded: presetGenre?.id === 'decor',
       tags: [],
       topicTags: [],
-      purposeTags: [],
-      featureTags: [],
     }
   );
 
@@ -5254,7 +5252,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const historyFieldLabels: Record<string, string> = {
     name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
-    topicTags: 'موضوع‌ها', purposeTags: 'هدف و کارکرد', featureTags: 'ویژگی‌ها',
+    topicTags: 'موضوع‌ها',
     style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
     colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
     descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
