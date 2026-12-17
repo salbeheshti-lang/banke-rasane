@@ -124,13 +124,13 @@ assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.
 
 console.log('PASS: decor discovery uses exact IMDb-matched episode stills plus verified image-index candidates, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
 
-assert.match(discovery, /LicenseShortName\?\.value/, 'Wikimedia Commons license labels must be captured with each decor candidate');
-assert.match(discovery, /LicenseUrl\?\.value/, 'Wikimedia Commons license URLs must be retained for attribution');
-assert.match(discovery, /Artist\?\.value/, 'Wikimedia Commons creator attribution must be retained');
-assert.match(discovery, /isReusableDecorLicense/, 'only explicitly reusable licenses may pass the automatic reuse gate');
-assert.match(discovery, /CC BY/, 'CC BY licenses are recognized');
-assert.match(discovery, /-SA/, 'CC BY-SA licenses are recognized');
-assert.match(discovery, /Public domain/, 'public-domain images may pass the reuse gate');
+assert.match(route, /LicenseShortName\?\.value/, 'Wikimedia Commons license labels must be captured with each decor candidate');
+assert.match(route, /LicenseUrl\?\.value/, 'Wikimedia Commons license URLs must be retained for attribution');
+assert.match(route, /Artist\?\.value/, 'Wikimedia Commons creator attribution must be retained');
+assert.match(route, /isReusableDecorLicense/, 'only explicitly reusable licenses may pass the automatic reuse gate');
+assert.match(route, /CC BY/, 'CC BY licenses are recognized');
+assert.match(route, /-SA/, 'CC BY-SA licenses are recognized');
+assert.match(route, /Public domain/, 'public-domain images may pass the reuse gate');
 assert.match(discovery, /licenseStatus: 'unknown'/, 'TVmaze and general image-search candidates without explicit reuse rights remain unlicensed');
 assert.match(page, /candidate\.discovered && candidate\.licenseStatus !== 'reusable'/, 'unlicensed discovered candidates cannot be imported for permanent storage or classification');
 assert.match(page, /فقط پیش‌نمایش و بدون ذخیره/, 'unknown-rights candidates are explicitly preview-only');
