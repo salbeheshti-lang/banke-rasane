@@ -200,7 +200,7 @@ async function analyzeDecorImages(
 
     if (description) {
       const firstLine = description.split('\n', 1)[0].replace(/\r/g, '').trim().replace('：', ':');
-      const verifiedDecorLabel = firstLine.replace(/^[*#]+|[*#]+$/g, '').replace(/[.!؟]+$/g, '') === 'رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه';
+      const verifiedDecorLabel = normalizeCategoryLabel(firstLine.replace(/^[*#]+|[*#]+$/g, '').replace(/[.!؟]+$/g, '')) === normalizeCategoryLabel('رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه');
       if (usedCaptionFallback || !verifiedDecorLabel) {
         warnings.push('تصویر ' + imageNumber + ' برای تحلیل دکور تأیید نشد؛ مدل آن را دکور یا لوکیشن اصلیِ قابل انتساب به همین برنامه تشخیص نداد. تصویر در شواهد دکور استفاده نشد.');
         continue;
@@ -484,11 +484,12 @@ export async function POST(request: NextRequest) {
         visionResult?.answer ?? visionResult?.result?.answer ?? visionResult?.data?.answer ??
         visionResult?.response ?? visionResult?.result?.response ?? visionResult?.data?.response, 1800,
       );
-      const firstLine = description.split('\\n', 1)[0].replace(/\\r/g, '').trim().replace('：', ':').replace(/^[*#]+|[*#]+$/g, '').replace(/[.!؟]+$/g, '');
-      const decorLabel = 'رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه';
-      const posterLabel = 'رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی';
-      const participantLabel = 'رده‌بندی تصویر: چهره یا شرکت‌کننده';
-      const eventLabel = 'رده‌بندی تصویر: صحنه مأموریت یا رویداد';
+      const firstLine = description.split('\n', 1)[0].replace(/\r/g, '').trim().replace('：', ':').replace(/^[*#]+|[*#]+$/g, '').replace(/[.!؟]+$/g, '');
+      const normalizedVisionLabel = normalizeCategoryLabel(firstLine);
+      const decorLabel = normalizeCategoryLabel('رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه');
+      const posterLabel = normalizeCategoryLabel('رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی');
+      const participantLabel = normalizeCategoryLabel('رده‌بندی تصویر: چهره یا شرکت‌کننده');
+      const eventLabel = normalizeCategoryLabel('رده‌بندی تصویر: صحنه مأموریت یا رویداد');
       const unknownLabel = 'رده‌بندی تصویر: نامشخص';
       const sourceContextProvided = !!(sourceUrl || sourceDescription);
       const titleTokens = normalizedAnalysisText(showName).split(' ')
@@ -499,8 +500,8 @@ export async function POST(request: NextRequest) {
       const sourceDecorContext = !sourceContextProvided ||
         /\b(?:studio|stage|set|decor|interior|filming|production design|set design|location)\b|استودیو|دکور|طراحی صحنه|لوکیشن|محل ضبط/i.test(sourceDescription + ' ' + sourceUrl);
       const sourceContextVerified = sourceTitleMatch && sourceDecorContext;
-      const classification = firstLine === decorLabel && sourceContextVerified ? 'decor'
-        : [posterLabel, participantLabel, eventLabel].includes(firstLine) ? 'program' : 'needs_review';
+      const classification = normalizedVisionLabel === decorLabel && sourceContextVerified ? 'decor'
+        : [posterLabel, participantLabel, eventLabel].includes(normalizedVisionLabel) ? 'program' : 'needs_review';
       const label = classification === 'decor' ? 'دکور تأیید شد'
         : classification === 'program' ? 'تصویر برنامه' : 'نیازمند تأیید';
       const sourceWarning = sourceContextProvided && !sourceContextVerified
