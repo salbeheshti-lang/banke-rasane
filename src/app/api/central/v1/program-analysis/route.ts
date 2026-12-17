@@ -1043,6 +1043,77 @@ export async function POST(request: NextRequest) {
         const finalRationale = isDecorProposal && inspirationBacked ? rationale + ' این پیشنهاد صرفاً الهام‌محور است و نباید به‌عنوان واقعیت قطعی دکور ثبت شود.' : rationale;
         return [{ field: proposal.field, label, proposedValue, rationale: finalRationale, evidence: finalEvidence, sourceUrls, imageNumbers, confidence: finalConfidence }];
       });
+    // Deterministic proposals from explicit structured metadata. These do not
+    // rely on the model guessing fields from prose and are shown only for empty
+    // form fields; each proposal carries the exact source line and URL.
+    const structuredMetadataProposals: any[] = [];
+    const readCurrentField = (field: string): any => field.startsWith('keyCredits.')
+      ? currentFields?.keyCredits?.[field.slice('keyCredits.'.length)]
+      : currentFields?.[field];
+    const structuredLine = (source: any, pattern: RegExp): string => {
+      const line = String(source?.text || '').split(/\\r?\\n/).map((value: string) => value.trim()).find((value: string) => pattern.test(value));
+      return line || '';
+    };
+    const structuredDefinitions: Array<{ field: string; pattern: RegExp; label: string; normalize?: (value: string) => string }> = [
+      { field: 'releaseYear', pattern: /^(?:Year|Premiered|Production year|Release year):\\s*/i, label: 'سال تولید' },
+      { field: 'runtime', pattern: /^(?:Runtime|Average runtime|Duration):\\s*/i, label: 'مدت زمان هر قسمت' },
+      { field: 'broadcastStatus', pattern: /^(?:Status|Broadcast status):\\s*/i, label: 'وضعیت پخش' },
+      { field: 'country', pattern: /^(?:Country of origin|Country):\\s*/i, label: 'کشور مبدأ' },
+      { field: 'source', pattern: /^(?:Network|Network\\/platform|Broadcaster):\\s*/i, label: 'شبکه یا منبع پخش' },
+      { field: 'keyCredits.cast', pattern: /^(?:Actors|Cast|Participants):\\s*/i, label: 'بازیگران و شرکت‌کنندگان اصلی' },
+      { field: 'keyCredits.directors', pattern: /^(?:Director|Directors):\\s*/i, label: 'کارگردان' },
+      { field: 'keyCredits.hosts', pattern: /^(?:Host|Hosts|Presenter|Presenters):\\s*/i, label: 'مجری یا مجریان' },
+    ];
+    for (const definition of structuredDefinitions) {
+      const currentValue = readCurrentField(definition.field);
+      if (Array.isArray(currentValue) ? currentValue.length > 0 : String(currentValue || '').trim()) continue;
+      let chosenSource: any = null;
+      let evidenceLine = '';
+      let proposedValue = '';
+      if (definition.field === 'releaseYear' && researchFacts.tvmazeYearRange) {
+        chosenSource = researchSources.find((source: any) => source.type === 'tv_catalogue');
+        evidenceLine = 'Premiered/ended from exact IMDb-matched TV catalogue: ' + researchFacts.tvmazeYearRange;
+        proposedValue = String(researchFacts.tvmazeYearRange);
+      } else if (definition.field === 'runtime' && researchFacts.tvmazeRuntime) {
+        chosenSource = researchSources.find((source: any) => source.type === 'tv_catalogue');
+        evidenceLine = 'Runtime from exact IMDb-matched TV catalogue: ' + researchFacts.tvmazeRuntime;
+        proposedValue = String(researchFacts.tvmazeRuntime);
+      } else if (definition.field === 'broadcastStatus' && researchFacts.tvmazeStatus) {
+        chosenSource = researchSources.find((source: any) => source.type === 'tv_catalogue');
+        evidenceLine = 'Status from exact IMDb-matched TV catalogue: ' + researchFacts.tvmazeStatus;
+        proposedValue = String(researchFacts.tvmazeStatus);
+      }
+      if (!chosenSource) {
+        for (const source of researchSources) {
+          if (!['omdb_title_metadata', 'imdb_title_metadata', 'tv_catalogue'].includes(String(source.type || ''))) continue;
+          const line = structuredLine(source, definition.pattern);
+          if (!line) continue;
+          chosenSource = source;
+          evidenceLine = line;
+          proposedValue = line.replace(definition.pattern, '').trim();
+          break;
+        }
+      }
+      if (!chosenSource || !proposedValue || !chosenSource.url) continue;
+      if (definition.field === 'releaseYear') {
+        proposedValue = proposedValue.replace(/[–—]/g, '-').replace(/\\s*[-/]\\s*/g, '–')
+          .replace(/\\b(present|current|ongoing|now)\\b/ig, 'اکنون');
+      }
+      structuredMetadataProposals.push({
+        field: definition.field,
+        label: definition.label,
+        proposedValue: proposedValue.slice(0, 1200),
+        rationale: 'این مقدار مستقیماً از فرادادهٔ ساختاریافتهٔ منبع استخراج شده است؛ پیش از ثبت می‌توانید آن را بررسی کنید.',
+        evidence: evidenceLine.slice(0, 700),
+        sourceUrls: [chosenSource.url],
+        imageNumbers: [],
+        confidence: chosenSource.type === 'tv_catalogue' ? 'high' : 'medium',
+      });
+    }
+    const modelProposalFields = new Set(proposedFields.map((item: any) => item.field));
+    for (const proposal of structuredMetadataProposals) {
+      if (!modelProposalFields.has(proposal.field)) proposedFields.push(proposal);
+    }
     // Keep the established narrative report; synthetic per-field rows obscured the actual analysis.
     const fieldReviews: any[] = [];
     const cleanNarrative = (value: unknown, limit: number, options: { requireDecor?: boolean; requireFormat?: boolean } = {}) => {
