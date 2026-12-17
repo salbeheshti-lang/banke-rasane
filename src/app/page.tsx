@@ -6451,7 +6451,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   <button type="button" onClick={() => goToProgramAnalysisSection('content')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای اطلاعات محتوایی</button>
                   {programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.hosts','keyCredits.cast'].includes(item.field)) && (
                     <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
-                      {programAnalysisPreview.proposedFields.filter(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.cast','keyCredits.directors','keyCredits.hosts'].includes(item.field)).map(item => (
+                      {programAnalysisPreview.proposedFields.filter(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.hosts','keyCredits.cast'].includes(item.field)).map(item => (
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
                           <strong>{item.label}</strong>: {item.proposedValue}
                           <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
@@ -6642,9 +6642,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <FormField label="سال تولید" value={form.releaseYear || ''} onChange={v => setForm({ ...form, releaseYear: v })} placeholder="مثلاً ۲۰۲۵" />
           <FormField label="مدت زمان هر قسمت" value={form.runtime || ''} onChange={v => setForm({ ...form, runtime: v })} placeholder="مثلاً ۶۰ دقیقه" />
           <FormField label="وضعیت پخش" value={form.broadcastStatus || ''} onChange={v => setForm({ ...form, broadcastStatus: v })} placeholder="در حال پخش، پایان‌یافته، نامشخص" />
-          <FormField label="بازیگران و شرکت‌کنندگان اصلی" value={(form.keyCredits?.cast || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: v.split(/[،,]/).map(x => x.trim()).filter(Boolean), directors: form.keyCredits?.directors || [], hosts: form.keyCredits?.hosts || [] } })} placeholder="نام‌ها را با ویرگول جدا کنید" />
-          <FormField label="کارگردان" value={(form.keyCredits?.directors || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: form.keyCredits?.cast || [], directors: v.split(/[،,]/).map(x => x.trim()).filter(Boolean), hosts: form.keyCredits?.hosts || [] } })} placeholder="نام کارگردان" />
           <FormField label="مجری یا مجریان" value={(form.keyCredits?.hosts || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: form.keyCredits?.cast || [], directors: form.keyCredits?.directors || [], hosts: v.split(/[،,]/).map(x => x.trim()).filter(Boolean) } })} placeholder="نام مجری‌ها" />
+          <FormField label="بازیگران و شرکت‌کنندگان اصلی (در صورت اهمیت)" value={(form.keyCredits?.cast || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: v.split(/[،,]/).map(x => x.trim()).filter(Boolean), directors: form.keyCredits?.directors || [], hosts: form.keyCredits?.hosts || [] } })} placeholder="نام‌ها را با ویرگول جدا کنید" />
         </section>
 
         <div id="program-decor-fields" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -6812,7 +6811,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             runtime: prev.runtime || info.duration || '',
             keyCredits: {
               cast: prev.keyCredits?.cast?.length ? prev.keyCredits.cast : String(info.actors || '').split(',').map((name: string) => name.trim()).filter(Boolean),
-              directors: prev.keyCredits?.directors?.length ? prev.keyCredits.directors : String(info.director || '').split(',').map((name: string) => name.trim()).filter(Boolean),
               hosts: prev.keyCredits?.hosts || (Array.isArray(info.hosts) ? info.hosts : []),
             },
             imdb: prev.imdb || info.imdbUrl || '',
@@ -6841,7 +6839,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             runtime: prev.runtime || info.duration || '',
             keyCredits: {
               cast: prev.keyCredits?.cast?.length ? prev.keyCredits.cast : String(info.actors || '').split(',').map((name: string) => name.trim()).filter(Boolean),
-              directors: prev.keyCredits?.directors?.length ? prev.keyCredits.directors : String(info.director || '').split(',').map((name: string) => name.trim()).filter(Boolean),
               hosts: prev.keyCredits?.hosts || (Array.isArray(info.hosts) ? info.hosts : []),
             },
             imdb: prev.imdb || info.imdbUrl || '',
