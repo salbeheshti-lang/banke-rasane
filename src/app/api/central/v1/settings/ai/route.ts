@@ -80,7 +80,7 @@ export async function POST(request: Request) {
       ON CONFLICT(setting_key) DO UPDATE SET setting_json=excluded.setting_json, updated_by=excluded.updated_by, updated_at=excluded.updated_at`)
       .bind(JSON.stringify(settings), user!.id, now).run();
     await db.prepare("INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'update_ai_model_settings', 'settings', 'ai-model', ?, ?)")
-      .bind(user!.id, user!.username, 'deepSeekModel=' + body.deepSeekModel + '; fallback=' + fallbackMode, now).run();
+      .bind(user!.id, user!.username, 'deepSeekModel=' + body.deepSeekModel + '; fallback=' + fallbackMode + '; vision=' + visionProvider, now).run();
     return NextResponse.json({ ok: true, deepSeekModel: body.deepSeekModel, primaryProvider: 'deepseek', fallbackMode, fallbackProvider: 'workers-ai', visionProvider }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch { return NextResponse.json({ error: 'ذخیره تنظیم مدل هوش مصنوعی ناموفق بود' }, { status: 503 }); }
 }

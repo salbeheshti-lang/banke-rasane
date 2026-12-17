@@ -11044,7 +11044,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
       const response = await fetch('/api/central/v1/settings/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify({ deepSeekModel: model, fallbackMode, visionProvider }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات مدل ناموفق بود');
-      showToast(fallbackMode === 'workers-ai' ? 'مدل DeepSeek و جایگزینی Llama برای همه کاربران ذخیره شد.' : 'مدل DeepSeek ذخیره شد؛ جایگزینی خودکار خاموش است.');
+      showToast('مدل متنی، موتور بینایی و سیاست جایگزینی برای همه کاربران ذخیره شد.');
     } catch (error) { showToast(error instanceof Error ? error.message : 'ذخیره تنظیمات ناموفق بود'); }
     finally { setSaving(false); }
   };
