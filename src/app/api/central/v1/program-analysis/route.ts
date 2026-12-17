@@ -481,7 +481,7 @@ export async function POST(request: NextRequest) {
       const visionResult = await vision.binding.run(VISION_MODEL, {
         task: 'query',
         image,
-        question: 'این تصویر را فقط از روی محتوای بصری خودش ارزیابی کن. نام برنامه برای تشخیص ارتباط داده شده: «' + showName + '». در خط اول دقیقاً یکی از این برچسب‌ها را بنویس: «رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه»، «رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی»، «رده‌بندی تصویر: چهره یا شرکت‌کننده»، «رده‌بندی تصویر: صحنه مأموریت یا رویداد»، یا «رده‌بندی تصویر: نامشخص». برچسب دکور را فقط وقتی انتخاب کن که خود تصویر محیط فیزیکی اصلی یا تکرارشوندهٔ برنامه را نشان دهد و نشانه‌های قابل مشاهده برای تعلق آن به همین برنامه وجود داشته باشد. عکس بازیگر، پوستر، عکس تبلیغاتی، عکس عمومی قلعه یا محل داستان، صحنهٔ مأموریت یا یک رویداد، به‌تنهایی دکور اصلی برنامه نیست. اگر ارتباط تصویر با همین برنامه یا ماهیت محیط روشن نیست، نامشخص را انتخاب کن. پس از خط اول فقط شواهد قابل مشاهده و محدودیت تشخیص را کوتاه بنویس؛ درباره اطلاعات IMDb، Wikipedia یا شرح داستان حدس نزن.',
+        question: 'این تصویر را فقط از روی محتوای بصری خودش ارزیابی کن. نام برنامه برای تشخیص ارتباط داده شده: «' + showName + '». در خط اول دقیقاً یکی از این برچسب‌ها را بنویس: «رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه»، «رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی»، «رده‌بندی تصویر: چهره یا شرکت‌کننده»، «رده‌بندی تصویر: صحنه مأموریت یا رویداد»، یا «رده‌بندی تصویر: نامشخص». در خط دوم دقیقاً بنویس «اطمینان: بالا»، «اطمینان: متوسط» یا «اطمینان: پایین». اطمینان بالا فقط وقتی مجاز است که تصویر به‌وضوح محیط فیزیکی اصلی یا تکرارشوندهٔ همین برنامه را نشان دهد و نشانه‌های بصری قوی برای تعلق آن به همین برنامه وجود داشته باشد؛ در غیر این صورت متوسط یا پایین را انتخاب کن. عکس بازیگر، پوستر، عکس تبلیغاتی، عکس عمومی قلعه یا محل داستان، صحنهٔ مأموریت یا یک رویداد، به‌تنهایی دکور اصلی برنامه نیست. اگر ارتباط تصویر با همین برنامه یا ماهیت محیط روشن نیست، نامشخص را انتخاب کن. پس از دو خط اول فقط شواهد قابل مشاهده و محدودیت تشخیص را کوتاه بنویس؛ درباره اطلاعات IMDb، Wikipedia یا شرح داستان حدس نزن.',
         reasoning: false,
         temperature: 0.1,
         max_tokens: 500,
@@ -498,6 +498,10 @@ export async function POST(request: NextRequest) {
       const participantLabel = normalizeCategoryLabel('رده‌بندی تصویر: چهره یا شرکت‌کننده');
       const eventLabel = normalizeCategoryLabel('رده‌بندی تصویر: صحنه مأموریت یا رویداد');
       const unknownLabel = 'رده‌بندی تصویر: نامشخص';
+      const confidenceLine = description.split(/\r?\n/).map((line) => line.trim()).find((line) => /^(?:اطمینان|confidence)\s*[:：]/i.test(line)) || '';
+      const confidenceMatch = confidenceLine.match(/^(?:اطمینان|confidence)\s*[:：]\s*(بالا|متوسط|پایین|high|medium|low)/i);
+      const confidenceValue = String(confidenceMatch?.[1] || '').toLowerCase();
+      const highConfidence = confidenceValue === 'بالا' || confidenceValue === 'high';
       const sourceContextSupplied = !!(body?.sourceContext && typeof body.sourceContext === 'object');
       const sourceContextProvided = sourceContextSupplied || !!(sourceUrl || sourceDescription);
       const titleTokens = normalizeCategoryLabel(showName).split(' ')
@@ -507,17 +511,18 @@ export async function POST(request: NextRequest) {
         titleTokens.filter((token) => normalizedSourceContext.includes(token)).length >= Math.min(2, titleTokens.length));
       const sourceDecorContext = !sourceContextProvided ||
         /\b(?:studio|stage|set|decor|interior|filming|production design|set design|location)\b|استودیو|دکور|طراحی صحنه|لوکیشن|محل ضبط/i.test(sourceDescription + ' ' + sourceUrl);
-      const sourceContextVerified = sourceTitleMatch && sourceDecorContext;
       const verifiedEpisodeStill = sourceTitleMatch && /tvmaze\.com/i.test(sourceUrl) && /تصویر ثابت از قسمت/.test(sourceDescription);
-      const classification = verifiedEpisodeStill ? 'program'
-        : normalizedVisionLabel === decorLabel && sourceContextVerified ? 'decor'
-          : [posterLabel, participantLabel, eventLabel].includes(normalizedVisionLabel) ? 'program' : 'needs_review';
+      const sourceContextVerified = sourceTitleMatch && (sourceDecorContext || verifiedEpisodeStill);
+      const classification = normalizedVisionLabel === decorLabel && sourceContextVerified && highConfidence ? 'decor'
+        : [posterLabel, participantLabel, eventLabel].includes(normalizedVisionLabel) ? 'program' : 'needs_review';
       const label = classification === 'decor' ? 'دکور تأیید شد'
         : classification === 'program' ? 'تصویر برنامه' : 'نیازمند تأیید';
       const sourceWarning = sourceContextProvided && !sourceContextVerified
         ? 'منبع تصویر تطبیق کافی با عنوان برنامه و زمینه دکور ندارد؛ تصویر خودکار به گالری دکور وارد نمی‌شود.'
-        : '';
-      return NextResponse.json({ success: true, classification, label, visionLabel: firstLine || unknownLabel, description: [description, sourceWarning].filter(Boolean).join('\n') },
+        : normalizedVisionLabel === decorLabel && !highConfidence
+          ? 'مدل تصویر را احتمالاً دکور تشخیص داده، اما اطمینان بالا ثبت نشده است؛ تصویر برای بررسی بیشتر باقی می‌ماند.'
+          : '';
+      return NextResponse.json({ success: true, classification, label, visionLabel: firstLine || unknownLabel, confidence: highConfidence ? 'high' : confidenceValue === 'متوسط' || confidenceValue === 'medium' ? 'medium' : 'low', description: [description, sourceWarning].filter(Boolean).join('\n') },
         { headers: { 'Cache-Control': 'no-store, private' } });
     }
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
