@@ -5278,6 +5278,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [programAnalysisPreview, setProgramAnalysisPreview] = useState<{
     providerLabel: string;
     modelLabel: string;
+    usageLabel: string;
     overview: string;
     identityAssessment: string;
     formatAssessment: string;
@@ -5869,6 +5870,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const providerLabel = result.provider === 'deepseek' ? 'DeepSeek' :
         result.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI (Llama)' : 'نامشخص';
       const modelLabel = typeof result.model === 'string' ? result.model : 'مدل اعلام نشده';
+      const usage = result.usage && typeof result.usage === 'object' ? result.usage : null;
+      const totalTokens = Number(usage?.totalTokens || 0);
+      const usageLabel = Number.isFinite(totalTokens) && totalTokens > 0
+        ? totalTokens.toLocaleString('fa-IR') + ' توکن'
+        : '';
       const fullText = [
         'موتور تحلیل: ' + providerLabel + ' — مدل: ' + modelLabel,
         overview,
@@ -5892,7 +5898,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         return;
       }
       setProgramAnalysisPreview({
-        providerLabel, modelLabel,
+        providerLabel, modelLabel, usageLabel,
         overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
         recommendations, fieldReviews, proposedFields,
         suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
@@ -6200,7 +6206,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش تحلیل محتوایی، ساختار و دکور برنامه</h5>
-                  <p className="text-xs mt-1" style={{ color: '#a7f3d0' }}>موتور تحلیل: {programAnalysisPreview.providerLabel} · مدل: {programAnalysisPreview.modelLabel}</p>
+                  <p className="text-xs mt-1" style={{ color: '#a7f3d0' }}>موتور تحلیل: {programAnalysisPreview.providerLabel} · مدل: {programAnalysisPreview.modelLabel}{programAnalysisPreview.usageLabel ? ' · مصرف: ' + programAnalysisPreview.usageLabel : ''}</p>
                 </div>
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setProgramAnalysisPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد تحلیل</button>
