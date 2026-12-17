@@ -5958,7 +5958,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (item.field.startsWith('keyCredits.')) {
         const role = item.field.slice('keyCredits.'.length) as 'cast' | 'directors' | 'hosts';
         if (['cast', 'directors', 'hosts'].includes(role)) {
-          const names = proposedValue.split(/[،,;؛\\n]+/).map(value => value.trim()).filter(Boolean);
+          const names = proposedValue.split(/[،,;؛\n]+/).map(value => value.trim()).filter(Boolean);
           if (names.length) keyCreditUpdates[role] = names;
         }
       } else {
