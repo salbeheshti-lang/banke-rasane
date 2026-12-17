@@ -1051,18 +1051,18 @@ export async function POST(request: NextRequest) {
       ? currentFields?.keyCredits?.[field.slice('keyCredits.'.length)]
       : currentFields?.[field];
     const structuredLine = (source: any, pattern: RegExp): string => {
-      const line = String(source?.text || '').split(/\\r?\\n/).map((value: string) => value.trim()).find((value: string) => pattern.test(value));
+      const line = String(source?.text || '').split(/\r?\n/).map((value: string) => value.trim()).find((value: string) => pattern.test(value));
       return line || '';
     };
     const structuredDefinitions: Array<{ field: string; pattern: RegExp; label: string; normalize?: (value: string) => string }> = [
-      { field: 'releaseYear', pattern: /^(?:Year|Premiered|Production year|Release year):\\s*/i, label: 'سال تولید' },
-      { field: 'runtime', pattern: /^(?:Runtime|Average runtime|Duration):\\s*/i, label: 'مدت زمان هر قسمت' },
-      { field: 'broadcastStatus', pattern: /^(?:Status|Broadcast status):\\s*/i, label: 'وضعیت پخش' },
-      { field: 'country', pattern: /^(?:Country of origin|Country):\\s*/i, label: 'کشور مبدأ' },
-      { field: 'source', pattern: /^(?:Network|Network\\/platform|Broadcaster):\\s*/i, label: 'شبکه یا منبع پخش' },
-      { field: 'keyCredits.cast', pattern: /^(?:Actors|Cast|Participants):\\s*/i, label: 'بازیگران و شرکت‌کنندگان اصلی' },
-      { field: 'keyCredits.directors', pattern: /^(?:Director|Directors):\\s*/i, label: 'کارگردان' },
-      { field: 'keyCredits.hosts', pattern: /^(?:Host|Hosts|Presenter|Presenters):\\s*/i, label: 'مجری یا مجریان' },
+      { field: 'releaseYear', pattern: /^(?:Year|Premiered|Production year|Release year):\s*/i, label: 'سال تولید' },
+      { field: 'runtime', pattern: /^(?:Runtime|Average runtime|Duration):\s*/i, label: 'مدت زمان هر قسمت' },
+      { field: 'broadcastStatus', pattern: /^(?:Status|Broadcast status):\s*/i, label: 'وضعیت پخش' },
+      { field: 'country', pattern: /^(?:Country of origin|Country):\s*/i, label: 'کشور مبدأ' },
+      { field: 'source', pattern: /^(?:Network|Network\\/platform|Broadcaster):\s*/i, label: 'شبکه یا منبع پخش' },
+      { field: 'keyCredits.cast', pattern: /^(?:Actors|Cast|Participants):\s*/i, label: 'بازیگران و شرکت‌کنندگان اصلی' },
+      { field: 'keyCredits.directors', pattern: /^(?:Director|Directors):\s*/i, label: 'کارگردان' },
+      { field: 'keyCredits.hosts', pattern: /^(?:Host|Hosts|Presenter|Presenters):\s*/i, label: 'مجری یا مجریان' },
     ];
     for (const definition of structuredDefinitions) {
       const currentValue = readCurrentField(definition.field);
@@ -1096,8 +1096,8 @@ export async function POST(request: NextRequest) {
       }
       if (!chosenSource || !proposedValue || !chosenSource.url) continue;
       if (definition.field === 'releaseYear') {
-        proposedValue = proposedValue.replace(/[–—]/g, '-').replace(/\\s*[-/]\\s*/g, '–')
-          .replace(/\\b(present|current|ongoing|now)\\b/ig, 'اکنون');
+        proposedValue = proposedValue.replace(/[–—]/g, '-').replace(/\s*[-/]\s*/g, '–')
+          .replace(/\b(present|current|ongoing|now)\b/ig, 'اکنون');
       }
       structuredMetadataProposals.push({
         field: definition.field,
