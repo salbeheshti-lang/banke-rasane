@@ -1681,7 +1681,7 @@ export async function POST(request: NextRequest) {
       }
       // Persian-only policy: translate an English/foreign description before
       // it ever reaches the editor form.
-      const researchTitle = String(showName || info.title || '').trim();
+      const researchTitle = String(info.title || showName || '').trim();
       if (researchTitle) {
         const researchImdbId = String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
         info.research = await fetchProgramResearch(researchTitle, researchImdbId);
@@ -1837,6 +1837,8 @@ export async function POST(request: NextRequest) {
         } catch { /* OMDb metadata is a fallback; preserve any IMDb page data. */ }
       }
       info.imdbUrl = 'https://www.imdb.com/title/' + imdbId + '/';
+      // Normalize IMDb structured duration for the editor's runtime field.
+      if (!info.runtime && info.duration) info.runtime = String(info.duration);
       if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(info.title || showName || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, String(showName || ''))); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description;
           info.decorImages = decor.images; } }
     }
@@ -1908,7 +1910,7 @@ export async function POST(request: NextRequest) {
     }
     // Persian-only policy: translate an English/foreign description before
     // it ever reaches the editor form.
-    const researchTitle = String(showName || info.title || '').trim();
+    const researchTitle = String(info.title || showName || '').trim();
     if (isDecor && !info.decorImage && researchTitle) {
       const decor = await fetchDecorImage(String(info.title || researchTitle), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, researchTitle));
       if (decor) {
