@@ -140,7 +140,6 @@ const TAG_LIBRARY: Record<string, TagSpec> = {
   layout: { id: 'layout', label: s => s.layout || null },
   effects: { id: 'effects', label: s => s.effects || null },
   elements: { id: 'elements', label: s => s.elements || null },
-  materials: { id: 'materials', label: s => s.materials || null },
   colors: { id: 'colors', label: s => s.colors || null },
   lighting: { id: 'lighting', label: s => s.lighting || null },
 };
@@ -198,7 +197,7 @@ const GENRES: Genre[] = [
     color: '#10E98B', description: 'برنامه‌های قابل تحلیل از نظر دکور و صحنه', filterFn: hasDecor,
     tags: DEFAULT_GENRE_TAGS,
     presetTags: ['مدرن', 'مینیمال', 'چوب', 'تکنولوژی', 'گرم', 'لوکس', 'تاریک', 'روشن'],
-    searchFields: ['name', 'summary', 'materials', 'colors'],
+    searchFields: ['name', 'summary', 'decorSummary', 'colors'],
   },
   {
     id: 'interview', key: 'interview', nameFa: 'تاک‌شوی مصاحبه‌محور', name: 'Interview',
@@ -5043,8 +5042,15 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           {/* Decor summary */}
           {show.summary && show.summary !== '—' && (
             <div className="mt-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
-              <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصهٔ دکور</h4>
+              <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصه محتوایی برنامه</h4>
               <p dir="rtl" style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textAlign: 'right' }}>{normalizePersianDisplay(show.summary || '')}</p>
+            </div>
+          )}
+
+          {show.decorSummary?.trim() && (
+            <div className="mt-4 p-4 rounded-xl" style={{ background: `${thumb.accent}08`, border: `1px solid `${thumb.accent}20` }}>
+              <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصه دکور</h4>
+              <p dir="rtl" style={{ color: 'rgba(255,255,255,0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap' }}>{normalizePersianDisplay(show.decorSummary)}</p>
             </div>
           )}
 
@@ -6235,7 +6241,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   const fieldName = field === 'summary' ? 'خلاصه' :
                                     field === 'descriptionFa' ? 'توضیحات فارسی' :
                                     field === 'elements' ? 'عناصر' :
-                                    field === 'materials' ? 'مواد' :
                                     field === 'colors' ? 'رنگ‌ها' :
                                     field === 'lighting' ? 'نورپردازی' :
                                     field === 'layout' ? 'چیدمان' :
@@ -9547,11 +9552,11 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             ['جلوه‌ها', show.effects || ''],
             ['چیدمان', show.layout || ''],
             ['عناصر', show.elements || ''],
-            ['مصالح', show.materials || ''],
             ['رنگ‌ها', show.colors || ''],
             ['نورپردازی', show.lighting || ''],
             ['ظرفیت بهره‌برداری', normalizePersianDisplay(show.operationalCapacity || '')],
-            ['خلاصهٔ دکور', normalizePersianDisplay(show.summary || '')],
+            ['خلاصه محتوایی برنامه', normalizePersianDisplay(show.summary || '')],
+            ['خلاصه دکور', normalizePersianDisplay(show.decorSummary || '')],
             ['دربارهٔ برنامه', normalizePersianDisplay(show.descriptionFa || '')],
             ['برچسب‌ها', (show.tags || []).join('، ')],
             ['لینک یوتیوب', show.youtube || ''],
@@ -11035,7 +11040,6 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                             {m === 'name' ? 'نام' :
                              m === 'summary' ? 'خلاصه' :
                              m === 'descriptionFa' ? 'توضیح فارسی' :
-                             m === 'materials' ? 'مواد' :
                              m === 'style' ? 'سبک' :
                              m === 'colors' ? 'رنگ‌ها' :
                              m === 'layout' ? 'چیدمان' : m}
