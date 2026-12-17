@@ -6485,6 +6485,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showToast={showToast}
           showName={form.name || ''}
           category={form.category || ''}
+          onMoveToProgramGallery={(imageReference) => setForm((prev) => ({
+            ...prev,
+            programImages: [...(prev.programImages || []).filter((item) => item !== imageReference), imageReference].slice(0, 8),
+          }))}
           onMetadata={(info) => setForm((prev) => ({
             ...prev,
             name: prev.name || info.title || '',
@@ -6723,7 +6727,7 @@ function FormSelect({ label, value, onChange, options }: {
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata, onMoveToProgramGallery }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
@@ -6735,6 +6739,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   showName?: string;
   category?: string;
   onMetadata?: (info: Record<string, string>) => void;
+  onMoveToProgramGallery?: (imageReference: string) => void;
 }) {
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
@@ -6915,7 +6920,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           showToast('تصویر دکور تأیید شد، اما ظرفیت گالری پر است.');
           return;
         }
-        if (!current.includes(imageReference)) onChange([...current, imageReference]);
+        if (!current.includes(imageReference)) {
+          const nextImages = [...current, imageReference];
+          imagesRef.current = nextImages;
+          onChange(nextImages);
+        }
         setPendingCandidates((previous) => previous.filter((item) => item.url !== sourceUrl));
         showToast('تصویر با شواهد بصری به‌عنوان دکور همین برنامه تأیید و به گالری دکور اضافه شد.');
         return;
@@ -6971,6 +6980,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     }
   };
 
+  const moveCandidateToProgramGallery = (candidate: { url: string; mediaRef?: string; status?: string }) => {
+    if (!candidate.mediaRef || candidate.status !== 'program' || !onMoveToProgramGallery) return;
+    onMoveToProgramGallery(candidate.mediaRef);
+    setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
+    showToast('تصویر پوستر/معرفی از صف دکور به گالری تصاویر برنامه منتقل شد.');
+  };
+
   const approveUncertainDecorCandidate = (candidate: { url: string; mediaRef?: string; status?: string }) => {
     if (!candidate.mediaRef || candidate.status === 'program') return;
     const current = imagesRef.current;
@@ -6978,7 +6994,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       showToast('ظرفیت گالری دکور تکمیل است.');
       return;
     }
-    if (!current.includes(candidate.mediaRef)) onChange([...current, candidate.mediaRef]);
+    if (!current.includes(candidate.mediaRef)) {
+      const nextImages = [...current, candidate.mediaRef];
+      imagesRef.current = nextImages;
+      onChange(nextImages);
+    }
     setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
     showToast('تصویر با تأیید دستی به گالری دکور اضافه شد.');
   };
@@ -7157,6 +7177,9 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                     <button type="button" onClick={() => reviewPendingCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.2)', color: '#d8ffff' }}>
                       {checkingCandidate === candidate.url ? 'در حال بررسی…' : candidate.mediaRef ? 'بررسی دوباره' : 'بررسی نوع تصویر'}
                     </button>
+                    {candidate.mediaRef && candidate.status === 'program' && onMoveToProgramGallery && (
+                      <button type="button" onClick={() => moveCandidateToProgramGallery(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(56,169,177,0.20)', color: '#d8ffff' }}>انتقال به تصاویر برنامه</button>
+                    )}
                     {candidate.mediaRef && candidate.status !== 'program' && candidate.status !== 'decor' && (
                       <button type="button" onClick={() => approveUncertainDecorCandidate(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>تأیید دستی به‌عنوان دکور</button>
                     )}
