@@ -707,7 +707,7 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ ur
             if (page.blocked || !page.image) return null;
             const evidenceText = String(page.title || candidate.title || '') + ' ' + String(page.description || '') + ' ' + candidate.snippet;
             const normalizedEvidence = normalizeTitle(evidenceText);
-            const titleMatched = tokens.filter(token => metadataNormalized.includes(token)).length >= Math.max(1, Math.ceil(tokens.length * 0.6));
+            const titleMatched = tokens.filter(token => normalizedEvidence.includes(token)).length >= Math.max(1, Math.ceil(tokens.length * 0.6));
             const decorContext = /\b(?:studio|stage|set|decor|interior|audience|location|villa|castle|kitchen|ballroom|house|room|production design|set design|set build|production designer|filming location|interior design|set supplier)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|آشپزخانه|سالن/i.test(evidenceText);
 
             // Many legitimate broadcasters/CDNs use opaque image URLs and
