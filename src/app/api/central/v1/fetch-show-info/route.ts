@@ -478,7 +478,7 @@ async function fetchWikidataImageByImdbId(imdbId: string): Promise<string | null
  */
 async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ url: string; sourceUrl: string; description: string; images: Array<{ url: string; sourceUrl: string; description: string }> } | null> {
   const query = cleanQuery(title);
-  const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
+  const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us'].includes(token));
   if (!query || tokens.length === 0) return null;
 
   // Collect a gallery of verified candidates instead of returning the first hit.
@@ -488,7 +488,7 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ ur
   const seen = new Set<string>();
   let inspectedImageSourcePages = 0;
   const addCandidate = (candidate: { url: string; sourceUrl: string; description: string } | null) => {
-    if (!candidate || candidates.length >= 8 || seen.has(candidate.url)) return;
+    if (!candidate || candidates.length >= 12 || seen.has(candidate.url)) return;
     seen.add(candidate.url);
     candidates.push(candidate);
   };
@@ -643,7 +643,7 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ ur
             let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
             const metadataNormalized = normalizeTitle(metadataText);
             let titleMatched = tokens.filter(token => metadataNormalized.includes(token)).length >= Math.max(1, Math.ceil(tokens.length * 0.6));
-            let decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|kitchen|ballroom|house|room|production design|set design|set build|production designer|filming location|interior design|set supplier)\\b|استودیو|دکور|صحنه|تماشاگر|لوکیشن|ویلا|قلعه|آشپزخانه|سالن/i.test(metadataText);
+            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|kitchen|ballroom|house|room|production design|set design|set build|production designer|filming location|interior design|set supplier)\b|استودیو|دکور|صحنه|تماشاگر|لوکیشن|ویلا|قلعه|آشپزخانه|سالن/i.test(metadataText);
             if (!titleMatched || !decorContext) {
               if (inspectedImageSourcePages >= 12) continue;
               inspectedImageSourcePages += 1;
@@ -651,8 +651,8 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ ur
               const pageEvidence = [page.title, page.description, page.text].filter(Boolean).join(' ');
               const combinedEvidence = metadataText + ' ' + pageEvidence;
               const normalizedEvidence = normalizeTitle(combinedEvidence);
-              titleMatched = tokens.filter(token => metadataNormalized.includes(token)).length >= Math.max(1, Math.ceil(tokens.length * 0.6));
-              decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|kitchen|ballroom|house|room|production design|set design|set build|production designer|filming location|interior design|set supplier)\\b|استودیو|دکور|صحنه|تماشاگر|لوکیشن|ویلا|قلعه|آشپزخانه|سالن/i.test(combinedEvidence);
+              titleMatched = tokens.filter(token => normalizedEvidence.includes(token)).length >= Math.max(1, Math.ceil(tokens.length * 0.6));
+              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|kitchen|ballroom|house|room|production design|set design|set build|production designer|filming location|interior design|set supplier)\b|استودیو|دکور|صحنه|تماشاگر|لوکیشن|ویلا|قلعه|آشپزخانه|سالن/i.test(combinedEvidence);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
             const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b|پوستر|لوگو/i.test(
@@ -694,7 +694,7 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ ur
         const xml = (await response.text()).slice(0, 160000);
         const pageCandidates = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
           const field = (name: string) => {
-            const value = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
+            const value = match[1].match(new RegExp('<' + name + '>([\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
             return decodeHtml(value.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
           };
           return { title: field('title'), url: field('link'), snippet: field('description') };
@@ -708,7 +708,7 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ ur
             const evidenceText = String(page.title || candidate.title || '') + ' ' + String(page.description || '') + ' ' + candidate.snippet;
             const normalizedEvidence = normalizeTitle(evidenceText);
             const titleMatched = tokens.filter(token => metadataNormalized.includes(token)).length >= Math.max(1, Math.ceil(tokens.length * 0.6));
-            const decorContext = /\\b(?:studio|stage|set|decor|interior|audience|location|villa|castle|kitchen|ballroom|house|room|production design|set design|set build|production designer|filming location|interior design|set supplier)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|آشپزخانه|سالن/i.test(evidenceText);
+            const decorContext = /\b(?:studio|stage|set|decor|interior|audience|location|villa|castle|kitchen|ballroom|house|room|production design|set design|set build|production designer|filming location|interior design|set supplier)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|آشپزخانه|سالن/i.test(evidenceText);
 
             // Many legitimate broadcasters/CDNs use opaque image URLs and
             // omit programme names from filenames/alt text. Requiring the image
