@@ -5522,7 +5522,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           url: sourceUrl,
           category: form.category,
           showName: lookupName,
-          isDecor: canAnalyzeDecor(form),
+          isDecor: true,
           // Search context is derived from existing form data; no manual decor tags are required.
           decorSearchContext: {
             format: form.format || '',
