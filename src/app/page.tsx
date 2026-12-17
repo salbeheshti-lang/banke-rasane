@@ -6758,14 +6758,14 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
-  const [pendingCandidates, setPendingCandidates] = useState<Array<{ url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; status?: string; label?: string; details?: string }>>([]);
+  const [pendingCandidates, setPendingCandidates] = useState<Array<{ url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; status?: string; label?: string; details?: string }>>([]);
   const [checkingCandidate, setCheckingCandidate] = useState('');
   useEffect(() => {
     if (imageKind !== 'decor' || !discoveredCandidates.length) return;
     setPendingCandidates((previous) => {
       const known = new Set(previous.map((item) => item.url));
       const incoming = discoveredCandidates.filter((item) => item && typeof item.url === 'string' && !known.has(item.url))
-        .map((item) => ({ url: item.url, sourceUrl: item.sourceUrl, sourceDescription: item.description, status: 'pending', label: 'نیازمند بررسی' }));
+        .map((item) => ({ url: item.url, sourceUrl: item.sourceUrl, sourceDescription: item.description, discovered: true, status: 'pending', label: 'نیازمند بررسی' }));
       return [...previous, ...incoming].slice(0, 24);
     });
   }, [discoveredCandidates, imageKind]);
@@ -6886,7 +6886,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           const known = new Set(previous.map((item) => item.url));
           return [...previous, ...gallerySourceUrls.filter((url) => !known.has(url)).map((url) => {
             const metadata = gallerySourceMetadata.find((item) => item.url === url);
-            return { url, sourceUrl: metadata?.sourceUrl, sourceDescription: metadata?.description, status: 'pending', label: 'نیازمند بررسی' };
+            return { url, sourceUrl: metadata?.sourceUrl, sourceDescription: metadata?.description, discovered: true, status: 'pending', label: 'نیازمند بررسی' };
           })].slice(0, 24);
         });
         setUrlInput('');
@@ -6966,7 +6966,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         const exists = previous.some((item) => item.url === sourceUrl);
         const next = exists
           ? previous.map((item) => item.url === sourceUrl ? { ...item, mediaRef: imageReference, status: payload.classification || 'needs_review', label, details: payload.description || '' } : item)
-          : [...previous, { url: sourceUrl, mediaRef: imageReference, status: payload.classification || 'needs_review', label, details: payload.description || '' }];
+          : [...previous, { url: sourceUrl, mediaRef: imageReference, discovered: !!sourceContext, sourceUrl: sourceContext?.sourceUrl, sourceDescription: sourceContext?.description, status: payload.classification || 'needs_review', label, details: payload.description || '' }];
         return next.slice(0, 24);
       });
       showToast(payload.classification === 'program'
@@ -6977,14 +6977,14 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         const exists = previous.some((item) => item.url === sourceUrl);
         const next = exists
           ? previous.map((item) => item.url === sourceUrl ? { ...item, mediaRef: imageReference, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' } : item)
-          : [...previous, { url: sourceUrl, mediaRef: imageReference, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' }];
+          : [...previous, { url: sourceUrl, mediaRef: imageReference, discovered: !!sourceContext, sourceUrl: sourceContext?.sourceUrl, sourceDescription: sourceContext?.description, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' }];
         return next.slice(0, 24);
       });
       showToast('بررسی خودکار تصویر کامل نشد؛ تصویر به گالری دکور اضافه نشد و برای تأیید دستی باقی ماند.');
     }
   };
 
-  const reviewPendingCandidate = async (candidate: { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string }) => {
+  const reviewPendingCandidate = async (candidate: { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean }) => {
     if (checkingCandidate) return;
     setCheckingCandidate(candidate.url);
     try {
@@ -7002,7 +7002,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           ? payload.mediaUrl : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
         if (!response.ok || !imageReference) throw new Error(payload.error || 'دریافت تصویر ناموفق بود');
       }
-      await classifyDecorImage(imageReference, candidate.url, { sourceUrl: candidate.sourceUrl, description: candidate.sourceDescription });
+      await classifyDecorImage(imageReference, candidate.url, candidate.discovered ? { sourceUrl: candidate.sourceUrl, description: candidate.sourceDescription } : undefined);
     } catch (error) {
       setPendingCandidates((previous) => previous.map((item) => item.url === candidate.url
         ? { ...item, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' } : item));
