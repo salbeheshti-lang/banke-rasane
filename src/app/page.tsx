@@ -5777,7 +5777,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         value: cleanReportCategory(genre.nameFa || ''),
         aliases: [genre.name, ...(Array.isArray(genre.aliases) ? genre.aliases : [])].filter(Boolean),
       })).filter((option: any) => option.value);
-      const cachePayload = JSON.stringify({ promptVersion: 'independent-field-research-v6-workers-ai-license-aware-decor', current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const cachePayload = JSON.stringify({ promptVersion: 'deepseek-primary-field-research-v7-cache-provider-isolated', current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -5793,7 +5793,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
         if (cached?.fingerprint === (cacheHash >>> 0).toString(36) &&
             Number.isFinite(cached?.savedAt) && Date.now() - cached.savedAt < 7 * 24 * 60 * 60 * 1000 &&
-            cached?.result && !String(cached.result.provider || '').includes('fallback')) {
+            cached?.result && cached.result.provider === 'deepseek' && typeof cached.result.model === 'string' && cached.result.model.includes('deepseek')) {
           result = cached.result;
           showToast('تحلیل قبلی همین اطلاعات بازیابی شد؛ درخواست هوش مصنوعی جدیدی ارسال نشد.');
         }
@@ -5816,7 +5816,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showToast(result.error || 'تحلیل برنامه انجام نشد؛ اطلاعات فرم بدون تغییر ماند.');
           return;
         }
-        if (result.provider && !String(result.provider).includes('fallback')) {
+        if (result.provider === 'deepseek' && typeof result.model === 'string' && result.model.includes('deepseek')) {
           try {
             localStorage.setItem(cacheKey, JSON.stringify({
               fingerprint: (cacheHash >>> 0).toString(36),
