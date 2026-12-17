@@ -500,83 +500,11 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
     candidates.push(candidate);
   };
 
-  // Prefer episode stills from the exact IMDb-matched TVmaze record. These
-  // are actual programme frames, not title posters; their CDN filenames and
-  // alt text are often opaque, so text-only studio keyword checks rejected
-  // valid images from this source in the previous discovery path.
-  const exactImdbId = String(expectedImdbId || '').trim().toLowerCase();
-  if (/^tt\d+$/.test(exactImdbId)) {
-    try {
-      // Resolve by the exact IMDb ID first. Some TVmaze records are indexed
-      // by title search even when the IMDb lookup endpoint has no response.
-      let matchedShow: any = null;
-      const lookupUrl = 'https://api.tvmaze.com/lookup/shows?imdb=' + encodeURIComponent(exactImdbId);
-      const lookupResponse = await fetchRetry(lookupUrl, {
-        headers: { 'User-Agent': UA, 'Accept': 'application/json' },
-        signal: AbortSignal.timeout(8000),
-      }, 1);
-      if (lookupResponse?.ok) {
-        const candidate = await lookupResponse.json();
-        if (String(candidate?.externals?.imdb || '').trim().toLowerCase() === exactImdbId) matchedShow = candidate;
-      }
-
-      if (!matchedShow) {
-        const searchUrl = 'https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(query);
-        const searchResponse = await fetchRetry(searchUrl, {
-          headers: { 'User-Agent': UA, 'Accept': 'application/json' },
-          signal: AbortSignal.timeout(8000),
-        }, 1);
-        if (searchResponse?.ok) {
-          const matches = await searchResponse.json();
-          const exactMatches = (Array.isArray(matches) ? matches : []).map((entry: any) => entry?.show).filter((show: any) =>
-            normalizeTitle(String(show?.name || '')) === normalizeTitle(query) &&
-            String(show?.externals?.imdb || '').trim().toLowerCase() === exactImdbId &&
-            Number.isInteger(Number(show?.id))
-          );
-          if (exactMatches.length === 1) matchedShow = exactMatches[0];
-        }
-      }
-
-      if (matchedShow && Number.isInteger(Number(matchedShow.id))) {
-        const episodesUrl = 'https://api.tvmaze.com/shows/' + encodeURIComponent(String(matchedShow.id)) + '/episodes?specials=1';
-        const episodesResponse = await fetchRetry(episodesUrl, {
-          headers: { 'User-Agent': UA, 'Accept': 'application/json' },
-          signal: AbortSignal.timeout(10000),
-        }, 1);
-        if (episodesResponse?.ok) {
-          const episodes = await episodesResponse.json();
-          const imageEpisodes = (Array.isArray(episodes) ? episodes : [])
-            .filter((episode: any) => typeof (episode?.image?.original || episode?.image?.medium) === 'string')
-            .sort((a: any, b: any) => {
-              const dateA = Date.parse(String(a?.airstamp || a?.airdate || '')) || 0;
-              const dateB = Date.parse(String(b?.airstamp || b?.airdate || '')) || 0;
-              return dateB - dateA;
-            });
-          for (const episode of imageEpisodes) {
-            if (candidates.length >= 8) break;
-            try {
-              const image = new URL(String(episode.image.original || episode.image.medium));
-              if (image.protocol !== 'https:' || image.hostname !== 'static.tvmaze.com') continue;
-              const sourceUrl = String(episode.url || matchedShow.url || '');
-              const summary = String(episode.summary || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-              addCandidate({
-                url: image.href,
-                sourceUrl,
-                description: [
-                  String(matchedShow.name || query),
-                  String(episode.name || 'Episode still'),
-                  'تصویر ثابت از قسمتِ رکوردی که شناسه IMDb آن دقیقاً تطبیق داده شده است.',
-                  summary,
-                ].filter(Boolean).join(' — ').slice(0, 1200),
-                licenseStatus: 'unknown',
-                license: 'مجوز بازنشر از منبع TVmaze تأیید نشده است',
-              });
-            } catch { /* skip malformed episode images */ }
-          }
-        }
-      }
-    } catch { /* continue with the independent image indexes below */ }
-  }
+  // Episode stills are deliberately excluded from the decor gallery.
+  // They document programme content, not the physical set; a separate
+  // episode-image workflow may expose them without mislabelling them as decor.
+  // Continue with Wikimedia Commons and inspected publisher/editorial pages,
+  // which can provide actual studio, set-design and behind-the-scenes photos.
 
   for (const suffix of ['television studio set', 'stage set decor', 'studio interior']) {
     try {
@@ -895,6 +823,10 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
     `"${query}" television cast episodes release date review`,
     `"${query}" television studio set design stage decor`,
     `"${query}" studio interior set materials colors capacity audience seating`,
+    `"${query}" behind the scenes production design set designer studio interior`,
+    `"${query}" site:rts.org.uk OR site:architecturaldigest.com production design set design`,
+    `"${query}" site:aputure.com lighting designer studio set`,
+    `"${query}" site:bbc.co.uk OR site:bbc.com Ardross Castle filming location interior`,
   ];
   const webResults = await Promise.all(webQueries.map(async searchQuery => {
     try {
