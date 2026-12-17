@@ -1,15 +1,41 @@
-# QA Smart Assistant provider configuration
+# QA Smart Assistant and programme-analysis configuration
 
-The smart-assistant route uses an OpenAI-compatible Chat Completions endpoint. It does not silently substitute the metadata-only recovery path when the model is unavailable.
+Both central AI features run through the Cloudflare Workers AI binding on the QA Worker:
 
-Configure these values on the Cloudflare Worker `bankresaneh-visual-preview-qa`:
+- `/api/central/v1/smart-assistant` — evidence-based review of the programme form and field-level suggestions.
+- `/api/central/v1/program-analysis` — the full content, format and production analysis, plus visual inspection of decor-gallery images.
 
-- `BANKRESANEH_AI_BASE_URL` — plain-text variable containing the HTTPS API base URL, including its version path when required (for example, ending in `/v1`). The route appends `/chat/completions`.
-- `BANKRESANEH_AI_MODEL` — plain-text variable containing the exact model identifier supported by that endpoint.
-- `BANKRESANEH_AI_API_KEY` — Worker secret. Never put this value in Git, `wrangler.jsonc`, source code, or chat messages.
+## Required Worker binding
 
-The endpoint must accept a standard OpenAI-compatible request with Bearer authentication and return `choices[0].message.content` containing the JSON requested by the assistant prompt.
+The QA Worker configuration in `wrangler.jsonc` must include:
 
-Until all three settings are configured, the route returns HTTP 503 with `AI_PROVIDER_NOT_CONFIGURED`; it does not claim that existing descriptions or other fields are sufficient. Provider failures return an explicit error and leave the form unchanged.
+```jsonc
+"ai": {
+  "binding": "AI"
+}
+```
 
-After configuration, verify the live Worker route with an authenticated review and confirm that all 12 field reviews are returned before relying on suggestions.
+The text-analysis model defaults to `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. The decor-image vision classifier uses `@cf/moondream/moondream3.1-9B-A2B`.
+
+No DeepSeek key, Z AI key, external OpenAI-compatible endpoint, or third-party model secret is required for these central routes. The model override `BANKRESANEH_AI_MODEL` applies only to the field-review Smart Assistant route; leave it unset to use its Cloudflare Workers AI default.
+
+## Evidence and safety rules
+
+- The assistant must evaluate the quality and sufficiency of existing values, not merely check whether a field is populated.
+- Every actionable text suggestion must be tied to a source actually returned in the research bundle.
+- No form field is changed automatically; the user reviews and explicitly applies proposals.
+- Physical decor claims must be grounded in visual inspection of programme-specific images. IMDb, Wikipedia, plot summaries and generic search snippets do not prove physical set details.
+- Uncertain images remain in the review queue; posters, participant portraits and unrelated event/location images must not be added to the decor gallery as verified decor.
+- Provider, binding, quota and timeout failures must be reported explicitly. A provider failure must not be presented as a successful analysis or as proof that current values are adequate.
+
+## Verification
+
+Run the repository checks:
+
+- `bun run test:smart-assistant-ui`
+- `bun run test:program-analysis-guardrails`
+- `bun run test:decor-image-discovery`
+
+Then test the authenticated routes on the QA Worker and confirm that all 13 field reviews are returned by the field-review assistant, that the full narrative analysis is returned by programme analysis, and that image-classification failures leave candidates pending rather than silently accepting them.
+
+Workers AI usage is subject to the Cloudflare account's current model availability and usage limits; do not describe the service as unlimited or guaranteed free.
