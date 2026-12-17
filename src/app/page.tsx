@@ -5479,26 +5479,38 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
   const handleAutoFetch = async () => {
     const nameQuery = String(form.name || '').trim();
-    const autoFetchUrl = String(fetchUrl || '').trim();
-    if (autoFetchUrl) {
+    const autoFetchInput = String(sourceUrl || '').trim();
+    // The input accepts either a programme name or a source URL. Plain text
+    // must go through the name-search branch, never into new URL(url).
+    let sourceUrl = '';
+    let lookupName = nameQuery;
+    if (autoFetchInput) {
       try {
-        const parsed = new URL(autoFetchUrl);
-        const imageOnlyLink = /\.(?:jpe?g|png|webp|gif|avif|bmp|svg)$/i.test(parsed.pathname) ||
-          /\/(?:image|images|poster|posters|cover|covers)\//i.test(parsed.pathname);
-        if (imageOnlyLink) {
-          showToast('لینک کاور یا پوستر را در بخش تصویر برنامه وارد کنید؛ برای دریافت اطلاعات و ساختار، لینک IMDb یا ویکی‌پدیا را بدهید.');
-          return;
+        const parsed = new URL(autoFetchInput);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          sourceUrl = autoFetchInput;
+          const imageOnlyLink = /\.(?:jpe?g|png|webp|gif|avif|bmp|svg)$/i.test(parsed.pathname) ||
+            /\/(?:image|images|poster|posters|cover|covers)\//i.test(parsed.pathname);
+          if (imageOnlyLink) {
+            showToast('لینک کاور یا پوستر را در بخش تصویر برنامه وارد کنید؛ برای دریافت اطلاعات و ساختار، لینک IMDb یا ویکی‌پدیا را بدهید.');
+            return;
+          }
+        } else {
+          lookupName = autoFetchInput;
         }
-      } catch { /* Invalid URLs are handled by the normal metadata resolver. */ }
+      } catch {
+        // A non-URL value is a title search, not an invalid-link error.
+        lookupName = autoFetchInput;
+      }
     }
-    if (!autoFetchUrl && !nameQuery) {
+    if (!sourceUrl && !lookupName) {
       showToast('برای دریافت خودکار، نام برنامه یا لینک IMDb/ویکی‌پدیا را وارد کنید.');
       return;
     }
     setFetching(true);
     let imageFailure = '';
     console.info('[show-import] auto-fetch clicked ' + JSON.stringify({
-      sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
+      sourceHost: (() => { try { return new URL(sourceUrl).hostname; } catch { return 'name-search'; } })(),
       isDecor: hasDecor(form),
       existingImageCount: (hasDecor(form) ? form.images : form.programImages)?.length || 0,
     }));
@@ -5510,7 +5522,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         // Fetch decor candidates independently of stale form state. The fetched
         // programme type below decides whether they may be added to its decor gallery.
-        body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: true }),
+        body: JSON.stringify({ url: sourceUrl, category: form.category, showName: lookupName, isDecor: true }),
       });
       const metadataDurationMs = Date.now() - metadataStartedAt;
       const data = await res.json().catch(() => ({}));
@@ -5519,7 +5531,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ok: res.ok,
         durationMs: metadataDurationMs,
         responseBytes: new TextEncoder().encode(JSON.stringify(data)).byteLength,
-        sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
+        sourceHost: (() => { try { return new URL(sourceUrl).hostname; } catch { return 'name-search'; } })(),
       }));
       if (await confirmSessionExpiry(res)) return;
       if (!res.ok || data.error) {
@@ -5531,7 +5543,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
-      setAssistantSourceInfo(buildAssistantSourceInfo(info, fetchUrl));
+      setAssistantSourceInfo(buildAssistantSourceInfo(info, sourceUrl || lookupName));
       // Restore the established import behavior: fill missing descriptive fields
       // from IMDb/Wikipedia without overwriting existing curated programme data.
       const updated = { ...form };
@@ -5545,10 +5557,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (info.format) updated.isFilm = Boolean(info.isFilm);
       // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
-      if (info.titleMismatch && updated.imdb && fetchUrl && updated.imdb === fetchUrl) updated.imdb = '';
+      if (info.titleMismatch && updated.imdb && fetchUrl && updated.imdb === sourceUrl) updated.imdb = '';
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
       try {
-        const sourceUrl = new URL(fetchUrl);
+        const sourceUrl = new URL(sourceUrl);
         const sourceHost = sourceUrl.hostname.toLowerCase();
         if (!updated.imdb && (sourceHost === 'imdb.com' || sourceHost.endsWith('.imdb.com'))) updated.imdb = sourceUrl.href;
         if (!updated.wikipedia && (sourceHost === 'wikipedia.org' || sourceHost.endsWith('.wikipedia.org'))) updated.wikipedia = sourceUrl.href;
@@ -5575,7 +5587,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // to the image resolver. It can extract og:image/twitter:image or use the
       // provider-specific Wikipedia/Commons/IMDb resolver. Never do this for a
       // mismatched IMDb title, to avoid attaching another programme's artwork.
-      const pageImageFallback = !info.titleMismatch && /^https?:\/\//i.test(String(fetchUrl || '').trim())
+      const pageImageFallback = !info.titleMismatch && /^https?:\/\//i.test(String(sourceUrl || '').trim())
         ? String(fetchUrl).trim()
         : undefined;
       const importedImage = info.programImage || info.image || (!hasDecorGalleryCandidates ? info.decorImage : undefined) || pageImageFallback;
