@@ -5020,7 +5020,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <DetailField label="ساختار برنامه" value={show.format || ''} />
               <DetailField label="موضوع‌ها" value={(show.topicTags || []).join('، ')} />
-                          <DetailField label="دسته‌بندی" value={cleanReportCategory(show.category)} />
+              <DetailField label="دسته‌بندی" value={cleanReportCategory(show.category)} />
               <DetailField label="سبک دکور" value={show.style} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
               <DetailField label="تماشاگر" value={show.viewers} />
