@@ -823,6 +823,16 @@ function applyStructuredResearchMetadata(info: Record<string, any>): void {
   if (!info.releaseYear && facts.tvmazeYearRange) info.year = String(facts.tvmazeYearRange);
   if (!info.broadcastStatus && facts.tvmazeStatus) info.broadcastStatus = String(facts.tvmazeStatus);
   if (!info.runtime && facts.tvmazeRuntime) info.runtime = String(facts.tvmazeRuntime);
+  const credits = info.keyCredits && typeof info.keyCredits === 'object' ? info.keyCredits : { cast: [], hosts: [] };
+  if ((!Array.isArray(credits.hosts) || credits.hosts.length === 0) && facts.tvmazeHosts) {
+    credits.hosts = splitImportedMetadataList(String(facts.tvmazeHosts));
+  }
+  const programmeIdentity = String(info.format || facts.tvmazeType || facts.tvmazeGenres || info.imdbGenres || info.genres || '');
+  const presenterLedFormat = /talk|reality|competition|game.?show|contest|تاک.?شو|رئالیتی|مسابقه|مصاحبه|گفت.?وگو/i.test(programmeIdentity);
+  if (!presenterLedFormat && (!Array.isArray(credits.cast) || credits.cast.length === 0) && facts.tvmazeCast) {
+    credits.cast = splitImportedMetadataList(String(facts.tvmazeCast));
+  }
+  info.keyCredits = credits;
   const summaryCandidate = String(facts.wikipediaExtract || '').trim();
   if (!info.summary && summaryCandidate.length > 120 &&
       normalizeTitle(summaryCandidate) !== normalizeTitle(String(info.description || ''))) {
