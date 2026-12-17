@@ -224,8 +224,13 @@ const FIELDS = [
   ['format', 'فرمت برنامه'],
   ['category', 'دسته‌بندی'],
   ['source', 'شبکه یا منبع پخش'],
-  ['country', 'کشور'],
+  ['country', 'کشور مبدأ'],
+  ['size', 'اندازهٔ استودیو'],
+  ['viewers', 'وضعیت حضور تماشاگر'],
   ['style', 'سبک دکور'],
+  ['effects', 'جلوه‌های صحنه'],
+  ['lighting', 'نورپردازی'],
+  ['materials', 'مواد و مصالح'],
   ['layout', 'چیدمان'],
   ['elements', 'عناصر دکور'],
   ['colors', 'رنگ‌ها'],
@@ -277,7 +282,7 @@ function parseResponse(result: any) {
 
 type AIConfiguration = NonNullable<ReturnType<typeof getAI>>;
 
-const DECOR_FIELDS = ['style', 'layout', 'elements', 'colors', 'decorSummary'] as const;
+const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'] as const;
 
 function normalizedAnalysisText(value: unknown): string {
   return typeof value === 'string'
@@ -355,7 +360,12 @@ function resolveCanonicalCategoryProposal(
 }
 
 const DECOR_FIELD_LABELS: Record<(typeof DECOR_FIELDS)[number], string> = {
+  size: 'اندازهٔ استودیو',
+  viewers: 'وضعیت حضور تماشاگر',
   style: 'سبک دکور',
+  effects: 'جلوه‌های صحنه',
+  lighting: 'نورپردازی',
+  materials: 'مواد و مصالح',
   layout: 'چیدمان',
   elements: 'عناصر دکور',
   colors: 'رنگ‌ها',
@@ -367,7 +377,12 @@ function removeContradictedDecorAbsenceClaims(value: string, current: Record<str
   if (!presentFields.length || !value) return value;
   const absenceClaim = /(?:عدم وجود|فاقد|اطلاعات کافی.{0,25}نیست|داده.{0,30}(?:نیست|ندارد|ثبت نشده)|شواهد.{0,30}(?:نیست|ندارد|ثبت نشده)|ثبت نشده|در دسترس نیست|وجود ندارد|موجود نیست|کافی نیست|نمی‌توان.{0,25}(?:ارزیابی|تعیین|بررسی))/i;
   const labelPatterns: Record<(typeof DECOR_FIELDS)[number], RegExp> = {
+    size: /اندازه(?:ٔ|‌)? استودیو|ابعاد استودیو|studio size|studio scale/i,
+    viewers: /تماشاگر|تماشاچی|audience|spectator/i,
     style: /سبک(?: دکور)?|style/i,
+    effects: /جلوه(?:‌| )های? صحنه|جلوه(?:‌| )های? بصری|visual effects|special effects|stage effects/i,
+    lighting: /نورپردازی|نور صحنه|lighting|light design/i,
+    materials: /مصالح|مواد(?: و)? مصالح|متریال|materials?|upholstery/i,
     layout: /چیدمان|layout/i,
     elements: /عناصر(?: دکور)?|اجزای دکور|elements/i,
     colors: /رنگ(?:‌ها)?|رنگ‌آمیزی|colors?/i,
@@ -635,7 +650,10 @@ export async function POST(request: NextRequest) {
     // individually verified image assessment below.
     const decorFieldEvidencePatterns: Record<string, RegExp> = {
       decorSummary: decorEvidenceTextPattern,
-      summary: decorEvidenceTextPattern,
+      size: /\\b(?:large studio|small studio|medium studio|studio scale|studio size|spacious set|compact set)\\b|اندازه استودیو|ابعاد استودیو|فضای بزرگ|فضای کوچک/i,
+      viewers: /\\b(?:studio audience|live audience|audience seating|without audience|no audience)\\b|تماشاگر|تماشاچی/i,
+      effects: /\\b(?:visual effects|special effects|stage effects|projection effects)\\b|جلوه های صحنه|جلوه های بصری/i,
+      lighting: /\\b(?:lighting design|stage lighting|dramatic lighting|warm lighting|cool lighting|spotlight)\\b|نورپردازی|نور صحنه/i,
       style: /\b(?:interior design|production design|set design|design style|art direction|aesthetic)\b|\b(?:modern|minimalist|traditional|industrial)\s+(?:interior|office|studio|set|design)\b|طراحی داخلی|طراحی صحنه|سبک طراحی|هویت بصری|جهت‌گیری هنری/i,
       layout: /\b(?:floor plan|room layout|office layout|studio layout|spatial arrangement|seating arrangement|desk placement|room configuration|open plan|open-plan)\b|پلان|چیدمان|آرایش فضا|نحوه قرارگیری|جایگاه صندلی/i,
       elements: /\b(?:furniture|desk|chair|sofa|table|counter|shelving|lighting rig|backdrop|display unit)\b|مبلمان|میز|صندلی|مبل|پیشخوان|قفسه|نورپردازی|پس‌زمینه|ویترین/i,
@@ -847,7 +865,7 @@ export async function POST(request: NextRequest) {
       'برای هر فیلد قابل ارزیابی، تحلیل اختصاصی بده که نقش آن در محصول برنامه، ارتباط با یک فیلد دیگر، نقطه قوت و ابهام واقعی را روشن کند؛ متن فیلد را تکرار نکن.',
       'فقط مهم‌ترین ۳ تا ۵ اقدام مشخص و قابل توجیه را پیشنهاد بده. پیشنهاد کلی، تکراری یا مبتنی بر داده غایب ممنوع است.',
       'گزارش اصلی را به شکل یک ارزیابی حرفه‌ای و پیوسته در پنج بخش overview، identityAssessment، formatAssessment، coherenceAssessment و productionAssessment بنویس. از ساختن ردیف جداگانه برای تک‌تک فیلدها خودداری کن؛ fieldReviews همیشه آرایه خالی باشد. proposedFields خروجی جداگانه و مستقل برای تکمیل آرشیو است: ابتدا هویت برنامه را با منابع تطبیق بده و فقط فیلدهایی را پیشنهاد کن که برایشان شاهد کافی داری. مقدار فعلی فرم هرگز شاهد صحت یا مبنای پیشنهاد نیست؛ فقط برای مقایسه ثانویه استفاده می‌شود. فیلد خالی را فقط در صورت وجود منبع معتبر پیشنهاد بده و در نبود مدرک حدس نزن.',
-      'در proposedFields برای این کلیدها خروجی جدا بده: name, descriptionFa, summary, format, category, source, country, style, layout, elements, materials, colors, operationalCapacity. هر مورد شامل field، proposedValue، rationale، evidence، sourceUrls، imageNumbers، confidence باشد. برای فیلدهای محتوایی و هویتی sourceUrls فقط URL دقیق یکی از منابع پژوهشی ورودی باشد؛ برای فیلدهای دکور imageNumbers فقط شماره دقیق تصویر از بخش تحلیل بصری باشد و sourceUrls لازم نیست. evidence باید مشاهده مستقیم تصویر را خلاصه کند و rationale توضیح دهد چرا همان مشاهده از فیلد پیشنهادی پشتیبانی می‌کند. منابع متنی، ژانر و خلاصه داستان هرگز شاهد دکور نیستند. ظرفیت، مصالح دقیق و ابعاد را بدون مشاهده/سند مستقیم پیشنهاد نکن.',
+      'در proposedFields برای این کلیدها خروجی جدا بده: name, descriptionFa, summary, format, category, source, country, size, viewers, style, effects, layout, lighting, elements, materials, colors, decorSummary, operationalCapacity. هر مورد شامل field، proposedValue، rationale، evidence، sourceUrls، imageNumbers، confidence باشد. برای فیلدهای محتوایی و هویتی sourceUrls فقط URL دقیق یکی از منابع پژوهشی ورودی باشد؛ برای فیلدهای دکور imageNumbers فقط شماره دقیق تصویر از بخش تحلیل بصری باشد و sourceUrls لازم نیست. evidence باید مشاهده مستقیم تصویر را خلاصه کند و rationale توضیح دهد چرا همان مشاهده از فیلد پیشنهادی پشتیبانی می‌کند. منابع متنی، ژانر و خلاصه داستان هرگز شاهد دکور نیستند. ظرفیت، مصالح دقیق و ابعاد را بدون مشاهده/سند مستقیم پیشنهاد نکن.',
       'برای format، talk show یا interview فقط گونه کلی است؛ جزئیات ساختار و بخش‌های تکرارشونده را فقط از منابعی پیشنهاد بده که آن را توضیح می‌دهند. خلاصه دکور، سبک، چیدمان، عناصر و رنگ فقط از تصاویر تأییدشده و شماره تصویر مشخص پیشنهاد شوند؛ هیچ توصیف متنی از محل داستان یا لوکیشن ضبط را جایگزین مشاهده واقعی تصویر نکن. تفاوت فصل‌ها و دوره‌های تولید را در rationale ذکر کن. اطلاعات نامطمئن یا مربوط به برنامه هم‌نام را کنار بگذار.',
       'fieldReviews همیشه آرایه خالی باشد؛ گزارش نباید به جدول ممیزی ۱۳ فیلد تبدیل شود. هرگز پیشنهاد نده برای برنامه ساختار تکرارشونده، بخش ثابت یا مهمان اضافه «ایجاد» شود؛ دستیار فقط باید ساختار واقعیِ مستند را تحلیل کند. recommendations فقط شامل اقدام عملی و مستند برای اصلاح داده/ثبت/بهره‌برداری باشد؛ پیشنهادهای کلی مانند «ایجاد ساختار تکرارشونده»، «استفاده از مهمانان مختلف» یا «اطلاعات بیشتر لازم است» اقدام معتبر نیستند. اگر اقدام مشخصی از شواهد به دست نمی‌آید، آرایه خالی برگردان.',
       'خروجی فقط JSON معتبر و فارسی روان باشد. کلیدها دقیقاً مطابق قالب باشند. confidence فقط یکی از high, medium, low باشد. fieldReviews باید آرایه خالی باشد. پیشنهادها فقط برای اصلاحی باشند که با شواهد موجود قابل اعمال است؛ در غیر این صورت آرایه خالی.',
