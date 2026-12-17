@@ -6892,10 +6892,10 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
 
   const classifyDecorImage = async (imageReference: string, sourceUrl: string) => {
     try {
-      const response = await fetchWithSessionRecovery('/api/central/v1/classify-program-image', {
+      const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ imageReference, showName, category }),
+        body: JSON.stringify({ action: 'classify-image', imageReference, showName, category }),
         cache: 'no-store',
       });
       if (await confirmSessionExpiry(response)) return;
