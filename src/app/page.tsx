@@ -5294,6 +5294,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
   const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<Array<{ url: string; sourceUrl?: string; description?: string }>>([]);
+  useEffect(() => { setDiscoveredDecorCandidates([]); }, [editingShow?.id]);
   const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
 
 
@@ -6760,6 +6761,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
   const [pendingCandidates, setPendingCandidates] = useState<Array<{ url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; status?: string; label?: string; details?: string }>>([]);
   const [checkingCandidate, setCheckingCandidate] = useState('');
+  const previousShowNameRef = useRef(showName);
+  useEffect(() => {
+    if (previousShowNameRef.current !== showName) {
+      previousShowNameRef.current = showName;
+      setPendingCandidates([]);
+    }
+  }, [showName]);
   useEffect(() => {
     if (imageKind !== 'decor' || !discoveredCandidates.length) return;
     setPendingCandidates((previous) => {
