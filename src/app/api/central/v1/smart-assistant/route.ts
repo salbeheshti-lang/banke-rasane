@@ -330,7 +330,9 @@ function parseModelJsonContent(message: unknown) {
       ? message.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('').trim()
       : '';
   if (!raw) throw new Error('AI_DEEPSEEK_UNAVAILABLE');
-  const jsonText = raw.replace(/^\`{3}(?:json)?\s*/i, '').replace(/\s*\`{3}$/, '');
+  const fence = String.fromCharCode(96).repeat(3);
+  const withoutOpeningFence = raw.startsWith(fence) ? raw.slice(3).replace(/^json\s*/i, '') : raw;
+  const jsonText = withoutOpeningFence.endsWith(fence) ? withoutOpeningFence.slice(0, -3) : withoutOpeningFence;
   try { return JSON.parse(jsonText); }
   catch { throw new Error('AI_DEEPSEEK_UNAVAILABLE'); }
 }
