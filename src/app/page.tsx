@@ -6292,7 +6292,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.overview}</p>
                 </div>
               )}
-              {(programAnalysisPreview.identityAssessment || programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.cast','keyCredits.directors','keyCredits.hosts'].includes(item.field))) && (
+              {(programAnalysisPreview.identityAssessment || programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','topicTags','purposeTags','featureTags','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.cast','keyCredits.directors','keyCredits.hosts'].includes(item.field))) && (
                 <div className="space-y-2">
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل محتوایی و هویت برنامه</h6>
                   {programAnalysisPreview.identityAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.identityAssessment}</p>}
