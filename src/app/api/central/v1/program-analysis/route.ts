@@ -650,10 +650,10 @@ export async function POST(request: NextRequest) {
     // individually verified image assessment below.
     const decorFieldEvidencePatterns: Record<string, RegExp> = {
       decorSummary: decorEvidenceTextPattern,
-      size: /\\b(?:large studio|small studio|medium studio|studio scale|studio size|spacious set|compact set)\\b|اندازه استودیو|ابعاد استودیو|فضای بزرگ|فضای کوچک/i,
-      viewers: /\\b(?:studio audience|live audience|audience seating|without audience|no audience)\\b|تماشاگر|تماشاچی/i,
-      effects: /\\b(?:visual effects|special effects|stage effects|projection effects)\\b|جلوه های صحنه|جلوه های بصری/i,
-      lighting: /\\b(?:lighting design|stage lighting|dramatic lighting|warm lighting|cool lighting|spotlight)\\b|نورپردازی|نور صحنه/i,
+      size: /\b(?:large studio|small studio|medium studio|studio scale|studio size|spacious set|compact set)\b|اندازه استودیو|ابعاد استودیو|فضای بزرگ|فضای کوچک/i,
+      viewers: /\b(?:studio audience|live audience|audience seating|without audience|no audience)\b|تماشاگر|تماشاچی/i,
+      effects: /\b(?:visual effects|special effects|stage effects|projection effects)\b|جلوه های صحنه|جلوه های بصری/i,
+      lighting: /\b(?:lighting design|stage lighting|dramatic lighting|warm lighting|cool lighting|spotlight)\b|نورپردازی|نور صحنه/i,
       style: /\b(?:interior design|production design|set design|design style|art direction|aesthetic)\b|\b(?:modern|minimalist|traditional|industrial)\s+(?:interior|office|studio|set|design)\b|طراحی داخلی|طراحی صحنه|سبک طراحی|هویت بصری|جهت‌گیری هنری/i,
       layout: /\b(?:floor plan|room layout|office layout|studio layout|spatial arrangement|seating arrangement|desk placement|room configuration|open plan|open-plan)\b|پلان|چیدمان|آرایش فضا|نحوه قرارگیری|جایگاه صندلی/i,
       elements: /\b(?:furniture|desk|chair|sofa|table|counter|shelving|lighting rig|backdrop|display unit)\b|مبلمان|میز|صندلی|مبل|پیشخوان|قفسه|نورپردازی|پس‌زمینه|ویترین/i,
