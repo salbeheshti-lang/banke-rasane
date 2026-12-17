@@ -108,6 +108,7 @@ assert.match(page, /اعمال پیشنهادهای دکور به فیلدهای
 assert.match(page, /goToProgramAnalysisSection/, 'analysis sections provide direct navigation to their corresponding form fields');
 assert.match(page, /رفتن به فیلدهای دکور و تصاویر/, 'decor analysis provides a direct-entry action to decor fields and images');
 assert.match(page, /تحلیل محتوایی و هویت برنامه/ && /تحلیل ساختار و فرمت برنامه/ && /تحلیل دکور و بهره‌برداری/, 'the established report sections remain separately visible');
+assert.ok(page.includes('programAnalysisPreview.identityAssessment || programAnalysisPreview.proposedFields.some') && page.includes('programAnalysisPreview.formatAssessment || programAnalysisPreview.proposedFields.some') && page.includes('programAnalysisPreview.productionAssessment || programAnalysisPreview.proposedFields.some'), 'content, format and decor sections remain visible even when only field proposals are available');
 assert.doesNotMatch(page, /اعمال گزینه‌های تیک‌خورده به فرم/, 'the report no longer forces users into a global checkbox proposal panel');
 
 assert.ok(route.includes("body?.action === 'classify-image'") && route.includes('resolveDecorImageInput(imageReference, db)') && route.includes("task: 'query'") && route.includes('classification, label, visionLabel'), 'new decor-gallery images must pass the authenticated Moondream classifier before entering the gallery');
