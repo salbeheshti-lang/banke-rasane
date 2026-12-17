@@ -329,6 +329,9 @@ async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, an
     if (Array.isArray(record?.genre)) result.genres = record.genre.join(', '); else if (record?.genre) result.genres = String(record.genre);
     if (result.genres) result.imdbGenres = result.genres;
     const date = record?.datePublished || record?.startDate; if (date) result.year = String(date).slice(0, 4);
+    const endDate = record?.endDate || record?.dateEnded || record?.endDatePublished;
+    if (endDate) result.endYear = String(endDate).slice(0, 4);
+    if (result.year && result.endYear && result.year !== result.endYear) result.year = result.year + '–' + result.endYear;
     if (record?.duration) result.duration = String(record.duration);
     const people = (value: any) => Array.isArray(value) ? value.map((p) => typeof p === 'string' ? p : p?.name).filter(Boolean).join(', ') : value?.name || '';
     if (record?.actor) result.actors = people(record.actor); if (record?.director) result.director = people(record.director);
@@ -1529,6 +1532,10 @@ export async function POST(request: NextRequest) {
                 }
                 if (record.Country && record.Country !== 'N/A') info.country = record.Country;
                 if (record.Year && record.Year !== 'N/A') info.year = record.Year;
+                if (record.Runtime && record.Runtime !== 'N/A') info.runtime = record.Runtime;
+                if (record.Actors && record.Actors !== 'N/A') info.actors = record.Actors;
+                if (record.Director && record.Director !== 'N/A') info.director = record.Director;
+                if (record.Type && record.Type !== 'N/A') info.sourceType = record.Type;
                 info.imdbUrl = `https://www.imdb.com/title/${first.imdbID}/`;
               }
             }
@@ -1586,6 +1593,10 @@ export async function POST(request: NextRequest) {
       if (researchTitle) {
         const researchImdbId = String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
         info.research = await fetchProgramResearch(researchTitle, researchImdbId);
+        const researchFacts = info.research?.facts || {};
+        if (!info.year && researchFacts.tvmazeYearRange) info.year = String(researchFacts.tvmazeYearRange);
+        if (!info.broadcastStatus && researchFacts.tvmazeStatus) info.broadcastStatus = String(researchFacts.tvmazeStatus);
+        if (!info.runtime && researchFacts.tvmazeRuntime) info.runtime = String(researchFacts.tvmazeRuntime);
         if (omdbEvidenceText) {
           info.research.sources.unshift({
             type: 'omdb_title_metadata',
