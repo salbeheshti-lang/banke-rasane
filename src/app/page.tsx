@@ -5557,13 +5557,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (info.format) updated.isFilm = Boolean(info.isFilm);
       // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
-      if (info.titleMismatch && updated.imdb && fetchUrl && updated.imdb === sourceUrl) updated.imdb = '';
+      if (info.titleMismatch && updated.imdb && sourceUrl && updated.imdb === sourceUrl) updated.imdb = '';
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
       try {
-        const sourceUrl = new URL(sourceUrl);
-        const sourceHost = sourceUrl.hostname.toLowerCase();
-        if (!updated.imdb && (sourceHost === 'imdb.com' || sourceHost.endsWith('.imdb.com'))) updated.imdb = sourceUrl.href;
-        if (!updated.wikipedia && (sourceHost === 'wikipedia.org' || sourceHost.endsWith('.wikipedia.org'))) updated.wikipedia = sourceUrl.href;
+        const parsedSourceUrl = new URL(sourceUrl);
+        const sourceHost = parsedSourceUrl.hostname.toLowerCase();
+        if (!updated.imdb && (sourceHost === 'imdb.com' || sourceHost.endsWith('.imdb.com'))) updated.imdb = parsedSourceUrl.href;
+        if (!updated.wikipedia && (sourceHost === 'wikipedia.org' || sourceHost.endsWith('.wikipedia.org'))) updated.wikipedia = parsedSourceUrl.href;
       } catch {
         // Name-only lookups have no source URL.
       }
@@ -5588,7 +5588,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // provider-specific Wikipedia/Commons/IMDb resolver. Never do this for a
       // mismatched IMDb title, to avoid attaching another programme's artwork.
       const pageImageFallback = !info.titleMismatch && /^https?:\/\//i.test(String(sourceUrl || '').trim())
-        ? String(fetchUrl).trim()
+        ? String(sourceUrl).trim()
         : undefined;
       const importedImage = info.programImage || info.image || (!hasDecorGalleryCandidates ? info.decorImage : undefined) || pageImageFallback;
       if (typeof importedImage === 'string' && importedImage) {
