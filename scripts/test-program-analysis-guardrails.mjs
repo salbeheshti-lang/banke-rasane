@@ -20,15 +20,15 @@ assert.ok(structureGate.includes('official_programme_page') && structureGate.inc
 
 assert.ok(route.includes('const hasMultipleHostEvidence =') && route.includes('!hasMultipleHostEvidence'), 'Multiple-host claims require direct evidence listing more than one host');
 const providerStart = route.indexOf('function getAI()');
-const providerEnd = route.indexOf('function safeText', providerStart);
+const providerEnd = route.indexOf('function getWorkersAI', providerStart);
 assert.ok(providerStart >= 0 && providerEnd > providerStart, 'AI provider selection must be explicit');
 const providerConfig = route.slice(providerStart, providerEnd);
-assert.ok(providerConfig.includes('env.DEEPSEEK_API_KEY') && providerConfig.includes('process.env.DEEPSEEK_API_KEY'), 'DeepSeek key must be read from Worker Secrets or server environment');
-assert.ok(providerConfig.includes('env.AI') && providerConfig.includes('typeof env.AI.run') && route.includes('getWorkersAI'), 'Cloudflare Workers AI binding is available only as a secondary provider');
-assert.ok(route.includes("https://api.deepseek.com/chat/completions") && route.includes("model: DEEPSEEK_MODEL") && route.includes("response_format: { type: 'json_object' }"), 'DeepSeek analysis requests must use the chat-completions JSON mode');
-assert.ok(route.includes("provider: ai.kind === 'deepseek' ? 'deepseek' : 'cloudflare-workers-ai'") && route.includes("model: ai.kind === 'deepseek' ? DEEPSEEK_MODEL : TEXT_MODEL"), 'Successful analysis identifies the actual provider and model');
-assert.ok(route.includes("AI_DEEPSEEK_QUOTA_EXCEEDED") && route.includes("AI_DEEPSEEK_AUTH_FAILED") && route.includes("AI_DEEPSEEK_KEY_MISSING"), 'DeepSeek quota, key and authentication failures must be classified explicitly');
-assert.ok(route.includes('temporarilyUnavailable') && route.includes('getWorkersAI()') && route.includes('DeepSeek unavailable; using Cloudflare Workers AI fallback'), 'Workers AI fallback is restricted to genuine DeepSeek availability failures and is logged');
+assert.ok(providerConfig.includes('env.AI') && providerConfig.includes('typeof env.AI.run'), 'central text analysis must use the Cloudflare Workers AI binding directly');
+assert.ok(!/DEEPSEEK|deepseek|api\\.deepseek\\.com/.test(route), 'central programme analysis must not depend on DeepSeek or an external provider key');
+assert.ok(route.includes('ai.binding.run(TEXT_MODEL, input)'), 'all central narrative analysis requests must use the configured Workers AI text model');
+assert.ok(route.includes("provider: 'cloudflare-workers-ai'") && route.includes('model: TEXT_MODEL'), 'successful analysis must identify the single Workers AI provider and model');
+assert.ok(route.includes('AI_WORKERS_BINDING_MISSING') && route.includes('AI_WORKERS_AI_QUOTA_EXCEEDED') && route.includes('AI_WORKERS_AI_REQUEST_FAILED'), 'Workers AI binding, quota and request failures must be classified explicitly');
+assert.ok(route.includes('getWorkersAI()') && route.includes('vision.binding.run(VISION_MODEL'), 'the independent image-classification path must continue to use the Workers AI vision binding');
 assert.ok(!route.includes('buildRuleBasedAnalysis(fallbackCurrent)'), 'A deterministic checklist is never presented as an AI analysis');
 assert.match(route, /proposedFields/, 'the analysis must return independent field proposals separately from current-field reviews');
 assert.match(route, /fieldReviews همیشه آرایه خالی باشد/, 'the report preserves the established narrative structure instead of generating 13 filler rows');
