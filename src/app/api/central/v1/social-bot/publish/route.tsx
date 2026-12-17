@@ -151,10 +151,15 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   const [appLogoSource, orgLogoSource, fontResponse] = await Promise.all([
     loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
     loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
-    fetchStaticAsset('/fonts/Vazirmatn-Bold.ttf', baseUrl),
+    fetchStaticAsset('/fonts/social-cover-vazirmatn-bold-v1.ttf', baseUrl),
   ]);
   if (!fontResponse.ok) throw new Error('brand_font_unavailable');
-  const fontData = await fontResponse.arrayBuffer();
+  const fontBytes = new Uint8Array(await fontResponse.arrayBuffer());
+  const fontSignature = [...fontBytes.subarray(0, 4)].map(value => value.toString(16).padStart(2, '0')).join('');
+  if (fontSignature !== '00010000' && fontSignature !== '4f54544f' && fontSignature !== '74727565' && fontSignature !== '74797031') {
+    throw new Error('brand_font_invalid_opentype_signature:' + (fontSignature || 'empty'));
+  }
+  const fontData = fontBytes.buffer.slice(fontBytes.byteOffset, fontBytes.byteOffset + fontBytes.byteLength);
   // Social publishing always uses the official organisation identity,
   // not the separately configurable report-export logo.
   // Crop transparent PNG canvas padding before placing the marks: zero CSS gap alone

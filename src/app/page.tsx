@@ -7230,6 +7230,61 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     showToast('تصویر با تأیید دستی به گالری دکور اضافه شد.');
   };
 
+  // A human reviewer may approve a relevant, explicitly reusable discovery
+  // directly into the decor gallery without waiting for the visual classifier.
+  // This is a relevance approval only; source licence and attribution stay intact.
+  const approveDiscoveredDecorCandidate = async (candidate: PendingDecorCandidate) => {
+    if (checkingCandidate) return;
+    if (!candidate.discovered || candidate.licenseStatus !== 'reusable') {
+      showToast('این تصویر مجوز بازنشر تأییدشده ندارد؛ فقط پیش‌نمایش آن مجاز است.');
+      return;
+    }
+    if (imagesRef.current.length >= MAX_IMAGES) {
+      showToast('ظرفیت گالری دکور تکمیل است.');
+      return;
+    }
+    setCheckingCandidate(candidate.url);
+    try {
+      let imageReference = candidate.mediaRef || '';
+      if (!imageReference) {
+        const response = await fetchWithSessionRecovery('/api/central/v1/media/import-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({
+            url: candidate.url,
+            attribution: {
+              sourceUrl: candidate.sourceUrl,
+              license: candidate.license,
+              licenseUrl: candidate.licenseUrl,
+              creator: candidate.creator,
+              date: candidate.date,
+            },
+          }),
+          cache: 'no-store',
+        });
+        if (await confirmSessionExpiry(response)) return;
+        const payload = await response.json().catch(() => ({}));
+        imageReference = typeof payload.mediaUrl === 'string' && /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
+          ? payload.mediaUrl : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
+        if (!response.ok || !imageReference) throw new Error(payload.error || 'دریافت تصویر ناموفق بود');
+      }
+      const current = imagesRef.current;
+      if (!current.includes(imageReference)) {
+        const nextImages = [...current, imageReference];
+        imagesRef.current = nextImages;
+        onChange(nextImages);
+      }
+      setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
+      showToast('تصویر با تأیید شما به گالری دکور اضافه شد؛ منبع و مجوز آن نیز حفظ شد.');
+    } catch (error) {
+      setPendingCandidates((previous) => previous.map((item) => item.url === candidate.url
+        ? { ...item, status: 'needs_review', label: 'آمادهٔ تأیید دستی', details: error instanceof Error ? error.message : '' } : item));
+      showToast('افزودن تصویر تأییدشده ناموفق بود؛ نامزد در صف بررسی باقی ماند.');
+    } finally {
+      setCheckingCandidate('');
+    }
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -7415,9 +7470,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                     {candidate.mediaRef && candidate.status === 'program' && onMoveToProgramGallery && (
                       <button type="button" onClick={() => moveCandidateToProgramGallery(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(56,169,177,0.20)', color: '#d8ffff' }}>انتقال به تصاویر برنامه</button>
                     )}
-                    {candidate.mediaRef && candidate.status !== 'program' && candidate.status !== 'decor' &&
-                      (!candidate.discovered || candidate.licenseStatus === 'reusable') && (
-                        <button type="button" onClick={() => approveUncertainDecorCandidate(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>تأیید دستی به‌عنوان دکور</button>
+                    {candidate.discovered && candidate.licenseStatus === 'reusable' && candidate.status !== 'program' && candidate.status !== 'decor' && (
+                      <button type="button" onClick={() => approveDiscoveredDecorCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>
+                        {checkingCandidate === candidate.url ? 'در حال افزودن…' : 'تأیید و افزودن به دکور'}
+                      </button>
+                    )}
+                    {candidate.mediaRef && candidate.status !== 'program' && candidate.status !== 'decor' && !candidate.discovered && (
+                      <button type="button" onClick={() => approveUncertainDecorCandidate(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>تأیید دستی به‌عنوان دکور</button>
                     )}
                     <button type="button" onClick={() => setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url))} className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#ffd7df' }}>رد نامزد</button>
                   </div>
