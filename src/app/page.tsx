@@ -5965,7 +5965,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         updates[item.field] = proposedValue;
       }
     }
-    if (Object.keys(updates).length === 0) {
+    if (Object.keys(updates).length === 0 && Object.keys(keyCreditUpdates).length === 0) {
       showToast(categoryAmbiguous
         ? 'دسته‌بندی پیشنهادی مبهم است و چند گزینهٔ نزدیک دارد؛ هیچ تغییری اعمال نشد.'
         : categorySkipped
@@ -5981,7 +5981,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ...keyCreditUpdates,
       },
     } as TalkShow));
-    const appliedLabels = selectedItems.filter(item => Object.prototype.hasOwnProperty.call(updates, item.field))
+    const appliedLabels = selectedItems.filter(item => Object.prototype.hasOwnProperty.call(updates, item.field) ||
+      (item.field.startsWith('keyCredits.') && Object.prototype.hasOwnProperty.call(keyCreditUpdates, item.field.slice('keyCredits.'.length))))
       .map(item => item.label || item.field).join('، ');
     showToast('پیشنهادهای همین بخش به فیلدهای فرم منتقل شدند: ' + appliedLabels +
       (categoryCloseSuggestion ? '؛ عنوان پیشنهادی دقیقاً منطبق نبود و نزدیک‌ترین دستهٔ آرشیو «' + categoryCloseSuggestion + '» پیشنهاد شد.' : '') +
