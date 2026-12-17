@@ -51,7 +51,7 @@ assert.match(centralAssistant, /hasCentralPermission\(user, 'edit_shows'\)/, 'ce
 assert.match(centralAssistant, /smart_assistant_rate_limits/, 'central Smart Assistant must enforce a per-user D1 rate limit');
 assert.ok(centralAssistant.includes('saved?.deepSeekModel') && centralAssistant.includes("setting_key = 'ai_model_settings'"), 'central Smart Assistant must use the shared DeepSeek model selection');
 assert.match(centralAssistant, /evidenceFields\.has\(field\)/, 'central Smart Assistant must preserve field-level evidence validation');
-assert.match(centralAssistant, /api\.deepseek\.com\/chat\/completions/ && centralAssistant.includes("provider: 'deepseek'"), 'central Smart Assistant must use DeepSeek and report the actual model');
+assert.ok(centralAssistant.includes('api.deepseek.com/chat/completions') && centralAssistant.includes("provider: 'deepseek'"), 'central Smart Assistant must use DeepSeek and report the actual model');
 assert.doesNotMatch(centralAssistant, /@cf\/meta\/llama-3\.3-70b-instruct-fp8-fast|CLOUDFLARE_AI_API_TOKEN/, 'central Smart Assistant must not silently use the Llama fallback');
 assert.ok(centralAssistant.includes('AI_DEEPSEEK_QUOTA_EXCEEDED') && centralAssistant.includes('api.deepseek.com/chat/completions'), 'central Smart Assistant must report DeepSeek quota errors without provider fallback');
 assert.match(centralAssistant, /FIELD_EVIDENCE_TERMS/, 'decor and format evidence must be checked against field-specific vocabulary');
