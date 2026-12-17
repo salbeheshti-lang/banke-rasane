@@ -1777,10 +1777,13 @@ const server = Bun.serve({
           const normalizeStoredImageRef = value => {
             const raw = String(value || '').trim();
             if (!raw) return '';
-            if (/^data:image\\//i.test(raw)) return raw;
-            const embedded = raw.match(/(?:^|\\/)api\\/media\\/([0-9a-f-]{36})(?:$|[?#])/i)
-              || raw.match(/^([0-9a-f-]{36})$/i);
-            return embedded ? '/api/media/' + embedded[1] : raw;
+            if (raw.toLowerCase().startsWith('data:image/')) return raw;
+            const mediaMarker = '/api/media/';
+            const markerIndex = raw.toLowerCase().lastIndexOf(mediaMarker);
+            const embeddedId = markerIndex >= 0 ? raw.slice(markerIndex + mediaMarker.length).split(/[?#]/, 1)[0] : '';
+            const bareId = /^[0-9a-f-]{36}$/i.test(raw) ? raw : '';
+            const mediaId = /^[0-9a-f-]{36}$/i.test(embeddedId) ? embeddedId : bareId;
+            return mediaId ? '/api/media/' + mediaId : raw;
           };
           const keyedImage = normalizeStoredImageRef(show.image_key);
           const keyedImageCandidates = keyedImage
