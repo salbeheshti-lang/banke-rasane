@@ -5853,7 +5853,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     const sectionFields: Record<typeof section, string[]> = {
       content: ['name', 'descriptionFa', 'category', 'source', 'country'],
       format: ['format'],
-      decor: ['style', 'layout', 'elements', 'materials', 'colors', 'summary', 'operationalCapacity'],
+      decor: ['style', 'layout', 'elements', 'colors', 'decorSummary'],
     };
     const allowed = new Set(sectionFields[section]);
     const selectedItems = (programAnalysisPreview?.proposedFields || [])
@@ -6344,6 +6344,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           />
         </div>
 
+        <div>
+          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصه دکور</label>
+          <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} placeholder="توصیف مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
+        </div>
         <FormField label="عناصر دکور" value={form.elements || ''} onChange={v => setForm({ ...form, elements: v })} placeholder="مثلاً: plants, screens/monitors" />
         
         <FormField label="رنگ‌آمیزی" value={form.colors || ''} onChange={v => setForm({ ...form, colors: v })} placeholder="مثلاً: red, blue, white" />
@@ -6389,7 +6393,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         <div>
-          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصهٔ دکور</label>
+          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصه محتوایی برنامه</label>
           <textarea
             value={form.summary || ''}
             onChange={(e) => setForm({ ...form, summary: e.target.value })}
