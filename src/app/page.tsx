@@ -5807,7 +5807,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const productionAssessment = typeof result.productionAssessment === 'string' ? result.productionAssessment.trim() : '';
       const recommendations = Array.isArray(result.recommendations) ? result.recommendations.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
       const fieldReviews = Array.isArray(result.fieldReviews) ? result.fieldReviews : [];
-      const proposedFields = Array.isArray(result.proposedFields) ? result.proposedFields.filter((item: any) => item && typeof item.field === 'string' && typeof item.proposedValue === 'string' && item.proposedValue.trim() && Array.isArray(item.sourceUrls) && item.sourceUrls.length) : [];
+      const proposedFields = Array.isArray(result.proposedFields) ? result.proposedFields.filter((item: any) => item && typeof item.field === 'string' && typeof item.proposedValue === 'string' && item.proposedValue.trim() && ((Array.isArray(item.sourceUrls) && item.sourceUrls.length) || (Array.isArray(item.imageNumbers) && item.imageNumbers.length))) : [];
       setSelectedProgramProposalFields(proposedFields.map((item: any) => item.field));
       const warnings = Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
       const note = typeof result.note === 'string' ? result.note.trim() : '';
@@ -6152,7 +6152,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
                           <strong>{item.label}</strong>: {item.proposedValue}
                           <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
-                          <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>
+                          {item.sourceUrls?.length > 0 && <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>}
+                          {item.imageNumbers?.length > 0 && <div style={{ color: '#a7f3d0' }}>شواهد تصویری: تصویر شمارهٔ {item.imageNumbers.join('، ')}</div>}
                         </div>
                       ))}
                       <button type="button" onClick={() => applyProgramAnalysisSection('content')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای بخش محتوایی به فیلدهای مربوط</button>
@@ -6171,7 +6172,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
                           <strong>{item.label}</strong>: {item.proposedValue}
                           <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
-                          <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>
+                          {item.sourceUrls?.length > 0 && <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>}
+                          {item.imageNumbers?.length > 0 && <div style={{ color: '#a7f3d0' }}>شواهد تصویری: تصویر شمارهٔ {item.imageNumbers.join('، ')}</div>}
                         </div>
                       ))}
                       <button type="button" onClick={() => applyProgramAnalysisSection('format')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهاد ساختار به فیلد مربوط</button>
@@ -6197,7 +6199,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
                           <strong>{item.label}</strong>: {item.proposedValue}
                           <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
-                          <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>
+                          {item.sourceUrls?.length > 0 && <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>}
+                          {item.imageNumbers?.length > 0 && <div style={{ color: '#a7f3d0' }}>شواهد تصویری: تصویر شمارهٔ {item.imageNumbers.join('، ')}</div>}
                         </div>
                       ))}
                       <button type="button" onClick={() => applyProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای دکور به فیلدهای مربوط</button>
