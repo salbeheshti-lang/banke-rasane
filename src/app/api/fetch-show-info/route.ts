@@ -684,7 +684,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   if (candidates.length < 8) {
     const webQueries = [
       ...(imdbId ? ['"' + imdbId + '" "' + query + '" filming location interior set'] : []),
-      '"' + query + '" television studio set stage decor,
+      '"' + query + '" television studio set stage decor',
       '"' + query + '" studio audience set design',
       '"' + query + '" filming location castle interior rooms',
       '"' + query + '" production design set designer behind the scenes',
