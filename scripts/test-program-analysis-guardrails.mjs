@@ -49,7 +49,7 @@ assert.match(route, /Country of origin.*decorSummary/, 'the model is explicitly 
 assert.ok(route.includes("source?.topic === 'decor'") && route.includes('trustedDecorSourceDomains') && route.includes('isTrustedDecorSource'), 'only approved production-design, broadcaster and technical lighting sources may substantiate physical decor');
 assert.match(route, /filming location|real estate office|office|property|home/, 'documentary decor evidence includes programme workplaces, homes, properties and filming locations');
 assert.match(route, /برای دکور دو نوع شاهد مستقل مجاز است/, 'decor analysis may use verified image observations or direct statements from approved design sources');
-assert.match(route, /مقاله‌های بازسازی دکور در خانه، فروشگاه‌ها و پیشنهادهای سبک زندگی فقط الهام هستند/, 'lifestyle decor articles are inspiration and not factual evidence about the real programme set');
+assert.match(route, /مقاله‌های بازسازی دکور در خانه و گزارش‌های سبک زندگی از House Beautiful، Good Homes و Grazia فقط منابع الهام ثانویه‌اند/, 'lifestyle decor sources can only support explicitly low-confidence inspiration suggestions');
 assert.ok(route.includes('imageNumbers') && route.includes('decorImageAssessments') && route.includes('sharedImageTokens') && route.includes('textBacked'), 'each decor proposal must be grounded in a verified image or an approved text source');
 assert.match(route, /decorFieldEvidencePatterns/);
 assert.ok(route.includes('imageNumbers') && route.includes('sharedImageTokens') && route.includes('sharedTextTokens'), 'specific decor proposals require field-matched visual or documentary evidence');
