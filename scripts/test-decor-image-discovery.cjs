@@ -99,7 +99,7 @@ assert.match(page, /setDiscoveredDecorCandidates\(\{ scope:/, 'discovered decor 
 assert.match(page, /if \(validDecorCandidates\.length && !imageFailure\)/, 'candidate warnings remain separate from unrelated programme-artwork import failures');
 assert.match(page, /تصاویر پیدا‌شده فقط نامزد پژوهشی هستند/, 'unverified candidates must never be silently added to the permanent decor gallery');
 assert.match(page, /if \(info\.titleMismatch\)/, 'a mismatched IMDb identity must be reported before any source image is accepted');
-assert.match(page, /عکس دکور قابل‌استناد پیدا نشد/, 'a missing decor image is reported honestly instead of showing generic import success');
+assert.match(page, /اطلاعات اصلی سریع وارد شد؛ جست‌وجوی تصاویر دکور در پس‌زمینه ادامه دارد/, 'non-blocking decor discovery is clearly reported while core metadata is already available');
 assert.match(page, /decorSearchRequested === true/, 'analysis must refetch stale source context when decor discovery has not run');
 assert.match(page, /international_decor_image_candidate: 0/, 'assistant source context must retain decor image evidence before lower-priority snippets');
 assert.match(page, /sources\.sort\(\(a: any, b: any\) => sourceRank\(a\) - sourceRank\(b\)\)/, 'topic-based source priority must remain in force after structured evidence is appended');

@@ -6816,6 +6816,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             runtime: prev.runtime || info.duration || '',
             keyCredits: {
               cast: prev.keyCredits?.cast?.length ? prev.keyCredits.cast : String(info.actors || '').split(',').map((name: string) => name.trim()).filter(Boolean),
+              directors: prev.keyCredits?.directors || [],
               hosts: prev.keyCredits?.hosts || (Array.isArray(info.hosts) ? info.hosts : []),
             },
             imdb: prev.imdb || info.imdbUrl || '',
@@ -6844,6 +6845,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             runtime: prev.runtime || info.duration || '',
             keyCredits: {
               cast: prev.keyCredits?.cast?.length ? prev.keyCredits.cast : String(info.actors || '').split(',').map((name: string) => name.trim()).filter(Boolean),
+              directors: prev.keyCredits?.directors || [],
               hosts: prev.keyCredits?.hosts || (Array.isArray(info.hosts) ? info.hosts : []),
             },
             imdb: prev.imdb || info.imdbUrl || '',
