@@ -54,7 +54,7 @@ assert.ok(route.includes('imageNumbers') && route.includes('decorImageAssessment
 assert.match(route, /decorFieldEvidencePatterns/);
 assert.ok(route.includes('imageNumbers') && route.includes('sharedImageTokens') && route.includes('sharedTextTokens'), 'specific decor proposals require field-matched visual or documentary evidence');
 assert.ok(route.includes('const decorEvidenceTextPattern = /\\b(?:'), 'English decor evidence terms use actual regex word boundaries');
-assert.match(route, /const hasDecorEvidence = decorImageEvidence \|\| decorTextSources\.length > 0/, 'decor analysis accepts verified images or approved documentary design sources');
+assert.match(route, /const hasDecorEvidence = decorImageEvidence \|\| decorEvidenceSources\.length > 0/, 'decor analysis accepts verified images, approved documentary sources or explicitly-limited inspiration sources');
 assert.ok(route.includes("@cf/moondream/moondream3.1-9B-A2B") && route.includes('ai.binding.run(VISION_MODEL') && route.includes("task: 'query'"), 'decor photos are sent to a real Cloudflare Workers AI vision model');
 assert.ok(route.includes('resolveDecorImageInput') && route.includes('media_objects') && route.includes('presignB2'), 'vision analysis resolves only authenticated central media IDs or validated image data URLs');
 assert.ok(route.includes("task: 'caption'") && route.includes('caption_length: \'long\''), 'an empty visual query response gets one dedicated long-caption fallback');
