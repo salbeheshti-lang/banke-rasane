@@ -5522,7 +5522,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           url: sourceUrl,
           category: form.category,
           showName: lookupName,
-          isDecor: true,
+          isDecor: canAnalyzeDecor(form),
           // Search context is derived from existing form data; no manual decor tags are required.
           decorSearchContext: {
             format: form.format || '',
@@ -5633,6 +5633,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (updated.name && !updated.socialPost) {
         updated.socialPost = `🎬 ${updated.name}\n\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\n\n#بانک_رسانه #تاک_شو`;
       }
+      // Render direct source metadata immediately; structured AI enrichment below only fills remaining empty fields.
+      setForm(updated);
       // Use the entire international research bundle for a structured AI extraction pass.
       // Apply only evidence-backed proposals to empty fields; never change archive category
       // or operational capacity, and keep the existing decor-eligibility gate.
