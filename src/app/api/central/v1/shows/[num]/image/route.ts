@@ -78,12 +78,21 @@ export async function GET(request: Request, context: Context) {
     .bind(num).first<{ image_key: string; program_images: unknown; images: unknown }>();
   if (!show) return fail('برنامه پیدا نشد', 404);
 
+  const mediaReferenceId = (value: string): string => {
+    const trimmed = value.trim();
+    if (/^[0-9a-f-]{36}$/i.test(trimmed)) return trimmed;
+    try {
+      const segments = new URL(trimmed, request.url).pathname.split('/').filter(Boolean);
+      const apiIndex = segments.findIndex((segment, index) => segment === 'api' && segments[index + 1] === 'media');
+      const id = apiIndex >= 0 ? segments[apiIndex + 2] : '';
+      return /^[0-9a-f-]{36}$/i.test(id) ? id : '';
+    } catch { return ''; }
+  };
   const imageKey = String(show.image_key || '').trim();
   if (imageKey) {
     try {
-      const mediaPath = imageKey.match(/(?:^|\\/)api\\/media\\/([0-9a-f-]{36})(?:\\/)?(?:[?#].*)?$/i);
-      const bareMediaId = /^[0-9a-f-]{36}$/i.test(imageKey) ? imageKey : '';
-      const redirect = await mediaResponse(db, mediaPath?.[1] || bareMediaId || imageKey);
+      const mediaId = mediaReferenceId(imageKey);
+      const redirect = await mediaResponse(db, mediaId || imageKey);
       if (redirect) return redirect;
     } catch { return fail('دریافت تصویر از فضای رسانه ناموفق بود', 503); }
   }
@@ -94,12 +103,12 @@ export async function GET(request: Request, context: Context) {
     ...(kind === 'program' ? [] : parseArray(show.images).reverse()),
   ];
   for (const candidate of candidates) {
-    const mediaPath = candidate.match(/(?:^|\/)api\/media\/([0-9a-f-]{36})(?:\/)?(?:[?#].*)?$/i);
-    const bareMediaId = /^[0-9a-f-]{36}$/i.test(candidate) ? candidate : '';
-    if (mediaPath || bareMediaId) {
+    const mediaId = mediaReferenceId(candidate);
+    if (mediaId) {
       try {
-        const redirect = await mediaResponse(db, mediaPath?.[1] || bareMediaId);
+        const redirect = await mediaResponse(db, mediaId);
         if (redirect) return redirect;
+
       } catch { /* try the next explicitly stored candidate */ }
       continue;
     }
