@@ -919,7 +919,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   const queryKey = normalizeKey(query);
   let officialSiteUrl = '';
   let officialSiteDomain = '';
-  const knownOfficialDomains = ['bbc.co.uk', 'itv.com', 'channel4.com', 'channel5.com', 'sky.com', 'abc.com', 'cbs.com', 'nbc.com', 'fox.com', 'netflix.com', 'primevideo.com', 'amazon.com', 'disneyplus.com', 'hulu.com', 'tv3.ir', 'irib.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
+  const knownOfficialDomains = ['bbc.co.uk', 'itv.com', 'channel4.com', 'channel5.com', 'sky.com', 'abc.com', 'cbs.com', 'nbc.com', 'fox.com', 'netflix.com', 'primevideo.com', 'amazon.com', 'disneyplus.com', 'hulu.com'];
   const isOfficialDomain = (domain: string) => !!domain && (
     (!!officialSiteDomain && (domain === officialSiteDomain || domain.endsWith('.' + officialSiteDomain))) ||
     knownOfficialDomains.some(known => domain === known || domain.endsWith('.' + known))
@@ -1289,7 +1289,8 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
           const officialResult = queryIndex === 3 && isOfficialDomain(domain);
           if (queryIndex === 3 && !officialResult) return null;
-          if ((domain === 'ir' || domain.endsWith('.ir') || excludedDomainsForResearch(domain)) && !officialResult) return null;
+          // Iranian domains are excluded unconditionally, including broadcaster/official-domain matches.
+          if (domain === 'ir' || domain.endsWith('.ir') || excludedDomainsForResearch(domain)) return null;
           const normalizedEvidence = normalizeTitle(resultTitle + ' ' + snippet);
           if (!hasTitleMatch(normalizedEvidence)) return null;
           return {
@@ -1362,17 +1363,19 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   }));
   for (const page of inspectedPages) if (page) pushSource(page);
 
-  // Prefer sources whose page metadata was actually read over search-result
-  // snippets. This keeps the strongest evidence inside the assistant payload.
+  // Fill programme identity/content fields first. Decor research is a separate
+  // workflow and must not crowd cast, year, runtime, network, synopsis or format
+  // evidence out of the bounded assistant payload.
   const orderedSources = [
-    ...sources.filter(source => source.topic === 'decor' && source.type !== 'international_web_search'),
-    ...sources.filter(source => source.topic === 'format' && source.type !== 'international_web_search'),
+    ...sources.filter(source => source.topic !== 'decor' && source.type !== 'international_web_search' && source.type !== 'official_broadcaster_search'),
     ...sources.filter(source => source.topic === 'official' && source.type !== 'official_broadcaster_search'),
-    ...sources.filter(source => source.type !== 'international_web_search' && source.topic !== 'official'),
-    ...sources.filter(source => source.topic === 'decor' && source.type === 'international_web_search'),
-    ...sources.filter(source => source.topic === 'format' && source.type === 'international_web_search'),
-    ...sources.filter(source => source.topic === 'official' && source.type === 'official_broadcaster_search'),
+    ...sources.filter(source => source.topic === 'format' && source.type !== 'international_web_search'),
+    ...sources.filter(source => source.topic === 'general' && source.type !== 'international_web_search'),
     ...sources.filter(source => source.type === 'international_web_search' && source.topic === 'general'),
+    ...sources.filter(source => source.type === 'official_broadcaster_search'),
+    ...sources.filter(source => source.topic === 'format' && source.type === 'international_web_search'),
+    ...sources.filter(source => source.topic === 'decor' && source.type !== 'international_web_search'),
+    ...sources.filter(source => source.topic === 'decor' && source.type === 'international_web_search'),
   ];
   const prioritizedSources: any[] = [];
   const prioritizedUrls = new Set<string>();
