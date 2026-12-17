@@ -264,9 +264,8 @@ const FIELDS = [
   ['releaseYear', 'سال تولید'],
   ['runtime', 'مدت زمان هر قسمت'],
   ['broadcastStatus', 'وضعیت پخش'],
-  ['keyCredits.cast', 'بازیگران و شرکت‌کنندگان اصلی'],
-  ['keyCredits.directors', 'کارگردان'],
   ['keyCredits.hosts', 'مجری یا مجریان'],
+  ['keyCredits.cast', 'بازیگران و شرکت‌کنندگان اصلی'],
 ] as const;
 
 function getDeepSeekApiKey(): string {
@@ -972,8 +971,8 @@ export async function POST(request: NextRequest) {
       'برای هر فیلد قابل ارزیابی، تحلیل اختصاصی بده که نقش آن در محصول برنامه، ارتباط با یک فیلد دیگر، نقطه قوت و ابهام واقعی را روشن کند؛ متن فیلد را تکرار نکن.',
       'فقط مهم‌ترین ۳ تا ۵ اقدام مشخص و قابل توجیه را پیشنهاد بده. پیشنهاد کلی، تکراری یا مبتنی بر داده غایب ممنوع است.',
       'گزارش اصلی را به شکل یک ارزیابی حرفه‌ای و پیوسته در پنج بخش overview، identityAssessment، formatAssessment، coherenceAssessment و productionAssessment بنویس. از ساختن ردیف جداگانه برای تک‌تک فیلدها خودداری کن؛ fieldReviews همیشه آرایه خالی باشد. proposedFields خروجی جداگانه و مستقل برای تکمیل آرشیو است: ابتدا هویت برنامه را با منابع تطبیق بده و فقط فیلدهایی را پیشنهاد کن که برایشان شاهد کافی داری. مقدار فعلی فرم هرگز شاهد صحت یا مبنای پیشنهاد نیست؛ فقط برای مقایسه ثانویه استفاده می‌شود. فیلد خالی را فقط در صورت وجود منبع معتبر پیشنهاد بده و در نبود مدرک حدس نزن.',
-      'در proposedFields فقط این کلیدها را خروجی بده: name, descriptionFa, summary, topicTags, format, category, source, country, releaseYear, runtime, broadcastStatus, keyCredits.cast, keyCredits.directors, keyCredits.hosts, size, viewers, style, effects, layout, lighting, elements, materials, colors, decorSummary. ظرفیت بهره‌برداری هرگز توسط سامانه پیشنهاد یا تکمیل نشود و فقط ورود دستی کاربر است. برای فیلدهای محتوایی و هویتی sourceUrls فقط URL دقیق یکی از منابع پژوهشی ورودی باشد؛ برای فیلدهای دکور یا imageNumbers دقیق تصویر تأییدشده یا sourceUrls دقیق منبع متنی معتبر با topic=decor را بده. evidence باید روشن کند پیشنهاد بر مشاهده تصویر تکیه دارد یا بر گفتهٔ صریح منبع. منابع ژانر و خلاصه داستان هرگز شاهد دکور نیستند؛ مقاله‌های الهام‌بخش دکور خانگی هم شاهد واقعیت صحنه نیستند. مصالح دقیق و ابعاد را بدون مشاهده/سند مستقیم پیشنهاد نکن.',
-      'برای format، talk show یا interview فقط گونه کلی است؛ جزئیات ساختار و بخش‌های تکرارشونده را فقط از منابعی پیشنهاد بده که آن را توضیح می‌دهند. خلاصه دکور، سبک، چیدمان، عناصر و رنگ فقط از تصاویر تأییدشده و شماره تصویر مشخص پیشنهاد شوند؛ هیچ توصیف متنی از محل داستان یا لوکیشن ضبط را جایگزین مشاهده واقعی تصویر نکن. تفاوت فصل‌ها و دوره‌های تولید را در rationale ذکر کن. اطلاعات نامطمئن یا مربوط به برنامه هم‌نام را کنار بگذار.',
+      'در proposedFields فقط این کلیدها را خروجی بده: name, descriptionFa, summary, topicTags, format, category, source, country, releaseYear, runtime, broadcastStatus, keyCredits.hosts, keyCredits.cast, size, viewers, style, effects, layout, lighting, elements, materials, colors, decorSummary. ظرفیت بهره‌برداری هرگز توسط سامانه پیشنهاد یا تکمیل نشود و فقط ورود دستی کاربر است. برای فیلدهای محتوایی و هویتی sourceUrls فقط URL دقیق یکی از منابع پژوهشی ورودی باشد؛ برای فیلدهای دکور یا imageNumbers دقیق تصویر تأییدشده یا sourceUrls دقیق منبع متنی معتبر با topic=decor را بده. evidence باید روشن کند پیشنهاد بر مشاهده تصویر تکیه دارد یا بر گفتهٔ صریح منبع. منابع ژانر و خلاصه داستان هرگز شاهد دکور نیستند؛ مقاله‌های الهام‌بخش دکور خانگی هم شاهد واقعیت صحنه نیستند. مصالح دقیق و ابعاد را بدون مشاهده/سند مستقیم پیشنهاد نکن.',
+      'برای talk show، reality show، مسابقه، game show و قالب‌های مشابه، مجری/مجریان یا ارائه‌دهندگان چهرهٔ اصلی برنامه‌اند و باید قبل از cast بررسی و پیشنهاد شوند. برای این قالب‌ها بازیگران/شرکت‌کنندگان اولویت ندارند؛ فیلد cast را فقط وقتی پیشنهاد بده که نقش آن‌ها در هویت برنامه واقعاً محوری و صریحاً مستند باشد. هیچ‌گاه کارگردان را پیشنهاد نده. برای format، talk show یا interview فقط گونه کلی است؛ جزئیات ساختار و بخش‌های تکرارشونده را فقط از منابعی پیشنهاد بده که آن را توضیح می‌دهند. خلاصه دکور، سبک، چیدمان، عناصر و رنگ فقط از تصاویر تأییدشده و شماره تصویر مشخص پیشنهاد شوند؛ هیچ توصیف متنی از محل داستان یا لوکیشن ضبط را جایگزین مشاهده واقعی تصویر نکن. تفاوت فصل‌ها و دوره‌های تولید را در rationale ذکر کن. اطلاعات نامطمئن یا مربوط به برنامه هم‌نام را کنار بگذار.',
       'fieldReviews همیشه آرایه خالی باشد؛ گزارش نباید به جدول ممیزی ۱۳ فیلد تبدیل شود. هرگز پیشنهاد نده برای برنامه ساختار تکرارشونده، بخش ثابت یا مهمان اضافه «ایجاد» شود؛ دستیار فقط باید ساختار واقعیِ مستند را تحلیل کند. recommendations فقط شامل اقدام عملی و مستند برای اصلاح داده/ثبت/بهره‌برداری باشد؛ پیشنهادهای کلی مانند «ایجاد ساختار تکرارشونده»، «استفاده از مهمانان مختلف» یا «اطلاعات بیشتر لازم است» اقدام معتبر نیستند. اگر اقدام مشخصی از شواهد به دست نمی‌آید، آرایه خالی برگردان.',
       'خروجی فقط JSON معتبر و فارسی روان باشد. کلیدها دقیقاً مطابق قالب باشند. confidence فقط یکی از high, medium, low باشد. fieldReviews باید آرایه خالی باشد. پیشنهادها فقط برای اصلاحی باشند که با شواهد موجود قابل اعمال است؛ در غیر این صورت آرایه خالی.',
       'قالب: {"overview":"جمع‌بندی ارزیابی کلی","identityAssessment":"تحلیل محتوایی و هویت برنامه","formatAssessment":"ارزیابی فرمت و ساختار برنامه","coherenceAssessment":"انسجام و تناقض‌های میان اطلاعات","productionAssessment":"تحلیل جداگانه مستندات محیط/لوکیشن برنامه و مشاهدات بصری تصاویر؛ خطای تصویر مانع تحلیل مستندات نیست و فقط در نبود هر دو نوع شاهد رشته خالی","proposedFields":[{"field":"format","proposedValue":"...","rationale":"...","evidence":"...","sourceUrls":["URL دقیق منبع ورودی"],"confidence":"medium"}],"fieldReviews":[],"recommendations":["اقدام مشخص و مستند"],"warnings":["..."]}.',
@@ -1064,9 +1063,8 @@ export async function POST(request: NextRequest) {
       { field: 'broadcastStatus', pattern: /^(?:Status|Broadcast status):\s*/i, label: 'وضعیت پخش' },
       { field: 'country', pattern: /^(?:Country of origin|Country):\s*/i, label: 'کشور مبدأ' },
       { field: 'source', pattern: /^(?:Network|Network\/platform|Broadcaster):\s*/i, label: 'شبکه یا منبع پخش' },
-      { field: 'keyCredits.cast', pattern: /^(?:Actors|Cast|Participants):\s*/i, label: 'بازیگران و شرکت‌کنندگان اصلی' },
-      { field: 'keyCredits.directors', pattern: /^(?:Director|Directors):\s*/i, label: 'کارگردان' },
       { field: 'keyCredits.hosts', pattern: /^(?:Host|Hosts|Presenter|Presenters):\s*/i, label: 'مجری یا مجریان' },
+      { field: 'keyCredits.cast', pattern: /^(?:Actors|Cast|Participants):\s*/i, label: 'بازیگران و شرکت‌کنندگان اصلی' },
     ];
     for (const definition of structuredDefinitions) {
       const currentValue = readCurrentField(definition.field);
@@ -1086,6 +1084,14 @@ export async function POST(request: NextRequest) {
         chosenSource = researchSources.find((source: any) => source.type === 'tv_catalogue');
         evidenceLine = 'Status from exact IMDb-matched TV catalogue: ' + researchFacts.tvmazeStatus;
         proposedValue = String(researchFacts.tvmazeStatus);
+      } else if (definition.field === 'keyCredits.hosts' && researchFacts.tvmazeHosts) {
+        chosenSource = researchSources.find((source: any) => source.type === 'tv_catalogue' && /Host:/i.test(String(source.text || '')));
+        evidenceLine = 'Host/Presenter roles from exact IMDb-matched TV catalogue: ' + researchFacts.tvmazeHosts;
+        proposedValue = String(researchFacts.tvmazeHosts);
+      } else if (definition.field === 'keyCredits.cast' && researchFacts.tvmazeCast && !/talk|reality|competition|game.?show|contest|تاک.?شو|رئالیتی|مسابقه|مصاحبه|گفت.?وگو/i.test(String(researchFacts.tvmazeType || '') + ' ' + String(researchFacts.tvmazeGenres || '') + ' ' + String(readCurrentField('format') || ''))) {
+        chosenSource = researchSources.find((source: any) => source.type === 'tv_catalogue' && /Cast:/i.test(String(source.text || '')));
+        evidenceLine = 'Cast from exact IMDb-matched TV catalogue: ' + researchFacts.tvmazeCast;
+        proposedValue = String(researchFacts.tvmazeCast);
       }
       if (!chosenSource) {
         for (const source of researchSources) {
