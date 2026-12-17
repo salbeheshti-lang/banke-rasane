@@ -1646,6 +1646,9 @@ export async function POST(request: NextRequest) {
       topics: Array.isArray(rawDecorSearchContext.topics)
         ? rawDecorSearchContext.topics.slice(0, 16).map((value: unknown) => String(value || '').slice(0, 80)).filter(Boolean)
         : [],
+      titleAliases: Array.isArray(rawDecorSearchContext.titleAliases)
+        ? [...new Set(rawDecorSearchContext.titleAliases.map((value: unknown) => cleanQuery(String(value || '')).slice(0, 180)).filter((value: string) => value.length >= 2))].slice(0, 5)
+        : [],
       decorDetails: String(rawDecorSearchContext.decorDetails || '').slice(0, 400),
     };
     const isDecor = typeof explicitIsDecor === 'boolean'
