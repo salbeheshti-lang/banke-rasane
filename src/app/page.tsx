@@ -5554,6 +5554,34 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       if (info.country && !updated.country) updated.country = info.country;
       if (info.country && updated.summary && normalizeComparableText(updated.summary) === normalizeComparableText(info.country)) updated.summary = '';
+      // Import complete date spans (e.g. 2010–2018 or 2010–اکنون), not just
+      // the first year. Keep curated values untouched.
+      const rawYearSpan = Array.isArray(info.years) ? info.years.join('، ') : String(info.year || info.releaseYear || '').trim();
+      if (rawYearSpan && !updated.releaseYear) {
+        const cleanedYearSpan = rawYearSpan.replace(/[–—]/g, '-').replace(/\\s*[-/]\\s*/g, '–').replace(/\\b(present|current|ongoing|now)\\b/ig, 'اکنون');
+        const yearMatch = cleanedYearSpan.match(/\\b(19|20)\\d{2}\\b(?:–(?:\\b(19|20)\\d{2}\\b|اکنون))?/);
+        if (yearMatch) {
+          const ongoing = /\\b(?:running|returning series|in production|ongoing)\\b/i.test(String(info.status || info.broadcastStatus || ''));
+          updated.releaseYear = yearMatch[0].endsWith('–') ? yearMatch[0] + 'اکنون' :
+            (yearMatch[0].match(/–/) && /–$/.test(yearMatch[0]) ? yearMatch[0] + 'اکنون' :
+              (ongoing && /^\\d{4}$/.test(yearMatch[0]) ? yearMatch[0] + '–اکنون' : yearMatch[0]));
+        }
+      }
+      if (info.runtime && !updated.runtime) updated.runtime = String(info.runtime).trim();
+      if (info.broadcastStatus && !updated.broadcastStatus) updated.broadcastStatus = String(info.broadcastStatus).trim();
+      if (info.status && !updated.broadcastStatus) updated.broadcastStatus = String(info.status).trim();
+      const splitCredits = (value: unknown): string[] => Array.isArray(value)
+        ? value.map((item) => String(item || '').trim()).filter(Boolean)
+        : typeof value === 'string' ? value.split(/\\s*,\\s*|\\s*;\\s*|\\s*\\|\\s*/).map((item) => item.trim()).filter(Boolean) : [];
+      const currentCredits = updated.keyCredits || { cast: [], directors: [], hosts: [] };
+      const incomingCast = splitCredits(info.actors || info.cast);
+      const incomingDirectors = splitCredits(info.director || info.directors);
+      const incomingHosts = splitCredits(info.host || info.hosts || info.presenter || info.presenters);
+      updated.keyCredits = {
+        cast: currentCredits.cast?.length ? currentCredits.cast : incomingCast,
+        directors: currentCredits.directors?.length ? currentCredits.directors : incomingDirectors,
+        hosts: currentCredits.hosts?.length ? currentCredits.hosts : incomingHosts,
+      };
       if (info.format) updated.isFilm = Boolean(info.isFilm);
       // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
