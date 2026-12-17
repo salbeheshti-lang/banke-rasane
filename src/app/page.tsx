@@ -6203,6 +6203,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           </div>
           {canManageCapacity && (
           <div>
+          <ProgramAIEngineStatus />
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -6211,7 +6212,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               className="px-4 py-2 rounded-xl text-sm font-bold"
               style={{ background: 'rgba(16,185,129,0.16)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.42)', opacity: programAnalysisLoading ? 0.6 : 1 }}
             >
-              {programAnalysisLoading ? '⏳ در حال تحلیل اطلاعات برنامه…' : '✦ تحلیل هوشمند برنامه'}
+              {programAnalysisLoading ? '⏳ در حال تحلیل متن و تصاویر برنامه…' : '✦ اجرای تحلیل متن و دکور با موتورهای مشخص‌شده'}
             </button>
             <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>یک تحلیل یکپارچه بر پایه اطلاعات فرم و منابع معتبر؛ افزودن عکس به‌تنهایی تحلیل را اجرا نمی‌کند و نتیجه فقط با تأیید شما ثبت می‌شود.</span>
           </div>
@@ -6821,6 +6822,44 @@ function FormSelect({ label, value, onChange, options }: {
           <option key={o.value} value={o.value} style={{ background: '#07372f', color: '#f0fdf4' }}>{o.label}</option>
         ))}
       </select>
+    </div>
+  );
+}
+
+
+// Shows the exact shared providers selected by the manager before an analysis starts.
+function ProgramAIEngineStatus() {
+  const [settings, setSettings] = useState<{ deepSeekModel?: string; visionProvider?: string; fallbackMode?: string } | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    fetch('/api/central/v1/settings/ai', { headers: authHeaders(), cache: 'no-store' })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'settings unavailable');
+        if (active) setSettings(data);
+      })
+      .catch(() => { if (active) setLoadError(true); });
+    return () => { active = false; };
+  }, []);
+  const textModel = settings?.deepSeekModel === 'deepseek-flash' ? 'DeepSeek V4.1 Flash' : 'DeepSeek V4 Pro';
+  const visionModel = settings?.visionProvider === 'workers-ai'
+    ? 'Cloudflare Workers AI — Mistral Small 3.1 24B'
+    : 'DeepSeek Flash Vision';
+  return (
+    <div className="mt-3 rounded-xl p-3 space-y-1" style={{ background: 'rgba(0,0,0,0.18)', border: '1px solid rgba(56,169,177,0.28)' }}>
+      <div className="text-xs font-bold" style={{ color: '#99f6e4' }}>موتورهای فعال این تحلیل</div>
+      {loadError || !settings ? (
+        <p className="text-[11px]" style={{ color: '#fcdba5' }}>تنظیمات موتور در دسترس نیست؛ پیش از تحلیل، اتصال تنظیمات هوش مصنوعی را بررسی کنید. نام موتور حدس زده نمی‌شود.</p>
+      ) : (
+        <>
+          <p className="text-[11px]" style={{ color: '#f0fdf4' }}>تحلیل متن و ساختار: <strong>{textModel}</strong></p>
+          <p className="text-[11px]" style={{ color: '#f0fdf4' }}>تحلیل تصویری دکور: <strong>{visionModel}</strong> <span style={{ color: 'rgba(240,253,244,0.65)' }}>(در صورت وجود تصویر دکور)</span></p>
+          <p className="text-[11px]" style={{ color: settings.fallbackMode === 'workers-ai' ? '#fcdba5' : 'rgba(240,253,244,0.65)' }}>
+            جایگزینی خودکار متن: {settings.fallbackMode === 'workers-ai' ? 'فعال — Cloudflare Llama 3.3 70B' : 'خاموش — در خطای DeepSeek فقط پیام خطا نمایش داده می‌شود'}
+          </p>
+        </>
+      )}
     </div>
   );
 }
