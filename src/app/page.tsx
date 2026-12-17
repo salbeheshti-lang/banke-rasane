@@ -5285,7 +5285,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     productionAssessment: string;
     recommendations: string[];
     fieldReviews: Array<{ field: string; label: string; analysis: string; strengths: string[]; issues: string[]; confidence: string; suggestion: string }>;
-    proposedFields: Array<{ field: string; label: string; proposedValue: string; rationale: string; evidence: string; sourceUrls: string[]; confidence: string }>;
+    proposedFields: Array<{ field: string; label: string; proposedValue: string; rationale: string; evidence: string; sourceUrls: string[]; imageNumbers?: number[]; confidence: string }>;
     suggestions: Record<string, string>;
     warnings: string[];
     note: string;
@@ -5293,6 +5293,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   } | null>(null);
 
   const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
+  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string }> } | null>(null);
   const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
 
 
@@ -5668,8 +5669,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const decorCandidates = Array.isArray(info.decorImages)
         ? info.decorImages
         : (info.decorImage ? [{ url: info.decorImage }] : []);
-      if (decorCandidates.length && !imageFailure) {
-        imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند و ممکن است عکس چهره، صحنه داستانی یا تبلیغاتی باشند؛ برای جلوگیری از ثبت دکور اشتباه، به گالری اضافه نشدند. تصویر واقعی دکور را پس از بررسی دستی انتخاب کنید.';
+      const validDecorCandidates = decorCandidates
+        .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+        .map((item: any) => ({ url: item.url, sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '', description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '' }));
+      setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new') + ':' + String(updated.name || form.name || ''), items: validDecorCandidates });
+      if (validDecorCandidates.length && !imageFailure) {
+        imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ در صف بررسی گالری دکور قرار گرفتند و تا تأیید بینایی یا تأیید دستی وارد گالری نمی‌شوند.';
       }
 
       if (imageFailure) {
@@ -5807,7 +5812,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const productionAssessment = typeof result.productionAssessment === 'string' ? result.productionAssessment.trim() : '';
       const recommendations = Array.isArray(result.recommendations) ? result.recommendations.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
       const fieldReviews = Array.isArray(result.fieldReviews) ? result.fieldReviews : [];
-      const proposedFields = Array.isArray(result.proposedFields) ? result.proposedFields.filter((item: any) => item && typeof item.field === 'string' && typeof item.proposedValue === 'string' && item.proposedValue.trim() && Array.isArray(item.sourceUrls) && item.sourceUrls.length) : [];
+      const proposedFields = Array.isArray(result.proposedFields) ? result.proposedFields.filter((item: any) => item && typeof item.field === 'string' && typeof item.proposedValue === 'string' && item.proposedValue.trim() && ((Array.isArray(item.sourceUrls) && item.sourceUrls.length) || (Array.isArray(item.imageNumbers) && item.imageNumbers.length))) : [];
       setSelectedProgramProposalFields(proposedFields.map((item: any) => item.field));
       const warnings = Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
       const note = typeof result.note === 'string' ? result.note.trim() : '';
@@ -5871,36 +5876,79 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
     const updates: Record<string, string> = {};
     let categorySkipped = false;
+    let categoryCloseSuggestion = '';
+    let categoryAmbiguous = false;
     for (const item of selectedItems) {
       let proposedValue = item.proposedValue.trim();
       if (item.field === 'category') {
-        const proposedCategory = normalizeComparableText(cleanReportCategory(proposedValue));
-        const matchingGenres = genres.filter((genre: any) => {
+        const normalizeGenreCategory = (value: unknown) => normalizeComparableText(cleanReportCategory(value || ''))
+          .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[ۀة]/g, 'ه').replace(/[‌‍﻿]/g, ' ');
+        const proposedCategory = normalizeGenreCategory(proposedValue);
+        // The form's genre list can be filtered or loaded from a partial remote
+        // response. Resolve against both the active list and the canonical
+        // archive catalogue, then deduplicate aliases by canonical category.
+        const genreCatalog = [...genres, ...GENRES].filter((genre: any) => !genre.legacyOnly);
+        const matchingByCanonical = new Map<string, any>();
+        for (const genre of genreCatalog) {
+          const canonical = normalizeGenreCategory(genre.nameFa || genre.name || '');
           const candidates = [genre.nameFa, genre.name, ...(Array.isArray(genre.aliases) ? genre.aliases : [])]
-            .map(value => normalizeComparableText(cleanReportCategory(value || ''))).filter(Boolean);
-          const canonical = normalizeComparableText(cleanReportCategory(genre.nameFa || ''));
-          return candidates.includes(proposedCategory) || (proposedCategory.length >= 3 && canonical.includes(proposedCategory));
-        });
-        const matchingGenre = matchingGenres.length === 1 ? matchingGenres[0] : null;
-        if (!matchingGenre) {
+            .map(normalizeGenreCategory).filter(Boolean);
+          if (canonical && candidates.includes(proposedCategory)) matchingByCanonical.set(canonical, genre);
+        }
+        const matchingGenres = [...matchingByCanonical.values()];
+        let matchingGenre = matchingGenres.length === 1 ? matchingGenres[0] : null;
+        if (!matchingGenre && matchingGenres.length > 1) {
+          categoryAmbiguous = true;
           categorySkipped = true;
           continue;
+        }
+        if (!matchingGenre) {
+          const canonicalOptions = [...new Map<string, any>(genreCatalog
+            .map((genre: any): [string, any] => [normalizeGenreCategory(genre.nameFa || genre.name || ''), genre])
+            .filter(([key]) => !!key)).values()];
+          const tokenSet = (value: string) => new Set(value.split(' ').filter((token) => token.length > 1));
+          const proposalTokens = tokenSet(proposedCategory);
+          const ranked = canonicalOptions.map((genre: any) => {
+            const canonical = normalizeGenreCategory(genre.nameFa || genre.name || '');
+            const candidates = [canonical, ...(Array.isArray(genre.aliases) ? genre.aliases.map(normalizeGenreCategory) : [])].filter(Boolean);
+            const score = Math.max(0, ...candidates.map((candidate: string) => {
+              const tokens = tokenSet(candidate);
+              const intersection = [...proposalTokens].filter((token) => tokens.has(token)).length;
+              const union = new Set([...proposalTokens, ...tokens]).size || 1;
+              const overlap = intersection / union;
+              const prefix = candidate.startsWith(proposedCategory) || proposedCategory.startsWith(candidate);
+              const lengthRatio = Math.min(candidate.length, proposedCategory.length) / Math.max(candidate.length, proposedCategory.length, 1);
+              return prefix && lengthRatio >= 0.72 ? Math.max(overlap, 0.74) : overlap;
+            }));
+            return { genre, score };
+          }).sort((a: any, b: any) => b.score - a.score);
+          if (ranked[0]?.score >= 0.72 && (!ranked[1] || ranked[0].score - ranked[1].score >= 0.12)) {
+            matchingGenre = ranked[0].genre;
+            categoryCloseSuggestion = matchingGenre.nameFa;
+          } else {
+            categorySkipped = true;
+            categoryAmbiguous = ranked[0]?.score >= 0.55;
+            continue;
+          }
         }
         proposedValue = matchingGenre.nameFa;
       }
       updates[item.field] = proposedValue;
     }
     if (Object.keys(updates).length === 0) {
-      showToast(categorySkipped
-        ? 'دسته‌بندی پیشنهادی با هیچ‌یک از دسته‌بندی‌های موجود آرشیو منطبق نیست؛ هیچ تغییری اعمال نشد.'
-        : 'هیچ پیشنهاد قابل اعمالی باقی نماند؛ فرم بدون تغییر ماند.');
+      showToast(categoryAmbiguous
+        ? 'دسته‌بندی پیشنهادی مبهم است و چند گزینهٔ نزدیک دارد؛ هیچ تغییری اعمال نشد.'
+        : categorySkipped
+          ? 'هیچ دسته‌بندی مناسبی در آرشیو پیدا نشد؛ هیچ تغییری اعمال نشد.'
+          : 'هیچ پیشنهاد قابل اعمالی باقی نماند؛ فرم بدون تغییر ماند.');
       return;
     }
     setForm(current => ({ ...current, ...updates } as TalkShow));
     const appliedLabels = selectedItems.filter(item => Object.prototype.hasOwnProperty.call(updates, item.field))
       .map(item => item.label || item.field).join('، ');
     showToast('پیشنهادهای همین بخش به فیلدهای فرم منتقل شدند: ' + appliedLabels +
-      (categorySkipped ? '؛ دسته‌بندی به دلیل نبود تطبیق دقیق اعمال نشد.' : '') +
+      (categoryCloseSuggestion ? '؛ عنوان پیشنهادی دقیقاً منطبق نبود و نزدیک‌ترین دستهٔ آرشیو «' + categoryCloseSuggestion + '» پیشنهاد شد.' : '') +
+      (categorySkipped ? (categoryAmbiguous ? '؛ دسته‌بندی مبهم بود و اعمال نشد.' : '؛ دسته‌بندی مناسبی پیدا نشد و اعمال نشد.') : '') +
       '. برای ثبت در آرشیو، ذخیره برنامه را بزنید.');
   };
 
@@ -6109,7 +6157,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
                           <strong>{item.label}</strong>: {item.proposedValue}
                           <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
-                          <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>
+                          {item.sourceUrls?.length > 0 && <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>}
+                          {(item.imageNumbers?.length || 0) > 0 && <div style={{ color: '#a7f3d0' }}>شواهد تصویری: تصویر شمارهٔ {item.imageNumbers?.join('، ')}</div>}
                         </div>
                       ))}
                       <button type="button" onClick={() => applyProgramAnalysisSection('content')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای بخش محتوایی به فیلدهای مربوط</button>
@@ -6128,7 +6177,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
                           <strong>{item.label}</strong>: {item.proposedValue}
                           <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
-                          <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>
+                          {item.sourceUrls?.length > 0 && <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>}
+                          {(item.imageNumbers?.length || 0) > 0 && <div style={{ color: '#a7f3d0' }}>شواهد تصویری: تصویر شمارهٔ {item.imageNumbers?.join('، ')}</div>}
                         </div>
                       ))}
                       <button type="button" onClick={() => applyProgramAnalysisSection('format')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهاد ساختار به فیلد مربوط</button>
@@ -6154,7 +6204,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
                           <strong>{item.label}</strong>: {item.proposedValue}
                           <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
-                          <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>
+                          {item.sourceUrls?.length > 0 && <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>}
+                          {(item.imageNumbers?.length || 0) > 0 && <div style={{ color: '#a7f3d0' }}>شواهد تصویری: تصویر شمارهٔ {item.imageNumbers?.join('، ')}</div>}
                         </div>
                       ))}
                       <button type="button" onClick={() => applyProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای دکور به فیلدهای مربوط</button>
@@ -6430,8 +6481,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         {/* Multi-image upload section — up to 8 images per show */}
         <ImageGalleryEditor
+          key={String(editingShow?.num ?? 'new') + ':' + String(form.name || '') + ':' + (discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') + ':' + String(form.name || '') ? discoveredDecorCandidates.items.map((item) => item.url).join('|') : '')}
           title="تصاویر دکور و استودیو"
           imageKind="decor"
+          discoveredCandidates={discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') + ':' + String(form.name || '') ? discoveredDecorCandidates.items : []}
           images={form.images || []}
           onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
           programLogo={form.programLogo || ''}
@@ -6439,6 +6492,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showToast={showToast}
           showName={form.name || ''}
           category={form.category || ''}
+          onMoveToProgramGallery={(imageReference) => {
+            const current = form.programImages || [];
+            if (current.includes(imageReference)) return true;
+            if (current.length >= 8) {
+              showToast('گالری تصاویر برنامه پر است؛ ابتدا یک تصویر را حذف کنید.');
+              return false;
+            }
+            setForm((prev) => ({ ...prev, programImages: [...(prev.programImages || []), imageReference] }));
+            return true;
+          }}
           onMetadata={(info) => setForm((prev) => ({
             ...prev,
             name: prev.name || info.title || '',
@@ -6677,7 +6740,7 @@ function FormSelect({ label, value, onChange, options }: {
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata, onMoveToProgramGallery, discoveredCandidates = [] }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
@@ -6689,10 +6752,14 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   showName?: string;
   category?: string;
   onMetadata?: (info: Record<string, string>) => void;
+  onMoveToProgramGallery?: (imageReference: string) => boolean;
+  discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string }>;
 }) {
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
+  const [pendingCandidates, setPendingCandidates] = useState<Array<{ url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; status?: string; label?: string; details?: string }>>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ url: item.url, sourceUrl: item.sourceUrl, sourceDescription: item.description, discovered: true, status: 'pending', label: 'نیازمند بررسی' })).slice(0, 24) : []);
+  const [checkingCandidate, setCheckingCandidate] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Keep a ref to the latest images array so async FileReader callbacks always see current state
   const imagesRef = useRef<string[]>(images);
@@ -6712,9 +6779,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       return;
     }
     if (trimmed.startsWith('data:image/')) {
-      onChange([...images, trimmed]);
+      if (imageKind === 'decor') {
+        await classifyDecorImage(trimmed, trimmed);
+      } else {
+        onChange([...images, trimmed]);
+        showToast(`✓ تصویر اضافه شد (${(images.length + 1).toLocaleString('fa-IR')} از ${MAX_IMAGES.toLocaleString('fa-IR')})`);
+      }
       setUrlInput('');
-      showToast(`✓ تصویر اضافه شد (${(images.length + 1).toLocaleString('fa-IR')} از ${MAX_IMAGES.toLocaleString('fa-IR')})`);
       return;
     }
 
@@ -6722,6 +6793,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     try {
       let sourceUrl = trimmed;
       let gallerySourceUrls: string[] = [];
+      let gallerySourceMetadata: Array<{ url: string; sourceUrl: string; description: string }> = [];
       // Page URLs can also enrich programme metadata. Merge only empty fields,
       // then import all verified decor candidates into the selected gallery.
       if (!trimmed.startsWith('data:image/')) {
@@ -6738,9 +6810,14 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
             const info = infoPayload.info as Record<string, any>;
             onMetadata?.(info as Record<string, string>);
             if (imageKind === 'decor' && Array.isArray(info.decorImages)) {
-              gallerySourceUrls = info.decorImages
-                .map((item: any) => typeof item?.url === 'string' ? item.url : '')
-                .filter((value: string) => /^https:\/\//i.test(value));
+              gallerySourceMetadata = info.decorImages
+                .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+                .map((item: any) => ({
+                  url: item.url,
+                  sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+                  description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+                }));
+              gallerySourceUrls = gallerySourceMetadata.map((item) => item.url);
             }
             // Decor mode must never fall back to IMDb/Wikipedia page artwork.
             // Only explicitly resolved decor candidates are eligible for this gallery.
@@ -6792,30 +6869,19 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         }
         return { imageReference: mediaUrl || dataUrl };
       };
-      if (gallerySourceUrls.length > 1) {
-        const currentImages = imagesRef.current;
-        let nextImages = [...currentImages];
-        let addedCount = 0;
-        for (const candidateUrl of gallerySourceUrls) {
-          if (nextImages.length >= MAX_IMAGES) break;
-          try {
-            const outcome = await importViaUrl(candidateUrl);
-            if (outcome.stopped) return;
-            if (outcome.imageReference && !nextImages.includes(outcome.imageReference)) {
-              nextImages = [...nextImages, outcome.imageReference];
-              addedCount++;
-            }
-          } catch {
-            // Keep successfully imported candidates; continue with the rest.
-          }
-        }
-        if (addedCount) {
-          onChange(nextImages);
-          setUrlInput('');
-          showToast('✓ ' + addedCount.toLocaleString('fa-IR') + ' تصویر دکور دریافت شد (' + nextImages.length.toLocaleString('fa-IR') + ' از ' + MAX_IMAGES.toLocaleString('fa-IR') + ')');
-        } else {
-          showToast('تصویر جدیدی اضافه نشد؛ ممکن است تصاویر تکراری باشند یا سقف ۸ تصویر تکمیل شده باشد.');
-        }
+      if (gallerySourceUrls.length) {
+        // Search results are only candidates. Never persist them in the decor
+        // gallery until the vision classifier confirms the image or an operator
+        // explicitly approves an uncertain result.
+        setPendingCandidates((previous) => {
+          const known = new Set(previous.map((item) => item.url));
+          return [...previous, ...gallerySourceUrls.filter((url) => !known.has(url)).map((url) => {
+            const metadata = gallerySourceMetadata.find((item) => item.url === url);
+            return { url, sourceUrl: metadata?.sourceUrl, sourceDescription: metadata?.description, discovered: true, status: 'pending', label: 'نیازمند بررسی' };
+          })].slice(0, 24);
+        });
+        setUrlInput('');
+        showToast('تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ هنوز وارد گالری دکور نشده‌اند. برای هر تصویر بررسی نوع را اجرا کنید.');
         return;
       }
       let importOutcome = await importViaUrl(sourceUrl);
@@ -6835,6 +6901,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         return;
       }
       const result = { imageReference: importOutcome.imageReference };
+      if (imageKind === 'decor') {
+        await classifyDecorImage(result.imageReference, trimmed);
+        setUrlInput('');
+        return;
+      }
       if (images.length >= MAX_IMAGES) {
         showToast(`حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')} تصویر مجاز است`);
         return;
@@ -6851,6 +6922,109 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     } finally {
       setImportingUrl(false);
     }
+  };
+
+  const classifyDecorImage = async (imageReference: string, sourceUrl: string, sourceContext?: { sourceUrl?: string; description?: string }) => {
+    try {
+      const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ action: 'classify-image', imageReference, showName, category, sourceContext }),
+        cache: 'no-store',
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'بررسی نوع تصویر ناموفق بود');
+      if (payload.classification === 'decor') {
+        const current = imagesRef.current;
+        if (current.length >= MAX_IMAGES) {
+          setPendingCandidates((previous) => previous.map((item) => item.url === sourceUrl
+            ? { ...item, mediaRef: imageReference, status: 'approved', label: 'دکور تأیید شد', details: payload.description || '' } : item));
+          showToast('تصویر دکور تأیید شد، اما ظرفیت گالری پر است.');
+          return;
+        }
+        if (!current.includes(imageReference)) {
+          const nextImages = [...current, imageReference];
+          imagesRef.current = nextImages;
+          onChange(nextImages);
+        }
+        setPendingCandidates((previous) => previous.filter((item) => item.url !== sourceUrl));
+        showToast('تصویر با شواهد بصری به‌عنوان دکور همین برنامه تأیید و به گالری دکور اضافه شد.');
+        return;
+      }
+      const label = payload.label || (payload.classification === 'program' ? 'تصویر برنامه' : 'نیازمند تأیید');
+      setPendingCandidates((previous) => {
+        const exists = previous.some((item) => item.url === sourceUrl);
+        const next = exists
+          ? previous.map((item) => item.url === sourceUrl ? { ...item, mediaRef: imageReference, status: payload.classification || 'needs_review', label, details: payload.description || '' } : item)
+          : [...previous, { url: sourceUrl, mediaRef: imageReference, discovered: !!sourceContext, sourceUrl: sourceContext?.sourceUrl, sourceDescription: sourceContext?.description, status: payload.classification || 'needs_review', label, details: payload.description || '' }];
+        return next.slice(0, 24);
+      });
+      showToast(payload.classification === 'program'
+        ? 'این تصویر پوستر یا تصویر معرفی برنامه تشخیص داده شد؛ به گالری دکور اضافه نشد.'
+        : 'نوع تصویر قطعی نیست؛ در وضعیت نیازمند تأیید باقی ماند.');
+    } catch (error) {
+      setPendingCandidates((previous) => {
+        const exists = previous.some((item) => item.url === sourceUrl);
+        const next = exists
+          ? previous.map((item) => item.url === sourceUrl ? { ...item, mediaRef: imageReference, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' } : item)
+          : [...previous, { url: sourceUrl, mediaRef: imageReference, discovered: !!sourceContext, sourceUrl: sourceContext?.sourceUrl, sourceDescription: sourceContext?.description, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' }];
+        return next.slice(0, 24);
+      });
+      showToast('بررسی خودکار تصویر کامل نشد؛ تصویر به گالری دکور اضافه نشد و برای تأیید دستی باقی ماند.');
+    }
+  };
+
+  const reviewPendingCandidate = async (candidate: { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean }) => {
+    if (checkingCandidate) return;
+    setCheckingCandidate(candidate.url);
+    try {
+      let imageReference = candidate.mediaRef || '';
+      if (!imageReference) {
+        const response = await fetchWithSessionRecovery('/api/central/v1/media/import-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ url: candidate.url }),
+          cache: 'no-store',
+        });
+        if (await confirmSessionExpiry(response)) return;
+        const payload = await response.json().catch(() => ({}));
+        imageReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
+          ? payload.mediaUrl : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
+        if (!response.ok || !imageReference) throw new Error(payload.error || 'دریافت تصویر ناموفق بود');
+      }
+      await classifyDecorImage(imageReference, candidate.url, candidate.discovered ? { sourceUrl: candidate.sourceUrl, description: candidate.sourceDescription } : undefined);
+    } catch (error) {
+      setPendingCandidates((previous) => previous.map((item) => item.url === candidate.url
+        ? { ...item, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' } : item));
+      showToast('تصویر در وضعیت نیازمند تأیید باقی ماند؛ به گالری دکور اضافه نشد.');
+    } finally {
+      setCheckingCandidate('');
+    }
+  };
+
+  const moveCandidateToProgramGallery = (candidate: { url: string; mediaRef?: string; status?: string }) => {
+    if (!candidate.mediaRef || candidate.status !== 'program' || !onMoveToProgramGallery) return;
+    const moved = onMoveToProgramGallery(candidate.mediaRef);
+    if (moved === false) return;
+    setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
+    showToast('تصویر پوستر/معرفی از صف دکور به گالری تصاویر برنامه منتقل شد.');
+  };
+
+  const approveUncertainDecorCandidate = (candidate: { url: string; mediaRef?: string; status?: string }) => {
+    if (!candidate.mediaRef || candidate.status === 'program') return;
+    const current = imagesRef.current;
+    if (current.length >= MAX_IMAGES) {
+      showToast('ظرفیت گالری دکور تکمیل است.');
+      return;
+    }
+    if (!current.includes(candidate.mediaRef)) {
+      const nextImages = [...current, candidate.mediaRef];
+      imagesRef.current = nextImages;
+      onChange(nextImages);
+    }
+    setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
+    showToast('تصویر با تأیید دستی به گالری دکور اضافه شد.');
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -6885,10 +7059,15 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           const diagnostic = [result.stage, result.code].filter((value: unknown) => typeof value === 'string' && value).join('/');
           throw new Error((result.error || `پردازش تصویر ${file.name} ناموفق بود`) + (diagnostic ? ` [${diagnostic}]` : ''));
         }
-        const current = imagesRef.current;
-        if (current.length < MAX_IMAGES && !current.includes(imageReference)) {
-          onChange([...current, imageReference]);
+        if (imageKind === 'decor') {
+          await classifyDecorImage(imageReference, file.name);
           successCount++;
+        } else {
+          const current = imagesRef.current;
+          if (current.length < MAX_IMAGES && !current.includes(imageReference)) {
+            onChange([...current, imageReference]);
+            successCount++;
+          }
         }
       } catch (error) {
         failures.push(error instanceof Error ? error.message : `خطا در پردازش تصویر: ${file.name}`);
@@ -7007,6 +7186,37 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         />
       </div>
 
+      {imageKind === 'decor' && pendingCandidates.length > 0 && (
+        <div className="mb-4 rounded-xl p-3 space-y-3" style={{ background: 'rgba(211,142,175,0.10)', border: '1px solid rgba(211,142,175,0.35)' }}>
+          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>بررسی تصاویر پیش از ورود به گالری دکور</div>
+          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>هیچ نامزد پژوهشی یا تصویر نامطمئنی بدون بررسی وارد گالری دکور نمی‌شود.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {pendingCandidates.map((candidate) => (
+              <div key={candidate.url} className="rounded-lg p-2 flex gap-3 items-center" style={{ background: 'rgba(0,0,0,0.18)' }}>
+                <img src={candidate.mediaRef || candidate.url} alt="نامزد تصویر" className="w-20 h-16 rounded-lg object-cover shrink-0" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="text-xs font-bold" style={{ color: candidate.status === 'decor' ? '#6ee7b7' : '#fcdba5' }}>{candidate.label || 'نیازمند بررسی'}</div>
+                  {candidate.sourceDescription && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>شرح منبع: {candidate.sourceDescription}</p>}
+                  {candidate.sourceUrl && <a href={candidate.sourceUrl} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#a7f3d0' }}>مشاهده صفحهٔ منبع تصویر</a>}
+                  {candidate.details && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>{candidate.details}</p>}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => reviewPendingCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.2)', color: '#d8ffff' }}>
+                      {checkingCandidate === candidate.url ? 'در حال بررسی…' : candidate.mediaRef ? 'بررسی دوباره' : 'بررسی نوع تصویر'}
+                    </button>
+                    {candidate.mediaRef && candidate.status === 'program' && onMoveToProgramGallery && (
+                      <button type="button" onClick={() => moveCandidateToProgramGallery(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(56,169,177,0.20)', color: '#d8ffff' }}>انتقال به تصاویر برنامه</button>
+                    )}
+                    {candidate.mediaRef && candidate.status !== 'program' && candidate.status !== 'decor' && (
+                      <button type="button" onClick={() => approveUncertainDecorCandidate(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>تأیید دستی به‌عنوان دکور</button>
+                    )}
+                    <button type="button" onClick={() => setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url))} className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#ffd7df' }}>رد نامزد</button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {/* Image grid */}
       {images.length === 0 ? (
         <div

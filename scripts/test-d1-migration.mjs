@@ -18,6 +18,7 @@ try {
     '0011_user_favorites.sql',
     '0012_activity_log_show_creation_index.sql',
     '0013_program_metadata_credits.sql',
+    '0014_program_image_classification_rate_limits.sql',
   ]) {
     db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
   }
@@ -35,6 +36,11 @@ try {
   }
   assert.ok(columns('media_objects').has('show_num'), 'media_objects.show_num must exist');
   assert.ok(columns('user_favorites').has('user_id'), 'user_favorites must exist');
+  for (const name of ['image_window_start', 'image_window_count']) {
+    assert.ok(columns('program_analysis_rate_limits').has(name), `program_analysis_rate_limits.${name} must exist after migration 0014`);
+  }
+  const imageRateIndexes = new Set(db.prepare('PRAGMA index_list(program_analysis_rate_limits)').all().map((row) => row.name));
+  assert.ok(imageRateIndexes.has('idx_program_analysis_image_rate_window'), 'image classification rate windows must be indexed');
 
   const tables = new Set(
     db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((row) => row.name)

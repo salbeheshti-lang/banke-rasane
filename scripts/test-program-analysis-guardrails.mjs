@@ -38,31 +38,35 @@ assert.match(route, /ایجاد ساختار تکرارشونده\|ایجاد ب
 assert.match(route, /مقدار فعلی فرم هرگز شاهد صحت یا مبنای پیشنهاد نیست/, 'current form values must not steer independent field research');
 assert.match(route, /allowedSourceUrls/, 'each actionable proposal must cite an exact URL from the retrieved research bundle');
 assert.match(route, /formatEvidenceSources/, 'format proposals must cite a source with explicit programme-format evidence');
-assert.match(route, /decorEvidenceSources/, 'decor proposals must cite a programme-specific decor or studio source');
+assert.ok(route.includes('decorFieldEvidencePatterns') && route.includes('decorImageAssessments'), 'decor field validation must use visual assessments rather than documentary decor sources');
 assert.ok(route.includes("if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[number])) return false"), 'unverified current decor values are excluded from trusted current-field context');
 assert.match(route, /const DECOR_FIELDS = \[[^\]]*'decorSummary'/, 'the dedicated decor summary must be evidence-gated independently from content synopsis');
 assert.doesNotMatch(route, /const DECOR_FIELDS = \[[^\]]*'summary'/, 'the content synopsis must not be classified as decor');
 assert.match(route, /Country of origin.*decorSummary/, 'the model is explicitly told to separate origin country, content synopsis and decor summary');
-assert.ok(route.includes("source.topic === 'decor'") && route.includes("'international_page_metadata'"), 'decor proposals require inspected pages from decor-focused research');
+assert.ok(route.includes("source?.topic === 'decor'") && route.includes('منابع متنی فقط برای شناخت هویت برنامه استفاده می‌شوند'), 'decor-topic research may be retained as programme context but cannot prove physical decor');
 assert.match(route, /filming location|real estate office|office|property|home/, 'documentary decor evidence includes programme workplaces, homes, properties and filming locations');
-assert.match(route, /تحلیل مستندات متنی.*topic=decor/s, 'decor analysis can use title-matched documentary text independently of images');
-assert.match(route, /خطای پردازش تصویر نباید مانع تحلیل مستندات متنی/, 'visual processing failures must not suppress documentary decor analysis');
-assert.ok(route.includes('با برچسب‌های جداگانه «تحلیل مستندات متنی» و «تحلیل بصری تصاویر»'), 'documentary and visual decor findings must be reported as separate evidence paths');
-assert.match(route, /decorFieldEvidencePatterns/, 'specific decor field proposals require field-matched documentary evidence');
+assert.match(route, /تحلیل دکور فقط و فقط از تحلیل بصری تصاویر تأییدشده/, 'decor analysis must use verified image observations only');
+assert.match(route, /منابع IMDb، Wikipedia و منابع رسمی برای شناخت هویت و مشخصات برنامه هستند، نه برای اثبات/, 'text sources establish programme identity but cannot prove physical decor features');
+assert.ok(route.includes('imageNumbers') && route.includes('decorImageAssessments') && route.includes('sharedEvidenceTokens'), 'each actionable decor field proposal must cite specific verified image numbers and overlap the visual evidence');
+assert.match(route, /decorFieldEvidencePatterns/);
+assert.ok(route.includes('imageNumbers') && route.includes('sharedEvidenceTokens'), 'specific decor field proposals require field-matched visual evidence and image references');
 assert.ok(route.includes('const decorEvidenceTextPattern = /\\b(?:'), 'English decor evidence terms use actual regex word boundaries');
-assert.match(route, /const hasDecorEvidence = decorSourceEvidence \|\| decorImageEvidence/, 'decor analysis requires independent source evidence or a successfully inspected gallery image');
+assert.match(route, /const hasDecorEvidence = decorImageEvidence/, 'decor analysis requires a successfully inspected and verified gallery image');
 assert.ok(route.includes("@cf/moondream/moondream3.1-9B-A2B") && route.includes('ai.binding.run(VISION_MODEL') && route.includes("task: 'query'"), 'decor photos are sent to a real Cloudflare Workers AI vision model');
 assert.ok(route.includes('resolveDecorImageInput') && route.includes('media_objects') && route.includes('presignB2'), 'vision analysis resolves only authenticated central media IDs or validated image data URLs');
 assert.ok(route.includes("task: 'caption'") && route.includes('caption_length: \'long\''), 'an empty visual query response gets one dedicated long-caption fallback');
 assert.ok(route.includes('value?.result?.answer') && route.includes('value?.data?.answer'), 'vision response parsing accepts direct and nested Workers AI response envelopes');
 assert.ok(route.includes('هر دو روش پرسش بصری و توصیف جایگزین') && route.includes('دسترسی B2 باید بررسی شود'), 'image failures report actionable per-image storage, access or model diagnostics');
-assert.ok(route.includes('توصیف جایگزین تصویر (حالت caption') && route.includes('تحلیل بصری تصویر (حالت query)'), 'the report distinguishes detailed visual analysis from fallback captions');
+assert.ok(route.includes('رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه') && route.includes('verifiedDecorLabel') && route.includes('usedCaptionFallback || !verifiedDecorLabel'), 'only images explicitly classified as the exact programme decor/location may contribute to decor analysis');
 assert.ok(route.includes('imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES)') && route.includes('MAX_DECOR_ANALYSIS_IMAGES = 8'), 'visual analysis is bounded to eight decor images');
 assert.ok(route.includes('decorImageAssessments') && route.includes('تحلیل بصری تصاویر دکور'), 'the text analysis receives per-image visual findings for cross-image synthesis');
 assert.ok(route.includes('categoryOptions') && route.includes('resolveCanonicalCategoryProposal') && route.includes('option.aliases'), 'category proposals map source-language names and aliases to one unique existing archive category');
 assert.ok(route.includes("SELECT name_fa, aliases FROM custom_genres WHERE is_active = 1"), 'AI category choices come from the active central genre catalogue, not browser-supplied values');
 assert.ok(route.includes("'رئالیتی‌شو'") && route.includes("'مسابقه'") && route.includes('reality television') && route.includes('game show'), 'Reality TV and competition are mapped to separate exact built-in genres');
+assert.ok(route.includes('hasRealitySignal') && route.includes('hasCompetitionSignal') && route.includes('if (hasRealitySignal && hasCompetitionSignal)'), 'hybrid reality-competition labels resolve to the specific archive competition category rather than an ambiguous legacy combined category');
+assert.ok(route.includes('exactMatchesByCanonical') && route.includes('const exactMatches = [...exactMatchesByCanonical.values()]'), 'duplicate aliases for one canonical archive category are collapsed before ambiguity is evaluated');
 assert.ok(page.includes("id: 'reality'") && page.includes('legacyOnly: true') && page.includes("id: 'reality-show'") && page.includes("id: 'competition'"), 'the old combined genre remains only as a legacy view while new programs use separate categories');
+assert.ok(page.includes('const genreCatalog = [...genres, ...GENRES].filter((genre: any) => !genre.legacyOnly)') && page.includes('matchingByCanonical') && page.includes(".replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')"), 'category application resolves against the complete non-legacy canonical archive catalogue and normalizes Persian character variants');
 assert.ok(page.includes('genres.filter((genre: any) => !genre.legacyOnly)') && page.includes('!g.legacyOnly || cleanReportCategory(form.category || \'\') === g.nameFa'), 'the legacy combined genre is excluded from new category choices and AI suggestions');
 assert.ok(route.includes('BUILTIN_CATEGORY_LABELS') && route.includes('databaseCategoryOptions'), 'the analysis API includes built-in archive genres even when the shared custom_genres table is empty');
 const builtinStart = route.indexOf('const BUILTIN_CATEGORY_LABELS = [');
@@ -80,7 +84,7 @@ assert.ok(route.includes('const hasDecorInput = DECOR_FIELDS.some'), 'existing d
 
 assert.match(route, /operationalCapacitySources/, 'operating capacity proposals must cite explicit seating or capacity evidence');
 assert.match(route, /ایجاد ساختار تکرارشونده|ایجاد بخش(?:های)? ثابت|استفاده از مهمانان مختلف/, 'generic invented programme-structure recommendations are filtered from actionable recommendations');
-assert.match(route, /!proposedValue \|\| !evidence \|\| !rationale \|\| sourceUrls\.length === 0/, 'unsupported or uncited field proposals must be rejected');
+assert.match(route, /!proposedValue \|\| !evidence \|\| !rationale \|\| \(!sourceUrls\.length && !\(isDecorProposal && imageNumbers\.length\)\)/, 'unsupported field proposals are rejected unless decor fields cite verified image numbers');
 
 assert.ok(route.includes('trustedProgrammeText);') && route.includes('const hasSourceTerm = (terms: RegExp) => terms.test(trustedProgrammeText)'), 'Episode descriptions and search snippets cannot substantiate programme-wide narrative claims');
 assert.ok(route.includes('(?:Everybody Talks|Top Talker)') && route.includes('trustedProgrammeText'), 'Named segment claims are gated by programme-level sources, not episode samples');
@@ -88,7 +92,7 @@ assert.ok(route.includes('زاویهٔ ارائهٔ اخبار روز را دا�
 assert.ok(route.includes('ساختار منسجم') && route.includes('!hasEpisodeStructureEvidence') && route.includes('موضوعات مختلف') && route.includes('!hasMultipleTopicEvidence'), 'Unsupported claims of coherent structure and broad topic variety are removed when direct evidence is absent');
 assert.match(page, /applyProgramAnalysisSection\s*=\s*\(section:\s*'content'\s*\|\s*'format'\s*\|\s*'decor'/, 'analysis can be applied independently by report section');
 assert.ok(page.includes('decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : []') && page.includes('categoryOptions,'), 'the analysis request sends up to eight actual gallery references and current archive category options');
-assert.ok(page.includes('genres.filter') && page.includes('normalizeComparableText(cleanReportCategory(proposedValue))') && page.includes('matchingGenres.length === 1 ? matchingGenres[0] : null') && page.includes('matchingGenre.nameFa'), 'applying a category proposal selects one unique existing genre through its canonical name or aliases');
+assert.ok(page.includes('const genreCatalog = [...genres, ...GENRES]') && page.includes('matchingByCanonical') && page.includes('matchingGenres.length === 1 ? matchingGenres[0] : null') && page.includes('matchingGenre.nameFa'), 'applying a category proposal selects one unique existing genre through the complete canonical archive catalogue');
 assert.match(page, /content:\s*\['name',\s*'descriptionFa',\s*'summary',\s*'category',\s*'source',\s*'country',\s*'releaseYear',\s*'runtime',\s*'broadcastStatus'\]/, 'content analysis maps only to related archive fields');
 assert.match(page, /format:\s*\['format'\]/, 'format analysis maps only to the programme format field');
 assert.match(page, /decor:\s*\['style',\s*'layout',\s*'elements',\s*'colors',\s*'decorSummary'\]/, 'decor analysis maps only to decor fields');
@@ -100,4 +104,14 @@ assert.match(page, /رفتن به فیلدهای دکور و تصاویر/, 'dec
 assert.match(page, /تحلیل محتوایی و هویت برنامه/ && /تحلیل ساختار و فرمت برنامه/ && /تحلیل دکور و بهره‌برداری/, 'the established report sections remain separately visible');
 assert.doesNotMatch(page, /اعمال گزینه‌های تیک‌خورده به فرم/, 'the report no longer forces users into a global checkbox proposal panel');
 
+assert.ok(route.includes("body?.action === 'classify-image'") && route.includes('resolveDecorImageInput(imageReference, db)') && route.includes("task: 'query'") && route.includes('classification, label, visionLabel'), 'new decor-gallery images must pass the authenticated Moondream classifier before entering the gallery');
+assert.ok(route.includes("const classification = verifiedEpisodeStill ? 'program'") && route.includes("normalizedVisionLabel === decorLabel && sourceContextVerified ? 'decor'") && route.includes('normalizeCategoryLabel(firstLine') && route.includes("classification === 'program' ? 'تصویر برنامه'") && route.includes("'needs_review'"), 'poster, participant and event images are separated from decor, while uncertain images remain pending');
+assert.ok(page.includes('pendingCandidates') && page.includes('reviewPendingCandidate') && page.includes('approveUncertainDecorCandidate'), 'discovered or uncertain image candidates remain in a review queue with explicit manual approval');
+assert.ok(page.includes("if (imageKind === 'decor')") && page.includes("await classifyDecorImage(result.imageReference, trimmed)") && page.includes("await classifyDecorImage(imageReference, file.name)"), 'both URL imports and file uploads are classified before entering the decor gallery');
+assert.ok(page.includes('gallerySourceUrls.length)') && page.includes('تصاویر پیدا‌شده فقط نامزد پژوهشی هستند'), 'automatically discovered decor images are staged as candidates and never bulk-imported into the decor gallery');
+assert.ok(page.includes('categoryCloseSuggestion') && page.includes('categoryAmbiguous') && page.includes('نزدیک‌ترین دستهٔ آرشیو') && page.includes('هیچ دسته‌بندی مناسبی در آرشیو پیدا نشد'), 'category application distinguishes exact, close, ambiguous and no-match outcomes');
+assert.ok(route.includes('hasVisualDecorSupport') && route.includes('visualDecorEvidenceTokens') && route.includes('sanitizeVisualDecorNarrative') && route.includes('visualEvidenceNote'), 'decor narrative claims must be filtered sentence-by-sentence against image observations and disclose image-number provenance');
+assert.ok(route.includes('sourceContextSupplied') && route.includes('sourceContextProvided') && route.includes('sourceTitleMatch') && route.includes('sourceDecorContext') && route.includes('sourceContextVerified'), 'auto-discovered decor images require programme-matched source provenance; manual uploads are classified visually without invented provenance');
+assert.ok(route.includes('image_window_count < 8') && route.includes("'Retry-After': '60'"), 'image classification requests are rate-limited per user to protect the free Workers AI quota');
+assert.ok(route.includes('verifiedEpisodeStill') && route.includes('/tvmaze\\.com/i') && route.includes('تصویر ثابت از قسمت'), 'episode stills from the exact IMDb-matched TVmaze record are routed to programme imagery and cannot be auto-classified as decor');
 console.log('PASS programme-analysis guardrails: separate reality/competition genres, documentary decor analysis, Moondream data-URI image input, and decor evidence gates are enforced.');

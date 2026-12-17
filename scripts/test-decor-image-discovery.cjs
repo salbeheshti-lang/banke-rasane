@@ -78,13 +78,14 @@ assert.equal(toRegExp(posterLiteral).test('The Last Leg official poster /poster.
 const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
 assert.match(analysis, /international_page_metadata/, 'inspected title-matched pages must be eligible evidence for field analysis');
 assert.match(analysis, /hasEpisodeSampleEvidence/, 'episode samples must enable cautious format analysis');
-assert.match(analysis, /source\.topic === 'decor'/, 'analysis must prioritize independently researched decor sources');
+assert.match(analysis, /source\?\.topic === 'decor'/, 'analysis retains decor-topic research context while keeping it separate from visual decor evidence');
 assert.match(analysis, /source\.topic === 'format'/, 'analysis must prioritize independently researched format sources');
 assert.match(analysis, /source\.topic === 'format' \|\| \['catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'/, 'inspected format pages must survive structural-claim evidence validation');
 
 assert.match(page, /info\.decorImages/, 'verified decor candidates must be passed to the decor gallery');
 assert.match(page, /isDecor: true/, 'initial metadata import must request independent decor discovery without relying on stale form type');
-assert.match(page, /if \(decorCandidates\.length && !imageFailure\)/, 'discovered decor candidates are handled separately from direct poster imports');
+assert.match(page, /setDiscoveredDecorCandidates\(\{ scope:/, 'discovered decor candidates are always stored in a programme-scoped review queue');
+assert.match(page, /if \(validDecorCandidates\.length && !imageFailure\)/, 'candidate warnings remain separate from unrelated programme-artwork import failures');
 assert.match(page, /تصاویر پیدا‌شده فقط نامزد پژوهشی هستند/, 'unverified candidates must never be silently added to the permanent decor gallery');
 assert.match(page, /if \(info\.titleMismatch\)/, 'a mismatched IMDb identity must be reported before any source image is accepted');
 assert.match(page, /عکس دکور قابل‌استناد پیدا نشد/, 'a missing decor image is reported honestly instead of showing generic import success');
