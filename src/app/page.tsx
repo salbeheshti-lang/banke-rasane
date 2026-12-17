@@ -5569,6 +5569,19 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         updated.descriptionFa = cleanDescription;
       }
       if (info.country && !updated.country) updated.country = info.country;
+      if (info.source && !String(updated.source || '').trim()) updated.source = normalizePersianDisplay(String(info.source));
+      if (info.summary && !String(updated.summary || '').trim()) updated.summary = normalizePersianDisplay(String(info.summary));
+      const splitImportedTags = (value: unknown): string[] => {
+        const values = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,،;؛|\n]+/) : [];
+        return [...new Set(values.map(item => normalizePersianDisplay(String(item || '').trim())).filter(Boolean))].slice(0, 24);
+      };
+      const incomingTopics = splitImportedTags(info.topicTags || info.imdbGenres || info.genres ||
+        (info.research as any)?.facts?.tvmazeGenres || (info.research as any)?.facts?.wikidataGenres);
+      if ((!Array.isArray(updated.topicTags) || updated.topicTags.length === 0) && incomingTopics.length) updated.topicTags = incomingTopics;
+      const incomingPurposes = splitImportedTags(info.purposeTags);
+      if ((!Array.isArray(updated.purposeTags) || updated.purposeTags.length === 0) && incomingPurposes.length) updated.purposeTags = incomingPurposes;
+      const incomingFeatures = splitImportedTags(info.featureTags);
+      if ((!Array.isArray(updated.featureTags) || updated.featureTags.length === 0) && incomingFeatures.length) updated.featureTags = incomingFeatures;
       if (info.country && updated.summary && normalizeComparableText(updated.summary) === normalizeComparableText(info.country)) updated.summary = '';
       // Import complete date spans (e.g. 2010–2018 or 2010–اکنون), not just
       // the first year. Keep curated values untouched.
@@ -5811,10 +5824,33 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         normalizeComparableText(form.summary) === normalizeComparableText(form.country);
       if (summaryIsCountry) setForm(current => ({ ...current, summary: '' }));
       const analysisCurrent = {
-        name: form.name, descriptionFa: form.descriptionFa, summary: summaryIsCountry ? '' : form.summary, format: form.format,
-        category: form.category, source: form.source, country: form.country,
-        style: form.style, layout: form.layout, elements: form.elements,
-        colors: form.colors, decorSummary: form.decorSummary,
+        name: form.name,
+        descriptionFa: form.descriptionFa,
+        summary: summaryIsCountry ? '' : form.summary,
+        format: form.format,
+        category: form.category,
+        source: form.source,
+        country: form.country,
+        topicTags: form.topicTags || [],
+        purposeTags: form.purposeTags || [],
+        featureTags: form.featureTags || [],
+        releaseYear: form.releaseYear || '',
+        runtime: form.runtime || '',
+        broadcastStatus: form.broadcastStatus || '',
+        keyCredits: form.keyCredits || { cast: [], directors: [], hosts: [] },
+        operationalCapacity: form.operationalCapacity || '',
+        size: form.size,
+        viewers: form.viewers,
+        style: form.style,
+        layout: form.layout,
+        elements: form.elements,
+        materials: form.materials,
+        effects: form.effects,
+        lighting: form.lighting,
+        colors: form.colors,
+        decorSummary: form.decorSummary,
+        hasProgramImage: Array.isArray(form.programImages) && form.programImages.length > 0,
+        programImageCount: Array.isArray(form.programImages) ? form.programImages.length : 0,
         hasDecorImage: canAnalyzeDecor(form) && Array.isArray(form.images) && form.images.length > 0,
         decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [],
       };
@@ -5835,7 +5871,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           else selectedAnalysisModel = settingsData.deepSeekModel;
         } catch { canUseAnalysisCache = false; }
       }
-      const cachePayload = JSON.stringify({ promptVersion: 'deepseek-primary-field-research-v8-shared-model-cache', selectedAnalysisModel, current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const cachePayload = JSON.stringify({ promptVersion: 'deepseek-primary-field-research-v9-complete-form-metadata', selectedAnalysisModel, current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -5948,7 +5984,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const applyProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
     const sectionFields: Record<typeof section, string[]> = {
-      content: ['name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits.cast', 'keyCredits.directors', 'keyCredits.hosts'],
+      content: ['name', 'descriptionFa', 'summary', 'topicTags', 'purposeTags', 'featureTags', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits.cast', 'keyCredits.directors', 'keyCredits.hosts'],
       format: ['format'],
       decor: ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'],
     };
@@ -5960,6 +5996,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       return;
     }
     const updates: Record<string, string> = {};
+    const tagUpdates: Partial<Record<'topicTags' | 'purposeTags' | 'featureTags', string[]>> = {};
     const keyCreditUpdates: Partial<Record<'cast' | 'directors' | 'hosts', string[]>> = {};
     let categorySkipped = false;
     let categoryCloseSuggestion = '';
@@ -6019,7 +6056,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
         proposedValue = matchingGenre.nameFa;
       }
-      if (item.field.startsWith('keyCredits.')) {
+      if (['topicTags', 'purposeTags', 'featureTags'].includes(item.field)) {
+        const tagField = item.field as 'topicTags' | 'purposeTags' | 'featureTags';
+        const tags = [...new Set(proposedValue.split(/[,،;؛|\n]+/).map(value => value.trim()).filter(Boolean))].slice(0, 24);
+        if (tags.length) tagUpdates[tagField] = tags;
+      } else if (item.field.startsWith('keyCredits.')) {
         const role = item.field.slice('keyCredits.'.length) as 'cast' | 'directors' | 'hosts';
         if (['cast', 'directors', 'hosts'].includes(role)) {
           const names = proposedValue.split(/[،,;؛\n]+/).map(value => value.trim()).filter(Boolean);
@@ -6029,7 +6070,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         updates[item.field] = proposedValue;
       }
     }
-    if (Object.keys(updates).length === 0 && Object.keys(keyCreditUpdates).length === 0) {
+    if (Object.keys(updates).length === 0 && Object.keys(tagUpdates).length === 0 && Object.keys(keyCreditUpdates).length === 0) {
       showToast(categoryAmbiguous
         ? 'دسته‌بندی پیشنهادی مبهم است و چند گزینهٔ نزدیک دارد؛ هیچ تغییری اعمال نشد.'
         : categorySkipped
@@ -6040,12 +6081,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setForm(current => ({
       ...current,
       ...updates,
+      ...tagUpdates,
       keyCredits: {
         ...(current as any).keyCredits || { cast: [], directors: [], hosts: [] },
         ...keyCreditUpdates,
       },
     } as TalkShow));
     const appliedLabels = selectedItems.filter(item => Object.prototype.hasOwnProperty.call(updates, item.field) ||
+      Object.prototype.hasOwnProperty.call(tagUpdates, item.field) ||
       (item.field.startsWith('keyCredits.') && Object.prototype.hasOwnProperty.call(keyCreditUpdates, item.field.slice('keyCredits.'.length))))
       .map(item => item.label || item.field).join('، ');
     showToast('پیشنهادهای همین بخش به فیلدهای فرم منتقل شدند: ' + appliedLabels +
@@ -6063,7 +6106,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const alreadyAdded = existing.includes(heading);
       const nextDescription = !evaluation || alreadyAdded
         ? existing
-        : [existing, heading, evaluation].filter(Boolean).join('\\n\\n');
+        : [existing, heading, evaluation].filter(Boolean).join('\n\n');
       return { ...current, descriptionFa: nextDescription, programAnalysis: programAnalysisPreview.fullText };
     });
     setProgramAnalysisPreview(null);
@@ -6249,7 +6292,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.overview}</p>
                 </div>
               )}
-              {(programAnalysisPreview.identityAssessment || programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.cast','keyCredits.directors','keyCredits.hosts'].includes(item.field))) && (
+              {(programAnalysisPreview.identityAssessment || programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','topicTags','purposeTags','featureTags','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.cast','keyCredits.directors','keyCredits.hosts'].includes(item.field))) && (
                 <div className="space-y-2">
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل محتوایی و هویت برنامه</h6>
                   {programAnalysisPreview.identityAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.identityAssessment}</p>}

@@ -206,11 +206,11 @@ function getWorkersAI() {
 async function requestModelJson(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, userId: string, messages: Array<{ role: 'system' | 'user'; content: string }>) {
   const apiKey = getDeepSeekApiKey();
   const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
-  let model = 'deepseek-v4-pro', fallbackMode = 'manual';
+  let model = 'deepseek-v4-pro', fallbackMode = 'workers-ai';
   try {
     const saved = row?.setting_json ? JSON.parse(row.setting_json) : {};
     if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') model = saved.deepSeekModel;
-    if (saved?.fallbackMode === 'workers-ai') fallbackMode = 'workers-ai';
+    if (saved?.fallbackMode === 'workers-ai' || saved?.fallbackMode === 'manual') fallbackMode = saved.fallbackMode;
   } catch { /* stable defaults */ }
   let primaryFailure = 'AI_DEEPSEEK_UNAVAILABLE';
   try {

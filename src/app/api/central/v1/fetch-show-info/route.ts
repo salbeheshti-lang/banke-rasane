@@ -106,6 +106,16 @@ async function ensurePersianDescription(info: Record<string, any>): Promise<void
   info.descriptionTranslationError = 'google_translate_unavailable';
 }
 
+async function ensurePersianProgrammeText(info: Record<string, any>): Promise<void> {
+  await ensurePersianDescription(info);
+  if (!String(info?.summary || '').trim()) return;
+  const summaryDraft: Record<string, any> = { title: info.title, description: String(info.summary) };
+  await ensurePersianDescription(summaryDraft);
+  info.summary = String(summaryDraft.description || '').slice(0, 5000);
+  if (summaryDraft.descriptionTranslationError) info.summaryTranslationError = summaryDraft.descriptionTranslationError;
+  else if (summaryDraft.descriptionAutoTranslated) info.summaryAutoTranslated = true;
+}
+
 const OFFICIAL_PROGRAM_IMAGE_FALLBACKS_BY_TITLE: Record<string, string> = {
   ayuready: 'https://www.fujitv.co.jp/bangumi/basic/logo/img/702000020.gif',
 };
@@ -796,6 +806,35 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
  * Collect independent, title-matched reference evidence for the smart reviewer.
  * Broad/ambiguous search hits are excluded to avoid facts from similarly named shows.
  */
+function splitImportedMetadataList(value: unknown): string[] {
+  const values = Array.isArray(value) ? value : String(value || '').split(/[,،;؛|\n]+/);
+  return [...new Set(values.map((item) => String(item || '').trim()).filter(Boolean))].slice(0, 20);
+}
+
+/**
+ * Promote only explicit structured catalogue facts into their matching form
+ * fields. Narrative guesses are deliberately left to the reviewed AI proposal
+ * flow; archive category is never inferred or changed here.
+ */
+function applyStructuredResearchMetadata(info: Record<string, any>): void {
+  const facts = info?.research?.facts || {};
+  if (!info.country && (facts.wikidataCountry || facts.tvmazeCountry)) info.country = String(facts.wikidataCountry || facts.tvmazeCountry);
+  if (!info.source && (facts.wikidataNetwork || facts.tvmazeNetwork)) info.source = String(facts.wikidataNetwork || facts.tvmazeNetwork);
+  if (!info.releaseYear && facts.tvmazeYearRange) info.year = String(facts.tvmazeYearRange);
+  if (!info.broadcastStatus && facts.tvmazeStatus) info.broadcastStatus = String(facts.tvmazeStatus);
+  if (!info.runtime && facts.tvmazeRuntime) info.runtime = String(facts.tvmazeRuntime);
+  const summaryCandidate = String(facts.wikipediaExtract || '').trim();
+  if (!info.summary && summaryCandidate.length > 120 &&
+      normalizeTitle(summaryCandidate) !== normalizeTitle(String(info.description || ''))) {
+    info.summary = summaryCandidate.slice(0, 5000);
+  }
+  if (!Array.isArray(info.topicTags) || info.topicTags.length === 0) {
+    const genres = info.imdbGenres || info.genres || facts.tvmazeGenres || facts.wikidataGenres;
+    const tags = splitImportedMetadataList(genres);
+    if (tags.length) info.topicTags = tags;
+  }
+}
+
 function applyProgramStructure(info: Record<string, any>): void {
   const evidence = info?.research?.facts || {};
   const structure = inferProgramStructure({
@@ -943,6 +982,9 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
       if (show?.url) {
         const summary = String(show.summary || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
         const network = show.network?.name || show.webChannel?.name || '';
+        if (network) facts.tvmazeNetwork = String(network);
+        const tvmazeCountry = show.network?.country?.name || show.webChannel?.country?.name || '';
+        if (tvmazeCountry) facts.tvmazeCountry = String(tvmazeCountry);
         if (typeof show.officialSite === 'string' && show.officialSite.trim()) {
           try {
             const officialUrl = new URL(show.officialSite);
@@ -1696,6 +1738,7 @@ export async function POST(request: NextRequest) {
         if (!info.year && researchFacts.tvmazeYearRange) info.year = String(researchFacts.tvmazeYearRange);
         if (!info.broadcastStatus && researchFacts.tvmazeStatus) info.broadcastStatus = String(researchFacts.tvmazeStatus);
         if (!info.runtime && researchFacts.tvmazeRuntime) info.runtime = String(researchFacts.tvmazeRuntime);
+        applyStructuredResearchMetadata(info);
         if (omdbEvidenceText) {
           info.research.sources.unshift({
             type: 'omdb_title_metadata',
@@ -1727,8 +1770,17 @@ export async function POST(request: NextRequest) {
           });
         }
       }
+      if (!info.programImage && researchTitle) {
+        const fallbackPoster = await fetchWikipediaShowImage(researchTitle);
+        if (fallbackPoster) {
+          info.programImage = fallbackPoster;
+          if (!info.image) info.image = fallbackPoster;
+          info.programImageSource = 'wikipedia-or-commons-title-match';
+        }
+      }
+      applyStructuredResearchMetadata(info);
       applyProgramStructure(info);
-      await ensurePersianDescription(info);
+      await ensurePersianProgrammeText(info);
       return NextResponse.json({ info });
     }
 
@@ -1770,7 +1822,7 @@ export async function POST(request: NextRequest) {
         info.decorImageDescription = file.description;
         info.decorImages = [{ url: file.image, sourceUrl: file.sourceUrl, description: file.description }];
         if (file.description) info.description = file.description;
-        await ensurePersianDescription(info);
+        await ensurePersianProgrammeText(info);
         const attribution = [
           file.artist ? 'پدیدآور: ' + file.artist : '',
           file.date ? 'تاریخ ثبت: ' + file.date : '',
@@ -1877,7 +1929,7 @@ export async function POST(request: NextRequest) {
           info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
         }
       }
-      if (!info.programImage && !isDecor && (info.title || pageTitle || showName)) {
+      if (!info.programImage && (info.title || pageTitle || showName)) {
         const fallbackImage = await fetchWikipediaShowImage(info.title || pageTitle || String(showName || ''));
         if (fallbackImage) { info.programImage = fallbackImage; info.image = fallbackImage; }
       }
@@ -1918,6 +1970,14 @@ export async function POST(request: NextRequest) {
     // Persian-only policy: translate an English/foreign description before
     // it ever reaches the editor form.
     const researchTitle = String(info.title || showName || '').trim();
+    if (!info.programImage && !info.titleMismatch && researchTitle && (isImdb || isWikipedia)) {
+      const fallbackPoster = await fetchWikipediaShowImage(researchTitle);
+      if (fallbackPoster) {
+        info.programImage = fallbackPoster;
+        if (!info.image) info.image = fallbackPoster;
+        info.programImageSource = 'wikipedia-or-commons-title-match';
+      }
+    }
     if (isDecor && !info.decorImage && researchTitle) {
       const decor = await fetchDecorImage(String(info.title || researchTitle), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, researchTitle));
       if (decor) {
@@ -1980,8 +2040,9 @@ export async function POST(request: NextRequest) {
         });
       }
     }
+    applyStructuredResearchMetadata(info);
     applyProgramStructure(info);
-    await ensurePersianDescription(info);
+    await ensurePersianProgrammeText(info);
     return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v2' } });
   } catch (e) {
     return NextResponse.json({ error: 'خطا در دریافت اطلاعات' }, { status: 500 });
