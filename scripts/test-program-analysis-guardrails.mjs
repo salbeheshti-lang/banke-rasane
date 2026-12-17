@@ -82,7 +82,7 @@ assert.ok(route.includes('const hasDecorInput = DECOR_FIELDS.some'), 'existing d
 
 assert.match(route, /operationalCapacitySources/, 'operating capacity proposals must cite explicit seating or capacity evidence');
 assert.match(route, /ایجاد ساختار تکرارشونده|ایجاد بخش(?:های)? ثابت|استفاده از مهمانان مختلف/, 'generic invented programme-structure recommendations are filtered from actionable recommendations');
-assert.match(route, /!proposedValue \|\| !evidence \|\| !rationale \|\| sourceUrls\.length === 0/, 'unsupported or uncited field proposals must be rejected');
+assert.match(route, /!proposedValue \|\| !evidence \|\| !rationale \|\| \(!sourceUrls\.length && !\(isDecorProposal && imageNumbers\.length\)\)/, 'unsupported field proposals are rejected unless decor fields cite verified image numbers');
 
 assert.ok(route.includes('trustedProgrammeText);') && route.includes('const hasSourceTerm = (terms: RegExp) => terms.test(trustedProgrammeText)'), 'Episode descriptions and search snippets cannot substantiate programme-wide narrative claims');
 assert.ok(route.includes('(?:Everybody Talks|Top Talker)') && route.includes('trustedProgrammeText'), 'Named segment claims are gated by programme-level sources, not episode samples');
