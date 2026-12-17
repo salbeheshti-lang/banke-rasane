@@ -49,10 +49,11 @@ assert.match(page, /canEdit=\{canEdit\}/, 'mobile bottom navigation must receive
 assert.match(centralAssistant, /authenticateCentralRequest/, 'central Smart Assistant must authenticate against D1 sessions');
 assert.match(centralAssistant, /hasCentralPermission\(user, 'edit_shows'\)/, 'central Smart Assistant must require edit permission');
 assert.match(centralAssistant, /smart_assistant_rate_limits/, 'central Smart Assistant must enforce a per-user D1 rate limit');
-assert.match(centralAssistant, /selectedDeepSeekModel|deepSeekModel/, 'central Smart Assistant must use the shared DeepSeek model selection');
+assert.match(centralAssistant, /deepSeekModel/ && centralAssistant.includes('ai_model_settings') && centralAssistant.includes('selected DeepSeek'), 'central Smart Assistant must use the shared DeepSeek model selection');
 assert.match(centralAssistant, /evidenceFields\.has\(field\)/, 'central Smart Assistant must preserve field-level evidence validation');
 assert.match(centralAssistant, /api\.deepseek\.com\/chat\/completions/ && centralAssistant.includes("provider: 'deepseek'"), 'central Smart Assistant must use DeepSeek and report the actual model');
 assert.doesNotMatch(centralAssistant, /@cf\/meta\/llama-3\.3-70b-instruct-fp8-fast|CLOUDFLARE_AI_API_TOKEN/, 'central Smart Assistant must not silently use the Llama fallback');
+assert.match(centralAssistant, /AI_DEEPSEEK_QUOTA_EXCEEDED/ && centralAssistant.includes('api.deepseek.com/chat/completions'), 'central Smart Assistant must report DeepSeek quota errors without provider fallback');
 assert.match(centralAssistant, /FIELD_EVIDENCE_TERMS/, 'decor and format evidence must be checked against field-specific vocabulary');
 assert.match(centralAssistant, /category: \/genre\|genres\|category\|categories/, 'category evidence must be tied to explicit genre fields');
 assert.match(centralAssistant, /const GENRE_TRANSLATIONS/, 'known structured genres must be translated through a controlled mapping');

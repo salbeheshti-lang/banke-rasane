@@ -11039,7 +11039,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
     <div className="space-y-5">
       <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
         <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مشترک موتور هوش مصنوعی</div>
-        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>انتخاب مدل برای تمام کاربران اعمال می‌شود. در صورت قطع سرویس، خطا نمایش داده می‌شود و هیچ مدل جایگزینی خودکار اجرا نخواهد شد.</p>
+        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>مدل اصلی DeepSeek برای دستیار هوشمند و تحلیل برنامه‌ها به‌صورت مشترک برای همه کاربران اعمال می‌شود. در صورت قطع سرویس، هیچ مدل جایگزینی خودکار اجرا نخواهد شد.</p>
         <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>مدل اصلی DeepSeek</label>
         <select value={model} onChange={(event) => setModel(event.target.value)} disabled={loading || saving}
           className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
@@ -11065,7 +11065,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
           </div>
         ))}
       </div>
-      <p className="text-xs" style={{ color: 'rgba(240,253,244,0.58)' }}>کلیدهای API در مرورگر نمایش داده نمی‌شوند. Gemini و OpenAI در فهرست سرویس‌ها ثبت شده‌اند، اما تا زمان پیاده‌سازی و آزمون مسیر مستقل آن‌ها در تحلیل برنامه فراخوانی نمی‌شوند.</p>
+      <p className="text-xs" style={{ color: 'rgba(240,253,244,0.58)' }}>کلیدهای API در مرورگر نمایش داده نمی‌شوند. تحلیل متنی دستیار هوشمند و تحلیل برنامه‌ها از مدل منتخب DeepSeek استفاده می‌کنند؛ تحلیل تصویر دکور از DeepSeek Flash Vision ثابت استفاده می‌کند. Gemini و OpenAI به‌عنوان سرویس‌های ثابت ثبت شده‌اند، اما در این نسخه جایگزین خودکار یا مسیر اجرایی تحلیل نیستند.</p>
     </div>
   );
 }
