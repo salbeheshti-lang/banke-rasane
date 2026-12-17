@@ -6849,6 +6849,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           youtube={form.youtube || ''}
           onVideosChange={(vids) => setForm({ ...form, videos: vids })}
           onYoutubeChange={(url) => setForm({ ...form, youtube: url })}
+          showToast={showToast}
         />
 
         {editingShow && (
@@ -8312,11 +8313,12 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
 
 // VIDEO LINKS EDITOR — multiple video URLs per show
 // ============================================
-function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange }: {
+function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange, showToast }: {
   videos: string[];
   youtube: string;
   onVideosChange: (vids: string[]) => void;
   onYoutubeChange: (url: string) => void;
+  showToast: (message: string) => void;
 }) {
   const [urlInput, setUrlInput] = useState('');
 
