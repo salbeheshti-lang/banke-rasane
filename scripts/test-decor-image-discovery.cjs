@@ -78,7 +78,7 @@ assert.equal(toRegExp(posterLiteral).test('The Last Leg official poster /poster.
 const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
 assert.match(analysis, /international_page_metadata/, 'inspected title-matched pages must be eligible evidence for field analysis');
 assert.match(analysis, /hasEpisodeSampleEvidence/, 'episode samples must enable cautious format analysis');
-assert.match(analysis, /source\.topic === 'decor'/, 'analysis must prioritize independently researched decor sources');
+assert.match(analysis, /source\?\.topic === 'decor'/, 'analysis retains decor-topic research context while keeping it separate from visual decor evidence');
 assert.match(analysis, /source\.topic === 'format'/, 'analysis must prioritize independently researched format sources');
 assert.match(analysis, /source\.topic === 'format' \|\| \['catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'/, 'inspected format pages must survive structural-claim evidence validation');
 
