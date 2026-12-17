@@ -8,6 +8,7 @@ const assistant = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api'
 const centralAssistant = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'smart-assistant', 'route.ts'), 'utf8');
 const programAnalysis = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'program-analysis', 'route.ts'), 'utf8');
 const fetchShowInfo = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'fetch-show-info', 'route.ts'), 'utf8');
+const aiSettings = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'settings', 'ai', 'route.ts'), 'utf8');
 
 assert.doesNotMatch(page, /handleSmartAssistant|smartAssistantPreview|smartAssistantLoading|applySmartAssistantSuggestions/, 'the Add/Edit UI must expose only one analysis assistant');
 assert.match(page, /onClick=\{handleProgramAnalysis\}/, 'the unified assistant must run the full programme analysis');
@@ -23,7 +24,12 @@ assert.match(page, /bankresaneh_program_analysis_cache_/, 'successful analysis r
 assert.match(page, /cached.result.provider === 'deepseek'/, 'a previous Llama response must never be reused as a DeepSeek analysis');
 assert.match(page, /sourceInfo: sourceInfo \|\| undefined/, 'programme analysis must receive validated research context');
 assert.match(page, /researchVersion: 'documentary-decor-v4-production-design-sources'/, 'old source bundles are refreshed to fetch documentary decor evidence and licensing metadata');
-assert.match(page, /promptVersion: 'deepseek-primary-field-research-v8-shared-model-cache'/, 'shared model changes must invalidate stale cached audits');
+assert.match(page, /promptVersion: 'deepseek-primary-field-research-v9-complete-form-metadata'/, 'complete programme form metadata and prompt changes must invalidate stale cached audits');
+assert.match(page, /topicTags: form\.topicTags \|\| \[\]/, 'analysis input must include programme topic tags');
+assert.match(page, /purposeTags: form\.purposeTags \|\| \[\]/, 'analysis input must include programme purpose tags');
+assert.match(page, /featureTags: form\.featureTags \|\| \[\]/, 'analysis input must include programme feature tags');
+assert.match(page, /programImageCount:/, 'analysis input must include programme artwork presence without sending image data URLs');
+assert.match(page, /tagUpdates\[tagField\] = tags/, 'evidence-backed tag proposals must be applied as arrays');
 assert.match(page, /settingsResponse = await fetchWithSessionRecovery\('\/api\/central\/v1\/settings\/ai'/, 'client cache identity must include the current shared DeepSeek model');
 assert.match(page, /programAnalysisPreview\.proposedFields/, 'the preview must display independent field proposals');
 assert.ok(page.includes('result.providerWarning'), 'the analysis preview must display any explicit provider warning without silently switching models');
@@ -54,6 +60,7 @@ assert.ok(centralAssistant.includes('saved?.deepSeekModel') && centralAssistant.
 assert.match(centralAssistant, /evidenceFields\.has\(field\)/, 'central Smart Assistant must preserve field-level evidence validation');
 assert.ok(centralAssistant.includes('api.deepseek.com/chat/completions') && centralAssistant.includes("provider: 'deepseek'"), 'central Smart Assistant must use DeepSeek and report the actual model');
 assert.ok(centralAssistant.includes('@cf/meta/llama-3.3-70b-instruct-fp8-fast') && centralAssistant.includes("fallbackMode !== 'workers-ai'") && centralAssistant.includes("provider: 'cloudflare-workers-ai'"), 'central Smart Assistant uses Llama only when the manager explicitly enables fallback');
+assert.match(aiSettings, /DEFAULT_FALLBACK_MODE = 'workers-ai'/, 'new AI settings must default to Cloudflare Workers AI fallback');
 assert.ok(centralAssistant.includes('AI_DEEPSEEK_QUOTA_EXCEEDED') && centralAssistant.includes('api.deepseek.com/chat/completions') && centralAssistant.includes('primaryFailure'), 'central Smart Assistant records DeepSeek failures before any manager-enabled Workers AI fallback');
 assert.match(centralAssistant, /FIELD_EVIDENCE_TERMS/, 'decor and format evidence must be checked against field-specific vocabulary');
 assert.match(centralAssistant, /category: \/genre\|genres\|category\|categories/, 'category evidence must be tied to explicit genre fields');
@@ -93,6 +100,10 @@ assert.ok(fetchShowInfo.includes("entry?.show?.externals?.imdb || '').trim().toL
 assert.ok(fetchShowInfo.includes('exactMatches.length === 1'), 'ambiguous title-only TV catalogue matches must be rejected');
 assert.ok(fetchShowInfo.includes('resolvedImdbId = imdbId'), 'the validated IMDb title ID must remain available after the IMDb metadata block');
 assert.ok(fetchShowInfo.includes('fetchProgramResearch(researchTitle, isImdb ? resolvedImdbId'), 'IMDb URL research must carry the exact title ID into catalogue matching');
+assert.match(fetchShowInfo, /if \(!info\.programImage && \(info\.title \|\| pageTitle \|\| showName\)\)/, 'Wikipedia poster discovery must run independently of decor eligibility');
+assert.match(fetchShowInfo, /if \(!info\.programImage && !info\.titleMismatch && researchTitle && \(isImdb \|\| isWikipedia\)\)/, 'IMDb and Wikipedia poster fallback must run even when decor discovery is enabled');
+assert.match(fetchShowInfo, /applyStructuredResearchMetadata\(info\)/, 'structured catalogue facts must be mapped to their corresponding form fields');
+assert.match(fetchShowInfo, /ensurePersianProgrammeText\(info\)/, 'both programme description and a distinct synopsis must be localized before import');
 assert.match(fetchShowInfo, /url: researchImdbId \? 'https:\/\/www\.imdb\.com\/title\//, 'OMDb evidence must open the exact corresponding IMDb title page instead of the generic OMDb homepage');
 assert.match(fetchShowInfo, /info\.imdbUrl = 'https:\/\/www\.imdb\.com\/title\/' \+ String\(record\.imdbID\)/, 'OMDb title lookup must retain its exact IMDb ID so research evidence links to that title');
 assert.match(fetchShowInfo, /matching IMDb title page for human review/, 'the OMDb evidence link destination must be described transparently');
