@@ -185,7 +185,6 @@ async function analyzeDecorImages(
           messages: [{ role: 'user', content: workerContent }],
           max_tokens: 4200,
           temperature: 0.15,
-          response_format: { type: 'json_object' },
         });
         parsed = parseResponse(result);
       } else {
