@@ -5264,7 +5264,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     country: 'کشور', decorIncluded: 'دارای دکور',
   };
   const completenessFields: Array<[keyof TalkShow, string]> = [
-    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه دکور'], ['descriptionFa', 'درباره برنامه'],
+    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه محتوایی برنامه'], ['decorSummary', 'خلاصه دکور'], ['descriptionFa', 'درباره برنامه'],
     ['style', 'سبک'], ['colors', 'رنگ‌آمیزی'], ['layout', 'چیدمان'], ['source', 'منبع اطلاعات'],
   ];
   const missingCompletenessFields = completenessFields.filter(([key]) => !String(form[key] ?? '').trim());
