@@ -754,7 +754,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     `"${query}" site:housebeautiful.com decor set interior filming location`,
     `"${query}" site:goodhomesmagazine.com decor set interior`,
     `"${query}" site:graziadaily.co.uk set decor interior design`,
-    ...(/\\btraitors?\\b/i.test(query) ? [
+    ...(/\btraitors?\b/i.test(query) ? [
       '"The Traitors" Ardross Castle interiors set design',
       '"The Traitors" round table room library hall set',
     ] : []),
