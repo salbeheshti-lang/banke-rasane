@@ -5458,7 +5458,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     sources.sort((a: any, b: any) => sourceRank(a) - sourceRank(b));
     const selectedUrl = String(sourceUrl || info?.imdbUrl || info?.wikiUrl || '').slice(0, 1000);
     const result = {
-      researchVersion: 'documentary-decor-v3-license-aware',
+      researchVersion: 'documentary-decor-v4-production-design-sources',
       title: String(info?.title || '').slice(0, 300),
       imdbUrl: String(info?.imdbUrl || '').slice(0, 1000),
       wikipediaUrl: String(info?.wikiUrl || info?.wikipediaUrl || '').slice(0, 1000),
@@ -5744,7 +5744,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           lookupUrl === String((sourceInfo as any)?.wikipediaUrl || '')) &&
         (!requestedTitle || requestedTitle.toLowerCase() === cachedTitle.toLowerCase()) &&
         cachedIdentityVerified &&
-        (sourceInfo as any)?.researchVersion === 'documentary-decor-v3-license-aware' &&
+        (sourceInfo as any)?.researchVersion === 'documentary-decor-v4-production-design-sources' &&
         (!canAnalyzeDecor(form) || (sourceInfo as any)?.decorSearchRequested === true);
       if (!Array.isArray(existingSources) || existingSources.length === 0 || !sourceContextMatches) {
         const lookupResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
