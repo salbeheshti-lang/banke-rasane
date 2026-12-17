@@ -1230,7 +1230,7 @@ export async function POST(request: NextRequest) {
   }
   try {
     const requestBody = await request.json();
-    const { url, category = '', showName = '', isDecor: explicitIsDecor } = requestBody || {};
+    const { url, category = '', showName = '', isDecor: explicitIsDecor, mode, skipDecorSearch = false } = requestBody || {};
     const rawDecorSearchContext = requestBody?.decorSearchContext && typeof requestBody.decorSearchContext === 'object'
       ? requestBody.decorSearchContext : {};
     const decorSearchContext = {
@@ -1247,6 +1247,19 @@ export async function POST(request: NextRequest) {
       ? explicitIsDecor
       : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
     const info: Record<string, any> = {};
+    if (mode === 'decorOnly') {
+      const decorTitle = cleanQuery(String(showName || ''));
+      if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
+      const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
+      const decor = await fetchDecorImage(decorTitle, imdbId, { ...decorSearchContext, titleAliases: [decorTitle] });
+      if (decor) {
+        info.decorImage = decor.url;
+        info.decorImageSource = decor.sourceUrl;
+        info.decorImageDescription = decor.description;
+        info.decorImages = decor.images;
+      }
+      return NextResponse.json({ info });
+    }
     let imdbEvidenceText = '';
     let imdbSuggestionTitle = '';
 
@@ -1464,7 +1477,7 @@ export async function POST(request: NextRequest) {
       }
       info.imdbUrl = 'https://www.imdb.com/title/' + imdbId + '/';
       if (!info.runtime && info.duration) info.runtime = String(info.duration);
-      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(info.title || showName || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, String(showName || ''))); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description;
+      if (!skipDecorSearch && isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(info.title || showName || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, String(showName || ''))); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description;
           info.decorImages = decor.images; } }
     }
     if (isWikipedia) {
@@ -1500,7 +1513,7 @@ export async function POST(request: NextRequest) {
         const fallbackImage = await fetchWikipediaShowImage(info.title || pageTitle || String(showName || ''));
         if (fallbackImage) { info.programImage = fallbackImage; info.image = fallbackImage; }
       }
-      if (isDecor && !info.decorImage) {
+      if (!skipDecorSearch && isDecor && !info.decorImage) {
         const decor = await fetchDecorImage(String(info.title || pageTitle || showName || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, String(showName || pageTitle || '')));
         if (decor) {
           info.decorImage = decor.url;
@@ -1537,7 +1550,7 @@ export async function POST(request: NextRequest) {
     // Persian-only policy: translate an English/foreign description before
     // it ever reaches the editor form.
     const researchTitle = String(info.title || showName || '').trim();
-    if (isDecor && !info.decorImage && researchTitle) {
+    if (!skipDecorSearch && isDecor && !info.decorImage && researchTitle) {
       const decor = await fetchDecorImage(String(info.title || researchTitle), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, researchTitle));
       if (decor) {
         info.decorImage = decor.url;
