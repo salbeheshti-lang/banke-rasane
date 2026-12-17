@@ -6483,6 +6483,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         {/* Multi-image upload section — up to 8 images per show */}
         <ImageGalleryEditor
+          key={editingShow?.num ?? 'new'}
           title="تصاویر دکور و استودیو"
           imageKind="decor"
           discoveredCandidates={discoveredDecorCandidates}
