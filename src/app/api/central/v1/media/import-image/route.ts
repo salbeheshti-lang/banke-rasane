@@ -39,11 +39,12 @@ function normalizeImageAttribution(value: unknown): ImageAttribution | null {
   const creator = typeof input.creator === 'string' ? input.creator.trim().slice(0, 400) : '';
   const sourceDate = typeof input.date === 'string' ? input.date.trim().slice(0, 120) : '';
   if (!sourceUrl.toLowerCase().startsWith('https://') || !licenseName) return null;
+  const internalOnly = licenseName === 'UNKNOWN — internal archive only; not licensed for redistribution';
   const explicitlyReusable = /^(?:CC0|CC BY(?:-SA)?|Public domain)/i.test(licenseName);
   const restricted = /(?:NC|ND)/i.test(licenseName);
   const hasLicenseUrl = licenseUrl.toLowerCase().startsWith('https://');
   const publicDomainOrCc0 = /^(?:CC0|Public domain)/i.test(licenseName);
-  if (!explicitlyReusable || restricted || (!hasLicenseUrl && !publicDomainOrCc0)) return null;
+  if (!internalOnly && (!explicitlyReusable || restricted || (!hasLicenseUrl && !publicDomainOrCc0))) return null;
   return { sourceUrl, licenseName, licenseUrl, creator, sourceDate };
 }
 
