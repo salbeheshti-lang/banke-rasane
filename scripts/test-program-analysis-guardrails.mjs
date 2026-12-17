@@ -40,10 +40,9 @@ assert.match(route, /allowedSourceUrls/, 'each actionable proposal must cite an 
 assert.match(route, /formatEvidenceSources/, 'format proposals must cite a source with explicit programme-format evidence');
 assert.match(route, /decorEvidenceSources/, 'decor proposals must cite a programme-specific decor or studio source');
 assert.ok(route.includes("if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[number])) return false"), 'unverified current decor values are excluded from trusted current-field context');
-assert.match(route, /const DECOR_FIELDS = \[[^\]]*'summary'/, 'the decor summary must be evidence-gated as a decor field');
-assert.match(route, /item\.field === 'summary'.*current\.country/, 'a country-of-origin value must not be treated as an existing decor summary');
-assert.match(route, /const presentFields = DECOR_FIELDS\.filter\(\(field\) => safeText\(current\[field\], 1600\) && !\(field === 'summary'/, 'a country copied into summary must not be counted as existing decor evidence');
-assert.match(route, /Country of origin.*خلاصهٔ دکور/, 'the model is explicitly told that origin country is not decor summary');
+assert.match(route, /const DECOR_FIELDS = \[[^\]]*'decorSummary'/, 'the dedicated decor summary must be evidence-gated independently from content synopsis');
+assert.doesNotMatch(route, /const DECOR_FIELDS = \[[^\]]*'summary'/, 'the content synopsis must not be classified as decor');
+assert.match(route, /Country of origin.*decorSummary/, 'the model is explicitly told to separate origin country, content synopsis and decor summary');
 assert.ok(route.includes("source.topic === 'decor'") && route.includes("'international_page_metadata'"), 'decor proposals require inspected pages from decor-focused research');
 assert.match(route, /filming location|real estate office|office|property|home/, 'documentary decor evidence includes programme workplaces, homes, properties and filming locations');
 assert.match(route, /تحلیل مستندات متنی.*topic=decor/s, 'decor analysis can use title-matched documentary text independently of images');
