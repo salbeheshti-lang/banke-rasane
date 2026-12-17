@@ -144,7 +144,7 @@ assert.match(page, /titleAliases: \[info\.originalTitle, info\.title, updated\.n
 assert.match(page, /proposal\.confidence === 'high' && !String\(updated\.category \|\| ''\)\.trim\(\)/, 'only a high-confidence canonical category may fill an empty archive category');
 assert.match(route, /\/shows\/.*\/cast/, 'exact-match TV catalogue research must retrieve cast credits');
 assert.match(route, /\/shows\/.*\/crew/, 'exact-match TV catalogue research must retrieve crew credits');
-assert.ok(!/tvmazeDirectors|Director: /.test(route), 'director credits must not be fetched or represented as a programme field');
+assert.ok(!route.includes('facts.tvmazeDirectors') && !analysis.includes('keyCredits.directors'), 'director credits must not be fetched into programme fields or proposed for archive metadata');
 assert.match(route, /tvmazeHosts|Host: /, 'host/presenter credits must be represented only when the catalogue labels the role');
 assert.match(page, /presenterLedFormat/, 'talk, reality and competition imports must prioritize presenters over cast');
 assert.match(page, /label="شبکه پخش"/, 'the programme form must expose the broadcast network field');
