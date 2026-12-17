@@ -40,10 +40,12 @@ const INPUT_TO_COLUMN: Record<string, string> = {
   imageSource: 'image_source',
   isFilm: 'is_film',
   decorIncluded: 'decor_included',
-  releaseYear: 'release_year', broadcastStatus: 'broadcast_status', keyCredits: 'key_credits', decorSummary: 'decor_summary', decorSummary: 'decor_summary',
   imageKey: 'image_key',
   imageUpdatedAt: 'image_updated_at',
-  releaseYear: 'release_year', broadcastStatus: 'broadcast_status', keyCredits: 'key_credits',
+  releaseYear: 'release_year',
+  broadcastStatus: 'broadcast_status',
+  keyCredits: 'key_credits',
+  decorSummary: 'decor_summary',
 };
 
 function normalizeValue(column: string, value: unknown): unknown {
@@ -126,6 +128,10 @@ const REVISION_FIELD_COLUMNS: Record<string, string> = {
   featureTags: 'feature_tags',
   isFilm: 'is_film',
   decorIncluded: 'decor_included',
+  releaseYear: 'release_year',
+  broadcastStatus: 'broadcast_status',
+  keyCredits: 'key_credits',
+  decorSummary: 'decor_summary',
 };
 
 export function centralShowRevisionColumn(field: string): string | null {
