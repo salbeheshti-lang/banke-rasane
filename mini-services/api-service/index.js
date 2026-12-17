@@ -573,10 +573,10 @@ function showToValues(s) {
     JSON.stringify(Array.isArray(s.featureTags) ? s.featureTags : []),
     s.isFilm ? 1 : 0, s.country || '',
     s.decorIncluded === undefined ? null : (s.decorIncluded ? 1 : 0),
+    Array.isArray(s.images) && typeof s.programLogo === 'string' ? s.images.indexOf(s.programLogo) : -1,
     String(s.releaseYear || ''), String(s.runtime || ''), String(s.broadcastStatus || ''),
     JSON.stringify({ cast: Array.isArray(s.keyCredits?.cast) ? s.keyCredits.cast : [], directors: Array.isArray(s.keyCredits?.directors) ? s.keyCredits.directors : [], hosts: Array.isArray(s.keyCredits?.hosts) ? s.keyCredits.hosts : [] }),
     String(s.decorSummary || ''),
-    Array.isArray(s.images) && typeof s.programLogo === 'string' ? s.images.indexOf(s.programLogo) : -1,
   ];
 }
 
