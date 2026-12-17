@@ -488,7 +488,7 @@ export async function POST(request: NextRequest) {
       const sourceTitleMatch = !sourceContextProvided || (titleTokens.length > 0 &&
         titleTokens.filter((token) => normalizedSourceContext.includes(token)).length >= Math.min(2, titleTokens.length));
       const sourceDecorContext = !sourceContextProvided ||
-        /\b(?:studio|stage|set|decor|interior|filming|production design|set design|location)\b|استودیو|دکور|طراحی صحنه|لوکیشن|محل ضبط/i.test(sourceDescription);
+        /\b(?:studio|stage|set|decor|interior|filming|production design|set design|location)\b|استودیو|دکور|طراحی صحنه|لوکیشن|محل ضبط/i.test(sourceDescription + ' ' + sourceUrl);
       const sourceContextVerified = sourceTitleMatch && sourceDecorContext;
       const classification = firstLine === decorLabel && sourceContextVerified ? 'decor'
         : [posterLabel, participantLabel, eventLabel].includes(firstLine) ? 'program' : 'needs_review';
