@@ -796,6 +796,30 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
  * Collect independent, title-matched reference evidence for the smart reviewer.
  * Broad/ambiguous search hits are excluded to avoid facts from similarly named shows.
  */
+function splitImportedMetadataList(value: unknown): string[] {
+  const values = Array.isArray(value) ? value : String(value || '').split(/[,،;؛|\\n]+/);
+  return [...new Set(values.map((item) => String(item || '').trim()).filter(Boolean))].slice(0, 20);
+}
+
+/**
+ * Promote only explicit structured catalogue facts into their matching form
+ * fields. Narrative guesses are deliberately left to the reviewed AI proposal
+ * flow; archive category is never inferred or changed here.
+ */
+function applyStructuredResearchMetadata(info: Record<string, any>): void {
+  const facts = info?.research?.facts || {};
+  if (!info.country && facts.wikidataCountry) info.country = String(facts.wikidataCountry);
+  if (!info.source && facts.wikidataNetwork) info.source = String(facts.wikidataNetwork);
+  if (!info.releaseYear && facts.tvmazeYearRange) info.year = String(facts.tvmazeYearRange);
+  if (!info.broadcastStatus && facts.tvmazeStatus) info.broadcastStatus = String(facts.tvmazeStatus);
+  if (!info.runtime && facts.tvmazeRuntime) info.runtime = String(facts.tvmazeRuntime);
+  if (!Array.isArray(info.topicTags) || info.topicTags.length === 0) {
+    const genres = info.imdbGenres || info.genres || facts.tvmazeGenres || facts.wikidataGenres;
+    const tags = splitImportedMetadataList(genres);
+    if (tags.length) info.topicTags = tags;
+  }
+}
+
 function applyProgramStructure(info: Record<string, any>): void {
   const evidence = info?.research?.facts || {};
   const structure = inferProgramStructure({
@@ -1696,6 +1720,7 @@ export async function POST(request: NextRequest) {
         if (!info.year && researchFacts.tvmazeYearRange) info.year = String(researchFacts.tvmazeYearRange);
         if (!info.broadcastStatus && researchFacts.tvmazeStatus) info.broadcastStatus = String(researchFacts.tvmazeStatus);
         if (!info.runtime && researchFacts.tvmazeRuntime) info.runtime = String(researchFacts.tvmazeRuntime);
+        applyStructuredResearchMetadata(info);
         if (omdbEvidenceText) {
           info.research.sources.unshift({
             type: 'omdb_title_metadata',
@@ -1727,6 +1752,15 @@ export async function POST(request: NextRequest) {
           });
         }
       }
+      if (!info.programImage && researchTitle) {
+        const fallbackPoster = await fetchWikipediaShowImage(researchTitle);
+        if (fallbackPoster) {
+          info.programImage = fallbackPoster;
+          if (!info.image) info.image = fallbackPoster;
+          info.programImageSource = 'wikipedia-or-commons-title-match';
+        }
+      }
+      applyStructuredResearchMetadata(info);
       applyProgramStructure(info);
       await ensurePersianDescription(info);
       return NextResponse.json({ info });
@@ -1877,7 +1911,7 @@ export async function POST(request: NextRequest) {
           info.wikiUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`;
         }
       }
-      if (!info.programImage && !isDecor && (info.title || pageTitle || showName)) {
+      if (!info.programImage && (info.title || pageTitle || showName)) {
         const fallbackImage = await fetchWikipediaShowImage(info.title || pageTitle || String(showName || ''));
         if (fallbackImage) { info.programImage = fallbackImage; info.image = fallbackImage; }
       }
@@ -1918,6 +1952,14 @@ export async function POST(request: NextRequest) {
     // Persian-only policy: translate an English/foreign description before
     // it ever reaches the editor form.
     const researchTitle = String(info.title || showName || '').trim();
+    if (!info.programImage && !info.titleMismatch && researchTitle && (isImdb || isWikipedia)) {
+      const fallbackPoster = await fetchWikipediaShowImage(researchTitle);
+      if (fallbackPoster) {
+        info.programImage = fallbackPoster;
+        if (!info.image) info.image = fallbackPoster;
+        info.programImageSource = 'wikipedia-or-commons-title-match';
+      }
+    }
     if (isDecor && !info.decorImage && researchTitle) {
       const decor = await fetchDecorImage(String(info.title || researchTitle), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, researchTitle));
       if (decor) {
@@ -1980,6 +2022,7 @@ export async function POST(request: NextRequest) {
         });
       }
     }
+    applyStructuredResearchMetadata(info);
     applyProgramStructure(info);
     await ensurePersianDescription(info);
     return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v2' } });
