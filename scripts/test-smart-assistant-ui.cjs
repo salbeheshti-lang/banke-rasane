@@ -11,7 +11,7 @@ const fetchShowInfo = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', '
 
 assert.doesNotMatch(page, /handleSmartAssistant|smartAssistantPreview|smartAssistantLoading|applySmartAssistantSuggestions/, 'the Add/Edit UI must expose only one analysis assistant');
 assert.match(page, /onClick=\{handleProgramAnalysis\}/, 'the unified assistant must run the full programme analysis');
-assert.match(page, /buildAssistantSourceInfo\\(info, sourceUrl \\|\\| lookupName\\)/, 'metadata research sources must be retained for both URL and programme-name lookups');
+assert.match(page, /buildAssistantSourceInfo\(info, sourceUrl \|\| lookupName\)/, 'metadata research sources must be retained for both URL and programme-name lookups');
 assert.match(page, /sourcePriority: Record<string, number>/, 'structured programme evidence must be prioritized over search snippets');
 assert.match(page, /rankedSources\.slice\(0, 14\)/, 'the unified analysis must retain a wider evidence bundle, including specialist format and decor sources');
 assert.match(page, /source\?\.topic === 'decor'/, 'decor research must be prioritized before generic snippets');
