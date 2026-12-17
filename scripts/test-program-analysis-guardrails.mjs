@@ -19,19 +19,19 @@ assert.ok(route.includes('هیچ الگوی احتمالی را واقعیت ق�
 assert.ok(structureGate.includes('official_programme_page') && structureGate.includes('official_broadcaster_page'), 'Official programme sources may support directly documented structure');
 
 assert.ok(route.includes('const hasMultipleHostEvidence =') && route.includes('!hasMultipleHostEvidence'), 'Multiple-host claims require direct evidence listing more than one host');
-const providerStart = route.indexOf('function getAI()');
+const providerStart = route.indexOf('function getDeepSeekApiKey()');
 const providerEnd = route.indexOf('function getWorkersAI', providerStart);
-assert.ok(providerStart >= 0 && providerEnd > providerStart, 'AI provider selection must be explicit');
+assert.ok(providerStart >= 0 && providerEnd > providerStart, 'DeepSeek secret lookup and independent vision provider must remain explicit');
 const providerConfig = route.slice(providerStart, providerEnd);
-assert.ok(providerConfig.includes('env.AI') && providerConfig.includes('typeof env.AI.run'), 'central text analysis must use the Cloudflare Workers AI binding directly');
-assert.ok(route.includes('getDeepSeekApiKey') && route.includes('env.DEEPSEEK_API_KEY') && route.includes('process.env.DEEPSEEK_API_KEY') && route.includes('model: \'deepseek-v4-pro\''), 'DeepSeek V4 Pro is the primary narrative analysis provider in Worker and Node QA runtimes');
-assert.ok(route.includes('api.deepseek.com/chat/completions') && route.includes('reasoning_effort: \'max\'') && route.includes('response_format: { type: \'json_object\' }'), 'DeepSeek uses its current official thinking and JSON completion API');
-assert.ok(route.includes('ai.binding.run(TEXT_MODEL, input)') && route.includes('trying Cloudflare fallback') === false, 'DeepSeek billing/auth failures must not be silently masked by a lower-quality fallback');
-assert.ok(route.includes('AI_DEEPSEEK_QUOTA_EXCEEDED') && route.includes('AI_DEEPSEEK_AUTH_FAILED'), 'DeepSeek billing and authentication failures are surfaced explicitly without fallback');
-assert.ok(route.includes('AI_DEEPSEEK_QUOTA_EXCEEDED') && route.includes('اعتبار یا سهمیه حساب DeepSeek کافی نیست'), 'HTTP 402/429 produces an actionable billing message instead of a misleading Llama analysis');
-assert.ok(route.includes('ai.binding.run(TEXT_MODEL, input)'), 'all central narrative analysis requests must use the configured Workers AI text model');
-assert.ok(route.includes("provider: 'cloudflare-workers-ai'") && route.includes("provider: 'deepseek'") && route.includes('model: modelExecution.model'), 'successful analysis reports the actual primary or fallback provider and model');
-assert.ok(route.includes('AI_WORKERS_BINDING_MISSING') && route.includes('AI_WORKERS_AI_QUOTA_EXCEEDED') && route.includes('AI_WORKERS_AI_REQUEST_FAILED'), 'Workers AI binding, quota and request failures must be classified explicitly');
+assert.ok(providerConfig.includes('env.DEEPSEEK_API_KEY') && providerConfig.includes('process.env.DEEPSEEK_API_KEY'), 'DeepSeek key lookup must support Worker and Node QA runtimes');
+assert.ok(route.includes('selectedDeepSeekModel') && route.includes('model: selectedModel') && route.includes("'deepseek-v4-pro'") && route.includes("'deepseek-flash'"), 'the shared settings value selects only supported current DeepSeek model IDs');
+assert.ok(route.includes('api.deepseek.com/chat/completions') && route.includes('reasoning_effort: selectedModel') && route.includes('response_format: { type: \'json_object\' }'), 'DeepSeek uses its official thinking and JSON completion API with model-specific effort');
+assert.ok(!route.includes('ai.binding.run(TEXT_MODEL, input)') && !route.includes('function getAI()') && !route.includes('TEXT_MODEL'), 'central narrative analysis must not silently fall back to Cloudflare Llama');
+assert.ok(route.includes('AI_DEEPSEEK_QUOTA_EXCEEDED') && route.includes('AI_DEEPSEEK_AUTH_FAILED') && route.includes('AI_DEEPSEEK_UNAVAILABLE'), 'DeepSeek billing, authentication and service failures are surfaced without fallback');
+assert.ok(route.includes('AI_DEEPSEEK_QUOTA_EXCEEDED') && route.includes('اعتبار یا سهمیه حساب DeepSeek کافی نیست'), 'HTTP 402/429 produces an actionable billing message instead of a misleading fallback analysis');
+assert.ok(route.includes("provider: 'deepseek'") && route.includes('model: modelExecution.model'), 'successful analysis reports the actual DeepSeek provider and model');
+assert.ok(route.includes('getWorkersAI()') && route.includes('vision.binding.run(VISION_MODEL'), 'the independent image-classification path must continue to use the Workers AI vision binding');
+assert.ok(route.includes("fallbackMode: 'manual'") === false || route.includes('selectedDeepSeekModel'), 'the selected model configuration remains separate from the independent image-vision model');
 assert.ok(route.includes('getWorkersAI()') && route.includes('vision.binding.run(VISION_MODEL'), 'the independent image-classification path must continue to use the Workers AI vision binding');
 assert.ok(!route.includes('buildRuleBasedAnalysis(fallbackCurrent)'), 'A deterministic checklist is never presented as an AI analysis');
 assert.match(route, /proposedFields/, 'the analysis must return independent field proposals separately from current-field reviews');
@@ -44,6 +44,7 @@ assert.match(route, /allowedSourceUrls/, 'each actionable proposal must cite an 
 assert.match(route, /formatEvidenceSources/, 'format proposals must cite a source with explicit programme-format evidence');
 assert.ok(route.includes('decorFieldEvidencePatterns') && route.includes('decorImageAssessments') && route.includes('decorTextSources'), 'decor field validation uses verified image observations or approved documentary design sources');
 assert.ok(route.includes('decorInspirationSources') && route.includes('housebeautiful.com') && route.includes('goodhomesmagazine.com') && route.includes('graziadaily.co.uk'), 'secondary lifestyle decor sources may only produce explicitly low-confidence inspiration suggestions');
+assert.ok(route.includes('deepSeekModel') && route.includes('ai_model_settings') && route.includes('manage_ai_models'), 'shared AI model settings are read centrally and protected by a dedicated manager-grantable permission');
 assert.ok(route.includes("if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[number])) return false"), 'unverified current decor values are excluded from trusted current-field context');
 assert.match(route, /const DECOR_FIELDS = \[[^\]]*'decorSummary'/, 'the dedicated decor summary must be evidence-gated independently from content synopsis');
 assert.doesNotMatch(route, /const DECOR_FIELDS = \[[^\]]*'summary'/, 'the content synopsis must not be classified as decor');

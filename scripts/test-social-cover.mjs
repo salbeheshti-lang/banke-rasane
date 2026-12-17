@@ -146,6 +146,7 @@ assert(showImageRouteSource.includes('async function mediaResponse') &&
   'central archive image route must proxy B2 bytes same-origin so canvas cover previews are not blocked by bucket CORS');
 
 const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/social-bot/publish/route.tsx', import.meta.url), 'utf8');
+assert(publishRouteSource.includes('preferredArtworkReference') && publishRouteSource.includes('requestedCoverImage') && publishRouteSource.includes('selectedExists'), 'central social publishing must validate and prioritize the exact selected programme gallery image');
 assert(publishRouteSource.includes("gap: 0") && publishRouteSource.includes('marginLeft: 0') &&
   publishRouteSource.includes("appLogoWidth") &&
   publishRouteSource.includes("orgLogoWidth") &&
