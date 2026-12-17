@@ -1047,9 +1047,10 @@ export async function POST(request: NextRequest) {
     // rely on the model guessing fields from prose and are shown only for empty
     // form fields; each proposal carries the exact source line and URL.
     const structuredMetadataProposals: any[] = [];
-    const readCurrentField = (field: string): any => field.startsWith('keyCredits.')
-      ? currentFields?.keyCredits?.[field.slice('keyCredits.'.length)]
-      : currentFields?.[field];
+    const readCurrentField = (field: string): any => {
+      const entry = currentFields?.[field];
+      return entry && typeof entry === 'object' && 'value' in entry ? (entry as any).value : entry;
+    };
     const structuredLine = (source: any, pattern: RegExp): string => {
       const line = String(source?.text || '').split(/\r?\n/).map((value: string) => value.trim()).find((value: string) => pattern.test(value));
       return line || '';
