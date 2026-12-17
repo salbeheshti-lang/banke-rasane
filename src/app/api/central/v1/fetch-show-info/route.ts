@@ -489,8 +489,10 @@ type DecorImageCandidate = {
 
 function isReusableDecorLicense(license: string, licenseUrl: string): boolean {
   const label = license.trim();
-  if (!/^(?:CC0\\b|CC BY(?:-SA)?\\b|Public domain\\b)/i.test(label) || /\\b(?:NC|ND)\\b/i.test(label)) return false;
-  return /^https:\\/\\//i.test(licenseUrl) || /^(?:CC0\\b|Public domain\\b)/i.test(label);
+  const explicitlyReusable = /^(?:CC0|CC BY(?:-SA)?|Public domain)/i.test(label);
+  const restricted = /(?:NC|ND)/i.test(label);
+  return explicitlyReusable && !restricted &&
+    (licenseUrl.toLowerCase().startsWith('https://') || /^(?:CC0|Public domain)/i.test(label));
 }
 
 async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(DecorImageCandidate & { images: DecorImageCandidate[] }) | null> {
@@ -604,7 +606,7 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
         const description = decodeHtml(String(ext.ImageDescription?.value || ext.ObjectName?.value || '').replace(/<[^>]*>/g, ' '));
         const license = decodeHtml(String(ext.LicenseShortName?.value || ext.UsageTerms?.value || '').replace(/<[^>]*>/g, ' ')).trim();
         const licenseUrl = decodeHtml(String(ext.LicenseUrl?.value || '').replace(/<[^>]*>/g, ' ')).trim();
-        const creator = decodeHtml(String(ext.Artist?.value || '').replace(/<[^>]*>/g, ' ')).replace(/\\s+/g, ' ').trim().slice(0, 400);
+        const creator = decodeHtml(String(ext.Artist?.value || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 400);
         const date = decodeHtml(String(ext.DateTimeOriginal?.value || ext.DateTime?.value || '').replace(/<[^>]*>/g, ' ')).trim().slice(0, 120);
         const licenseStatus = isReusableDecorLicense(license, licenseUrl) ? 'reusable' : 'unknown';
         const searchable = normalizeTitle(titleText + ' ' + description);
