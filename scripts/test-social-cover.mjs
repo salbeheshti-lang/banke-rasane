@@ -157,7 +157,7 @@ assert(publishRouteSource.includes("gap: 0") && publishRouteSource.includes('mar
   clientCoverSource.includes('function drawOfficialPublishLockup('),
   'the still-cover renderer keeps its own design and the central publishing geometry remains intact');
 assert(publishRouteSource.includes('MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024') &&
-  publishRouteSource.includes('readBounded(response, MAX_SOURCE_IMAGE_BYTES)'),
+  publishRouteSource.includes('readBounded(response, MAX_SOURCE_IMAGE_BYTES, media.mime_type)'),
   'B2 programme artwork up to the supported 20 MiB import size must be eligible for social covers');
 assert(publishRouteSource.includes("'/fonts/social-cover-vazirmatn-bold-v1.ttf'") && publishRouteSource.includes("fontSignature !== '00010000'"),
   'social cover renderer must load the versioned TTF asset and reject WOFF2 bytes before ImageResponse');
