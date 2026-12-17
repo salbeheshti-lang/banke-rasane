@@ -19,6 +19,7 @@ try {
     '0012_activity_log_show_creation_index.sql',
     '0013_program_metadata_credits.sql',
     '0014_program_image_classification_rate_limits.sql',
+    '0015_media_attributions.sql',
   ]) {
     db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
   }
@@ -35,6 +36,10 @@ try {
     assert.ok(columns('shows').has(name), `shows.${name} must exist`);
   }
   assert.ok(columns('media_objects').has('show_num'), 'media_objects.show_num must exist');
+  const attributionColumns = columns('media_attributions');
+  for (const name of ['media_id', 'source_url', 'license_name', 'license_url', 'creator', 'source_date', 'created_by', 'created_at']) {
+    assert.ok(attributionColumns.has(name), `media_attributions.${name} must exist after migration 0015`);
+  }
   assert.ok(columns('user_favorites').has('user_id'), 'user_favorites must exist');
   for (const name of ['image_window_start', 'image_window_count']) {
     assert.ok(columns('program_analysis_rate_limits').has(name), `program_analysis_rate_limits.${name} must exist after migration 0014`);
@@ -50,6 +55,7 @@ try {
     'social_discovery_rate_limits', 'smart_assistant_rate_limits',
     'fetch_show_info_rate_limits', 'program_analysis_rate_limits',
     'media_upload_reservations',
+    'media_attributions',
   ]) assert.ok(tables.has(name), name + ' must exist');
 
   const reservationColumns = columns('media_upload_reservations');
