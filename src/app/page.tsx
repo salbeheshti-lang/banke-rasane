@@ -5479,7 +5479,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
   const handleAutoFetch = async () => {
     const nameQuery = String(form.name || '').trim();
-    const autoFetchInput = String(sourceUrl || '').trim();
+    const autoFetchInput = String(fetchUrl || '').trim();
     // The input accepts either a programme name or a source URL. Plain text
     // must go through the name-search branch, never into new URL(url).
     let sourceUrl = '';
