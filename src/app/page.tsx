@@ -78,6 +78,10 @@ interface TalkShow {
   descriptionFa: string;
   format?: string;
   operationalCapacity?: string;
+  releaseYear?: string;
+  runtime?: string;
+  broadcastStatus?: string;
+  keyCredits?: { cast: string[]; directors: string[]; hosts: string[] };
   programAnalysis?: string;
   youtube: string;
   imdb: string;
@@ -4767,7 +4771,14 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
             <ShowImageGallery images={show.images} showName={show.name} title="تصاویر دکور و استودیو" />
           )}
 
-          {/* Persian description */}
+          {((show.keyCredits?.cast?.length || 0) + (show.keyCredits?.directors?.length || 0) + (show.keyCredits?.hosts?.length || 0) > 0) && (
+            <section className="mb-6 p-4 rounded-xl" style={{ background: 'rgba(16,185,129,0.07)', border: '1px solid rgba(16,185,129,0.2)' }}>
+              <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>عوامل اصلی برنامه</h4>
+              {show.keyCredits?.cast?.length ? <DetailField label="بازیگران و شرکت‌کنندگان اصلی" value={show.keyCredits.cast.join('، ')} /> : null}
+              {show.keyCredits?.directors?.length ? <DetailField label="کارگردان" value={show.keyCredits.directors.join('، ')} /> : null}
+              {show.keyCredits?.hosts?.length ? <DetailField label="مجری یا مجریان" value={show.keyCredits.hosts.join('، ')} /> : null}
+            </section>
+          )}
           <div className="mb-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
             <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه</h4>
             <p dir="rtl" style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap', textAlign: 'right', overflowWrap: 'anywhere' }}>{normalizePersianDisplay(show.descriptionFa || '')}</p>
@@ -5022,7 +5033,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
               <DetailField label="چیدمان" value={show.layout} />
               <DetailField label="نورپردازی" value={show.lighting} />
               <DetailField label="عناصر دکور" value={show.elements} />
-              <DetailField label="مواد" value={show.materials} />
+              
               <div className="sm:col-span-2">
                 <DetailField label="رنگ‌آمیزی" value={show.colors} />
               </div>
@@ -5166,6 +5177,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       summary: '',
       descriptionFa: '',
       operationalCapacity: '',
+      releaseYear: '',
+      runtime: '',
+      broadcastStatus: '',
+      keyCredits: { cast: [], directors: [], hosts: [] },
       programAnalysis: '',
       youtube: '',
       imdb: '',
@@ -5235,15 +5250,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
     topicTags: 'موضوع‌ها', purposeTags: 'هدف و کارکرد', featureTags: 'ویژگی‌ها',
     style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
-    materials: 'مواد', colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
+    colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
     descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
     imdb: 'IMDb', wikipedia: 'ویکی‌پدیا', socialPost: 'متن انتشار', images: 'تصاویر',
     programImages: 'تصاویر برنامه', videos: 'ویدئوها', tags: 'برچسب‌ها', isFilm: 'نوع اثر',
     country: 'کشور', decorIncluded: 'دارای دکور',
   };
   const completenessFields: Array<[keyof TalkShow, string]> = [
-    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه'], ['descriptionFa', 'توضیحات فارسی'],
-    ['style', 'سبک'], ['materials', 'مواد'], ['colors', 'رنگ‌آمیزی'], ['layout', 'چیدمان'], ['source', 'منبع اطلاعات'],
+    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه دکور'], ['descriptionFa', 'درباره برنامه'],
+    ['style', 'سبک'], ['colors', 'رنگ‌آمیزی'], ['layout', 'چیدمان'], ['source', 'منبع اطلاعات'],
   ];
   const missingCompletenessFields = completenessFields.filter(([key]) => !String(form[key] ?? '').trim());
   const completenessPercent = Math.round(((completenessFields.length - missingCompletenessFields.length) / completenessFields.length) * 100);
@@ -6260,6 +6275,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           </div>
         )}
 
+        <section id="program-identity-fields" className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl p-4" style={{ background: 'rgba(16,185,129,0.06)', border: '1px solid rgba(16,185,129,0.2)' }}>
+          <h3 className="sm:col-span-2 font-bold" style={{ color: '#a7f3d0' }}>اطلاعات هویتی و عوامل اصلی</h3>
+          <FormField label="سال تولید" value={form.releaseYear || ''} onChange={v => setForm({ ...form, releaseYear: v })} placeholder="مثلاً ۲۰۲۵" />
+          <FormField label="مدت زمان هر قسمت" value={form.runtime || ''} onChange={v => setForm({ ...form, runtime: v })} placeholder="مثلاً ۶۰ دقیقه" />
+          <FormField label="وضعیت پخش" value={form.broadcastStatus || ''} onChange={v => setForm({ ...form, broadcastStatus: v })} placeholder="در حال پخش، پایان‌یافته، نامشخص" />
+          <FormField label="بازیگران و شرکت‌کنندگان اصلی" value={(form.keyCredits?.cast || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: v.split(/[،,]/).map(x => x.trim()).filter(Boolean), directors: form.keyCredits?.directors || [], hosts: form.keyCredits?.hosts || [] } })} placeholder="نام‌ها را با ویرگول جدا کنید" />
+          <FormField label="کارگردان" value={(form.keyCredits?.directors || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: form.keyCredits?.cast || [], directors: v.split(/[،,]/).map(x => x.trim()).filter(Boolean), hosts: form.keyCredits?.hosts || [] } })} placeholder="نام کارگردان" />
+          <FormField label="مجری یا مجریان" value={(form.keyCredits?.hosts || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: form.keyCredits?.cast || [], directors: form.keyCredits?.directors || [], hosts: v.split(/[،,]/).map(x => x.trim()).filter(Boolean) } })} placeholder="نام مجری‌ها" />
+        </section>
+
         <div id="program-decor-fields" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormSelect
             label="دسته‌بندی"
@@ -6320,7 +6345,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         <FormField label="عناصر دکور" value={form.elements || ''} onChange={v => setForm({ ...form, elements: v })} placeholder="مثلاً: plants, screens/monitors" />
-        <FormField label="مواد" value={form.materials || ''} onChange={v => setForm({ ...form, materials: v })} placeholder="مثلاً: wood, glass, metal" />
+        
         <FormField label="رنگ‌آمیزی" value={form.colors || ''} onChange={v => setForm({ ...form, colors: v })} placeholder="مثلاً: red, blue, white" />
 
         {/* Admin-maintained operational capacity — intentionally separate from imported show descriptions. */}
