@@ -5884,7 +5884,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const applyProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
     const sectionFields: Record<typeof section, string[]> = {
-      content: ['name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus'],
+      content: ['name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits.cast', 'keyCredits.directors', 'keyCredits.hosts'],
       format: ['format'],
       decor: ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'],
     };
@@ -5896,6 +5896,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       return;
     }
     const updates: Record<string, string> = {};
+    const keyCreditUpdates: Partial<Record<'cast' | 'directors' | 'hosts', string[]>> = {};
     let categorySkipped = false;
     let categoryCloseSuggestion = '';
     let categoryAmbiguous = false;
@@ -5954,7 +5955,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
         proposedValue = matchingGenre.nameFa;
       }
-      updates[item.field] = proposedValue;
+      if (item.field.startsWith('keyCredits.')) {
+        const role = item.field.slice('keyCredits.'.length) as 'cast' | 'directors' | 'hosts';
+        if (['cast', 'directors', 'hosts'].includes(role)) {
+          const names = proposedValue.split(/[،,;؛\\n]+/).map(value => value.trim()).filter(Boolean);
+          if (names.length) keyCreditUpdates[role] = names;
+        }
+      } else {
+        updates[item.field] = proposedValue;
+      }
     }
     if (Object.keys(updates).length === 0) {
       showToast(categoryAmbiguous
@@ -5964,7 +5973,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           : 'هیچ پیشنهاد قابل اعمالی باقی نماند؛ فرم بدون تغییر ماند.');
       return;
     }
-    setForm(current => ({ ...current, ...updates } as TalkShow));
+    setForm(current => ({
+      ...current,
+      ...updates,
+      keyCredits: {
+        ...(current as any).keyCredits || { cast: [], directors: [], hosts: [] },
+        ...keyCreditUpdates,
+      },
+    } as TalkShow));
     const appliedLabels = selectedItems.filter(item => Object.prototype.hasOwnProperty.call(updates, item.field))
       .map(item => item.label || item.field).join('، ');
     showToast('پیشنهادهای همین بخش به فیلدهای فرم منتقل شدند: ' + appliedLabels +
