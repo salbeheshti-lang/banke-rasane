@@ -5606,14 +5606,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ? value.map((item) => String(item || '').trim()).filter(Boolean)
         : typeof value === 'string' ? value.split(/\\s*,\\s*|\\s*;\\s*|\\s*\\|\\s*/).map((item) => item.trim()).filter(Boolean) : [];
       const currentCredits = updated.keyCredits || { cast: [], directors: [], hosts: [] };
-      const incomingCast = splitCredits(info.actors || info.cast);
-      const incomingDirectors = splitCredits(info.director || info.directors);
-      const incomingHosts = splitCredits(info.host || info.hosts || info.presenter || info.presenters);
+      const programmeIdentity = String(info.format || researchFacts.tvmazeType || researchFacts.tvmazeGenres || info.imdbGenres || info.genres || '');
+      const presenterLedFormat = /talk|reality|competition|game.?show|contest|تاک.?شو|رئالیتی|مسابقه|مصاحبه|گفت.?وگو/i.test(programmeIdentity);
+      const incomingCast = presenterLedFormat ? [] : splitCredits(info.actors || info.cast);
+      const incomingHosts = splitCredits(info.host || info.hosts || info.presenter || info.presenters || researchFacts.tvmazeHosts);
       updated.keyCredits = {
         cast: currentCredits.cast?.length ? currentCredits.cast : incomingCast,
-        directors: currentCredits.directors?.length ? currentCredits.directors : incomingDirectors,
+        directors: currentCredits.directors || [],
         hosts: currentCredits.hosts?.length ? currentCredits.hosts : incomingHosts,
       };
+      if (!String(updated.source || '').trim() && String(info.source || researchFacts.tvmazeNetwork || '').trim()) {
+        updated.source = String(info.source || researchFacts.tvmazeNetwork).trim();
+      }
       if (info.format && !String(updated.format || '').trim()) updated.isFilm = Boolean(info.isFilm);
       // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format && !String(updated.format || '').trim()) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
@@ -6642,6 +6646,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <FormField label="سال تولید" value={form.releaseYear || ''} onChange={v => setForm({ ...form, releaseYear: v })} placeholder="مثلاً ۲۰۲۵" />
           <FormField label="مدت زمان هر قسمت" value={form.runtime || ''} onChange={v => setForm({ ...form, runtime: v })} placeholder="مثلاً ۶۰ دقیقه" />
           <FormField label="وضعیت پخش" value={form.broadcastStatus || ''} onChange={v => setForm({ ...form, broadcastStatus: v })} placeholder="در حال پخش، پایان‌یافته، نامشخص" />
+          <FormField label="شبکه پخش" value={form.source || ''} onChange={v => setForm({ ...form, source: v })} placeholder="نام شبکه یا پلتفرم پخش" />
           <FormField label="مجری یا مجریان" value={(form.keyCredits?.hosts || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: form.keyCredits?.cast || [], directors: form.keyCredits?.directors || [], hosts: v.split(/[،,]/).map(x => x.trim()).filter(Boolean) } })} placeholder="نام مجری‌ها" />
           <FormField label="بازیگران و شرکت‌کنندگان اصلی (در صورت اهمیت)" value={(form.keyCredits?.cast || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: v.split(/[،,]/).map(x => x.trim()).filter(Boolean), directors: form.keyCredits?.directors || [], hosts: form.keyCredits?.hosts || [] } })} placeholder="نام‌ها را با ویرگول جدا کنید" />
         </section>
