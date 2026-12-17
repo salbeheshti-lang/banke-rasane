@@ -233,6 +233,9 @@ const FIELDS = [
   ['releaseYear', 'سال تولید'],
   ['runtime', 'مدت زمان هر قسمت'],
   ['broadcastStatus', 'وضعیت پخش'],
+  ['keyCredits.cast', 'بازیگران و شرکت‌کنندگان اصلی'],
+  ['keyCredits.directors', 'کارگردان'],
+  ['keyCredits.hosts', 'مجری یا مجریان'],
 ] as const;
 
 function getAI() {
@@ -568,8 +571,16 @@ export async function POST(request: NextRequest) {
     const decorImageRefs = Array.isArray(current.decorImageRefs)
       ? current.decorImageRefs.filter((value: unknown): value is string => typeof value === 'string' && !!value.trim()).slice(0, MAX_DECOR_ANALYSIS_IMAGES)
       : [];
+    const currentFieldValue = (key: string) => {
+      if (key.startsWith('keyCredits.')) {
+        const role = key.slice('keyCredits.'.length);
+        const value = current.keyCredits && typeof current.keyCredits === 'object' ? current.keyCredits[role] : null;
+        return Array.isArray(value) ? value.map((name: unknown) => safeText(name, 120)).filter(Boolean).join('، ') : safeText(value, 1600);
+      }
+      return safeText(current[key], 1600);
+    };
     const availableFields = FIELDS.filter(([key]) => {
-      if (!safeText(current[key], 1600)) return false;
+      if (!currentFieldValue(key)) return false;
       // Existing decor values are never evidence for themselves. Keep them in
       // submittedDecorFields for a secondary audit, not in the model's trusted
       // current-field context; only independently retrieved sources can justify
@@ -578,7 +589,7 @@ export async function POST(request: NextRequest) {
       return true;
     });
     const currentFields = Object.fromEntries(availableFields.map(([key, label]) => [
-      key, { label, value: safeText(current[key], 1600) },
+      key, { label, value: currentFieldValue(key) },
     ]));
     // Preserve every populated decor text field for review, even when the
     // rule-based plausibility filter keeps it out of the trusted field set.
@@ -597,7 +608,8 @@ export async function POST(request: NextRequest) {
       .sort((a: any, b: any) => {
         const rank = (source: any) => source?.topic === 'decor' ? 0
           : source?.topic === 'format' ? 1
-            : source?.type === 'tvmaze_episode_sample' ? 2 : 3;
+            : source?.type === 'official_programme_page' || source?.type === 'official_broadcaster_page' ? 2
+              : source?.type === 'tvmaze_episode_sample' ? 3 : 4;
         return rank(a) - rank(b);
       })
       .slice(0, 14)
