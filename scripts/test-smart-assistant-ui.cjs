@@ -25,6 +25,7 @@ assert.match(page, /sourceInfo: sourceInfo \|\| undefined/, 'programme analysis 
 assert.match(page, /researchVersion: 'documentary-decor-v4-production-design-sources'/, 'old source bundles are refreshed to fetch documentary decor evidence and licensing metadata');
 assert.match(page, /promptVersion: 'deepseek-primary-field-research-v7-cache-provider-isolated'/, 'provider and licensing changes must invalidate stale cached audits');
 assert.match(page, /programAnalysisPreview\.proposedFields/, 'the preview must display independent field proposals');
+assert.ok(page.includes('result.providerWarning'), 'the analysis preview must show why DeepSeek fell back to Llama');
 assert.ok(page.includes('updated.releaseYear ='), 'automatic import must preserve a complete production-year span');
 assert.ok(page.includes('updated.keyCredits ='), 'automatic import must fill the nested cast, director and presenter fields');
 assert.match(programAnalysis, /structuredMetadataProposals/, 'analysis must generate deterministic field proposals from structured source metadata');
