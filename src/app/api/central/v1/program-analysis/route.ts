@@ -6,8 +6,6 @@ import { presignB2 } from '@/lib/central-b2';
 
 export const runtime = 'nodejs';
 
-const TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-
 const VISION_MODEL = '@cf/moondream/moondream3.1-9B-A2B';
 const MAX_DECOR_ANALYSIS_IMAGES = 8;
 
@@ -59,7 +57,7 @@ type DecorAnalysisDatabase = NonNullable<Awaited<ReturnType<typeof getCentralDat
 
 async function resolveDecorImageInput(reference: string, db: DecorAnalysisDatabase): Promise<string | null> {
   const value = reference.trim();
-  const dataUrl = value.match(/^data:(image\/(?:jpeg|png|webp|gif|avif));base64,([A-Za-z0-9+/=\r\n]+)$/i);
+  const dataUrl = value.match(/^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/i);
   if (dataUrl) {
     const payload = dataUrl[2].replace(/\s/g, '');
     if (payload.length > 12 * 1024 * 1024) return null;
@@ -73,12 +71,12 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
   const media = await db.prepare(
     "SELECT object_key, mime_type, size_bytes FROM media_objects WHERE id = ? AND media_type IN ('images','image') AND deleted_at IS NULL LIMIT 1",
   ).bind(mediaId).first<{ object_key: string; mime_type: string; size_bytes: number }>();
-  if (!media || !/^image\/(?:jpeg|png|webp|gif|avif)$/i.test(media.mime_type) ||
+  if (!media || !/^image\/(?:jpeg|png|webp|gif)$/i.test(media.mime_type) ||
       !Number.isSafeInteger(Number(media.size_bytes)) || Number(media.size_bytes) < 1 ||
       Number(media.size_bytes) > 20 * 1024 * 1024) return null;
-  // Fetch the signed B2 object inside this Worker and pass image bytes to
-  // Moondream. Passing a presigned URL directly is unreliable because the
-  // model-side fetcher may not be able to access short-lived private URLs.
+  // Fetch the signed B2 object inside this Worker and pass supported image bytes
+  // as a base64 data URL to DeepSeek Flash Vision. The private B2 URL itself is
+  // never exposed to the external model.
   const signedUrl = await presignB2('GET', media.object_key, '', '', 300);
   const response = await fetch(signedUrl, {
     method: 'GET',
@@ -87,7 +85,7 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
   });
   if (!response.ok) return null;
   const responseType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-  if (!/^image\/(?:jpeg|png|webp|gif|avif)$/.test(responseType)) return null;
+  if (!/^image\/(?:jpeg|png|webp|gif)$/.test(responseType)) return null;
   const declaredLength = Number(response.headers.get('content-length') || 0);
   if (declaredLength > 9 * 1024 * 1024) return null;
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -102,124 +100,120 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
 async function analyzeDecorImages(
   db: DecorAnalysisDatabase,
   imageRefs: string[],
+  programName: string,
+  referenceSources: Array<{ type?: string; topic?: string; title?: string; url?: string; text?: string; sourceClass?: string; evidenceNote?: string }>,
 ): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string }>; warnings: string[] }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
   const analyses: Array<{ imageNumber: number; imageReference: string; description: string }> = [];
   const warnings: string[] = [];
   if (!refs.length) return { analyses, warnings };
+  const apiKey = getDeepSeekApiKey();
+  if (!apiKey) return { analyses, warnings: ['کلید DeepSeek برای تحلیل تصویری دکور تنظیم نشده است؛ تصاویر بدون تحلیل باقی ماندند.'] };
 
-  const ai = getWorkersAI();
-  if (!ai) {
-    return {
-      analyses,
-      warnings: ['اتصال بینایی Workers AI در این محیط در دسترس نیست؛ تصاویر برای تحلیل بصری پردازش نشدند.'],
-    };
-  }
-
-  // A query response is preferred because it can inspect layout and design
-  // details. Caption is a bounded fallback for valid images where query returns
-  // an empty/unsupported payload; it is not treated as equivalent evidence.
-  const readText = (value: any): string => {
-    const candidates = [
-      value?.answer, value?.caption, value?.response,
-      value?.result?.answer, value?.result?.caption, value?.result?.response,
-      value?.data?.answer, value?.data?.caption, value?.data?.response,
-    ];
-    for (const candidate of candidates) {
-      const text = safeText(candidate, 2600);
-      if (text) return text;
-    }
-    return '';
-  };
-
+  const documentarySources = referenceSources.filter(source =>
+    source?.topic === 'decor' && source?.url && source?.text &&
+    (source.sourceClass === 'production_design' || source.sourceClass === 'official' || source.type === 'decor_production_design_reference')
+  ).slice(0, 6);
+  const inspirationSources = referenceSources.filter(source =>
+    source?.topic === 'decor' && source?.url && source?.text &&
+    (source.sourceClass === 'inspiration' || source.type === 'decor_inspiration_reference')
+  ).slice(0, 5);
+  const documentaryContext = documentarySources.length
+    ? documentarySources.map((source, index) => '[' + (index + 1) + '] ' + safeText(source.title, 220) + '\nURL: ' + safeText(source.url, 500) + '\n' + safeText(source.text, 1100) + (source.evidenceNote ? '\nنکته منبع: ' + safeText(source.evidenceNote, 300) : '')).join('\n\n')
+    : 'هیچ منبع مستند تولید/پخش درباره دکور این برنامه در بسته پژوهش پیدا نشد.';
+  const inspirationContext = inspirationSources.length
+    ? inspirationSources.map(source => safeText(source.title, 200) + ' — ' + safeText(source.url, 400) + '\n' + safeText(source.text, 500)).join('\n\n')
+    : 'منبع الهام دکور در دسترس نیست.';
+  const resolved: Array<{ imageNumber: number; imageReference: string; dataUrl: string }> = [];
   for (let index = 0; index < refs.length; index += 1) {
-    const imageNumber = index + 1;
-    let image: string | null = null;
     try {
-      image = await resolveDecorImageInput(refs[index], db);
+      const dataUrl = await resolveDecorImageInput(refs[index], db);
+      if (dataUrl) resolved.push({ imageNumber: index + 1, imageReference: refs[index], dataUrl });
+      else warnings.push('تصویر ' + (index + 1) + ' به فایل تصویری معتبر در فضای مرکزی متصل نبود؛ شناسه رسانه و دسترسی B2 باید بررسی شود.');
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       warnings.push(/timeout|abort/i.test(message)
-        ? 'دریافت تصویر ' + imageNumber + ' از فضای ذخیره‌سازی در زمان مقرر کامل نشد.'
-        : 'دریافت تصویر ' + imageNumber + ' از فضای ذخیره‌سازی ناموفق بود.');
-    }
-
-    if (!image) {
-      warnings.push('تصویر ' + imageNumber + ' به فایل تصویری معتبر و قابل دریافت در فضای مرکزی متصل نبود؛ قالب، شناسه رسانه و دسترسی B2 باید بررسی شود.');
-      continue;
-    }
-
-    let description = '';
-    let usedCaptionFallback = false;
-    try {
-      const queryResult = await ai.binding.run(VISION_MODEL, {
-        task: 'query',
-        image,
-        question: 'ابتدا هویت بصری تصویر را نسبت به همین برنامه بررسی کن و در خط اول دقیقاً یکی از این برچسب‌ها را بنویس: «رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه»، «رده‌بندی تصویر: صحنه مأموریت یا رویداد»، «رده‌بندی تصویر: چهره یا شرکت‌کننده»، «رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی»، یا «رده‌بندی تصویر: نامشخص». فقط وقتی تصویر به‌وضوح محیط اصلی، فضای تکرارشونده، اتاق، سالن، قلعه یا لوکیشن طراحی‌شده‌ای را نشان می‌دهد که از شواهد منبع به همین برنامه تعلق دارد، برچسب اول را انتخاب کن. صرف حضور بازیگر در یک قاب، عکس قسمت، صحنه مأموریت، نمای بیرونی عمومی یا عکس قلعه بدون ارتباط اثبات‌شده با برنامه، مدرک دکور نیست. اگر برچسب اول را انتخاب نکردی، فقط دلیل کوتاه و نشانه‌های قابل مشاهده را بگو و هیچ تحلیل دکور تولید نکن. اگر برچسب اول درست است، سپس به فارسی با تیترهای کوتاه تحلیل کن: نوع فضا و شواهد تعلق آن به برنامه؛ چیدمان و ارتباط اجزای محیط؛ مبلمان و عناصر شاخص؛ رنگ‌های غالب؛ نورپردازی فقط در حد قابل مشاهده؛ بافت‌ها فقط در حد قابل تشخیص؛ و محدودیت‌های تصویر. در خط بعدی دقیقاً «اطمینان: بالا»، «اطمینان: متوسط» یا «اطمینان: پایین» را درج کن. مشاهده مستقیم را از برداشت احتمالی جدا کن. خانه، دفتر، فروشگاه یا فضای بیرونی را بدون مدرک استودیو فرض نکن. تعداد صندلی، ظرفیت دقیق، ابعاد، جنس قطعی، هزینه، ایمنی و تجهیزات خارج از قاب را حدس نزن.',
-        reasoning: false,
-        temperature: 0.1,
-        max_tokens: 1100,
-        stream: false,
-      });
-      description = readText(queryResult);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '';
-      if (/quota|429|401|403/i.test(message)) {
-        warnings.push(/quota|429/i.test(message)
-          ? 'سهمیه یا محدودیت دسترسی مدل بینایی هنگام بررسی تصویر ' + imageNumber + ' مانع ادامه پردازش شد.'
-          : 'دسترسی مدل بینایی برای تصویر ' + imageNumber + ' رد شد؛ تنظیمات دسترسی Workers AI باید بررسی شود.');
-        break;
-      }
-    }
-
-    // Some model responses can be empty even when the image was accepted.
-    // Retry once with the dedicated caption task before marking the image failed.
-    if (!description) {
-      try {
-        const captionResult = await ai.binding.run(VISION_MODEL, {
-          task: 'caption',
-          image,
-          caption_length: 'long',
-          temperature: 0.1,
-          max_tokens: 900,
-          stream: false,
-        });
-        description = readText(captionResult);
-        usedCaptionFallback = !!description;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : '';
-        if (/quota|429|401|403/i.test(message)) {
-          warnings.push(/quota|429/i.test(message)
-            ? 'سهمیه یا محدودیت دسترسی مدل بینایی برای تصویر ' + imageNumber + ' کافی نبود.'
-            : 'مدل بینایی اجازه تحلیل تصویر ' + imageNumber + ' را نداد.');
-          break;
-        }
-      }
-    }
-
-    if (description) {
-      const firstLine = description.split('\n', 1)[0].replace(/\r/g, '').trim().replace('：', ':');
-      const normalizedFirstLine = normalizeCategoryLabel(firstLine.replace(/^[*#]+|[*#]+$/g, '').replace(/[.!؟]+$/g, ''));
-      const normalizedDecorLabel = normalizeCategoryLabel('رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه');
-      const verifiedDecorLabel = normalizedFirstLine.startsWith(normalizedDecorLabel);
-      const confidenceLine = description.split(/\r?\n/).map((line) => line.trim()).find((line) => /^(?:اطمینان|confidence)\s*[:：]/i.test(line)) || '';
-      const lowConfidence = /(?:اطمینان|confidence)\s*[:：]\s*(?:پایین|low)/i.test(confidenceLine);
-      if (usedCaptionFallback || !verifiedDecorLabel || lowConfidence) {
-        warnings.push('تصویر ' + imageNumber + ' برای تحلیل دکور تأیید نشد؛ مدل آن را دکور یا لوکیشن اصلیِ قابل انتساب به همین برنامه تشخیص نداد. تصویر در شواهد دکور استفاده نشد.');
-        continue;
-      }
-      analyses.push({
-        imageNumber,
-        imageReference: refs[index],
-        description: 'تحلیل بصریِ تصویر تأییدشده (دکور یا لوکیشن اصلی همین برنامه): ' + description,
-      });
-    } else {
-      warnings.push('فایل تصویر ' + imageNumber + ' دریافت شد، اما هر دو روش پرسش بصری و توصیف جایگزین پاسخ متنی قابل استفاده ندادند؛ این مورد خطای تحلیل مدل است، نه مدرک نبود دکور.');
+        ? 'دریافت تصویر ' + (index + 1) + ' از فضای ذخیره‌سازی در زمان مقرر کامل نشد.'
+        : 'دریافت تصویر ' + (index + 1) + ' از فضای ذخیره‌سازی ناموفق بود.');
     }
   }
+  if (!resolved.length) return { analyses, warnings: [...new Set(warnings)] };
 
+  // DeepSeek V4.1 Flash is the fixed vision engine because V4 Pro is text-only.
+  // Three images per request stay safely below the documented 48 MiB request-body cap.
+  for (let offset = 0; offset < resolved.length; offset += 3) {
+    const batch = resolved.slice(offset, offset + 3);
+    const prompt = [
+      'تو کارشناس تحلیل بصری دکور و لوکیشن برنامه‌های تلویزیونی هستی.',
+      'نام دقیق برنامه: ' + safeText(programName, 240),
+      'منابع مستند تولید/پخش (تنها این منابع می‌توانند تعلق تصویر به برنامه را اثبات کنند):',
+      documentaryContext,
+      'منابع الهام سبک (فقط برای پیشنهاد الهام؛ هرگز مدرک تعلق عکس به دکور واقعی برنامه نیستند):',
+      inspirationContext,
+      'تصاویر بعد از این متن به ترتیب شماره‌گذاری شده‌اند. برای هر تصویر دقیقاً یک رکورد در آرایه images بساز و imageNumber را مطابق شماره اعلام‌شده نگه دار.',
+      'فقط وقتی classification=decor و confidence=high انتخاب کن که تصویر به‌وضوح یک فضای واقعی/تکرارشونده برنامه را نشان دهد و با یکی از منابع مستند بالا تطبیق بصری/مکانی مشخص داشته باشد. در این حالت sourceUrl باید دقیقاً یکی از URLهای منابع مستند بالا باشد.',
+      'اگر تصویر صرفاً شبیه سبک الهام‌بخش است، فقط بازیگر/شرکت‌کننده، صحنه مأموریت یا رویداد، پوستر، لوگو، عکس قسمت، قلعه یا اتاق عمومی بدون تطبیق مستند را نشان می‌دهد، آن را decor تأیید نکن؛ classification را به‌ترتیب event/person/poster/unknown قرار بده.',
+      'در description فقط واقعیت‌های قابل مشاهده را شرح بده: نوع فضا، چیدمان، مبلمان، عناصر، رنگ، نور و بافت. جنس دقیق، ابعاد، تعداد صندلی، ظرفیت، هزینه، تجهیزات خارج از قاب و جزئیات نامرئی را حدس نزن. مشاهده مستقیم و برداشت احتمالی را جدا کن.',
+      'خروجی فقط JSON معتبر با این ساختار باشد: {"images":[{"imageNumber":1,"classification":"decor|event|person|poster|unknown","confidence":"high|medium|low","sourceUrl":"exact source URL or empty","description":"Persian visual analysis"}]}. هیچ متن بیرون JSON ننویس.',
+    ].join('\n\n');
+    const content: any[] = [{ type: 'text', text: prompt }];
+    for (const item of batch) {
+      content.push({ type: 'text', text: 'تصویر شماره ' + item.imageNumber });
+      content.push({ type: 'image_url', image_url: { url: item.dataUrl, detail: 'high' } });
+    }
+    try {
+      const response = await fetch('https://api.deepseek.com/chat/completions', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'deepseek-flash',
+          messages: [{ role: 'user', content }],
+          thinking: { type: 'enabled' },
+          reasoning_effort: 'high',
+          response_format: { type: 'json_object' },
+          max_tokens: 4200,
+          stream: false,
+        }),
+        signal: AbortSignal.timeout(105_000),
+        cache: 'no-store',
+      });
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 300);
+        if (response.status === 402 || response.status === 429) warnings.push('اعتبار یا سهمیه DeepSeek برای تحلیل تصویر کافی نیست (HTTP ' + response.status + ')؛ تحلیل تصویر متوقف شد و هیچ مدل جایگزینی اجرا نشد.');
+        else if (response.status === 401 || response.status === 403) warnings.push('کلید یا مجوز DeepSeek برای تحلیل تصویر پذیرفته نشد (HTTP ' + response.status + ')؛ هیچ مدل جایگزینی اجرا نشد.');
+        else warnings.push('سرویس بینایی DeepSeek پاسخ‌گو نبود (HTTP ' + response.status + ')؛ تحلیل تصویر انجام نشد.');
+        console.error('[program-analysis] DeepSeek vision request failed', ('HTTP ' + response.status + ' ' + detail).slice(0, 240));
+        break;
+      }
+      const payload = await response.json();
+      const parsed = parseResponse(payload);
+      const records = Array.isArray(parsed?.images) ? parsed.images : [];
+      for (const item of batch) {
+        const result = records.find((record: any) => Number(record?.imageNumber) === item.imageNumber);
+        const sourceUrl = safeText(result?.sourceUrl, 500);
+        const matchedSource = documentarySources.find(source => source.url === sourceUrl);
+        const description = safeText(result?.description, 2200);
+        const accepted = result?.classification === 'decor' && result?.confidence === 'high' && !!matchedSource && description.length >= 80;
+        if (!accepted) {
+          warnings.push('تصویر ' + item.imageNumber + ' پس از مقایسه با منابع مستند برنامه به‌عنوان دکور واقعی تأیید نشد؛ برای جلوگیری از اشتباه با عکس بازیگر، مأموریت یا الهام سبک، در شواهد قطعی دکور استفاده نشد.');
+          continue;
+        }
+        analyses.push({
+          imageNumber: item.imageNumber,
+          imageReference: item.imageReference,
+          description: 'تحلیل بصری تأییدشده برای «' + safeText(programName, 200) + '»؛ تطبیق با منبع مستند «' + safeText(matchedSource.title, 200) + '» (' + sourceUrl + '): ' + description,
+        });
+      }
+    } catch (error) {
+      console.error('[program-analysis] DeepSeek vision request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
+      warnings.push('درخواست تحلیل تصویری DeepSeek ناموفق بود؛ تصاویر بدون جایگزینی خودکار مدل باقی ماندند.');
+      break;
+    }
+  }
   return { analyses, warnings: [...new Set(warnings)] };
 }
+
+
 const FIELDS = [
   ['name', 'نام برنامه'],
   ['descriptionFa', 'توضیحات فارسی'],
@@ -246,23 +240,9 @@ const FIELDS = [
   ['keyCredits.hosts', 'مجری یا مجریان'],
 ] as const;
 
-function getAI() {
-  try {
-    const env = getCloudflareContext().env as Record<string, any>;
-    return env.AI && typeof env.AI.run === 'function'
-      ? { kind: 'workers-ai' as const, binding: env.AI }
-      : null;
-  } catch {
-    // The central analysis requires the Cloudflare Workers AI binding.
-    return null;
-  }
-}
-
 function getDeepSeekApiKey(): string {
   let cloudflareEnv: Record<string, any> = {};
   try { cloudflareEnv = getCloudflareContext().env as Record<string, any>; } catch { /* Node/preview runtime */ }
-  // Prefer a non-empty value. Nullish coalescing incorrectly keeps an empty
-  // DEEPSEEK_API_KEY and can hide a valid DEEPSEEK_KEY binding.
   const candidates = [
     cloudflareEnv.DEEPSEEK_API_KEY,
     cloudflareEnv.DEEPSEEK_KEY,
@@ -298,8 +278,6 @@ function parseResponse(result: any) {
   if (start < 0 || end <= start) throw new Error('AI_INVALID_JSON');
   return JSON.parse(cleaned.slice(start, end + 1));
 }
-
-type AIConfiguration = NonNullable<ReturnType<typeof getAI>>;
 
 const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'] as const;
 
@@ -436,7 +414,9 @@ function hasUnsupportedDecorClaim(value: string): boolean {
 
 function aiUnavailableMessage(code: string) {
   if (code === 'AI_DEEPSEEK_QUOTA_EXCEEDED') return 'اعتبار یا سهمیه حساب DeepSeek کافی نیست (HTTP 402/429). برای جلوگیری از نمایش تحلیل ضعیف‌تر، مدل جایگزین اجرا نشد؛ اعتبار حساب DeepSeek را بررسی کنید و دوباره تلاش کنید.';
-  if (code === 'AI_DEEPSEEK_AUTH_FAILED') return 'کلید DeepSeek معتبر نیست یا مجوز دسترسی ندارد؛ مدل جایگزین اجرا نشد. کلید DEEPSEEK_API_KEY را در Worker QA بررسی کنید.';
+  if (code === 'AI_DEEPSEEK_AUTH_FAILED') return 'کلید DeepSeek معتبر نیست یا مجوز دسترسی ندارد؛ هیچ مدل جایگزینی اجرا نشد. کلید DEEPSEEK_API_KEY را در Worker QA بررسی کنید.';
+  if (code === 'AI_DEEPSEEK_UNAVAILABLE') return 'سرویس DeepSeek پاسخ‌گو نیست؛ طبق تنظیم فعلی هیچ مدل جایگزینی اجرا نمی‌شود. پس از بررسی سرویس دوباره تلاش کنید.';
+  if (code === 'AI_DEEPSEEK_KEY_MISSING') return 'کلید DeepSeek در محیط مرکزی تنظیم نشده است؛ هیچ مدل جایگزینی اجرا نشد.';
   if (code === 'AI_WORKERS_BINDING_MISSING') return 'اتصال Cloudflare Workers AI در محیط مرکزی فعال نیست؛ Binding با نام AI را در تنظیمات Worker بررسی کنید.';
   if (code === 'AI_WORKERS_AI_QUOTA_EXCEEDED') return 'سهمیهٔ فعلی Cloudflare Workers AI در دسترس نیست؛ پس از بازیابی سهمیه دوباره تلاش کنید. اطلاعات فرم تغییر نکرد.';
   if (code === 'AI_WORKERS_AI_TIMEOUT') return 'پاسخ Cloudflare Workers AI در مهلت مقرر نرسید؛ دوباره تلاش کنید. اطلاعات فرم تغییر نکرد.';
@@ -444,77 +424,42 @@ function aiUnavailableMessage(code: string) {
 }
 
 async function requestAI(
-  ai: AIConfiguration | null,
   input: Record<string, unknown>,
   deepSeekApiKey: string,
   userId: string,
+  selectedModel = 'deepseek-v4-pro',
 ): Promise<{ result: any; provider: string; model: string; providerWarning?: string }> {
-  let deepSeekFailure = '';
-  if (deepSeekApiKey) {
-    try {
-      const response = await fetch('https://api.deepseek.com/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': 'Bearer ' + deepSeekApiKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'deepseek-v4-pro',
-          messages: input.messages,
-          thinking: { type: 'enabled' },
-          reasoning_effort: 'max',
-          response_format: { type: 'json_object' },
-          max_tokens: 10000,
-          user_id: String(userId || 'bankresaneh').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120),
-          stream: false,
-        }),
-        signal: AbortSignal.timeout(105_000),
-        cache: 'no-store',
-      });
-      if (!response.ok) {
-        const detail = (await response.text()).slice(0, 500);
-        deepSeekFailure = 'HTTP ' + response.status + ': ' + detail;
-        throw new Error('DEEPSEEK_HTTP_' + response.status);
-      }
-      const result = await response.json();
-      if (!result?.choices?.[0]?.message?.content) throw new Error('DEEPSEEK_EMPTY_RESPONSE');
-      return { result, provider: 'deepseek', model: String(result.model || 'deepseek-v4-pro') };
-    } catch (error) {
-      const details = error instanceof Error ? error.message : String(error);
-      if (!deepSeekFailure) deepSeekFailure = details;
-      console.error('[program-analysis] DeepSeek primary request failed', deepSeekFailure.slice(0, 240));
-      // Never disguise a billing/quota or authentication failure as a successful
-      // lower-quality Llama analysis. Surface an actionable error instead.
-      if (/HTTP 402|HTTP 429|insufficient[_ ]balance|quota|billing|payment/i.test(deepSeekFailure)) {
-        throw new Error('AI_DEEPSEEK_QUOTA_EXCEEDED');
-      }
-      if (/HTTP 401|HTTP 403|unauthorized|invalid.*api.?key/i.test(deepSeekFailure)) {
-        throw new Error('AI_DEEPSEEK_AUTH_FAILED');
-      }
+  if (!deepSeekApiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
+  try {
+    const response = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + deepSeekApiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: selectedModel, messages: input.messages,
+        thinking: { type: 'enabled' },
+        reasoning_effort: selectedModel === 'deepseek-v4-pro' ? 'max' : 'high',
+        response_format: { type: 'json_object' }, max_tokens: 10000,
+        user_id: String(userId || 'bankresaneh').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120),
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(105_000), cache: 'no-store',
+    });
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 500);
+      const failure = 'HTTP ' + response.status + ' ' + detail;
+      console.error('[program-analysis] DeepSeek primary request failed', failure.slice(0, 240));
+      if (/HTTP 402|HTTP 429|insufficient[_ ]balance|quota|billing|payment/i.test(failure)) throw new Error('AI_DEEPSEEK_QUOTA_EXCEEDED');
+      if (/HTTP 401|HTTP 403|unauthorized|invalid.*api.?key/i.test(failure)) throw new Error('AI_DEEPSEEK_AUTH_FAILED');
+      throw new Error('AI_DEEPSEEK_UNAVAILABLE');
     }
+    const result = await response.json();
+    if (!result?.choices?.[0]?.message?.content) throw new Error('AI_DEEPSEEK_UNAVAILABLE');
+    return { result, provider: 'deepseek', model: String(result.model || selectedModel) };
+  } catch (error) {
+    if (error instanceof Error && /^AI_DEEPSEEK_/.test(error.message)) throw error;
+    console.error('[program-analysis] DeepSeek request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
+    throw new Error('AI_DEEPSEEK_UNAVAILABLE');
   }
-
-  if (ai) {
-    try {
-      const result = await ai.binding.run(TEXT_MODEL, input);
-      return { result, provider: 'cloudflare-workers-ai', model: TEXT_MODEL, providerWarning: deepSeekApiKey ? ('DeepSeek در دسترس نبود؛ پشتیبان فعال شد (' + (deepSeekFailure.match(/HTTP \d{3}/)?.[0] || deepSeekFailure.slice(0, 120) || 'خطای نامشخص') + ').') : 'کلید DeepSeek در محیط اجرای این مسیر پیدا نشد؛ پشتیبان فعال شد.' };
-    } catch (error) {
-      const details = error instanceof Error ? error.message : String(error);
-      console.error('[program-analysis] Cloudflare Workers AI fallback failed', details.slice(0, 240));
-      if (/quota|neurons|429|402|payment|billing|daily limit/i.test(details)) {
-        throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
-      }
-      if (error instanceof Error && error.name === 'TimeoutError') {
-        throw new Error('AI_WORKERS_AI_TIMEOUT');
-      }
-      throw new Error('AI_WORKERS_AI_REQUEST_FAILED');
-    }
-  }
-
-  if (/429|quota|balance|insufficient|payment|402/i.test(deepSeekFailure)) {
-    throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
-  }
-  throw new Error(deepSeekFailure ? 'AI_WORKERS_AI_REQUEST_FAILED' : 'AI_WORKERS_BINDING_MISSING');
 }
 
 export async function POST(request: NextRequest) {
@@ -703,6 +648,8 @@ export async function POST(request: NextRequest) {
         title: safeText(source?.title, 220),
         url: safeText(source?.url, 500),
         text: safeText(source?.text, source?.type === 'tvmaze_episode_sample' ? 7000 : 3000),
+        sourceClass: safeText(source?.sourceClass, 60),
+        evidenceNote: safeText(source?.evidenceNote, 500),
       }))
       .filter((source: any) => !isImageSourceUrl(source.url) && source.text.length > 40);
     const researchFacts: Record<string, string> = {};
@@ -740,7 +687,7 @@ export async function POST(request: NextRequest) {
       colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی/i,
       operationalCapacity: /\b(?:capacity|seating capacity|maximum occupancy|number of seats|audience seats)\b|تعداد صندلی|ظرفیت سالن|گنجایش/i,
     };
-    const decorImageResult = await analyzeDecorImages(db, decorImageRefs);
+    const decorImageResult = await analyzeDecorImages(db, decorImageRefs, safeText(current.name, 240), researchSources);
     const decorImageAssessments = decorImageResult.analyses;
     const decorImageWarnings = decorImageResult.warnings;
     const decorImageEvidence = decorImageAssessments.length > 0;
@@ -947,10 +894,14 @@ export async function POST(request: NextRequest) {
         .replace(/\s+،/g, '،').replace(/،\s*،/g, '،').replace(/\s{2,}/g, ' ').trim();
       return text;
     };
-    const ai = getAI();
     const deepSeekApiKey = getDeepSeekApiKey();
     if (!deepSeekApiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
-    if (!ai && !deepSeekApiKey) throw new Error('AI_WORKERS_BINDING_MISSING');
+    const aiModelRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
+    let selectedDeepSeekModel = 'deepseek-v4-pro';
+    try {
+      const saved = aiModelRow?.setting_json ? JSON.parse(aiModelRow.setting_json) : {};
+      if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') selectedDeepSeekModel = saved.deepSeekModel;
+    } catch { /* use the stable default */ }
 
     const system = [
       'برای فیلد دسته‌بندی فقط یکی از نام‌های دقیق ژانرهای فعال در فهرست مجاز را انتخاب کن؛ هرگز ژانر تازه، دسته‌بندی عمومی یا عنوان ترکیبیِ خارج از فهرست نساز. خروجی category باید عیناً با value یکی از گزینه‌ها برابر باشد. aliases فقط برای فهم مترادف‌ها هستند و نباید به‌عنوان نام خروجی استفاده شوند.',
@@ -995,7 +946,7 @@ export async function POST(request: NextRequest) {
       temperature: 0.15,
       max_tokens: 5000,
     };
-    const modelExecution = await requestAI(ai, input, deepSeekApiKey, String(user.id));
+    const modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), selectedDeepSeekModel);
     let parsed = parseResponse(modelExecution.result);
     // Keep analysis to exactly one model request. If the model emits stray
     // CJK characters, sanitize the returned JSON deterministically instead

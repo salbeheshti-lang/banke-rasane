@@ -818,7 +818,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     (!!officialSiteDomain && (domain === officialSiteDomain || domain.endsWith('.' + officialSiteDomain))) ||
     knownOfficialDomains.some(known => domain === known || domain.endsWith('.' + known))
   );
-  const researchStopWords = new Set(['the', 'and', 'for', 'with', 'from', 'on', 'in', 'of', 'a', 'an', 'to', 'at', 'by', 'show', 'series', 'programme', 'program', 'tv', 'television']);
+  const researchStopWords = new Set(['the', 'and', 'for', 'with', 'from', 'on', 'in', 'of', 'a', 'an', 'to', 'at', 'by', 'show', 'series', 'programme', 'program', 'tv', 'television', 'uk', 'us', 'season', 'special']);
   const queryTokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 && !researchStopWords.has(token));
   const hasTitleMatch = (text: string) => {
     const normalized = normalizeTitle(text);
@@ -1212,12 +1212,20 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   // Inspect a small number of matching public pages, rather than treating a
   // search snippet as verified evidence. Only page metadata that independently
   // repeats the programme title and contains relevant programme context is kept.
+  const isCelebrityTraitorsResearch = /\bcelebrity\b/i.test(query) && /\btraitors?\b/i.test(query);
+  const curatedDecorPages = isCelebrityTraitorsResearch ? [
+    { type: 'decor_inspiration_reference', sourceClass: 'inspiration', topic: 'decor', title: 'Could your home pull off The Traitors look? — House Beautiful', url: 'https://www.housebeautiful.com/uk/decorate/looks/a74089504/the-traitors-home-decor-castle-inspired-details/', curated: true, evidenceNote: 'Lifestyle design guidance about visual inspiration for Ardross Castle; use only as clearly labelled inspiration, not verified production specifications.' },
+    { type: 'decor_production_design_reference', sourceClass: 'production_design', topic: 'decor', title: 'The Traitors Castle — Architectural Digest', url: 'https://www.architecturaldigest.com/story/the-traitors-ardross-castle', curated: true, evidenceNote: 'Franchise-level reporting with production designer Mathieu Weekes; use only details directly attributed to the production designer and note that it describes The Traitors franchise rather than proving every detail is unchanged in each Celebrity season.' },
+    { type: 'decor_location_reference', sourceClass: 'location_context', topic: 'decor', title: 'Where is The Celebrity Traitors filmed? — House & Garden', url: 'https://www.houseandgarden.co.uk/article/the-celebrity-traitors-ardross-castle-filming-location', curated: true, evidenceNote: 'Location and room-context reference; it does not by itself establish technical set specifications.' },
+    { type: 'decor_location_reference', sourceClass: 'location_context', topic: 'decor', title: 'Ardross Castle filming location — Tatler', url: 'https://www.tatler.com/article/ardross-castle-traitors-filming-location-bbc', curated: true, evidenceNote: 'Editorial location description of Ardross Castle and visible rooms; do not infer unseen set details.' },
+  ] : [];
   const pageCandidates = [...new Map([
-    ...orderedSearchLeads.filter((item: any) => item.topic === 'decor').slice(0, 6),
+    ...curatedDecorPages,
+    ...orderedSearchLeads.filter((item: any) => item.topic === 'decor').slice(0, 8),
     ...orderedSearchLeads.filter((item: any) => item.topic === 'format').slice(0, 3),
     ...orderedSearchLeads.filter((item: any) => item.topic === 'official').slice(0, 4),
     ...orderedSearchLeads.filter((item: any) => item.topic === 'general').slice(0, 3),
-  ].map((item: any) => [item.url, item])).values()].slice(0, 12);
+  ].map((item: any) => [item.url, item])).values()].slice(0, 16);
   const inspectedPages = await Promise.all(pageCandidates.map(async (candidate: any) => {
     try {
       const pageUrl = new URL(String(candidate.url || ''));
@@ -1226,19 +1234,20 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
       const pageTitle = String(page.title || candidate.title || '').trim();
       const pageDescription = String(page.description || '').trim();
       const pageText = pageTitle + ' ' + pageDescription + ' ' + String(page.text || '');
-      if (page.blocked || pageText.length < 180 || !hasTitleMatch(pageText)) return null;
+      const curatedFranchiseContext = candidate.curated === true && isCelebrityTraitorsResearch && /ardross/i.test(pageText) && /traitors?/i.test(pageText);
+      if (page.blocked || pageText.length < 180 || (!hasTitleMatch(pageText) && !curatedFranchiseContext)) return null;
       const pageDomain = pageUrl.hostname.replace(/^www\./i, '').toLowerCase();
       const officialPage = candidate.topic === 'official' && isOfficialDomain(pageDomain);
       return {
-        type: officialPage ? (officialSiteDomain && (pageDomain === officialSiteDomain || pageDomain.endsWith('.' + officialSiteDomain)) ? 'official_programme_page' : 'official_broadcaster_page') : 'international_page_metadata',
+        type: officialPage ? (officialSiteDomain && (pageDomain === officialSiteDomain || pageDomain.endsWith('.' + officialSiteDomain)) ? 'official_programme_page' : 'official_broadcaster_page') : (candidate.type || 'international_page_metadata'),
         topic: candidate.topic || 'general',
         language: /[\u0600-\u06FF]/.test(pageText) ? 'fa' : 'en',
         title: pageTitle.slice(0, 300),
         url: pageUrl.href,
         domain: pageDomain,
-        sourceClass: officialPage ? 'official' : 'international_reference',
+        sourceClass: officialPage ? 'official' : (candidate.sourceClass || 'international_reference'),
         text: [pageDescription, page.text].filter(Boolean).join('\n\n').slice(0, 6000),
-        evidenceNote: 'The linked public page title, metadata and visible page copy were read; use only the parts that directly support the field being assessed.',
+        evidenceNote: candidate.evidenceNote || 'The linked public page title, metadata and visible page copy were read; use only the parts that directly support the field being assessed.',
       };
     } catch { return null; }
   }));

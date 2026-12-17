@@ -138,7 +138,7 @@ export async function PUT(request: Request, context: RouteContext) {
     if (!canEditTargetPermissions) return jsonError('اجازه تغییر اختیارات این نقش را ندارید', 403);
     const allowed = targetRole === 'viewer'
       ? ['export_reports']
-      : ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'view_activity', 'view_user_phone', 'view_user_details', 'export_reports'];
+      : ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'manage_ai_models', 'view_activity', 'view_user_phone', 'view_user_details', 'export_reports'];
     newPermissions = body.permissions.filter((permission): permission is string => typeof permission === 'string' && allowed.includes(permission)).join(',');
     if (targetRole === 'admin' && !newPermissions) newPermissions = 'NONE';
   }

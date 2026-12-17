@@ -42,6 +42,7 @@ assert.ok(route.includes('behind the scenes production design set designer'), 'd
 assert.ok(route.includes('site:housebeautiful.com decor set interior filming location') && route.includes('site:goodhomesmagazine.com decor set interior') && route.includes('site:graziadaily.co.uk set decor interior design'), 'decor research must inspect the named secondary sources as inspiration, not documentary proof');
 assert.ok(route.includes('Ardross Castle interiors set design') && route.includes('round table room library hall set'), 'Traitors research must include the actual filming location and signature rooms');
 assert.ok(route.includes('site:architecturaldigest.com OR site:rts.org.uk'), 'decor research must query specialist design publications');
+assert.ok(route.includes('curatedDecorPages') && route.includes('a74089504/the-traitors-home-decor-castle-inspired-details') && route.includes('the-traitors-ardross-castle'), 'Celebrity Traitors research must inspect curated House Beautiful inspiration and Architectural Digest production-design references');
 assert.ok(route.includes('site:aputure.com lighting designer'), 'decor research must query specialist lighting case studies');
 assert.ok(route.includes("item.topic === 'decor'") && route.includes("item.topic === 'format'") && route.includes('.slice(0, 12)'), 'format and decor search leads must be prioritized for page inspection instead of only taking the first general results');
 assert.match(route, /visibleText = decode\(html/, 'source-page visible body text must be extracted in addition to share metadata');

@@ -48,8 +48,6 @@ const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
   operationalCapacity: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
 };
 
-type FallbackEvidence = { field: FieldKey; source: string; note: string; quote: string };
-
 const FIELD_EVIDENCE_GUIDANCE: Record<FieldKey, string> = {
   name: 'عنوان رسمی همان برنامه در IMDb، وب‌سایت تولیدکننده یا کاتالوگ معتبر',
   descriptionFa: 'متن معرفی یا خلاصه رسمیِ همان برنامه برای سنجش دقت و پوشش توضیحات فارسی',
@@ -175,259 +173,81 @@ const FIELD_EVIDENCE_TERMS: Partial<Record<FieldKey, RegExp>> = {
 
 
 
-async function buildEvidenceFallback(
-  current: Record<string, unknown>,
-  sourceInfo: Record<string, any>,
-  sourceUrl: string,
-  internalCategoryOptions: InternalCategoryOption[] = [],
-) {
-  const sources = Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [];
-  const evidence: FallbackEvidence[] = [];
-  const suggestions: Record<string, string> = {};
-  const verifiedCurrentFields = new Set<FieldKey>();
-  const normalizeEvidenceValue = (value: string) => value.toLocaleLowerCase().replace(/\s+/g, ' ').trim();
-  const findLine = (field: FieldKey, pattern: RegExp) => {
-    for (const source of sources) {
-      if (!(FIELD_EVIDENCE_TYPES[field] || []).includes(String(source?.type || ''))) continue;
-      for (const line of cleanText(source?.text, 6000).split(/\r?\n/)) {
-        const match = line.trim().match(pattern);
-        if (match?.[1]) return { value: cleanText(match[1], 3500), source: String(source.url || ''), quote: line.trim().slice(0, 500) };
-      }
-    }
-    return null;
-  };
-  const title = findLine('name', /^(?:title|name)\s*:\s*(.+)$/i);
-  const genre = findLine('category', /^(?:genres?|category|categories)\s*:\s*(.+)$/i);
-  const country = findLine('country', /^(?:country(?: of origin)?|origin country)\s*:\s*(.+)$/i);
-  const network = findLine('source', /^(?:network(?:\/platform)?|platform|channel|broadcaster)\s*:\s*(.+)$/i);
-  const format = findLine('format', /^(?:format|programme format|program format|episode structure)\s*:\s*(.+)$/i);
-  const plot = findLine('descriptionFa', /^(?:plot|description|overview|summary)\s*:\s*(.+)$/i);
-
-  const addSuggestion = (
-    field: FieldKey,
-    item: { value: string; source: string; quote: string } | null,
-    note: string,
-    suggestedValue?: string,
-  ) => {
-    if (!item?.value || !item.source || item.quote.length < 12) return;
-    const currentValue = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
-    const categoryMatches = field === 'category' && !!suggestedValue &&
-      categoryContainsOption(currentValue, { label: suggestedValue, aliases: [] });
-    if (currentValue && (
-      normalizeEvidenceValue(currentValue) === normalizeEvidenceValue(item.value) ||
-      (!!suggestedValue && normalizeEvidenceValue(currentValue) === normalizeEvidenceValue(suggestedValue)) ||
-      categoryMatches
-    )) {
-      verifiedCurrentFields.add(field);
-      evidence.push({ field, source: item.source, note: 'مقدار فعلی با فیلد صریح منبع ساختاریافته یا نگاشت دقیق فارسی آن تطبیق دارد.', quote: item.quote });
-      return;
-    }
-    const sourcePlaceholder = field === 'source' && /^(?:متن|نامشخص|ثبت نشده|مشخص نیست|ندارد|unknown|n\/?a)$/i.test(currentValue);
-    if (currentValue && !sourcePlaceholder) return;
-    const proposal = cleanText(suggestedValue || item.value, field === 'descriptionFa' ? 5000 : 2000);
-    if (!proposal) return;
-    suggestions[field] = proposal;
-    evidence.push({ field, source: item.source, note, quote: item.quote });
-  };
-  addSuggestion('name', title, 'نام دقیق از فیلد عنوانِ منبع ساختاریافته استخراج شد.');
-  const categoryCandidates = genre ? findInternalCategoryCandidates(genre.value, internalCategoryOptions) : [];
-  const mappedCategory = categoryCandidates.length === 1 ? categoryCandidates[0] : null;
-  if (genre && mappedCategory) {
-    addSuggestion('category', genre, 'ژانر منبع با یک دسته‌بندی موجود در آرشیو و از طریق نام یا معادل ثبت‌شده آن تطبیق داده شد.', mappedCategory.label);
-  }
-  const countryTranslations: Record<string, string> = {
-    'united states': 'ایالات متحده آمریکا',
-    'united states of america': 'ایالات متحده آمریکا',
-    'usa': 'ایالات متحده آمریکا',
-    'united kingdom': 'بریتانیا',
-    'uk': 'بریتانیا',
-    'canada': 'کانادا',
-    'australia': 'استرالیا',
-    'france': 'فرانسه',
-    'germany': 'آلمان',
-    'japan': 'ژاپن',
-    'south korea': 'کره جنوبی',
-  };
-  const translatedCountry = country ? countryTranslations[country.value.toLocaleLowerCase()] || '' : '';
-  addSuggestion('country', country, 'کشور مبدأ فقط از فیلد صریح منبع ساختاریافته پیشنهاد شده است.', translatedCountry);
-  addSuggestion('source', network, 'شبکه یا بستر پخش از فیلد صریح منبع ساختاریافته استخراج شد.');
-  addSuggestion('format', format, 'قالب فقط از فیلد صریح قالب یا ساختار استخراج شد.');
-
-  let translatedPlot = '';
-  if (plot && (!cleanText(current.descriptionFa, 5000) || cleanText(current.descriptionFa, 5000).length < 120)) {
-    try {
-      const translated = await translateWithGoogle(plot.value.slice(0, 3500));
-      if (translated && /[\u0600-\u06FF]/.test(translated) && !containsCjkText(translated)) {
-        translatedPlot = fixZwnj(stripCjkText(translated).trim()).slice(0, 5000);
-      }
-    } catch { /* translation fallback is optional; do not invent content */ }
-  }
-  if (translatedPlot && cleanText(current.descriptionFa, 5000).length < 120) {
-    suggestions.descriptionFa = translatedPlot;
-    evidence.push({ field: 'descriptionFa', source: plot!.source, note: 'ترجمهٔ فارسی متن Plot/Description؛ نقل‌قول انگلیسی مبنای ترجمه است.', quote: plot!.quote });
-  }
-  if (translatedPlot && !cleanText(current.summary, 2000)) {
-    suggestions.summary = translatedPlot.slice(0, 220);
-    evidence.push({ field: 'summary', source: plot!.source, note: 'خلاصهٔ کوتاه‌شده از توضیح منبع؛ جزئیات تازه‌ای اضافه نشده است.', quote: plot!.quote });
-  }
-
-  const fieldReviews = ALLOWED_FIELDS.map((field) => {
-    const value = cleanText(current[field], field === 'descriptionFa' ? 5000 : 2000);
-    const suggestion = suggestions[field];
-    const status: ReviewStatus = suggestion ? 'needs_update' : verifiedCurrentFields.has(field) ? 'adequate' : value ? 'unverified' : 'missing';
-    return {
-      field,
-      label: FIELD_LABELS[field],
-      status,
-      reason: suggestion
-        ? 'سهمیهٔ مدل هوش مصنوعی در دسترس نبود؛ این پیشنهاد فقط از فیلد صریح منبع استخراج شده و پیش از ثبت باید بررسی شود.'
-        : verifiedCurrentFields.has(field)
-          ? 'مقدار فعلی با فیلد صریح منبع ساختاریافته تطبیق دارد؛ نقل‌قول منبع در بخش مدارک ثبت شده است.'
-          : value
-            ? field === 'category'
-              ? genre
-                ? categoryCandidates.length > 1
-                  ? 'ژانر منبع «' + genre.value + '» با بیش از یک دسته‌بندی داخلی تطبیق احتمالی دارد؛ شواهد برای انتخاب یک زیرگونه کافی نیست و دسته‌بندی فعلی قابل تأیید نیست.'
-                  : 'ژانر منبع «' + genre.value + '» است، اما با دسته‌بندی فعلی آرشیو تطبیق یکتایی ندارد؛ دسته‌بندی داخلی نباید صرفاً از ژانر عمومی حدس زده شود.'
-                : 'منبع معتبر فیلد ژانر صریحی برای تطبیق با دسته‌بندی داخلی آرشیو ارائه نکرده است.'
-              : 'مقدار فعلی حفظ شد؛ در حالت جایگزینِ بدون مدل، مدرک مستقیم کافی برای تأیید کفایت این فیلد پیدا نشد.'
-            : field === 'category'
-              ? genre
-                ? categoryCandidates.length > 1
-                  ? 'ژانر منبع «' + genre.value + '» با بیش از یک دسته‌بندی داخلی تطبیق احتمالی دارد؛ انتخاب زیرگونه نیازمند بررسی مدیر است.'
-                  : 'ژانر منبع «' + genre.value + '» با هیچ دسته‌بندی داخلی موجود تطبیق یکتا ندارد.'
-                : 'در منابع فعلی ژانر صریحی برای نگاشت به دسته‌بندی داخلی پیدا نشد.'
-              : 'در منابع فعلی مدرک مستقیم کافی برای تکمیل این فیلد پیدا نشد؛ از حدس‌زدن خودداری شد.',
-      suggestion: suggestion || undefined,
-    };
-  });
-  const missing = fieldReviews
-    .filter(item => item.status === 'missing' || item.status === 'unverified')
-    .map(item => FIELD_LABELS[item.field] + ': ' + item.reason).slice(0, 13);
-  return {
-    analysisAvailable: true,
-    provider: 'evidence-fallback',
-    model: null,
-    fieldReviews,
-    suggestions,
-    descriptionDecision: suggestions.descriptionFa ? 'revise' : 'insufficient_evidence',
-    descriptionReason: suggestions.descriptionFa
-      ? 'پیشنهاد توضیحات فقط ترجمهٔ متن صریح منبع است و باید پیش از اعمال بازبینی شود.'
-      : 'مدل هوش مصنوعی در دسترس نبود و شواهد کافی برای تصمیم قطعی دربارهٔ توضیحات فراهم نشد.',
-    warnings: ['سهمیه یا دسترسی مدل هوش مصنوعی در دسترس نبود؛ نتیجه با استخراج قطعی منابع و بدون حدس تولید شد.'],
-    missing,
-    evidence,
-    sourceUrl,
-    sourceTitle: cleanText(sourceInfo.title, 300),
-    note: 'این نتیجه حالت جایگزینِ بدون مدل است. هیچ فیلدی خودکار تغییر نکرده و پیشنهادهای مستند باید پیش از اعمال بررسی شوند.',
-  };
-}
-
-type WorkersAIClient = {
-  run: (model: string, input: Record<string, unknown>) => Promise<unknown>;
-};
-
-type ModelConfiguration =
-  | { kind: 'binding'; ai: WorkersAIClient; model: string }
-  | { kind: 'rest'; accountId: string; apiToken: string; model: string };
-
-const DEFAULT_WORKERS_AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-
-function getModelConfiguration(): ModelConfiguration | null {
-  const model = String(process.env.BANKRESANEH_AI_MODEL || DEFAULT_WORKERS_AI_MODEL).trim();
-  try {
-    const context = getCloudflareContext();
-    const env = context.env as Record<string, unknown>;
-    const ai = env.AI as WorkersAIClient | undefined;
-    if (ai && typeof ai.run === 'function') return { kind: 'binding', ai, model };
-  } catch {
-    // Render/local Node runtimes do not expose a Cloudflare request context.
-  }
-
-  // Optional external-runtime path for Render QA. It uses the same Workers AI
-  // account and free quota; credentials belong in Render secrets, never source.
-  const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
-  const apiToken = String(process.env.CLOUDFLARE_AI_API_TOKEN || '').trim();
-  if (accountId && apiToken) return { kind: 'rest', accountId, apiToken, model };
-  return null;
-}
-
 function parseModelJsonContent(message: unknown) {
   const raw = typeof message === 'string'
     ? message.trim()
     : Array.isArray(message)
       ? message.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('').trim()
       : '';
-  if (!raw) throw new Error('AI_PROVIDER_EMPTY_RESPONSE');
-  const jsonText = raw.replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/, '');
-  return JSON.parse(jsonText);
+  if (!raw) throw new Error('AI_DEEPSEEK_UNAVAILABLE');
+  const fence = String.fromCharCode(96).repeat(3);
+  const withoutOpeningFence = raw.startsWith(fence) ? raw.slice(3).replace(/^json\s*/i, '') : raw;
+  const jsonText = withoutOpeningFence.endsWith(fence) ? withoutOpeningFence.slice(0, -3) : withoutOpeningFence;
+  try { return JSON.parse(jsonText); }
+  catch { throw new Error('AI_DEEPSEEK_UNAVAILABLE'); }
 }
 
-async function requestModelJson(config: ModelConfiguration | null, messages: Array<{ role: 'system' | 'user'; content: string }>) {
-  if (!config) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
-  const requestBody: Record<string, unknown> = {
-    messages,
-    temperature: 0.1,
-    max_tokens: 4500,
-    response_format: { type: 'json_object' },
-  };
+function getDeepSeekApiKey(): string {
+  let env: Record<string, unknown> = {};
+  try { env = getCloudflareContext().env as Record<string, unknown>; } catch { /* Node/Render runtime */ }
+  const candidates = [env.DEEPSEEK_API_KEY, env.DEEPSEEK_KEY, process.env.DEEPSEEK_API_KEY, process.env.DEEPSEEK_KEY];
+  const value = candidates.find(candidate => typeof candidate === 'string' && candidate.trim());
+  return typeof value === 'string' ? value.trim() : '';
+}
 
-  let result: any;
-  if (config.kind === 'binding') {
-    try {
-      result = await config.ai.run(config.model, requestBody);
-    } catch (error) {
-      const details = error instanceof Error ? error.message : String(error);
-      if (/quota|neurons|429|402|payment|billing|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
-      throw error;
-    }
-  } else {
-    const response = await fetch(
-      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(config.accountId)}/ai/run/${config.model.split('/').map((part) => encodeURIComponent(part)).join('/')}`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: 'Bearer ' + config.apiToken,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(60_000),
-        cache: 'no-store',
-      },
-    );
+async function requestModelJson(
+  db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>,
+  userId: string,
+  messages: Array<{ role: 'system' | 'user'; content: string }>,
+) {
+  const apiKey = getDeepSeekApiKey();
+  if (!apiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
+  const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
+  let model = 'deepseek-v4-pro';
+  try {
+    const saved = row?.setting_json ? JSON.parse(row.setting_json) : {};
+    if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') model = saved.deepSeekModel;
+  } catch { /* stable default */ }
+  try {
+    const response = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        messages,
+        thinking: { type: 'enabled' },
+        reasoning_effort: model === 'deepseek-v4-pro' ? 'max' : 'high',
+        max_tokens: 4500,
+        response_format: { type: 'json_object' },
+        user_id: String(userId || 'bankresaneh').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120),
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(105_000),
+      cache: 'no-store',
+    });
     if (!response.ok) {
-      const details = await response.text().catch(() => '');
-      console.error('[smart-assistant] Workers AI REST returned HTTP', response.status);
-      if (response.status === 402 || response.status === 429 || /quota|neurons|payment|billing|daily limit/i.test(details)) {
-        throw new Error('AI_QUOTA_EXCEEDED');
-      }
-      throw new Error('AI_PROVIDER_HTTP_' + response.status);
+      const details = (await response.text()).slice(0, 500);
+      const failure = 'HTTP ' + response.status + ' ' + details;
+      console.error('[smart-assistant] DeepSeek request failed', failure.slice(0, 240));
+      if (/HTTP 402|HTTP 429|insufficient[_ ]balance|quota|billing|payment/i.test(failure)) throw new Error('AI_DEEPSEEK_QUOTA_EXCEEDED');
+      if (/HTTP 401|HTTP 403|unauthorized|invalid.*api.?key/i.test(failure)) throw new Error('AI_DEEPSEEK_AUTH_FAILED');
+      throw new Error('AI_DEEPSEEK_UNAVAILABLE');
     }
-    const payload = await response.json() as { result?: unknown; success?: boolean; errors?: unknown[] };
-    if (payload.success === false) {
-      const details = JSON.stringify(payload.errors || []);
-      if (/quota|neurons|402|payment|billing|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
-      throw new Error('AI_PROVIDER_REQUEST_FAILED');
-    }
-    result = payload.result;
+    const payload = await response.json() as any;
+    const responseText = payload?.choices?.[0]?.message?.content;
+    if (typeof responseText !== 'string' || !responseText.trim()) throw new Error('AI_DEEPSEEK_UNAVAILABLE');
+    return {
+      parsed: parseModelJsonContent(responseText),
+      provider: 'deepseek',
+      model: String(payload?.model || model),
+    };
+  } catch (error) {
+    if (error instanceof Error && /^AI_DEEPSEEK_/.test(error.message)) throw error;
+    console.error('[smart-assistant] DeepSeek request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
+    throw new Error('AI_DEEPSEEK_UNAVAILABLE');
   }
-
-  const responseText = typeof result === 'string'
-    ? result
-    : typeof result?.choices?.[0]?.message?.content === 'string'
-      ? result.choices[0].message.content
-      : typeof result?.response === 'string'
-        ? result.response
-        : typeof result?.result?.response === 'string'
-          ? result.result.response
-          : '';
-  return {
-    parsed: parseModelJsonContent(responseText),
-    provider: 'cloudflare-workers-ai',
-    model: config.model,
-  };
 }
+
 
 export async function POST(request: NextRequest) {
   const db = await getCentralDatabase();
@@ -471,15 +291,11 @@ export async function POST(request: NextRequest) {
     // The research review remains available if a legacy database lacks the genre catalogue.
   }
 
-  const config = getModelConfiguration();
-  let fallbackInput: { current: Record<string, unknown>; sourceInfo: Record<string, any>; sourceUrl: string; internalCategoryOptions: InternalCategoryOption[] } | null = null;
-
   try {
     const body = await request.json();
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.slice(0, 1500) : '';
-    fallbackInput = { current, sourceInfo, sourceUrl, internalCategoryOptions };
     const payload = JSON.stringify({ current, sourceInfo, sourceUrl });
     if (payload.length > 24000) {
       return NextResponse.json({ error: 'حجم اطلاعات برای بررسی زیاد است؛ توضیحات را کوتاه‌تر کنید.' }, { status: 413 });
@@ -487,8 +303,6 @@ export async function POST(request: NextRequest) {
     if (!String(current.name || '').trim() && !String(sourceInfo.title || '').trim()) {
       return NextResponse.json({ error: 'ابتدا نام برنامه یا لینک معتبر منبع را وارد کنید.' }, { status: 400 });
     }
-    if (!config) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
-
     const systemPrompt = [
       'تو دستیار پژوهشی و ارزیاب کیفیت آرشیو تخصصی برنامه‌های تلویزیونی «بانک رسانه» هستی.',
       'وظیفه تو فقط کنترل وجود یا خالی بودن فیلدها نیست؛ باید کیفیت، دقت، جزئیات، سازگاری و کفایت هر فیلد را جداگانه بررسی کنی.',
@@ -516,7 +330,7 @@ export async function POST(request: NextRequest) {
       'descriptionDecision فقط بر اساس ارزیابی descriptionFa تعیین شود: adequate یعنی keep، needs_update همراه پیشنهاد مستند یعنی revise، و unverified یا missing یعنی insufficient_evidence.',
     ].join('\n');
 
-    const modelResult = await requestModelJson(config, [
+    const modelResult = await requestModelJson(db, String(user.id), [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: payload },
     ]);
@@ -844,22 +658,20 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('[smart-assistant] analysis failed', error instanceof Error ? error.message : 'unknown');
     const errorMessage = error instanceof Error ? error.message : '';
-    const code = errorMessage === 'AI_PROVIDER_NOT_CONFIGURED'
-      ? 'AI_PROVIDER_NOT_CONFIGURED'
-      : errorMessage === 'AI_QUOTA_EXCEEDED'
-        ? 'AI_QUOTA_EXCEEDED'
-        : 'AI_ANALYSIS_FAILED';
-    const status = code === 'AI_PROVIDER_NOT_CONFIGURED' ? 503 : code === 'AI_QUOTA_EXCEEDED' ? 429 : 502;
-    if (fallbackInput && ['AI_PROVIDER_NOT_CONFIGURED', 'AI_QUOTA_EXCEEDED', 'AI_INVALID_JSON', 'AI_EMPTY_RESPONSE', 'AI_REQUEST_FAILED', 'AI_CONTEXT_TOO_LARGE'].includes(code)) {
-      const fallback = await buildEvidenceFallback(fallbackInput.current, fallbackInput.sourceInfo, fallbackInput.sourceUrl, fallbackInput.internalCategoryOptions);
-      return NextResponse.json(fallback, { headers: { 'Cache-Control': 'no-store' } });
-    }
+    const code = ['AI_DEEPSEEK_KEY_MISSING', 'AI_DEEPSEEK_QUOTA_EXCEEDED', 'AI_DEEPSEEK_AUTH_FAILED', 'AI_DEEPSEEK_UNAVAILABLE'].includes(errorMessage)
+      ? errorMessage
+      : 'AI_ANALYSIS_FAILED';
+    const status = code === 'AI_ANALYSIS_FAILED' ? 502 : 503;
     return NextResponse.json({
-      error: code === 'AI_PROVIDER_NOT_CONFIGURED'
-        ? 'اتصال رایگان Cloudflare Workers AI در این محیط تنظیم نشده است.'
-        : code === 'AI_QUOTA_EXCEEDED'
-          ? 'سهمیه رایگان روزانه هوش مصنوعی به پایان رسیده است؛ پس از بازنشانی سهمیه دوباره تلاش کنید.'
-          : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
+      error: code === 'AI_DEEPSEEK_KEY_MISSING'
+        ? 'کلید DeepSeek در محیط مرکزی تنظیم نشده است؛ تحلیل متوقف شد و هیچ مدل جایگزینی اجرا نشد.'
+        : code === 'AI_DEEPSEEK_QUOTA_EXCEEDED'
+          ? 'اعتبار یا سهمیه DeepSeek کافی نیست؛ تحلیل متوقف شد و هیچ مدل جایگزینی اجرا نشد.'
+          : code === 'AI_DEEPSEEK_AUTH_FAILED'
+            ? 'کلید DeepSeek معتبر نیست یا مجوز دسترسی ندارد؛ تحلیل متوقف شد و هیچ مدل جایگزینی اجرا نشد.'
+            : code === 'AI_DEEPSEEK_UNAVAILABLE'
+              ? 'سرویس DeepSeek پاسخ‌گو نیست؛ تحلیل متوقف شد و هیچ مدل جایگزینی اجرا نشد.'
+              : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
       code,
     }, { status, headers: { 'Cache-Control': 'no-store' } });
   }
