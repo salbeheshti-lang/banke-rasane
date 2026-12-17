@@ -6750,7 +6750,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
-  const [pendingCandidates, setPendingCandidates] = useState<Array<{ url: string; mediaRef?: string; status?: string; label?: string; details?: string }>>([]);
+  const [pendingCandidates, setPendingCandidates] = useState<Array<{ url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; status?: string; label?: string; details?: string }>>([]);
   const [checkingCandidate, setCheckingCandidate] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Keep a ref to the latest images array so async FileReader callbacks always see current state
@@ -6785,6 +6785,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     try {
       let sourceUrl = trimmed;
       let gallerySourceUrls: string[] = [];
+      let gallerySourceMetadata: Array<{ url: string; sourceUrl: string; description: string }> = [];
       // Page URLs can also enrich programme metadata. Merge only empty fields,
       // then import all verified decor candidates into the selected gallery.
       if (!trimmed.startsWith('data:image/')) {
@@ -6801,9 +6802,14 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
             const info = infoPayload.info as Record<string, any>;
             onMetadata?.(info as Record<string, string>);
             if (imageKind === 'decor' && Array.isArray(info.decorImages)) {
-              gallerySourceUrls = info.decorImages
-                .map((item: any) => typeof item?.url === 'string' ? item.url : '')
-                .filter((value: string) => /^https:\/\//i.test(value));
+              gallerySourceMetadata = info.decorImages
+                .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+                .map((item: any) => ({
+                  url: item.url,
+                  sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+                  description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+                }));
+              gallerySourceUrls = gallerySourceMetadata.map((item) => item.url);
             }
             // Decor mode must never fall back to IMDb/Wikipedia page artwork.
             // Only explicitly resolved decor candidates are eligible for this gallery.
@@ -6861,7 +6867,10 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         // explicitly approves an uncertain result.
         setPendingCandidates((previous) => {
           const known = new Set(previous.map((item) => item.url));
-          return [...previous, ...gallerySourceUrls.filter((url) => !known.has(url)).map((url) => ({ url, status: 'pending', label: 'نیازمند بررسی' }))].slice(0, 24);
+          return [...previous, ...gallerySourceUrls.filter((url) => !known.has(url)).map((url) => {
+            const metadata = gallerySourceMetadata.find((item) => item.url === url);
+            return { url, sourceUrl: metadata?.sourceUrl, sourceDescription: metadata?.description, status: 'pending', label: 'نیازمند بررسی' };
+          })].slice(0, 24);
         });
         setUrlInput('');
         showToast('تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ هنوز وارد گالری دکور نشده‌اند. برای هر تصویر بررسی نوع را اجرا کنید.');
@@ -6907,12 +6916,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     }
   };
 
-  const classifyDecorImage = async (imageReference: string, sourceUrl: string) => {
+  const classifyDecorImage = async (imageReference: string, sourceUrl: string, sourceContext?: { sourceUrl?: string; description?: string }) => {
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ action: 'classify-image', imageReference, showName, category }),
+        body: JSON.stringify({ action: 'classify-image', imageReference, showName, category, sourceContext }),
         cache: 'no-store',
       });
       if (await confirmSessionExpiry(response)) return;
@@ -6976,7 +6985,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           ? payload.mediaUrl : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
         if (!response.ok || !imageReference) throw new Error(payload.error || 'دریافت تصویر ناموفق بود');
       }
-      await classifyDecorImage(imageReference, candidate.url);
+      await classifyDecorImage(imageReference, candidate.url, { sourceUrl: candidate.sourceUrl, description: candidate.sourceDescription });
     } catch (error) {
       setPendingCandidates((previous) => previous.map((item) => item.url === candidate.url
         ? { ...item, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' } : item));
@@ -7179,6 +7188,8 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                 <img src={candidate.mediaRef || candidate.url} alt="نامزد تصویر" className="w-20 h-16 rounded-lg object-cover shrink-0" />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="text-xs font-bold" style={{ color: candidate.status === 'decor' ? '#6ee7b7' : '#fcdba5' }}>{candidate.label || 'نیازمند بررسی'}</div>
+                  {candidate.sourceDescription && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>شرح منبع: {candidate.sourceDescription}</p>}
+                  {candidate.sourceUrl && <a href={candidate.sourceUrl} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#a7f3d0' }}>مشاهده صفحهٔ منبع تصویر</a>}
                   {candidate.details && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>{candidate.details}</p>}
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => reviewPendingCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.2)', color: '#d8ffff' }}>
