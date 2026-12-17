@@ -825,12 +825,17 @@ async function fetchProgramResearch(title: string): Promise<{ sources: any[]; fa
     `"${query}" television programme TV show series`,
     `"${query}" site:imdb.com/title OR site:thetvdb.com OR site:tvmaze.com OR site:themoviedb.org`,
     `"${query}" television cast episodes release date review`,
-    `"${query}" television studio set design stage decor`,
-    `"${query}" studio interior set materials colors capacity audience seating`,
+    `"${query}" official broadcaster channel network country of origin`,
+    `"${query}" synopsis themes genre subject matter`,
+    `"${query}" episode format recurring segments programme structure`,
+    `"${query}" television studio set design stage decor audience`,
+    `"${query}" studio interior set materials colors audience seating capacity`,
+    `"${query}" filming locations office workplace homes houses properties interiors`,
+    `"${query}" production design interior architecture office real estate filming locations`,
     `"${query}" behind the scenes production design set designer studio interior`,
     `"${query}" site:rts.org.uk OR site:architecturaldigest.com production design set design`,
     `"${query}" site:aputure.com lighting designer studio set`,
-    `"${query}" site:bbc.co.uk OR site:bbc.com Ardross Castle filming location interior`,
+    `"${query}" site:bbc.co.uk OR site:bbc.com filming location castle interior set design`,
   ];
   const webResults = await Promise.all(webQueries.map(async searchQuery => {
     try {
