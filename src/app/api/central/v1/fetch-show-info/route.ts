@@ -476,7 +476,24 @@ async function fetchWikidataImageByImdbId(imdbId: string): Promise<string | null
  * A result is accepted only when its filename/description identifies the exact
  * programme title and contains set/studio/stage/decor context.
  */
-async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ url: string; sourceUrl: string; description: string; images: Array<{ url: string; sourceUrl: string; description: string }> } | null> {
+type DecorImageCandidate = {
+  url: string;
+  sourceUrl: string;
+  description: string;
+  licenseStatus: 'reusable' | 'unknown';
+  license?: string;
+  licenseUrl?: string;
+  creator?: string;
+  date?: string;
+};
+
+function isReusableDecorLicense(license: string, licenseUrl: string): boolean {
+  const label = license.trim();
+  if (!/^(?:CC0\\b|CC BY(?:-SA)?\\b|Public domain\\b)/i.test(label) || /\\b(?:NC|ND)\\b/i.test(label)) return false;
+  return /^https:\\/\\//i.test(licenseUrl) || /^(?:CC0\\b|Public domain\\b)/i.test(label);
+}
+
+async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(DecorImageCandidate & { images: DecorImageCandidate[] }) | null> {
   const query = cleanQuery(title);
   const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
   if (!query || tokens.length === 0) return null;
@@ -484,10 +501,10 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ ur
   // Collect a gallery of verified candidates instead of returning the first hit.
   // Search results are only candidates: programme title and studio/set context
   // must both be present in file metadata or inspected page metadata.
-  const candidates: Array<{ url: string; sourceUrl: string; description: string }> = [];
+  const candidates: DecorImageCandidate[] = [];
   const seen = new Set<string>();
   let inspectedImageSourcePages = 0;
-  const addCandidate = (candidate: { url: string; sourceUrl: string; description: string } | null) => {
+  const addCandidate = (candidate: DecorImageCandidate | null) => {
     if (!candidate || candidates.length >= 8 || seen.has(candidate.url)) return;
     seen.add(candidate.url);
     candidates.push(candidate);
@@ -561,6 +578,8 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ ur
                   'تصویر ثابت از قسمتِ رکوردی که شناسه IMDb آن دقیقاً تطبیق داده شده است.',
                   summary,
                 ].filter(Boolean).join(' — ').slice(0, 1200),
+                licenseStatus: 'unknown',
+                license: 'مجوز بازنشر از منبع TVmaze تأیید نشده است',
               });
             } catch { /* skip malformed episode images */ }
           }
@@ -583,6 +602,11 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ ur
         const titleText = String(file?.title || '').replace(/^File:/i, '').replace(/\.[a-z0-9]+$/i, '');
         const ext = imageInfo?.extmetadata || {};
         const description = decodeHtml(String(ext.ImageDescription?.value || ext.ObjectName?.value || '').replace(/<[^>]*>/g, ' '));
+        const license = decodeHtml(String(ext.LicenseShortName?.value || ext.UsageTerms?.value || '').replace(/<[^>]*>/g, ' ')).trim();
+        const licenseUrl = decodeHtml(String(ext.LicenseUrl?.value || '').replace(/<[^>]*>/g, ' ')).trim();
+        const creator = decodeHtml(String(ext.Artist?.value || '').replace(/<[^>]*>/g, ' ')).replace(/\\s+/g, ' ').trim().slice(0, 400);
+        const date = decodeHtml(String(ext.DateTimeOriginal?.value || ext.DateTime?.value || '').replace(/<[^>]*>/g, ' ')).trim().slice(0, 120);
+        const licenseStatus = isReusableDecorLicense(license, licenseUrl) ? 'reusable' : 'unknown';
         const searchable = normalizeTitle(titleText + ' ' + description);
         const matchingTokens = tokens.filter(token => searchable.includes(token)).length;
         const titleMatched = matchingTokens === tokens.length;
@@ -593,7 +617,10 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ ur
           const image = new URL(candidate);
           if (image.protocol !== 'https:' || image.hostname !== 'upload.wikimedia.org') continue;
           const sourceUrl = String(imageInfo?.descriptionurl || ('https://commons.wikimedia.org/wiki/' + encodeURIComponent(String(file.title).replace(/ /g, '_'))));
-          addCandidate({ url: image.href, sourceUrl, description: description.slice(0, 1000) });
+          addCandidate({
+            url: image.href, sourceUrl, description: description.slice(0, 1000),
+            licenseStatus, license, licenseUrl, creator, date,
+          });
         } catch { /* skip malformed candidates */ }
         if (candidates.length >= 8) break;
       }
@@ -660,6 +687,8 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ ur
               url: imageUrl.href,
               sourceUrl: sourceUrl.href,
               description: String([metadataText, page.title, page.description].filter(Boolean).join(' — ')).slice(0, 1200),
+              licenseStatus: 'unknown',
+              license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
             });
             if (candidates.length >= 8) break;
           } catch { /* malformed image metadata is ignored */ }
@@ -717,7 +746,12 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<{ ur
             if (!titleMatched || !decorContext || imageLooksLikePoster) return null;
             const image = new URL(page.image);
             if (image.protocol !== 'https:' || isPrivateOrReservedHost(image.hostname)) return null;
-            return { url: image.href, sourceUrl: pageUrl.href, description: String([page.imageAlt, page.description, candidate.snippet].filter(Boolean).join(' — ')).slice(0, 1200) };
+            return {
+              url: image.href, sourceUrl: pageUrl.href,
+              description: String([page.imageAlt, page.description, candidate.snippet].filter(Boolean).join(' — ')).slice(0, 1200),
+              licenseStatus: 'unknown' as const,
+              license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است',
+            };
           } catch { return null; }
         }));
         for (const candidate of inspected) addCandidate(candidate);
