@@ -34,9 +34,9 @@ assert.ok(discovery.includes('/images/search'), 'decor discovery must query imag
 assert.ok(discovery.includes('metadata.murl'), 'image search must use the actual image URL');
 assert.ok(discovery.includes('metadata.purl'), 'image search must retain the publisher/source page URL');
 assert.ok(discovery.includes('Ardross Castle interiors library hall') && discovery.includes('round table room set interior') && discovery.includes('library hall interior filming location'), 'decor search must include specific location interiors, libraries, halls and round-table spaces');
-assert.ok(discovery.includes('matchesProgrammeTitle') && discovery.includes('Math.ceil(tokens.length * 0.34)'), 'title matching tolerates nonessential region/year suffixes without accepting unrelated programme pages');
+assert.ok(discovery.includes('matchesProgrammeTitle') && discovery.includes('Math.ceil(aliasTokens.length * 0.34)'), 'title matching tolerates nonessential region/year suffixes without accepting unrelated programme pages');
 assert.ok(discovery.includes('Ardross Castle interiors library hall') && discovery.includes('round table room set interior') && discovery.includes('library hall interior filming location'), 'decor search must include specific location interiors, libraries, halls and round-table spaces');
-assert.ok(discovery.includes('matchesProgrammeTitle') && discovery.includes('Math.ceil(tokens.length * 0.34)'), 'title matching tolerates nonessential region/year suffixes without accepting unrelated programme pages');
+assert.ok(discovery.includes('matchesProgrammeTitle') && discovery.includes('Math.ceil(aliasTokens.length * 0.34)'), 'title matching tolerates nonessential region/year suffixes without accepting unrelated programme pages');
 assert.ok(route.includes('official broadcaster channel network country of origin'), 'programme research must target official network and origin evidence');
 assert.ok(route.includes('episode format recurring segments programme structure'), 'programme research must target format and episode-structure evidence');
 assert.ok(route.includes('studio interior set materials colors audience seating capacity'), 'programme research must target studio and capacity evidence');
