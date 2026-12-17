@@ -48,8 +48,6 @@ const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
   operationalCapacity: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
 };
 
-type FallbackEvidence = { field: FieldKey; source: string; note: string; quote: string };
-
 const FIELD_EVIDENCE_GUIDANCE: Record<FieldKey, string> = {
   name: 'عنوان رسمی همان برنامه در IMDb، وب‌سایت تولیدکننده یا کاتالوگ معتبر',
   descriptionFa: 'متن معرفی یا خلاصه رسمیِ همان برنامه برای سنجش دقت و پوشش توضیحات فارسی',
