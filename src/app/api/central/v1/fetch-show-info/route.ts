@@ -532,27 +532,32 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
   const searchHints = buildDecorSearchHints(searchContext);
-  const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 &&
-    !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us', 'season', 'special'].includes(token) &&
-    !/^\d{4}$/.test(token));
+  // IMDb/Wikipedia title is authoritative; the form title is retained as a
+  // secondary alias so localized and broadcaster titles can both be found.
+  const queryVariants = [...new Set([query, ...(Array.isArray(searchContext.titleAliases) ? searchContext.titleAliases : [])]
+    .map((value) => cleanQuery(String(value || ''))).filter((value) => value.length >= 2))].slice(0, 3);
+  const titleTokenSets = queryVariants.map((value) => normalizeTitle(value).split(' ').filter(token =>
+    token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us', 'season', 'special'].includes(token) &&
+    !/^\d{4}$/.test(token)));
+  const tokens = [...new Set(titleTokenSets.flat())];
   const matchesProgrammeTitle = (text: string) => {
     const evidence = String(text || '');
     if (imdbId && new RegExp('(?:^|[^a-z0-9])' + imdbId + '(?:$|[^a-z0-9])', 'i').test(evidence)) return true;
     const normalized = normalizeTitle(evidence);
-    const matched = tokens.filter(token => normalized.includes(token)).length;
-    // Search results are still unapproved candidates and pass a separate
-    // studio/set-context check plus visual review. A single distinctive title
-    // token is therefore enough to surface a candidate for human review.
-    const required = Math.min(tokens.length, Math.max(1, Math.ceil(tokens.length * 0.34)));
-    if (matched >= required) return true;
-    // Location/editorial coverage often names the franchise and castle, not
-    // the celebrity edition. Accept this narrow alias only with Ardross context.
-    const celebrityTraitorsQuery = /\bcelebrity\b/i.test(query) && /\btraitors?\b/i.test(query);
+    const aliasMatched = titleTokenSets.some((aliasTokens) => {
+      if (!aliasTokens.length) return false;
+      const matched = aliasTokens.filter(token => normalized.includes(token)).length;
+      return matched >= Math.min(aliasTokens.length, Math.max(1, Math.ceil(aliasTokens.length * 0.34)));
+    });
+    if (aliasMatched) return true;
+    const celebrityTraitorsQuery = queryVariants.some(value => /\bcelebrity\b/i.test(value) && /\btraitors?\b/i.test(value));
     const franchiseAndLocation = /\bthe\s+traitors?\b/i.test(normalized) &&
       /\bardross\b|\bcastle\b/i.test(normalized);
     return celebrityTraitorsQuery && franchiseAndLocation;
   };
-  if (!query || tokens.length === 0) return null;
+  if (!queryVariants.length || tokens.length === 0) return null;
+  const year = String(searchContext.year || '').match(/\b(?:19|20)\d{2}\b/)?.[0] || '';
+  const country = cleanQuery(String(searchContext.country || '')).slice(0, 50);
 
   // Collect a gallery of verified candidates instead of returning the first hit.
   // Search results are only candidates: programme title and studio/set context
@@ -571,10 +576,11 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // establishes the programme and a visible set/location context. Final
   // gallery insertion still requires visual classification or human approval.
 
-  for (const suffix of [...searchHints.slice(0, 2), 'studio interior']) {
+  for (const titleVariant of queryVariants) {
+    for (const suffix of [...searchHints.slice(0, 3), 'studio interior']) {
     try {
       const endpoint = 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=30&gsrsearch=' +
-        encodeURIComponent(query + ' ' + suffix) +
+        encodeURIComponent(titleVariant + ' ' + suffix + (year ? ' ' + year : '')) +
         '&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1200&format=json';
       const response = await fetchRetry(endpoint, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } }, 1);
       if (!response) continue;
@@ -607,32 +613,32 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       }
     } catch { /* continue with the next Commons query */ }
     if (candidates.length >= 8) break;
+    }
+    if (candidates.length >= 8) break;
   }
 
   // Search image indexes directly as well as ordinary web pages. Broadcaster
   // articles often expose a poster as og:image; image search provides the
   // actual editorial still and its publisher page separately.
   if (candidates.length < 8) {
-    const traitorsQueries = /\btraitors?\b/i.test(query)
+    const traitorsQueries = queryVariants.some(value => /\btraitors?\b/i.test(value))
       ? [
           '"The Traitors" Ardross Castle interiors library hall',
           '"The Traitors" Ardross Castle round table room set',
         ]
       : [];
     const imageQueries = [
-      ...(imdbId ? ['"' + imdbId + '" "' + query + '" studio set', imdbId + ' television programme set design'] : []),
-      ...searchHints.slice(0, 3).map((hint) => '"' + query + '" ' + hint),
-      '"' + query + '" studio set audience',
-      '"' + query + '" television set stage',
-      '"' + query + '" filming location interior architecture',
-      '"' + query + '" round table room set interior',
-      '"' + query + '" library hall interior filming location',
-      '"' + query + '" behind the scenes production design set designer',
-      '"' + query + '" production designer studio interior set photography',
-      query + ' television studio set design wide shot',
-      '"' + query + '" site:architecturaldigest.com OR site:rts.org.uk studio set design',
-      '"' + query + '" site:aputure.com lighting designer television set',
-      '"' + query + '" site:housebeautiful.com OR site:goodhomesmagazine.com OR site:graziadaily.co.uk decor set',
+      ...queryVariants.flatMap((variant) => [
+        ...(imdbId ? ['"' + imdbId + '" "' + variant + '" studio set', imdbId + ' "' + variant + '" filming location interior'] : []),
+        ...searchHints.slice(0, 3).map((hint) => '"' + variant + '" ' + hint),
+        '"' + variant + '" studio set audience',
+        '"' + variant + '" television set stage',
+        '"' + variant + '" filming location interior architecture',
+        '"' + variant + '" behind the scenes production design set designer',
+        variant + ' television studio set design wide shot' + (year ? ' ' + year : '') + (country ? ' ' + country : ''),
+      ]),
+      ...(year ? queryVariants.map((variant) => '"' + variant + '" ' + year + ' television studio interior set') : []),
+      ...(country ? queryVariants.map((variant) => '"' + variant + '" ' + country + ' studio location set design') : []),
       ...traitorsQueries,
     ];
     for (const imageQuery of imageQueries) {
@@ -697,13 +703,15 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // Each page must independently identify the programme and studio/set context.
   if (candidates.length < 8) {
     const webQueries = [
-      ...(imdbId ? ['"' + imdbId + '" "' + query + '" filming location interior set'] : []),
-      '"' + query + '" television studio set stage decor',
-      '"' + query + '" studio audience set design',
-      '"' + query + '" filming location castle interior rooms',
-      '"' + query + '" production design set designer behind the scenes',
-      '"' + query + '" round table library hall interior',
-      ...( /\bcelebrity\b/i.test(query) && /\btraitors?\b/i.test(query)
+      ...queryVariants.flatMap((variant) => [
+        ...(imdbId ? ['"' + imdbId + '" "' + variant + '" filming location interior set'] : []),
+        '"' + variant + '" television studio set stage decor',
+        '"' + variant + '" studio audience set design',
+        '"' + variant + '" filming location interior rooms',
+        '"' + variant + '" production design set designer behind the scenes',
+        ...(year ? ['"' + variant + '" ' + year + ' studio set filming location'] : []),
+      ]),
+      ...(queryVariants.some(value => /\bcelebrity\b/i.test(value) && /\btraitors?\b/i.test(value))
         ? ['"The Traitors" "Ardross Castle" interior library hall', '"Celebrity Traitors" BBC castle set round table', '"Ardross Castle" Traitors filming location rooms interior']
         : []),
     ];
