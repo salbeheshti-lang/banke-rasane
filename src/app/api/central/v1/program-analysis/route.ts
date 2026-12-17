@@ -454,6 +454,9 @@ export async function POST(request: NextRequest) {
     if (imageClassificationRequest) {
       const imageReference = safeText(body?.imageReference, 2_000_000);
       const showName = safeText(body?.showName, 300);
+      const sourceContext = body?.sourceContext && typeof body.sourceContext === 'object' ? body.sourceContext : {};
+      const sourceUrl = safeText(sourceContext.sourceUrl, 500);
+      const sourceDescription = safeText(sourceContext.description, 1600);
       if (!imageReference) return NextResponse.json({ error: 'تصویر برای بررسی ارسال نشده است.' }, { status: 400 });
       const image = await resolveDecorImageInput(imageReference, db);
       if (!image) return NextResponse.json({ error: 'تصویر معتبر یا قابل دریافت از فضای رسانه پیدا نشد.' }, { status: 422 });
@@ -478,11 +481,23 @@ export async function POST(request: NextRequest) {
       const participantLabel = 'رده‌بندی تصویر: چهره یا شرکت‌کننده';
       const eventLabel = 'رده‌بندی تصویر: صحنه مأموریت یا رویداد';
       const unknownLabel = 'رده‌بندی تصویر: نامشخص';
-      const classification = firstLine === decorLabel ? 'decor'
+      const sourceContextProvided = !!(sourceUrl || sourceDescription);
+      const titleTokens = normalizedAnalysisText(showName).split(' ')
+        .filter((token) => token.length > 2 && !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us'].includes(token));
+      const normalizedSourceContext = normalizedAnalysisText(sourceUrl + ' ' + sourceDescription);
+      const sourceTitleMatch = !sourceContextProvided || (titleTokens.length > 0 &&
+        titleTokens.filter((token) => normalizedSourceContext.includes(token)).length >= Math.min(2, titleTokens.length));
+      const sourceDecorContext = !sourceContextProvided ||
+        /\\b(?:studio|stage|set|decor|interior|filming|production design|set design|location)\\b|استودیو|دکور|طراحی صحنه|لوکیشن|محل ضبط/i.test(sourceDescription);
+      const sourceContextVerified = sourceTitleMatch && sourceDecorContext;
+      const classification = firstLine === decorLabel && sourceContextVerified ? 'decor'
         : [posterLabel, participantLabel, eventLabel].includes(firstLine) ? 'program' : 'needs_review';
       const label = classification === 'decor' ? 'دکور تأیید شد'
         : classification === 'program' ? 'تصویر برنامه' : 'نیازمند تأیید';
-      return NextResponse.json({ success: true, classification, label, visionLabel: firstLine || unknownLabel, description },
+      const sourceWarning = sourceContextProvided && !sourceContextVerified
+        ? 'منبع تصویر تطبیق کافی با عنوان برنامه و زمینه دکور ندارد؛ تصویر خودکار به گالری دکور وارد نمی‌شود.'
+        : '';
+      return NextResponse.json({ success: true, classification, label, visionLabel: firstLine || unknownLabel, description: [description, sourceWarning].filter(Boolean).join('\\n') },
         { headers: { 'Cache-Control': 'no-store, private' } });
     }
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
