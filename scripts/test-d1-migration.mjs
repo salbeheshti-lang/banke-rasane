@@ -17,6 +17,7 @@ try {
     '0010_program_metadata_dimensions.sql',
     '0011_user_favorites.sql',
     '0012_activity_log_show_creation_index.sql',
+    '0013_program_metadata_credits.sql',
   ]) {
     db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
   }
@@ -26,6 +27,11 @@ try {
   );
   assert.ok(columns('shows').has('image_updated_at'), 'shows.image_updated_at must exist');
   assert.ok(columns('shows').has('program_analysis'), 'shows.program_analysis must exist');
+  for (const name of ['release_year', 'runtime', 'broadcast_status', 'key_credits', 'decor_summary']) {
+    assert.ok(columns('shows').has(name), `shows.${name} must exist after migration 0013`);
+  }
+  const metadataDefaults = db.prepare('SELECT release_year, runtime, broadcast_status, key_credits, decor_summary FROM shows LIMIT 0').all();
+  assert.ok(Array.isArray(metadataDefaults), 'new metadata columns must be queryable without rewriting existing rows');
   for (const name of ['topic_tags', 'purpose_tags', 'feature_tags']) {
     assert.ok(columns('shows').has(name), `shows.${name} must exist`);
   }
