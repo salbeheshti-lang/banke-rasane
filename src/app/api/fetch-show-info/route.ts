@@ -1292,7 +1292,12 @@ export async function POST(request: NextRequest) {
             type: String(item.sourceUrl).includes('commons.wikimedia.org') ? 'wikimedia_commons_decor' : 'international_decor_image_candidate',
             title: 'تصویر دکور/استودیو ' + (index + 1),
             url: item.sourceUrl,
-            text: String(item.description || '').slice(0, 1000),
+            text: [
+              String(item.description || ''),
+              item.license ? 'License: ' + String(item.license) : '',
+              item.creator ? 'Creator: ' + String(item.creator) : '',
+              item.date ? 'Date: ' + String(item.date) : '',
+            ].filter(Boolean).join('\n').slice(0, 1400),
             evidenceNote: 'Candidate image source; visual relevance must be confirmed before treating it as programme-set evidence.',
           });
         }
@@ -1516,7 +1521,12 @@ export async function POST(request: NextRequest) {
           type: String(item.sourceUrl).includes('commons.wikimedia.org') ? 'wikimedia_commons_decor' : 'international_decor_image_candidate',
           title: 'تصویر دکور/استودیو ' + (index + 1),
           url: item.sourceUrl,
-          text: String(item.description || '').slice(0, 1000),
+          text: [
+              String(item.description || ''),
+              item.license ? 'License: ' + String(item.license) : '',
+              item.creator ? 'Creator: ' + String(item.creator) : '',
+              item.date ? 'Date: ' + String(item.date) : '',
+            ].filter(Boolean).join('\n').slice(0, 1400),
           evidenceNote: 'Candidate image source; visual relevance must be confirmed before treating it as programme-set evidence.',
         });
       }
