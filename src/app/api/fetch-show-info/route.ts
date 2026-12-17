@@ -1241,6 +1241,9 @@ export async function POST(request: NextRequest) {
       topics: Array.isArray(rawDecorSearchContext.topics)
         ? rawDecorSearchContext.topics.slice(0, 16).map((value: unknown) => String(value || '').slice(0, 80)).filter(Boolean)
         : [],
+      titleAliases: Array.isArray(rawDecorSearchContext.titleAliases)
+        ? [...new Set(rawDecorSearchContext.titleAliases.map((value: unknown) => cleanQuery(String(value || '')).slice(0, 180)).filter((value: string) => value.length >= 2))].slice(0, 5)
+        : [],
       decorDetails: String(rawDecorSearchContext.decorDetails || '').slice(0, 400),
     };
     const isDecor = typeof explicitIsDecor === 'boolean'
@@ -1251,7 +1254,10 @@ export async function POST(request: NextRequest) {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
       const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
-      const decor = await fetchDecorImage(decorTitle, imdbId, { ...decorSearchContext, titleAliases: [decorTitle] });
+      const decor = await fetchDecorImage(decorTitle, imdbId, {
+        ...decorSearchContext,
+        titleAliases: [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])])].slice(0, 5),
+      });
       if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;

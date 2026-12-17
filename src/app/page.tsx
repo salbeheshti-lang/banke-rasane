@@ -5655,6 +5655,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               genres: updated.summary || form.summary || '',
               description: updated.descriptionFa || form.descriptionFa || '',
               topics: [...(updated.topicTags || []), ...(updated.tags || form.tags || [])].slice(0, 16),
+              titleAliases: [info.originalTitle, info.title, updated.name, form.name, lookupName]
+                .filter((value) => typeof value === 'string' && value.trim()).slice(0, 5),
               decorDetails: [updated.style, updated.layout, updated.elements, updated.materials, updated.colors, updated.lighting].filter(Boolean).join(' '),
             },
           }),
@@ -5755,6 +5757,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               }
             } else if (decorKeys.has(field)) {
               if (eligibleForDecor && !String((updated as any)[field] || '').trim()) (updated as any)[field] = normalizePersianDisplay(proposal.proposedValue.trim());
+            } else if (field === 'category') {
+              // The analysis API has already resolved this to one exact, non-legacy
+              // archive category. Fill only an empty category; never replace a
+              // category selected by an editor or stored on an existing programme.
+              if (proposal.confidence === 'high' && !String(updated.category || '').trim()) {
+                updated.category = String(proposal.proposedValue).trim();
+              }
             } else if (['name', 'descriptionFa', 'summary', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'format'].includes(field)) {
               if (!String((updated as any)[field] || '').trim()) (updated as any)[field] = normalizePersianDisplay(proposal.proposedValue.trim());
             }
@@ -6840,6 +6849,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           youtube={form.youtube || ''}
           onVideosChange={(vids) => setForm({ ...form, videos: vids })}
           onYoutubeChange={(url) => setForm({ ...form, youtube: url })}
+          showToast={showToast}
         />
 
         {editingShow && (
@@ -7593,7 +7603,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         <h4 className="font-bold" style={{ color: '#f0fdf4' }}>
           🖼 {title}
           <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-            ({images.length.toLocaleString('fa-IR')} از {MAX_IMAGES.toLocaleString('fa-IR')})
+            ({images.length.toLocaleString('fa-IR')} از ۸ تصویر تأییدشده · {pendingCandidates.length.toLocaleString('fa-IR')} نامزد در صف بررسی)
           </span>
         </h4>
         {showLogoPicker && images.length > 0 && (
@@ -8303,11 +8313,12 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
 
 // VIDEO LINKS EDITOR — multiple video URLs per show
 // ============================================
-function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange }: {
+function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange, showToast }: {
   videos: string[];
   youtube: string;
   onVideosChange: (vids: string[]) => void;
   onYoutubeChange: (url: string) => void;
+  showToast: (message: string) => void;
 }) {
   const [urlInput, setUrlInput] = useState('');
 
@@ -8334,25 +8345,50 @@ function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange }: 
       {/* Main YouTube search link field (auto-generated) */}
       <div className="mb-3">
         <label className="text-xs font-bold mb-1 block" style={{ color: '#99f6e4' }}>لینک جستجوی یوتیوب (خودکار)</label>
-        <input
-          type="text"
-          value={youtube}
-          onChange={(e) => onYoutubeChange(e.target.value)}
-          placeholder="https://www.youtube.com/results?search_query=..."
-          style={{
-            width: '100%',
-            padding: '8px 12px',
-            borderRadius: '10px',
-            border: '1px solid rgba(13, 124, 74,0.15)',
-            background: 'rgba(255, 255, 255, 0.12)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
-            color: '#f0fdf4',
-            fontFamily: 'inherit',
-            outline: 'none',
-            direction: 'ltr',
-            textAlign: 'left',
-            fontSize: '12px',
-          }}
-        />
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={youtube}
+            onChange={(e) => onYoutubeChange(e.target.value)}
+            placeholder="https://www.youtube.com/results?search_query=..."
+            style={{
+              flex: 1,
+              minWidth: '220px',
+              padding: '8px 12px',
+              borderRadius: '10px',
+              border: '1px solid rgba(13, 124, 74,0.15)',
+              background: 'rgba(255, 255, 255, 0.12)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
+              color: '#f0fdf4',
+              fontFamily: 'inherit',
+              outline: 'none',
+              direction: 'ltr',
+              textAlign: 'left',
+              fontSize: '12px',
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const target = String(youtube || '').trim();
+              if (!target) return;
+              try {
+                const parsed = new URL(target);
+                if (parsed.protocol !== 'https:' || !['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(parsed.hostname)) {
+                  showToast('لینک جستجوی یوتیوب معتبر نیست.');
+                  return;
+                }
+                window.open(parsed.href, '_blank', 'noopener,noreferrer');
+              } catch {
+                showToast('لینک جستجوی یوتیوب معتبر نیست.');
+              }
+            }}
+            disabled={!String(youtube || '').trim()}
+            className="px-4 py-2 rounded-lg text-xs font-bold"
+            style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.4)', opacity: String(youtube || '').trim() ? 1 : 0.5 }}
+          >
+            جست‌وجو در یوتیوب
+          </button>
+        </div>
       </div>
 
       <VideoClipEditor onAdd={(dataUrl) => onVideosChange([...videos, dataUrl])} />
