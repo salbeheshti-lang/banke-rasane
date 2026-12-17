@@ -259,11 +259,18 @@ function getAI() {
 }
 
 function getDeepSeekApiKey(): string {
-  try {
-    const env = getCloudflareContext().env as Record<string, any>;
-    const value = env.DEEPSEEK_API_KEY ?? env.DEEPSEEK_KEY ?? process.env.DEEPSEEK_API_KEY ?? process.env.DEEPSEEK_KEY;
-    return typeof value === 'string' ? value.trim() : '';
-  } catch { return ''; }
+  let cloudflareEnv: Record<string, any> = {};
+  try { cloudflareEnv = getCloudflareContext().env as Record<string, any>; } catch { /* Node/preview runtime */ }
+  // Prefer a non-empty value. Nullish coalescing incorrectly keeps an empty
+  // DEEPSEEK_API_KEY and can hide a valid DEEPSEEK_KEY binding.
+  const candidates = [
+    cloudflareEnv.DEEPSEEK_API_KEY,
+    cloudflareEnv.DEEPSEEK_KEY,
+    process.env.DEEPSEEK_API_KEY,
+    process.env.DEEPSEEK_KEY,
+  ];
+  const value = candidates.find((candidate) => typeof candidate === 'string' && candidate.trim());
+  return typeof value === 'string' ? value.trim() : '';
 }
 
 function getWorkersAI() {
@@ -439,7 +446,7 @@ async function requestAI(
   input: Record<string, unknown>,
   deepSeekApiKey: string,
   userId: string,
-): Promise<{ result: any; provider: string; model: string }> {
+): Promise<{ result: any; provider: string; model: string; providerWarning?: string }> {
   let deepSeekFailure = '';
   if (deepSeekApiKey) {
     try {
@@ -480,7 +487,7 @@ async function requestAI(
   if (ai) {
     try {
       const result = await ai.binding.run(TEXT_MODEL, input);
-      return { result, provider: 'cloudflare-workers-ai', model: TEXT_MODEL };
+      return { result, provider: 'cloudflare-workers-ai', model: TEXT_MODEL, providerWarning: deepSeekApiKey ? ('DeepSeek در دسترس نبود؛ پشتیبان فعال شد (' + (deepSeekFailure.match(/HTTP \d{3}/)?.[0] || deepSeekFailure.slice(0, 120) || 'خطای نامشخص') + ').') : 'کلید DeepSeek در محیط اجرای این مسیر پیدا نشد؛ پشتیبان فعال شد.' };
     } catch (error) {
       const details = error instanceof Error ? error.message : String(error);
       console.error('[program-analysis] Cloudflare Workers AI fallback failed', details.slice(0, 240));
@@ -932,6 +939,7 @@ export async function POST(request: NextRequest) {
     };
     const ai = getAI();
     const deepSeekApiKey = getDeepSeekApiKey();
+    if (!deepSeekApiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
     if (!ai && !deepSeekApiKey) throw new Error('AI_WORKERS_BINDING_MISSING');
 
     const system = [
@@ -1112,12 +1120,17 @@ export async function POST(request: NextRequest) {
       overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
       recommendations, fieldReviews, proposedFields,
       suggestions,
-      warnings,
+      warnings: modelExecution.providerWarning ? [...warnings, modelExecution.providerWarning] : warnings,
+      providerWarning: modelExecution.providerWarning || '',
       note: 'پیشنهادهای تکمیل فیلدها بر پایه منابع پژوهشیِ پیوست‌شده‌اند؛ مقادیر فعلی فرم فقط برای ممیزی ثانویه استفاده شده‌اند. هیچ فیلدی خودکار تغییر نکرده و اعمال پیشنهادها نیازمند انتخاب و تأیید مدیر یا ادمین است.',
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     console.error('[program-analysis] Programme analysis failed', message);
+    if (message === 'AI_DEEPSEEK_KEY_MISSING') {
+      return NextResponse.json({ error: 'کلید DeepSeek در محیط اجرای Cloudflare برای مسیر تحلیل تنظیم نشده است. کلید را با نام DEEPSEEK_API_KEY یا DEEPSEEK_KEY در Worker مربوط به QA ثبت کنید.', code: message, provider: 'none' },
+        { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
+    }
     if (message === 'AI_WORKERS_BINDING_MISSING' || message === 'AI_WORKERS_AI_QUOTA_EXCEEDED') {
       return NextResponse.json({ error: aiUnavailableMessage(message), code: message, provider: 'none' },
         { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
