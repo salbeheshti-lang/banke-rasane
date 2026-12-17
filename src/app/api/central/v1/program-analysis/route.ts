@@ -6,8 +6,6 @@ import { presignB2 } from '@/lib/central-b2';
 
 export const runtime = 'nodejs';
 
-const TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-
 const VISION_MODEL = '@cf/moondream/moondream3.1-9B-A2B';
 const MAX_DECOR_ANALYSIS_IMAGES = 8;
 
@@ -246,33 +244,6 @@ const FIELDS = [
   ['keyCredits.hosts', 'مجری یا مجریان'],
 ] as const;
 
-function getAI() {
-  try {
-    const env = getCloudflareContext().env as Record<string, any>;
-    return env.AI && typeof env.AI.run === 'function'
-      ? { kind: 'workers-ai' as const, binding: env.AI }
-      : null;
-  } catch {
-    // The central analysis requires the Cloudflare Workers AI binding.
-    return null;
-  }
-}
-
-function getDeepSeekApiKey(): string {
-  let cloudflareEnv: Record<string, any> = {};
-  try { cloudflareEnv = getCloudflareContext().env as Record<string, any>; } catch { /* Node/preview runtime */ }
-  // Prefer a non-empty value. Nullish coalescing incorrectly keeps an empty
-  // DEEPSEEK_API_KEY and can hide a valid DEEPSEEK_KEY binding.
-  const candidates = [
-    cloudflareEnv.DEEPSEEK_API_KEY,
-    cloudflareEnv.DEEPSEEK_KEY,
-    process.env.DEEPSEEK_API_KEY,
-    process.env.DEEPSEEK_KEY,
-  ];
-  const value = candidates.find((candidate) => typeof candidate === 'string' && candidate.trim());
-  return typeof value === 'string' ? value.trim() : '';
-}
-
 function getWorkersAI() {
   try {
     const env = getCloudflareContext().env as Record<string, any>;
@@ -298,8 +269,6 @@ function parseResponse(result: any) {
   if (start < 0 || end <= start) throw new Error('AI_INVALID_JSON');
   return JSON.parse(cleaned.slice(start, end + 1));
 }
-
-type AIConfiguration = NonNullable<ReturnType<typeof getAI>>;
 
 const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'] as const;
 
@@ -436,7 +405,9 @@ function hasUnsupportedDecorClaim(value: string): boolean {
 
 function aiUnavailableMessage(code: string) {
   if (code === 'AI_DEEPSEEK_QUOTA_EXCEEDED') return 'اعتبار یا سهمیه حساب DeepSeek کافی نیست (HTTP 402/429). برای جلوگیری از نمایش تحلیل ضعیف‌تر، مدل جایگزین اجرا نشد؛ اعتبار حساب DeepSeek را بررسی کنید و دوباره تلاش کنید.';
-  if (code === 'AI_DEEPSEEK_AUTH_FAILED') return 'کلید DeepSeek معتبر نیست یا مجوز دسترسی ندارد؛ مدل جایگزین اجرا نشد. کلید DEEPSEEK_API_KEY را در Worker QA بررسی کنید.';
+  if (code === 'AI_DEEPSEEK_AUTH_FAILED') return 'کلید DeepSeek معتبر نیست یا مجوز دسترسی ندارد؛ هیچ مدل جایگزینی اجرا نشد. کلید DEEPSEEK_API_KEY را در Worker QA بررسی کنید.';
+  if (code === 'AI_DEEPSEEK_UNAVAILABLE') return 'سرویس DeepSeek پاسخ‌گو نیست؛ طبق تنظیم فعلی هیچ مدل جایگزینی اجرا نمی‌شود. پس از بررسی سرویس دوباره تلاش کنید.';
+  if (code === 'AI_DEEPSEEK_KEY_MISSING') return 'کلید DeepSeek در محیط مرکزی تنظیم نشده است؛ هیچ مدل جایگزینی اجرا نشد.';
   if (code === 'AI_WORKERS_BINDING_MISSING') return 'اتصال Cloudflare Workers AI در محیط مرکزی فعال نیست؛ Binding با نام AI را در تنظیمات Worker بررسی کنید.';
   if (code === 'AI_WORKERS_AI_QUOTA_EXCEEDED') return 'سهمیهٔ فعلی Cloudflare Workers AI در دسترس نیست؛ پس از بازیابی سهمیه دوباره تلاش کنید. اطلاعات فرم تغییر نکرد.';
   if (code === 'AI_WORKERS_AI_TIMEOUT') return 'پاسخ Cloudflare Workers AI در مهلت مقرر نرسید؛ دوباره تلاش کنید. اطلاعات فرم تغییر نکرد.';
@@ -444,77 +415,42 @@ function aiUnavailableMessage(code: string) {
 }
 
 async function requestAI(
-  ai: AIConfiguration | null,
   input: Record<string, unknown>,
   deepSeekApiKey: string,
   userId: string,
-): Promise<{ result: any; provider: string; model: string; providerWarning?: string }> {
-  let deepSeekFailure = '';
-  if (deepSeekApiKey) {
-    try {
-      const response = await fetch('https://api.deepseek.com/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': 'Bearer ' + deepSeekApiKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'deepseek-v4-pro',
-          messages: input.messages,
-          thinking: { type: 'enabled' },
-          reasoning_effort: 'max',
-          response_format: { type: 'json_object' },
-          max_tokens: 10000,
-          user_id: String(userId || 'bankresaneh').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120),
-          stream: false,
-        }),
-        signal: AbortSignal.timeout(105_000),
-        cache: 'no-store',
-      });
-      if (!response.ok) {
-        const detail = (await response.text()).slice(0, 500);
-        deepSeekFailure = 'HTTP ' + response.status + ': ' + detail;
-        throw new Error('DEEPSEEK_HTTP_' + response.status);
-      }
-      const result = await response.json();
-      if (!result?.choices?.[0]?.message?.content) throw new Error('DEEPSEEK_EMPTY_RESPONSE');
-      return { result, provider: 'deepseek', model: String(result.model || 'deepseek-v4-pro') };
-    } catch (error) {
-      const details = error instanceof Error ? error.message : String(error);
-      if (!deepSeekFailure) deepSeekFailure = details;
-      console.error('[program-analysis] DeepSeek primary request failed', deepSeekFailure.slice(0, 240));
-      // Never disguise a billing/quota or authentication failure as a successful
-      // lower-quality Llama analysis. Surface an actionable error instead.
-      if (/HTTP 402|HTTP 429|insufficient[_ ]balance|quota|billing|payment/i.test(deepSeekFailure)) {
-        throw new Error('AI_DEEPSEEK_QUOTA_EXCEEDED');
-      }
-      if (/HTTP 401|HTTP 403|unauthorized|invalid.*api.?key/i.test(deepSeekFailure)) {
-        throw new Error('AI_DEEPSEEK_AUTH_FAILED');
-      }
+  selectedModel = 'deepseek-v4-pro',
+): Promise<{ result: any; provider: string; model: string }> {
+  if (!deepSeekApiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
+  try {
+    const response = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + deepSeekApiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: selectedModel, messages: input.messages,
+        thinking: { type: 'enabled' },
+        reasoning_effort: selectedModel === 'deepseek-v4-pro' ? 'max' : 'high',
+        response_format: { type: 'json_object' }, max_tokens: 10000,
+        user_id: String(userId || 'bankresaneh').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120),
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(105_000), cache: 'no-store',
+    });
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 500);
+      const failure = 'HTTP ' + response.status + ' ' + detail;
+      console.error('[program-analysis] DeepSeek primary request failed', failure.slice(0, 240));
+      if (/HTTP 402|HTTP 429|insufficient[_ ]balance|quota|billing|payment/i.test(failure)) throw new Error('AI_DEEPSEEK_QUOTA_EXCEEDED');
+      if (/HTTP 401|HTTP 403|unauthorized|invalid.*api.?key/i.test(failure)) throw new Error('AI_DEEPSEEK_AUTH_FAILED');
+      throw new Error('AI_DEEPSEEK_UNAVAILABLE');
     }
+    const result = await response.json();
+    if (!result?.choices?.[0]?.message?.content) throw new Error('AI_DEEPSEEK_UNAVAILABLE');
+    return { result, provider: 'deepseek', model: String(result.model || selectedModel) };
+  } catch (error) {
+    if (error instanceof Error && /^AI_DEEPSEEK_/.test(error.message)) throw error;
+    console.error('[program-analysis] DeepSeek request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
+    throw new Error('AI_DEEPSEEK_UNAVAILABLE');
   }
-
-  if (ai) {
-    try {
-      const result = await ai.binding.run(TEXT_MODEL, input);
-      return { result, provider: 'cloudflare-workers-ai', model: TEXT_MODEL, providerWarning: deepSeekApiKey ? ('DeepSeek در دسترس نبود؛ پشتیبان فعال شد (' + (deepSeekFailure.match(/HTTP \d{3}/)?.[0] || deepSeekFailure.slice(0, 120) || 'خطای نامشخص') + ').') : 'کلید DeepSeek در محیط اجرای این مسیر پیدا نشد؛ پشتیبان فعال شد.' };
-    } catch (error) {
-      const details = error instanceof Error ? error.message : String(error);
-      console.error('[program-analysis] Cloudflare Workers AI fallback failed', details.slice(0, 240));
-      if (/quota|neurons|429|402|payment|billing|daily limit/i.test(details)) {
-        throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
-      }
-      if (error instanceof Error && error.name === 'TimeoutError') {
-        throw new Error('AI_WORKERS_AI_TIMEOUT');
-      }
-      throw new Error('AI_WORKERS_AI_REQUEST_FAILED');
-    }
-  }
-
-  if (/429|quota|balance|insufficient|payment|402/i.test(deepSeekFailure)) {
-    throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
-  }
-  throw new Error(deepSeekFailure ? 'AI_WORKERS_AI_REQUEST_FAILED' : 'AI_WORKERS_BINDING_MISSING');
 }
 
 export async function POST(request: NextRequest) {
@@ -947,10 +883,14 @@ export async function POST(request: NextRequest) {
         .replace(/\s+،/g, '،').replace(/،\s*،/g, '،').replace(/\s{2,}/g, ' ').trim();
       return text;
     };
-    const ai = getAI();
     const deepSeekApiKey = getDeepSeekApiKey();
     if (!deepSeekApiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
-    if (!ai && !deepSeekApiKey) throw new Error('AI_WORKERS_BINDING_MISSING');
+    const aiModelRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
+    let selectedDeepSeekModel = 'deepseek-v4-pro';
+    try {
+      const saved = aiModelRow?.setting_json ? JSON.parse(aiModelRow.setting_json) : {};
+      if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') selectedDeepSeekModel = saved.deepSeekModel;
+    } catch { /* use the stable default */ }
 
     const system = [
       'برای فیلد دسته‌بندی فقط یکی از نام‌های دقیق ژانرهای فعال در فهرست مجاز را انتخاب کن؛ هرگز ژانر تازه، دسته‌بندی عمومی یا عنوان ترکیبیِ خارج از فهرست نساز. خروجی category باید عیناً با value یکی از گزینه‌ها برابر باشد. aliases فقط برای فهم مترادف‌ها هستند و نباید به‌عنوان نام خروجی استفاده شوند.',
@@ -995,7 +935,7 @@ export async function POST(request: NextRequest) {
       temperature: 0.15,
       max_tokens: 5000,
     };
-    const modelExecution = await requestAI(ai, input, deepSeekApiKey, String(user.id));
+    const modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), selectedDeepSeekModel);
     let parsed = parseResponse(modelExecution.result);
     // Keep analysis to exactly one model request. If the model emits stray
     // CJK characters, sanitize the returned JSON deterministically instead

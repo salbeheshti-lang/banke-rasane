@@ -15,7 +15,7 @@ type CentralEnv = { BANKRESANEH_DB?: D1Database };
 
 export const CENTRAL_PERMISSION_KEYS = [
   'manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows',
-  'delete_shows', 'manage_genres', 'manage_settings', 'view_activity',
+  'delete_shows', 'manage_genres', 'manage_settings', 'manage_ai_models', 'view_activity',
   'view_user_phone', 'view_user_details', 'export_reports',
 ] as const;
 
@@ -40,7 +40,7 @@ export function parseCentralPermissions(value: unknown, role: CentralUser['role'
     return stored.split(',').map((item) => item.trim())
       .filter((item): item is CentralPermission => CENTRAL_PERMISSION_KEYS.includes(item as CentralPermission));
   }
-  return CENTRAL_PERMISSION_KEYS.filter((permission) => !['view_user_phone', 'view_user_details'].includes(permission));
+  return CENTRAL_PERMISSION_KEYS.filter((permission) => !['view_user_phone', 'view_user_details', 'manage_ai_models'].includes(permission));
 }
 
 export function hasCentralPermission(user: CentralUser, permission: CentralPermission): boolean {

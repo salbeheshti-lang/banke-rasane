@@ -8509,6 +8509,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const { t, lang } = useLang();
   useEscapeKey(onClose);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
+  const [selectedCoverImageReference, setSelectedCoverImageReference] = useState('');
   // Preview the complete archive description, including operational capacity
   // and all recorded programme characteristics. Never silently omit sections.
   const initialPost = useMemo(() => {
@@ -8602,13 +8603,31 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
         const isImageReference = (image: unknown): image is string => typeof image === 'string'
           && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image));
         const decorImages = Array.isArray(show.images) ? show.images : [];
-        return decorImages.find(isImageReference)
+        return (selectedCoverImageReference && isImageReference(selectedCoverImageReference) ? selectedCoverImageReference : undefined)
+          || decorImages.find(isImageReference)
           || programImages.find(isImageReference)
           || ((show.hasImage === true || show.has_image === 1 || (show.hasImage === undefined && (show.imageSource || show.image_source)))
             ? getShowImageUrl(show.num, show.imageSource || show.image_source || '0') : undefined);
       })()
     : undefined;
   const directProgramImageUrl = directProgramImageReference ? resolveMediaReference(directProgramImageReference) : undefined;
+  const programCoverOptions = useMemo(() => {
+    if (shows.length !== 1) return [];
+    const show = shows[0] as any;
+    const parse = (value: unknown): string[] => {
+      if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string');
+      if (typeof value !== 'string' || !value.trim()) return [];
+      try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [value]; }
+      catch { return [value]; }
+    };
+    const valid = (value: string) => /^data:image\//i.test(value) || /^https:\/\//i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value);
+    const options = [
+      ...parse(show.programImages ?? show.program_images ?? show.programImage ?? show.program_image).filter(valid).map((reference, index) => ({ reference, label: 'تصویر برنامه ' + (index + 1).toLocaleString('fa-IR') })),
+      ...parse(show.images).filter(valid).map((reference, index) => ({ reference, label: 'تصویر دکور ' + (index + 1).toLocaleString('fa-IR') })),
+    ];
+    return options.filter((item, index) => options.findIndex(candidate => candidate.reference === item.reference) === index);
+  }, [shows]);
+
   const directProgramName = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
   const directProgramLogoUrl = shows.length === 1 && typeof shows[0].programLogo === 'string'
     && (/^data:image\//i.test(shows[0].programLogo) || /^https:\/\//i.test(shows[0].programLogo) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(shows[0].programLogo))
@@ -8690,7 +8709,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [directProgramImageUrl, directProgramLogoUrl, directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, shows[0]?.imageUpdatedAt, organizationLogoPreviewUrl]);
+  }, [directProgramImageUrl, directProgramLogoUrl, directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, shows[0]?.imageUpdatedAt, organizationLogoPreviewUrl, selectedCoverImageReference]);
 
   // One post = one caption. The counter warns the operator when an edited
   // caption exceeds the platform limit: at send time the route shortens it
@@ -8718,7 +8737,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       const res = await fetch(usesCentralApi() ? '/api/central/v1/social-bot/publish' : '/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform: selectedPlatformId, destination: effectiveDestination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num) }),
+        body: JSON.stringify({ platform: selectedPlatformId, destination: effectiveDestination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num), ...(selectedCoverImageReference ? { coverImageReference: selectedCoverImageReference } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.ok) {
@@ -8926,6 +8945,24 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                   <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
                   <video data-testid="social-post-preview-video" src={directVideoUrl} controls playsInline muted preload="metadata"
                     style={{ width: '100%', maxHeight: '420px', aspectRatio: '16/9', objectFit: 'cover', display: 'block', background: '#000' }} />
+                </div>
+              )}
+              {shows.length === 1 && programCoverOptions.length > 1 && (
+                <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(153,246,228,0.18)' }}>
+                  <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>انتخاب تصویر پوستر از تصاویر همین برنامه</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {programCoverOptions.map((item, index) => (
+                      <button key={item.reference} type="button" onClick={() => setSelectedCoverImageReference(item.reference)}
+                        aria-pressed={selectedCoverImageReference === item.reference}
+                        className="rounded-lg overflow-hidden text-right"
+                        style={{ border: selectedCoverImageReference === item.reference ? '2px solid #D6AE52' : '1px solid rgba(255,255,255,0.18)', background: 'rgba(0,0,0,0.22)', padding: 3 }}>
+                        <img src={resolveMediaReference(item.reference)} alt={item.label}
+                          style={{ width: '100%', aspectRatio: '16/9', objectFit: 'cover', display: 'block' }} />
+                        <span className="block text-[10px] p-1" style={{ color: '#f0fdf4' }}>{selectedCoverImageReference === item.reference ? '✓ انتخاب‌شده' : item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="text-[11px] mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>تصویر انتخابی با همان قاب طلایی و دو نشان رسمی روی پوستر قرار می‌گیرد.</div>
                 </div>
               )}
               {/* Slide 2 — the designed 16:9 cover (always the second slide) */}
@@ -10855,11 +10892,12 @@ function SettingsModal({
   onPasswordChanged?: (user: User) => void;
 }) {
   const { t } = useLang();
-  const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity'>('profile');
+  const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity' | 'ai'>('profile');
 
   const tabs = [
     { key: 'profile' as const,  label: t('settings.profile.edit'), icon: '👤' },
     { key: 'users' as const,    label: currentUser.role === 'manager' ? 'کاربران و دسترسی‌ها' : t('settings.users.title'),  icon: '👥' },
+    ...(currentUser.role === 'manager' || currentUser.permissions?.includes('manage_ai_models') ? [{ key: 'ai' as const, label: 'هوش مصنوعی', icon: '🧠' }] : []),
     { key: 'report' as const,   label: t('view.reports'),           icon: '📄' },
     { key: 'activity' as const, label: t('settings.activity.title'),icon: '📋' },
     { key: 'server' as const,   label: t('settings.server.title'),  icon: '🖥' },
@@ -10950,10 +10988,81 @@ function SettingsModal({
           {tab === 'users' && <SettingsUsersTab currentUser={currentUser} showToast={showToast} />}
           {tab === 'server' && <SettingsServerTab showToast={showToast} />}
           {tab === 'report' && <SettingsReportTab showToast={showToast} />}
+          {tab === 'ai' && <SettingsAiTab showToast={showToast} />}
           {tab === 'activity' && <SettingsActivityTab showToast={showToast} />}
           {tab === 'password' && <SettingsPasswordTab currentUser={currentUser} showToast={showToast} onPasswordChanged={onPasswordChanged} onLogout={onLogout} />}
         </div>
       </div>
+    </div>
+  );
+}
+
+
+// --- Tab: Shared AI configuration ---
+function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
+  const [model, setModel] = useState('deepseek-v4-pro');
+  const [providers, setProviders] = useState<{ deepseek: boolean; gemini: boolean; openai: boolean }>({ deepseek: false, gemini: false, openai: false });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await fetch('/api/central/v1/settings/ai', { headers: authHeaders(), cache: 'no-store' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'دریافت تنظیمات هوش مصنوعی ناموفق بود');
+        if (cancelled) return;
+        if (data.deepSeekModel === 'deepseek-flash' || data.deepSeekModel === 'deepseek-v4-pro') setModel(data.deepSeekModel);
+        setProviders(data.providers || { deepseek: false, gemini: false, openai: false });
+      } catch (error) { if (!cancelled) showToast(error instanceof Error ? error.message : 'دریافت تنظیمات هوش مصنوعی ناموفق بود'); }
+      finally { if (!cancelled) setLoading(false); }
+    })();
+    return () => { cancelled = true; };
+  }, [showToast]);
+  const save = async () => {
+    setSaving(true);
+    try {
+      const response = await fetch('/api/central/v1/settings/ai', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ deepSeekModel: model }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات مدل ناموفق بود');
+      showToast('مدل DeepSeek برای همه کاربران ذخیره شد.');
+    } catch (error) { showToast(error instanceof Error ? error.message : 'ذخیره تنظیمات ناموفق بود'); }
+    finally { setSaving(false); }
+  };
+  return (
+    <div className="space-y-5">
+      <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
+        <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مشترک موتور هوش مصنوعی</div>
+        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>انتخاب مدل برای تمام کاربران اعمال می‌شود. در صورت قطع سرویس، خطا نمایش داده می‌شود و هیچ مدل جایگزینی خودکار اجرا نخواهد شد.</p>
+        <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>مدل اصلی DeepSeek</label>
+        <select value={model} onChange={(event) => setModel(event.target.value)} disabled={loading || saving}
+          className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
+          <option value="deepseek-v4-pro">DeepSeek V4 Pro — تحلیل عمیق و استدلال سنگین</option>
+          <option value="deepseek-flash">DeepSeek V4.1 Flash — سریع‌تر و کم‌هزینه‌تر</option>
+        </select>
+        <button type="button" onClick={save} disabled={loading || saving} className="btn-enter-premium w-full mt-3" style={{ opacity: loading || saving ? 0.55 : 1 }}>
+          {saving ? 'در حال ذخیره…' : 'ذخیره مدل برای همه کاربران'}
+        </button>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {[
+          { id: 'deepseek', name: 'DeepSeek', detail: 'موتور اصلی قابل تغییر', active: true },
+          { id: 'gemini', name: 'Google Gemini', detail: 'سرویس ثبت‌شده برای توسعه اتصال مستقل', active: false },
+          { id: 'openai', name: 'OpenAI / ChatGPT API', detail: 'سرویس ثبت‌شده برای توسعه اتصال مستقل', active: false },
+        ].map((item) => (
+          <div key={item.id} className="rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(255,255,255,0.12)' }}>
+            <div className="font-bold" style={{ color: '#f0fdf4' }}>{item.name}</div>
+            <div className="text-xs mt-1" style={{ color: 'rgba(240,253,244,0.68)' }}>{item.detail}</div>
+            <div className="text-xs mt-2" style={{ color: item.active ? '#6ee7b7' : '#fcd34d' }}>
+              {item.active ? (providers.deepseek ? 'کلید سرور موجود است' : 'کلید سرور تنظیم نشده') : (providers[item.id as 'gemini' | 'openai'] ? 'کلید سرور موجود است؛ اتصال اجرایی هنوز فعال نشده' : 'کلید سرور تنظیم نشده')}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="text-xs" style={{ color: 'rgba(240,253,244,0.58)' }}>کلیدهای API در مرورگر نمایش داده نمی‌شوند. Gemini و OpenAI در فهرست سرویس‌ها ثبت شده‌اند، اما تا زمان پیاده‌سازی و آزمون مسیر مستقل آن‌ها در تحلیل برنامه فراخوانی نمی‌شوند.</p>
     </div>
   );
 }
@@ -11666,6 +11775,7 @@ const PERMISSION_LABELS: Record<string, { fa: string; en: string }> = {
   delete_shows:    { fa: 'حذف برنامه',           en: 'Delete programs' },
   manage_genres:   { fa: 'مدیریت ژانرها',        en: 'Manage genres' },
   manage_settings: { fa: 'مدیریت تنظیمات',       en: 'Manage settings' },
+  manage_ai_models: { fa: 'مدیریت مدل‌های هوش مصنوعی', en: 'Manage AI models' },
   view_activity:   { fa: 'مشاهده گزارش فعالیت',  en: 'View activity log' },
   export_reports:  { fa: 'خروجی گزارش',          en: 'Export reports' },
   view_user_phone: { fa: 'مشاهده شماره همراه کاربران', en: 'View users’ phone numbers' },
