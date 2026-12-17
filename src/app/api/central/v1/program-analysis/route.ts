@@ -506,7 +506,7 @@ export async function POST(request: NextRequest) {
       const sourceDecorContext = !sourceContextProvided ||
         /\b(?:studio|stage|set|decor|interior|filming|production design|set design|location)\b|استودیو|دکور|طراحی صحنه|لوکیشن|محل ضبط/i.test(sourceDescription + ' ' + sourceUrl);
       const sourceContextVerified = sourceTitleMatch && sourceDecorContext;
-      const verifiedEpisodeStill = sourceTitleMatch && /tvmaze\\.com/i.test(sourceUrl) && /تصویر ثابت از قسمت/.test(sourceDescription);
+      const verifiedEpisodeStill = sourceTitleMatch && /tvmaze\.com/i.test(sourceUrl) && /تصویر ثابت از قسمت/.test(sourceDescription);
       const classification = verifiedEpisodeStill ? 'program'
         : normalizedVisionLabel === decorLabel && sourceContextVerified ? 'decor'
           : [posterLabel, participantLabel, eventLabel].includes(normalizedVisionLabel) ? 'program' : 'needs_review';
