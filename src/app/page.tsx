@@ -5871,6 +5871,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
     const updates: Record<string, string> = {};
     let categorySkipped = false;
+    let categoryCloseSuggestion = '';
+    let categoryAmbiguous = false;
     for (const item of selectedItems) {
       let proposedValue = item.proposedValue.trim();
       if (item.field === 'category') {
@@ -5889,26 +5891,60 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           if (canonical && candidates.includes(proposedCategory)) matchingByCanonical.set(canonical, genre);
         }
         const matchingGenres = [...matchingByCanonical.values()];
-        const matchingGenre = matchingGenres.length === 1 ? matchingGenres[0] : null;
-        if (!matchingGenre) {
+        let matchingGenre = matchingGenres.length === 1 ? matchingGenres[0] : null;
+        if (!matchingGenre && matchingGenres.length > 1) {
+          categoryAmbiguous = true;
           categorySkipped = true;
           continue;
+        }
+        if (!matchingGenre) {
+          const canonicalOptions = [...new Map(genreCatalog.map((genre: any) => [
+            normalizeGenreCategory(genre.nameFa || genre.name || ''),
+            genre,
+          ]).filter(([key]) => !!key)).values()];
+          const tokenSet = (value: string) => new Set(value.split(' ').filter((token) => token.length > 1));
+          const proposalTokens = tokenSet(proposedCategory);
+          const ranked = canonicalOptions.map((genre: any) => {
+            const canonical = normalizeGenreCategory(genre.nameFa || genre.name || '');
+            const candidates = [canonical, ...(Array.isArray(genre.aliases) ? genre.aliases.map(normalizeGenreCategory) : [])].filter(Boolean);
+            const score = Math.max(0, ...candidates.map((candidate: string) => {
+              const tokens = tokenSet(candidate);
+              const intersection = [...proposalTokens].filter((token) => tokens.has(token)).length;
+              const union = new Set([...proposalTokens, ...tokens]).size || 1;
+              const overlap = intersection / union;
+              const prefix = candidate.startsWith(proposedCategory) || proposedCategory.startsWith(candidate);
+              const lengthRatio = Math.min(candidate.length, proposedCategory.length) / Math.max(candidate.length, proposedCategory.length, 1);
+              return prefix && lengthRatio >= 0.72 ? Math.max(overlap, 0.74) : overlap;
+            }));
+            return { genre, score };
+          }).sort((a: any, b: any) => b.score - a.score);
+          if (ranked[0]?.score >= 0.72 && (!ranked[1] || ranked[0].score - ranked[1].score >= 0.12)) {
+            matchingGenre = ranked[0].genre;
+            categoryCloseSuggestion = matchingGenre.nameFa;
+          } else {
+            categorySkipped = true;
+            categoryAmbiguous = ranked[0]?.score >= 0.55;
+            continue;
+          }
         }
         proposedValue = matchingGenre.nameFa;
       }
       updates[item.field] = proposedValue;
     }
     if (Object.keys(updates).length === 0) {
-      showToast(categorySkipped
-        ? 'دسته‌بندی پیشنهادی با هیچ‌یک از دسته‌بندی‌های موجود آرشیو منطبق نیست؛ هیچ تغییری اعمال نشد.'
-        : 'هیچ پیشنهاد قابل اعمالی باقی نماند؛ فرم بدون تغییر ماند.');
+      showToast(categoryAmbiguous
+        ? 'دسته‌بندی پیشنهادی مبهم است و چند گزینهٔ نزدیک دارد؛ هیچ تغییری اعمال نشد.'
+        : categorySkipped
+          ? 'هیچ دسته‌بندی مناسبی در آرشیو پیدا نشد؛ هیچ تغییری اعمال نشد.'
+          : 'هیچ پیشنهاد قابل اعمالی باقی نماند؛ فرم بدون تغییر ماند.');
       return;
     }
     setForm(current => ({ ...current, ...updates } as TalkShow));
     const appliedLabels = selectedItems.filter(item => Object.prototype.hasOwnProperty.call(updates, item.field))
       .map(item => item.label || item.field).join('، ');
     showToast('پیشنهادهای همین بخش به فیلدهای فرم منتقل شدند: ' + appliedLabels +
-      (categorySkipped ? '؛ دسته‌بندی به دلیل نبود تطبیق دقیق اعمال نشد.' : '') +
+      (categoryCloseSuggestion ? '؛ عنوان پیشنهادی دقیقاً منطبق نبود و نزدیک‌ترین دستهٔ آرشیو «' + categoryCloseSuggestion + '» پیشنهاد شد.' : '') +
+      (categorySkipped ? (categoryAmbiguous ? '؛ دسته‌بندی مبهم بود و اعمال نشد.' : '؛ دسته‌بندی مناسبی پیدا نشد و اعمال نشد.') : '') +
       '. برای ثبت در آرشیو، ذخیره برنامه را بزنید.');
   };
 
@@ -6701,6 +6737,8 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
+  const [pendingCandidates, setPendingCandidates] = useState<Array<{ url: string; mediaRef?: string; status?: string; label?: string; details?: string }>>([]);
+  const [checkingCandidate, setCheckingCandidate] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Keep a ref to the latest images array so async FileReader callbacks always see current state
   const imagesRef = useRef<string[]>(images);
@@ -6800,30 +6838,16 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         }
         return { imageReference: mediaUrl || dataUrl };
       };
-      if (gallerySourceUrls.length > 1) {
-        const currentImages = imagesRef.current;
-        let nextImages = [...currentImages];
-        let addedCount = 0;
-        for (const candidateUrl of gallerySourceUrls) {
-          if (nextImages.length >= MAX_IMAGES) break;
-          try {
-            const outcome = await importViaUrl(candidateUrl);
-            if (outcome.stopped) return;
-            if (outcome.imageReference && !nextImages.includes(outcome.imageReference)) {
-              nextImages = [...nextImages, outcome.imageReference];
-              addedCount++;
-            }
-          } catch {
-            // Keep successfully imported candidates; continue with the rest.
-          }
-        }
-        if (addedCount) {
-          onChange(nextImages);
-          setUrlInput('');
-          showToast('✓ ' + addedCount.toLocaleString('fa-IR') + ' تصویر دکور دریافت شد (' + nextImages.length.toLocaleString('fa-IR') + ' از ' + MAX_IMAGES.toLocaleString('fa-IR') + ')');
-        } else {
-          showToast('تصویر جدیدی اضافه نشد؛ ممکن است تصاویر تکراری باشند یا سقف ۸ تصویر تکمیل شده باشد.');
-        }
+      if (gallerySourceUrls.length) {
+        // Search results are only candidates. Never persist them in the decor
+        // gallery until the vision classifier confirms the image or an operator
+        // explicitly approves an uncertain result.
+        setPendingCandidates((previous) => {
+          const known = new Set(previous.map((item) => item.url));
+          return [...previous, ...gallerySourceUrls.filter((url) => !known.has(url)).map((url) => ({ url, status: 'pending', label: 'نیازمند بررسی' }))].slice(0, 24);
+        });
+        setUrlInput('');
+        showToast('تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ هنوز وارد گالری دکور نشده‌اند. برای هر تصویر بررسی نوع را اجرا کنید.');
         return;
       }
       let importOutcome = await importViaUrl(sourceUrl);
@@ -6843,6 +6867,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         return;
       }
       const result = { imageReference: importOutcome.imageReference };
+      if (imageKind === 'decor') {
+        await classifyDecorImage(result.imageReference, trimmed);
+        setUrlInput('');
+        return;
+      }
       if (images.length >= MAX_IMAGES) {
         showToast(`حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')} تصویر مجاز است`);
         return;
@@ -6859,6 +6888,93 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     } finally {
       setImportingUrl(false);
     }
+  };
+
+  const classifyDecorImage = async (imageReference: string, sourceUrl: string) => {
+    try {
+      const response = await fetchWithSessionRecovery('/api/central/v1/classify-program-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ imageReference, showName, category }),
+        cache: 'no-store',
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'بررسی نوع تصویر ناموفق بود');
+      if (payload.classification === 'decor') {
+        const current = imagesRef.current;
+        if (current.length >= MAX_IMAGES) {
+          setPendingCandidates((previous) => previous.map((item) => item.url === sourceUrl
+            ? { ...item, mediaRef: imageReference, status: 'approved', label: 'دکور تأیید شد', details: payload.description || '' } : item));
+          showToast('تصویر دکور تأیید شد، اما ظرفیت گالری پر است.');
+          return;
+        }
+        if (!current.includes(imageReference)) onChange([...current, imageReference]);
+        setPendingCandidates((previous) => previous.filter((item) => item.url !== sourceUrl));
+        showToast('تصویر با شواهد بصری به‌عنوان دکور همین برنامه تأیید و به گالری دکور اضافه شد.');
+        return;
+      }
+      const label = payload.label || (payload.classification === 'program' ? 'تصویر برنامه' : 'نیازمند تأیید');
+      setPendingCandidates((previous) => {
+        const exists = previous.some((item) => item.url === sourceUrl);
+        const next = exists
+          ? previous.map((item) => item.url === sourceUrl ? { ...item, mediaRef: imageReference, status: payload.classification || 'needs_review', label, details: payload.description || '' } : item)
+          : [...previous, { url: sourceUrl, mediaRef: imageReference, status: payload.classification || 'needs_review', label, details: payload.description || '' }];
+        return next.slice(0, 24);
+      });
+      showToast(payload.classification === 'program'
+        ? 'این تصویر پوستر یا تصویر معرفی برنامه تشخیص داده شد؛ به گالری دکور اضافه نشد.'
+        : 'نوع تصویر قطعی نیست؛ در وضعیت نیازمند تأیید باقی ماند.');
+    } catch (error) {
+      setPendingCandidates((previous) => {
+        const exists = previous.some((item) => item.url === sourceUrl);
+        const next = exists
+          ? previous.map((item) => item.url === sourceUrl ? { ...item, mediaRef: imageReference, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' } : item)
+          : [...previous, { url: sourceUrl, mediaRef: imageReference, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' }];
+        return next.slice(0, 24);
+      });
+      showToast('بررسی خودکار تصویر کامل نشد؛ تصویر به گالری دکور اضافه نشد و برای تأیید دستی باقی ماند.');
+    }
+  };
+
+  const reviewPendingCandidate = async (candidate: { url: string; mediaRef?: string }) => {
+    if (checkingCandidate) return;
+    setCheckingCandidate(candidate.url);
+    try {
+      let imageReference = candidate.mediaRef || '';
+      if (!imageReference) {
+        const response = await fetchWithSessionRecovery('/api/central/v1/media/import-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ url: candidate.url }),
+          cache: 'no-store',
+        });
+        if (await confirmSessionExpiry(response)) return;
+        const payload = await response.json().catch(() => ({}));
+        imageReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
+          ? payload.mediaUrl : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
+        if (!response.ok || !imageReference) throw new Error(payload.error || 'دریافت تصویر ناموفق بود');
+      }
+      await classifyDecorImage(imageReference, candidate.url);
+    } catch (error) {
+      setPendingCandidates((previous) => previous.map((item) => item.url === candidate.url
+        ? { ...item, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' } : item));
+      showToast('تصویر در وضعیت نیازمند تأیید باقی ماند؛ به گالری دکور اضافه نشد.');
+    } finally {
+      setCheckingCandidate('');
+    }
+  };
+
+  const approveUncertainDecorCandidate = (candidate: { url: string; mediaRef?: string; status?: string }) => {
+    if (!candidate.mediaRef || candidate.status === 'program') return;
+    const current = imagesRef.current;
+    if (current.length >= MAX_IMAGES) {
+      showToast('ظرفیت گالری دکور تکمیل است.');
+      return;
+    }
+    if (!current.includes(candidate.mediaRef)) onChange([...current, candidate.mediaRef]);
+    setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
+    showToast('تصویر با تأیید دستی به گالری دکور اضافه شد.');
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -6893,10 +7009,15 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           const diagnostic = [result.stage, result.code].filter((value: unknown) => typeof value === 'string' && value).join('/');
           throw new Error((result.error || `پردازش تصویر ${file.name} ناموفق بود`) + (diagnostic ? ` [${diagnostic}]` : ''));
         }
-        const current = imagesRef.current;
-        if (current.length < MAX_IMAGES && !current.includes(imageReference)) {
-          onChange([...current, imageReference]);
+        if (imageKind === 'decor') {
+          await classifyDecorImage(imageReference, file.name);
           successCount++;
+        } else {
+          const current = imagesRef.current;
+          if (current.length < MAX_IMAGES && !current.includes(imageReference)) {
+            onChange([...current, imageReference]);
+            successCount++;
+          }
         }
       } catch (error) {
         failures.push(error instanceof Error ? error.message : `خطا در پردازش تصویر: ${file.name}`);
@@ -7015,6 +7136,32 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         />
       </div>
 
+      {imageKind === 'decor' && pendingCandidates.length > 0 && (
+        <div className="mb-4 rounded-xl p-3 space-y-3" style={{ background: 'rgba(211,142,175,0.10)', border: '1px solid rgba(211,142,175,0.35)' }}>
+          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>بررسی تصاویر پیش از ورود به گالری دکور</div>
+          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>هیچ نامزد پژوهشی یا تصویر نامطمئنی بدون بررسی وارد گالری دکور نمی‌شود.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {pendingCandidates.map((candidate) => (
+              <div key={candidate.url} className="rounded-lg p-2 flex gap-3 items-center" style={{ background: 'rgba(0,0,0,0.18)' }}>
+                <img src={candidate.mediaRef || candidate.url} alt="نامزد تصویر" className="w-20 h-16 rounded-lg object-cover shrink-0" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="text-xs font-bold" style={{ color: candidate.status === 'decor' ? '#6ee7b7' : '#fcdba5' }}>{candidate.label || 'نیازمند بررسی'}</div>
+                  {candidate.details && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>{candidate.details}</p>}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => reviewPendingCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.2)', color: '#d8ffff' }}>
+                      {checkingCandidate === candidate.url ? 'در حال بررسی…' : candidate.mediaRef ? 'بررسی دوباره' : 'بررسی نوع تصویر'}
+                    </button>
+                    {candidate.mediaRef && candidate.status !== 'program' && candidate.status !== 'decor' && (
+                      <button type="button" onClick={() => approveUncertainDecorCandidate(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>تأیید دستی به‌عنوان دکور</button>
+                    )}
+                    <button type="button" onClick={() => setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url))} className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#ffd7df' }}>رد نامزد</button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {/* Image grid */}
       {images.length === 0 ? (
         <div
