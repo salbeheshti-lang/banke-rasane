@@ -1500,7 +1500,7 @@ function HomeInner() {
         {currentView === 'genre' && selectedGenre && <ProgramsView genre={selectedGenre} talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} favoriteNums={favoriteNums} onToggleFavorite={handleToggleFavorite} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} onAdd={() => handleAddFromGenre(selectedGenre)} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
         {currentView === 'reports' && <ReportsView talkShows={talkShows} uploadedShows={uploadedShows} showToast={showToast} canManageSettings={hasPermission('manage_settings') || isAdmin} onExport={(shows, format, meta) => setExportPreview({ shows, format, ...meta })} />}
         {currentView === 'suggestions' && currentUser && <SuggestionsView currentUser={currentUser} showToast={showToast} />}
-        {currentView === 'add' && canEdit && <AddEditView key={editingShow?.num ?? 'new'} talkShows={talkShows} onSave={handleSaveShow} editingShow={editingShow} setEditingShow={setEditingShow} onDone={() => { setEditingShow(null); setSelectedGenre(null); setPresetCategory(undefined); setPresetGenre(null); setCurrentView('programs'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} showToast={showToast} presetCategory={presetCategory} presetGenre={presetGenre} genres={genres} canManageCapacity={isAdmin} />}
+        {currentView === 'add' && canEdit && <AddEditView key={editingShow?.num ?? 'new'} talkShows={talkShows} onSave={handleSaveShow} editingShow={editingShow} setEditingShow={setEditingShow} onDone={() => { setEditingShow(null); setSelectedGenre(null); setPresetCategory(undefined); setPresetGenre(null); setCurrentView('programs'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} showToast={showToast} presetCategory={presetCategory} presetGenre={presetGenre} genres={genres} canManageCapacity={isAdmin} canApproveInternalDecor={currentUser?.role === 'manager'} />}
         {currentView === 'add' && !canEdit && (
           <div className="premium-glass p-8 text-center">
             <h2 className="text-2xl font-bold mb-2" style={{ color: '#dc2626' }}>دسترسی غیرمجاز</h2>
@@ -5151,7 +5151,7 @@ function DetailField({ label, value }: { label: string; value: string }) {
 // ============================================
 // ADD/EDIT VIEW
 // ============================================
-function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, showToast, presetCategory, presetGenre, genres = GENRES, canManageCapacity = false }: {
+function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, showToast, presetCategory, presetGenre, genres = GENRES, canManageCapacity = false, canApproveInternalDecor = false }: {
   talkShows: TalkShow[];
   onSave: (show: TalkShow, isEdit: boolean) => Promise<void> | void;
   editingShow: TalkShow | null;
@@ -5162,6 +5162,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   presetGenre?: Genre | null;
   genres?: Genre[];
   canManageCapacity?: boolean;
+  canApproveInternalDecor?: boolean;
 }) {
   const { t } = useLang();
   const [form, setForm] = useState<Partial<TalkShow>>(
@@ -6589,7 +6590,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           title="تصاویر دکور و استودیو"
           imageKind="decor"
           discoveredCandidates={discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') + ':' + String(form.name || '') ? discoveredDecorCandidates.items : []}
-          allowInternalArchiveApproval={currentUser?.role === 'manager'}
+          allowInternalArchiveApproval={canApproveInternalDecor}
           images={form.images || []}
           onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
           programLogo={form.programLogo || ''}
