@@ -38,12 +38,12 @@ assert.match(route, /ایجاد ساختار تکرارشونده\|ایجاد ب
 assert.match(route, /مقدار فعلی فرم هرگز شاهد صحت یا مبنای پیشنهاد نیست/, 'current form values must not steer independent field research');
 assert.match(route, /allowedSourceUrls/, 'each actionable proposal must cite an exact URL from the retrieved research bundle');
 assert.match(route, /formatEvidenceSources/, 'format proposals must cite a source with explicit programme-format evidence');
-assert.match(route, /decorEvidenceSources/, 'decor proposals must cite a programme-specific decor or studio source');
+assert.ok(route.includes('decorFieldEvidencePatterns') && route.includes('decorImageAssessments'), 'decor field validation must use visual assessments rather than documentary decor sources');
 assert.ok(route.includes("if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[number])) return false"), 'unverified current decor values are excluded from trusted current-field context');
 assert.match(route, /const DECOR_FIELDS = \[[^\]]*'decorSummary'/, 'the dedicated decor summary must be evidence-gated independently from content synopsis');
 assert.doesNotMatch(route, /const DECOR_FIELDS = \[[^\]]*'summary'/, 'the content synopsis must not be classified as decor');
 assert.match(route, /Country of origin.*decorSummary/, 'the model is explicitly told to separate origin country, content synopsis and decor summary');
-assert.ok(route.includes("source.topic === 'decor'") && route.includes("'international_page_metadata'"), 'decor proposals require inspected pages from decor-focused research');
+assert.ok(route.includes("source?.topic === 'decor'") && route.includes('منابع متنی فقط برای شناخت هویت برنامه استفاده می‌شوند'), 'decor-topic research may be retained as programme context but cannot prove physical decor');
 assert.match(route, /filming location|real estate office|office|property|home/, 'documentary decor evidence includes programme workplaces, homes, properties and filming locations');
 assert.match(route, /تحلیل دکور فقط و فقط از تحلیل بصری تصاویر تأییدشده/, 'decor analysis must use verified image observations only');
 assert.match(route, /منابع IMDb، Wikipedia و منابع رسمی برای شناخت هویت و مشخصات برنامه هستند، نه برای اثبات/, 'text sources establish programme identity but cannot prove physical decor features');
@@ -108,4 +108,5 @@ assert.ok(page.includes('pendingCandidates') && page.includes('reviewPendingCand
 assert.ok(page.includes("if (imageKind === 'decor')") && page.includes("await classifyDecorImage(result.imageReference, trimmed)") && page.includes("await classifyDecorImage(imageReference, file.name)"), 'both URL imports and file uploads are classified before entering the decor gallery');
 assert.ok(page.includes('gallerySourceUrls.length)') && page.includes('تصاویر پیدا‌شده فقط نامزد پژوهشی هستند'), 'automatically discovered decor images are staged as candidates and never bulk-imported into the decor gallery');
 assert.ok(page.includes('categoryCloseSuggestion') && page.includes('categoryAmbiguous') && page.includes('نزدیک‌ترین دستهٔ آرشیو') && page.includes('هیچ دسته‌بندی مناسبی در آرشیو پیدا نشد'), 'category application distinguishes exact, close, ambiguous and no-match outcomes');
+assert.ok(route.includes('hasVisualDecorSupport') && route.includes('visualDecorEvidenceTokens') && route.includes('visualEvidenceNote'), 'decor narrative claims and recommendations must overlap image observations and disclose image-number provenance');
 console.log('PASS programme-analysis guardrails: separate reality/competition genres, documentary decor analysis, Moondream data-URI image input, and decor evidence gates are enforced.');
