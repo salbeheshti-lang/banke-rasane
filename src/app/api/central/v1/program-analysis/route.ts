@@ -428,22 +428,62 @@ export async function POST(request: NextRequest) {
   if (user.role !== 'manager' && !(user.role === 'admin' && hasCentralPermission(user, 'edit_shows'))) {
     return NextResponse.json({ error: 'تحلیل هوشمند برنامه فقط در اختیار مدیر و ادمین مجاز است.' }, { status: 403 });
   }
+  let body: any;
+  try { body = await request.json(); } catch {
+    return NextResponse.json({ error: 'درخواست نامعتبر است.' }, { status: 400 });
+  }
+  const imageClassificationRequest = body?.action === 'classify-image';
   const now = Math.floor(Date.now() / 1000);
-  const windowStart = Math.floor(now / 60) * 60;
-  const rate = await db.prepare(`INSERT INTO program_analysis_rate_limits (user_id, window_start, window_count)
-    VALUES (?, ?, 1)
-    ON CONFLICT(user_id) DO UPDATE SET
-      window_start = excluded.window_start,
-      window_count = CASE WHEN program_analysis_rate_limits.window_start = excluded.window_start
-        THEN program_analysis_rate_limits.window_count + 1 ELSE 1 END
-    WHERE program_analysis_rate_limits.window_start <> excluded.window_start
-       OR program_analysis_rate_limits.window_count < 5
-    RETURNING window_count`).bind(user.id, windowStart).first<{ window_count: number }>();
-  if (!rate) return NextResponse.json({ error: 'تعداد درخواست‌های تحلیل زیاد است؛ یک دقیقه دیگر دوباره تلاش کنید' },
-    { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store, private' } });
+  if (!imageClassificationRequest) {
+    const windowStart = Math.floor(now / 60) * 60;
+    const rate = await db.prepare(`INSERT INTO program_analysis_rate_limits (user_id, window_start, window_count)
+      VALUES (?, ?, 1)
+      ON CONFLICT(user_id) DO UPDATE SET
+        window_start = excluded.window_start,
+        window_count = CASE WHEN program_analysis_rate_limits.window_start = excluded.window_start
+          THEN program_analysis_rate_limits.window_count + 1 ELSE 1 END
+      WHERE program_analysis_rate_limits.window_start <> excluded.window_start
+         OR program_analysis_rate_limits.window_count < 5
+      RETURNING window_count`).bind(user.id, windowStart).first<{ window_count: number }>();
+    if (!rate) return NextResponse.json({ error: 'تعداد درخواست‌های تحلیل زیاد است؛ یک دقیقه دیگر دوباره تلاش کنید' },
+      { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store, private' } });
+  }
 
   try {
-    const body = await request.json();
+    if (imageClassificationRequest) {
+      const imageReference = safeText(body?.imageReference, 2_000_000);
+      const showName = safeText(body?.showName, 300);
+      if (!imageReference) return NextResponse.json({ error: 'تصویر برای بررسی ارسال نشده است.' }, { status: 400 });
+      const image = await resolveDecorImageInput(imageReference, db);
+      if (!image) return NextResponse.json({ error: 'تصویر معتبر یا قابل دریافت از فضای رسانه پیدا نشد.' }, { status: 422 });
+      const vision = getWorkersAI();
+      if (!vision) return NextResponse.json({ error: 'مدل بینایی Cloudflare در دسترس نیست؛ تصویر در وضعیت نیازمند تأیید باقی ماند.' }, { status: 503 });
+      const visionResult = await vision.binding.run(VISION_MODEL, {
+        task: 'query',
+        image,
+        question: 'این تصویر را فقط از روی محتوای بصری خودش ارزیابی کن. نام برنامه برای تشخیص ارتباط داده شده: «' + showName + '». در خط اول دقیقاً یکی از این برچسب‌ها را بنویس: «رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه»، «رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی»، «رده‌بندی تصویر: چهره یا شرکت‌کننده»، «رده‌بندی تصویر: صحنه مأموریت یا رویداد»، یا «رده‌بندی تصویر: نامشخص». برچسب دکور را فقط وقتی انتخاب کن که خود تصویر محیط فیزیکی اصلی یا تکرارشوندهٔ برنامه را نشان دهد و نشانه‌های قابل مشاهده برای تعلق آن به همین برنامه وجود داشته باشد. عکس بازیگر، پوستر، عکس تبلیغاتی، عکس عمومی قلعه یا محل داستان، صحنهٔ مأموریت یا یک رویداد، به‌تنهایی دکور اصلی برنامه نیست. اگر ارتباط تصویر با همین برنامه یا ماهیت محیط روشن نیست، نامشخص را انتخاب کن. پس از خط اول فقط شواهد قابل مشاهده و محدودیت تشخیص را کوتاه بنویس؛ درباره اطلاعات IMDb، Wikipedia یا شرح داستان حدس نزن.',
+        reasoning: false,
+        temperature: 0.1,
+        max_tokens: 500,
+        stream: false,
+      });
+      const description = safeText(
+        visionResult?.answer ?? visionResult?.result?.answer ?? visionResult?.data?.answer ??
+        visionResult?.response ?? visionResult?.result?.response ?? visionResult?.data?.response, 1800,
+      );
+      const firstLine = description.split('\\n', 1)[0].replace(/\\r/g, '').trim().replace('：', ':').replace(/^[*#]+|[*#]+$/g, '').replace(/[.!؟]+$/g, '');
+      const decorLabel = 'رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه';
+      const posterLabel = 'رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی';
+      const participantLabel = 'رده‌بندی تصویر: چهره یا شرکت‌کننده';
+      const eventLabel = 'رده‌بندی تصویر: صحنه مأموریت یا رویداد';
+      const unknownLabel = 'رده‌بندی تصویر: نامشخص';
+      const classification = firstLine === decorLabel ? 'decor'
+        : [posterLabel, participantLabel, eventLabel].includes(firstLine) ? 'program' : 'needs_review';
+      const label = classification === 'decor' ? 'دکور تأیید شد'
+        : classification === 'program' ? 'تصویر برنامه' : 'نیازمند تأیید';
+      return NextResponse.json({ success: true, classification, label, visionLabel: firstLine || unknownLabel, description },
+        { headers: { 'Cache-Control': 'no-store, private' } });
+    }
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
     const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     // The central genre catalogue is authoritative. Never trust a client-supplied
