@@ -41,7 +41,7 @@ async function readSettings(db: NonNullable<Awaited<ReturnType<typeof getCentral
       fallbackMode: ALLOWED_FALLBACK_MODES.has(saved?.fallbackMode) ? saved.fallbackMode : DEFAULT_FALLBACK_MODE,
       visionProvider: ALLOWED_VISION_PROVIDERS.has(saved?.visionProvider) ? saved.visionProvider : DEFAULT_VISION_PROVIDER,
     };
-  } catch { return { deepSeekModel: DEFAULT_MODEL, fallbackMode: DEFAULT_FALLBACK_MODE }; }
+  } catch { return { deepSeekModel: DEFAULT_MODEL, fallbackMode: DEFAULT_FALLBACK_MODE, visionProvider: DEFAULT_VISION_PROVIDER }; }
 }
 export async function GET(request: Request) {
   const db = await getCentralDatabase();
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return NextResponse.json({ error: 'درخواست نامعتبر است' }, { status: 400 });
     body = parsed as Record<string, unknown>;
   } catch { return NextResponse.json({ error: 'درخواست نامعتبر است' }, { status: 400 }); }
-  if (Object.keys(body).some(key => !['deepSeekModel', 'fallbackMode'].includes(key)) ||
+  if (Object.keys(body).some(key => !['deepSeekModel', 'fallbackMode', 'visionProvider'].includes(key)) ||
       typeof body.deepSeekModel !== 'string' || !ALLOWED_MODELS.has(body.deepSeekModel) ||
       (body.fallbackMode !== undefined && (typeof body.fallbackMode !== 'string' || !ALLOWED_FALLBACK_MODES.has(body.fallbackMode))) ||
       (body.visionProvider !== undefined && (typeof body.visionProvider !== 'string' || !ALLOWED_VISION_PROVIDERS.has(body.visionProvider)))) {
