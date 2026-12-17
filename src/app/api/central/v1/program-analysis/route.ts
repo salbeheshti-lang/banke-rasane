@@ -1194,6 +1194,12 @@ export async function POST(request: NextRequest) {
       suggestions,
       warnings: modelExecution.providerWarning ? [...warnings, modelExecution.providerWarning] : warnings,
       providerWarning: modelExecution.providerWarning || '',
+      usage: modelExecution.result?.usage ? {
+        promptTokens: Number(modelExecution.result.usage.prompt_tokens || 0),
+        completionTokens: Number(modelExecution.result.usage.completion_tokens || 0),
+        totalTokens: Number(modelExecution.result.usage.total_tokens || 0),
+        cachedPromptTokens: Number(modelExecution.result.usage.prompt_tokens_details?.cached_tokens || modelExecution.result.usage.prompt_cache_hit_tokens || 0),
+      } : null,
       note: 'پیشنهادهای تکمیل فیلدها بر پایه منابع پژوهشیِ پیوست‌شده‌اند؛ مقادیر فعلی فرم فقط برای ممیزی ثانویه استفاده شده‌اند. هیچ فیلدی خودکار تغییر نکرده و اعمال پیشنهادها نیازمند انتخاب و تأیید مدیر یا ادمین است.',
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
