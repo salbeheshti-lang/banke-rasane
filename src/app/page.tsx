@@ -6782,6 +6782,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string };
   const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' : 'unknown', status: 'pending', label: 'نیازمند بررسی' })).slice(0, 24) : []);
   const [checkingCandidate, setCheckingCandidate] = useState('');
+  const autoReviewedCandidates = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Keep a ref to the latest images array so async FileReader callbacks always see current state
   const imagesRef = useRef<string[]>(images);
@@ -7056,6 +7057,20 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       setCheckingCandidate('');
     }
   };
+
+  useEffect(() => {
+    if (checkingCandidate) return;
+    const nextLicensedCandidate = pendingCandidates.find((candidate) =>
+      candidate.discovered &&
+      candidate.licenseStatus === 'reusable' &&
+      candidate.status === 'pending' &&
+      !candidate.mediaRef &&
+      !autoReviewedCandidates.current.has(candidate.url)
+    );
+    if (!nextLicensedCandidate) return;
+    autoReviewedCandidates.current.add(nextLicensedCandidate.url);
+    void reviewPendingCandidate(nextLicensedCandidate);
+  }, [pendingCandidates, checkingCandidate, reviewPendingCandidate]);
 
   const moveCandidateToProgramGallery = (candidate: { url: string; mediaRef?: string; status?: string }) => {
     if (!candidate.mediaRef || candidate.status !== 'program' || !onMoveToProgramGallery) return;
