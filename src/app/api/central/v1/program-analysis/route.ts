@@ -491,7 +491,7 @@ export async function POST(request: NextRequest) {
     // Preserve every populated decor text field for review, even when the
     // rule-based plausibility filter keeps it out of the trusted field set.
     const submittedDecorFields = Object.fromEntries(DECOR_FIELDS
-      .filter(key => safeText(current[key], 1600) && !(key === 'summary' && normalizedAnalysisText(current.summary) === normalizedAnalysisText(current.country)))
+      .filter(key => safeText(current[key], 1600))
       .map(key => [key, safeText(current[key], 1600)]));
     const isImageSourceUrl = (value: unknown) => {
       try {
