@@ -84,7 +84,8 @@ assert.match(analysis, /source\.topic === 'format' \|\| \['catalogue', 'wikipedi
 
 assert.match(page, /info\.decorImages/, 'verified decor candidates must be passed to the decor gallery');
 assert.match(page, /isDecor: true/, 'initial metadata import must request independent decor discovery without relying on stale form type');
-assert.match(page, /if \(decorCandidates\.length\)/, 'discovered decor candidates are queued even when the separate programme-artwork import reports a warning');
+assert.match(page, /setDiscoveredDecorCandidates\(\{ scope:/, 'discovered decor candidates are always stored in a programme-scoped review queue');
+assert.match(page, /if \(validDecorCandidates\.length && !imageFailure\)/, 'candidate warnings remain separate from unrelated programme-artwork import failures');
 assert.match(page, /تصاویر پیدا‌شده فقط نامزد پژوهشی هستند/, 'unverified candidates must never be silently added to the permanent decor gallery');
 assert.match(page, /if \(info\.titleMismatch\)/, 'a mismatched IMDb identity must be reported before any source image is accepted');
 assert.match(page, /عکس دکور قابل‌استناد پیدا نشد/, 'a missing decor image is reported honestly instead of showing generic import success');
