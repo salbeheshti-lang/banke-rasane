@@ -30,8 +30,6 @@ try {
   for (const name of ['release_year', 'runtime', 'broadcast_status', 'key_credits', 'decor_summary']) {
     assert.ok(columns('shows').has(name), `shows.${name} must exist after migration 0013`);
   }
-  const metadataDefaults = db.prepare('SELECT release_year, runtime, broadcast_status, key_credits, decor_summary FROM shows LIMIT 0').all();
-  assert.ok(Array.isArray(metadataDefaults), 'new metadata columns must be queryable without rewriting existing rows');
   for (const name of ['topic_tags', 'purpose_tags', 'feature_tags']) {
     assert.ok(columns('shows').has(name), `shows.${name} must exist`);
   }
@@ -60,6 +58,8 @@ try {
   assert.ok(showActivityIndexes.has('idx_activity_log_show_creation'), 'programme creation lookup must have a covering index');
 
   db.exec("INSERT INTO shows (num, name) VALUES (1, 'One'), (2, 'Two'), (3, 'Three')");
+  const metadataDefaults = db.prepare('SELECT release_year, runtime, broadcast_status, key_credits, decor_summary FROM shows WHERE num = 1').get();
+  assert.deepEqual(metadataDefaults, { release_year: '', runtime: '', broadcast_status: '', key_credits: '{"cast":[],"directors":[],"hosts":[]}', decor_summary: '' }, 'new metadata columns use safe empty defaults for existing and newly inserted programmes');
   const insertActivity = db.prepare(
     "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (1, 'qa', 'create', 'show', ?, '', ?)"
   );
