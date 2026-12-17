@@ -10,6 +10,9 @@ const ALLOWED_MODELS = new Set(['deepseek-v4-pro', 'deepseek-flash']);
 const DEFAULT_FALLBACK_MODE = 'manual';
 const ALLOWED_FALLBACK_MODES = new Set(['manual', 'workers-ai']);
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const DEFAULT_VISION_PROVIDER = 'deepseek';
+const ALLOWED_VISION_PROVIDERS = new Set(['deepseek', 'workers-ai']);
+const WORKERS_AI_VISION_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
 function canManageAI(user: Awaited<ReturnType<typeof authenticateCentralRequest>>): boolean {
   return !!user && (user.role === 'manager' || hasCentralPermission(user, 'manage_ai_models'));
 }
@@ -36,6 +39,7 @@ async function readSettings(db: NonNullable<Awaited<ReturnType<typeof getCentral
     return {
       deepSeekModel: ALLOWED_MODELS.has(saved?.deepSeekModel) ? saved.deepSeekModel : DEFAULT_MODEL,
       fallbackMode: ALLOWED_FALLBACK_MODES.has(saved?.fallbackMode) ? saved.fallbackMode : DEFAULT_FALLBACK_MODE,
+      visionProvider: ALLOWED_VISION_PROVIDERS.has(saved?.visionProvider) ? saved.visionProvider : DEFAULT_VISION_PROVIDER,
     };
   } catch { return { deepSeekModel: DEFAULT_MODEL, fallbackMode: DEFAULT_FALLBACK_MODE }; }
 }
@@ -45,7 +49,7 @@ export async function GET(request: Request) {
   const user = await authenticateCentralRequest(request);
   if (!user) return NextResponse.json({ error: 'احراز هویت لازم است' }, { status: 401 });
   const settings = await readSettings(db);
-  const response: Record<string, unknown> = { ...settings, primaryProvider: 'deepseek', fallbackProvider: 'workers-ai', workersAiTextModel: WORKERS_AI_TEXT_MODEL };
+  const response: Record<string, unknown> = { ...settings, primaryProvider: 'deepseek', fallbackProvider: 'workers-ai', workersAiTextModel: WORKERS_AI_TEXT_MODEL, workersAiVisionModel: WORKERS_AI_VISION_MODEL };
   if (canManageAI(user)) response.providers = providerStatus();
   return NextResponse.json(response, { headers: { 'Cache-Control': 'private, no-store' } });
 }
@@ -62,12 +66,14 @@ export async function POST(request: Request) {
   } catch { return NextResponse.json({ error: 'درخواست نامعتبر است' }, { status: 400 }); }
   if (Object.keys(body).some(key => !['deepSeekModel', 'fallbackMode'].includes(key)) ||
       typeof body.deepSeekModel !== 'string' || !ALLOWED_MODELS.has(body.deepSeekModel) ||
-      (body.fallbackMode !== undefined && (typeof body.fallbackMode !== 'string' || !ALLOWED_FALLBACK_MODES.has(body.fallbackMode)))) {
+      (body.fallbackMode !== undefined && (typeof body.fallbackMode !== 'string' || !ALLOWED_FALLBACK_MODES.has(body.fallbackMode))) ||
+      (body.visionProvider !== undefined && (typeof body.visionProvider !== 'string' || !ALLOWED_VISION_PROVIDERS.has(body.visionProvider)))) {
     return NextResponse.json({ error: 'مدل یا سیاست جایگزینی انتخاب‌شده معتبر نیست' }, { status: 400 });
   }
   const now = Math.floor(Date.now() / 1000);
   const fallbackMode = typeof body.fallbackMode === 'string' ? body.fallbackMode : DEFAULT_FALLBACK_MODE;
-  const settings = { deepSeekModel: body.deepSeekModel, primaryProvider: 'deepseek', fallbackMode, fallbackProvider: 'workers-ai', updatedAt: new Date().toISOString() };
+  const visionProvider = typeof body.visionProvider === 'string' ? body.visionProvider : DEFAULT_VISION_PROVIDER;
+  const settings = { deepSeekModel: body.deepSeekModel, primaryProvider: 'deepseek', fallbackMode, fallbackProvider: 'workers-ai', visionProvider, updatedAt: new Date().toISOString() };
   try {
     await db.prepare(`INSERT INTO app_settings (setting_key, setting_json, updated_by, updated_at)
       VALUES ('ai_model_settings', ?, ?, ?)
@@ -75,6 +81,6 @@ export async function POST(request: Request) {
       .bind(JSON.stringify(settings), user!.id, now).run();
     await db.prepare("INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'update_ai_model_settings', 'settings', 'ai-model', ?, ?)")
       .bind(user!.id, user!.username, 'deepSeekModel=' + body.deepSeekModel + '; fallback=' + fallbackMode, now).run();
-    return NextResponse.json({ ok: true, deepSeekModel: body.deepSeekModel, primaryProvider: 'deepseek', fallbackMode, fallbackProvider: 'workers-ai' }, { headers: { 'Cache-Control': 'private, no-store' } });
+    return NextResponse.json({ ok: true, deepSeekModel: body.deepSeekModel, primaryProvider: 'deepseek', fallbackMode, fallbackProvider: 'workers-ai', visionProvider }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch { return NextResponse.json({ error: 'ذخیره تنظیم مدل هوش مصنوعی ناموفق بود' }, { status: 503 }); }
 }

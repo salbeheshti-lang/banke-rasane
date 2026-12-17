@@ -11018,6 +11018,7 @@ function SettingsModal({
 function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   const [model, setModel] = useState('deepseek-v4-pro');
   const [fallbackMode, setFallbackMode] = useState<'manual' | 'workers-ai'>('manual');
+  const [visionProvider, setVisionProvider] = useState<'deepseek' | 'workers-ai'>('deepseek');
   const [providers, setProviders] = useState<{ deepseekText: boolean; deepseekVision: boolean; workersAi: boolean; gemini: boolean; openai: boolean }>({ deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false });
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false);
   useEffect(() => {
@@ -11030,6 +11031,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         if (cancelled) return;
         if (data.deepSeekModel === 'deepseek-flash' || data.deepSeekModel === 'deepseek-v4-pro') setModel(data.deepSeekModel);
         setFallbackMode(data.fallbackMode === 'workers-ai' ? 'workers-ai' : 'manual');
+        setVisionProvider(data.visionProvider === 'workers-ai' ? 'workers-ai' : 'deepseek');
         setProviders(data.providers || { deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false });
       } catch (error) { if (!cancelled) showToast(error instanceof Error ? error.message : 'دریافت تنظیمات هوش مصنوعی ناموفق بود'); }
       finally { if (!cancelled) setLoading(false); }
@@ -11039,7 +11041,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   const save = async () => {
     setSaving(true);
     try {
-      const response = await fetch('/api/central/v1/settings/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify({ deepSeekModel: model, fallbackMode }) });
+      const response = await fetch('/api/central/v1/settings/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify({ deepSeekModel: model, fallbackMode, visionProvider }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات مدل ناموفق بود');
       showToast(fallbackMode === 'workers-ai' ? 'مدل DeepSeek و جایگزینی Llama برای همه کاربران ذخیره شد.' : 'مدل DeepSeek ذخیره شد؛ جایگزینی خودکار خاموش است.');
@@ -11055,7 +11057,12 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         <select value={model} onChange={(event) => setModel(event.target.value)} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
           <option value="deepseek-v4-pro">DeepSeek V4 Pro — تحلیل عمیق</option><option value="deepseek-flash">DeepSeek V4.1 Flash — سریع‌تر و کم‌هزینه‌تر</option>
         </select>
-        <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>رفتار هنگام خطای DeepSeek</label>
+        <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>موتور مستقل تحلیل تصویری دکور</label>
+        <select value={visionProvider} onChange={(event) => setVisionProvider(event.target.value as 'deepseek' | 'workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
+          <option value="deepseek">DeepSeek Flash Vision — استفاده از کلید تصویری مستقل</option>
+          <option value="workers-ai">Cloudflare Llama 4 Scout 17B — بینایی چندوجهی با سهمیه Workers AI</option>
+        </select>
+        <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>رفتار هنگام خطای DeepSeek در تحلیل متنی</label>
         <select value={fallbackMode} onChange={(event) => setFallbackMode(event.target.value as 'manual' | 'workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
           <option value="manual">فقط اعلام خطا؛ بدون جایگزینی خودکار (پیش‌فرض)</option><option value="workers-ai">جایگزینی خودکار با Cloudflare Llama 3.3 70B</option>
         </select>
@@ -11065,7 +11072,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         {[
           { id: 'deepseekText', name: 'DeepSeek — تحلیل متنی', detail: 'دستیار هوشمند و تحلیل محتوایی/ساختاری' },
           { id: 'deepseekVision', name: 'DeepSeek Flash Vision — تحلیل عکس', detail: 'تحلیل عمیق تصاویر تأییدشدهٔ دکور' },
-          { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Llama 3.3 70B برای متن جایگزین؛ Moondream برای تشخیص اولیه تصویر' },
+          { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Llama 3.3 70B برای متن جایگزین؛ Llama 4 Scout برای تحلیل کامل تصویر؛ Moondream برای تشخیص اولیه' },
           { id: 'gemini', name: 'Google Gemini', detail: 'کلید شناسایی می‌شود؛ اتصال اجرایی هنوز فعال نشده' },
           { id: 'openai', name: 'OpenAI API', detail: 'کلید شناسایی می‌شود؛ اتصال اجرایی هنوز فعال نشده' },
         ].map((item) => {
@@ -11076,7 +11083,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
           </div>;
         })}
       </div>
-      <p className="text-xs" style={{ color: 'rgba(240,253,244,0.68)' }}>برای جداسازی واقعی کلیدها، در Secrets مربوط به Worker QA دو کلید مستقل برای تحلیل متنی و تصویری تعریف کنید. اگر کلیدهای اختصاصی هنوز تعریف نشده باشند، سامانه موقتاً از کلید مشترک قبلی استفاده می‌کند. Workers AI کلید جداگانه ندارد و از Binding با نام AI استفاده می‌کند. Gemini و OpenAI هنوز مسیر اجرایی ندارند و صرفاً وضعیت کلیدشان نمایش داده می‌شود.</p>
+      <p className="text-xs" style={{ color: 'rgba(240,253,244,0.68)' }}>برای جداسازی واقعی کلیدها، در Secrets مربوط به Worker QA دو کلید مستقل برای تحلیل متنی و تصویری تعریف کنید. اگر کلیدهای اختصاصی هنوز تعریف نشده باشند، سامانه موقتاً از کلید مشترک قبلی استفاده می‌کند. اگر Llama 4 Scout را برای تصویر انتخاب کنید، تحلیل کامل عکس از سهمیه Workers AI استفاده می‌کند و کلید DeepSeek Vision لازم نیست. Workers AI کلید جداگانه ندارد و از Binding با نام AI استفاده می‌کند. Gemini و OpenAI هنوز مسیر اجرایی ندارند و صرفاً وضعیت کلیدشان نمایش داده می‌شود.</p>
     </div>
   );
 }

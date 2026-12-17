@@ -8,6 +8,7 @@ export const runtime = 'nodejs';
 
 const VISION_MODEL = '@cf/moondream/moondream3.1-9B-A2B';
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const WORKERS_AI_VISION_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
 const MAX_DECOR_ANALYSIS_IMAGES = 8;
 
 // Built-in archive categories. Keep labels identical to the built-in GENRES in
@@ -103,13 +104,27 @@ async function analyzeDecorImages(
   imageRefs: string[],
   programName: string,
   referenceSources: Array<{ type?: string; topic?: string; title?: string; url?: string; text?: string; sourceClass?: string; evidenceNote?: string }>,
-): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string }>; warnings: string[] }> {
+): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string }>; warnings: string[]; provider: string }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
   const analyses: Array<{ imageNumber: number; imageReference: string; description: string }> = [];
   const warnings: string[] = [];
-  if (!refs.length) return { analyses, warnings };
-  const apiKey = getDeepSeekVisionApiKey();
-  if (!apiKey) return { analyses, warnings: ['کلید مستقل DeepSeek Vision تنظیم نشده است؛ برای سازگاری موقت از DEEPSEEK_API_KEY استفاده کنید یا DEEPSEEK_VISION_API_KEY را در Secrets ثبت کنید.'] };
+  if (!refs.length) return { analyses, warnings, provider: 'none' };
+
+  let visionProvider = 'deepseek';
+  try {
+    const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
+    const saved = row?.setting_json ? JSON.parse(row.setting_json) : {};
+    if (saved?.visionProvider === 'workers-ai') visionProvider = 'workers-ai';
+  } catch { /* DeepSeek Vision remains the safe default */ }
+
+  const workersAI = visionProvider === 'workers-ai' ? getWorkersAI() : null;
+  if (visionProvider === 'workers-ai' && !workersAI) {
+    return { analyses, warnings: ['اتصال Cloudflare Workers AI برای تحلیل تصویری در دسترس نیست؛ Binding با نام AI باید فعال باشد.'], provider: visionProvider };
+  }
+  const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey() : '';
+  if (visionProvider === 'deepseek' && !apiKey) {
+    return { analyses, warnings: ['کلید مستقل DeepSeek Vision تنظیم نشده است؛ برای سازگاری موقت از کلید مشترک قبلی استفاده کنید یا کلید تصویری مستقل را در Secrets ثبت کنید.'], provider: visionProvider };
+  }
 
   const documentarySources = referenceSources.filter(source =>
     source?.topic === 'decor' && source?.url && source?.text &&
@@ -138,10 +153,8 @@ async function analyzeDecorImages(
         : 'دریافت تصویر ' + (index + 1) + ' از فضای ذخیره‌سازی ناموفق بود.');
     }
   }
-  if (!resolved.length) return { analyses, warnings: [...new Set(warnings)] };
+  if (!resolved.length) return { analyses, warnings: [...new Set(warnings)], provider: visionProvider };
 
-  // DeepSeek V4.1 Flash is the fixed vision engine because V4 Pro is text-only.
-  // Three images per request stay safely below the documented 48 MiB request-body cap.
   for (let offset = 0; offset < resolved.length; offset += 3) {
     const batch = resolved.slice(offset, offset + 3);
     const prompt = [
@@ -163,31 +176,44 @@ async function analyzeDecorImages(
       content.push({ type: 'image_url', image_url: { url: item.dataUrl, detail: 'high' } });
     }
     try {
-      const response = await fetch('https://api.deepseek.com/chat/completions', {
-        method: 'POST',
-        headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'deepseek-flash',
-          messages: [{ role: 'user', content }],
-          thinking: { type: 'enabled' },
-          reasoning_effort: 'high',
-          response_format: { type: 'json_object' },
+      let parsed: any;
+      if (visionProvider === 'workers-ai' && workersAI) {
+        const workerContent = content.map(part => part.type === 'image_url'
+          ? { type: 'image_url', image_url: { url: part.image_url.url } }
+          : part);
+        const result = await workersAI.binding.run(WORKERS_AI_VISION_MODEL, {
+          messages: [{ role: 'user', content: workerContent }],
           max_tokens: 4200,
-          stream: false,
-        }),
-        signal: AbortSignal.timeout(105_000),
-        cache: 'no-store',
-      });
-      if (!response.ok) {
-        const detail = (await response.text()).slice(0, 300);
-        if (response.status === 402 || response.status === 429) warnings.push('اعتبار یا سهمیه DeepSeek برای تحلیل تصویر کافی نیست (HTTP ' + response.status + ')؛ تحلیل تصویر متوقف شد و هیچ مدل جایگزینی اجرا نشد.');
-        else if (response.status === 401 || response.status === 403) warnings.push('کلید یا مجوز DeepSeek برای تحلیل تصویر پذیرفته نشد (HTTP ' + response.status + ')؛ هیچ مدل جایگزینی اجرا نشد.');
-        else warnings.push('سرویس بینایی DeepSeek پاسخ‌گو نبود (HTTP ' + response.status + ')؛ تحلیل تصویر انجام نشد.');
-        console.error('[program-analysis] DeepSeek vision request failed', ('HTTP ' + response.status + ' ' + detail).slice(0, 240));
-        break;
+          temperature: 0.15,
+          response_format: { type: 'json_object' },
+        });
+        parsed = parseResponse(result);
+      } else {
+        const response = await fetch('https://api.deepseek.com/chat/completions', {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'deepseek-flash',
+            messages: [{ role: 'user', content }],
+            thinking: { type: 'enabled' },
+            reasoning_effort: 'high',
+            response_format: { type: 'json_object' },
+            max_tokens: 4200,
+            stream: false,
+          }),
+          signal: AbortSignal.timeout(105_000),
+          cache: 'no-store',
+        });
+        if (!response.ok) {
+          const detail = (await response.text()).slice(0, 300);
+          if (response.status === 402 || response.status === 429) warnings.push('اعتبار یا سهمیه DeepSeek برای تحلیل تصویر کافی نیست (HTTP ' + response.status + ')؛ موتور تصویری جایگزین به‌صورت خودکار فعال نشد.');
+          else if (response.status === 401 || response.status === 403) warnings.push('کلید یا مجوز DeepSeek برای تحلیل تصویر پذیرفته نشد (HTTP ' + response.status + ')؛ موتور تصویری جایگزین به‌صورت خودکار فعال نشد.');
+          else warnings.push('سرویس بینایی DeepSeek پاسخ‌گو نبود (HTTP ' + response.status + ')؛ تحلیل تصویر انجام نشد.');
+          console.error('[program-analysis] DeepSeek vision request failed', ('HTTP ' + response.status + ' ' + detail).slice(0, 240));
+          break;
+        }
+        parsed = parseResponse(await response.json());
       }
-      const payload = await response.json();
-      const parsed = parseResponse(payload);
       const records = Array.isArray(parsed?.images) ? parsed.images : [];
       for (const item of batch) {
         const result = records.find((record: any) => Number(record?.imageNumber) === item.imageNumber);
@@ -202,16 +228,18 @@ async function analyzeDecorImages(
         analyses.push({
           imageNumber: item.imageNumber,
           imageReference: item.imageReference,
-          description: 'تحلیل بصری تأییدشده برای «' + safeText(programName, 200) + '»؛ تطبیق با منبع مستند «' + safeText(matchedSource.title, 200) + '» (' + sourceUrl + '): ' + description,
+          description: 'تحلیل بصری تأییدشده برای «' + safeText(programName, 200) + '» با موتور ' + (visionProvider === 'workers-ai' ? 'Cloudflare Llama 4 Scout' : 'DeepSeek Flash Vision') + '؛ تطبیق با منبع مستند «' + safeText(matchedSource.title, 200) + '» (' + sourceUrl + '): ' + description,
         });
       }
     } catch (error) {
-      console.error('[program-analysis] DeepSeek vision request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
-      warnings.push('درخواست تحلیل تصویری DeepSeek ناموفق بود؛ تصاویر بدون جایگزینی خودکار مدل باقی ماندند.');
+      console.error('[program-analysis] Vision request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
+      warnings.push(visionProvider === 'workers-ai'
+        ? 'درخواست تحلیل تصویری Cloudflare Llama 4 Scout ناموفق بود؛ تصویر بدون تأیید مستند باقی ماند.'
+        : 'درخواست تحلیل تصویری DeepSeek ناموفق بود؛ تصویر بدون تأیید مستند باقی ماند.');
       break;
     }
   }
-  return { analyses, warnings: [...new Set(warnings)] };
+  return { analyses, warnings: [...new Set(warnings)], provider: visionProvider };
 }
 
 
@@ -1163,6 +1191,7 @@ export async function POST(request: NextRequest) {
       provider: modelExecution.provider,
       model: modelExecution.model,
       overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
+      decorImageProvider: decorImageResult.provider,
       recommendations, fieldReviews, proposedFields,
       suggestions,
       warnings: modelExecution.providerWarning ? [...warnings, modelExecution.providerWarning] : warnings,
