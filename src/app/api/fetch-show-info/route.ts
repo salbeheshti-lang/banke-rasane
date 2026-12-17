@@ -637,6 +637,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         '"' + variant + '" television set stage',
         '"' + variant + '" filming location interior architecture',
         '"' + variant + '" behind the scenes production design set designer',
+        '"' + variant + '" round table room set interior',
+        '"' + variant + '" library hall interior filming location',
         variant + ' television studio set design wide shot' + (year ? ' ' + year : '') + (country ? ' ' + country : ''),
       ]),
       ...(year ? queryVariants.map((variant) => '"' + variant + '" ' + year + ' television studio interior set') : []),
@@ -711,6 +713,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         '"' + variant + '" studio audience set design',
         '"' + variant + '" filming location interior rooms',
         '"' + variant + '" production design set designer behind the scenes',
+        '"' + variant + '" round table room set interior',
+        '"' + variant + '" library hall interior filming location',
         ...(year ? ['"' + variant + '" ' + year + ' studio set filming location'] : []),
       ]),
       ...(queryVariants.some(value => /\bcelebrity\b/i.test(value) && /\btraitors?\b/i.test(value))
