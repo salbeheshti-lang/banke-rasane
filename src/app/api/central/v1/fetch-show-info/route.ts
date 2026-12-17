@@ -797,7 +797,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
  * Broad/ambiguous search hits are excluded to avoid facts from similarly named shows.
  */
 function splitImportedMetadataList(value: unknown): string[] {
-  const values = Array.isArray(value) ? value : String(value || '').split(/[,،;؛|\\n]+/);
+  const values = Array.isArray(value) ? value : String(value || '').split(/[,،;؛|\n]+/);
   return [...new Set(values.map((item) => String(item || '').trim()).filter(Boolean))].slice(0, 20);
 }
 
