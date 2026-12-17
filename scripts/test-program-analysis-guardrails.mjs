@@ -24,7 +24,7 @@ const providerEnd = route.indexOf('function getWorkersAI', providerStart);
 assert.ok(providerStart >= 0 && providerEnd > providerStart, 'AI provider selection must be explicit');
 const providerConfig = route.slice(providerStart, providerEnd);
 assert.ok(providerConfig.includes('env.AI') && providerConfig.includes('typeof env.AI.run'), 'central text analysis must use the Cloudflare Workers AI binding directly');
-assert.ok(route.includes('getDeepSeekApiKey') && route.includes('env.DEEPSEEK_API_KEY') && route.includes('model: \'deepseek-v4-pro\''), 'DeepSeek V4 Pro is the primary narrative analysis provider');
+assert.ok(route.includes('getDeepSeekApiKey') && route.includes('env.DEEPSEEK_API_KEY') && route.includes('process.env.DEEPSEEK_API_KEY') && route.includes('model: \'deepseek-v4-pro\''), 'DeepSeek V4 Pro is the primary narrative analysis provider in Worker and Node QA runtimes');
 assert.ok(route.includes('api.deepseek.com/chat/completions') && route.includes('reasoning_effort: \'max\'') && route.includes('response_format: { type: \'json_object\' }'), 'DeepSeek uses its current official thinking and JSON completion API');
 assert.ok(route.includes('ai.binding.run(TEXT_MODEL, input)') && route.includes('trying Cloudflare fallback'), 'Cloudflare Workers AI remains a fallback when DeepSeek is unavailable');
 assert.ok(route.includes('ai.binding.run(TEXT_MODEL, input)'), 'all central narrative analysis requests must use the configured Workers AI text model');
