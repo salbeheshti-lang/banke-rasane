@@ -7235,8 +7235,8 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   // This is a relevance approval only; source licence and attribution stay intact.
   const approveDiscoveredDecorCandidate = async (candidate: PendingDecorCandidate) => {
     if (checkingCandidate) return;
-    if (!candidate.discovered || candidate.licenseStatus !== 'reusable') {
-      showToast('این تصویر مجوز بازنشر تأییدشده ندارد؛ فقط پیش‌نمایش آن مجاز است.');
+    if (!candidate.discovered || !candidate.sourceUrl?.startsWith('https://')) {
+      showToast('منبع معتبر تصویر ثبت نشده است؛ امکان ذخیرهٔ این نامزد وجود ندارد.');
       return;
     }
     if (imagesRef.current.length >= MAX_IMAGES) {
@@ -7254,8 +7254,8 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
             url: candidate.url,
             attribution: {
               sourceUrl: candidate.sourceUrl,
-              license: candidate.license,
-              licenseUrl: candidate.licenseUrl,
+              license: candidate.licenseStatus === 'reusable' ? candidate.license : 'UNKNOWN — internal archive only; not licensed for redistribution',
+              licenseUrl: candidate.licenseStatus === 'reusable' ? candidate.licenseUrl : '',
               creator: candidate.creator,
               date: candidate.date,
             },
@@ -7275,7 +7275,9 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         onChange(nextImages);
       }
       setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
-      showToast('تصویر با تأیید شما به گالری دکور اضافه شد؛ منبع و مجوز آن نیز حفظ شد.');
+      showToast(candidate.licenseStatus === 'reusable'
+        ? 'تصویر با تأیید شما به گالری دکور اضافه شد؛ منبع و مجوز بازنشر آن حفظ شد.'
+        : 'تصویر با تأیید داخلی به گالری دکور اضافه شد؛ مجوز بازنشر عمومی همچنان نامشخص است.');
     } catch (error) {
       setPendingCandidates((previous) => previous.map((item) => item.url === candidate.url
         ? { ...item, status: 'needs_review', label: 'آمادهٔ تأیید دستی', details: error instanceof Error ? error.message : '' } : item));
@@ -7456,23 +7458,23 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="text-xs font-bold" style={{ color: candidate.status === 'decor' ? '#6ee7b7' : '#fcdba5' }}>{candidate.label || 'نیازمند بررسی'}</div>
                   {candidate.sourceDescription && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>شرح منبع: {candidate.sourceDescription}</p>}
-                  {candidate.discovered && <p className="text-[11px]" style={{ color: candidate.licenseStatus === 'reusable' ? '#86efac' : '#fcdba5' }}>مجوز بازنشر: {candidate.licenseStatus === 'reusable' ? (candidate.license || 'مجوز آزاد قابل بازنشر') : 'تأیید نشده؛ فقط پیش‌نمایش و بدون ذخیره'}</p>}
+                  {candidate.discovered && <p className="text-[11px]" style={{ color: candidate.licenseStatus === 'reusable' ? '#86efac' : '#fcdba5' }}>مجوز بازنشر: {candidate.licenseStatus === 'reusable' ? (candidate.license || 'مجوز آزاد قابل بازنشر') : 'نامشخص؛ ثبت داخلی مجاز است اما بازنشر عمومی مجاز نیست'}</p>}
                   {candidate.creator && <p className="text-[10px]" style={{ color: 'rgba(244,255,255,0.68)' }}>پدیدآور: {candidate.creator}{candidate.date ? ' — تاریخ: ' + candidate.date : ''}</p>}
                   {candidate.sourceUrl && <a href={candidate.sourceUrl} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#a7f3d0' }}>مشاهده صفحهٔ منبع تصویر</a>}
                   {candidate.licenseUrl && <a href={candidate.licenseUrl} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#a7f3d0' }}>مشاهده متن مجوز</a>}
                   {candidate.details && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>{candidate.details}</p>}
                   <div className="flex flex-wrap gap-2">
                     {candidate.discovered && candidate.licenseStatus !== 'reusable'
-                      ? <span className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#fcdba5' }}>فقط پیش‌نمایش</span>
+                      ? <span className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#fcdba5' }}>مجوز نامشخص</span>
                       : <button type="button" onClick={() => reviewPendingCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.2)', color: '#d8ffff' }}>
                           {checkingCandidate === candidate.url ? 'در حال بررسی…' : candidate.mediaRef ? 'بررسی دوباره' : 'بررسی نوع تصویر'}
                         </button>}
                     {candidate.mediaRef && candidate.status === 'program' && onMoveToProgramGallery && (
                       <button type="button" onClick={() => moveCandidateToProgramGallery(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(56,169,177,0.20)', color: '#d8ffff' }}>انتقال به تصاویر برنامه</button>
                     )}
-                    {candidate.discovered && candidate.licenseStatus === 'reusable' && candidate.status !== 'program' && candidate.status !== 'decor' && (
+                    {candidate.discovered && candidate.status !== 'program' && candidate.status !== 'decor' && (
                       <button type="button" onClick={() => approveDiscoveredDecorCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>
-                        {checkingCandidate === candidate.url ? 'در حال افزودن…' : 'تأیید و افزودن به دکور'}
+                        {checkingCandidate === candidate.url ? 'در حال افزودن…' : candidate.licenseStatus === 'reusable' ? 'تأیید و افزودن به دکور' : 'تأیید داخلی و افزودن به دکور'}
                       </button>
                     )}
                     {candidate.mediaRef && candidate.status !== 'program' && candidate.status !== 'decor' && !candidate.discovered && (
