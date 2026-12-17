@@ -95,7 +95,8 @@ assert.ok(page.includes('decorImageRefs: canAnalyzeDecor(form) && Array.isArray(
 assert.ok(page.includes('const genreCatalog = [...genres, ...GENRES]') && page.includes('matchingByCanonical') && page.includes('matchingGenres.length === 1 ? matchingGenres[0] : null') && page.includes('matchingGenre.nameFa'), 'applying a category proposal selects one unique existing genre through the complete canonical archive catalogue');
 assert.match(page, /content:\s*\['name',\s*'descriptionFa',\s*'summary',\s*'category',\s*'source',\s*'country',\s*'releaseYear',\s*'runtime',\s*'broadcastStatus'\]/, 'content analysis maps only to related archive fields');
 assert.match(page, /format:\s*\['format'\]/, 'format analysis maps only to the programme format field');
-assert.match(page, /decor:\s*\['style',\s*'layout',\s*'elements',\s*'colors',\s*'decorSummary'\]/, 'decor analysis maps only to decor fields');
+assert.match(page, /decor:\s*\['size',\s*'viewers',\s*'style',\s*'effects',\s*'layout',\s*'lighting',\s*'elements',\s*'materials',\s*'colors',\s*'decorSummary'\]/, 'decor analysis maps every editable decor field to the decor section');
+assert.ok(route.includes("const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']"), 'visual analysis covers all editable decor fields');
 assert.match(page, /اعمال پیشنهادهای بخش محتوایی به فیلدهای مربوط/, 'content section has its own apply action');
 assert.match(page, /اعمال پیشنهاد ساختار به فیلد مربوط/, 'format section has its own apply action');
 assert.match(page, /اعمال پیشنهادهای دکور به فیلدهای مربوط/, 'decor section has its own apply action');
