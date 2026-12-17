@@ -198,7 +198,7 @@ async function main() {
     assert(created.data.format === 'Studio-based talk show', 'programme format from Wikipedia is persisted and returned by show CRUD');
     assert(created.data.summary === 'مسابقه‌ای با چالش‌های گروهی', 'content synopsis is persisted separately from decor summary');
     assert(created.data.releaseYear === '2025' && created.data.runtime === '45 minutes' && created.data.broadcastStatus === 'Ended', 'programme identity metadata is persisted and returned by show CRUD');
-    assert.deepEqual(created.data.keyCredits, { cast: ['Actor A'], directors: ['Director B'], hosts: ['Host C'] }, 'main cast, director and hosts are persisted as structured credits');
+    assert(JSON.stringify(created.data.keyCredits) === JSON.stringify({ cast: ['Actor A'], directors: ['Director B'], hosts: ['Host C'] }), 'main cast, director and hosts are persisted as structured credits');
     assert(created.data.decorSummary === 'A documented studio set with a central table.', 'dedicated decor summary is persisted independently');
     const capacitySave = await request(`/api/shows/${num}`, { method: 'PUT', token, body: JSON.stringify({ operationalCapacity: 'ظرفیت نمونه برای آزمون' }) });
     assert(capacitySave.status === 200 && capacitySave.data.operationalCapacity === 'ظرفیت نمونه برای آزمون', 'operational capacity can be saved on a show');
