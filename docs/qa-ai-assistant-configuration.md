@@ -25,7 +25,9 @@ No DeepSeek key, Z AI key, external OpenAI-compatible endpoint, or third-party m
 - Every actionable text suggestion must be tied to a source actually returned in the research bundle.
 - No form field is changed automatically; the user reviews and explicitly applies proposals.
 - Physical decor claims must be grounded in visual inspection of programme-specific images. IMDb, Wikipedia, plot summaries and generic search snippets do not prove physical set details.
-- Uncertain images remain in the review queue; posters, participant portraits and unrelated event/location images must not be added to the decor gallery as verified decor.
+- Only candidates with an explicitly reusable Commons license (CC0, CC BY, CC BY-SA or public domain) are eligible for automatic import; non-commercial, no-derivatives and unknown-rights candidates remain preview-only.
+- Eligible candidates are auto-imported only after the vision model returns the exact decor label with high confidence and the source matches the programme. Medium/low-confidence results stay in the review queue.
+- Source URL, license name/URL, creator and date are persisted in the D1 `media_attributions` table alongside the imported media object. Posters, participant portraits and unrelated event/location images must not be added as verified decor.
 - Provider, binding, quota and timeout failures must be reported explicitly. A provider failure must not be presented as a successful analysis or as proof that current values are adequate.
 
 ## Verification
