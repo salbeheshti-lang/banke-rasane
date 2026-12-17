@@ -5294,7 +5294,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
   const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<Array<{ url: string; sourceUrl?: string; description?: string }>>([]);
-  useEffect(() => { setDiscoveredDecorCandidates([]); }, [editingShow?.id]);
+  useEffect(() => { setDiscoveredDecorCandidates([]); }, [editingShow?.num]);
   const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
 
 
