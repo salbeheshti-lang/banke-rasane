@@ -482,7 +482,7 @@ export async function POST(request: Request) {
       'verify-bot-token': 'بررسی توکن ربات',
       'verify-channel': 'بررسی کانال مقصد',
       'verify-channel-permissions': 'بررسی مجوز انتشار ربات',
-      'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی (در صورت خرابی تصویر، انتشار متوقف می‌شود)',
+      'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی',
       'load-branded-video': 'دریافت ویدئوی آماده انتشار',
       'send-photo-to-platform': 'ارسال تصویر و کاور به سرویس انتشار',
       'send-video-and-cover-to-platform': 'ارسال ویدئو و کاور به سرویس انتشار',
