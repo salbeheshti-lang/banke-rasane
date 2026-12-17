@@ -5984,7 +5984,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const applyProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
     const sectionFields: Record<typeof section, string[]> = {
-      content: ['name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits.cast', 'keyCredits.directors', 'keyCredits.hosts'],
+      content: ['name', 'descriptionFa', 'summary', 'topicTags', 'purposeTags', 'featureTags', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits.cast', 'keyCredits.directors', 'keyCredits.hosts'],
       format: ['format'],
       decor: ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'],
     };
@@ -5996,6 +5996,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       return;
     }
     const updates: Record<string, string> = {};
+    const tagUpdates: Partial<Record<'topicTags' | 'purposeTags' | 'featureTags', string[]>> = {};
     const keyCreditUpdates: Partial<Record<'cast' | 'directors' | 'hosts', string[]>> = {};
     let categorySkipped = false;
     let categoryCloseSuggestion = '';
@@ -6055,7 +6056,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
         proposedValue = matchingGenre.nameFa;
       }
-      if (item.field.startsWith('keyCredits.')) {
+      if (['topicTags', 'purposeTags', 'featureTags'].includes(item.field)) {
+        const tagField = item.field as 'topicTags' | 'purposeTags' | 'featureTags';
+        const tags = [...new Set(proposedValue.split(/[,،;؛|\\n]+/).map(value => value.trim()).filter(Boolean))].slice(0, 24);
+        if (tags.length) tagUpdates[tagField] = tags;
+      } else if (item.field.startsWith('keyCredits.')) {
         const role = item.field.slice('keyCredits.'.length) as 'cast' | 'directors' | 'hosts';
         if (['cast', 'directors', 'hosts'].includes(role)) {
           const names = proposedValue.split(/[،,;؛\n]+/).map(value => value.trim()).filter(Boolean);
@@ -6065,7 +6070,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         updates[item.field] = proposedValue;
       }
     }
-    if (Object.keys(updates).length === 0 && Object.keys(keyCreditUpdates).length === 0) {
+    if (Object.keys(updates).length === 0 && Object.keys(tagUpdates).length === 0 && Object.keys(keyCreditUpdates).length === 0) {
       showToast(categoryAmbiguous
         ? 'دسته‌بندی پیشنهادی مبهم است و چند گزینهٔ نزدیک دارد؛ هیچ تغییری اعمال نشد.'
         : categorySkipped
@@ -6076,12 +6081,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setForm(current => ({
       ...current,
       ...updates,
+      ...tagUpdates,
       keyCredits: {
         ...(current as any).keyCredits || { cast: [], directors: [], hosts: [] },
         ...keyCreditUpdates,
       },
     } as TalkShow));
     const appliedLabels = selectedItems.filter(item => Object.prototype.hasOwnProperty.call(updates, item.field) ||
+      Object.prototype.hasOwnProperty.call(tagUpdates, item.field) ||
       (item.field.startsWith('keyCredits.') && Object.prototype.hasOwnProperty.call(keyCreditUpdates, item.field.slice('keyCredits.'.length))))
       .map(item => item.label || item.field).join('، ');
     showToast('پیشنهادهای همین بخش به فیلدهای فرم منتقل شدند: ' + appliedLabels +
