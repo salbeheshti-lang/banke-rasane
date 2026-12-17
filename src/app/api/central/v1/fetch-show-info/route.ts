@@ -1214,10 +1214,10 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   // repeats the programme title and contains relevant programme context is kept.
   const isCelebrityTraitorsResearch = /\bcelebrity\b/i.test(query) && /\btraitors?\b/i.test(query);
   const curatedDecorPages = isCelebrityTraitorsResearch ? [
-    { type: 'decor_inspiration_reference', topic: 'decor', title: 'Could your home pull off The Traitors look? — House Beautiful', url: 'https://www.housebeautiful.com/uk/decorate/looks/a74089504/the-traitors-home-decor-castle-inspired-details/', curated: true, evidenceNote: 'Lifestyle design guidance about visual inspiration for Ardross Castle; use only as clearly labelled inspiration, not verified production specifications.' },
-    { type: 'decor_production_design_reference', topic: 'decor', title: 'The Traitors Castle — Architectural Digest', url: 'https://www.architecturaldigest.com/story/the-traitors-ardross-castle', curated: true, evidenceNote: 'Franchise-level reporting with production designer Mathieu Weekes; use only details directly attributed to the production designer and note that it describes The Traitors franchise rather than proving every detail is unchanged in each Celebrity season.' },
-    { type: 'decor_location_reference', topic: 'decor', title: 'Where is The Celebrity Traitors filmed? — House & Garden', url: 'https://www.houseandgarden.co.uk/article/the-celebrity-traitors-ardross-castle-filming-location', curated: true, evidenceNote: 'Location and room-context reference; it does not by itself establish technical set specifications.' },
-    { type: 'decor_location_reference', topic: 'decor', title: 'Ardross Castle filming location — Tatler', url: 'https://www.tatler.com/article/ardross-castle-traitors-filming-location-bbc', curated: true, evidenceNote: 'Editorial location description of Ardross Castle and visible rooms; do not infer unseen set details.' },
+    { type: 'decor_inspiration_reference', sourceClass: 'inspiration', topic: 'decor', title: 'Could your home pull off The Traitors look? — House Beautiful', url: 'https://www.housebeautiful.com/uk/decorate/looks/a74089504/the-traitors-home-decor-castle-inspired-details/', curated: true, evidenceNote: 'Lifestyle design guidance about visual inspiration for Ardross Castle; use only as clearly labelled inspiration, not verified production specifications.' },
+    { type: 'decor_production_design_reference', sourceClass: 'production_design', topic: 'decor', title: 'The Traitors Castle — Architectural Digest', url: 'https://www.architecturaldigest.com/story/the-traitors-ardross-castle', curated: true, evidenceNote: 'Franchise-level reporting with production designer Mathieu Weekes; use only details directly attributed to the production designer and note that it describes The Traitors franchise rather than proving every detail is unchanged in each Celebrity season.' },
+    { type: 'decor_location_reference', sourceClass: 'location_context', topic: 'decor', title: 'Where is The Celebrity Traitors filmed? — House & Garden', url: 'https://www.houseandgarden.co.uk/article/the-celebrity-traitors-ardross-castle-filming-location', curated: true, evidenceNote: 'Location and room-context reference; it does not by itself establish technical set specifications.' },
+    { type: 'decor_location_reference', sourceClass: 'location_context', topic: 'decor', title: 'Ardross Castle filming location — Tatler', url: 'https://www.tatler.com/article/ardross-castle-traitors-filming-location-bbc', curated: true, evidenceNote: 'Editorial location description of Ardross Castle and visible rooms; do not infer unseen set details.' },
   ] : [];
   const pageCandidates = [...new Map([
     ...curatedDecorPages,
@@ -1245,7 +1245,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
         title: pageTitle.slice(0, 300),
         url: pageUrl.href,
         domain: pageDomain,
-        sourceClass: officialPage ? 'official' : 'international_reference',
+        sourceClass: officialPage ? 'official' : (candidate.sourceClass || 'international_reference'),
         text: [pageDescription, page.text].filter(Boolean).join('\n\n').slice(0, 6000),
         evidenceNote: candidate.evidenceNote || 'The linked public page title, metadata and visible page copy were read; use only the parts that directly support the field being assessed.',
       };

@@ -100,124 +100,120 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
 async function analyzeDecorImages(
   db: DecorAnalysisDatabase,
   imageRefs: string[],
+  programName: string,
+  referenceSources: Array<{ type?: string; topic?: string; title?: string; url?: string; text?: string; sourceClass?: string; evidenceNote?: string }>,
 ): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string }>; warnings: string[] }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
   const analyses: Array<{ imageNumber: number; imageReference: string; description: string }> = [];
   const warnings: string[] = [];
   if (!refs.length) return { analyses, warnings };
+  const apiKey = getDeepSeekApiKey();
+  if (!apiKey) return { analyses, warnings: ['کلید DeepSeek برای تحلیل تصویری دکور تنظیم نشده است؛ تصاویر بدون تحلیل باقی ماندند.'] };
 
-  const ai = getWorkersAI();
-  if (!ai) {
-    return {
-      analyses,
-      warnings: ['اتصال بینایی Workers AI در این محیط در دسترس نیست؛ تصاویر برای تحلیل بصری پردازش نشدند.'],
-    };
-  }
-
-  // A query response is preferred because it can inspect layout and design
-  // details. Caption is a bounded fallback for valid images where query returns
-  // an empty/unsupported payload; it is not treated as equivalent evidence.
-  const readText = (value: any): string => {
-    const candidates = [
-      value?.answer, value?.caption, value?.response,
-      value?.result?.answer, value?.result?.caption, value?.result?.response,
-      value?.data?.answer, value?.data?.caption, value?.data?.response,
-    ];
-    for (const candidate of candidates) {
-      const text = safeText(candidate, 2600);
-      if (text) return text;
-    }
-    return '';
-  };
-
+  const documentarySources = referenceSources.filter(source =>
+    source?.topic === 'decor' && source?.url && source?.text &&
+    (source.sourceClass === 'production_design' || source.sourceClass === 'official' || source.type === 'decor_production_design_reference')
+  ).slice(0, 6);
+  const inspirationSources = referenceSources.filter(source =>
+    source?.topic === 'decor' && source?.url && source?.text &&
+    (source.sourceClass === 'inspiration' || source.type === 'decor_inspiration_reference')
+  ).slice(0, 5);
+  const documentaryContext = documentarySources.length
+    ? documentarySources.map((source, index) => '[' + (index + 1) + '] ' + safeText(source.title, 220) + '\nURL: ' + safeText(source.url, 500) + '\n' + safeText(source.text, 1100) + (source.evidenceNote ? '\nنکته منبع: ' + safeText(source.evidenceNote, 300) : '')).join('\n\n')
+    : 'هیچ منبع مستند تولید/پخش درباره دکور این برنامه در بسته پژوهش پیدا نشد.';
+  const inspirationContext = inspirationSources.length
+    ? inspirationSources.map(source => safeText(source.title, 200) + ' — ' + safeText(source.url, 400) + '\n' + safeText(source.text, 500)).join('\n\n')
+    : 'منبع الهام دکور در دسترس نیست.';
+  const resolved: Array<{ imageNumber: number; imageReference: string; dataUrl: string }> = [];
   for (let index = 0; index < refs.length; index += 1) {
-    const imageNumber = index + 1;
-    let image: string | null = null;
     try {
-      image = await resolveDecorImageInput(refs[index], db);
+      const dataUrl = await resolveDecorImageInput(refs[index], db);
+      if (dataUrl) resolved.push({ imageNumber: index + 1, imageReference: refs[index], dataUrl });
+      else warnings.push('تصویر ' + (index + 1) + ' به فایل تصویری معتبر در فضای مرکزی متصل نبود؛ شناسه رسانه و دسترسی B2 باید بررسی شود.');
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       warnings.push(/timeout|abort/i.test(message)
-        ? 'دریافت تصویر ' + imageNumber + ' از فضای ذخیره‌سازی در زمان مقرر کامل نشد.'
-        : 'دریافت تصویر ' + imageNumber + ' از فضای ذخیره‌سازی ناموفق بود.');
-    }
-
-    if (!image) {
-      warnings.push('تصویر ' + imageNumber + ' به فایل تصویری معتبر و قابل دریافت در فضای مرکزی متصل نبود؛ قالب، شناسه رسانه و دسترسی B2 باید بررسی شود.');
-      continue;
-    }
-
-    let description = '';
-    let usedCaptionFallback = false;
-    try {
-      const queryResult = await ai.binding.run(VISION_MODEL, {
-        task: 'query',
-        image,
-        question: 'ابتدا هویت بصری تصویر را نسبت به همین برنامه بررسی کن و در خط اول دقیقاً یکی از این برچسب‌ها را بنویس: «رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه»، «رده‌بندی تصویر: صحنه مأموریت یا رویداد»، «رده‌بندی تصویر: چهره یا شرکت‌کننده»، «رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی»، یا «رده‌بندی تصویر: نامشخص». فقط وقتی تصویر به‌وضوح محیط اصلی، فضای تکرارشونده، اتاق، سالن، قلعه یا لوکیشن طراحی‌شده‌ای را نشان می‌دهد که از شواهد منبع به همین برنامه تعلق دارد، برچسب اول را انتخاب کن. صرف حضور بازیگر در یک قاب، عکس قسمت، صحنه مأموریت، نمای بیرونی عمومی یا عکس قلعه بدون ارتباط اثبات‌شده با برنامه، مدرک دکور نیست. اگر برچسب اول را انتخاب نکردی، فقط دلیل کوتاه و نشانه‌های قابل مشاهده را بگو و هیچ تحلیل دکور تولید نکن. اگر برچسب اول درست است، سپس به فارسی با تیترهای کوتاه تحلیل کن: نوع فضا و شواهد تعلق آن به برنامه؛ چیدمان و ارتباط اجزای محیط؛ مبلمان و عناصر شاخص؛ رنگ‌های غالب؛ نورپردازی فقط در حد قابل مشاهده؛ بافت‌ها فقط در حد قابل تشخیص؛ و محدودیت‌های تصویر. در خط بعدی دقیقاً «اطمینان: بالا»، «اطمینان: متوسط» یا «اطمینان: پایین» را درج کن. مشاهده مستقیم را از برداشت احتمالی جدا کن. خانه، دفتر، فروشگاه یا فضای بیرونی را بدون مدرک استودیو فرض نکن. تعداد صندلی، ظرفیت دقیق، ابعاد، جنس قطعی، هزینه، ایمنی و تجهیزات خارج از قاب را حدس نزن.',
-        reasoning: false,
-        temperature: 0.1,
-        max_tokens: 1100,
-        stream: false,
-      });
-      description = readText(queryResult);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '';
-      if (/quota|429|401|403/i.test(message)) {
-        warnings.push(/quota|429/i.test(message)
-          ? 'سهمیه یا محدودیت دسترسی مدل بینایی هنگام بررسی تصویر ' + imageNumber + ' مانع ادامه پردازش شد.'
-          : 'دسترسی مدل بینایی برای تصویر ' + imageNumber + ' رد شد؛ تنظیمات دسترسی Workers AI باید بررسی شود.');
-        break;
-      }
-    }
-
-    // Some model responses can be empty even when the image was accepted.
-    // Retry once with the dedicated caption task before marking the image failed.
-    if (!description) {
-      try {
-        const captionResult = await ai.binding.run(VISION_MODEL, {
-          task: 'caption',
-          image,
-          caption_length: 'long',
-          temperature: 0.1,
-          max_tokens: 900,
-          stream: false,
-        });
-        description = readText(captionResult);
-        usedCaptionFallback = !!description;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : '';
-        if (/quota|429|401|403/i.test(message)) {
-          warnings.push(/quota|429/i.test(message)
-            ? 'سهمیه یا محدودیت دسترسی مدل بینایی برای تصویر ' + imageNumber + ' کافی نبود.'
-            : 'مدل بینایی اجازه تحلیل تصویر ' + imageNumber + ' را نداد.');
-          break;
-        }
-      }
-    }
-
-    if (description) {
-      const firstLine = description.split('\n', 1)[0].replace(/\r/g, '').trim().replace('：', ':');
-      const normalizedFirstLine = normalizeCategoryLabel(firstLine.replace(/^[*#]+|[*#]+$/g, '').replace(/[.!؟]+$/g, ''));
-      const normalizedDecorLabel = normalizeCategoryLabel('رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه');
-      const verifiedDecorLabel = normalizedFirstLine.startsWith(normalizedDecorLabel);
-      const confidenceLine = description.split(/\r?\n/).map((line) => line.trim()).find((line) => /^(?:اطمینان|confidence)\s*[:：]/i.test(line)) || '';
-      const lowConfidence = /(?:اطمینان|confidence)\s*[:：]\s*(?:پایین|low)/i.test(confidenceLine);
-      if (usedCaptionFallback || !verifiedDecorLabel || lowConfidence) {
-        warnings.push('تصویر ' + imageNumber + ' برای تحلیل دکور تأیید نشد؛ مدل آن را دکور یا لوکیشن اصلیِ قابل انتساب به همین برنامه تشخیص نداد. تصویر در شواهد دکور استفاده نشد.');
-        continue;
-      }
-      analyses.push({
-        imageNumber,
-        imageReference: refs[index],
-        description: 'تحلیل بصریِ تصویر تأییدشده (دکور یا لوکیشن اصلی همین برنامه): ' + description,
-      });
-    } else {
-      warnings.push('فایل تصویر ' + imageNumber + ' دریافت شد، اما هر دو روش پرسش بصری و توصیف جایگزین پاسخ متنی قابل استفاده ندادند؛ این مورد خطای تحلیل مدل است، نه مدرک نبود دکور.');
+        ? 'دریافت تصویر ' + (index + 1) + ' از فضای ذخیره‌سازی در زمان مقرر کامل نشد.'
+        : 'دریافت تصویر ' + (index + 1) + ' از فضای ذخیره‌سازی ناموفق بود.');
     }
   }
+  if (!resolved.length) return { analyses, warnings: [...new Set(warnings)] };
 
+  // DeepSeek V4.1 Flash is the fixed vision engine because V4 Pro is text-only.
+  // Three images per request stay safely below the documented 48 MiB request-body cap.
+  for (let offset = 0; offset < resolved.length; offset += 3) {
+    const batch = resolved.slice(offset, offset + 3);
+    const prompt = [
+      'تو کارشناس تحلیل بصری دکور و لوکیشن برنامه‌های تلویزیونی هستی.',
+      'نام دقیق برنامه: ' + safeText(programName, 240),
+      'منابع مستند تولید/پخش (تنها این منابع می‌توانند تعلق تصویر به برنامه را اثبات کنند):',
+      documentaryContext,
+      'منابع الهام سبک (فقط برای پیشنهاد الهام؛ هرگز مدرک تعلق عکس به دکور واقعی برنامه نیستند):',
+      inspirationContext,
+      'تصاویر بعد از این متن به ترتیب شماره‌گذاری شده‌اند. برای هر تصویر دقیقاً یک رکورد در آرایه images بساز و imageNumber را مطابق شماره اعلام‌شده نگه دار.',
+      'فقط وقتی classification=decor و confidence=high انتخاب کن که تصویر به‌وضوح یک فضای واقعی/تکرارشونده برنامه را نشان دهد و با یکی از منابع مستند بالا تطبیق بصری/مکانی مشخص داشته باشد. در این حالت sourceUrl باید دقیقاً یکی از URLهای منابع مستند بالا باشد.',
+      'اگر تصویر صرفاً شبیه سبک الهام‌بخش است، فقط بازیگر/شرکت‌کننده، صحنه مأموریت یا رویداد، پوستر، لوگو، عکس قسمت، قلعه یا اتاق عمومی بدون تطبیق مستند را نشان می‌دهد، آن را decor تأیید نکن؛ classification را به‌ترتیب event/person/poster/unknown قرار بده.',
+      'در description فقط واقعیت‌های قابل مشاهده را شرح بده: نوع فضا، چیدمان، مبلمان، عناصر، رنگ، نور و بافت. جنس دقیق، ابعاد، تعداد صندلی، ظرفیت، هزینه، تجهیزات خارج از قاب و جزئیات نامرئی را حدس نزن. مشاهده مستقیم و برداشت احتمالی را جدا کن.',
+      'خروجی فقط JSON معتبر با این ساختار باشد: {"images":[{"imageNumber":1,"classification":"decor|event|person|poster|unknown","confidence":"high|medium|low","sourceUrl":"exact source URL or empty","description":"Persian visual analysis"}]}. هیچ متن بیرون JSON ننویس.',
+    ].join('\n\n');
+    const content: any[] = [{ type: 'text', text: prompt }];
+    for (const item of batch) {
+      content.push({ type: 'text', text: 'تصویر شماره ' + item.imageNumber });
+      content.push({ type: 'image_url', image_url: { url: item.dataUrl, detail: 'high' } });
+    }
+    try {
+      const response = await fetch('https://api.deepseek.com/chat/completions', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'deepseek-flash',
+          messages: [{ role: 'user', content }],
+          thinking: { type: 'enabled' },
+          reasoning_effort: 'high',
+          response_format: { type: 'json_object' },
+          max_tokens: 4200,
+          stream: false,
+        }),
+        signal: AbortSignal.timeout(105_000),
+        cache: 'no-store',
+      });
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 300);
+        if (response.status === 402 || response.status === 429) warnings.push('اعتبار یا سهمیه DeepSeek برای تحلیل تصویر کافی نیست (HTTP ' + response.status + ')؛ تحلیل تصویر متوقف شد و هیچ مدل جایگزینی اجرا نشد.');
+        else if (response.status === 401 || response.status === 403) warnings.push('کلید یا مجوز DeepSeek برای تحلیل تصویر پذیرفته نشد (HTTP ' + response.status + ')؛ هیچ مدل جایگزینی اجرا نشد.');
+        else warnings.push('سرویس بینایی DeepSeek پاسخ‌گو نبود (HTTP ' + response.status + ')؛ تحلیل تصویر انجام نشد.');
+        console.error('[program-analysis] DeepSeek vision request failed', ('HTTP ' + response.status + ' ' + detail).slice(0, 240));
+        break;
+      }
+      const payload = await response.json();
+      const parsed = parseResponse(payload);
+      const records = Array.isArray(parsed?.images) ? parsed.images : [];
+      for (const item of batch) {
+        const result = records.find((record: any) => Number(record?.imageNumber) === item.imageNumber);
+        const sourceUrl = safeText(result?.sourceUrl, 500);
+        const matchedSource = documentarySources.find(source => source.url === sourceUrl);
+        const description = safeText(result?.description, 2200);
+        const accepted = result?.classification === 'decor' && result?.confidence === 'high' && !!matchedSource && description.length >= 80;
+        if (!accepted) {
+          warnings.push('تصویر ' + item.imageNumber + ' پس از مقایسه با منابع مستند برنامه به‌عنوان دکور واقعی تأیید نشد؛ برای جلوگیری از اشتباه با عکس بازیگر، مأموریت یا الهام سبک، در شواهد قطعی دکور استفاده نشد.');
+          continue;
+        }
+        analyses.push({
+          imageNumber: item.imageNumber,
+          imageReference: item.imageReference,
+          description: 'تحلیل بصری تأییدشده برای «' + safeText(programName, 200) + '»؛ تطبیق با منبع مستند «' + safeText(matchedSource.title, 200) + '» (' + sourceUrl + '): ' + description,
+        });
+      }
+    } catch (error) {
+      console.error('[program-analysis] DeepSeek vision request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
+      warnings.push('درخواست تحلیل تصویری DeepSeek ناموفق بود؛ تصاویر بدون جایگزینی خودکار مدل باقی ماندند.');
+      break;
+    }
+  }
   return { analyses, warnings: [...new Set(warnings)] };
 }
+
+
 const FIELDS = [
   ['name', 'نام برنامه'],
   ['descriptionFa', 'توضیحات فارسی'],
@@ -652,6 +648,8 @@ export async function POST(request: NextRequest) {
         title: safeText(source?.title, 220),
         url: safeText(source?.url, 500),
         text: safeText(source?.text, source?.type === 'tvmaze_episode_sample' ? 7000 : 3000),
+        sourceClass: safeText(source?.sourceClass, 60),
+        evidenceNote: safeText(source?.evidenceNote, 500),
       }))
       .filter((source: any) => !isImageSourceUrl(source.url) && source.text.length > 40);
     const researchFacts: Record<string, string> = {};
@@ -689,7 +687,7 @@ export async function POST(request: NextRequest) {
       colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی/i,
       operationalCapacity: /\b(?:capacity|seating capacity|maximum occupancy|number of seats|audience seats)\b|تعداد صندلی|ظرفیت سالن|گنجایش/i,
     };
-    const decorImageResult = await analyzeDecorImages(db, decorImageRefs);
+    const decorImageResult = await analyzeDecorImages(db, decorImageRefs, safeText(current.name, 240), researchSources);
     const decorImageAssessments = decorImageResult.analyses;
     const decorImageWarnings = decorImageResult.warnings;
     const decorImageEvidence = decorImageAssessments.length > 0;
