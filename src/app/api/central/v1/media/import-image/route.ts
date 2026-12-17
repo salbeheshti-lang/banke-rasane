@@ -28,6 +28,31 @@ function detectMime(bytes: Uint8Array, declared: string): string {
   return EXTENSIONS[mime] ? mime : '';
 }
 
+type ImageAttribution = { sourceUrl: string; licenseName: string; licenseUrl: string; creator: string; sourceDate: string };
+
+function normalizeImageAttribution(value: unknown): ImageAttribution | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  const sourceUrl = typeof input.sourceUrl === 'string' ? input.sourceUrl.trim().slice(0, 1000) : '';
+  const licenseName = typeof input.license === 'string' ? input.license.trim().slice(0, 160) : '';
+  const licenseUrl = typeof input.licenseUrl === 'string' ? input.licenseUrl.trim().slice(0, 1000) : '';
+  const creator = typeof input.creator === 'string' ? input.creator.trim().slice(0, 400) : '';
+  const sourceDate = typeof input.date === 'string' ? input.date.trim().slice(0, 120) : '';
+  if (!sourceUrl.toLowerCase().startsWith('https://') || !licenseName) return null;
+  const explicitlyReusable = /^(?:CC0|CC BY(?:-SA)?|Public domain)/i.test(licenseName);
+  const restricted = /(?:NC|ND)/i.test(licenseName);
+  const hasLicenseUrl = licenseUrl.toLowerCase().startsWith('https://');
+  const publicDomainOrCc0 = /^(?:CC0|Public domain)/i.test(licenseName);
+  if (!explicitlyReusable || restricted || (!hasLicenseUrl && !publicDomainOrCc0)) return null;
+  return { sourceUrl, licenseName, licenseUrl, creator, sourceDate };
+}
+
+async function saveImageAttribution(db: any, mediaId: string, userId: number, now: number, attribution: ImageAttribution) {
+  await db.prepare(
+    'INSERT INTO media_attributions (media_id, source_url, license_name, license_url, creator, source_date, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(media_id, source_url) DO UPDATE SET license_name = excluded.license_name, license_url = excluded.license_url, creator = excluded.creator, source_date = excluded.source_date, created_by = excluded.created_by, created_at = excluded.created_at',
+  ).bind(mediaId, attribution.sourceUrl, attribution.licenseName, attribution.licenseUrl, attribution.creator, attribution.sourceDate, userId, now).run();
+}
+
 export async function POST(request: Request) {
   const db = await getCentralDatabase();
   if (!db) return fail('پایگاه مرکزی در دسترس نیست', 503);
@@ -39,6 +64,7 @@ export async function POST(request: Request) {
 
   let bytes: Uint8Array;
   let declaredMime = '';
+  let attribution: ImageAttribution | null = null;
   const contentType = (request.headers.get('content-type') || '').toLowerCase();
   if (contentType.includes('multipart/form-data')) {
     let form: FormData;
@@ -57,6 +83,10 @@ export async function POST(request: Request) {
     } catch { return fail('درخواست تصویر نامعتبر است', 400); }
     const url = typeof body.url === 'string' ? body.url.trim() : '';
     if (!url) return fail('لینک تصویر الزامی است', 400);
+    if (body.attribution !== undefined && body.attribution !== null) {
+      attribution = normalizeImageAttribution(body.attribution);
+      if (!attribution) return fail('اطلاعات منبع یا مجوز تصویر معتبر و قابل بازنشر نیست', 400);
+    }
     try {
       const result = await fetchImageOnEdge(url);
       bytes = new Uint8Array(result.buffer);
@@ -81,6 +111,13 @@ export async function POST(request: Request) {
     'SELECT id, mime_type, size_bytes FROM media_objects WHERE checksum_sha256 = ? AND deleted_at IS NULL LIMIT 1',
   ).bind(checksum).first<{ id: string; mime_type: string; size_bytes: number }>();
   if (existingMedia?.id) {
+    if (attribution) {
+      try {
+        await saveImageAttribution(db, existingMedia.id, user.id, Math.floor(Date.now() / 1000), attribution);
+      } catch {
+        return fail('ثبت اطلاعات منبع و مجوز تصویر ناموفق بود', 503);
+      }
+    }
     return NextResponse.json({
       success: true,
       id: existingMedia.id,
@@ -135,6 +172,7 @@ export async function POST(request: Request) {
       "INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, 'images', ?, ?, ?, ?, ?, NULL)",
     ).bind(id, key, mime, bytes.byteLength, checksum, user.id, now).run();
     registered = true;
+    if (attribution) await saveImageAttribution(db, id, user.id, now, attribution);
     await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run();
     stage = 'write-activity-log';
     await db.prepare(
