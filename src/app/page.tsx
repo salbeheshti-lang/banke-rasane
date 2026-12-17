@@ -5293,7 +5293,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   } | null>(null);
 
   const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
-  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string }> } | null>(null);
+  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string }> } | null>(null);
   const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
 
 
@@ -5683,7 +5683,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         : (info.decorImage ? [{ url: info.decorImage }] : []);
       const validDecorCandidates = decorCandidates
         .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
-        .map((item: any) => ({ url: item.url, sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '', description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '' }));
+        .map((item: any) => ({
+          url: item.url,
+          sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+          description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+          licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' : 'unknown',
+          license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
+          licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
+          creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
+          date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
+        }));
       setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new') + ':' + String(updated.name || form.name || ''), items: validDecorCandidates });
       if (validDecorCandidates.length && !imageFailure) {
         imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ در صف بررسی گالری دکور قرار گرفتند و تا تأیید بینایی یا تأیید دستی وارد گالری نمی‌شوند.';
@@ -6765,12 +6774,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   category?: string;
   onMetadata?: (info: Record<string, string>) => void;
   onMoveToProgramGallery?: (imageReference: string) => boolean;
-  discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string }>;
+  discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string }>;
 }) {
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
-  const [pendingCandidates, setPendingCandidates] = useState<Array<{ url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; status?: string; label?: string; details?: string }>>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ url: item.url, sourceUrl: item.sourceUrl, sourceDescription: item.description, discovered: true, status: 'pending', label: 'نیازمند بررسی' })).slice(0, 24) : []);
+  type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string };
+  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' : 'unknown', status: 'pending', label: 'نیازمند بررسی' })).slice(0, 24) : []);
   const [checkingCandidate, setCheckingCandidate] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Keep a ref to the latest images array so async FileReader callbacks always see current state
@@ -6778,6 +6788,24 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   // eslint-disable-next-line react-hooks/refs -- Async FileReader callbacks need the latest render's image list.
   imagesRef.current = images;
   const MAX_IMAGES = 8;
+
+  useEffect(() => {
+    if (imageKind !== 'decor' || !discoveredCandidates.length) return;
+    setPendingCandidates((previous) => {
+      const known = new Set(previous.map((item) => item.url));
+      const incoming = discoveredCandidates
+        .filter((item) => !known.has(item.url))
+        .map((item) => ({
+          ...item,
+          sourceDescription: item.description,
+          discovered: true,
+          licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
+          status: 'pending',
+          label: 'نیازمند بررسی',
+        }));
+      return [...previous, ...incoming].slice(0, 24);
+    });
+  }, [discoveredCandidates, imageKind]);
 
   const addUrl = async () => {
     const trimmed = urlInput.trim();
@@ -6805,7 +6833,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     try {
       let sourceUrl = trimmed;
       let gallerySourceUrls: string[] = [];
-      let gallerySourceMetadata: Array<{ url: string; sourceUrl: string; description: string }> = [];
+      let gallerySourceMetadata: Array<{ url: string; sourceUrl: string; description: string; licenseStatus: 'reusable' | 'unknown'; license: string; licenseUrl: string; creator: string; date: string }> = [];
       // Page URLs can also enrich programme metadata. Merge only empty fields,
       // then import all verified decor candidates into the selected gallery.
       if (!trimmed.startsWith('data:image/')) {
@@ -6828,6 +6856,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                   url: item.url,
                   sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
                   description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+                  licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' : 'unknown',
+                  license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
+                  licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
+                  creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
+                  date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
                 }));
               gallerySourceUrls = gallerySourceMetadata.map((item) => item.url);
             }
@@ -6889,7 +6922,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           const known = new Set(previous.map((item) => item.url));
           return [...previous, ...gallerySourceUrls.filter((url) => !known.has(url)).map((url) => {
             const metadata = gallerySourceMetadata.find((item) => item.url === url);
-            return { url, sourceUrl: metadata?.sourceUrl, sourceDescription: metadata?.description, discovered: true, status: 'pending', label: 'نیازمند بررسی' };
+            return {
+              url, sourceUrl: metadata?.sourceUrl, sourceDescription: metadata?.description,
+              licenseStatus: metadata?.licenseStatus || 'unknown', license: metadata?.license,
+              licenseUrl: metadata?.licenseUrl, creator: metadata?.creator, date: metadata?.date,
+              discovered: true, status: 'pending', label: 'نیازمند بررسی',
+            };
           })].slice(0, 24);
         });
         setUrlInput('');
@@ -6987,8 +7025,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     }
   };
 
-  const reviewPendingCandidate = async (candidate: { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean }) => {
+  const reviewPendingCandidate = async (candidate: PendingDecorCandidate) => {
     if (checkingCandidate) return;
+    if (candidate.discovered && candidate.licenseStatus !== 'reusable') {
+      showToast('مجوز بازنشر این تصویر تأیید نشده است؛ فقط پیش‌نمایش مجاز است و تصویر در فضای رسانه یا گالری ذخیره نمی‌شود.');
+      return;
+    }
     setCheckingCandidate(candidate.url);
     try {
       let imageReference = candidate.mediaRef || '';
@@ -7023,8 +7065,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     showToast('تصویر پوستر/معرفی از صف دکور به گالری تصاویر برنامه منتقل شد.');
   };
 
-  const approveUncertainDecorCandidate = (candidate: { url: string; mediaRef?: string; status?: string }) => {
+  const approveUncertainDecorCandidate = (candidate: PendingDecorCandidate) => {
     if (!candidate.mediaRef || candidate.status === 'program') return;
+    if (candidate.discovered && candidate.licenseStatus !== 'reusable') {
+      showToast('این تصویر مجوز بازنشر تأییدشده ندارد و فقط برای پیش‌نمایش باقی می‌ماند.');
+      return;
+    }
     const current = imagesRef.current;
     if (current.length >= MAX_IMAGES) {
       showToast('ظرفیت گالری دکور تکمیل است.');
@@ -7209,17 +7255,23 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="text-xs font-bold" style={{ color: candidate.status === 'decor' ? '#6ee7b7' : '#fcdba5' }}>{candidate.label || 'نیازمند بررسی'}</div>
                   {candidate.sourceDescription && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>شرح منبع: {candidate.sourceDescription}</p>}
+                  {candidate.discovered && <p className="text-[11px]" style={{ color: candidate.licenseStatus === 'reusable' ? '#86efac' : '#fcdba5' }}>مجوز بازنشر: {candidate.licenseStatus === 'reusable' ? (candidate.license || 'مجوز آزاد قابل بازنشر') : 'تأیید نشده؛ فقط پیش‌نمایش و بدون ذخیره'}</p>}
+                  {candidate.creator && <p className="text-[10px]" style={{ color: 'rgba(244,255,255,0.68)' }}>پدیدآور: {candidate.creator}{candidate.date ? ' — تاریخ: ' + candidate.date : ''}</p>}
                   {candidate.sourceUrl && <a href={candidate.sourceUrl} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#a7f3d0' }}>مشاهده صفحهٔ منبع تصویر</a>}
+                  {candidate.licenseUrl && <a href={candidate.licenseUrl} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#a7f3d0' }}>مشاهده متن مجوز</a>}
                   {candidate.details && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>{candidate.details}</p>}
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => reviewPendingCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.2)', color: '#d8ffff' }}>
-                      {checkingCandidate === candidate.url ? 'در حال بررسی…' : candidate.mediaRef ? 'بررسی دوباره' : 'بررسی نوع تصویر'}
-                    </button>
+                    {candidate.discovered && candidate.licenseStatus !== 'reusable'
+                      ? <span className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#fcdba5' }}>فقط پیش‌نمایش</span>
+                      : <button type="button" onClick={() => reviewPendingCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.2)', color: '#d8ffff' }}>
+                          {checkingCandidate === candidate.url ? 'در حال بررسی…' : candidate.mediaRef ? 'بررسی دوباره' : 'بررسی نوع تصویر'}
+                        </button>}
                     {candidate.mediaRef && candidate.status === 'program' && onMoveToProgramGallery && (
                       <button type="button" onClick={() => moveCandidateToProgramGallery(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(56,169,177,0.20)', color: '#d8ffff' }}>انتقال به تصاویر برنامه</button>
                     )}
-                    {candidate.mediaRef && candidate.status !== 'program' && candidate.status !== 'decor' && (
-                      <button type="button" onClick={() => approveUncertainDecorCandidate(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>تأیید دستی به‌عنوان دکور</button>
+                    {candidate.mediaRef && candidate.status !== 'program' && candidate.status !== 'decor' &&
+                      (!candidate.discovered || candidate.licenseStatus === 'reusable') && (
+                        <button type="button" onClick={() => approveUncertainDecorCandidate(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>تأیید دستی به‌عنوان دکور</button>
                     )}
                     <button type="button" onClick={() => setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url))} className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#ffd7df' }}>رد نامزد</button>
                   </div>
