@@ -496,7 +496,8 @@ export async function POST(request: NextRequest) {
       const participantLabel = normalizeCategoryLabel('رده‌بندی تصویر: چهره یا شرکت‌کننده');
       const eventLabel = normalizeCategoryLabel('رده‌بندی تصویر: صحنه مأموریت یا رویداد');
       const unknownLabel = 'رده‌بندی تصویر: نامشخص';
-      const sourceContextProvided = !!(sourceUrl || sourceDescription);
+      const sourceContextSupplied = !!(body?.sourceContext && typeof body.sourceContext === 'object');
+      const sourceContextProvided = sourceContextSupplied || !!(sourceUrl || sourceDescription);
       const titleTokens = normalizeCategoryLabel(showName).split(' ')
         .filter((token) => token.length > 2 && !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us'].includes(token));
       const normalizedSourceContext = normalizeCategoryLabel(sourceUrl + ' ' + sourceDescription);
