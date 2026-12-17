@@ -5687,7 +5687,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           url: item.url,
           sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
           description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
-          licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' : 'unknown',
+          licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
           license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
           licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
           creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
@@ -6780,7 +6780,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
   type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string };
-  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' : 'unknown', status: 'pending', label: 'نیازمند بررسی' })).slice(0, 24) : []);
+  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, 24) : []);
   const [checkingCandidate, setCheckingCandidate] = useState('');
   const autoReviewedCandidates = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -6857,7 +6857,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                   url: item.url,
                   sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
                   description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
-                  licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' : 'unknown',
+                  licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
                   license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
                   licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
                   creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
