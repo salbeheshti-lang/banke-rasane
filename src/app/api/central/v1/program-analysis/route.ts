@@ -254,6 +254,14 @@ function getAI() {
   }
 }
 
+function getDeepSeekApiKey(): string {
+  try {
+    const env = getCloudflareContext().env as Record<string, any>;
+    const value = env.DEEPSEEK_API_KEY ?? env.DEEPSEEK_KEY;
+    return typeof value === 'string' ? value.trim() : '';
+  } catch { return ''; }
+}
+
 function getWorkersAI() {
   try {
     const env = getCloudflareContext().env as Record<string, any>;
@@ -422,20 +430,70 @@ function aiUnavailableMessage(code: string) {
   return 'تحلیل با Cloudflare Workers AI انجام نشد؛ وضعیت سرویس را بررسی کنید. اطلاعات برنامه تغییر نکرد.';
 }
 
-async function requestAI(ai: AIConfiguration, input: Record<string, unknown>) {
-  try {
-    return await ai.binding.run(TEXT_MODEL, input);
-  } catch (error) {
-    const details = error instanceof Error ? error.message : String(error);
-    console.error('[program-analysis] Cloudflare Workers AI request failed', details.slice(0, 240));
-    if (/quota|neurons|429|402|payment|billing|daily limit/i.test(details)) {
-      throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+async function requestAI(
+  ai: AIConfiguration | null,
+  input: Record<string, unknown>,
+  deepSeekApiKey: string,
+  userId: string,
+): Promise<{ result: any; provider: string; model: string }> {
+  let deepSeekFailure = '';
+  if (deepSeekApiKey) {
+    try {
+      const response = await fetch('https://api.deepseek.com/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + deepSeekApiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'deepseek-v4-pro',
+          messages: input.messages,
+          thinking: { type: 'enabled' },
+          reasoning_effort: 'max',
+          response_format: { type: 'json_object' },
+          max_tokens: 10000,
+          user_id: String(userId || 'bankresaneh').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120),
+          stream: false,
+        }),
+        signal: AbortSignal.timeout(105_000),
+        cache: 'no-store',
+      });
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 500);
+        deepSeekFailure = 'HTTP ' + response.status + ': ' + detail;
+        throw new Error('DEEPSEEK_HTTP_' + response.status);
+      }
+      const result = await response.json();
+      if (!result?.choices?.[0]?.message?.content) throw new Error('DEEPSEEK_EMPTY_RESPONSE');
+      return { result, provider: 'deepseek', model: String(result.model || 'deepseek-v4-pro') };
+    } catch (error) {
+      const details = error instanceof Error ? error.message : String(error);
+      if (!deepSeekFailure) deepSeekFailure = details;
+      console.error('[program-analysis] DeepSeek primary request failed; trying Cloudflare fallback', deepSeekFailure.slice(0, 240));
     }
-    if (error instanceof Error && error.name === 'TimeoutError') {
-      throw new Error('AI_WORKERS_AI_TIMEOUT');
-    }
-    throw new Error('AI_WORKERS_AI_REQUEST_FAILED');
   }
+
+  if (ai) {
+    try {
+      const result = await ai.binding.run(TEXT_MODEL, input);
+      return { result, provider: 'cloudflare-workers-ai', model: TEXT_MODEL };
+    } catch (error) {
+      const details = error instanceof Error ? error.message : String(error);
+      console.error('[program-analysis] Cloudflare Workers AI fallback failed', details.slice(0, 240));
+      if (/quota|neurons|429|402|payment|billing|daily limit/i.test(details)) {
+        throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+      }
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        throw new Error('AI_WORKERS_AI_TIMEOUT');
+      }
+      throw new Error('AI_WORKERS_AI_REQUEST_FAILED');
+    }
+  }
+
+  if (/429|quota|balance|insufficient|payment|402/i.test(deepSeekFailure)) {
+    throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+  }
+  throw new Error(deepSeekFailure ? 'AI_WORKERS_AI_REQUEST_FAILED' : 'AI_WORKERS_BINDING_MISSING');
 }
 
 export async function POST(request: NextRequest) {
@@ -858,7 +916,8 @@ export async function POST(request: NextRequest) {
       return text;
     };
     const ai = getAI();
-    if (!ai) throw new Error('AI_WORKERS_BINDING_MISSING');
+    const deepSeekApiKey = getDeepSeekApiKey();
+    if (!ai && !deepSeekApiKey) throw new Error('AI_WORKERS_BINDING_MISSING');
 
     const system = [
       'برای فیلد دسته‌بندی فقط یکی از نام‌های دقیق ژانرهای فعال در فهرست مجاز را انتخاب کن؛ هرگز ژانر تازه، دسته‌بندی عمومی یا عنوان ترکیبیِ خارج از فهرست نساز. خروجی category باید عیناً با value یکی از گزینه‌ها برابر باشد. aliases فقط برای فهم مترادف‌ها هستند و نباید به‌عنوان نام خروجی استفاده شوند.',
@@ -903,8 +962,8 @@ export async function POST(request: NextRequest) {
       temperature: 0.15,
       max_tokens: 5000,
     };
-    const modelResponse = await requestAI(ai, input);
-    let parsed = parseResponse(modelResponse);
+    const modelExecution = await requestAI(ai, input, deepSeekApiKey, String(user.id));
+    let parsed = parseResponse(modelExecution.result);
     // Keep analysis to exactly one model request. If the model emits stray
     // CJK characters, sanitize the returned JSON deterministically instead
     // of spending quota on a second repair request.
@@ -1025,8 +1084,8 @@ export async function POST(request: NextRequest) {
     const suggestions = Object.fromEntries(fieldReviews.filter(item => item.suggestion).map(item => [item.field, item.suggestion]));
     return NextResponse.json({
       analysisAvailable: true,
-      provider: 'cloudflare-workers-ai',
-      model: TEXT_MODEL,
+      provider: modelExecution.provider,
+      model: modelExecution.model,
       overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
       recommendations, fieldReviews, proposedFields,
       suggestions,
