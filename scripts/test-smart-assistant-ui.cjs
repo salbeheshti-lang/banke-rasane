@@ -23,7 +23,8 @@ assert.match(page, /bankresaneh_program_analysis_cache_/, 'successful analysis r
 assert.match(page, /cached.result.provider === 'deepseek'/, 'a previous Llama response must never be reused as a DeepSeek analysis');
 assert.match(page, /sourceInfo: sourceInfo \|\| undefined/, 'programme analysis must receive validated research context');
 assert.match(page, /researchVersion: 'documentary-decor-v4-production-design-sources'/, 'old source bundles are refreshed to fetch documentary decor evidence and licensing metadata');
-assert.match(page, /promptVersion: 'deepseek-primary-field-research-v7-cache-provider-isolated'/, 'provider and licensing changes must invalidate stale cached audits');
+assert.match(page, /promptVersion: 'deepseek-primary-field-research-v8-shared-model-cache'/, 'shared model changes must invalidate stale cached audits');
+assert.match(page, /settingsResponse = await fetchWithSessionRecovery\('\/api\/central\/v1\/settings\/ai'/, 'client cache identity must include the current shared DeepSeek model');
 assert.match(page, /programAnalysisPreview\.proposedFields/, 'the preview must display independent field proposals');
 assert.ok(page.includes('result.providerWarning'), 'the analysis preview must display any explicit provider warning without silently switching models');
 assert.ok(page.includes('updated.releaseYear ='), 'automatic import must preserve a complete production-year span');

@@ -31,8 +31,10 @@ export async function GET(request: Request) {
   const db = await getCentralDatabase();
   if (!db) return NextResponse.json({ error: 'پایگاه مرکزی در دسترس نیست' }, { status: 503 });
   const user = await authenticateCentralRequest(request);
-  if (!canManageAI(user)) return NextResponse.json({ error: 'فقط مدیر یا ادمین دارای مجوز مدیریت مدل‌های هوش مصنوعی دسترسی دارد' }, { status: user ? 403 : 401 });
-  return NextResponse.json({ deepSeekModel: await readModel(db), primaryProvider: 'deepseek', fallbackMode: 'manual', providers: providerStatus() }, { headers: { 'Cache-Control': 'private, no-store' } });
+  if (!user) return NextResponse.json({ error: 'احراز هویت لازم است' }, { status: 401 });
+  const response: Record<string, unknown> = { deepSeekModel: await readModel(db), primaryProvider: 'deepseek', fallbackMode: 'manual' };
+  if (canManageAI(user)) response.providers = providerStatus();
+  return NextResponse.json(response, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 export async function POST(request: Request) {
   const db = await getCentralDatabase();

@@ -5807,7 +5807,20 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         value: cleanReportCategory(genre.nameFa || ''),
         aliases: [genre.name, ...(Array.isArray(genre.aliases) ? genre.aliases : [])].filter(Boolean),
       })).filter((option: any) => option.value);
-      const cachePayload = JSON.stringify({ promptVersion: 'deepseek-primary-field-research-v7-cache-provider-isolated', current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      let selectedAnalysisModel = 'deepseek-v4-pro';
+      let canUseAnalysisCache = true;
+      if (usesCentralApi()) {
+        try {
+          const settingsResponse = await fetchWithSessionRecovery('/api/central/v1/settings/ai', {
+            method: 'GET', cache: 'no-store', headers: authHeaders(),
+          });
+          if (await confirmSessionExpiry(settingsResponse)) return;
+          const settingsData = await settingsResponse.json().catch(() => ({}));
+          if (!settingsResponse.ok || !['deepseek-v4-pro', 'deepseek-flash'].includes(settingsData.deepSeekModel)) canUseAnalysisCache = false;
+          else selectedAnalysisModel = settingsData.deepSeekModel;
+        } catch { canUseAnalysisCache = false; }
+      }
+      const cachePayload = JSON.stringify({ promptVersion: 'deepseek-primary-field-research-v8-shared-model-cache', selectedAnalysisModel, current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -5821,7 +5834,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       let result: any = null;
       try {
         const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
-        if (cached?.fingerprint === (cacheHash >>> 0).toString(36) &&
+        if (canUseAnalysisCache && cached?.fingerprint === (cacheHash >>> 0).toString(36) &&
             Number.isFinite(cached?.savedAt) && Date.now() - cached.savedAt < 7 * 24 * 60 * 60 * 1000 &&
             cached?.result && cached.result.provider === 'deepseek' && typeof cached.result.model === 'string' && cached.result.model.includes('deepseek')) {
           result = cached.result;
@@ -5846,7 +5859,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showToast(result.error || 'تحلیل برنامه انجام نشد؛ اطلاعات فرم بدون تغییر ماند.');
           return;
         }
-        if (result.provider === 'deepseek' && typeof result.model === 'string' && result.model.includes('deepseek')) {
+        if (canUseAnalysisCache && result.provider === 'deepseek' && result.model === selectedAnalysisModel) {
           try {
             localStorage.setItem(cacheKey, JSON.stringify({
               fingerprint: (cacheHash >>> 0).toString(36),
