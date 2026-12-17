@@ -123,3 +123,16 @@ assert.ok(discovery.includes(String.raw`const posterLike = /\b(?:poster|key[ -]?
 assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.raw`tag.match(/\\bm=`), 'image-search regular expressions must not contain accidentally double-escaped boundaries');
 
 console.log('PASS: decor discovery uses exact IMDb-matched episode stills plus verified image-index candidates, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
+
+assert.match(discovery, /LicenseShortName\?\.value/, 'Wikimedia Commons license labels must be captured with each decor candidate');
+assert.match(discovery, /LicenseUrl\?\.value/, 'Wikimedia Commons license URLs must be retained for attribution');
+assert.match(discovery, /Artist\?\.value/, 'Wikimedia Commons creator attribution must be retained');
+assert.match(discovery, /isReusableDecorLicense/, 'only explicitly reusable licenses may pass the automatic reuse gate');
+assert.match(discovery, /CC BY\(\?:-SA\)\?/, 'CC BY and CC BY-SA licenses are recognized');
+assert.match(discovery, /Public domain/, 'public-domain images may pass the reuse gate');
+assert.match(discovery, /licenseStatus: 'unknown'/, 'TVmaze and general image-search candidates without explicit reuse rights remain unlicensed');
+assert.match(page, /candidate\.discovered && candidate\.licenseStatus !== 'reusable'/, 'unlicensed discovered candidates cannot be imported for permanent storage or classification');
+assert.match(page, /فقط پیش‌نمایش و بدون ذخیره/, 'unknown-rights candidates are explicitly preview-only');
+assert.match(page, /candidate\.licenseUrl/, 'the decor review UI exposes the source license link');
+assert.match(page, /candidate\.creator/, 'the decor review UI exposes image creator attribution');
+assert.match(page, /candidate\.licenseStatus === 'reusable'/, 'the manual approval action is restricted to reusable discovered images');
