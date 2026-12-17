@@ -5887,7 +5887,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         // The form's genre list can be filtered or loaded from a partial remote
         // response. Resolve against both the active list and the canonical
         // archive catalogue, then deduplicate aliases by canonical category.
-        const genreCatalog = [...genres, ...GENRES];
+        const genreCatalog = [...genres, ...GENRES].filter((genre: any) => !genre.legacyOnly);
         const matchingByCanonical = new Map<string, any>();
         for (const genre of genreCatalog) {
           const canonical = normalizeGenreCategory(genre.nameFa || genre.name || '');
