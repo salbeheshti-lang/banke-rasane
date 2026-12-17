@@ -136,6 +136,17 @@ assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.
 assert.match(discovery, /buildDecorSearchHints\(searchContext\)/, 'decor image discovery derives search phrases from existing programme metadata');
 assert.ok(route.includes('decorSearchContext') && route.includes('topics: Array.isArray(rawDecorSearchContext.topics)') && route.includes('decorDetails: String(rawDecorSearchContext.decorDetails ||'), 'automatic metadata import passes existing programme topics into decor discovery without requiring manual tags');
 
+for (const [label, source] of [['central', route], ['legacy', legacyRoute]]) {
+  assert.match(source, /titleAliases: Array\.isArray\(rawDecorSearchContext\.titleAliases\)/, label + ' route must accept alternate programme titles for decor discovery');
+  assert.match(source, /titleAliases: \[\.\.\.new Set\(\[decorTitle, \.\.\.\(Array\.isArray\(decorSearchContext\.titleAliases\)/, label + ' decorOnly mode must preserve all supplied title aliases instead of replacing them');
+}
+assert.match(page, /titleAliases: \[info\.originalTitle, info\.title, updated\.name, form\.name, lookupName\]/, 'IMDb/Wikipedia import must send canonical, original and localized title aliases to decor discovery');
+assert.match(page, /proposal\.confidence === 'high' && !String\(updated\.category \|\| ''\)\.trim\(\)/, 'only a high-confidence canonical category may fill an empty archive category');
+assert.match(route, /\/shows\/.*\/cast/, 'exact-match TV catalogue research must retrieve cast credits');
+assert.match(route, /\/shows\/.*\/crew/, 'exact-match TV catalogue research must retrieve crew credits');
+assert.match(route, /tvmazeDirectors|Director: /, 'director credits must be represented as structured evidence');
+assert.match(route, /tvmazeHosts|Host: /, 'host/presenter credits must be represented only when the catalogue labels the role');
+
 console.log('PASS: decor discovery accepts title-verified set/location candidates for review, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
 
 assert.match(route, /LicenseShortName\?\.value/, 'Wikimedia Commons license labels must be captured with each decor candidate');
