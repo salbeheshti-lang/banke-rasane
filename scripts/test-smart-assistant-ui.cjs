@@ -80,11 +80,11 @@ assert.match(centralAssistant, /suggestion: selectedSuggestion/, 'the displayed 
 assert.match(centralAssistant, /currentDescription\.length < 450/, 'short or weak descriptions may receive a reviewable source-based translation proposal');
 assert.match(centralAssistant, /categoryContainsOption\(currentValue/, 'fallback category verification must normalize numbered archive category labels');
 assert.match(centralAssistant, /structuredMatches\.has\(field\)/, 'an exact current title or source value must be verifiable without relying on model-generated evidence');
-assert.match(centralAssistant, /verifiedCurrentFields/, 'the no-model fallback must still verify exact title and structured source values');
+assert.doesNotMatch(centralAssistant, /buildEvidenceFallback|evidence-fallback/, 'manual failure must not return an automatic evidence-only fallback');
 assert.match(centralAssistant, /FIELD_EVIDENCE_GUIDANCE/, 'missing model reviews must name the exact independent evidence required for each field');
 assert.match(centralAssistant, /missingReviewReason\(field, currentValue, acceptedFieldEvidence\)/, 'omitted model reviews must receive a field-specific, evidence-aware explanation');
 assert.doesNotMatch(centralAssistant, /مدل برای این فیلد ارزیابی معتبر ارائه نکرد/, 'generic missing-review fallback text must not return to the user');
-assert.match(centralAssistant, /sourcePlaceholder/, 'the no-model fallback must be able to replace a generic network placeholder');
+assert.ok(centralAssistant.includes('AI_DEEPSEEK_QUOTA_EXCEEDED') && !centralAssistant.includes('AI_PROVIDER_NOT_CONFIGURED'), 'DeepSeek quota failures are surfaced directly without local or provider fallback');
 assert.match(centralAssistant, /episode structure/, 'the fallback must not mistake a generic media type for programme format');
 assert.match(centralAssistant, /structuredSuggestions\[field\]/, 'missing country, network or format values may be proposed only from explicit source fields');
 assert.match(centralAssistant, /networkIsPlaceholder/, 'generic source placeholders must not block a verified network suggestion');
