@@ -428,7 +428,7 @@ async function requestAI(
   deepSeekApiKey: string,
   userId: string,
   selectedModel = 'deepseek-v4-pro',
-): Promise<{ result: any; provider: string; model: string }> {
+): Promise<{ result: any; provider: string; model: string; providerWarning?: string }> {
   if (!deepSeekApiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
   try {
     const response = await fetch('https://api.deepseek.com/chat/completions', {
