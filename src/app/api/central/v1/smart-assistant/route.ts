@@ -323,111 +323,67 @@ async function buildEvidenceFallback(
   };
 }
 
-type WorkersAIClient = {
-  run: (model: string, input: Record<string, unknown>) => Promise<unknown>;
-};
+function getDeepSeekApiKey(): string {
+  let env: Record<string, unknown> = {};
+  try { env = getCloudflareContext().env as Record<string, unknown>; } catch { /* Node/Render runtime */ }
+  const candidates = [env.DEEPSEEK_API_KEY, env.DEEPSEEK_KEY, process.env.DEEPSEEK_API_KEY, process.env.DEEPSEEK_KEY];
+  const value = candidates.find(candidate => typeof candidate === 'string' && candidate.trim());
+  return typeof value === 'string' ? value.trim() : '';
+}
 
-type ModelConfiguration =
-  | { kind: 'binding'; ai: WorkersAIClient; model: string }
-  | { kind: 'rest'; accountId: string; apiToken: string; model: string };
-
-const DEFAULT_WORKERS_AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-
-function getModelConfiguration(): ModelConfiguration | null {
-  const model = String(process.env.BANKRESANEH_AI_MODEL || DEFAULT_WORKERS_AI_MODEL).trim();
+async function requestModelJson(
+  db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>,
+  userId: string,
+  messages: Array<{ role: 'system' | 'user'; content: string }>,
+) {
+  const apiKey = getDeepSeekApiKey();
+  if (!apiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
+  const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
+  let model = 'deepseek-v4-pro';
   try {
-    const context = getCloudflareContext();
-    const env = context.env as Record<string, unknown>;
-    const ai = env.AI as WorkersAIClient | undefined;
-    if (ai && typeof ai.run === 'function') return { kind: 'binding', ai, model };
-  } catch {
-    // Render/local Node runtimes do not expose a Cloudflare request context.
-  }
-
-  // Optional external-runtime path for Render QA. It uses the same Workers AI
-  // account and free quota; credentials belong in Render secrets, never source.
-  const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
-  const apiToken = String(process.env.CLOUDFLARE_AI_API_TOKEN || '').trim();
-  if (accountId && apiToken) return { kind: 'rest', accountId, apiToken, model };
-  return null;
-}
-
-function parseModelJsonContent(message: unknown) {
-  const raw = typeof message === 'string'
-    ? message.trim()
-    : Array.isArray(message)
-      ? message.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('').trim()
-      : '';
-  if (!raw) throw new Error('AI_PROVIDER_EMPTY_RESPONSE');
-  const jsonText = raw.replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/, '');
-  return JSON.parse(jsonText);
-}
-
-async function requestModelJson(config: ModelConfiguration | null, messages: Array<{ role: 'system' | 'user'; content: string }>) {
-  if (!config) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
-  const requestBody: Record<string, unknown> = {
-    messages,
-    temperature: 0.1,
-    max_tokens: 4500,
-    response_format: { type: 'json_object' },
-  };
-
-  let result: any;
-  if (config.kind === 'binding') {
-    try {
-      result = await config.ai.run(config.model, requestBody);
-    } catch (error) {
-      const details = error instanceof Error ? error.message : String(error);
-      if (/quota|neurons|429|402|payment|billing|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
-      throw error;
-    }
-  } else {
-    const response = await fetch(
-      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(config.accountId)}/ai/run/${config.model.split('/').map((part) => encodeURIComponent(part)).join('/')}`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: 'Bearer ' + config.apiToken,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(60_000),
-        cache: 'no-store',
-      },
-    );
+    const saved = row?.setting_json ? JSON.parse(row.setting_json) : {};
+    if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') model = saved.deepSeekModel;
+  } catch { /* stable default */ }
+  try {
+    const response = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        messages,
+        thinking: { type: 'enabled' },
+        reasoning_effort: model === 'deepseek-v4-pro' ? 'max' : 'high',
+        max_tokens: 4500,
+        response_format: { type: 'json_object' },
+        user_id: String(userId || 'bankresaneh').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120),
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(105_000),
+      cache: 'no-store',
+    });
     if (!response.ok) {
-      const details = await response.text().catch(() => '');
-      console.error('[smart-assistant] Workers AI REST returned HTTP', response.status);
-      if (response.status === 402 || response.status === 429 || /quota|neurons|payment|billing|daily limit/i.test(details)) {
-        throw new Error('AI_QUOTA_EXCEEDED');
-      }
-      throw new Error('AI_PROVIDER_HTTP_' + response.status);
+      const details = (await response.text()).slice(0, 500);
+      const failure = 'HTTP ' + response.status + ' ' + details;
+      console.error('[smart-assistant] DeepSeek request failed', failure.slice(0, 240));
+      if (/HTTP 402|HTTP 429|insufficient[_ ]balance|quota|billing|payment/i.test(failure)) throw new Error('AI_DEEPSEEK_QUOTA_EXCEEDED');
+      if (/HTTP 401|HTTP 403|unauthorized|invalid.*api.?key/i.test(failure)) throw new Error('AI_DEEPSEEK_AUTH_FAILED');
+      throw new Error('AI_DEEPSEEK_UNAVAILABLE');
     }
-    const payload = await response.json() as { result?: unknown; success?: boolean; errors?: unknown[] };
-    if (payload.success === false) {
-      const details = JSON.stringify(payload.errors || []);
-      if (/quota|neurons|402|payment|billing|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
-      throw new Error('AI_PROVIDER_REQUEST_FAILED');
-    }
-    result = payload.result;
+    const payload = await response.json() as any;
+    const responseText = payload?.choices?.[0]?.message?.content;
+    if (typeof responseText !== 'string' || !responseText.trim()) throw new Error('AI_DEEPSEEK_UNAVAILABLE');
+    return {
+      parsed: parseModelJsonContent(responseText),
+      provider: 'deepseek',
+      model: String(payload?.model || model),
+    };
+  } catch (error) {
+    if (error instanceof Error && /^AI_DEEPSEEK_/.test(error.message)) throw error;
+    console.error('[smart-assistant] DeepSeek request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
+    throw new Error('AI_DEEPSEEK_UNAVAILABLE');
   }
-
-  const responseText = typeof result === 'string'
-    ? result
-    : typeof result?.choices?.[0]?.message?.content === 'string'
-      ? result.choices[0].message.content
-      : typeof result?.response === 'string'
-        ? result.response
-        : typeof result?.result?.response === 'string'
-          ? result.result.response
-          : '';
-  return {
-    parsed: parseModelJsonContent(responseText),
-    provider: 'cloudflare-workers-ai',
-    model: config.model,
-  };
 }
+
 
 export async function POST(request: NextRequest) {
   const db = await getCentralDatabase();
@@ -471,7 +427,6 @@ export async function POST(request: NextRequest) {
     // The research review remains available if a legacy database lacks the genre catalogue.
   }
 
-  const config = getModelConfiguration();
   let fallbackInput: { current: Record<string, unknown>; sourceInfo: Record<string, any>; sourceUrl: string; internalCategoryOptions: InternalCategoryOption[] } | null = null;
 
   try {
@@ -487,8 +442,6 @@ export async function POST(request: NextRequest) {
     if (!String(current.name || '').trim() && !String(sourceInfo.title || '').trim()) {
       return NextResponse.json({ error: 'ابتدا نام برنامه یا لینک معتبر منبع را وارد کنید.' }, { status: 400 });
     }
-    if (!config) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
-
     const systemPrompt = [
       'تو دستیار پژوهشی و ارزیاب کیفیت آرشیو تخصصی برنامه‌های تلویزیونی «بانک رسانه» هستی.',
       'وظیفه تو فقط کنترل وجود یا خالی بودن فیلدها نیست؛ باید کیفیت، دقت، جزئیات، سازگاری و کفایت هر فیلد را جداگانه بررسی کنی.',
@@ -516,7 +469,7 @@ export async function POST(request: NextRequest) {
       'descriptionDecision فقط بر اساس ارزیابی descriptionFa تعیین شود: adequate یعنی keep، needs_update همراه پیشنهاد مستند یعنی revise، و unverified یا missing یعنی insufficient_evidence.',
     ].join('\n');
 
-    const modelResult = await requestModelJson(config, [
+    const modelResult = await requestModelJson(db, String(user.id), [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: payload },
     ]);
@@ -844,22 +797,24 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('[smart-assistant] analysis failed', error instanceof Error ? error.message : 'unknown');
     const errorMessage = error instanceof Error ? error.message : '';
-    const code = errorMessage === 'AI_PROVIDER_NOT_CONFIGURED'
-      ? 'AI_PROVIDER_NOT_CONFIGURED'
-      : errorMessage === 'AI_QUOTA_EXCEEDED'
-        ? 'AI_QUOTA_EXCEEDED'
-        : 'AI_ANALYSIS_FAILED';
-    const status = code === 'AI_PROVIDER_NOT_CONFIGURED' ? 503 : code === 'AI_QUOTA_EXCEEDED' ? 429 : 502;
-    if (fallbackInput && ['AI_PROVIDER_NOT_CONFIGURED', 'AI_QUOTA_EXCEEDED', 'AI_INVALID_JSON', 'AI_EMPTY_RESPONSE', 'AI_REQUEST_FAILED', 'AI_CONTEXT_TOO_LARGE'].includes(code)) {
+    const code = ['AI_DEEPSEEK_KEY_MISSING', 'AI_DEEPSEEK_QUOTA_EXCEEDED', 'AI_DEEPSEEK_AUTH_FAILED', 'AI_DEEPSEEK_UNAVAILABLE'].includes(errorMessage)
+      ? errorMessage
+      : 'AI_ANALYSIS_FAILED';
+    const status = code === 'AI_ANALYSIS_FAILED' ? 502 : 503;
+    if (fallbackInput && ['AI_DEEPSEEK_KEY_MISSING', 'AI_DEEPSEEK_QUOTA_EXCEEDED', 'AI_DEEPSEEK_AUTH_FAILED', 'AI_DEEPSEEK_UNAVAILABLE', 'AI_INVALID_JSON', 'AI_EMPTY_RESPONSE', 'AI_REQUEST_FAILED', 'AI_CONTEXT_TOO_LARGE'].includes(code)) {
       const fallback = await buildEvidenceFallback(fallbackInput.current, fallbackInput.sourceInfo, fallbackInput.sourceUrl, fallbackInput.internalCategoryOptions);
       return NextResponse.json(fallback, { headers: { 'Cache-Control': 'no-store' } });
     }
     return NextResponse.json({
-      error: code === 'AI_PROVIDER_NOT_CONFIGURED'
-        ? 'اتصال رایگان Cloudflare Workers AI در این محیط تنظیم نشده است.'
-        : code === 'AI_QUOTA_EXCEEDED'
-          ? 'سهمیه رایگان روزانه هوش مصنوعی به پایان رسیده است؛ پس از بازنشانی سهمیه دوباره تلاش کنید.'
-          : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
+      error: code === 'AI_DEEPSEEK_KEY_MISSING'
+        ? 'کلید DeepSeek در محیط مرکزی تنظیم نشده است؛ هیچ مدل جایگزینی اجرا نشد.'
+        : code === 'AI_DEEPSEEK_QUOTA_EXCEEDED'
+          ? 'اعتبار یا سهمیه DeepSeek کافی نیست؛ هیچ مدل جایگزینی اجرا نشد.'
+          : code === 'AI_DEEPSEEK_AUTH_FAILED'
+            ? 'کلید DeepSeek معتبر نیست یا مجوز دسترسی ندارد؛ هیچ مدل جایگزینی اجرا نشد.'
+            : code === 'AI_DEEPSEEK_UNAVAILABLE'
+              ? 'سرویس DeepSeek پاسخ‌گو نیست؛ طبق تنظیم فعلی هیچ مدل جایگزینی اجرا نمی‌شود.'
+              : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
       code,
     }, { status, headers: { 'Cache-Control': 'no-store' } });
   }
