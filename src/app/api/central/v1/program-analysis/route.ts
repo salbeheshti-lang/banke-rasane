@@ -318,8 +318,8 @@ function resolveCanonicalCategoryProposal(
   if (exactMatches.length === 1) return exactMatches[0].value;
   if (exactMatches.length > 1) return null;
 
-  const hasRealitySignal = /\\b(?:reality tv|reality television|reality show|reality series|reality competition)\\b|ریلیتی|رئالیتی|واقع نما/.test(proposed);
-  const hasCompetitionSignal = /\\b(?:competition|competitive|game show|contest|competition show)\\b|مسابقه|رقابتی/.test(proposed);
+  const hasRealitySignal = /\b(?:reality tv|reality television|reality show|reality series|reality competition)\b|ریلیتی|رئالیتی|واقع نما/.test(proposed);
+  const hasCompetitionSignal = /\b(?:competition|competitive|game show|contest|competition show)\b|مسابقه|رقابتی/.test(proposed);
   // A hybrid reality-competition format is stored under the archive's more
   // specific competition category; the legacy combined label is not a new
   // selectable category.
