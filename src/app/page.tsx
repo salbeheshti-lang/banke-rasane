@@ -5655,6 +5655,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               genres: updated.summary || form.summary || '',
               description: updated.descriptionFa || form.descriptionFa || '',
               topics: [...(updated.topicTags || []), ...(updated.tags || form.tags || [])].slice(0, 16),
+              titleAliases: [info.originalTitle, info.title, updated.name, form.name, lookupName]
+                .filter((value) => typeof value === 'string' && value.trim()).slice(0, 5),
               decorDetails: [updated.style, updated.layout, updated.elements, updated.materials, updated.colors, updated.lighting].filter(Boolean).join(' '),
             },
           }),
@@ -5755,6 +5757,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               }
             } else if (decorKeys.has(field)) {
               if (eligibleForDecor && !String((updated as any)[field] || '').trim()) (updated as any)[field] = normalizePersianDisplay(proposal.proposedValue.trim());
+            } else if (field === 'category') {
+              // The analysis API has already resolved this to one exact, non-legacy
+              // archive category. Fill only an empty category; never replace a
+              // category selected by an editor or stored on an existing programme.
+              if (proposal.confidence === 'high' && !String(updated.category || '').trim()) {
+                updated.category = String(proposal.proposedValue).trim();
+              }
             } else if (['name', 'descriptionFa', 'summary', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'format'].includes(field)) {
               if (!String((updated as any)[field] || '').trim()) (updated as any)[field] = normalizePersianDisplay(proposal.proposedValue.trim());
             }
