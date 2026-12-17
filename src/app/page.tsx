@@ -11499,7 +11499,6 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         </div>
         {balanceLoading && !balance ? <p className="text-sm" style={{ color: '#fcdba5' }}>در حال خواندن موجودی حساب…</p> : null}
         {balance?.error ? <p className="text-sm" style={{ color: '#fcdba5' }}>{balance.error}</p> : null}
-        {balance?.configured === false ? <p className="text-sm" style={{ color: '#fcdba5' }}>کلید DeepSeek برای خواندن موجودی تنظیم نشده است.</p> : null}
         {Array.isArray(balance?.balances) && balance.balances.length ? (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {balance.balances.map((item) => <div key={item.currency} className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.06)' }}>

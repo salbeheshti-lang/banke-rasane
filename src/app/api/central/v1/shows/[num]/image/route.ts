@@ -81,7 +81,9 @@ export async function GET(request: Request, context: Context) {
   const imageKey = String(show.image_key || '').trim();
   if (imageKey) {
     try {
-      const redirect = await mediaResponse(db, imageKey);
+      const mediaPath = imageKey.match(/(?:^|\\/)api\\/media\\/([0-9a-f-]{36})(?:\\/)?(?:[?#].*)?$/i);
+      const bareMediaId = /^[0-9a-f-]{36}$/i.test(imageKey) ? imageKey : '';
+      const redirect = await mediaResponse(db, mediaPath?.[1] || bareMediaId || imageKey);
       if (redirect) return redirect;
     } catch { return fail('دریافت تصویر از فضای رسانه ناموفق بود', 503); }
   }
