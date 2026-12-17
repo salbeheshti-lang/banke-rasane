@@ -45,12 +45,13 @@ assert.doesNotMatch(route, /const DECOR_FIELDS = \[[^\]]*'summary'/, 'the conten
 assert.match(route, /Country of origin.*decorSummary/, 'the model is explicitly told to separate origin country, content synopsis and decor summary');
 assert.ok(route.includes("source.topic === 'decor'") && route.includes("'international_page_metadata'"), 'decor proposals require inspected pages from decor-focused research');
 assert.match(route, /filming location|real estate office|office|property|home/, 'documentary decor evidence includes programme workplaces, homes, properties and filming locations');
-assert.match(route, /تحلیل مستندات متنی.*topic=decor/s, 'decor analysis can use title-matched documentary text independently of images');
-assert.match(route, /خطای پردازش تصویر نباید مانع تحلیل مستندات متنی/, 'visual processing failures must not suppress documentary decor analysis');
-assert.ok(route.includes('با برچسب‌های جداگانه «تحلیل مستندات متنی» و «تحلیل بصری تصاویر»'), 'documentary and visual decor findings must be reported as separate evidence paths');
-assert.match(route, /decorFieldEvidencePatterns/, 'specific decor field proposals require field-matched documentary evidence');
+assert.match(route, /تحلیل دکور فقط و فقط از تحلیل بصری تصاویر تأییدشده/, 'decor analysis must use verified image observations only');
+assert.match(route, /منابع IMDb، Wikipedia و منابع رسمی برای شناخت هویت و مشخصات برنامه هستند، نه برای اثبات/, 'text sources establish programme identity but cannot prove physical decor features');
+assert.ok(route.includes('imageNumbers') && route.includes('decorImageAssessments') && route.includes('sharedEvidenceTokens'), 'each actionable decor field proposal must cite specific verified image numbers and overlap the visual evidence');
+assert.match(route, /decorFieldEvidencePatterns/);
+assert.ok(route.includes('imageNumbers') && route.includes('sharedEvidenceTokens'), 'specific decor field proposals require field-matched visual evidence and image references');
 assert.ok(route.includes('const decorEvidenceTextPattern = /\\b(?:'), 'English decor evidence terms use actual regex word boundaries');
-assert.match(route, /const hasDecorEvidence = decorSourceEvidence \|\| decorImageEvidence/, 'decor analysis requires independent source evidence or a successfully inspected gallery image');
+assert.match(route, /const hasDecorEvidence = decorImageEvidence/, 'decor analysis requires a successfully inspected and verified gallery image');
 assert.ok(route.includes("@cf/moondream/moondream3.1-9B-A2B") && route.includes('ai.binding.run(VISION_MODEL') && route.includes("task: 'query'"), 'decor photos are sent to a real Cloudflare Workers AI vision model');
 assert.ok(route.includes('resolveDecorImageInput') && route.includes('media_objects') && route.includes('presignB2'), 'vision analysis resolves only authenticated central media IDs or validated image data URLs');
 assert.ok(route.includes("task: 'caption'") && route.includes('caption_length: \'long\''), 'an empty visual query response gets one dedicated long-caption fallback');
