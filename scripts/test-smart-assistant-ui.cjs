@@ -20,9 +20,10 @@ assert.match(page, /decorSearchRequested: info\?\.decorSearchRequested === true/
 assert.match(page, /const lookupCandidate = String\(form\.imdb \|\| form\.wikipedia \|\| fetchUrl/, 'the selected programme source must be resolved from IMDb/Wikipedia before a generic URL');
 assert.match(page, /const isImageUrl =/, 'poster and cover URLs must be excluded from programme research');
 assert.match(page, /bankresaneh_program_analysis_cache_/, 'successful analysis results must be cached locally to avoid repeat model calls');
+assert.match(page, /cached.result.provider === 'deepseek'/, 'a previous Llama response must never be reused as a DeepSeek analysis');
 assert.match(page, /sourceInfo: sourceInfo \|\| undefined/, 'programme analysis must receive validated research context');
 assert.match(page, /researchVersion: 'documentary-decor-v4-production-design-sources'/, 'old source bundles are refreshed to fetch documentary decor evidence and licensing metadata');
-assert.match(page, /promptVersion: 'independent-field-research-v6-workers-ai-license-aware-decor'/, 'provider and licensing changes must invalidate stale cached audits');
+assert.match(page, /promptVersion: 'deepseek-primary-field-research-v7-cache-provider-isolated'/, 'provider and licensing changes must invalidate stale cached audits');
 assert.match(page, /programAnalysisPreview\.proposedFields/, 'the preview must display independent field proposals');
 assert.match(page, /applyProgramAnalysisSection/, 'field proposals must be applied through an explicit per-section user action');
 assert.match(page, /sectionFields: Record<typeof section, string\[\]\>/, 'each section apply action must be restricted to its corresponding form fields');
