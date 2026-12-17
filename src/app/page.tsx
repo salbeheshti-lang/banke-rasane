@@ -8591,26 +8591,6 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       })
     : undefined;
   const directVideoUrl = directVideoReference ? resolveMediaReference(directVideoReference) : undefined;
-  const directProgramImageReference = shows.length === 1
-    ? (() => {
-        const show = shows[0] as any;
-        const rawProgramImages = show.programImages ?? show.program_images ?? show.programImage ?? show.program_image;
-        let programImages: unknown[] = Array.isArray(rawProgramImages) ? rawProgramImages : [];
-        if (!programImages.length && typeof rawProgramImages === 'string') {
-          try { const parsed = JSON.parse(rawProgramImages); programImages = Array.isArray(parsed) ? parsed : [rawProgramImages]; }
-          catch { programImages = [rawProgramImages]; }
-        }
-        const isImageReference = (image: unknown): image is string => typeof image === 'string'
-          && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image));
-        const decorImages = Array.isArray(show.images) ? show.images : [];
-        return (selectedCoverImageReference && isImageReference(selectedCoverImageReference) ? selectedCoverImageReference : undefined)
-          || decorImages.find(isImageReference)
-          || programImages.find(isImageReference)
-          || ((show.hasImage === true || show.has_image === 1 || (show.hasImage === undefined && (show.imageSource || show.image_source)))
-            ? getShowImageUrl(show.num, show.imageSource || show.image_source || '0') : undefined);
-      })()
-    : undefined;
-  const directProgramImageUrl = directProgramImageReference ? resolveMediaReference(directProgramImageReference) : undefined;
   const programCoverOptions = useMemo(() => {
     if (shows.length !== 1) return [];
     const show = shows[0] as any;
@@ -8627,9 +8607,29 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     ];
     return options.filter((item, index) => options.findIndex(candidate => candidate.reference === item.reference) === index);
   }, [shows]);
-  useEffect(() => {
-    setSelectedCoverImageReference(programCoverOptions[0]?.reference || '');
-  }, [shows[0]?.num, programCoverOptions]);
+  const effectiveCoverImageReference = programCoverOptions.some(item => item.reference === selectedCoverImageReference)
+    ? selectedCoverImageReference
+    : (programCoverOptions[0]?.reference || '');
+  const directProgramImageReference = shows.length === 1
+    ? (() => {
+        const show = shows[0] as any;
+        const rawProgramImages = show.programImages ?? show.program_images ?? show.programImage ?? show.program_image;
+        let programImages: unknown[] = Array.isArray(rawProgramImages) ? rawProgramImages : [];
+        if (!programImages.length && typeof rawProgramImages === 'string') {
+          try { const parsed = JSON.parse(rawProgramImages); programImages = Array.isArray(parsed) ? parsed : [rawProgramImages]; }
+          catch { programImages = [rawProgramImages]; }
+        }
+        const isImageReference = (image: unknown): image is string => typeof image === 'string'
+          && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image));
+        const decorImages = Array.isArray(show.images) ? show.images : [];
+        return (effectiveCoverImageReference && isImageReference(effectiveCoverImageReference) ? effectiveCoverImageReference : undefined)
+          || decorImages.find(isImageReference)
+          || programImages.find(isImageReference)
+          || ((show.hasImage === true || show.has_image === 1 || (show.hasImage === undefined && (show.imageSource || show.image_source)))
+            ? getShowImageUrl(show.num, show.imageSource || show.image_source || '0') : undefined);
+      })()
+    : undefined;
+  const directProgramImageUrl = directProgramImageReference ? resolveMediaReference(directProgramImageReference) : undefined;
 
   const directProgramName = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
   const directProgramLogoUrl = shows.length === 1 && typeof shows[0].programLogo === 'string'
@@ -8712,7 +8712,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [directProgramImageUrl, directProgramLogoUrl, directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, shows[0]?.imageUpdatedAt, organizationLogoPreviewUrl, selectedCoverImageReference]);
+  }, [directProgramImageUrl, directProgramLogoUrl, directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, shows[0]?.imageUpdatedAt, organizationLogoPreviewUrl, effectiveCoverImageReference]);
 
   // One post = one caption. The counter warns the operator when an edited
   // caption exceeds the platform limit: at send time the route shortens it
@@ -8740,7 +8740,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       const res = await fetch(usesCentralApi() ? '/api/central/v1/social-bot/publish' : '/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform: selectedPlatformId, destination: effectiveDestination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num), ...(selectedCoverImageReference ? { coverImageReference: selectedCoverImageReference } : {}) }),
+        body: JSON.stringify({ platform: selectedPlatformId, destination: effectiveDestination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num), ...(effectiveCoverImageReference ? { coverImageReference: effectiveCoverImageReference } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.ok) {
@@ -8956,7 +8956,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {programCoverOptions.map((item) => (
                       <button key={item.reference} type="button" onClick={() => setSelectedCoverImageReference(item.reference)}
-                        aria-pressed={selectedCoverImageReference === item.reference}
+                        aria-pressed={effectiveCoverImageReference === item.reference}
                         className="rounded-lg overflow-hidden text-right"
                         style={{ border: selectedCoverImageReference === item.reference ? '2px solid #D6AE52' : '1px solid rgba(255,255,255,0.18)', background: 'rgba(0,0,0,0.22)', padding: 3 }}>
                         <img src={resolveMediaReference(item.reference)} alt={item.label}
