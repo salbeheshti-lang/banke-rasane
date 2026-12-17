@@ -5534,7 +5534,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             category: form.category || '',
             genres: form.summary || '',
             description: form.descriptionFa || '',
-            topics: [...(form.topicTags || []), ...(form.purposeTags || []), ...(form.featureTags || [])].slice(0, 12),
+            topics: [...(form.topicTags || []), ...(form.purposeTags || []), ...(form.featureTags || []), ...(form.tags || [])].slice(0, 16),
+            decorDetails: [form.style, form.layout, form.elements, form.materials, form.colors, form.lighting].filter(Boolean).join(' '),
           },
         }),
       });
@@ -8237,13 +8238,13 @@ function TagsEditor({ tags, onChange, presetTags }: {
   return (
     <div className="p-4 rounded-xl" style={{ background: 'rgba(124, 58, 237, 0.06)', border: '1px solid rgba(124, 58, 237, 0.2)' }}>
       <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>
-        🏷 برچسب‌ها
+        🏷 برچسب‌های اختیاری آرشیو
         <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
           ({tags.length.toLocaleString('fa-IR')} برچسب)
         </span>
       </h4>
       <p className="text-xs mb-3" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-        برچسب‌ها را با کاما (، یا ,) جدا کنید — مثلاً: مدرن، گرم، چوبی
+        این برچسب‌ها فقط برای دسته‌بندی دستی آرشیو هستند؛ برای جست‌وجوی خودکار تصویر دکور لازم نیست چیزی وارد کنید. موتور جست‌وجو از نام برنامه و اطلاعات موجود فرم استفاده می‌کند.
       </p>
 
       {/* Comma-separated input + Add button */}

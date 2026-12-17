@@ -500,7 +500,7 @@ function isReusableDecorLicense(license: string, licenseUrl: string): boolean {
 
 function buildDecorSearchHints(context: Record<string, any> = {}): string[] {
   const identity = [
-    context.format, context.category, context.genres, context.description,
+    context.format, context.category, context.genres, context.description, context.decorDetails,
     ...(Array.isArray(context.topics) ? context.topics : []),
   ].map((value) => String(value || '').slice(0, 500)).join(' ');
   const hints: string[] = [];
@@ -522,6 +522,8 @@ function buildDecorSearchHints(context: Record<string, any> = {}): string[] {
     .map((value: unknown) => cleanQuery(String(value || '')).slice(0, 70))
     .filter(Boolean).slice(0, 4);
   if (topics.length) hints.push(topics.join(' ') + ' television studio set design');
+  const decorDetails = cleanQuery(String(context.decorDetails || '')).slice(0, 160);
+  if (decorDetails) hints.push(decorDetails + ' television set decor interior design');
   if (!hints.length) hints.push('television programme studio set design', 'broadcast studio interior production design');
   return [...new Set(hints)].slice(0, 4);
 }
@@ -563,7 +565,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // establishes the programme and a visible set/location context. Final
   // gallery insertion still requires visual classification or human approval.
 
-  for (const suffix of [...searchHints.slice(0, 2), 'television studio set', 'stage set decor', 'studio interior']) {
+  for (const suffix of [...searchHints.slice(0, 2), 'studio interior']) {
     try {
       const endpoint = 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=30&gsrsearch=' +
         encodeURIComponent(query + ' ' + suffix) +
@@ -621,9 +623,6 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       '"' + query + '" behind the scenes production design set designer',
       '"' + query + '" production designer studio interior set photography',
       query + ' television studio set design wide shot',
-      query + ' production design interior set designer photos',
-      query + ' filming location interior rooms hall library',
-      query + ' behind the scenes stage studio decor photography',
       '"' + query + '" site:architecturaldigest.com OR site:rts.org.uk studio set design',
       '"' + query + '" site:aputure.com lighting designer television set',
       '"' + query + '" site:housebeautiful.com OR site:goodhomesmagazine.com OR site:graziadaily.co.uk decor set',
@@ -1536,8 +1535,9 @@ export async function POST(request: NextRequest) {
       genres: String(rawDecorSearchContext.genres || '').slice(0, 240),
       description: String(rawDecorSearchContext.description || '').slice(0, 700),
       topics: Array.isArray(rawDecorSearchContext.topics)
-        ? rawDecorSearchContext.topics.slice(0, 12).map((value: unknown) => String(value || '').slice(0, 80)).filter(Boolean)
+        ? rawDecorSearchContext.topics.slice(0, 16).map((value: unknown) => String(value || '').slice(0, 80)).filter(Boolean)
         : [],
+      decorDetails: String(rawDecorSearchContext.decorDetails || '').slice(0, 400),
     };
     const isDecor = typeof explicitIsDecor === 'boolean'
       ? explicitIsDecor
