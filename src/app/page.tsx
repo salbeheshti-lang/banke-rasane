@@ -5664,6 +5664,19 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (decorResponse.ok && decorData.info) {
           Object.assign(info, decorData.info);
           const candidates = Array.isArray(decorData.info.decorImages) ? decorData.info.decorImages : [];
+          const validCandidates = candidates
+            .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+            .map((item: any) => ({
+              url: item.url,
+              sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+              description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+              licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
+              license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
+              licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
+              creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
+              date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
+            }));
+          setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new') + ':' + String(updated.name || form.name || ''), items: validCandidates });
           if (!info.research || typeof info.research !== 'object') info.research = { sources: [], facts: {} };
           if (!Array.isArray(info.research.sources)) info.research.sources = [];
           for (const [index, item] of candidates.entries()) {
@@ -5894,7 +5907,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
           date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
         }));
-      setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new') + ':' + String(updated.name || form.name || ''), items: validDecorCandidates });
+      if (validDecorCandidates.length) setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new') + ':' + String(updated.name || form.name || ''), items: validDecorCandidates });
       if (validDecorCandidates.length && !imageFailure) {
         imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ در صف بررسی گالری دکور قرار گرفتند و تا تأیید بینایی یا تأیید دستی وارد گالری نمی‌شوند.';
       }
@@ -5904,7 +5917,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       } else if (info.titleMismatch) {
         showToast(`لینک IMDb مربوط به «${info.detectedTitle}» است؛ عنوان «${info.title}» حفظ شد و تصویر از منبع رسمی دریافت شد.`);
       } else if (canAnalyzeDecor(updated) && !Array.isArray(info.decorImages) && !info.decorImage) {
-        showToast('عکس دکور قابل‌استناد پیدا نشد؛ اما در تحلیل برنامه، محیط‌ها و لوکیشن‌های مستندشده نیز جداگانه بررسی می‌شوند.');
+        showToast('اطلاعات اصلی سریع وارد شد؛ جست‌وجوی تصاویر دکور در پس‌زمینه ادامه دارد.');
       } else {
         showToast(t('add.autoFetchSuccess'));
       }
