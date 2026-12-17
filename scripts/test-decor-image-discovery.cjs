@@ -115,7 +115,7 @@ assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must
 assert.ok(discovery.includes('/images/search'), 'decor discovery must query image search, not only page-share posters');
 assert.ok(discovery.includes('metadata.murl'), 'image search must use the actual image URL');
 assert.ok(discovery.includes('metadata.purl'), 'image search must retain the publisher/source page URL');
-assert.ok(route.includes('official broadcaster channel network country of origin'), 'programme research must target official network and origin evidence');
+assert.ok(route.includes('official broadcaster channel network streaming platform') && route.includes('production company distributor country of origin network'), 'programme research must target official network, streaming platform and country-of-origin evidence');
 assert.ok(route.includes('episode format recurring segments programme structure'), 'programme research must target format and episode-structure evidence');
 assert.ok(route.includes('studio interior set materials colors audience seating capacity'), 'programme research must target studio and capacity evidence');
 assert.ok(route.includes("item.topic === 'decor'") && route.includes("item.topic === 'format'") && route.includes('.slice(0, 12)'), 'format and decor search leads must be prioritized for page inspection instead of only taking the first general results');
