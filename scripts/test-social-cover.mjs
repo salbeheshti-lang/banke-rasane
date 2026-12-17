@@ -165,8 +165,10 @@ assert(publishRouteSource.includes('new URL(request.url).origin') && !publishRou
 assert(publishRouteSource.includes('catch { artwork = null; }') &&
   publishRouteSource.includes('const hasArtwork = Boolean(artworkData)') &&
   publishRouteSource.includes("!hasArtwork ? <div") &&
-  publishRouteSource.includes("const title = String(show.name || 'برنامه منتخب')"),
-  'temporary B2 artwork retrieval failures must fall back to the official branded cover with the programme name instead of aborting publication');
+  publishRouteSource.includes("const title = String(show.name || 'برنامه منتخب')") &&
+  publishRouteSource.includes('programme_artwork_unavailable') &&
+  publishRouteSource.includes('if (!artwork && !decorIncluded)'),
+  'a truly image-less programme gets the branded title fallback, but broken stored programme artwork fails closed and decor images never replace the programme cover');
 assert(publishRouteSource.includes("detail=' + errorDetail") &&
   publishRouteSource.includes("replace(/https?:\\/\\/\\S+/gi, '[url]')"),
   'cover failures must record a sanitized technical reason without leaking signed URLs or bot tokens');
