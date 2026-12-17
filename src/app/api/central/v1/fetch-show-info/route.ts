@@ -1291,8 +1291,8 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           const parsed = new URL(resultUrl);
           if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return null;
           const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
-          const officialResult = queryIndex === 3 && isOfficialDomain(domain);
-          if (queryIndex === 3 && !officialResult) return null;
+          const officialResult = queryIndex === 6 && isOfficialDomain(domain);
+          if (queryIndex === 6 && !officialResult) return null;
           // Iranian domains are excluded unconditionally, including broadcaster/official-domain matches.
           if (domain === 'ir' || domain.endsWith('.ir') || excludedDomainsForResearch(domain)) return null;
           const normalizedEvidence = normalizeTitle(resultTitle + ' ' + snippet);
