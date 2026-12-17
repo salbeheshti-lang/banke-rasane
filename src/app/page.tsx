@@ -5293,8 +5293,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   } | null>(null);
 
   const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
-  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<Array<{ url: string; sourceUrl?: string; description?: string }>>([]);
-  useEffect(() => { setDiscoveredDecorCandidates([]); }, [editingShow?.num]);
+  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string }> } | null>(null);
   const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
 
 
@@ -5670,13 +5669,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const decorCandidates = Array.isArray(info.decorImages)
         ? info.decorImages
         : (info.decorImage ? [{ url: info.decorImage }] : []);
-      if (decorCandidates.length) {
-        setDiscoveredDecorCandidates(decorCandidates
-          .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
-          .map((item: any) => ({ url: item.url, sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '', description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '' })));
-        if (!imageFailure) {
-          imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ در صف بررسی گالری دکور قرار گرفتند و تا تأیید بینایی یا تأیید دستی وارد گالری نمی‌شوند.';
-        }
+      const validDecorCandidates = decorCandidates
+        .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+        .map((item: any) => ({ url: item.url, sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '', description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '' }));
+      setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new'), items: validDecorCandidates });
+      if (validDecorCandidates.length && !imageFailure) {
+        imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ در صف بررسی گالری دکور قرار گرفتند و تا تأیید بینایی یا تأیید دستی وارد گالری نمی‌شوند.';
       }
 
       if (imageFailure) {
@@ -6483,10 +6481,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         {/* Multi-image upload section — up to 8 images per show */}
         <ImageGalleryEditor
-          key={editingShow?.num ?? 'new'}
+          key={String(editingShow?.num ?? 'new') + ':' + String(form.name || '') + ':' + (discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') ? discoveredDecorCandidates.items.map((item) => item.url).join('|') : '')}
           title="تصاویر دکور و استودیو"
           imageKind="decor"
-          discoveredCandidates={discoveredDecorCandidates}
+          discoveredCandidates={discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') ? discoveredDecorCandidates.items : []}
           images={form.images || []}
           onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
           programLogo={form.programLogo || ''}
@@ -6760,24 +6758,8 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [urlInput, setUrlInput] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
-  const [pendingCandidates, setPendingCandidates] = useState<Array<{ url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; status?: string; label?: string; details?: string }>>([]);
+  const [pendingCandidates, setPendingCandidates] = useState<Array<{ url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; status?: string; label?: string; details?: string }>>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ url: item.url, sourceUrl: item.sourceUrl, sourceDescription: item.description, discovered: true, status: 'pending', label: 'نیازمند بررسی' })).slice(0, 24) : []);
   const [checkingCandidate, setCheckingCandidate] = useState('');
-  const previousShowNameRef = useRef(showName);
-  useEffect(() => {
-    if (previousShowNameRef.current !== showName) {
-      previousShowNameRef.current = showName;
-      setPendingCandidates([]);
-    }
-  }, [showName]);
-  useEffect(() => {
-    if (imageKind !== 'decor' || !discoveredCandidates.length) return;
-    setPendingCandidates((previous) => {
-      const known = new Set(previous.map((item) => item.url));
-      const incoming = discoveredCandidates.filter((item) => item && typeof item.url === 'string' && !known.has(item.url))
-        .map((item) => ({ url: item.url, sourceUrl: item.sourceUrl, sourceDescription: item.description, discovered: true, status: 'pending', label: 'نیازمند بررسی' }));
-      return [...previous, ...incoming].slice(0, 24);
-    });
-  }, [discoveredCandidates, imageKind]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Keep a ref to the latest images array so async FileReader callbacks always see current state
   const imagesRef = useRef<string[]>(images);
