@@ -90,9 +90,9 @@ assert.ok(route.includes('ساختار منسجم') && route.includes('!hasEpiso
 assert.match(page, /applyProgramAnalysisSection\s*=\s*\(section:\s*'content'\s*\|\s*'format'\s*\|\s*'decor'/, 'analysis can be applied independently by report section');
 assert.ok(page.includes('decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : []') && page.includes('categoryOptions,'), 'the analysis request sends up to eight actual gallery references and current archive category options');
 assert.ok(page.includes('genres.filter') && page.includes('normalizeComparableText(cleanReportCategory(proposedValue))') && page.includes('matchingGenres.length === 1 ? matchingGenres[0] : null') && page.includes('matchingGenre.nameFa'), 'applying a category proposal selects one unique existing genre through its canonical name or aliases');
-assert.match(page, /content:\s*\['name',\s*'descriptionFa',\s*'category',\s*'source',\s*'country'\]/, 'content analysis maps only to related archive fields');
+assert.match(page, /content:\s*\['name',\s*'descriptionFa',\s*'summary',\s*'category',\s*'source',\s*'country',\s*'releaseYear',\s*'runtime',\s*'broadcastStatus'\]/, 'content analysis maps only to related archive fields');
 assert.match(page, /format:\s*\['format'\]/, 'format analysis maps only to the programme format field');
-assert.match(page, /decor:\s*\['style',\s*'layout',\s*'elements',\s*'materials',\s*'colors',\s*'summary',\s*'operationalCapacity'\]/, 'decor analysis maps only to decor fields');
+assert.match(page, /decor:\s*\['style',\s*'layout',\s*'elements',\s*'colors',\s*'decorSummary'\]/, 'decor analysis maps only to decor fields');
 assert.match(page, /اعمال پیشنهادهای بخش محتوایی به فیلدهای مربوط/, 'content section has its own apply action');
 assert.match(page, /اعمال پیشنهاد ساختار به فیلد مربوط/, 'format section has its own apply action');
 assert.match(page, /اعمال پیشنهادهای دکور به فیلدهای مربوط/, 'decor section has its own apply action');
