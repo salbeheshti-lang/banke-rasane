@@ -1806,7 +1806,7 @@ const server = Bun.serve({
           }
           // If a preferred programme-image reference is stale or cannot be decoded,
           // still try the persisted binary artwork before generating the fallback cover.
-          if (!imageBytes && show.image_data) {
+          if (!imageBytes && show.image_data?.length > 0) {
             imageBytes = Buffer.from(show.image_data);
             imageMime = String(show.image_mime || 'image/jpeg');
             if (imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
@@ -1815,7 +1815,7 @@ const server = Bun.serve({
 
           // A saved programme image reference must never silently turn into the
           // no-image template. Stop publication when all saved references fail.
-          if (!imageBytes && (imageCandidates.length > 0 || Boolean(show.image_data))) {
+          if (!imageBytes && (imageCandidates.length > 0 || Boolean(show.image_data?.length))) {
             publishStage = 'resolve-programme-artwork';
             markAuditFailure('saved programme artwork could not be loaded; no-image fallback refused');
             return json({ error: 'تصویر ثبت‌شدهٔ برنامه دریافت نشد؛ برای جلوگیری از ارسال کاور اشتباه، انتشار متوقف شد' }, 502, req);
