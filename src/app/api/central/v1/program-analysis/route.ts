@@ -57,7 +57,7 @@ type DecorAnalysisDatabase = NonNullable<Awaited<ReturnType<typeof getCentralDat
 
 async function resolveDecorImageInput(reference: string, db: DecorAnalysisDatabase): Promise<string | null> {
   const value = reference.trim();
-  const dataUrl = value.match(/^data:(image\/(?:jpeg|png|webp|gif|avif));base64,([A-Za-z0-9+/=\r\n]+)$/i);
+  const dataUrl = value.match(/^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/i);
   if (dataUrl) {
     const payload = dataUrl[2].replace(/\s/g, '');
     if (payload.length > 12 * 1024 * 1024) return null;
@@ -71,12 +71,12 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
   const media = await db.prepare(
     "SELECT object_key, mime_type, size_bytes FROM media_objects WHERE id = ? AND media_type IN ('images','image') AND deleted_at IS NULL LIMIT 1",
   ).bind(mediaId).first<{ object_key: string; mime_type: string; size_bytes: number }>();
-  if (!media || !/^image\/(?:jpeg|png|webp|gif|avif)$/i.test(media.mime_type) ||
+  if (!media || !/^image\/(?:jpeg|png|webp|gif)$/i.test(media.mime_type) ||
       !Number.isSafeInteger(Number(media.size_bytes)) || Number(media.size_bytes) < 1 ||
       Number(media.size_bytes) > 20 * 1024 * 1024) return null;
-  // Fetch the signed B2 object inside this Worker and pass image bytes to
-  // Moondream. Passing a presigned URL directly is unreliable because the
-  // model-side fetcher may not be able to access short-lived private URLs.
+  // Fetch the signed B2 object inside this Worker and pass supported image bytes
+  // as a base64 data URL to DeepSeek Flash Vision. The private B2 URL itself is
+  // never exposed to the external model.
   const signedUrl = await presignB2('GET', media.object_key, '', '', 300);
   const response = await fetch(signedUrl, {
     method: 'GET',
@@ -85,7 +85,7 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
   });
   if (!response.ok) return null;
   const responseType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-  if (!/^image\/(?:jpeg|png|webp|gif|avif)$/.test(responseType)) return null;
+  if (!/^image\/(?:jpeg|png|webp|gif)$/.test(responseType)) return null;
   const declaredLength = Number(response.headers.get('content-length') || 0);
   if (declaredLength > 9 * 1024 * 1024) return null;
   const bytes = new Uint8Array(await response.arrayBuffer());
