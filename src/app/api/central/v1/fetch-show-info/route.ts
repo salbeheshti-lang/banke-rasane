@@ -919,7 +919,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   const queryKey = normalizeKey(query);
   let officialSiteUrl = '';
   let officialSiteDomain = '';
-  const knownOfficialDomains = ['bbc.co.uk', 'itv.com', 'channel4.com', 'channel5.com', 'sky.com', 'abc.com', 'cbs.com', 'nbc.com', 'fox.com', 'netflix.com', 'primevideo.com', 'amazon.com', 'disneyplus.com', 'hulu.com', 'tv3.ir', 'irib.ir', 'tv1.ir', 'tv2.ir', 'tv4.ir', 'tv5.ir', 'telewebion.com', 'ifilmtv.ir'];
+  const knownOfficialDomains = ['bbc.co.uk', 'itv.com', 'channel4.com', 'channel5.com', 'sky.com', 'abc.com', 'cbs.com', 'nbc.com', 'fox.com', 'netflix.com', 'primevideo.com', 'amazon.com', 'disneyplus.com', 'hulu.com'];
   const isOfficialDomain = (domain: string) => !!domain && (
     (!!officialSiteDomain && (domain === officialSiteDomain || domain.endsWith('.' + officialSiteDomain))) ||
     knownOfficialDomains.some(known => domain === known || domain.endsWith('.' + known))
@@ -1239,12 +1239,16 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   // are intentionally excluded: the archive owner asked for independent
   // foreign references rather than domestic broadcaster sources.
   const webQueries = [
-    `"${query}" television programme TV show series`,
+    `"${query}" television programme TV show series overview`,
     `"${query}" site:imdb.com/title OR site:thetvdb.com OR site:tvmaze.com OR site:themoviedb.org`,
-    `"${query}" television cast episodes release date review`,
-    `"${query}" official broadcaster channel network country of origin`,
-    `"${query}" synopsis themes genre subject matter`,
+    `"${query}" cast actors presenters hosts directors producers`,
+    `"${query}" premiere year first aired final season episodes`,
+    `"${query}" episode runtime duration broadcast status ongoing cancelled ended`,
+    `"${query}" synopsis themes subject matter genre topics`,
+    `"${query}" official broadcaster channel network streaming platform`,
     `"${query}" episode format recurring segments programme structure`,
+    `"${query}" production company distributor country of origin network`,
+    `"${query}" interview creator host presenter director production background`,
     `"${query}" television studio set design stage decor audience`,
     `"${query}" studio interior set materials colors audience seating capacity`,
     `"${query}" filming locations office workplace homes houses properties interiors`,
@@ -1256,13 +1260,13 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     `"${query}" site:housebeautiful.com decor set interior filming location`,
     `"${query}" site:goodhomesmagazine.com decor set interior`,
     `"${query}" site:graziadaily.co.uk set decor interior design`,
-    ...(/\\btraitors?\\b/i.test(query) ? [
+    ...(/\btraitors?\b/i.test(query) ? [
       '"The Traitors" Ardross Castle interiors set design',
       '"The Traitors" round table room library hall set',
     ] : []),
   ];
   const webResults = await Promise.all(webQueries.map(async (searchQuery, queryIndex) => {
-    const researchTopic = queryIndex === 3 ? 'official' : queryIndex === 5 ? 'format' : queryIndex >= 6 ? 'decor' : 'general';
+    const researchTopic = queryIndex === 6 ? 'official' : queryIndex === 7 ? 'format' : queryIndex >= 10 ? 'decor' : 'general';
     try {
       const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(searchQuery);
       const response = await fetchRetry(endpoint, {
@@ -1287,9 +1291,10 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           const parsed = new URL(resultUrl);
           if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return null;
           const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
-          const officialResult = queryIndex === 3 && isOfficialDomain(domain);
-          if (queryIndex === 3 && !officialResult) return null;
-          if ((domain === 'ir' || domain.endsWith('.ir') || excludedDomainsForResearch(domain)) && !officialResult) return null;
+          const officialResult = queryIndex === 6 && isOfficialDomain(domain);
+          if (queryIndex === 6 && !officialResult) return null;
+          // Iranian domains are excluded unconditionally, including broadcaster/official-domain matches.
+          if (domain === 'ir' || domain.endsWith('.ir') || excludedDomainsForResearch(domain)) return null;
           const normalizedEvidence = normalizeTitle(resultTitle + ' ' + snippet);
           if (!hasTitleMatch(normalizedEvidence)) return null;
           return {
@@ -1362,17 +1367,19 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   }));
   for (const page of inspectedPages) if (page) pushSource(page);
 
-  // Prefer sources whose page metadata was actually read over search-result
-  // snippets. This keeps the strongest evidence inside the assistant payload.
+  // Fill programme identity/content fields first. Decor research is a separate
+  // workflow and must not crowd cast, year, runtime, network, synopsis or format
+  // evidence out of the bounded assistant payload.
   const orderedSources = [
-    ...sources.filter(source => source.topic === 'decor' && source.type !== 'international_web_search'),
-    ...sources.filter(source => source.topic === 'format' && source.type !== 'international_web_search'),
+    ...sources.filter(source => source.topic !== 'decor' && source.type !== 'international_web_search' && source.type !== 'official_broadcaster_search'),
     ...sources.filter(source => source.topic === 'official' && source.type !== 'official_broadcaster_search'),
-    ...sources.filter(source => source.type !== 'international_web_search' && source.topic !== 'official'),
-    ...sources.filter(source => source.topic === 'decor' && source.type === 'international_web_search'),
-    ...sources.filter(source => source.topic === 'format' && source.type === 'international_web_search'),
-    ...sources.filter(source => source.topic === 'official' && source.type === 'official_broadcaster_search'),
+    ...sources.filter(source => source.topic === 'format' && source.type !== 'international_web_search'),
+    ...sources.filter(source => source.topic === 'general' && source.type !== 'international_web_search'),
     ...sources.filter(source => source.type === 'international_web_search' && source.topic === 'general'),
+    ...sources.filter(source => source.type === 'official_broadcaster_search'),
+    ...sources.filter(source => source.topic === 'format' && source.type === 'international_web_search'),
+    ...sources.filter(source => source.topic === 'decor' && source.type !== 'international_web_search'),
+    ...sources.filter(source => source.topic === 'decor' && source.type === 'international_web_search'),
   ];
   const prioritizedSources: any[] = [];
   const prioritizedUrls = new Set<string>();
@@ -1384,7 +1391,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
   facts.webSearchCount = String(sources.filter(source => ['international_web_search', 'ai_web_search'].includes(source.type)).length);
   facts.webSearchProvider = 'Bing RSS + TVmaze + Wikipedia + Wikidata';
   facts.researchScope = 'international_external_sources_only';
-  return { sources: prioritizedSources.slice(0, 14), facts };
+  return { sources: prioritizedSources.slice(0, 18), facts };
 }
 
 async function fetchCommonsFileDetails(fileTitle: string): Promise<{ image: string; sourceUrl: string; description: string; artist: string; date: string; license: string } | null> {

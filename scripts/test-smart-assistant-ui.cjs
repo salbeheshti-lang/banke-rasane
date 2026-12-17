@@ -14,7 +14,7 @@ assert.doesNotMatch(page, /handleSmartAssistant|smartAssistantPreview|smartAssis
 assert.match(page, /onClick=\{handleProgramAnalysis\}/, 'the unified assistant must run the full programme analysis');
 assert.match(page, /buildAssistantSourceInfo\(info, sourceUrl \|\| lookupName\)/, 'metadata research sources must be retained for both URL and programme-name lookups');
 assert.match(page, /sourcePriority: Record<string, number>/, 'structured programme evidence must be prioritized over search snippets');
-assert.match(page, /rankedSources\.slice\(0, 14\)/, 'the unified analysis must retain a wider evidence bundle, including specialist format and decor sources');
+assert.match(page, /rankedSources\.slice\(0, 18\)/, 'the unified analysis must retain a wider evidence bundle, including specialist format and decor sources');
 assert.match(page, /source\?\.topic === 'decor'/, 'decor research must be prioritized before generic snippets');
 assert.match(page, /source\?\.topic === 'format'/, 'format research must be prioritized before generic snippets');
 assert.match(page, /decorSearchRequested: info\?\.decorSearchRequested === true/, 'the source context must remember whether decor discovery actually ran');
@@ -24,10 +24,8 @@ assert.match(page, /bankresaneh_program_analysis_cache_/, 'successful analysis r
 assert.match(page, /cached.result.provider === 'deepseek'/, 'a previous Llama response must never be reused as a DeepSeek analysis');
 assert.match(page, /sourceInfo: sourceInfo \|\| undefined/, 'programme analysis must receive validated research context');
 assert.match(page, /researchVersion: 'documentary-decor-v4-production-design-sources'/, 'old source bundles are refreshed to fetch documentary decor evidence and licensing metadata');
-assert.match(page, /promptVersion: 'deepseek-primary-field-research-v9-complete-form-metadata'/, 'complete programme form metadata and prompt changes must invalidate stale cached audits');
+assert.match(page, /promptVersion: 'deepseek-primary-field-research-v10-fields-cleanup'/, 'complete programme form metadata and prompt changes must invalidate stale cached audits');
 assert.match(page, /topicTags: form\.topicTags \|\| \[\]/, 'analysis input must include programme topic tags');
-assert.match(page, /purposeTags: form\.purposeTags \|\| \[\]/, 'analysis input must include programme purpose tags');
-assert.match(page, /featureTags: form\.featureTags \|\| \[\]/, 'analysis input must include programme feature tags');
 assert.match(page, /programImageCount:/, 'analysis input must include programme artwork presence without sending image data URLs');
 assert.match(page, /tagUpdates\[tagField\] = tags/, 'evidence-backed tag proposals must be applied as arrays');
 assert.match(page, /settingsResponse = await fetchWithSessionRecovery\('\/api\/central\/v1\/settings\/ai'/, 'client cache identity must include the current shared DeepSeek model');

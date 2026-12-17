@@ -92,8 +92,6 @@ interface TalkShow {
   isFilm?: boolean;
   tags?: string[];
   topicTags?: string[];
-  purposeTags?: string[];
-  featureTags?: string[];
   images?: string[]; // Decor / studio photos (legacy field retained).
   programImages?: string[]; // Programme posters and promotional artwork.
   programLogo?: string;
@@ -5022,8 +5020,6 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <DetailField label="ساختار برنامه" value={show.format || ''} />
               <DetailField label="موضوع‌ها" value={(show.topicTags || []).join('، ')} />
-              <DetailField label="هدف و کارکرد" value={(show.purposeTags || []).join('، ')} />
-              <DetailField label="ویژگی‌ها" value={(show.featureTags || []).join('، ')} />
               <DetailField label="دسته‌بندی" value={cleanReportCategory(show.category)} />
               <DetailField label="سبک دکور" value={show.style} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
@@ -5198,8 +5194,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       decorIncluded: presetGenre?.id === 'decor',
       tags: [],
       topicTags: [],
-      purposeTags: [],
-      featureTags: [],
     }
   );
 
@@ -5256,7 +5250,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const historyFieldLabels: Record<string, string> = {
     name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
-    topicTags: 'موضوع‌ها', purposeTags: 'هدف و کارکرد', featureTags: 'ویژگی‌ها',
+    topicTags: 'موضوع‌ها',
     style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
     colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
     descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
@@ -5420,13 +5414,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       ai_web_search: 10, international_web_search: 11,
     };
     const sourceRank = (source: any) =>
-      source?.topic === 'decor' ? -2 :
-      source?.topic === 'format' ? -1 :
-      (sourcePriority[String(source?.type || '')] ?? 50);
+      source?.topic === 'decor' ? 20 :
+      source?.topic === 'format' ? 6 :
+      (sourcePriority[String(source?.type || '')] ?? 10);
     const rankedSources = Array.isArray(info?.research?.sources)
       ? [...info.research.sources].sort((a: any, b: any) => sourceRank(a) - sourceRank(b))
       : [];
-    const sources = rankedSources.slice(0, 14).map((source: any) => ({
+    const sources = rankedSources.slice(0, 18).map((source: any) => ({
       type: String(source?.type || 'unknown').slice(0, 80),
       topic: String(source?.topic || '').slice(0, 40),
       url: String(source?.url || '').slice(0, 1500),
@@ -5447,7 +5441,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const existing = sources.find((source: any) => source.type === type && source.url === url);
       if (existing) {
         existing.text = [text, existing.text].filter(Boolean).join('\n\n').slice(0, 2200);
-      } else if (sources.length < 10) {
+      } else if (sources.length < 18) {
         sources.push({ type, topic: type === 'wikipedia' ? 'format' : 'general', url, title: title.slice(0, 300), text: text.slice(0, 2200) });
       }
     };
@@ -5470,13 +5464,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       decorSearchRequested: info?.decorSearchRequested === true,
       research: { sources },
     };
-    // Keep source context below the API payload ceiling even when a show has
-    // unusually long descriptions and many imported reference pages.
+    // Retain a genuinely multi-source research packet for automatic field extraction.
+    // Trim long page excerpts before discarding independent sources.
     const sourceInfoSize = () => new TextEncoder().encode(JSON.stringify(result)).byteLength;
-    while (sourceInfoSize() > 10_000 && result.research.sources.length > 3) result.research.sources.pop();
-    if (sourceInfoSize() > 10_000) {
-      for (const source of result.research.sources) source.text = String(source.text || '').slice(0, 800);
+    if (sourceInfoSize() > 20_000) {
+      for (const source of result.research.sources) source.text = String(source.text || '').slice(0, 1200);
     }
+    while (sourceInfoSize() > 20_000 && result.research.sources.length > 8) result.research.sources.pop();
     return result;
   };
   const handleAutoFetch = async () => {
@@ -5535,7 +5529,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             category: form.category || '',
             genres: form.summary || '',
             description: form.descriptionFa || '',
-            topics: [...(form.topicTags || []), ...(form.purposeTags || []), ...(form.featureTags || []), ...(form.tags || [])].slice(0, 16),
+            topics: [...(form.topicTags || []), ...(form.tags || [])].slice(0, 16),
             decorDetails: [form.style, form.layout, form.elements, form.materials, form.colors, form.lighting].filter(Boolean).join(' '),
           },
         }),
@@ -5578,10 +5572,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const incomingTopics = splitImportedTags(info.topicTags || info.imdbGenres || info.genres ||
         (info.research as any)?.facts?.tvmazeGenres || (info.research as any)?.facts?.wikidataGenres);
       if ((!Array.isArray(updated.topicTags) || updated.topicTags.length === 0) && incomingTopics.length) updated.topicTags = incomingTopics;
-      const incomingPurposes = splitImportedTags(info.purposeTags);
-      if ((!Array.isArray(updated.purposeTags) || updated.purposeTags.length === 0) && incomingPurposes.length) updated.purposeTags = incomingPurposes;
-      const incomingFeatures = splitImportedTags(info.featureTags);
-      if ((!Array.isArray(updated.featureTags) || updated.featureTags.length === 0) && incomingFeatures.length) updated.featureTags = incomingFeatures;
       if (info.country && updated.summary && normalizeComparableText(updated.summary) === normalizeComparableText(info.country)) updated.summary = '';
       // Import complete date spans (e.g. 2010–2018 or 2010–اکنون), not just
       // the first year. Keep curated values untouched.
@@ -5600,6 +5590,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (info.runtime && !updated.runtime) updated.runtime = String(info.runtime).trim();
       if (info.broadcastStatus && !updated.broadcastStatus) updated.broadcastStatus = String(info.broadcastStatus).trim();
       if (info.status && !updated.broadcastStatus) updated.broadcastStatus = String(info.status).trim();
+      // The reference URL identifies the programme; independently researched international sources
+      // enrich the remaining fields. Never overwrite user-entered values.
+      const researchFacts = (info.research as any)?.facts || {};
+      if (!updated.source && researchFacts.tvmazeNetwork) updated.source = normalizePersianDisplay(String(researchFacts.tvmazeNetwork));
+      if (!updated.country && (researchFacts.tvmazeCountry || researchFacts.wikidataCountry)) updated.country = normalizePersianDisplay(String(researchFacts.tvmazeCountry || researchFacts.wikidataCountry));
+      if (!updated.summary && (researchFacts.wikipediaExtract || researchFacts.wikidataDescription)) updated.summary = normalizePersianDisplay(String(researchFacts.wikipediaExtract || researchFacts.wikidataDescription));
+      if (!updated.runtime && researchFacts.tvmazeRuntime) updated.runtime = String(researchFacts.tvmazeRuntime).trim();
+      if (!updated.broadcastStatus && researchFacts.tvmazeStatus) updated.broadcastStatus = String(researchFacts.tvmazeStatus).trim();
+      if (!updated.releaseYear && researchFacts.tvmazeYearRange) updated.releaseYear = String(researchFacts.tvmazeYearRange).trim();
+      if ((!updated.topicTags || updated.topicTags.length === 0) && researchFacts.wikidataGenres) {
+        updated.topicTags = splitImportedTags(researchFacts.wikidataGenres);
+      }
       const splitCredits = (value: unknown): string[] => Array.isArray(value)
         ? value.map((item) => String(item || '').trim()).filter(Boolean)
         : typeof value === 'string' ? value.split(/\\s*,\\s*|\\s*;\\s*|\\s*\\|\\s*/).map((item) => item.trim()).filter(Boolean) : [];
@@ -5630,6 +5632,91 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       if (updated.name && !updated.socialPost) {
         updated.socialPost = `🎬 ${updated.name}\n\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\n\n#بانک_رسانه #تاک_شو`;
+      }
+      // Use the entire international research bundle for a structured AI extraction pass.
+      // Apply only evidence-backed proposals to empty fields; never change archive category
+      // or operational capacity, and keep the existing decor-eligibility gate.
+      try {
+        const categoryOptions = genres.filter((genre: any) => !genre.legacyOnly).map((genre: any) => ({
+          value: cleanReportCategory(genre.nameFa || ''),
+          aliases: [genre.name, ...(Array.isArray(genre.aliases) ? genre.aliases : [])].filter(Boolean),
+        })).filter((option: any) => option.value);
+        const eligibleForDecor = canAnalyzeDecor(updated);
+        const analysisCurrent = {
+          name: updated.name || '',
+          descriptionFa: updated.descriptionFa || '',
+          summary: updated.summary || '',
+          format: updated.format || '',
+          category: updated.category || '',
+          source: updated.source || '',
+          country: updated.country || '',
+          topicTags: updated.topicTags || [],
+          releaseYear: updated.releaseYear || '',
+          runtime: updated.runtime || '',
+          broadcastStatus: updated.broadcastStatus || '',
+          keyCredits: updated.keyCredits || { cast: [], directors: [], hosts: [] },
+          size: updated.size || '',
+          viewers: updated.viewers || '',
+          style: updated.style || '',
+          layout: updated.layout || '',
+          elements: updated.elements || '',
+          materials: updated.materials || '',
+          effects: updated.effects || '',
+          lighting: updated.lighting || '',
+          colors: updated.colors || '',
+          decorSummary: updated.decorSummary || '',
+          hasProgramImage: Array.isArray(updated.programImages) && updated.programImages.length > 0,
+          programImageCount: Array.isArray(updated.programImages) ? updated.programImages.length : 0,
+          hasDecorImage: eligibleForDecor && Array.isArray(updated.images) && updated.images.length > 0,
+          decorImageRefs: eligibleForDecor && Array.isArray(updated.images) ? updated.images.slice(0, 8) : [],
+        };
+        const researchResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/program-analysis' : '/api/program-analysis', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ current: analysisCurrent, sourceInfo: buildAssistantSourceInfo(info, sourceUrl || lookupName), categoryOptions }),
+        });
+        if (researchResponse.ok) {
+          const researchData = await researchResponse.json().catch(() => ({}));
+          const proposals = Array.isArray(researchData.proposedFields) ? researchData.proposedFields : [];
+          const splitResearchValues = (value: unknown) => Array.isArray(value)
+            ? value.map(item => normalizePersianDisplay(String(item || '').trim())).filter(Boolean)
+            : typeof value === 'string'
+              ? value.split(/[,،;؛|\\n]+/).map(item => normalizePersianDisplay(item.trim())).filter(Boolean)
+              : [];
+          const decorKeys = new Set(['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']);
+          for (const proposal of proposals) {
+            if (!proposal || typeof proposal.proposedValue !== 'string' || !proposal.proposedValue.trim() || proposal.confidence === 'low') continue;
+            const field = String(proposal.field || '');
+            const hasTextEvidence = Array.isArray(proposal.sourceUrls) && proposal.sourceUrls.length > 0;
+            const hasVerifiedImageEvidence = decorKeys.has(field) && eligibleForDecor &&
+              Array.isArray(proposal.imageNumbers) && proposal.imageNumbers.length > 0;
+            if (!hasTextEvidence && !hasVerifiedImageEvidence) continue;
+            if (field === 'topicTags') {
+              if ((!updated.topicTags || updated.topicTags.length === 0)) {
+                const values = splitResearchValues(proposal.proposedValue);
+                if (values.length) updated.topicTags = [...new Set(values)].slice(0, 24);
+              }
+            } else if (field.startsWith('keyCredits.')) {
+              const role = field.slice('keyCredits.'.length);
+              if (['cast', 'directors', 'hosts'].includes(role)) {
+                const existing = updated.keyCredits || { cast: [], directors: [], hosts: [] };
+                if (!Array.isArray((existing as any)[role]) || (existing as any)[role].length === 0) {
+                  const values = splitResearchValues(proposal.proposedValue);
+                  if (values.length) updated.keyCredits = { ...existing, [role]: [...new Set(values)].slice(0, 40) };
+                }
+              }
+            } else if (decorKeys.has(field)) {
+              if (eligibleForDecor && !String((updated as any)[field] || '').trim()) (updated as any)[field] = normalizePersianDisplay(proposal.proposedValue.trim());
+            } else if (['name', 'descriptionFa', 'summary', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'format'].includes(field)) {
+              if (!String((updated as any)[field] || '').trim()) (updated as any)[field] = normalizePersianDisplay(proposal.proposedValue.trim());
+            }
+          }
+        }
+      } catch (researchError) {
+        console.warn('[show-import] structured_research_enrichment_failed', {
+          errorName: researchError instanceof Error ? researchError.name : 'UnknownError',
+        });
       }
       setForm(updated);
 
@@ -5832,8 +5919,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         source: form.source,
         country: form.country,
         topicTags: form.topicTags || [],
-        purposeTags: form.purposeTags || [],
-        featureTags: form.featureTags || [],
         releaseYear: form.releaseYear || '',
         runtime: form.runtime || '',
         broadcastStatus: form.broadcastStatus || '',
@@ -5871,7 +5956,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           else selectedAnalysisModel = settingsData.deepSeekModel;
         } catch { canUseAnalysisCache = false; }
       }
-      const cachePayload = JSON.stringify({ promptVersion: 'deepseek-primary-field-research-v9-complete-form-metadata', selectedAnalysisModel, current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const cachePayload = JSON.stringify({ promptVersion: 'deepseek-primary-field-research-v10-fields-cleanup', selectedAnalysisModel, current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -5984,7 +6069,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const applyProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
     const sectionFields: Record<typeof section, string[]> = {
-      content: ['name', 'descriptionFa', 'summary', 'topicTags', 'purposeTags', 'featureTags', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits.cast', 'keyCredits.directors', 'keyCredits.hosts'],
+      content: ['name', 'descriptionFa', 'summary', 'topicTags', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits.cast', 'keyCredits.directors', 'keyCredits.hosts'],
       format: ['format'],
       decor: ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'],
     };
@@ -5996,7 +6081,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       return;
     }
     const updates: Record<string, string> = {};
-    const tagUpdates: Partial<Record<'topicTags' | 'purposeTags' | 'featureTags', string[]>> = {};
+    const tagUpdates: Partial<Record<'topicTags', string[]>> = {};
     const keyCreditUpdates: Partial<Record<'cast' | 'directors' | 'hosts', string[]>> = {};
     let categorySkipped = false;
     let categoryCloseSuggestion = '';
@@ -6056,8 +6141,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
         proposedValue = matchingGenre.nameFa;
       }
-      if (['topicTags', 'purposeTags', 'featureTags'].includes(item.field)) {
-        const tagField = item.field as 'topicTags' | 'purposeTags' | 'featureTags';
+      if (item.field === 'topicTags') {
+        const tagField = 'topicTags' as const;
         const tags = [...new Set(proposedValue.split(/[,،;؛|\n]+/).map(value => value.trim()).filter(Boolean))].slice(0, 24);
         if (tags.length) tagUpdates[tagField] = tags;
       } else if (item.field.startsWith('keyCredits.')) {
@@ -6185,8 +6270,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     if (!finalForm.programImages) finalForm.programImages = [];
     if (!finalForm.tags) finalForm.tags = [];
     if (!Array.isArray(finalForm.topicTags)) finalForm.topicTags = [];
-    if (!Array.isArray(finalForm.purposeTags)) finalForm.purposeTags = [];
-    if (!Array.isArray(finalForm.featureTags)) finalForm.featureTags = [];
 
     // Update state with the final form
     setForm(finalForm);
@@ -6292,7 +6375,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.overview}</p>
                 </div>
               )}
-              {(programAnalysisPreview.identityAssessment || programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','topicTags','purposeTags','featureTags','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.cast','keyCredits.directors','keyCredits.hosts'].includes(item.field))) && (
+              {(programAnalysisPreview.identityAssessment || programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','topicTags','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.cast','keyCredits.directors','keyCredits.hosts'].includes(item.field))) && (
                 <div className="space-y-2">
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل محتوایی و هویت برنامه</h6>
                   {programAnalysisPreview.identityAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.identityAssessment}</p>}
@@ -6477,8 +6560,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
         <FormField label="نام برنامه *" value={form.name || ''} onChange={v => setForm({ ...form, name: v })} placeholder="مثلاً: BBC Breakfast" />
         <MultiTagField label="موضوع‌ها" values={form.topicTags || []} onChange={values => setForm({ ...form, topicTags: values })} placeholder="موضوع را بنویسید و Enter بزنید؛ مثل تاریخی، سیاسی، اجتماعی" />
-        <MultiTagField label="هدف و کارکرد" values={form.purposeTags || []} onChange={values => setForm({ ...form, purposeTags: values })} placeholder="هدف را بنویسید و Enter بزنید؛ مثل آموزشی، فرهنگ‌سازی، مواسات" />
-        <MultiTagField label="ویژگی‌ها" values={form.featureTags || []} onChange={values => setForm({ ...form, featureTags: values })} placeholder="ویژگی را بنویسید و Enter بزنید؛ مثل پخش زنده، مناسبتی، رصد عمیق" />
         {String(form.programAnalysis || '').trim() && (
           <div className="sm:col-span-2 rounded-xl p-4" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.28)' }}>
             <label className="block text-sm font-bold mb-2" style={{ color: '#a7f3d0' }}>تحلیل هوشمند برنامه</label>
