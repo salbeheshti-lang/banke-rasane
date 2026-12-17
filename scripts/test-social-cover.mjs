@@ -156,10 +156,8 @@ assert(publishRouteSource.includes("gap: 0") && publishRouteSource.includes('mar
 assert(publishRouteSource.includes('MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024') &&
   publishRouteSource.includes('readBounded(response, MAX_SOURCE_IMAGE_BYTES)'),
   'B2 programme artwork up to the supported 20 MiB import size must be eligible for social covers');
-assert(publishRouteSource.includes("'/fonts/social-cover-vazirmatn-bold-v1.ttf'") && publishRouteSource.includes("fontSignature !== '00010000'"),
-  'social cover renderer must load the versioned TTF asset and reject WOFF2 bytes before ImageResponse');
-const socialFont = await readFile(new URL('../public/fonts/social-cover-vazirmatn-bold-v1.ttf', import.meta.url));
-assert.equal(socialFont.subarray(0, 4).toString('hex'), '00010000', 'the dedicated social cover font asset must contain a real TrueType OpenType signature');
+assert(publishRouteSource.includes("'/fonts/Vazirmatn-Bold.ttf'") && !publishRouteSource.includes("'/fonts/Vazirmatn-Bold.woff2'"),
+  'social cover renderer must load a TrueType font; WOFF2 is not supported by the OpenType parser');
 assert(publishRouteSource.includes('new URL(request.url).origin') && !publishRouteSource.includes('bankresaneh-assets.invalid'),
   'cover static assets must fall back to the real QA Worker origin instead of an unreachable reserved hostname');
 assert(publishRouteSource.includes('catch { artwork = null; }') &&

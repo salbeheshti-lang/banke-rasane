@@ -7264,7 +7264,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         });
         if (await confirmSessionExpiry(response)) return;
         const payload = await response.json().catch(() => ({}));
-        imageReference = typeof payload.mediaUrl === 'string' && /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
+        imageReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
           ? payload.mediaUrl : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
         if (!response.ok || !imageReference) throw new Error(payload.error || 'دریافت تصویر ناموفق بود');
       }
