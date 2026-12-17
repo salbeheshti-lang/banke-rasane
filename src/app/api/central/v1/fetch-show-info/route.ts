@@ -2139,7 +2139,7 @@ export async function POST(request: NextRequest) {
     const errorName = error instanceof Error ? error.name : 'UnknownError';
     console.error('[fetch-show-info] request_failed', { requestId, stage: failureStage, errorName });
     return NextResponse.json(
-      { error: 'خطا در دریافت اطلاعات', errorCode: 'FETCH_INFO_INTERNAL_ERROR', requestId },
+      { error: 'خطا در دریافت اطلاعات (شناسهٔ پیگیری: ' + requestId + ')', errorCode: 'FETCH_INFO_INTERNAL_ERROR', requestId },
       { status: 500, headers: { 'x-request-id': requestId, 'Cache-Control': 'no-store, private' } },
     );
   }
