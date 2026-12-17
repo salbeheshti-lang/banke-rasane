@@ -498,8 +498,37 @@ function isReusableDecorLicense(license: string, licenseUrl: string): boolean {
     (licenseUrl.toLowerCase().startsWith('https://') || /^(?:CC0|Public domain)/i.test(label));
 }
 
-async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(DecorImageCandidate & { images: DecorImageCandidate[] }) | null> {
+function buildDecorSearchHints(context: Record<string, any> = {}): string[] {
+  const identity = [
+    context.format, context.category, context.genres, context.description,
+    ...(Array.isArray(context.topics) ? context.topics : []),
+  ].map((value) => String(value || '').slice(0, 500)).join(' ');
+  const hints: string[] = [];
+  if (/talk.?show|interview|مصاحبه|گفت.?وگو|تاک.?شو/i.test(identity)) {
+    hints.push('talk show interview studio set sofa desk', 'television interview stage set design');
+  }
+  if (/reality|competition|game.?show|contest|مسابقه|رئالیتی|رقابت/i.test(identity)) {
+    hints.push('reality television competition stage set', 'game show studio audience set design');
+  }
+  if (/news|politic|debate|خبری|سیاسی|مناظره/i.test(identity)) {
+    hints.push('newsroom television studio set', 'political debate studio stage design');
+  }
+  if (/lifestyle|cooking|food|آشپزی|سبک.?زندگی|خانه/i.test(identity)) {
+    hints.push('lifestyle television studio kitchen interior set', 'cooking show studio set design');
+  }
+  if (/morning|breakfast|صبحگاهی|صبح/i.test(identity)) hints.push('morning television show studio interior set');
+  if (/podcast|radio|رادیو|پادکست/i.test(identity)) hints.push('podcast radio broadcast studio interior');
+  const topics = (Array.isArray(context.topics) ? context.topics : [])
+    .map((value: unknown) => cleanQuery(String(value || '')).slice(0, 70))
+    .filter(Boolean).slice(0, 4);
+  if (topics.length) hints.push(topics.join(' ') + ' television studio set design');
+  if (!hints.length) hints.push('television programme studio set design', 'broadcast studio interior production design');
+  return [...new Set(hints)].slice(0, 4);
+}
+
+async function fetchDecorImage(title: string, expectedImdbId = '', searchContext: Record<string, any> = {}): Promise<(DecorImageCandidate & { images: DecorImageCandidate[] }) | null> {
   const query = cleanQuery(title);
+  const searchHints = buildDecorSearchHints(searchContext);
   const tokens = normalizeTitle(query).split(' ').filter(token => token.length > 1 &&
     !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us', 'season', 'special'].includes(token) &&
     !/^\d{4}$/.test(token));
@@ -534,7 +563,7 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
   // establishes the programme and a visible set/location context. Final
   // gallery insertion still requires visual classification or human approval.
 
-  for (const suffix of ['television studio set', 'stage set decor', 'studio interior']) {
+  for (const suffix of [...searchHints.slice(0, 2), 'television studio set', 'stage set decor', 'studio interior']) {
     try {
       const endpoint = 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=30&gsrsearch=' +
         encodeURIComponent(query + ' ' + suffix) +
@@ -583,6 +612,7 @@ async function fetchDecorImage(title: string, expectedImdbId = ''): Promise<(Dec
         ]
       : [];
     const imageQueries = [
+      ...searchHints.slice(0, 3).map((hint) => '"' + query + '" ' + hint),
       '"' + query + '" studio set audience',
       '"' + query + '" television set stage',
       '"' + query + '" filming location interior architecture',
@@ -1496,7 +1526,19 @@ export async function POST(request: NextRequest) {
   if (!rate) return NextResponse.json({ error: 'تعداد درخواست‌های دریافت اطلاعات زیاد است؛ یک دقیقه دیگر دوباره تلاش کنید' },
     { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store, private' } });
   try {
-    const { url, category = '', showName = '', isDecor: explicitIsDecor } = await request.json();
+    const requestBody = await request.json();
+    const { url, category = '', showName = '', isDecor: explicitIsDecor } = requestBody || {};
+    const rawDecorSearchContext = requestBody?.decorSearchContext && typeof requestBody.decorSearchContext === 'object'
+      ? requestBody.decorSearchContext : {};
+    const decorSearchContext = {
+      format: String(rawDecorSearchContext.format || '').slice(0, 120),
+      category: String(rawDecorSearchContext.category || category || '').slice(0, 160),
+      genres: String(rawDecorSearchContext.genres || '').slice(0, 240),
+      description: String(rawDecorSearchContext.description || '').slice(0, 700),
+      topics: Array.isArray(rawDecorSearchContext.topics)
+        ? rawDecorSearchContext.topics.slice(0, 12).map((value: unknown) => String(value || '').slice(0, 80)).filter(Boolean)
+        : [],
+    };
     const isDecor = typeof explicitIsDecor === 'boolean'
       ? explicitIsDecor
       : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
@@ -1595,7 +1637,7 @@ export async function POST(request: NextRequest) {
 
       // 3) Decor artwork is resolved independently from programme artwork.
       if (isDecor) {
-        const decor = await fetchDecorImage(info.title || nameQuery, String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '');
+        const decor = await fetchDecorImage(info.title || nameQuery, String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '', { ...decorSearchContext, format: info.format || decorSearchContext.format, genres: info.imdbGenres || info.genres || decorSearchContext.genres, description: info.description || decorSearchContext.description });
         if (decor) {
           info.decorImage = decor.url;
           info.decorImageSource = decor.sourceUrl;
@@ -1765,7 +1807,7 @@ export async function POST(request: NextRequest) {
         } catch { /* OMDb metadata is a fallback; preserve any IMDb page data. */ }
       }
       info.imdbUrl = 'https://www.imdb.com/title/' + imdbId + '/';
-      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(showName || info.title || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || ''); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description;
+      if (isDecor && !info.decorImage) { const decor = await fetchDecorImage(String(showName || info.title || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', { ...decorSearchContext, format: info.format || decorSearchContext.format, genres: info.imdbGenres || info.genres || decorSearchContext.genres, description: info.description || decorSearchContext.description }); if (decor) { info.decorImage = decor.url; info.decorImageSource = decor.sourceUrl; info.decorImageDescription = decor.description;
           info.decorImages = decor.images; } }
     }
     if (isWikipedia) {
@@ -1801,7 +1843,7 @@ export async function POST(request: NextRequest) {
         if (fallbackImage) { info.programImage = fallbackImage; info.image = fallbackImage; }
       }
       if (isDecor && !info.decorImage) {
-        const decor = await fetchDecorImage(String(showName || info.title || pageTitle || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '');
+        const decor = await fetchDecorImage(String(showName || info.title || pageTitle || ''), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', { ...decorSearchContext, format: info.format || decorSearchContext.format, genres: info.imdbGenres || info.genres || decorSearchContext.genres, description: info.description || decorSearchContext.description });
         if (decor) {
           info.decorImage = decor.url;
           info.decorImageSource = decor.sourceUrl;
@@ -1838,7 +1880,7 @@ export async function POST(request: NextRequest) {
     // it ever reaches the editor form.
     const researchTitle = String(showName || info.title || '').trim();
     if (isDecor && !info.decorImage && researchTitle) {
-      const decor = await fetchDecorImage(researchTitle, String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '');
+      const decor = await fetchDecorImage(researchTitle, String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', { ...decorSearchContext, format: info.format || decorSearchContext.format, genres: info.imdbGenres || info.genres || decorSearchContext.genres, description: info.description || decorSearchContext.description });
       if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
