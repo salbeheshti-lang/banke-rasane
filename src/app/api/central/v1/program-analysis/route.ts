@@ -105,7 +105,7 @@ async function analyzeDecorImages(
   imageRefs: string[],
 ): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string }>; warnings: string[] }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
-  const analyses: Array<{ imageNumber: number; description: string }> = [];
+  const analyses: Array<{ imageNumber: number; imageReference: string; description: string }> = [];
   const warnings: string[] = [];
   if (!refs.length) return { analyses, warnings };
 
