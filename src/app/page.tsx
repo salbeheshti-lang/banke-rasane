@@ -5523,6 +5523,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           category: form.category,
           showName: lookupName,
           isDecor: true,
+          skipDecorSearch: true,
           // Search context is derived from existing form data; no manual decor tags are required.
           decorSearchContext: {
             format: form.format || '',
@@ -5632,6 +5633,52 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       if (updated.name && !updated.socialPost) {
         updated.socialPost = `🎬 ${updated.name}\n\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\n\n#بانک_رسانه #تاک_شو`;
+      }
+      // Render direct metadata immediately; optional decor discovery must never block the first populated form.
+      setForm(updated);
+      // Decor discovery is a second request, retaining the exact existing eligibility/review rules.
+      // Its evidence is merged before structured analysis so verified candidates can still inform decor fields.
+      try {
+        const decorResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({
+            mode: 'decorOnly',
+            isDecor: true,
+            showName: info.title || updated.name || lookupName,
+            imdbId: info.imdbUrl || updated.imdb || '',
+            category: updated.category || form.category || '',
+            decorSearchContext: {
+              format: updated.format || form.format || '',
+              category: updated.category || form.category || '',
+              genres: updated.summary || form.summary || '',
+              description: updated.descriptionFa || form.descriptionFa || '',
+              topics: [...(updated.topicTags || []), ...(updated.tags || form.tags || [])].slice(0, 16),
+              decorDetails: [updated.style, updated.layout, updated.elements, updated.materials, updated.colors, updated.lighting].filter(Boolean).join(' '),
+            },
+          }),
+        });
+        const decorData = await decorResponse.json().catch(() => ({}));
+        if (decorResponse.ok && decorData.info) {
+          Object.assign(info, decorData.info);
+          const candidates = Array.isArray(decorData.info.decorImages) ? decorData.info.decorImages : [];
+          if (!info.research || typeof info.research !== 'object') info.research = { sources: [], facts: {} };
+          if (!Array.isArray(info.research.sources)) info.research.sources = [];
+          for (const [index, item] of candidates.entries()) {
+            if (!item?.sourceUrl) continue;
+            info.research.sources.push({
+              type: String(item.sourceUrl).includes('commons.wikimedia.org') ? 'wikimedia_commons_decor' : 'international_decor_image_candidate',
+              title: 'تصویر دکور/استودیو ' + (index + 1),
+              url: item.sourceUrl,
+              text: [String(item.description || ''), item.license ? 'License: ' + String(item.license) : '', item.creator ? 'Creator: ' + String(item.creator) : '', item.date ? 'Date: ' + String(item.date) : ''].filter(Boolean).join('\n').slice(0, 1400),
+              evidenceNote: 'Candidate image source; visual relevance must be confirmed before treating it as programme-set evidence.',
+            });
+          }
+          setAssistantSourceInfo(buildAssistantSourceInfo(info, sourceUrl || lookupName));
+        }
+      } catch (decorError) {
+        console.warn('[show-import] decor_discovery_failed', { errorName: decorError instanceof Error ? decorError.name : 'UnknownError' });
       }
       // Use the entire international research bundle for a structured AI extraction pass.
       // Apply only evidence-backed proposals to empty fields; never change archive category

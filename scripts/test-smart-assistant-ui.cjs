@@ -98,8 +98,11 @@ assert.ok(fetchShowInfo.includes("entry?.show?.externals?.imdb || '').trim().toL
 assert.ok(fetchShowInfo.includes('exactMatches.length === 1'), 'ambiguous title-only TV catalogue matches must be rejected');
 assert.ok(fetchShowInfo.includes('resolvedImdbId = imdbId'), 'the validated IMDb title ID must remain available after the IMDb metadata block');
 assert.ok(fetchShowInfo.includes('fetchProgramResearch(researchTitle, isImdb ? resolvedImdbId'), 'IMDb URL research must carry the exact title ID into catalogue matching');
-assert.match(fetchShowInfo, /if \(!info\.programImage && \(info\.title \|\| pageTitle \|\| showName\)\)/, 'Wikipedia poster discovery must run independently of decor eligibility');
-assert.match(fetchShowInfo, /if \(!info\.programImage && !info\.titleMismatch && researchTitle && \(isImdb \|\| isWikipedia\)\)/, 'IMDb and Wikipedia poster fallback must run even when decor discovery is enabled');
+assert.match(fetchShowInfo, /const posterTask = !info\.programImage && !info\.titleMismatch && researchTitle && \(isImdb \|\| isWikipedia\)/, 'Wikipedia poster discovery must run independently of decor eligibility');
+assert.match(fetchShowInfo, /const decorTask = !skipDecorSearch && isDecor && !info\.decorImage && researchTitle/, 'initial metadata response skips optional decor lookup while preserving the original decor gate');
+assert.ok(fetchShowInfo.includes("mode === 'decorOnly'") && fetchShowInfo.includes('fetchDecorImage(decorTitle'), 'decor candidates are available through a separate authenticated lookup');
+assert.ok(page.includes('skipDecorSearch: true') && page.includes("mode: 'decorOnly'") && page.includes('setForm(updated)'), 'the form receives direct metadata before the separate decor lookup starts');
+assert.match(fetchShowInfo, /Promise\.all\(\[posterTask, decorTask, researchTask\]\)/, 'poster, decor and research lookups must run concurrently');
 assert.match(fetchShowInfo, /applyStructuredResearchMetadata\(info\)/, 'structured catalogue facts must be mapped to their corresponding form fields');
 assert.match(fetchShowInfo, /ensurePersianProgrammeText\(info\)/, 'both programme description and a distinct synopsis must be localized before import');
 assert.match(fetchShowInfo, /url: researchImdbId \? 'https:\/\/www\.imdb\.com\/title\//, 'OMDb evidence must open the exact corresponding IMDb title page instead of the generic OMDb homepage');
