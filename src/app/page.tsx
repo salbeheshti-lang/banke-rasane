@@ -5686,9 +5686,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               : [];
           const decorKeys = new Set(['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']);
           for (const proposal of proposals) {
-            if (!proposal || typeof proposal.proposedValue !== 'string' || !proposal.proposedValue.trim() ||
-                !Array.isArray(proposal.sourceUrls) || proposal.sourceUrls.length === 0 || proposal.confidence === 'low') continue;
+            if (!proposal || typeof proposal.proposedValue !== 'string' || !proposal.proposedValue.trim() || proposal.confidence === 'low') continue;
             const field = String(proposal.field || '');
+            const hasTextEvidence = Array.isArray(proposal.sourceUrls) && proposal.sourceUrls.length > 0;
+            const hasVerifiedImageEvidence = decorKeys.has(field) && eligibleForDecor &&
+              Array.isArray(proposal.imageNumbers) && proposal.imageNumbers.length > 0;
+            if (!hasTextEvidence && !hasVerifiedImageEvidence) continue;
             if (field === 'topicTags') {
               if ((!updated.topicTags || updated.topicTags.length === 0)) {
                 const values = splitResearchValues(proposal.proposedValue);
@@ -5698,15 +5701,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               const role = field.slice('keyCredits.'.length);
               if (['cast', 'directors', 'hosts'].includes(role)) {
                 const existing = updated.keyCredits || { cast: [], directors: [], hosts: [] };
-                if (!Array.isArray(existing[role]) || existing[role].length === 0) {
+                if (!Array.isArray((existing as any)[role]) || (existing as any)[role].length === 0) {
                   const values = splitResearchValues(proposal.proposedValue);
                   if (values.length) updated.keyCredits = { ...existing, [role]: [...new Set(values)].slice(0, 40) };
                 }
               }
             } else if (decorKeys.has(field)) {
-              if (eligibleForDecor && !String(updated[field] || '').trim()) updated[field] = normalizePersianDisplay(proposal.proposedValue.trim());
+              if (eligibleForDecor && !String((updated as any)[field] || '').trim()) (updated as any)[field] = normalizePersianDisplay(proposal.proposedValue.trim());
             } else if (['name', 'descriptionFa', 'summary', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'format'].includes(field)) {
-              if (!String(updated[field] || '').trim()) updated[field] = normalizePersianDisplay(proposal.proposedValue.trim());
+              if (!String((updated as any)[field] || '').trim()) (updated as any)[field] = normalizePersianDisplay(proposal.proposedValue.trim());
             }
           }
         }
