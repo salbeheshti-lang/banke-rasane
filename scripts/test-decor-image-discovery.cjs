@@ -211,11 +211,12 @@ assert.match(page, /attribution: candidate\.discovered && candidate\.licenseStat
 assert.match(attributionMigration, /CREATE TABLE IF NOT EXISTS media_attributions/, 'D1 has a durable attribution table for imported decor images');
 assert.match(attributionMigration, /UNIQUE\(media_id, source_url\)/, 'each image can retain multiple distinct source attributions without duplicate records');
 
+const analysisRoute = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
 const smartAssistantRoute = readFileSync('src/app/api/central/v1/smart-assistant/route.ts', 'utf8');
 const aiSettingsRoute = readFileSync('src/app/api/central/v1/settings/ai/route.ts', 'utf8');
-assert.ok(route.includes("const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b'"), 'Qwen vision must use the Cloudflare-hosted Qwen model, not DashScope');
-assert.ok(route.includes("visionProvider === 'qwen-workers-ai'"), 'Qwen Cloudflare must be selectable for actual decor-image analysis');
-assert.ok(route.includes("selectedTextProvider === 'qwen-workers-ai'"), 'Qwen Cloudflare must be selectable for programme text analysis');
+assert.ok(analysisRoute.includes("const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b'"), 'Qwen vision must use the Cloudflare-hosted Qwen model, not DashScope');
+assert.ok(analysisRoute.includes("visionProvider === 'qwen-workers-ai'"), 'Qwen Cloudflare must be selectable for actual decor-image analysis');
+assert.ok(analysisRoute.includes("selectedTextProvider === 'qwen-workers-ai'"), 'Qwen Cloudflare must be selectable for programme text analysis');
 assert.ok(smartAssistantRoute.includes("selectedProvider === 'qwen-workers-ai'"), 'Qwen Cloudflare must be selectable for Smart Assistant text analysis');
 assert.ok(aiSettingsRoute.includes("'qwen-workers-ai'"), 'AI settings API must accept the no-key Cloudflare Qwen option');
 assert.ok(page.includes('Qwen 3.8 27B — Cloudflare (بدون کلید API جداگانه)'), 'manager settings must expose Qwen without requiring a separate key');
