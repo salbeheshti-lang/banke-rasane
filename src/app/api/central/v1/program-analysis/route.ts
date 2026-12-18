@@ -781,7 +781,7 @@ export async function POST(request: NextRequest) {
     });
     const decorEvidenceSources = [...decorTextSources, ...decorInspirationSources];
     const hasDecorEvidence = decorImageEvidence || decorEvidenceSources.length > 0;
-    if (!decorImageEvidence && decorEvidenceSources.length === 0) {
+    if (!decorImageEvidence && decorTextSources.length === 0) {
       return NextResponse.json({
         analysisAvailable: false,
         provider: 'none',
@@ -1109,6 +1109,8 @@ export async function POST(request: NextRequest) {
         }
         if (proposal.field === 'format' && !sourceUrls.some((url: string) => formatEvidenceSources.some((source: any) => source.url === url))) return [];
         if (isDecorProposal) {
+          // A populated archive value is never replaced by an AI proposal.
+          if (safeText(current[proposal.field], 1600)) return [];
           const imageEvidence = decorImageAssessments.filter((item: any) => imageNumbers.includes(item.imageNumber));
           const imageText = imageEvidence.map((item: any) => item.description).join(' ');
           const evidenceTokens = new Set(normalizeCategoryLabel(evidence).split(' ').filter((token) => token.length > 2));
@@ -1138,79 +1140,7 @@ export async function POST(request: NextRequest) {
     // Deterministic proposals from explicit structured metadata. These do not
     // rely on the model guessing fields from prose and are shown only for empty
     // form fields; each proposal carries the exact source line and URL.
-    const structuredMetadataProposals: any[] = [];
-    const readCurrentField = (field: string): any => {
-      const entry = currentFields?.[field];
-      return entry && typeof entry === 'object' && 'value' in entry ? (entry as any).value : entry;
-    };
-    const structuredLine = (source: any, pattern: RegExp): string => {
-      const line = String(source?.text || '').split(/\r?\n/).map((value: string) => value.trim()).find((value: string) => pattern.test(value));
-      return line || '';
-    };
-    const structuredDefinitions: Array<{ field: string; pattern: RegExp; label: string; normalize?: (value: string) => string }> = [
-      { field: 'releaseYear', pattern: /^(?:Year|Premiered|Production year|Release year):\s*/i, label: 'سال تولید' },
-      { field: 'runtime', pattern: /^(?:Runtime|Average runtime|Duration):\s*/i, label: 'مدت زمان هر قسمت' },
-      { field: 'broadcastStatus', pattern: /^(?:Status|Broadcast status):\s*/i, label: 'وضعیت پخش' },
-      { field: 'country', pattern: /^(?:Country of origin|Country):\s*/i, label: 'کشور مبدأ' },
-      { field: 'source', pattern: /^(?:Network|Network\/platform|Broadcaster):\s*/i, label: 'شبکه یا منبع پخش' },
-      { field: 'keyCredits.hosts', pattern: /^(?:Host|Hosts|Presenter|Presenters):\s*/i, label: 'مجری یا مجریان' },
-      { field: 'keyCredits.cast', pattern: /^(?:Actors|Cast|Participants):\s*/i, label: 'بازیگران و شرکت‌کنندگان اصلی' },
-    ];
-    for (const definition of structuredDefinitions) {
-      const currentValue = readCurrentField(definition.field);
-      if (Array.isArray(currentValue) ? currentValue.length > 0 : String(currentValue || '').trim()) continue;
-      let chosenSource: any = null;
-      let evidenceLine = '';
-      let proposedValue = '';
-      if (definition.field === 'releaseYear' && researchFacts.tvmazeYearRange) {
-        chosenSource = researchSources.find((source: any) => source.type === 'tv_catalogue');
-        evidenceLine = 'Premiered/ended from exact IMDb-matched TV catalogue: ' + researchFacts.tvmazeYearRange;
-        proposedValue = String(researchFacts.tvmazeYearRange);
-      } else if (definition.field === 'runtime' && researchFacts.tvmazeRuntime) {
-        chosenSource = researchSources.find((source: any) => source.type === 'tv_catalogue');
-        evidenceLine = 'Runtime from exact IMDb-matched TV catalogue: ' + researchFacts.tvmazeRuntime;
-        proposedValue = String(researchFacts.tvmazeRuntime);
-      } else if (definition.field === 'broadcastStatus' && researchFacts.tvmazeStatus) {
-        chosenSource = researchSources.find((source: any) => source.type === 'tv_catalogue');
-        evidenceLine = 'Status from exact IMDb-matched TV catalogue: ' + researchFacts.tvmazeStatus;
-        proposedValue = String(researchFacts.tvmazeStatus);
-      } else if (definition.field === 'keyCredits.hosts' && researchFacts.tvmazeHosts) {
-        chosenSource = researchSources.find((source: any) => source.type === 'tv_catalogue' && /Host:/i.test(String(source.text || '')));
-        evidenceLine = 'Host/Presenter roles from exact IMDb-matched TV catalogue: ' + researchFacts.tvmazeHosts;
-        proposedValue = String(researchFacts.tvmazeHosts);
-      } else if (definition.field === 'keyCredits.cast' && researchFacts.tvmazeCast && !/talk|reality|competition|game.?show|contest|تاک.?شو|رئالیتی|مسابقه|مصاحبه|گفت.?وگو/i.test(String(researchFacts.tvmazeType || '') + ' ' + String(researchFacts.tvmazeGenres || '') + ' ' + String(readCurrentField('format') || ''))) {
-        chosenSource = researchSources.find((source: any) => source.type === 'tv_catalogue' && /Cast:/i.test(String(source.text || '')));
-        evidenceLine = 'Cast from exact IMDb-matched TV catalogue: ' + researchFacts.tvmazeCast;
-        proposedValue = String(researchFacts.tvmazeCast);
-      }
-      if (!chosenSource) {
-        for (const source of researchSources) {
-          if (!['omdb_title_metadata', 'imdb_title_metadata', 'tv_catalogue'].includes(String(source.type || ''))) continue;
-          const line = structuredLine(source, definition.pattern);
-          if (!line) continue;
-          chosenSource = source;
-          evidenceLine = line;
-          proposedValue = line.replace(definition.pattern, '').trim();
-          break;
-        }
-      }
-      if (!chosenSource || !proposedValue || !chosenSource.url) continue;
-      if (definition.field === 'releaseYear') {
-        proposedValue = proposedValue.replace(/[–—]/g, '-').replace(/\s*[-/]\s*/g, '–')
-          .replace(/\b(present|current|ongoing|now)\b/ig, 'اکنون');
-      }
-      structuredMetadataProposals.push({
-        field: definition.field,
-        label: definition.label,
-        proposedValue: proposedValue.slice(0, 1200),
-        rationale: 'این مقدار مستقیماً از فرادادهٔ ساختاریافتهٔ منبع استخراج شده است؛ پیش از ثبت می‌توانید آن را بررسی کنید.',
-        evidence: evidenceLine.slice(0, 700),
-        sourceUrls: [chosenSource.url],
-        imageNumbers: [],
-        confidence: chosenSource.type === 'tv_catalogue' ? 'high' : 'medium',
-      });
-    }
-    const modelProposalFields = new Set(proposedFields.map((item: any) => item.field));
+    // This endpoint is decor-only; metadata enrichment belongs to the dedicated import flow.\n    const structuredMetadataProposals: any[] = [];\n    const modelProposalFields = new Set(proposedFields.map((item: any) => item.field));
     for (const proposal of structuredMetadataProposals) {
       if (!modelProposalFields.has(proposal.field)) proposedFields.push(proposal);
     }
