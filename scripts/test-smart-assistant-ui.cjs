@@ -64,6 +64,7 @@ assert.ok(centralAssistant.includes('@cf/meta/llama-3.3-70b-instruct-fp8-fast') 
 assert.ok(centralAssistant.includes("saved?.textProvider") && centralAssistant.includes("selectedProvider === 'qwen-workers-ai'") && centralAssistant.includes("provider: 'cloudflare-workers-ai-qwen'"), 'central Smart Assistant must honor the selected Qwen provider without silently substituting DeepSeek or Llama');
 assert.ok(programAnalysis.includes("selectedTextProvider === 'qwen-workers-ai'") && programAnalysis.includes("provider: 'cloudflare-workers-ai-qwen'") && programAnalysis.includes("WORKERS_AI_QWEN_MODEL"), 'programme analysis must execute the selected Cloudflare Qwen model');
 assert.match(programAnalysis, /Qwen Workers AI request failed/, 'Qwen quota and runtime failures must be logged and surfaced as Qwen-specific errors');
+assert.match(programAnalysis, /Qwen Workers AI returned invalid JSON/, 'malformed Qwen output must be reported as a Qwen provider failure, not misattributed to DeepSeek');
 assert.match(aiSettings, /DEFAULT_FALLBACK_MODE = 'workers-ai'/, 'new AI settings must default to Cloudflare Workers AI fallback');
 assert.ok(centralAssistant.includes('AI_DEEPSEEK_QUOTA_EXCEEDED') && centralAssistant.includes('api.deepseek.com/chat/completions') && centralAssistant.includes('primaryFailure'), 'central Smart Assistant records DeepSeek failures before any manager-enabled Workers AI fallback');
 assert.match(centralAssistant, /FIELD_EVIDENCE_TERMS/, 'decor and format evidence must be checked against field-specific vocabulary');
