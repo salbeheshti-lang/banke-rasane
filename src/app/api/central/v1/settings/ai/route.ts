@@ -53,7 +53,7 @@ async function readSettings(db: NonNullable<Awaited<ReturnType<typeof getCentral
       qwenEndpoint: typeof saved?.qwenEndpoint === 'string' && /^https:\/\/[a-z0-9.-]+\.maas\.aliyuncs\.com\/compatible-mode\/v1$/i.test(saved.qwenEndpoint.replace(/\/+$/, '')) ? saved.qwenEndpoint.replace(/\/+$/, '') : '',
     };
   } catch {
-    return { deepSeekModel: DEFAULT_MODEL, textProvider: 'deepseek', geminiModel: 'gemini-2.5-flash', openaiModel: 'gpt-4.1-mini', fallbackMode: DEFAULT_FALLBACK_MODE, visionProvider: DEFAULT_VISION_PROVIDER };
+    return { deepSeekModel: DEFAULT_MODEL, textProvider: 'deepseek', geminiModel: 'gemini-2.5-flash', openaiModel: 'gpt-4.1-mini', fallbackMode: DEFAULT_FALLBACK_MODE, visionProvider: DEFAULT_VISION_PROVIDER, qwenVisionModel: 'qwen3-vl-plus', qwenEndpoint: '' };
   }
 }
 
