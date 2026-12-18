@@ -5828,9 +5828,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         sourceInfo = buildAssistantSourceInfo(lookupData.info || {}, lookupUrl);
         setAssistantSourceInfo(sourceInfo);
       }
-      const summaryIsCountry = !!String(form.summary || '').trim() && !!String(form.country || '').trim() &&
-        normalizeComparableText(form.summary) === normalizeComparableText(form.country);
-      if (summaryIsCountry) setForm(current => ({ ...current, summary: '' }));
       const analysisCurrent = {
         name: form.name,
         size: form.size || '',
@@ -5873,7 +5870,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const expectedResultProvider = selectedAnalysisProvider === 'qwen-workers-ai'
         ? 'cloudflare-workers-ai-qwen'
         : selectedAnalysisProvider;
-      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-qwen-v13', selectedAnalysisProvider, selectedAnalysisModel, current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-qwen-v13', selectedAnalysisProvider, selectedAnalysisModel, current: analysisCurrent, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
