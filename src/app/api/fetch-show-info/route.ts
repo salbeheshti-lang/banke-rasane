@@ -592,9 +592,9 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       }, 0);
       if (response) {
         const html = (await response.text()).slice(0, 2_500_000);
-        const cards = [...html.matchAll(/<a\\b[^>]*class=["'][^"']*\\biusc\\b[^"']*["'][^>]*>/gi)].slice(0, 20);
+        const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)].slice(0, 20);
         for (const match of cards) {
-          const raw = match[0].match(/\\bm=["']([^"']+)["']/i)?.[1];
+          const raw = match[0].match(/\bm=["']([^"']+)["']/i)?.[1];
           if (!raw) continue;
           try {
             const metadata = JSON.parse(decodeHtml(raw));
@@ -606,17 +606,17 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
             let combinedEvidence = metadataText;
             let titleMatched = matchesProgrammeTitle(combinedEvidence);
-            let decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(combinedEvidence);
+            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(combinedEvidence);
             if (!titleMatched || !decorContext) {
               if (inspectedImageSourcePages >= 16) continue;
               inspectedImageSourcePages += 1;
               page = await scrapeGenericPage(sourceUrl);
               combinedEvidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
               titleMatched = matchesProgrammeTitle(combinedEvidence);
-              decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(combinedEvidence);
+              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(combinedEvidence);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
-            const posterLike = /\\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image)\\b|پوستر|لوگو/i.test(
+            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر|لوگو/i.test(
               combinedEvidence + ' ' + String(page.imageAlt || '') + ' ' + imagePath
             );
             if (!titleMatched || !decorContext || posterLike) continue;
