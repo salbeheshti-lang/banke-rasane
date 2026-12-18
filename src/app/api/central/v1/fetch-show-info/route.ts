@@ -705,7 +705,7 @@ async function fetchDirectSpecialistDecorSources(
     return local;
   };
   // Six concurrent requests per wave keep the Worker fan-out bounded.
-  for (let offset = 0; offset < sources.length && output.length < 12; offset += 6) {
+  for (let offset = 0; offset < sources.length; offset += 6) {
     const batch = await Promise.all(sources.slice(offset, offset + 6).map(inspectSource));
     for (const results of batch) {
       for (const candidate of results) {
