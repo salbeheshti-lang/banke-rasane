@@ -666,17 +666,17 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             const metadataText = [result?.title, tags, result?.source].map(value => String(value || '')).join(' ');
             let evidenceText = metadataText;
             let titleMatched = matchesProgrammeTitle(evidenceText);
-            let decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting|location)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
+            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting|location)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
             let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
             if ((!titleMatched || !decorContext) && inspectedOpenversePages < 4) {
               inspectedOpenversePages += 1;
               page = await scrapeGenericPage(sourceUrl);
               evidenceText += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
               titleMatched = matchesProgrammeTitle(evidenceText);
-              decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting|location)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
+              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting|location)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
-            const posterLike = /\\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image)\\b|پوستر|لوگو/i.test(
+            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر|لوگو/i.test(
               evidenceText + ' ' + String(page.imageAlt || '') + ' ' + imagePath
             );
             if (!titleMatched || !decorContext || posterLike) continue;
