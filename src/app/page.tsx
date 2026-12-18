@@ -5964,7 +5964,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           });
           if (await confirmSessionExpiry(settingsResponse)) return;
           const settingsData = await settingsResponse.json().catch(() => ({}));
-          if (!settingsResponse.ok || !['deepseek', 'gemini', 'openai'].includes(settingsData.textProvider || 'deepseek')) {
+          if (!settingsResponse.ok || !['deepseek', 'gemini', 'openai', 'qwen-workers-ai'].includes(settingsData.textProvider || 'deepseek')) {
             canUseAnalysisCache = false;
           } else {
             selectedAnalysisProvider = settingsData.textProvider || 'deepseek';
@@ -5972,12 +5972,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               ? (settingsData.geminiModel || 'gemini-2.5-flash')
               : selectedAnalysisProvider === 'openai'
                 ? (settingsData.openaiModel || 'gpt-4.1-mini')
-                : (settingsData.deepSeekModel || 'deepseek-v4-pro');
+                : selectedAnalysisProvider === 'qwen-workers-ai'
+                  ? (settingsData.qwenWorkersAiModel || '@cf/qwen/qwen3.8-27b')
+                  : (settingsData.deepSeekModel || 'deepseek-v4-pro');
             if (selectedAnalysisProvider === 'deepseek' && !['deepseek-v4-pro', 'deepseek-flash'].includes(selectedAnalysisModel)) canUseAnalysisCache = false;
           }
         } catch { canUseAnalysisCache = false; }
       }
-      const cachePayload = JSON.stringify({ promptVersion: 'selected-provider-field-research-v11', selectedAnalysisProvider, selectedAnalysisModel, current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const expectedResultProvider = selectedAnalysisProvider === 'qwen-workers-ai'
+        ? 'cloudflare-workers-ai-qwen'
+        : selectedAnalysisProvider;
+      const cachePayload = JSON.stringify({ promptVersion: 'selected-provider-field-research-v12-qwen-cache', selectedAnalysisProvider, selectedAnalysisModel, current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -5992,8 +5997,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       try {
         const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
         if (canUseAnalysisCache && cached?.fingerprint === (cacheHash >>> 0).toString(36) &&
-            Number.isFinite(cached?.savedAt) && Date.now() - cached.savedAt < 7 * 24 * 60 * 60 * 1000 &&
-            cached?.result && cached.result.provider === selectedAnalysisProvider && cached.result.model === selectedAnalysisModel) {
+            Number.isFinite(cached?.savedAt) && Date.now() - cached.savedAt < 24 * 60 * 60 * 1000 &&
+            cached?.result && cached.result.provider === expectedResultProvider && cached.result.model === selectedAnalysisModel) {
           result = cached.result;
           showToast('تحلیل قبلی همین اطلاعات بازیابی شد؛ درخواست هوش مصنوعی جدیدی ارسال نشد.');
         }
@@ -6016,7 +6021,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showToast(result.error || 'تحلیل برنامه انجام نشد؛ اطلاعات فرم بدون تغییر ماند.');
           return;
         }
-        if (canUseAnalysisCache && result.provider === 'deepseek' && result.model === selectedAnalysisModel) {
+        if (canUseAnalysisCache && result.provider === expectedResultProvider && result.model === selectedAnalysisModel) {
           try {
             localStorage.setItem(cacheKey, JSON.stringify({
               fingerprint: (cacheHash >>> 0).toString(36),
@@ -6039,7 +6044,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (typeof result.providerWarning === 'string' && result.providerWarning.trim()) warnings.unshift(result.providerWarning.trim());
       const note = typeof result.note === 'string' ? result.note.trim() : '';
       const providerLabel = result.provider === 'deepseek' ? 'DeepSeek' :
-        result.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI (Llama)' : 'نامشخص';
+        result.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI (Llama)' :
+          result.provider === 'cloudflare-workers-ai-qwen' ? 'Qwen روی Cloudflare Workers AI' :
+            result.provider === 'gemini' ? 'Google Gemini' :
+              result.provider === 'openai' ? 'OpenAI' : 'نامشخص';
       const modelLabel = typeof result.model === 'string' ? result.model : 'مدل اعلام نشده';
       const usage = result.usage && typeof result.usage === 'object' ? result.usage : null;
       const totalTokens = Number(usage?.totalTokens || 0);
