@@ -1137,13 +1137,7 @@ export async function POST(request: NextRequest) {
         const finalRationale = isDecorProposal && inspirationBacked ? rationale + ' این پیشنهاد صرفاً الهام‌محور است و نباید به‌عنوان واقعیت قطعی دکور ثبت شود.' : rationale;
         return [{ field: proposal.field, label, proposedValue, rationale: finalRationale, evidence: finalEvidence, sourceUrls, imageNumbers, confidence: finalConfidence }];
       });
-    // Deterministic proposals from explicit structured metadata. These do not
-    // rely on the model guessing fields from prose and are shown only for empty
-    // form fields; each proposal carries the exact source line and URL.
-    // This endpoint is decor-only; metadata enrichment belongs to the dedicated import flow.\n    const structuredMetadataProposals: any[] = [];\n    const modelProposalFields = new Set(proposedFields.map((item: any) => item.field));
-    for (const proposal of structuredMetadataProposals) {
-      if (!modelProposalFields.has(proposal.field)) proposedFields.push(proposal);
-    }
+    // Decor-only endpoint: programme metadata proposals are intentionally excluded.
     // Keep the established narrative report; synthetic per-field rows obscured the actual analysis.
     const fieldReviews: any[] = [];
     const cleanNarrative = (value: unknown, limit: number, options: { requireDecor?: boolean; requireFormat?: boolean } = {}) => {
