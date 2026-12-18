@@ -52,7 +52,7 @@ async function decryptApiKey(value: string): Promise<string> {
 }
 
 async function readCredentialRecord(db: Database): Promise<Record<string, string>> {
-  const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_provider_credentials'").first<{ setting_json: string }>();
+  const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_provider_credentials'").first() as { setting_json: string } | null;
   try {
     const value = row?.setting_json ? JSON.parse(row.setting_json) : {};
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
