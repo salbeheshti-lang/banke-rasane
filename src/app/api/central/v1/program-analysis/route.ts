@@ -190,7 +190,8 @@ async function analyzeDecorImages(
     }
     try {
       let parsed: any;
-      if (visionProvider === 'workers-ai' && workersAI) {
+      if (visionProvider === 'workers-ai') {
+        if (!workersAI) throw new Error('WORKERS_AI_VISION_UNAVAILABLE');
         const workerContent = content.map(part => part.type === 'image_url'
           ? { type: 'image_url', image_url: { url: part.image_url.url } }
           : part);
@@ -225,7 +226,7 @@ async function analyzeDecorImages(
           break;
         }
         parsed = parseResponse(await response.json());
-      } else {
+      } else if (visionProvider === 'gemini' || visionProvider === 'openai' || visionProvider === 'qwen') {
         const external = await requestExternalAiVisionJson(visionProvider, apiKey, visionModel, prompt, batch.map(item => item.dataUrl), 4200, String(savedVisionSettings.qwenEndpoint || ''));
         parsed = parseResponse(external.content);
       }
