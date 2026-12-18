@@ -14,6 +14,13 @@ const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
 const MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 12 * 1024 * 1024;
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+let brandedLogoTrimCache: { app: string; org: string; value: Promise<[{ dataUrl: string; width: number; height: number }, { dataUrl: string; width: number; height: number }]> } | null = null;
+async function getTrimmedBrandedLogos(app: string, org: string) {
+  if (brandedLogoTrimCache?.app === app && brandedLogoTrimCache.org === org) return brandedLogoTrimCache.value;
+  const value = Promise.all([trimTransparentPngDataUrl(app), trimTransparentPngDataUrl(org)]) as Promise<[{ dataUrl: string; width: number; height: number }, { dataUrl: string; width: number; height: number }]>;
+  brandedLogoTrimCache = { app, org, value };
+  return value;
+}
 function fail(error: string, status: number, retryAfter?: number) {
   const headers = new Headers({ 'Cache-Control': 'no-store, private' });
   if (retryAfter) headers.set('Retry-After', String(retryAfter));
@@ -145,7 +152,17 @@ async function fetchB2SocialVideo(db: NonNullable<Awaited<ReturnType<typeof impo
   const signed = await presignB2('GET', media.object_key, '', '', 120);
   const response = await fetch(signed, { signal: AbortSignal.timeout(30000), cache: 'no-store' }).catch(() => null);
   const bytes = response ? await readBoundedVideo(response) : null;
-  if (!bytes || bytes.byteLength !== media.size_bytes || new TextDecoder().decode(bytes.subarray(4, 8)) !== 'ftyp' || !new TextDecoder().decode(bytes).includes('bankresaneh-social-v1')) return null;
+  if (!bytes || bytes.byteLength !== media.size_bytes || new TextDecoder().decode(bytes.subarray(4, 8)) !== 'ftyp') return null;
+  const marker = new TextEncoder().encode('bankresaneh-social-v1');
+  let markerFound = false;
+  for (let offset = 0; offset <= bytes.length - marker.length; offset += 1) {
+    let matched = true;
+    for (let index = 0; index < marker.length; index += 1) {
+      if (bytes[offset + index] !== marker[index]) { matched = false; break; }
+    }
+    if (matched) { markerFound = true; break; }
+  }
+  if (!markerFound) return null;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer));
   const checksum = [...digest].map(v => v.toString(16).padStart(2, '0')).join('');
   if (checksum !== media.checksum_sha256) return null;
@@ -287,10 +304,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   // not the separately configurable report-export logo.
   // Crop transparent PNG canvas padding before placing the marks: zero CSS gap alone
   // still leaves a visible gap when the source files contain transparent margins.
-  const [appMark, orgMark] = await Promise.all([
-    trimTransparentPngDataUrl(appLogoSource),
-    trimTransparentPngDataUrl(orgLogoSource),
-  ]);
+  const [appMark, orgMark] = await getTrimmedBrandedLogos(appLogoSource, orgLogoSource);
   const appLogo = appMark.dataUrl;
   const orgLogo = orgMark.dataUrl;
   const scale = width / 1280;
@@ -302,7 +316,6 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   const hasArtwork = Boolean(artworkData);
   const image = new ImageResponse(
     <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'radial-gradient(circle at 86% 22%, rgba(72,220,166,0.10), transparent 38%), radial-gradient(circle at 8% 86%, rgba(15,90,105,0.18), transparent 44%), linear-gradient(135deg, #08291e 0%, #0d7c4a 52%, #061a17 100%)', overflow: 'hidden', fontFamily: 'Vazirmatn' }}>
-      {hasArtwork ? <img src={artworkData} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(26px) brightness(0.62)', display: 'block' }} /> : null}
       {hasArtwork ? <img src={artworkData} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} /> : null}
       {!hasArtwork ? <div style={{ position: 'absolute', top: 0, bottom: 0, left: 90, right: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFF3C4', fontSize: 68, fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
       <div style={{ position: 'absolute', left: Math.round(width * 0.0073), top: Math.round(height * 0.013), right: Math.round(width * 0.0073), bottom: Math.round(height * 0.013), border: Math.max(2, Math.round(width * 0.003125)) + 'px solid #D6AE52', display: 'flex' }} />
@@ -461,8 +474,11 @@ export async function POST(request: Request) {
     let coverResolution = '';
     if (hasImage) {
       publishStage = 'create-official-cover';
+      // Start portrait rendering at 720x1280. The previous 1080x1920 render
+      // followed by multiple PNG re-renders could exceed the Worker CPU budget.
+      // 720x1280 preserves the 9:16 composition and is sufficient for Bale.
       const coverDimensions = coverOrientation === 'portrait'
-        ? { width: 1080, height: 1920 }
+        ? { width: 720, height: 1280 }
         : { width: 960, height: 540 };
       let coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, coverDimensions.width, coverDimensions.height, requestedCoverImage);
       let cover = coverResult.bytes;
@@ -474,24 +490,13 @@ export async function POST(request: Request) {
         // Re-render the complete branded composition at a smaller resolution
         // while preserving the selected aspect ratio and every brand element.
         const reducedDimensions = coverOrientation === 'portrait'
-          ? { width: 720, height: 1280 }
+          ? { width: 540, height: 960 }
           : { width: 720, height: 405 };
         coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, reducedDimensions.width, reducedDimensions.height, requestedCoverImage);
         cover = coverResult.bytes;
         coverMime = coverResult.mime;
         coverSource = coverResult.artworkSource;
         coverResolution = reducedDimensions.width + 'x' + reducedDimensions.height;
-        coverByteLength = cover.byteLength;
-      }
-      // Tall PNG compositions can remain larger than 5 MB after the first
-      // reduction. Add a final portrait-only tier before refusing publication.
-      if (cover.byteLength > MAX_MEDIA_BYTES && coverOrientation === 'portrait') {
-        const compactDimensions = { width: 540, height: 960 };
-        coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, compactDimensions.width, compactDimensions.height, requestedCoverImage);
-        cover = coverResult.bytes;
-        coverMime = coverResult.mime;
-        coverSource = coverResult.artworkSource;
-        coverResolution = compactDimensions.width + 'x' + compactDimensions.height;
         coverByteLength = cover.byteLength;
       }
       if (cover.byteLength > MAX_MEDIA_BYTES) {
