@@ -1686,7 +1686,7 @@ export async function POST(request: NextRequest) {
   try {
     failureStage = 'request_body';
     const requestBody = await request.json();
-    const { url, category = '', showName = '', isDecor: explicitIsDecor, mode, skipDecorSearch = false } = requestBody || {};
+    const { url, category = '', showName = '', isDecor: explicitIsDecor, mode, skipDecorSearch = true } = requestBody || {};
     const rawDecorSearchContext = requestBody?.decorSearchContext && typeof requestBody.decorSearchContext === 'object'
       ? requestBody.decorSearchContext : {};
     const decorSearchContext = {
