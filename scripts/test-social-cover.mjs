@@ -11,6 +11,15 @@ assert.equal(metadata.width, 1920, 'social cover width must be 1920');
 assert.equal(metadata.height, 1080, 'social cover height must be 1080');
 assert(cover.length > 10_000, 'social cover must contain the artwork and both official logos');
 
+// A portrait source must be cropped to fill the landscape export, not reduced
+// to a small centred foreground over a blurred background.
+const portraitArtwork = await sharp({ create: { width: 240, height: 320, channels: 3, background: { r: 210, g: 35, b: 45 } } }).png().toBuffer();
+const portraitSourceCover = await composeBrandedSocialCover({ artwork: portraitArtwork });
+const portraitEdgePixels = await sharp(portraitSourceCover).extract({ left: 24, top: 360, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+assert(portraitEdgePixels[0] > 170 && portraitEdgePixels[1] < 80 && portraitEdgePixels[2] < 90,
+  'portrait artwork must reach the horizontal edge of the landscape cover without a small centered image');
+
+
 const topEdge = await sharp(cover).extract({ left: 0, top: 10, width: 1920, height: 10 }).removeAlpha().raw().toBuffer();
 let goldPixels = 0;
 for (let i = 0; i < topEdge.length; i += 3) {
