@@ -8938,6 +8938,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   useEscapeKey(onClose);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
   const [selectedCoverImageReference, setSelectedCoverImageReference] = useState('');
+  const [coverOrientation, setCoverOrientation] = useState<'landscape' | 'portrait'>('landscape');
   // Preview the complete archive description, including operational capacity
   // and all recorded programme characteristics. Never silently omit sections.
   const initialPost = useMemo(() => {
@@ -9123,6 +9124,8 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           programName: directProgramName,
           programLogo,
           organizationLogo,
+          width: coverOrientation === 'portrait' ? 1080 : 1920,
+          height: coverOrientation === 'portrait' ? 1920 : 1080,
         });
         const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
         if (!blob) throw new Error('cover compose failed');
@@ -9139,7 +9142,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [directProgramImageUrl, directProgramLogoUrl, directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, shows[0]?.imageUpdatedAt, organizationLogoPreviewUrl, effectiveCoverImageReference]);
+  }, [directProgramImageUrl, directProgramLogoUrl, directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, shows[0]?.imageUpdatedAt, organizationLogoPreviewUrl, effectiveCoverImageReference, coverOrientation]);
 
   // One post = one caption. The counter warns the operator when an edited
   // caption exceeds the platform limit: at send time the route shortens it
@@ -9167,7 +9170,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       const res = await fetch(usesCentralApi() ? '/api/central/v1/social-bot/publish' : '/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform: selectedPlatformId, destination: effectiveDestination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num), ...(effectiveCoverImageReference ? { coverImageReference: effectiveCoverImageReference } : {}) }),
+        body: JSON.stringify({ platform: selectedPlatformId, destination: effectiveDestination, coverOrientation, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num), ...(effectiveCoverImageReference ? { coverImageReference: effectiveCoverImageReference } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.ok) {
@@ -9397,25 +9400,47 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                   <div className="text-[11px] mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>تصویر انتخابی با همان قاب طلایی و دو نشان رسمی روی پوستر قرار می‌گیرد.</div>
                 </div>
               )}
-              {/* Slide 2 — the designed 16:9 cover (always the second slide) */}
-              <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
-                <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر برنامه از آرشیو</div>
-                {coverPreviewUrl ? (
-                  <img
-                    data-testid="social-post-preview-cover"
-                    src={coverPreviewUrl}
-                    alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه با قاب و نشان رسمی') : 'پوستر برنامه‌های منتخب'}
-                    style={{ width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover', background: '#000' }}
-                  />
-                ) : (
-                  <div
-                    data-testid="social-post-preview-cover-pending"
-                    className="flex items-center justify-center"
-                    style={{ width: '100%', aspectRatio: '16/9', color: 'rgba(244,255,255,0.65)', fontSize: 13, background: 'linear-gradient(135deg, #0b3d2e 0%, #14532d 55%, #061a17 100%)' }}
-                  >
-                    {coverPreviewError || (directProgramImageUrl ? 'در حال آماده‌سازی تصویر با قاب و لوگوهای رسمی…' : 'تصویر برنامه در آرشیو ثبت نشده است')}
+              <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(153,246,228,0.18)' }}>
+                <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>قالب تصویر انتشار</div>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setCoverOrientation('landscape')} aria-pressed={coverOrientation === 'landscape'}
+                    className="flex-1 rounded-lg px-3 py-2 text-sm font-bold"
+                    style={{ border: coverOrientation === 'landscape' ? '2px solid #D6AE52' : '1px solid rgba(255,255,255,0.18)', background: coverOrientation === 'landscape' ? 'rgba(214,174,82,0.14)' : 'rgba(0,0,0,0.18)', color: '#f0fdf4' }}>
+                    افقی ۱۶:۹
+                  </button>
+                  <button type="button" onClick={() => setCoverOrientation('portrait')} aria-pressed={coverOrientation === 'portrait'}
+                    className="flex-1 rounded-lg px-3 py-2 text-sm font-bold"
+                    style={{ border: coverOrientation === 'portrait' ? '2px solid #D6AE52' : '1px solid rgba(255,255,255,0.18)', background: coverOrientation === 'portrait' ? 'rgba(214,174,82,0.14)' : 'rgba(0,0,0,0.18)', color: '#f0fdf4' }}>
+                    عمودی ۹:۱۶
+                  </button>
+                </div>
+                <div className="text-[11px] mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>در هر دو قالب، عکس کامل برنامه، کادر طلایی ظریف و دقیقاً دو لوگوی رسمی حفظ می‌شوند؛ نام برنامه فقط روی کاورِ برنامهٔ بدون عکس می‌آید.</div>
+              </div>
+              {/* Cover preview uses the same selected aspect ratio as the server publisher. */}
+              <div className="rounded-xl overflow-hidden flex justify-center" style={{ background: '#071b14' }}>
+                <div className="w-full">
+                  <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>
+                    پیش‌نمایش کاور {coverOrientation === 'portrait' ? 'عمودی ۹:۱۶' : 'افقی ۱۶:۹'}
                   </div>
-                )}
+                  {coverPreviewUrl ? (
+                    <img
+                      data-testid="social-post-preview-cover"
+                      src={coverPreviewUrl}
+                      alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه با قاب و نشان رسمی') : 'پوستر برنامه‌های منتخب'}
+                      style={coverOrientation === 'portrait'
+                        ? { width: 'auto', height: '420px', maxWidth: '100%', aspectRatio: '9/16', objectFit: 'contain', display: 'block', margin: '0 auto', background: '#000' }
+                        : { width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'contain', background: '#000' }}
+                    />
+                  ) : (
+                    <div
+                      data-testid="social-post-preview-cover-pending"
+                      className="flex items-center justify-center"
+                      style={{ width: coverOrientation === 'portrait' ? 'min(100%, 236px)' : '100%', aspectRatio: coverOrientation === 'portrait' ? '9/16' : '16/9', maxHeight: coverOrientation === 'portrait' ? '420px' : 'none', margin: '0 auto', color: 'rgba(244,255,255,0.65)', fontSize: 13, background: 'linear-gradient(135deg, #0b3d2e 0%, #14532d 55%, #061a17 100%)' }}
+                    >
+                      {coverPreviewError || (directProgramImageUrl ? 'در حال آماده‌سازی تصویر با قاب و لوگوهای رسمی…' : 'تصویر برنامه در آرشیو ثبت نشده است')}
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="px-2">
                 <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
