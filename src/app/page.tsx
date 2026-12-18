@@ -11581,7 +11581,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
     } catch (error) { showToast(error instanceof Error ? error.message : 'ذخیره تنظیمات ناموفق بود'); }
     finally { setSaving(false); }
   };
-  const testProvider = async (provider: 'gemini' | 'openai') => {
+  const testProvider = async (provider: 'gemini' | 'openai' | 'qwen') => {
     setSaving(true);
     try {
       const response = await fetch('/api/central/v1/settings/ai/test', {
@@ -11591,7 +11591,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) throw new Error(data.error || 'آزمون اتصال ناموفق بود');
-      showToast((provider === 'gemini' ? 'اتصال Gemini' : 'اتصال OpenAI') + ' موفق است؛ مدل ' + data.model + ' پاسخ داد.');
+      showToast('آزمون تصویری ' + (provider === 'gemini' ? 'Gemini' : provider === 'openai' ? 'OpenAI' : 'Qwen') + ' موفق بود؛ مدل ' + data.model + ' تصویر را دریافت و پاسخ داد.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'آزمون اتصال ناموفق بود');
     } finally { setSaving(false); }
@@ -11618,7 +11618,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
             </select>
             <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
               <span style={{ color: providers.gemini ? '#6ee7b7' : '#fcd34d' }}>{providers.gemini ? 'کلید Gemini ذخیره شده است' : 'کلید Gemini هنوز ثبت نشده است'}</span>
-              <button type="button" onClick={() => void testProvider('gemini')} disabled={loading || saving || !providers.gemini} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش اتصال</button>
+              <button type="button" onClick={() => void testProvider('gemini')} disabled={loading || saving || !providers.gemini} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش تحلیل تصویر</button>
             </div>
           </div>
         ) : null}
@@ -11633,7 +11633,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
             </select>
             <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
               <span style={{ color: providers.openai ? '#6ee7b7' : '#fcd34d' }}>{providers.openai ? 'کلید OpenAI ذخیره شده است' : 'کلید OpenAI هنوز ثبت نشده است'}</span>
-              <button type="button" onClick={() => void testProvider('openai')} disabled={loading || saving || !providers.openai} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش اتصال</button>
+              <button type="button" onClick={() => void testProvider('openai')} disabled={loading || saving || !providers.openai} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش تحلیل تصویر</button>
             </div>
           </div>
         ) : null}
@@ -11662,7 +11662,10 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
             <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>نشانی Workspace API (Singapore / Japan / US)</label>
             <input type="url" value={qwenEndpoint} onChange={(event) => setQwenEndpoint(event.target.value)} placeholder="https://WORKSPACE_ID.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1" disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
             <p className="text-xs" style={{ color: 'rgba(240,253,244,0.65)' }}>کلید و Workspace ID از حساب Model Studio دریافت می‌شوند؛ کلید به‌صورت رمزنگاری‌شده ذخیره می‌شود.</p>
-            <span className="text-xs" style={{ color: providers.qwen ? '#6ee7b7' : '#fcd34d' }}>{providers.qwen ? 'کلید Qwen ذخیره شده است' : 'کلید Qwen هنوز ثبت نشده است'}</span>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs" style={{ color: providers.qwen ? '#6ee7b7' : '#fcd34d' }}>{providers.qwen ? 'کلید Qwen ذخیره شده است' : 'کلید Qwen هنوز ثبت نشده است'}</span>
+              <button type="button" onClick={() => void testProvider('qwen')} disabled={loading || saving || !providers.qwen || !qwenEndpoint.trim()} className="rounded-lg px-3 py-2 text-xs" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)', opacity: loading || saving || !providers.qwen || !qwenEndpoint.trim() ? 0.5 : 1 }}>آزمایش تحلیل تصویر Qwen</button>
+            </div>
           </div>
         ) : null}
         <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>جایگزینی خودکار در صورت خطای DeepSeek</label>
