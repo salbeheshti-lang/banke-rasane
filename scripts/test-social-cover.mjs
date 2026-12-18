@@ -11,13 +11,21 @@ assert.equal(metadata.width, 1920, 'social cover width must be 1920');
 assert.equal(metadata.height, 1080, 'social cover height must be 1080');
 assert(cover.length > 10_000, 'social cover must contain the artwork and both official logos');
 
-// A portrait source must be cropped to fill the landscape export, not reduced
-// to a small centred foreground over a blurred background.
-const portraitArtwork = await sharp({ create: { width: 240, height: 320, channels: 3, background: { r: 210, g: 35, b: 45 } } }).png().toBuffer();
+// A portrait source must remain completely visible in the landscape export.
+// The top and bottom source bands must both survive in the sharp foreground;
+// only the side-fill backdrop may be blurred/cropped.
+const portraitSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320"><rect width="240" height="160" fill="#d2232d"/><rect y="160" width="240" height="160" fill="#164bd2"/></svg>');
+const portraitArtwork = await sharp(portraitSvg).png().toBuffer();
 const portraitSourceCover = await composeBrandedSocialCover({ artwork: portraitArtwork });
-const portraitEdgePixels = await sharp(portraitSourceCover).extract({ left: 24, top: 360, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
-assert(portraitEdgePixels[0] > 170 && portraitEdgePixels[1] < 80 && portraitEdgePixels[2] < 90,
-  'portrait artwork must reach the horizontal edge of the landscape cover without a small centered image');
+const portraitTop = await sharp(portraitSourceCover).extract({ left: 960, top: 100, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+const portraitBottom = await sharp(portraitSourceCover).extract({ left: 960, top: 900, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+assert(portraitTop[0] > 150 && portraitTop[2] < 90,
+  'the top of the original portrait image must remain visible and uncropped in landscape mode');
+assert(portraitBottom[2] > 130 && portraitBottom[0] < 80,
+  'the bottom of the original portrait image must remain visible and uncropped in landscape mode');
+const portraitSideFill = await sharp(portraitSourceCover).extract({ left: 24, top: 360, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+assert(portraitSideFill[0] + portraitSideFill[1] + portraitSideFill[2] < portraitTop[0] + portraitTop[1] + portraitTop[2],
+  'the unused landscape area must be filled by a softened, darkened backdrop rather than cropping the original');
 
 
 const topEdge = await sharp(cover).extract({ left: 0, top: 10, width: 1920, height: 10 }).removeAlpha().raw().toBuffer();
@@ -112,11 +120,11 @@ assert(mediaGroup.includes("{ type: 'video', media: videoBytes ? 'attach://progr
 const source = await readFile(new URL('../mini-services/api-service/social-cover.mjs', import.meta.url), 'utf8');
 assert(source.includes("asset('banke-rasane-logo.png')"), 'BankResaneh logo must be included');
 assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])"), 'organization logo must include white and color fallback variants');
-assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
+assert(source.includes('stroke="#D6AE52" stroke-width="6"'), 'both cover variants must use the same six-pixel scaled gold outline');
 assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
 assert(source.includes('const logoGap = 0') && source.includes(".trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })") &&
-  source.includes('prepareLogo(appLogoBytes, 207, 72)') &&
+  source.includes('prepareLogo(appLogoBytes, 225, 81)') &&
   source.includes("prepareLogo(asset('banke-rasane-logo.png'), 150, 54)") &&
   source.includes('const gap = 0') &&
   source.includes('export async function composeBrandedSocialVideoOverlay'),
@@ -187,7 +195,7 @@ assert(publishRouteSource.includes("detail=' + errorDetail") &&
 assert(publishRouteSource.includes("'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی'") &&
   publishRouteSource.includes("'send-photo-to-platform': 'ارسال تصویر و کاور به سرویس انتشار'"),
   'direct publishing failures must report the failing stage instead of hiding every error behind a generic 502');
-assert(source.includes('const logoTop = HEIGHT - 99'), 'the logo lockup must sit at the bottom edge');
+assert(source.includes('const logoTop = HEIGHT - 27 - 81'), 'the logo lockup must sit at the bottom edge');
 assert.doesNotMatch(source, /social-banner-template|plaqueSvg|film-strip|titleSvg|scrimSvg|fadeSvg/,
   'social cover must not include a banner, plaque, film strip, or scrim');
 assert(source.includes('programName'), 'only the image-less fallback may render the programme name');
