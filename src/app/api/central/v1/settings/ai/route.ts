@@ -111,7 +111,7 @@ export async function POST(request: Request) {
   const visionProvider = typeof body.visionProvider === 'string' ? body.visionProvider : previous.visionProvider;
 
   try {
-    const keyStatus = await saveAiProviderKeys(db, user!.id, {
+    const keyStatus = await saveAiProviderKeys(db, String(user!.id), {
       geminiApiKey: body.geminiApiKey as string | undefined,
       openaiApiKey: body.openaiApiKey as string | undefined,
       removeGeminiKey: body.removeGeminiKey === true,
