@@ -6745,6 +6745,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showToast={showToast}
           showName={form.name || ''}
           category={form.category || ''}
+          imdbUrl={form.imdb || ''}
           onMoveToProgramGallery={(imageReference) => {
             const current = form.programImages || [];
             if (current.includes(imageReference)) return true;
@@ -6784,7 +6785,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showLogoPicker={false}
           showName={form.name || ''}
           category={form.category || ''}
-          imdbUrl={form.imdb || ''}
           onMetadata={(info) => setForm((prev) => ({
             ...prev,
             name: prev.name || info.title || '',
