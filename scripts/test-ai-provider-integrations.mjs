@@ -44,11 +44,11 @@ const fakeDb = {
 const geminiKey = 'AIzaSy-test-gemini-secret';
 const openaiKey = 'sk-test-openai-secret';
 const savedStatus = await saveAiProviderKeys(fakeDb, 'manager-test', { geminiApiKey: geminiKey, openaiApiKey: openaiKey });
-assert.deepEqual(savedStatus, { gemini: true, openai: true }, 'both provider keys are marked configured after save');
+assert.deepEqual(savedStatus, { gemini: true, openai: true, qwen: false }, 'Gemini and OpenAI keys are marked configured while unused DashScope Qwen remains unconfigured');
 assert.ok(!JSON.stringify(credentialRecord).includes(geminiKey) && !JSON.stringify(credentialRecord).includes(openaiKey), 'stored D1 credential record contains ciphertext, never plaintext API keys');
 assert.equal(await getAiProviderKey(fakeDb, 'gemini'), geminiKey, 'Gemini key decrypts to the original value server-side');
 assert.equal(await getAiProviderKey(fakeDb, 'openai'), openaiKey, 'OpenAI key decrypts to the original value server-side');
 const removedStatus = await saveAiProviderKeys(fakeDb, 'manager-test', { removeGeminiKey: true });
-assert.deepEqual(removedStatus, { gemini: false, openai: true }, 'provider credentials can be removed without deleting the other provider key');
+assert.deepEqual(removedStatus, { gemini: false, openai: true, qwen: false }, 'provider credentials can be removed without deleting the other provider key');
 
 process.stdout.write('PASS: Gemini/OpenAI credentials, AES-GCM round-trip, server routing, connection tests and client-secret boundaries.\\n');
