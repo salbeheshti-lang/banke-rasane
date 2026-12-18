@@ -159,14 +159,19 @@ assert.ok(discovery.includes(String.raw`let decorContext = /\b(?:studio|stage|se
 assert.ok(discovery.includes(String.raw`const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b`), 'poster rejection must use working word boundaries');
 assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.raw`tag.match(/\\bm=`), 'image-search regular expressions must not contain accidentally double-escaped boundaries');
 
-assert.match(discovery, /buildDecorSearchHints\(searchContext\)/, 'decor image discovery derives search phrases from existing programme metadata');
-assert.ok(route.includes('decorSearchContext') && route.includes('topics: Array.isArray(rawDecorSearchContext.topics)') && route.includes('decorDetails: String(rawDecorSearchContext.decorDetails ||'), 'automatic metadata import passes existing programme topics into decor discovery without requiring manual tags');
+assert.match(discovery, /buildDecorSearchHints\(searchContext\)/, 'decor image discovery derives search phrases from programme metadata and manager-selected terms');
+assert.ok(route.includes('decorSearchContext') && route.includes('topics: Array.isArray(rawDecorSearchContext.topics)') && route.includes('decorDetails: String(rawDecorSearchContext.decorDetails ||'), 'metadata context remains available to manual decor discovery');
 
 for (const [label, source] of [['central', route], ['legacy', legacyRoute]]) {
   assert.match(source, /titleAliases: Array\.isArray\(rawDecorSearchContext\.titleAliases\)/, label + ' route must accept alternate programme titles for decor discovery');
-  assert.match(source, /titleAliases: \[\.\.\.new Set\(\[decorTitle, \.\.\.\(Array\.isArray\(decorSearchContext\.titleAliases\)/, label + ' decorOnly mode must preserve all supplied title aliases instead of replacing them');
+  assert.match(source, /titleAliases: \[\.\.\.new Set\(\[decorTitle, \.\.\.\(Array\.isArray\(decorSearchContext\.titleAliases\)/, label + ' decorOnly mode must preserve supplied title aliases');
 }
-assert.match(page, /titleAliases: \[info\.originalTitle, info\.title, updated\.name, form\.name, lookupName\]/, 'IMDb/Wikipedia import must send canonical, original and localized title aliases to decor discovery');
+assert.match(page, /manualSearchQuery: query/, 'manual decor search must send the manager-edited search phrase');
+assert.match(page, /searchTerms: decorSearchTerms/, 'manual decor search must send the selected English decor terms');
+assert.match(page, /imdbUrl: form\.imdb \|\| ''/, 'manual decor search must use the programme IMDb identity when available');
+assert.match(page, /skipDecorSearch: true/, 'metadata import must not launch decor discovery automatically');
+assert.equal((page.match(/mode: 'decorOnly'/g) || []).length, 1, 'only the explicit manual search button may run decor-only discovery');
+assert.match(page, /searchDecorImages/, 'the decor gallery must expose the explicit manager-triggered search action');
 assert.match(page, /proposal\.confidence === 'high' && !String\(updated\.category \|\| ''\)\.trim\(\)/, 'only a high-confidence canonical category may fill an empty archive category');
 assert.match(route, /\/shows\/.*\/cast/, 'exact-match TV catalogue research must retrieve cast credits');
 assert.match(route, /\/shows\/.*\/crew/, 'exact-match TV catalogue research must retrieve crew credits');
@@ -174,10 +179,6 @@ assert.ok(!route.includes('facts.tvmazeDirectors') && !analysis.includes('keyCre
 assert.match(route, /tvmazeHosts|Host: /, 'host/presenter credits must be represented only when the catalogue labels the role');
 assert.match(page, /presenterLedFormat/, 'talk, reality and competition imports must prioritize presenters over cast');
 assert.match(page, /label="شبکه پخش"/, 'the programme form must expose the broadcast network field');
-assert.match(route, /\/\/ 3\) Decor artwork is resolved independently from programme artwork\.\s*\/\/ The core metadata request can explicitly skip this optional, slower lookup;\s*\/\/ the client then runs mode=decorOnly in the background after the form is populated\.\s*if \(isDecor && !skipDecorSearch\)/, 'the core name-only metadata lookup must honor skipDecorSearch and leave optional decor discovery to its isolated background request');
-assert.match(page, /skipDecorSearch: true/, 'the primary auto-fetch request must explicitly skip optional decor image discovery');
-assert.match(page, /mode: 'decorOnly'/, 'decor image discovery must run through the separate decor-only request');
-assert.match(page, /void \(async \(\) => \{/, 'optional decor image discovery must run without blocking metadata extraction');
 
 console.log('PASS: decor discovery accepts title-verified set/location candidates for review, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
 
