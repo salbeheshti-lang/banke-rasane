@@ -11,9 +11,10 @@ const ALLOWED_MODELS = new Set(['deepseek-v4-pro', 'deepseek-flash']);
 const DEFAULT_FALLBACK_MODE = 'workers-ai';
 const ALLOWED_FALLBACK_MODES = new Set(['manual', 'workers-ai']);
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b';
 const DEFAULT_VISION_PROVIDER = 'deepseek';
-const ALLOWED_VISION_PROVIDERS = new Set(['deepseek', 'workers-ai', 'gemini', 'openai', 'qwen']);
-const ALLOWED_TEXT_PROVIDERS = new Set(['deepseek', 'gemini', 'openai']);
+const ALLOWED_VISION_PROVIDERS = new Set(['deepseek', 'workers-ai', 'gemini', 'openai', 'qwen', 'qwen-workers-ai']);
+const ALLOWED_TEXT_PROVIDERS = new Set(['deepseek', 'gemini', 'openai', 'qwen-workers-ai']);
 const ALLOWED_GEMINI_MODELS = new Set(['gemini-2.5-flash', 'gemini-2.5-pro']);
 const ALLOWED_OPENAI_MODELS = new Set(['gpt-4.1-mini', 'gpt-4.1']);
 const WORKERS_AI_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
@@ -35,6 +36,7 @@ function providerStatus() {
     workersAi: workersAI,
     workersAiText: workersAI,
     workersAiVision: workersAI,
+    qwenWorkersAi: workersAI,
   };
 }
 
@@ -69,6 +71,7 @@ export async function GET(request: Request) {
     fallbackProvider: 'workers-ai',
     workersAiTextModel: WORKERS_AI_TEXT_MODEL,
     workersAiVisionModel: WORKERS_AI_VISION_MODEL,
+    qwenWorkersAiModel: WORKERS_AI_QWEN_MODEL,
   };
   if (canManageAI(user)) {
     const stored = await getAiProviderStatus(db);
