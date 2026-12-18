@@ -17,7 +17,9 @@ const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 let brandedLogoTrimCache: { app: string; org: string; value: Promise<[{ dataUrl: string; width: number; height: number }, { dataUrl: string; width: number; height: number }]> } | null = null;
 async function getTrimmedBrandedLogos(app: string, org: string) {
   if (brandedLogoTrimCache?.app === app && brandedLogoTrimCache.org === org) return brandedLogoTrimCache.value;
-  const value = Promise.all([trimTransparentPngDataUrl(app), trimTransparentPngDataUrl(org)]) as Promise<[{ dataUrl: string; width: number; height: number }, { dataUrl: string; width: number; height: number }]>;
+  let value: Promise<[{ dataUrl: string; width: number; height: number }, { dataUrl: string; width: number; height: number }]>;
+  value = Promise.all([trimTransparentPngDataUrl(app), trimTransparentPngDataUrl(org)]) as Promise<[{ dataUrl: string; width: number; height: number }, { dataUrl: string; width: number; height: number }]>;
+  value = value.catch((error) => { if (brandedLogoTrimCache?.value === value) brandedLogoTrimCache = null; throw error; });
   brandedLogoTrimCache = { app, org, value };
   return value;
 }
@@ -143,6 +145,21 @@ async function readBoundedVideo(response: Response): Promise<Uint8Array | null> 
   for (const part of chunks) { bytes.set(part, offset); offset += part.byteLength; }
   return bytes;
 }
+function containsByteSequence(bytes: Uint8Array, needle: Uint8Array): boolean {
+  if (!needle.length || needle.length > bytes.length) return false;
+  const prefix = new Uint32Array(needle.length);
+  for (let i = 1, matched = 0; i < needle.length; i++) {
+    while (matched > 0 && needle[i] !== needle[matched]) matched = prefix[matched - 1];
+    if (needle[i] === needle[matched]) matched += 1;
+    prefix[i] = matched;
+  }
+  for (let i = 0, matched = 0; i < bytes.length; i++) {
+    while (matched > 0 && bytes[i] !== needle[matched]) matched = prefix[matched - 1];
+    if (bytes[i] === needle[matched]) matched += 1;
+    if (matched === needle.length) return true;
+  }
+  return false;
+}
 async function fetchB2SocialVideo(db: NonNullable<Awaited<ReturnType<typeof import('@/lib/central-d1').getCentralDatabase>>>, id: string) {
   const media = await db.prepare(
     "SELECT object_key, mime_type, size_bytes, checksum_sha256 FROM media_objects WHERE id = ? AND media_type = 'social-videos' AND deleted_at IS NULL LIMIT 1",
@@ -154,15 +171,7 @@ async function fetchB2SocialVideo(db: NonNullable<Awaited<ReturnType<typeof impo
   const bytes = response ? await readBoundedVideo(response) : null;
   if (!bytes || bytes.byteLength !== media.size_bytes || new TextDecoder().decode(bytes.subarray(4, 8)) !== 'ftyp') return null;
   const marker = new TextEncoder().encode('bankresaneh-social-v1');
-  let markerFound = false;
-  for (let offset = 0; offset <= bytes.length - marker.length; offset += 1) {
-    let matched = true;
-    for (let index = 0; index < marker.length; index += 1) {
-      if (bytes[offset + index] !== marker[index]) { matched = false; break; }
-    }
-    if (matched) { markerFound = true; break; }
-  }
-  if (!markerFound) return null;
+  if (!containsByteSequence(bytes, marker)) return null;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer));
   const checksum = [...digest].map(v => v.toString(16).padStart(2, '0')).join('');
   if (checksum !== media.checksum_sha256) return null;
