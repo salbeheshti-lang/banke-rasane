@@ -514,6 +514,9 @@ function buildDecorSearchHints(context: Record<string, any> = {}): string[] {
     ...(Array.isArray(context.topics) ? context.topics : []),
   ].map((value) => String(value || '').slice(0, 500)).join(' ');
   const hints: string[] = [];
+  const selectedTerms = (Array.isArray(context.searchTerms) ? context.searchTerms : [])
+    .map((value: unknown) => cleanQuery(String(value || '')).slice(0, 80)).filter(Boolean).slice(0, 8);
+  if (selectedTerms.length) hints.push(...selectedTerms);
   if (/talk.?show|interview|مصاحبه|گفت.?وگو|تاک.?شو/i.test(identity)) {
     hints.push('talk show interview studio set sofa desk', 'television interview stage set design');
   }
@@ -652,7 +655,9 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
           '"The Traitors" Ardross Castle round table room set',
         ]
       : [];
+    const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 320);
     const imageQueries = [
+      ...(manualSearchQuery ? [manualSearchQuery] : []),
       ...queryVariants.flatMap((variant) => [
         ...(imdbId ? ['"' + imdbId + '" "' + variant + '" studio set', imdbId + ' "' + variant + '" filming location interior'] : []),
         ...searchHints.slice(0, 3).map((hint) => '"' + variant + '" ' + hint),
@@ -1696,6 +1701,10 @@ export async function POST(request: NextRequest) {
         ? [...new Set(rawDecorSearchContext.titleAliases.map((value: unknown) => cleanQuery(String(value || '')).slice(0, 180)).filter((value: string) => value.length >= 2))].slice(0, 5)
         : [],
       decorDetails: String(rawDecorSearchContext.decorDetails || '').slice(0, 400),
+      manualSearchQuery: cleanQuery(String(rawDecorSearchContext.manualSearchQuery || '')).slice(0, 320),
+      searchTerms: Array.isArray(rawDecorSearchContext.searchTerms)
+        ? rawDecorSearchContext.searchTerms.slice(0, 8).map((value: unknown) => cleanQuery(String(value || '')).slice(0, 80)).filter(Boolean)
+        : [],
     };
     const isDecor = typeof explicitIsDecor === 'boolean'
       ? explicitIsDecor
