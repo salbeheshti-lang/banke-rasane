@@ -80,9 +80,7 @@ export async function composeBrandedSocialCover({ artwork, programName }) {
         const source = sharp(artwork, { failOn: 'error' }).rotate();
         const metadata = await source.metadata();
         if (!metadata.width || !metadata.height) throw new Error('Programme artwork dimensions are unavailable.');
-        const backdrop = await source.clone().resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' }).blur(24).modulate({ brightness: 0.62 }).png().toBuffer();
-        const contained = await source.clone().resize(Math.round(WIDTH * 0.94), Math.round(HEIGHT * 0.88), { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
-        return sharp(backdrop).composite([{ input: contained, gravity: 'centre' }]).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
+        return source.clone().resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' }).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
       })()
     : await sharp(fallbackArtworkSvg(programName)).png().toBuffer();
 
