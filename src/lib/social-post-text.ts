@@ -198,7 +198,7 @@ function categoryHashtags(raw: unknown): string[] {
   if (!category) return [];
   const normalized = category.toLocaleLowerCase('fa-IR').replace(/[\s_\-\u200c]+/g, ' ').trim();
   if (/مسابقه|رقابت|quiz|game show|competition/.test(normalized)) return ['#مسابقه', '#برنامه_رقابتی'];
-  if (/تاک ?شو|گفت.?و.?گو|مصاحبه|talk show|talkshow/.test(normalized)) return ['#تاک_شو', '#گفتگو'];
+  if (/تاک\s*شو|گفت\s*و\s*گو|گفتگو|مصاحبه|talk show|talkshow/.test(normalized)) return ['#تاک_شو', '#گفتگو'];
   if (/کودک|نوجوان/.test(normalized)) return ['#برنامه_کودک', '#کودک'];
   if (/مستند/.test(normalized)) return ['#مستند', '#مستند_تلویزیونی'];
   if (/آشپز|آشپزی/.test(normalized)) return ['#آشپزی', '#برنامه_آشپزی'];
