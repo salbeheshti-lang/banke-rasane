@@ -160,6 +160,7 @@ export async function requestExternalAiVisionJson(
   prompt: string,
   images: string[],
   maxTokens = 4200,
+  qwenEndpoint = '',
 ): Promise<{ content: string; model: string; usage?: any }> {
   if (!apiKey) throw new Error(provider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : provider === 'openai' ? 'AI_OPENAI_KEY_MISSING' : 'AI_QWEN_KEY_MISSING');
   if (!images.length || images.length > 4) throw new Error('AI_VISION_IMAGE_COUNT_INVALID');
@@ -182,8 +183,11 @@ export async function requestExternalAiVisionJson(
     const content: any[] = [{ type: 'text', text: prompt }];
     for (const url of images) content.push({ type: 'image_url', image_url: { url, detail: 'high' } });
     const endpoint = provider === 'qwen'
-      ? 'https://{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions'
+      ? (qwenEndpoint.trim().replace(/\/+$/, '') + '/chat/completions')
       : 'https://api.openai.com/v1/chat/completions';
+    if (provider === 'qwen' && !/^https:\/\/[a-z0-9.-]+\.maas\.aliyuncs\.com\/compatible-mode\/v1$/i.test(qwenEndpoint.trim().replace(/\/+$/, ''))) {
+      throw new Error('AI_QWEN_ENDPOINT_MISSING');
+    }
     response = await fetch(endpoint, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
