@@ -5870,7 +5870,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const expectedResultProvider = selectedAnalysisProvider === 'qwen-workers-ai'
         ? 'cloudflare-workers-ai-qwen'
         : selectedAnalysisProvider;
-      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-qwen-v13', selectedAnalysisProvider, selectedAnalysisModel, current: analysisCurrent, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const decorSourceInfo = sourceInfo && typeof sourceInfo === 'object'
+        ? { research: { sources: Array.isArray((sourceInfo as any)?.research?.sources)
+          ? (sourceInfo as any).research.sources.filter((source: any) => source?.topic === 'decor').slice(0, 12)
+          : [] } }
+        : undefined;
+      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-qwen-v13', selectedAnalysisProvider, selectedAnalysisModel, current: analysisCurrent, sourceInfo: decorSourceInfo || null });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -5899,13 +5904,19 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({
             current: analysisCurrent,
-            sourceInfo: sourceInfo || undefined,
+            sourceInfo: decorSourceInfo,
           }),
         });
         if (await confirmSessionExpiry(response)) return;
         result = await response.json().catch(() => ({}));
         if (!response.ok || result.error) {
-          showToast(result.error || 'تحلیل برنامه انجام نشد؛ اطلاعات فرم بدون تغییر ماند.');
+          showToast(result.error || 'تحلیل دکور انجام نشد؛ اطلاعات فرم بدون تغییر ماند.');
+          return;
+        }
+        if (result.analysisAvailable === false) {
+          showToast(Array.isArray(result.warnings) && result.warnings[0]
+            ? result.warnings[0]
+            : 'برای تحلیل تصویری، ابتدا عکس دکور را به گالری اضافه کنید.');
           return;
         }
         if (canUseAnalysisCache && result.provider === expectedResultProvider && result.model === selectedAnalysisModel) {
