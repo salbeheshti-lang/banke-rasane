@@ -26,4 +26,29 @@ assert.ok(page.includes('cached.result.provider === selectedAnalysisProvider') &
 assert.ok(workflow.includes('BANKRESANEH_AI_ENCRYPTION_KEY') && workflow.includes('wrangler secret put BANKRESANEH_AI_ENCRYPTION_KEY'), 'QA deployment provisions the dedicated encryption secret without overwriting an existing key');
 assert.ok(boundary.includes('BANKRESANEH_AI_ENCRYPTION_KEY') && boundary.includes('GEMINI_API_KEY') && boundary.includes('OPENAI_API_KEY'), 'Client-secret boundary test knows the new server-only credential names');
 
-process.stdout.write('PASS: Gemini/OpenAI credentials, encryption, server routing, connection tests and client-secret boundaries.\\n');
+process.env.BANKRESANEH_AI_ENCRYPTION_KEY = 'ab'.repeat(32);
+const { saveAiProviderKeys, getAiProviderKey } = await import('../src/lib/ai-provider-secrets.ts');
+let credentialRecord = null;
+const fakeDb = {
+  prepare(sql) {
+    if (sql.startsWith('SELECT')) {
+      return { first: async () => credentialRecord ? { setting_json: JSON.stringify(credentialRecord) } : null };
+    }
+    return {
+      bind(...values) {
+        return { run: async () => { credentialRecord = JSON.parse(values[0]); return { success: true }; } };
+      },
+    };
+  },
+};
+const geminiKey = 'AIzaSy-test-gemini-secret';
+const openaiKey = 'sk-test-openai-secret';
+const savedStatus = await saveAiProviderKeys(fakeDb, 'manager-test', { geminiApiKey: geminiKey, openaiApiKey: openaiKey });
+assert.deepEqual(savedStatus, { gemini: true, openai: true }, 'both provider keys are marked configured after save');
+assert.ok(!JSON.stringify(credentialRecord).includes(geminiKey) && !JSON.stringify(credentialRecord).includes(openaiKey), 'stored D1 credential record contains ciphertext, never plaintext API keys');
+assert.equal(await getAiProviderKey(fakeDb, 'gemini'), geminiKey, 'Gemini key decrypts to the original value server-side');
+assert.equal(await getAiProviderKey(fakeDb, 'openai'), openaiKey, 'OpenAI key decrypts to the original value server-side');
+const removedStatus = await saveAiProviderKeys(fakeDb, 'manager-test', { removeGeminiKey: true });
+assert.deepEqual(removedStatus, { gemini: false, openai: true }, 'provider credentials can be removed without deleting the other provider key');
+
+process.stdout.write('PASS: Gemini/OpenAI credentials, AES-GCM round-trip, server routing, connection tests and client-secret boundaries.\\n');
