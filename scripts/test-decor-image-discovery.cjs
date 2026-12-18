@@ -34,6 +34,17 @@ assert.ok(discovery.indexOf('const manualSearchQuery =') < discovery.indexOf('fo
 assert.ok(discovery.includes('&first=1'), 'the exact manual query must target the first Bing Images result page');
 assert.ok(discovery.includes('Math.ceil(aliasTokens.length * 0.6)') && discovery.includes('aliasTokens.length <= 3'), 'programme matching must require all short title aliases or a strong majority of longer titles');
 assert.ok(discovery.includes('/images/search'), 'decor discovery must query image search, not only page-share posters');
+assert.ok(discovery.includes('api.openverse.org/v1/images/'), 'Openverse provides a supplementary openly licensed image index');
+assert.ok(discovery.includes('license: \'by,by-sa,cc0,pdm\''), 'Openverse searches are restricted to reusable Creative Commons/public-domain candidates');
+for (const domain of ['newscaststudio.com', 'ddgtv.com', 'tvs.com.tr', 'setheasterdesign.com', 'michaelgilldesigns.com', 'jackmorton.com', 'fenhagendesign.com', 'studiozier.com', 'mediastyles.de', 'scottfleary.com', 'behance.net', 'pinterest.com']) {
+  assert.ok(discovery.includes(domain), 'decor discovery must search the specialist source ' + domain);
+}
+assert.ok(discovery.includes('specialistImageQueries') && discovery.includes('specialistWebQueries'), 'specialist design sources must be queried through both image and web discovery');
+assert.ok(discovery.includes('await Promise.all(imageQueryBatch.map(async (imageQuery) =>'), 'image searches run concurrently in bounded batches');
+assert.ok(discovery.includes('const openverseSearchPromise = (async () => {') && discovery.includes('const openverseResults = await openverseSearchPromise;') && discovery.includes('openverseResults.push({'), 'Openverse runs concurrently but is appended after higher-priority specialist and Bing candidates');
+for (const genreHint of ['music television performance stage set design', 'sports broadcast studio analysis desk set', 'travel documentary television set location scenic studio', 'business financial news television studio set', 'science educational children television studio set', 'television awards ceremony live event stage design', 'fashion lifestyle television studio set design']) {
+  assert.ok(route.includes(genreHint), 'decor search hints must cover the programme genre: ' + genreHint);
+}
 assert.ok(discovery.includes('metadata.murl'), 'image search must use the actual image URL');
 assert.ok(discovery.includes('metadata.purl'), 'image search must retain the publisher/source page URL');
 assert.ok(discovery.includes('Ardross Castle interiors library hall') && discovery.includes('round table room set interior') && discovery.includes('library hall interior filming location'), 'decor search must include specific location interiors, libraries, halls and round-table spaces');

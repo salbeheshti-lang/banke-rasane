@@ -503,6 +503,27 @@ function buildDecorSearchHints(context: Record<string, any> = {}): string[] {
   }
   if (/morning|breakfast|صبحگاهی|صبح/i.test(identity)) hints.push('morning television show studio interior set');
   if (/podcast|radio|رادیو|پادکست/i.test(identity)) hints.push('podcast radio broadcast studio interior');
+  if (/music|musical|performance|concert|موسیقی|هنری/i.test(identity)) {
+    hints.push('music television performance stage set design', 'live music show studio stage lighting');
+  }
+  if (/sports?|football|soccer|basketball|esports|ورزشی|فوتبال|الکترونیک.?اسپورت/i.test(identity)) {
+    hints.push('sports broadcast studio analysis desk set', 'esports competition stage studio design');
+  }
+  if (/documentary|travel|nature|wildlife|مستند|سفر|طبیعت/i.test(identity)) {
+    hints.push('travel documentary television set location scenic studio', 'nature programme studio set design');
+  }
+  if (/business|finance|market|economic|اقتصادی|تجاری|بازار/i.test(identity)) {
+    hints.push('business financial news television studio set', 'market analysis broadcast studio design');
+  }
+  if (/science|education|educational|kids|children|علمی|آموزشی|کودک/i.test(identity)) {
+    hints.push('science educational children television studio set', 'kids learning programme stage design');
+  }
+  if (/award|ceremony|event|live show|جوایز|مراسم|رویداد/i.test(identity)) {
+    hints.push('television awards ceremony live event stage design', 'special event broadcast stage set');
+  }
+  if (/fashion|style|home makeover|مد|خانه/i.test(identity)) {
+    hints.push('fashion lifestyle television studio set design', 'home makeover television set interior');
+  }
   const topics = (Array.isArray(context.topics) ? context.topics : [])
     .map((value: unknown) => cleanQuery(String(value || '')).slice(0, 70))
     .filter(Boolean).slice(0, 4);
@@ -634,7 +655,75 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     } catch { /* continue with the secondary discovery sources */ }
   }
 
-  // Episode stills are not automatically accepted as decor, but may be
+  const openverseSearchPromise = (async () => {
+    const openverseResults: DecorImageCandidate[] = [];
+    // Openverse is a public, supplementary index for openly licensed images.
+  // It is optional and isolated: API outages/rate limits never block Commons,
+  // Bing, or the programme metadata workflow. Only title + decor evidence pass.
+  if (candidates.length < 8) {
+    const openverseQuery = manualSearchQuery || (queryVariants[0] + ' studio set decor');
+    try {
+      const params = new URLSearchParams({
+        q: openverseQuery.slice(0, 240),
+        page_size: '20',
+        mature: 'false',
+        license: 'by,by-sa,cc0,pdm',
+      });
+      const endpoint = 'https://api.openverse.org/v1/images/?' + params.toString();
+      const response = await fetchRetry(endpoint, {
+        headers: { 'User-Agent': UA, 'Accept': 'application/json' },
+        signal: AbortSignal.timeout(6000),
+      }, 0);
+      if (response?.ok) {
+        const data = await response.json();
+        let inspectedOpenversePages = 0;
+        for (const result of (Array.isArray(data?.results) ? data.results : []).slice(0, 20)) {
+          try {
+            const imageUrl = new URL(String(result?.url || result?.thumbnail || ''));
+            const sourceUrl = new URL(String(result?.foreign_landing_url || result?.detail_url || ''));
+            if (imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
+                isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname)) continue;
+            const tags = Array.isArray(result?.tags)
+              ? result.tags.map((tag: any) => String(tag?.name || '')).filter(Boolean).join(' ')
+              : '';
+            const metadataText = [result?.title, tags, result?.source].map(value => String(value || '')).join(' ');
+            let evidenceText = metadataText;
+            let titleMatched = matchesProgrammeTitle(evidenceText);
+            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting|location)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
+            let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
+            if ((!titleMatched || !decorContext) && inspectedOpenversePages < 4) {
+              inspectedOpenversePages += 1;
+              page = await scrapeGenericPage(sourceUrl);
+              evidenceText += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
+              titleMatched = matchesProgrammeTitle(evidenceText);
+              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting|location)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
+            }
+            const imagePath = decodeURIComponent(imageUrl.pathname);
+            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر|لوگو/i.test(
+              evidenceText + ' ' + String(page.imageAlt || '') + ' ' + imagePath
+            );
+            if (!titleMatched || !decorContext || posterLike) continue;
+            const rawLicense = String(result?.license || '').toLowerCase();
+            const license = ({ cc0: 'CC0', pdm: 'Public domain', by: 'CC BY', 'by-sa': 'CC BY-SA' } as Record<string, string>)[rawLicense] || rawLicense.toUpperCase();
+            const licenseUrl = String(result?.license_url || '');
+            openverseResults.push({
+              url: imageUrl.href,
+              sourceUrl: sourceUrl.href,
+              description: String([metadataText, page.title, page.description].filter(Boolean).join(' — ')).slice(0, 1200),
+              licenseStatus: isReusableDecorLicense(license, licenseUrl) ? 'reusable' : 'unknown',
+              license,
+              licenseUrl,
+              creator: String(result?.creator || '').slice(0, 400),
+            });
+            if (openverseResults.length >= 8) break;
+          } catch { /* ignore malformed Openverse entries */ }
+        }
+      }
+    } catch { /* Openverse is supplementary; continue with the other providers */ }
+  }
+    return openverseResults;
+  })();
+// Episode stills are not automatically accepted as decor, but may be
   // surfaced as clearly-labelled visual candidates when their source page
   // establishes the programme and a visible set/location context. Final
   // gallery insertion still requires visual classification or human approval.
@@ -690,8 +779,15 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
           '"The Traitors" Ardross Castle round table room set',
         ]
       : [];
+    // Search specialist set-design publishers directly through the image index.
+    // These are domain-scoped searches, not brittle HTML scraping of each portfolio.
+    const specialistImageQueries = queryVariants.length ? [
+      '"' + queryVariants[0] + '" studio set decor (site:newscaststudio.com OR site:ddgtv.com OR site:tvs.com.tr)',
+      '"' + queryVariants[0] + '" production design set (site:setheasterdesign.com OR site:michaelgilldesigns.com OR site:jackmorton.com OR site:fenhagendesign.com)',
+      '"' + queryVariants[0] + '" television set studio (site:studiozier.com OR site:mediastyles.de OR site:scottfleary.com OR site:behance.net OR site:pinterest.com)',
+    ] : [];
     const imageQueries = [
-      ...(manualSearchQuery ? [manualSearchQuery] : []),
+      ...specialistImageQueries,
       ...queryVariants.flatMap((variant) => [
         ...(imdbId ? ['"' + imdbId + '" "' + variant + '" studio set', imdbId + ' "' + variant + '" filming location interior'] : []),
         ...searchHints.slice(0, 3).map((hint) => '"' + variant + '" ' + hint),
@@ -710,15 +806,19 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       ...(country ? queryVariants.map((variant) => '"' + variant + '" ' + country + ' studio location set design') : []),
       ...traitorsQueries,
     ];
-    for (const imageQuery of imageQueries) {
-      if (candidates.length >= 8) break;
+    // Query four image searches at a time: specialist domains and the broad
+    // image index are contacted concurrently, while fan-out remains bounded.
+    for (let batchOffset = 0; batchOffset < imageQueries.length && candidates.length < 8; batchOffset += 4) {
+      const imageQueryBatch = imageQueries.slice(batchOffset, batchOffset + 4);
+      await Promise.all(imageQueryBatch.map(async (imageQuery) => {
+        if (candidates.length >= 8) return;
       try {
         const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(imageQuery) + '&form=HDRSC3';
         const response = await fetchRetry(endpoint, {
           headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml' },
           signal: AbortSignal.timeout(8000),
         }, 0);
-        if (!response) continue;
+        if (!response) return;
         const html = (await response.text()).slice(0, 2_500_000);
         const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)].slice(0, 10);
         for (const match of cards) {
@@ -764,14 +864,21 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             if (candidates.length >= 8) break;
           } catch { /* malformed image metadata is ignored */ }
         }
-      } catch { /* image search is optional; retain other discovery sources */ }
+        } catch { /* image search is optional; retain other discovery sources */ }
+      }));
     }
   }
 
   // Broaden discovery when Commons alone does not provide a full gallery.
   // Each page must independently identify the programme and studio/set context.
   if (candidates.length < 8) {
+    const specialistWebQueries = queryVariants.length ? [
+      '"' + queryVariants[0] + '" studio set decor site:newscaststudio.com OR site:ddgtv.com OR site:tvs.com.tr',
+      '"' + queryVariants[0] + '" production design set site:setheasterdesign.com OR site:michaelgilldesigns.com OR site:jackmorton.com OR site:fenhagendesign.com',
+      '"' + queryVariants[0] + '" television studio set site:studiozier.com OR site:mediastyles.de OR site:scottfleary.com OR site:behance.net OR site:pinterest.com',
+    ] : [];
     const webQueries = [
+      ...specialistWebQueries,
       ...queryVariants.flatMap((variant) => [
         ...(imdbId ? ['"' + imdbId + '" "' + variant + '" filming location interior set'] : []),
         '"' + variant + '" television studio set stage decor',
@@ -837,6 +944,9 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       } catch { /* Commons candidates remain usable if web search is unavailable */ }
     }
   }
+
+  const openverseResults = await openverseSearchPromise;
+  for (const candidate of openverseResults) addCandidate(candidate);
 
   if (!candidates.length) return null;
   return { ...candidates[0], images: candidates };
