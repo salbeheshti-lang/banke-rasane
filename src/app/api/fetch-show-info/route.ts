@@ -629,7 +629,9 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
           '"The Traitors" Ardross Castle round table room set',
         ]
       : [];
+    const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 320);
     const imageQueries = [
+      ...(manualSearchQuery ? [manualSearchQuery] : []),
       ...queryVariants.flatMap((variant) => [
         ...(imdbId ? ['"' + imdbId + '" "' + variant + '" studio set', imdbId + ' "' + variant + '" filming location interior'] : []),
         ...searchHints.slice(0, 3).map((hint) => '"' + variant + '" ' + hint),
