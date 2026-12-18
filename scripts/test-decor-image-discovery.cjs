@@ -41,7 +41,7 @@ for (const domain of ['newscaststudio.com', 'ddgtv.com', 'tvs.com.tr', 'setheast
 }
 assert.ok(discovery.includes('specialistImageQueries') && discovery.includes('specialistWebQueries'), 'specialist design sources must be queried through both image and web discovery');
 assert.ok(discovery.includes('await Promise.all(imageQueryBatch.map(async (imageQuery) =>'), 'image searches run concurrently in bounded batches');
-assert.ok(discovery.includes('const openverseSearchPromise = (async () => {') && discovery.includes('await openverseSearchPromise;'), 'Openverse runs concurrently with the other image sources and is awaited before returning');
+assert.ok(discovery.includes('const openverseSearchPromise = (async () => {') && discovery.includes('const openverseResults = await openverseSearchPromise;') && discovery.includes('openverseResults.push({'), 'Openverse runs concurrently but is appended after higher-priority specialist and Bing candidates');
 for (const genreHint of ['music television performance stage set design', 'sports broadcast studio analysis desk set', 'travel documentary television set location scenic studio', 'business financial news television studio set', 'science educational children television studio set', 'television awards ceremony live event stage design', 'fashion lifestyle television studio set design']) {
   assert.ok(route.includes(genreHint), 'decor search hints must cover the programme genre: ' + genreHint);
 }
