@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
+import { getAiProviderKey, requestExternalAiJson } from '@/lib/ai-provider-secrets';
 import { presignB2 } from '@/lib/central-b2';
 
 export const runtime = 'nodejs';
@@ -936,13 +937,19 @@ export async function POST(request: NextRequest) {
     const deepSeekApiKey = getDeepSeekApiKey();
     const aiModelRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
     let selectedDeepSeekModel = 'deepseek-v4-pro';
+    let selectedTextProvider = 'deepseek';
+    let selectedGeminiModel = 'gemini-2.5-flash';
+    let selectedOpenAiModel = 'gpt-4.1-mini';
     let fallbackMode = 'workers-ai';
     try {
       const saved = aiModelRow?.setting_json ? JSON.parse(aiModelRow.setting_json) : {};
       if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') selectedDeepSeekModel = saved.deepSeekModel;
+      if (['deepseek', 'gemini', 'openai'].includes(saved?.textProvider)) selectedTextProvider = saved.textProvider;
+      if (['gemini-2.5-flash', 'gemini-2.5-pro'].includes(saved?.geminiModel)) selectedGeminiModel = saved.geminiModel;
+      if (['gpt-4.1-mini', 'gpt-4.1'].includes(saved?.openaiModel)) selectedOpenAiModel = saved.openaiModel;
       if (saved?.fallbackMode === 'workers-ai' || saved?.fallbackMode === 'manual') fallbackMode = saved.fallbackMode;
     } catch { /* stable defaults */ }
-    if (!deepSeekApiKey && fallbackMode !== 'workers-ai') throw new Error('AI_DEEPSEEK_KEY_MISSING');
+    if (selectedTextProvider === 'deepseek' && !deepSeekApiKey && fallbackMode !== 'workers-ai') throw new Error('AI_DEEPSEEK_KEY_MISSING');
 
     const system = [
       'برای فیلد دسته‌بندی فقط یکی از نام‌های دقیق ژانرهای فعال در فهرست مجاز را انتخاب کن؛ هرگز ژانر تازه، دسته‌بندی عمومی یا عنوان ترکیبیِ خارج از فهرست نساز. خروجی category باید عیناً با value یکی از گزینه‌ها برابر باشد. aliases فقط برای فهم مترادف‌ها هستند و نباید به‌عنوان نام خروجی استفاده شوند.',
@@ -987,7 +994,21 @@ export async function POST(request: NextRequest) {
       temperature: 0.15,
       max_tokens: 5000,
     };
-    const modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), selectedDeepSeekModel, fallbackMode);
+    let modelExecution: { result: any; provider: string; model: string; providerWarning?: string };
+    if (selectedTextProvider === 'gemini' || selectedTextProvider === 'openai') {
+      const providerKey = await getAiProviderKey(db, selectedTextProvider);
+      if (!providerKey) throw new Error(selectedTextProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
+      const external = await requestExternalAiJson(selectedTextProvider, providerKey,
+        selectedTextProvider === 'gemini' ? selectedGeminiModel : selectedOpenAiModel,
+        input.messages as Array<{ role: 'system' | 'user' | 'assistant'; content: string }>, 10000);
+      modelExecution = {
+        result: { choices: [{ message: { content: external.content } }], model: external.model, usage: external.usage || null },
+        provider: selectedTextProvider,
+        model: external.model,
+      };
+    } else {
+      modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), selectedDeepSeekModel, fallbackMode);
+    }
     let parsed = parseResponse(modelExecution.result);
     // Keep analysis to exactly one model request. If the model emits stray
     // CJK characters, sanitize the returned JSON deterministically instead
@@ -1215,6 +1236,23 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     console.error('[program-analysis] Programme analysis failed', message);
+    if (message === 'AI_GEMINI_KEY_MISSING' || message === 'AI_OPENAI_KEY_MISSING') {
+      const provider = message === 'AI_GEMINI_KEY_MISSING' ? 'Google Gemini' : 'OpenAI';
+      return NextResponse.json({ error: 'کلید API ' + provider + ' در تنظیمات هوش مصنوعی وارد نشده است.', code: message, provider: 'none' },
+        { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
+    }
+    if (message === 'AI_GEMINI_AUTH_FAILED' || message === 'AI_OPENAI_AUTH_FAILED') {
+      return NextResponse.json({ error: 'کلید API ارائه‌دهنده انتخاب‌شده معتبر نیست یا مجوز دسترسی ندارد.', code: message, provider: 'none' },
+        { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
+    }
+    if (message === 'AI_GEMINI_QUOTA_EXCEEDED' || message === 'AI_OPENAI_QUOTA_EXCEEDED') {
+      return NextResponse.json({ error: 'سهمیه یا اعتبار API ارائه‌دهنده انتخاب‌شده کافی نیست.', code: message, provider: 'none' },
+        { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
+    }
+    if (message === 'AI_GEMINI_UNAVAILABLE' || message === 'AI_OPENAI_UNAVAILABLE') {
+      return NextResponse.json({ error: 'سرویس هوش مصنوعی انتخاب‌شده پاسخ معتبر نداد؛ اطلاعات فرم بدون تغییر باقی ماند.', code: message, provider: 'none' },
+        { status: 502, headers: { 'Cache-Control': 'no-store, private' } });
+    }
     if (message === 'AI_DEEPSEEK_KEY_MISSING') {
       return NextResponse.json({ error: 'کلید DeepSeek در محیط اجرای Cloudflare برای مسیر تحلیل تنظیم نشده است. DEEPSEEK_TEXT_API_KEY را در Secrets مربوط به Worker QA ثبت کنید یا جایگزینی Llama را فعال کنید.', code: message, provider: 'none' },
         { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
