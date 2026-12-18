@@ -148,6 +148,9 @@ assert.ok(!route.includes('facts.tvmazeDirectors') && !analysis.includes('keyCre
 assert.match(route, /tvmazeHosts|Host: /, 'host/presenter credits must be represented only when the catalogue labels the role');
 assert.match(page, /presenterLedFormat/, 'talk, reality and competition imports must prioritize presenters over cast');
 assert.match(page, /label="شبکه پخش"/, 'the programme form must expose the broadcast network field');
+assert.match(route, /\/\/ 3\) Decor artwork is resolved independently from programme artwork\.\s*\/\/ The core metadata request can explicitly skip this optional, slower lookup;\s*\/\/ the client then runs mode=decorOnly in the background after the form is populated\.\s*if \(isDecor && !skipDecorSearch\)/, 'the core name-only metadata lookup must honor skipDecorSearch and leave optional decor discovery to its isolated background request');
+assert.match(page, /skipDecorSearch: true/, 'the primary auto-fetch request must explicitly skip optional decor image discovery');
+assert.match(page, /mode: 'decorOnly'/, 'decor image discovery must run through the separate decor-only request');
 assert.match(page, /void \(async \(\) => \{/, 'optional decor image discovery must run without blocking metadata extraction');
 
 console.log('PASS: decor discovery accepts title-verified set/location candidates for review, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
