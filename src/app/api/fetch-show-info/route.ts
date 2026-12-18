@@ -655,6 +655,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     } catch { /* continue with the secondary discovery sources */ }
   }
 
+  const openverseSearchPromise = (async () => {
     // Openverse is a public, supplementary index for openly licensed images.
   // It is optional and isolated: API outages/rate limits never block Commons,
   // Bing, or the programme metadata workflow. Only title + decor evidence pass.
@@ -720,6 +721,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     } catch { /* Openverse is supplementary; continue with the other providers */ }
   }
 
+  })();
+
 // Episode stills are not automatically accepted as decor, but may be
   // surfaced as clearly-labelled visual candidates when their source page
   // establishes the programme and a visible set/location context. Final
@@ -784,7 +787,6 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       '"' + queryVariants[0] + '" television set studio (site:studiozier.com OR site:mediastyles.de OR site:scottfleary.com OR site:behance.net OR site:pinterest.com)',
     ] : [];
     const imageQueries = [
-      ...(manualSearchQuery ? [manualSearchQuery] : []),
       ...specialistImageQueries,
       ...queryVariants.flatMap((variant) => [
         ...(imdbId ? ['"' + imdbId + '" "' + variant + '" studio set', imdbId + ' "' + variant + '" filming location interior'] : []),
@@ -804,8 +806,12 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       ...(country ? queryVariants.map((variant) => '"' + variant + '" ' + country + ' studio location set design') : []),
       ...traitorsQueries,
     ];
-    for (const imageQuery of imageQueries) {
-      if (candidates.length >= 8) break;
+    // Query four image searches at a time: specialist domains and the broad
+    // image index are contacted concurrently, while fan-out remains bounded.
+    for (let batchOffset = 0; batchOffset < imageQueries.length && candidates.length < 8; batchOffset += 4) {
+      const imageQueryBatch = imageQueries.slice(batchOffset, batchOffset + 4);
+      await Promise.all(imageQueryBatch.map(async (imageQuery) => {
+        if (candidates.length >= 8) return;
       try {
         const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(imageQuery) + '&form=HDRSC3';
         const response = await fetchRetry(endpoint, {
@@ -858,7 +864,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             if (candidates.length >= 8) break;
           } catch { /* malformed image metadata is ignored */ }
         }
-      } catch { /* image search is optional; retain other discovery sources */ }
+        } catch { /* image search is optional; retain other discovery sources */ }
+      }));
     }
   }
 
@@ -937,6 +944,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       } catch { /* Commons candidates remain usable if web search is unavailable */ }
     }
   }
+
+  await openverseSearchPromise;
 
   if (!candidates.length) return null;
   return { ...candidates[0], images: candidates };
