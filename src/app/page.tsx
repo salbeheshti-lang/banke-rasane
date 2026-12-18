@@ -9170,7 +9170,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       const res = await fetch(usesCentralApi() ? '/api/central/v1/social-bot/publish' : '/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform: selectedPlatformId, destination: effectiveDestination, coverOrientation, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num), ...(effectiveCoverImageReference ? { coverImageReference: effectiveCoverImageReference } : {}) }),
+        body: JSON.stringify({ platform: selectedPlatformId, destination: effectiveDestination, ...(usesCentralApi() ? { coverOrientation } : {}), showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num), ...(effectiveCoverImageReference ? { coverImageReference: effectiveCoverImageReference } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.ok) {
@@ -9400,6 +9400,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                   <div className="text-[11px] mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>تصویر انتخابی با همان قاب طلایی و دو نشان رسمی روی پوستر قرار می‌گیرد.</div>
                 </div>
               )}
+              {usesCentralApi() && (
               <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(153,246,228,0.18)' }}>
                 <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>قالب تصویر انتشار</div>
                 <div className="flex gap-2">
@@ -9416,6 +9417,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                 </div>
                 <div className="text-[11px] mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>در هر دو قالب، عکس کامل برنامه، کادر طلایی ظریف و دقیقاً دو لوگوی رسمی حفظ می‌شوند؛ نام برنامه فقط روی کاورِ برنامهٔ بدون عکس می‌آید.</div>
               </div>
+              )}
               {/* Cover preview uses the same selected aspect ratio as the server publisher. */}
               <div className="rounded-xl overflow-hidden flex justify-center" style={{ background: '#071b14' }}>
                 <div className="w-full">
