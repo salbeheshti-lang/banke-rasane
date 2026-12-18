@@ -5639,98 +5639,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       // Render direct metadata immediately; optional decor discovery must never block the first populated form.
       setForm(updated);
-      // Use the entire international research bundle for a structured AI extraction pass.
-      // Apply only evidence-backed proposals to empty fields; never change archive category
-      // or operational capacity, and keep the existing decor-eligibility gate.
-      try {
-        const categoryOptions = genres.filter((genre: any) => !genre.legacyOnly).map((genre: any) => ({
-          value: cleanReportCategory(genre.nameFa || ''),
-          aliases: [genre.name, ...(Array.isArray(genre.aliases) ? genre.aliases : [])].filter(Boolean),
-        })).filter((option: any) => option.value);
-        const eligibleForDecor = canAnalyzeDecor(updated);
-        const analysisCurrent = {
-          name: updated.name || '',
-          descriptionFa: updated.descriptionFa || '',
-          summary: updated.summary || '',
-          format: updated.format || '',
-          category: updated.category || '',
-          source: updated.source || '',
-          country: updated.country || '',
-          topicTags: updated.topicTags || [],
-          releaseYear: updated.releaseYear || '',
-          runtime: updated.runtime || '',
-          broadcastStatus: updated.broadcastStatus || '',
-          keyCredits: updated.keyCredits || { cast: [], directors: [], hosts: [] },
-          size: updated.size || '',
-          viewers: updated.viewers || '',
-          style: updated.style || '',
-          layout: updated.layout || '',
-          elements: updated.elements || '',
-          materials: updated.materials || '',
-          effects: updated.effects || '',
-          lighting: updated.lighting || '',
-          colors: updated.colors || '',
-          decorSummary: updated.decorSummary || '',
-          hasProgramImage: Array.isArray(updated.programImages) && updated.programImages.length > 0,
-          programImageCount: Array.isArray(updated.programImages) ? updated.programImages.length : 0,
-          hasDecorImage: eligibleForDecor && Array.isArray(updated.images) && updated.images.length > 0,
-          decorImageRefs: eligibleForDecor && Array.isArray(updated.images) ? updated.images.slice(0, 8) : [],
-        };
-        const researchResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/program-analysis' : '/api/program-analysis', {
-          method: 'POST',
-          cache: 'no-store',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ current: analysisCurrent, sourceInfo: buildAssistantSourceInfo(info, sourceUrl || lookupName), categoryOptions }),
-        });
-        if (researchResponse.ok) {
-          const researchData = await researchResponse.json().catch(() => ({}));
-          const proposals = Array.isArray(researchData.proposedFields) ? researchData.proposedFields : [];
-          const splitResearchValues = (value: unknown) => Array.isArray(value)
-            ? value.map(item => normalizePersianDisplay(String(item || '').trim())).filter(Boolean)
-            : typeof value === 'string'
-              ? value.split(/[,،;؛|\\n]+/).map(item => normalizePersianDisplay(item.trim())).filter(Boolean)
-              : [];
-          const decorKeys = new Set(['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']);
-          for (const proposal of proposals) {
-            if (!proposal || typeof proposal.proposedValue !== 'string' || !proposal.proposedValue.trim() || proposal.confidence === 'low') continue;
-            const field = String(proposal.field || '');
-            const hasTextEvidence = Array.isArray(proposal.sourceUrls) && proposal.sourceUrls.length > 0;
-            const hasVerifiedImageEvidence = decorKeys.has(field) && eligibleForDecor &&
-              Array.isArray(proposal.imageNumbers) && proposal.imageNumbers.length > 0;
-            if (!hasTextEvidence && !hasVerifiedImageEvidence) continue;
-            if (field === 'topicTags') {
-              if ((!updated.topicTags || updated.topicTags.length === 0)) {
-                const values = splitResearchValues(proposal.proposedValue);
-                if (values.length) updated.topicTags = [...new Set(values)].slice(0, 24);
-              }
-            } else if (field.startsWith('keyCredits.')) {
-              const role = field.slice('keyCredits.'.length);
-              if (['cast', 'hosts'].includes(role)) {
-                const existing = updated.keyCredits || { cast: [], directors: [], hosts: [] };
-                if (!Array.isArray((existing as any)[role]) || (existing as any)[role].length === 0) {
-                  const values = splitResearchValues(proposal.proposedValue);
-                  if (values.length) updated.keyCredits = { ...existing, [role]: [...new Set(values)].slice(0, 40) };
-                }
-              }
-            } else if (decorKeys.has(field)) {
-              if (eligibleForDecor && !String((updated as any)[field] || '').trim()) (updated as any)[field] = normalizePersianDisplay(proposal.proposedValue.trim());
-            } else if (field === 'category') {
-              // The analysis API has already resolved this to one exact, non-legacy
-              // archive category. Fill only an empty category; never replace a
-              // category selected by an editor or stored on an existing programme.
-              if (proposal.confidence === 'high' && !String(updated.category || '').trim()) {
-                updated.category = String(proposal.proposedValue).trim();
-              }
-            } else if (['name', 'descriptionFa', 'summary', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'format'].includes(field)) {
-              if (!String((updated as any)[field] || '').trim()) (updated as any)[field] = normalizePersianDisplay(proposal.proposedValue.trim());
-            }
-          }
-        }
-      } catch (researchError) {
-        console.warn('[show-import] structured_research_enrichment_failed', {
-          errorName: researchError instanceof Error ? researchError.name : 'UnknownError',
-        });
-      }
+      // AI analysis is deliberately user-triggered; metadata import must not consume
+      // a second Qwen request in the background. The explicit action below analyses decor only.
       setForm(updated);
 
       // Select artwork by intent: decor imports populate the decor gallery;
@@ -5918,42 +5828,20 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         sourceInfo = buildAssistantSourceInfo(lookupData.info || {}, lookupUrl);
         setAssistantSourceInfo(sourceInfo);
       }
-      const summaryIsCountry = !!String(form.summary || '').trim() && !!String(form.country || '').trim() &&
-        normalizeComparableText(form.summary) === normalizeComparableText(form.country);
-      if (summaryIsCountry) setForm(current => ({ ...current, summary: '' }));
       const analysisCurrent = {
         name: form.name,
-        descriptionFa: form.descriptionFa,
-        summary: summaryIsCountry ? '' : form.summary,
-        format: form.format,
-        category: form.category,
-        source: form.source,
-        country: form.country,
-        topicTags: form.topicTags || [],
-        releaseYear: form.releaseYear || '',
-        runtime: form.runtime || '',
-        broadcastStatus: form.broadcastStatus || '',
-        keyCredits: form.keyCredits || { cast: [], directors: [], hosts: [] },
-        operationalCapacity: form.operationalCapacity || '',
-        size: form.size,
-        viewers: form.viewers,
-        style: form.style,
-        layout: form.layout,
-        elements: form.elements,
-        materials: form.materials,
-        effects: form.effects,
-        lighting: form.lighting,
-        colors: form.colors,
-        decorSummary: form.decorSummary,
-        hasProgramImage: Array.isArray(form.programImages) && form.programImages.length > 0,
-        programImageCount: Array.isArray(form.programImages) ? form.programImages.length : 0,
-        hasDecorImage: canAnalyzeDecor(form) && Array.isArray(form.images) && form.images.length > 0,
+        size: form.size || '',
+        viewers: form.viewers || '',
+        style: form.style || '',
+        layout: form.layout || '',
+        elements: form.elements || '',
+        materials: form.materials || '',
+        effects: form.effects || '',
+        lighting: form.lighting || '',
+        colors: form.colors || '',
+        decorSummary: form.decorSummary || '',
         decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [],
       };
-      const categoryOptions = genres.filter((genre: any) => !genre.legacyOnly).map((genre: any) => ({
-        value: cleanReportCategory(genre.nameFa || ''),
-        aliases: [genre.name, ...(Array.isArray(genre.aliases) ? genre.aliases : [])].filter(Boolean),
-      })).filter((option: any) => option.value);
       let selectedAnalysisModel = 'deepseek-v4-pro';
       let selectedAnalysisProvider = 'deepseek';
       let canUseAnalysisCache = true;
@@ -5982,7 +5870,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const expectedResultProvider = selectedAnalysisProvider === 'qwen-workers-ai'
         ? 'cloudflare-workers-ai-qwen'
         : selectedAnalysisProvider;
-      const cachePayload = JSON.stringify({ promptVersion: 'selected-provider-field-research-v12-qwen-cache', selectedAnalysisProvider, selectedAnalysisModel, current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const decorSourceInfo = sourceInfo && typeof sourceInfo === 'object'
+        ? { research: { sources: Array.isArray((sourceInfo as any)?.research?.sources)
+          ? (sourceInfo as any).research.sources.filter((source: any) => source?.topic === 'decor').slice(0, 12)
+          : [] } }
+        : undefined;
+      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-qwen-v13', selectedAnalysisProvider, selectedAnalysisModel, current: analysisCurrent, sourceInfo: decorSourceInfo || null });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -6011,14 +5904,19 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({
             current: analysisCurrent,
-            sourceInfo: sourceInfo || undefined,
-            categoryOptions,
+            sourceInfo: decorSourceInfo,
           }),
         });
         if (await confirmSessionExpiry(response)) return;
         result = await response.json().catch(() => ({}));
         if (!response.ok || result.error) {
-          showToast(result.error || 'تحلیل برنامه انجام نشد؛ اطلاعات فرم بدون تغییر ماند.');
+          showToast(result.error || 'تحلیل دکور انجام نشد؛ اطلاعات فرم بدون تغییر ماند.');
+          return;
+        }
+        if (result.analysisAvailable === false) {
+          showToast(Array.isArray(result.warnings) && result.warnings[0]
+            ? result.warnings[0]
+            : 'برای تحلیل تصویری، ابتدا عکس دکور را به گالری اضافه کنید.');
           return;
         }
         if (canUseAnalysisCache && result.provider === expectedResultProvider && result.model === selectedAnalysisModel) {
@@ -6085,7 +5983,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       });
     } catch (error) {
       console.error('[program-analysis] request failed', error);
-      showToast('تحلیل متنی برنامه ناموفق بود؛ اطلاعات برنامه تغییر نکردند.');
+      showToast('تحلیل دکور ناموفق بود؛ اطلاعات برنامه تغییر نکردند.');
     } finally {
       setProgramAnalysisLoading(false);
     }
@@ -6213,18 +6111,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const approveProgramAnalysis = () => {
     if (!programAnalysisPreview?.fullText.trim()) return;
-    const evaluation = String(programAnalysisPreview.overview || '').trim();
-    setForm(current => {
-      const existing = String(current.descriptionFa || '').trim();
-      const heading = 'جمع‌بندی و ارزیابی';
-      const alreadyAdded = existing.includes(heading);
-      const nextDescription = !evaluation || alreadyAdded
-        ? existing
-        : [existing, heading, evaluation].filter(Boolean).join('\n\n');
-      return { ...current, descriptionFa: nextDescription, programAnalysis: programAnalysisPreview.fullText };
-    });
+    setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }));
     setProgramAnalysisPreview(null);
-    showToast('جمع‌بندی ارزیابی به انتهای «درباره برنامه» اضافه شد و گزارش کامل تحلیل نیز ثبت شد؛ برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
+    showToast('گزارش تحلیل دکور ثبت شد؛ هیچ‌کدام از اطلاعات محتوایی برنامه تغییر نکرد. برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
   };
 
 
@@ -6382,20 +6271,20 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               className="px-4 py-2 rounded-xl text-sm font-bold"
               style={{ background: 'rgba(16,185,129,0.16)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.42)', opacity: programAnalysisLoading ? 0.6 : 1 }}
             >
-              {programAnalysisLoading ? '⏳ در حال تحلیل متن و تصاویر برنامه…' : '✦ تحلیل هوشمند برنامه'}
+              {programAnalysisLoading ? '⏳ در حال تحلیل دکور و تصاویر…' : '✦ تحلیل تخصصی دکور'}
             </button>
-            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>یک تحلیل یکپارچه بر پایه اطلاعات فرم و منابع معتبر؛ افزودن عکس به‌تنهایی تحلیل را اجرا نمی‌کند و نتیجه فقط با تأیید شما ثبت می‌شود.</span>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل فقط روی تصاویر گالری دکور و منابع مستند طراحی صحنه انجام می‌شود؛ بدون عکس، تحلیل تصویری ساخته نمی‌شود.</span>
           </div>
           {programAnalysisPreview && (
             <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(16,185,129,0.35)' }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش تحلیل محتوایی، ساختار و دکور برنامه</h5>
+                  <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش تحلیل تخصصی دکور</h5>
                   <p className="text-xs mt-1" style={{ color: '#a7f3d0' }}>موتور تحلیل: {programAnalysisPreview.providerLabel} · مدل: {programAnalysisPreview.modelLabel}{programAnalysisPreview.usageLabel ? ' · مصرف: ' + programAnalysisPreview.usageLabel : ''}</p>
                 </div>
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setProgramAnalysisPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد تحلیل</button>
-                  <button type="button" onClick={approveProgramAnalysis} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>ثبت گزارش کامل در فیلد «تحلیل برنامه»</button>
+                  <button type="button" onClick={approveProgramAnalysis} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>ثبت گزارش تحلیل دکور</button>
                 </div>
               </div>
               {programAnalysisPreview.overview && (
