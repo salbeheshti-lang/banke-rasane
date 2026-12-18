@@ -26,16 +26,20 @@ function fromBase64(value: string): Uint8Array {
   return new Uint8Array(Array.from(binary, (char) => char.charCodeAt(0)));
 }
 
+function asArrayBuffer(value: Uint8Array): ArrayBuffer {
+  return value.slice().buffer as ArrayBuffer;
+}
+
 async function getCryptoKey() {
   const secret = getEncryptionSecret();
   if (!secret) throw new Error('AI_SECRET_ENCRYPTION_NOT_CONFIGURED');
-  return crypto.subtle.importKey('raw', decodeHex(secret), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  return crypto.subtle.importKey('raw', asArrayBuffer(decodeHex(secret)), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
 
 async function encryptApiKey(value: string): Promise<string> {
   const key = await getCryptoKey();
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(value));
+  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: asArrayBuffer(iv) }, key, asArrayBuffer(new TextEncoder().encode(value)));
   return JSON.stringify({ version: 1, iv: toBase64(iv), data: toBase64(new Uint8Array(encrypted)) });
 }
 
@@ -43,7 +47,7 @@ async function decryptApiKey(value: string): Promise<string> {
   const record = JSON.parse(value) as { version?: number; iv?: string; data?: string };
   if (record.version !== 1 || !record.iv || !record.data) throw new Error('AI_SECRET_RECORD_INVALID');
   const key = await getCryptoKey();
-  const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(record.iv) }, key, fromBase64(record.data));
+  const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: asArrayBuffer(fromBase64(record.iv)) }, key, asArrayBuffer(fromBase64(record.data)));
   return new TextDecoder().decode(decrypted);
 }
 
