@@ -177,18 +177,18 @@ const FIELD_EVIDENCE_TERMS: Partial<Record<FieldKey, RegExp>> = {
 
 
 
-function parseModelJsonContent(message: unknown) {
+function parseModelJsonContent(message: unknown, failureCode = 'AI_DEEPSEEK_UNAVAILABLE') {
   const raw = typeof message === 'string'
     ? message.trim()
     : Array.isArray(message)
       ? message.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('').trim()
       : '';
-  if (!raw) throw new Error('AI_DEEPSEEK_UNAVAILABLE');
+  if (!raw) throw new Error(failureCode);
   const fence = String.fromCharCode(96).repeat(3);
   const withoutOpeningFence = raw.startsWith(fence) ? raw.slice(3).replace(/^json\s*/i, '') : raw;
   const jsonText = withoutOpeningFence.endsWith(fence) ? withoutOpeningFence.slice(0, -3) : withoutOpeningFence;
   try { return JSON.parse(jsonText); }
-  catch { throw new Error('AI_DEEPSEEK_UNAVAILABLE'); }
+  catch { throw new Error(failureCode); }
 }
 
 function getDeepSeekApiKey(): string {
@@ -223,15 +223,26 @@ async function requestModelJson(db: NonNullable<Awaited<ReturnType<typeof getCen
   if (selectedProvider === 'qwen-workers-ai') {
     const workersAI = getWorkersAI();
     if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
-    const result = await workersAI.binding.run(WORKERS_AI_QWEN_MODEL, {
-      messages,
-      max_tokens: 4500,
-      temperature: 0.15,
-      response_format: { type: 'json_object' },
-    });
+    let result: any;
+    try {
+      result = await workersAI.binding.run(WORKERS_AI_QWEN_MODEL, {
+        messages,
+        max_tokens: 4500,
+        temperature: 0.15,
+        response_format: { type: 'json_object' },
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error || '');
+      console.error('[smart-assistant] Qwen Workers AI request failed', detail.slice(0, 240));
+      if (/HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
+        throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+      }
+      if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
+      throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+    }
     const responseText = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
     if (typeof responseText !== 'string' || !responseText.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
-    return { parsed: parseModelJsonContent(responseText), provider: 'cloudflare-workers-ai-qwen', model: WORKERS_AI_QWEN_MODEL };
+    return { parsed: parseModelJsonContent(responseText, 'AI_WORKERS_AI_UNAVAILABLE'), provider: 'cloudflare-workers-ai-qwen', model: WORKERS_AI_QWEN_MODEL };
   }
   if (selectedProvider === 'gemini' || selectedProvider === 'openai') {
     const key = await getAiProviderKey(db, selectedProvider);
@@ -688,7 +699,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('[smart-assistant] analysis failed', error instanceof Error ? error.message : 'unknown');
     const errorMessage = error instanceof Error ? error.message : '';
-    const knownCodes = ['AI_DEEPSEEK_KEY_MISSING', 'AI_DEEPSEEK_QUOTA_EXCEEDED', 'AI_DEEPSEEK_AUTH_FAILED', 'AI_DEEPSEEK_UNAVAILABLE', 'AI_SECRET_ENCRYPTION_NOT_CONFIGURED', 'AI_GEMINI_KEY_MISSING', 'AI_GEMINI_AUTH_FAILED', 'AI_GEMINI_QUOTA_EXCEEDED', 'AI_GEMINI_UNAVAILABLE', 'AI_OPENAI_KEY_MISSING', 'AI_OPENAI_AUTH_FAILED', 'AI_OPENAI_QUOTA_EXCEEDED', 'AI_OPENAI_UNAVAILABLE', 'AI_WORKERS_BINDING_MISSING', 'AI_WORKERS_AI_UNAVAILABLE'];
+    const knownCodes = ['AI_DEEPSEEK_KEY_MISSING', 'AI_DEEPSEEK_QUOTA_EXCEEDED', 'AI_DEEPSEEK_AUTH_FAILED', 'AI_DEEPSEEK_UNAVAILABLE', 'AI_SECRET_ENCRYPTION_NOT_CONFIGURED', 'AI_GEMINI_KEY_MISSING', 'AI_GEMINI_AUTH_FAILED', 'AI_GEMINI_QUOTA_EXCEEDED', 'AI_GEMINI_UNAVAILABLE', 'AI_OPENAI_KEY_MISSING', 'AI_OPENAI_AUTH_FAILED', 'AI_OPENAI_QUOTA_EXCEEDED', 'AI_OPENAI_UNAVAILABLE', 'AI_WORKERS_BINDING_MISSING', 'AI_WORKERS_AI_QUOTA_EXCEEDED', 'AI_WORKERS_AI_TIMEOUT', 'AI_WORKERS_AI_UNAVAILABLE'];
     const code = knownCodes.includes(errorMessage) ? errorMessage : 'AI_ANALYSIS_FAILED';
     const status = code === 'AI_ANALYSIS_FAILED' ? 502 : 503;
     return NextResponse.json({
@@ -716,9 +727,13 @@ export async function POST(request: NextRequest) {
               ? 'سرویس DeepSeek پاسخ‌گو نیست و جایگزینی خودکار فعال نیست.'
               : code === 'AI_WORKERS_BINDING_MISSING'
                 ? 'اتصال Workers AI برای مدل جایگزین فعال نیست؛ Binding با نام AI را در Worker QA بررسی کنید.'
-                : code === 'AI_WORKERS_AI_UNAVAILABLE'
-                  ? 'مدل انتخاب‌شده در Workers AI پاسخ معتبر نداد؛ فرم بدون تغییر باقی ماند.'
-                  : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
+                : code === 'AI_WORKERS_AI_QUOTA_EXCEEDED'
+                  ? 'سهمیهٔ مدل Qwen در Cloudflare Workers AI کافی نیست یا به محدودیت روزانه رسیده است؛ مدل دیگری به‌صورت خودکار جایگزین نشد.'
+                  : code === 'AI_WORKERS_AI_TIMEOUT'
+                    ? 'پاسخ مدل Qwen در مهلت مقرر نرسید؛ دوباره تلاش کنید. مدل دیگری به‌صورت خودکار جایگزین نشد.'
+                    : code === 'AI_WORKERS_AI_UNAVAILABLE'
+                      ? 'مدل Qwen انتخاب‌شده در Cloudflare Workers AI پاسخ معتبر نداد؛ تنظیم اتصال و سهمیه را بررسی کنید.'
+                      : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
       code,
     }, { status, headers: { 'Cache-Control': 'no-store' } });
   }
