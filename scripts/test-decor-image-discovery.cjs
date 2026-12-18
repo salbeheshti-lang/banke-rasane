@@ -90,6 +90,13 @@ const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts'
 assert.match(analysis, /international_page_metadata/, 'inspected title-matched pages must be eligible evidence for field analysis');
 assert.match(analysis, /hasEpisodeSampleEvidence/, 'episode samples must enable cautious format analysis');
 assert.match(analysis, /source\?\.topic === 'decor'/, 'analysis retains decor-topic research context while keeping it separate from visual decor evidence');
+assert.match(analysis, /classification === 'decor' && result\?\.confidence === 'high' && description\.length >= 80/, 'a clear high-confidence decor image in the programme gallery is accepted without requiring an external source match');
+assert.match(analysis, /evidenceOrigin = matchedSource \? 'externally-documented' : 'gallery-visual'/, 'visual evidence provenance is kept separate from external corroboration');
+assert.match(analysis, /تعلق تصویر به این برنامه از منبع بیرونی مستقل تأیید نشده است/, 'gallery-only visual evidence is explicitly labelled as not independently attributed');
+assert.match(analysis, /classification را به‌ترتیب event\/person\/poster\/unknown قرار بده/, 'non-decor event, person and poster images remain excluded');
+assert.match(analysis, /acceptedImageNumbers\.has\(value\)/, 'proposed image references must use accepted image numbers even when earlier images were rejected');
+assert.match(analysis, /تصویر گالری؛ ویژگی‌های بصری تحلیل شده‌اند اما تعلق به برنامه مستقلاً تأیید نشده است/, 'the final report displays the provenance limitation beside gallery-only image evidence');
+
 assert.match(analysis, /source\.topic === 'format'/, 'analysis must prioritize independently researched format sources');
 assert.match(analysis, /source\.topic === 'format' \|\| \['catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'/, 'inspected format pages must survive structural-claim evidence validation');
 
