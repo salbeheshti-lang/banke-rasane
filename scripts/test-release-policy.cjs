@@ -165,6 +165,7 @@ assert(centralPublish.includes("? { width: 720, height: 1280 }") && centralPubli
 assert(centralPublish.includes('getTrimmedBrandedLogos') && centralPublish.includes('brandedLogoTrimCache'), 'transparent official logo cropping must be cached across warm Worker invocations');
 assert(!centralPublish.includes("filter: 'blur(26px) brightness(0.62)'"), 'cover rendering must avoid the duplicated blurred artwork layer');
 assert(!centralPublish.includes("new TextDecoder().decode(bytes).includes('bankresaneh-social-v1')"), 'video validation must not decode the entire MP4 into a UTF-16 string');
+assert(centralPublish.includes('containsByteSequence(bytes, marker)'), 'MP4 branding marker validation must scan bytes in linear time without allocating a full video string');
 assert(centralPublish.includes("coverOrientation === 'portrait' ? 90000 : 60000") && centralPublish.includes("image_resolution=' + coverResolution"), 'portrait sendPhoto receives a longer timeout and failures record final image resolution and byte size');
 assert(!centralPublish.includes('rgba(0,0,0,0.46)'), 'central publish cover must not darken the full-brightness programme photo');
 assert(videoClient.includes("image.src = '/client-logo-white.png'") && videoClient.includes('async function loadOrganizationLogo()') && !videoClient.includes('CLIENT_BRANDING.logoWhitePath') && !videoClient.includes('CLIENT_BRANDING.logoColorPath'), 'social-video branding must use the exact same fixed organization logo asset as the still cover');
