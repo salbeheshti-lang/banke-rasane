@@ -91,7 +91,7 @@ assert.match(analysis, /international_page_metadata/, 'inspected title-matched p
 assert.match(analysis, /hasEpisodeSampleEvidence/, 'episode samples must enable cautious format analysis');
 assert.match(analysis, /source\?\.topic === 'decor'/, 'analysis retains decor-topic research context while keeping it separate from visual decor evidence');
 assert.match(analysis, /classification === 'decor' && result\?\.confidence === 'high' && description\.length >= 80/, 'a clear high-confidence decor image in the programme gallery is accepted without requiring an external source match');
-assert.match(analysis, /evidenceOrigin = matchedSource \? 'externally-documented' : 'gallery-visual'/, 'visual evidence provenance is kept separate from external corroboration');
+assert.match(analysis, /evidenceOrigin = matchedSource \? 'externally-documented' as const : 'gallery-visual' as const/, 'visual evidence provenance is kept separate from external corroboration');
 assert.match(analysis, /تعلق تصویر به این برنامه از منبع بیرونی مستقل تأیید نشده است/, 'gallery-only visual evidence is explicitly labelled as not independently attributed');
 assert.match(analysis, /classification را به‌ترتیب event\/person\/poster\/unknown قرار بده/, 'non-decor event, person and poster images remain excluded');
 assert.match(analysis, /acceptedImageNumbers\.has\(value\)/, 'proposed image references must use accepted image numbers even when earlier images were rejected');
