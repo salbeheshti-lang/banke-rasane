@@ -1,6 +1,7 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 
-type Provider = 'gemini' | 'openai';
+type TextProvider = 'gemini' | 'openai';
+type CredentialProvider = TextProvider | 'qwen';
 type Database = { prepare: (sql: string) => any };
 
 function getEncryptionSecret(): string {
@@ -59,7 +60,7 @@ async function readCredentialRecord(db: Database): Promise<Record<string, string
   } catch { return {}; }
 }
 
-export async function getAiProviderKey(db: Database, provider: Provider): Promise<string> {
+export async function getAiProviderKey(db: Database, provider: CredentialProvider): Promise<string> {
   const record = await readCredentialRecord(db);
   const encrypted = record[provider];
   if (typeof encrypted !== 'string' || !encrypted) return '';
@@ -75,21 +76,25 @@ export async function getAiProviderStatus(db: Database) {
   return {
     gemini: typeof record.gemini === 'string' && !!record.gemini,
     openai: typeof record.openai === 'string' && !!record.openai,
+    qwen: typeof record.qwen === 'string' && !!record.qwen,
   };
 }
 
 export async function saveAiProviderKeys(
   db: Database,
   updatedBy: string,
-  input: { geminiApiKey?: string; openaiApiKey?: string; removeGeminiKey?: boolean; removeOpenaiKey?: boolean },
+  input: { geminiApiKey?: string; openaiApiKey?: string; qwenApiKey?: string; removeGeminiKey?: boolean; removeOpenaiKey?: boolean; removeQwenKey?: boolean },
 ): Promise<{ gemini: boolean; openai: boolean }> {
   const record = await readCredentialRecord(db);
   if (input.removeGeminiKey) delete record.gemini;
   if (input.removeOpenaiKey) delete record.openai;
+  if (input.removeQwenKey) delete record.qwen;
   const gemini = typeof input.geminiApiKey === 'string' ? input.geminiApiKey.trim() : '';
   const openai = typeof input.openaiApiKey === 'string' ? input.openaiApiKey.trim() : '';
+  const qwen = typeof input.qwenApiKey === 'string' ? input.qwenApiKey.trim() : '';
   if (gemini) record.gemini = await encryptApiKey(gemini);
   if (openai) record.openai = await encryptApiKey(openai);
+  if (qwen) record.qwen = await encryptApiKey(qwen);
   const now = Math.floor(Date.now() / 1000);
   await db.prepare(`INSERT INTO app_settings (setting_key, setting_json, updated_by, updated_at)
     VALUES ('ai_provider_credentials', ?, ?, ?)
@@ -99,7 +104,7 @@ export async function saveAiProviderKeys(
 }
 
 export async function requestExternalAiJson(
-  provider: Provider,
+  provider: TextProvider,
   apiKey: string,
   model: string,
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
@@ -145,5 +150,59 @@ export async function requestExternalAiJson(
     ? payload?.choices?.[0]?.message?.content
     : payload?.candidates?.[0]?.content?.parts?.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('');
   if (typeof content !== 'string' || !content.trim()) throw new Error(provider === 'gemini' ? 'AI_GEMINI_UNAVAILABLE' : 'AI_OPENAI_UNAVAILABLE');
+  return { content, model: String(payload?.model || model), usage: payload?.usage || payload?.usageMetadata || null };
+}
+
+export async function requestExternalAiVisionJson(
+  provider: CredentialProvider,
+  apiKey: string,
+  model: string,
+  prompt: string,
+  images: string[],
+  maxTokens = 4200,
+): Promise<{ content: string; model: string; usage?: any }> {
+  if (!apiKey) throw new Error(provider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : provider === 'openai' ? 'AI_OPENAI_KEY_MISSING' : 'AI_QWEN_KEY_MISSING');
+  if (!images.length || images.length > 4) throw new Error('AI_VISION_IMAGE_COUNT_INVALID');
+  let response: Response;
+  if (provider === 'gemini') {
+    const parts: any[] = [{ text: prompt }];
+    for (const image of images) {
+      const match = image.match(/^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/i);
+      if (!match) throw new Error('AI_VISION_IMAGE_FORMAT_INVALID');
+      parts.push({ inlineData: { mimeType: match[1].toLowerCase(), data: match[2] } });
+    }
+    response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+      method: 'POST',
+      headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.1, maxOutputTokens: maxTokens, responseMimeType: 'application/json' } }),
+      signal: AbortSignal.timeout(105_000),
+      cache: 'no-store',
+    });
+  } else {
+    const content: any[] = [{ type: 'text', text: prompt }];
+    for (const url of images) content.push({ type: 'image_url', image_url: { url, detail: 'high' } });
+    const endpoint = provider === 'qwen'
+      ? 'https://{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions'
+      : 'https://api.openai.com/v1/chat/completions';
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages: [{ role: 'user', content }], temperature: 0.1, max_tokens: maxTokens, response_format: { type: 'json_object' } }),
+      signal: AbortSignal.timeout(105_000),
+      cache: 'no-store',
+    });
+  }
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => '')).slice(0, 500);
+    console.error('[ai-vision-provider] request failed', provider, response.status, detail.slice(0, 180));
+    if (response.status === 401 || response.status === 403) throw new Error(provider === 'gemini' ? 'AI_GEMINI_AUTH_FAILED' : provider === 'openai' ? 'AI_OPENAI_AUTH_FAILED' : 'AI_QWEN_AUTH_FAILED');
+    if (response.status === 402 || response.status === 429) throw new Error(provider === 'gemini' ? 'AI_GEMINI_QUOTA_EXCEEDED' : provider === 'openai' ? 'AI_OPENAI_QUOTA_EXCEEDED' : 'AI_QWEN_QUOTA_EXCEEDED');
+    throw new Error(provider === 'gemini' ? 'AI_GEMINI_UNAVAILABLE' : provider === 'openai' ? 'AI_OPENAI_UNAVAILABLE' : 'AI_QWEN_UNAVAILABLE');
+  }
+  const payload = await response.json() as any;
+  const content = provider === 'gemini'
+    ? payload?.candidates?.[0]?.content?.parts?.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('')
+    : payload?.choices?.[0]?.message?.content;
+  if (typeof content !== 'string' || !content.trim()) throw new Error(provider === 'gemini' ? 'AI_GEMINI_UNAVAILABLE' : provider === 'openai' ? 'AI_OPENAI_UNAVAILABLE' : 'AI_QWEN_UNAVAILABLE');
   return { content, model: String(payload?.model || model), usage: payload?.usage || payload?.usageMetadata || null };
 }
