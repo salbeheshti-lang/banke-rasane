@@ -60,27 +60,16 @@ function loadAppLogo(): Promise<HTMLImageElement | null> {
   return appLogoPromise;
 }
 
-/** Preserve the complete artwork over a soft, enlarged version of the same image. */
-function drawCoverContainWithBackdrop(ctx: CanvasRenderingContext2D, media: CanvasImageSource, w: number, h: number): boolean {
+/** Crop the source artwork to fill the selected cover orientation edge-to-edge. */
+function drawCoverCropToFill(ctx: CanvasRenderingContext2D, media: CanvasImageSource, w: number, h: number): boolean {
   const src = media as HTMLImageElement | HTMLVideoElement;
   const sw = 'videoWidth' in src ? src.videoWidth : src.naturalWidth;
   const sh = 'videoHeight' in src ? src.videoHeight : src.naturalHeight;
   if (!sw || !sh) return false;
-  const fillScale = Math.max(w / sw, h / sh);
-  const cropW = w / fillScale;
-  const cropH = h / fillScale;
-  ctx.save();
-  try { ctx.filter = 'blur(26px) brightness(0.62)'; } catch { /* older canvas engines */ }
-  ctx.drawImage(media, (sw - cropW) / 2, (sh - cropH) / 2, cropW, cropH, -18, -18, w + 36, h + 36);
-  ctx.restore();
-  const containScale = Math.min((w * 0.94) / sw, (h * 0.88) / sh);
-  const drawW = sw * containScale;
-  const drawH = sh * containScale;
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.28)';
-  ctx.shadowBlur = 22;
-  ctx.drawImage(media, (w - drawW) / 2, (h - drawH) / 2, drawW, drawH);
-  ctx.restore();
+  const scale = Math.max(w / sw, h / sh);
+  const cropW = w / scale;
+  const cropH = h / scale;
+  ctx.drawImage(media, (sw - cropW) / 2, (sh - cropH) / 2, cropW, cropH, 0, 0, w, h);
   return true;
 }
 
@@ -218,7 +207,7 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
 
   let coverDrawn = false;
   if (input.cover) {
-    try { coverDrawn = drawCoverContainWithBackdrop(ctx, input.cover, W, H); } catch { coverDrawn = false; }
+    try { coverDrawn = drawCoverCropToFill(ctx, input.cover, W, H); } catch { coverDrawn = false; }
   }
   if (!coverDrawn) {
     drawBrandBackground(ctx, W, H);
