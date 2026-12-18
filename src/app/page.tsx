@@ -11419,6 +11419,11 @@ function SettingsModal({
 // --- Tab: Shared AI configuration ---
 function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   const [model, setModel] = useState('deepseek-v4-pro');
+  const [textProvider, setTextProvider] = useState<'deepseek' | 'gemini' | 'openai'>('deepseek');
+  const [geminiModel, setGeminiModel] = useState('gemini-2.5-flash');
+  const [openaiModel, setOpenaiModel] = useState('gpt-4.1-mini');
+  const [geminiApiKey, setGeminiApiKey] = useState('');
+  const [openaiApiKey, setOpenaiApiKey] = useState('');
   const [fallbackMode, setFallbackMode] = useState<'manual' | 'workers-ai'>('manual');
   const [visionProvider, setVisionProvider] = useState<'deepseek' | 'workers-ai'>('deepseek');
   const [providers, setProviders] = useState<{ deepseekText: boolean; deepseekVision: boolean; workersAi: boolean; gemini: boolean; openai: boolean }>({ deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false });
@@ -11448,6 +11453,9 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         if (!response.ok) throw new Error(data.error || 'دریافت تنظیمات هوش مصنوعی ناموفق بود');
         if (cancelled) return;
         if (data.deepSeekModel === 'deepseek-flash' || data.deepSeekModel === 'deepseek-v4-pro') setModel(data.deepSeekModel);
+        if (data.textProvider === 'gemini' || data.textProvider === 'openai' || data.textProvider === 'deepseek') setTextProvider(data.textProvider);
+        if (data.geminiModel === 'gemini-2.5-pro' || data.geminiModel === 'gemini-2.5-flash') setGeminiModel(data.geminiModel);
+        if (data.openaiModel === 'gpt-4.1' || data.openaiModel === 'gpt-4.1-mini') setOpenaiModel(data.openaiModel);
         setFallbackMode(data.fallbackMode === 'workers-ai' ? 'workers-ai' : 'manual');
         setVisionProvider(data.visionProvider === 'workers-ai' ? 'workers-ai' : 'deepseek');
         setProviders(data.providers || { deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false });
@@ -11460,22 +11468,85 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   const save = async () => {
     setSaving(true);
     try {
-      const response = await fetch('/api/central/v1/settings/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify({ deepSeekModel: model, fallbackMode, visionProvider }) });
+      const payload = {
+        deepSeekModel: model, textProvider, geminiModel, openaiModel, fallbackMode, visionProvider,
+        ...(geminiApiKey.trim() ? { geminiApiKey: geminiApiKey.trim() } : {}),
+        ...(openaiApiKey.trim() ? { openaiApiKey: openaiApiKey.trim() } : {}),
+      };
+      const response = await fetch('/api/central/v1/settings/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(payload) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات مدل ناموفق بود');
-      showToast('مدل متنی، موتور بینایی و سیاست جایگزینی برای همه کاربران ذخیره شد.');
+      setGeminiApiKey('');
+      setOpenaiApiKey('');
+      setProviders(data.providers || providers);
+      showToast('اتصال‌ها و تنظیمات موتورهای هوش مصنوعی برای همه کاربران ذخیره شد.');
     } catch (error) { showToast(error instanceof Error ? error.message : 'ذخیره تنظیمات ناموفق بود'); }
     finally { setSaving(false); }
+  };
+  const testProvider = async (provider: 'gemini' | 'openai') => {
+    setSaving(true);
+    try {
+      const response = await fetch('/api/central/v1/settings/ai/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ provider }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || 'آزمون اتصال ناموفق بود');
+      showToast((provider === 'gemini' ? 'اتصال Gemini' : 'اتصال OpenAI') + ' موفق است؛ مدل ' + data.model + ' پاسخ داد.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'آزمون اتصال ناموفق بود');
+    } finally { setSaving(false); }
   };
   return (
     <div className="space-y-5">
       <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
         <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مستقل موتورهای هوش مصنوعی</div>
-        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>موتور متن برای دستیار هوشمند و تحلیل برنامه مشترک است؛ موتورهای بینایی و تشخیص عکس مسیر جدا دارند. جایگزینی خودکار به‌صورت پیش‌فرض خاموش است و فقط با انتخاب مدیر فعال می‌شود.</p>
-        <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>مدل تحلیل متنی DeepSeek</label>
+        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>موتور متن انتخاب‌شده برای دستیار هوشمند و تحلیل برنامه استفاده می‌شود. کلیدهای API رمزنگاری‌شده در سرور ذخیره می‌شوند و هیچ‌گاه دوباره به مرورگر برگردانده نمی‌شوند. موتور بینایی دکور تنظیم جداگانه دارد.</p>
+        <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>ارائه‌دهندهٔ تحلیل متنی</label>
+        <select value={textProvider} onChange={(event) => setTextProvider(event.target.value as 'deepseek' | 'gemini' | 'openai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
+          <option value="deepseek">DeepSeek</option>
+          <option value="gemini">Google Gemini</option>
+          <option value="openai">OpenAI (ChatGPT API)</option>
+        </select>
+        {textProvider === 'gemini' ? (
+          <div className="mt-4 space-y-2">
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API گوگل Gemini</label>
+            <input type="password" autoComplete="new-password" value={geminiApiKey} onChange={(event) => setGeminiApiKey(event.target.value)} placeholder={providers.gemini ? 'کلید قبلی ذخیره شده؛ برای جایگزینی کلید جدید وارد کنید' : 'کلید Gemini را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>مدل Gemini</label>
+            <select value={geminiModel} onChange={(event) => setGeminiModel(event.target.value)} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
+              <option value="gemini-2.5-flash">Gemini 2.5 Flash — سریع‌تر و اقتصادی‌تر</option>
+              <option value="gemini-2.5-pro">Gemini 2.5 Pro — تحلیل عمیق‌تر</option>
+            </select>
+            <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+              <span style={{ color: providers.gemini ? '#6ee7b7' : '#fcd34d' }}>{providers.gemini ? 'کلید Gemini ذخیره شده است' : 'کلید Gemini هنوز ثبت نشده است'}</span>
+              <button type="button" onClick={() => void testProvider('gemini')} disabled={loading || saving || !providers.gemini} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش اتصال</button>
+            </div>
+          </div>
+        ) : null}
+        {textProvider === 'openai' ? (
+          <div className="mt-4 space-y-2">
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API اوپن‌ای‌آی (ChatGPT API)</label>
+            <input type="password" autoComplete="new-password" value={openaiApiKey} onChange={(event) => setOpenaiApiKey(event.target.value)} placeholder={providers.openai ? 'کلید قبلی ذخیره شده؛ برای جایگزینی کلید جدید وارد کنید' : 'کلید OpenAI را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>مدل OpenAI</label>
+            <select value={openaiModel} onChange={(event) => setOpenaiModel(event.target.value)} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
+              <option value="gpt-4.1-mini">GPT-4.1 mini — سریع‌تر و اقتصادی‌تر</option>
+              <option value="gpt-4.1">GPT-4.1 — تحلیل عمیق‌تر</option>
+            </select>
+            <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+              <span style={{ color: providers.openai ? '#6ee7b7' : '#fcd34d' }}>{providers.openai ? 'کلید OpenAI ذخیره شده است' : 'کلید OpenAI هنوز ثبت نشده است'}</span>
+              <button type="button" onClick={() => void testProvider('openai')} disabled={loading || saving || !providers.openai} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش اتصال</button>
+            </div>
+          </div>
+        ) : null}
+        {textProvider === 'deepseek' ? (
+        <>
+        <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>مدل تحلیل متنی DeepSeek</label>
         <select value={model} onChange={(event) => setModel(event.target.value)} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
           <option value="deepseek-v4-pro">DeepSeek V4 Pro — تحلیل عمیق</option><option value="deepseek-flash">DeepSeek V4.1 Flash — سریع‌تر و کم‌هزینه‌تر</option>
         </select>
+        </>
+        ) : null}
         <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>موتور مستقل تحلیل تصویری دکور</label>
         <select value={visionProvider} onChange={(event) => setVisionProvider(event.target.value as 'deepseek' | 'workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
           <option value="deepseek">DeepSeek Flash Vision — استفاده از کلید تصویری مستقل</option>
@@ -11518,8 +11589,8 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
           { id: 'deepseekText', name: 'DeepSeek — تحلیل متنی', detail: 'دستیار هوشمند و تحلیل محتوایی/ساختاری' },
           { id: 'deepseekVision', name: 'DeepSeek Flash Vision — تحلیل عکس', detail: 'تحلیل عمیق تصاویر تأییدشدهٔ دکور' },
           { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Llama 3.3 70B برای متن جایگزین؛ Mistral Small 3.1 برای تحلیل کامل تصویر؛ Moondream برای تشخیص اولیه' },
-          { id: 'gemini', name: 'Google Gemini', detail: 'کلید شناسایی می‌شود؛ اتصال اجرایی هنوز فعال نشده' },
-          { id: 'openai', name: 'OpenAI API', detail: 'کلید شناسایی می‌شود؛ اتصال اجرایی هنوز فعال نشده' },
+          { id: 'gemini', name: 'Google Gemini', detail: 'اتصال اجرایی برای دستیار هوشمند و تحلیل برنامه' },
+          { id: 'openai', name: 'OpenAI API', detail: 'اتصال اجرایی ChatGPT API برای دستیار هوشمند و تحلیل برنامه' },
         ].map((item) => {
           const ready = providers[item.id as keyof typeof providers];
           return <div key={item.id} className="rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(255,255,255,0.12)' }}>
@@ -11528,7 +11599,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
           </div>;
         })}
       </div>
-      <p className="text-xs" style={{ color: 'rgba(240,253,244,0.68)' }}>برای جداسازی واقعی کلیدها، در Secrets مربوط به Worker QA دو کلید مستقل برای تحلیل متنی و تصویری تعریف کنید. اگر کلیدهای اختصاصی هنوز تعریف نشده باشند، سامانه موقتاً از کلید مشترک قبلی استفاده می‌کند. اگر Llama 4 Scout را برای تصویر انتخاب کنید، تحلیل کامل عکس از سهمیه Workers AI استفاده می‌کند و کلید DeepSeek Vision لازم نیست. Workers AI کلید جداگانه ندارد و از Binding با نام AI استفاده می‌کند. Gemini و OpenAI هنوز مسیر اجرایی ندارند و صرفاً وضعیت کلیدشان نمایش داده می‌شود.</p>
+      <p className="text-xs" style={{ color: 'rgba(240,253,244,0.68)' }}>برای جداسازی واقعی کلیدها، در Secrets مربوط به Worker QA دو کلید مستقل برای تحلیل متنی و تصویری تعریف کنید. اگر کلیدهای اختصاصی هنوز تعریف نشده باشند، سامانه موقتاً از کلید مشترک قبلی استفاده می‌کند. اگر Llama 4 Scout را برای تصویر انتخاب کنید، تحلیل کامل عکس از سهمیه Workers AI استفاده می‌کند و کلید DeepSeek Vision لازم نیست. Workers AI کلید جداگانه ندارد و از Binding با نام AI استفاده می‌کند. کلیدهای Gemini و OpenAI از همین صفحه دریافت، با AES-GCM رمزنگاری و در پایگاه مرکزی نگهداری می‌شوند؛ کلید خام هرگز در پاسخ API یا کد مرورگر ذخیره نمی‌شود.</p>
     </div>
   );
 }
