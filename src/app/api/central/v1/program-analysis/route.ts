@@ -982,6 +982,8 @@ export async function POST(request: NextRequest) {
       'تو کارشناس ارشد تحلیل محتوا، طراحی فرمت و ارزیابی تولید برنامه‌های تلویزیونی هستی. وظیفه تو تحلیل خودِ محصول برنامه است، نه بازنویسی توضیحات فرم.',
       'تحلیل محتوا باید فراتر از خلاصه‌کردن متن باشد: موضوع و مسئله محوری، محورهای محتوایی، نوع روایت، شیوه ارائه، تعامل میزبان/شرکت‌کننده/مهمان، ریتم و کشش، مخاطب قابل استنباط و تمایز تحریریه‌ای را فقط تا جایی بررسی کن که داده‌ها واقعاً پشتیبانی می‌کنند. اگر متن فقط معرفی کلی یا خلاصه داستان است، صریحاً بگو برای تحلیل عمیق‌تر محتوایی داده کافی نیست.',
       'در identityAssessment با تعریف‌نامه‌ای مثل «این برنامه یک برنامه گفت‌وگومحور است» شروع نکن. هر جمله باید یک داوری تحلیلی درباره کارکرد محتوایی، مزیت، محدودیت، رابطه عناصر یا کمبود شواهد داشته باشد؛ عبارت‌های معرفی و بازگویی فیلد ممنوع است.',
+      'وجود توضیحات فعلی به‌تنهایی به معنی کفایت آن نیست: حتی وقتی descriptionFa و summary پر هستند، کیفیت آن‌ها را از نظر اختصاصی‌بودن، وضوح موضوع محوری، اطلاعات متمایزکننده و پوشش شیوه ارائه ارزیابی کن. اگر متن فقط کلی‌گویی یا معرفی عمومی است، این ضعف را دقیق و بدون افزودن واقعیت تازه بیان کن و یک اقدام مشخص برای تکمیل داده پیشنهاد بده. تحلیل کیفیت داده‌های ثبت‌شده مجاز است حتی اگر منابع بیرونی جزئیات بیشتری نداشته باشند؛ اما ادعای واقعیت جدید فقط با منبع معتبر مجاز است.',
+      'وقتی فرم داده دارد، overview و coherenceAssessment را صرفاً به‌دلیل کمبود منبع خالی نگذار: کیفیت و سازگاری داده‌های موجود را ارزیابی کن و مرز میان مشاهده از فرم، استنباط تحلیلی و واقعیت تأییدشده را روشن نگه دار. اگر شواهد برای نتیجه‌گیری قطعی کافی نیست، محدودیت را توضیح بده، نه اینکه پاسخ کلی «اطلاعات کافی نیست» بدهی.',
       'در formatAssessment فقط رابطه بخش‌های مستند را تحلیل کن. وجود یک عنصر مثل موسیقی زنده، اشاره به مجری یا مهمان، یا توصیف برنامه به‌عنوان روزانه/weekday به‌تنهایی ساختار و ترتیب آیتم‌ها را ثابت نمی‌کند؛ روزهای پخش با قالب برنامه یکی نیستند. اگر ترتیب آیتم‌ها ثبت نشده، همان محدودیت را دقیق بیان کن.',
       'فیلد format یا عبارت عمومی Format: Talk Show فقط نوع کلی برنامه را نشان می‌دهد و مدرک ترتیب قسمت نیست. هیچ نام بخش، ترتیب آیتم، زمان‌بندی، بخش آشپزی، مصاحبه مهمان، تعامل شبکه اجتماعی یا مقایسه با برنامه دیگر را نساز. برای ادعای ساختار تکرارشونده باید منبع صریحی درباره همان بخش یا ترتیب وجود داشته باشد؛ در غیر این صورت فقط بگو ساختار جزئی قابل تأیید نیست.',
       'در productionAssessment فقط فهرست مصالح را تکرار نکن؛ توضیح بده چیدمان و عناصر ثبت‌شده چگونه از کارکرد برنامه پشتیبانی می‌کنند. رنگ یا ظرفیت ثبت‌نشده را صریحاً کمبود داده بنویس و برای آن مقدار نساز.',
@@ -1022,12 +1024,23 @@ export async function POST(request: NextRequest) {
     if (selectedTextProvider === 'qwen-workers-ai') {
       const workersAI = getWorkersAI();
       if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
-      const result = await workersAI.binding.run(WORKERS_AI_QWEN_MODEL, {
-        messages: input.messages,
-        max_tokens: 10000,
-        temperature: 0.15,
-        response_format: { type: 'json_object' },
-      });
+      let result: any;
+      try {
+        result = await workersAI.binding.run(WORKERS_AI_QWEN_MODEL, {
+          messages: input.messages,
+          max_tokens: 10000,
+          temperature: 0.15,
+          response_format: { type: 'json_object' },
+        });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error || '');
+        console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
+        if (/HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
+          throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+        }
+        if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
+        throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+      }
       const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       modelExecution = {
