@@ -9430,8 +9430,8 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                       src={coverPreviewUrl}
                       alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه با قاب و نشان رسمی') : 'پوستر برنامه‌های منتخب'}
                       style={coverOrientation === 'portrait'
-                        ? { width: 'auto', height: '420px', maxWidth: '100%', aspectRatio: '9/16', objectFit: 'contain', display: 'block', margin: '0 auto', background: '#000' }
-                        : { width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'contain', background: '#000' }}
+                        ? { width: 'auto', height: '420px', maxWidth: '100%', aspectRatio: '9/16', objectFit: 'cover', display: 'block', margin: '0 auto', background: '#000' }
+                        : { width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover', background: '#000' }}
                     />
                   ) : (
                     <div
