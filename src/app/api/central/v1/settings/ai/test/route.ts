@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { getAiProviderKey, requestExternalAiVisionJson } from '@/lib/ai-provider-secrets';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,6 +17,29 @@ export async function POST(request: Request) {
   let body: any;
   try { body = await request.json(); } catch { return NextResponse.json({ error: 'درخواست نامعتبر است' }, { status: 400 }); }
   const provider = body?.provider;
+  if (provider === 'qwen-workers-ai') {
+    try {
+      const env = getCloudflareContext().env as Record<string, any>;
+      if (!env.AI || typeof env.AI.run !== 'function') return NextResponse.json({ ok: false, error: 'اتصال Cloudflare Workers AI در این Worker فعال نیست.' }, { status: 503 });
+      const testImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=';
+      const result = await env.AI.run('@cf/qwen/qwen3.8-27b', {
+        messages: [{ role: 'user', content: [
+          { type: 'text', text: 'این آزمون اتصال بینایی است. تصویر آزمایشی را دریافت کن و فقط JSON معتبر با کلید ok و مقدار true برگردان.' },
+          { type: 'image_url', image_url: { url: testImage } },
+        ] }],
+        max_tokens: 128,
+        temperature: 0,
+      });
+      const responseText = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
+      let parsed: any = null;
+      try { parsed = JSON.parse(String(responseText || '').replace(/^\s*\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}\s*$/, '')); } catch {}
+      if (parsed?.ok !== true) throw new Error('QWEN_WORKERS_AI_TEST_INVALID');
+      return NextResponse.json({ ok: true, provider, model: '@cf/qwen/qwen3.8-27b', vision: true }, { headers: { 'Cache-Control': 'no-store, private' } });
+    } catch (error) {
+      console.error('[ai-settings] Cloudflare Qwen vision test failed', error instanceof Error ? error.message.slice(0, 180) : 'unknown');
+      return NextResponse.json({ ok: false, error: 'آزمون تصویری Qwen روی Cloudflare ناموفق بود؛ سهمیه روزانه و دسترسی مدل را بررسی کنید.' }, { status: 502 });
+    }
+  }
   if (provider !== 'gemini' && provider !== 'openai' && provider !== 'qwen') return NextResponse.json({ error: 'ارائه‌دهنده معتبر نیست' }, { status: 400 });
   try {
     const key = await getAiProviderKey(db, provider);
