@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
-import { getAiProviderKey, requestExternalAiJson } from '@/lib/ai-provider-secrets';
+import { getAiProviderKey, requestExternalAiJson, requestExternalAiVisionJson } from '@/lib/ai-provider-secrets';
 import { presignB2 } from '@/lib/central-b2';
 
 export const runtime = 'nodejs';
@@ -111,21 +111,33 @@ async function analyzeDecorImages(
   const warnings: string[] = [];
   if (!refs.length) return { analyses, warnings, provider: 'none' };
 
-  let visionProvider = 'deepseek';
+  let visionProvider: 'deepseek' | 'workers-ai' | 'gemini' | 'openai' | 'qwen' = 'deepseek';
+  let savedVisionSettings: Record<string, any> = {};
   try {
     const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
-    const saved = row?.setting_json ? JSON.parse(row.setting_json) : {};
-    if (saved?.visionProvider === 'workers-ai') visionProvider = 'workers-ai';
+    savedVisionSettings = row?.setting_json ? JSON.parse(row.setting_json) : {};
+    if (['deepseek', 'workers-ai', 'gemini', 'openai', 'qwen'].includes(savedVisionSettings?.visionProvider)) visionProvider = savedVisionSettings.visionProvider;
   } catch { /* DeepSeek Vision remains the safe default */ }
 
   const workersAI = visionProvider === 'workers-ai' ? getWorkersAI() : null;
   if (visionProvider === 'workers-ai' && !workersAI) {
     return { analyses, warnings: ['اتصال Cloudflare Workers AI برای تحلیل تصویری در دسترس نیست؛ Binding با نام AI باید فعال باشد.'], provider: visionProvider };
   }
-  const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey() : '';
-  if (visionProvider === 'deepseek' && !apiKey) {
-    return { analyses, warnings: ['کلید مستقل DeepSeek Vision تنظیم نشده است؛ برای سازگاری موقت از کلید مشترک قبلی استفاده کنید یا کلید تصویری مستقل را در Secrets ثبت کنید.'], provider: visionProvider };
+  const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey() : await getAiProviderKey(db, visionProvider);
+  if (!apiKey) {
+    const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
+    return { analyses, warnings: ['کلید API موتور تصویری ' + providerName + ' در تنظیمات ذخیره نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider };
   }
+  if (visionProvider === 'qwen' && !String(savedVisionSettings.qwenEndpoint || '').trim()) {
+    return { analyses, warnings: ['نشانی اختصاصی Workspace در Qwen Model Studio تنظیم نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider };
+  }
+  const visionModel = visionProvider === 'gemini'
+    ? String(savedVisionSettings.geminiVisionModel || 'gemini-2.5-flash')
+    : visionProvider === 'openai'
+      ? String(savedVisionSettings.openaiVisionModel || 'gpt-4.1-mini')
+      : visionProvider === 'qwen'
+        ? String(savedVisionSettings.qwenVisionModel || 'qwen3-vl-plus')
+        : '';
 
   const documentarySources = referenceSources.filter(source =>
     source?.topic === 'decor' && source?.url && source?.text &&
@@ -188,7 +200,7 @@ async function analyzeDecorImages(
           temperature: 0.15,
         });
         parsed = parseResponse(result);
-      } else {
+      } else if (visionProvider === 'deepseek') {
         const response = await fetch('https://api.deepseek.com/chat/completions', {
           method: 'POST',
           headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
@@ -213,6 +225,9 @@ async function analyzeDecorImages(
           break;
         }
         parsed = parseResponse(await response.json());
+      } else {
+        const external = await requestExternalAiVisionJson(visionProvider, apiKey, visionModel, prompt, batch.map(item => item.dataUrl), 4200, String(savedVisionSettings.qwenEndpoint || ''));
+        parsed = parseResponse(external.content);
       }
       const records = Array.isArray(parsed?.images) ? parsed.images : [];
       for (const item of batch) {
@@ -235,14 +250,13 @@ async function analyzeDecorImages(
           imageNumber: item.imageNumber,
           imageReference: item.imageReference,
           evidenceOrigin,
-          description: 'تحلیل بصری ' + (evidenceOrigin === 'externally-documented' ? 'دارای تطبیق منبع' : 'تصویر گالری با انتساب بیرونی تأییدنشده') + ' برای «' + safeText(programName, 200) + '» با موتور ' + (visionProvider === 'workers-ai' ? 'Cloudflare Mistral Small 3.1' : 'DeepSeek Flash Vision') + '؛ ' + provenanceNote + ': ' + description,
+          description: 'تحلیل بصری ' + (evidenceOrigin === 'externally-documented' ? 'دارای تطبیق منبع' : 'تصویر گالری با انتساب بیرونی تأییدنشده') + ' برای «' + safeText(programName, 200) + '» با موتور ' + (visionProvider === 'workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + '؛ ' + provenanceNote + ': ' + description,
         });
       }
     } catch (error) {
       console.error('[program-analysis] Vision request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
-      warnings.push(visionProvider === 'workers-ai'
-        ? 'درخواست تحلیل تصویری Cloudflare Mistral Small 3.1 ناموفق بود؛ تصویر بدون تأیید مستند باقی ماند.'
-        : 'درخواست تحلیل تصویری DeepSeek ناموفق بود؛ تصویر بدون تأیید مستند باقی ماند.');
+      const providerLabel = visionProvider === 'workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'deepseek' ? 'DeepSeek' : visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : 'Qwen';
+      warnings.push('درخواست تحلیل تصویری ' + providerLabel + ' ناموفق بود؛ تصویر بدون تأیید مستند باقی ماند.');
       break;
     }
   }
