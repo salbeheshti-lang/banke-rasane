@@ -6055,7 +6055,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
         if (canUseAnalysisCache && cached?.fingerprint === (cacheHash >>> 0).toString(36) &&
             Number.isFinite(cached?.savedAt) && Date.now() - cached.savedAt < 7 * 24 * 60 * 60 * 1000 &&
-            cached?.result && cached.result.provider === selectedAnalysisProvider && typeof cached.result.model === 'string' && cached.result.model.includes('deepseek')) {
+            cached?.result && cached.result.provider === selectedAnalysisProvider && cached.result.model === selectedAnalysisModel) {
           result = cached.result;
           showToast('تحلیل قبلی همین اطلاعات بازیابی شد؛ درخواست هوش مصنوعی جدیدی ارسال نشد.');
         }
@@ -11516,7 +11516,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
     <div className="space-y-5">
       <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
         <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مستقل موتورهای هوش مصنوعی</div>
-        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>موتور متن انتخاب‌شده برای دستیار هوشمند و تحلیل برنامه استفاده می‌شود. کلیدهای API رمزنگاری‌شده در سرور ذخیره می‌شوند و هیچ‌گاه دوباره به مرورگر برگردانده نمی‌شوند. موتور بینایی دکور تنظیم جداگانه دارد.</p>
+        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>موتور متن انتخاب‌شده برای دستیار هوشمند و تحلیل برنامه استفاده می‌شود. کلیدهای API رمزنگاری‌شده در سرور ذخیره می‌شوند و هیچ‌گاه دوباره به مرورگر برگردانده نمی‌شوند. هزینه مصرف طبق حساب API هر ارائه‌دهنده جداگانه است و اشتراک ChatGPT یا Gemini به‌تنهایی جای کلید API و اعتبار API را نمی‌گیرد. موتور بینایی دکور تنظیم جداگانه دارد.</p>
         <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>ارائه‌دهندهٔ تحلیل متنی</label>
         <select value={textProvider} onChange={(event) => setTextProvider(event.target.value as 'deepseek' | 'gemini' | 'openai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
           <option value="deepseek">DeepSeek</option>
