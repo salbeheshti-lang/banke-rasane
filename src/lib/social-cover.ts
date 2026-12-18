@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * 16:9 social cover composer — بانک رسانه.
+ * Landscape and portrait social cover composer — بانک رسانه.
  *
  * Approved final treatment: original programme artwork, one thin gold outline,
  * and exactly two official logos centred side-by-side at the bottom. No banner,
