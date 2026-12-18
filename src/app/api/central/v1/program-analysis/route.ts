@@ -1062,7 +1062,16 @@ export async function POST(request: NextRequest) {
     } else {
       modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), selectedDeepSeekModel, fallbackMode);
     }
-    let parsed = parseResponse(modelExecution.result);
+    let parsed: any;
+    try {
+      parsed = parseResponse(modelExecution.result);
+    } catch (error) {
+      if (selectedTextProvider === 'qwen-workers-ai') {
+        console.error('[program-analysis] Qwen Workers AI returned invalid JSON', error instanceof Error ? error.message.slice(0, 160) : 'unknown');
+        throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+      }
+      throw error;
+    }
     // Keep analysis to exactly one model request. If the model emits stray
     // CJK characters, sanitize the returned JSON deterministically instead
     // of spending quota on a second repair request.
