@@ -37,6 +37,7 @@ export interface ProgramPostShow {
   wikipedia?: string;
   youtube?: string;
   tags?: string[];
+  releaseYear?: string;
 }
 
 /** Result of building a single-programme post. */
@@ -192,83 +193,67 @@ function pickAboutText(show: ProgramPostShow): string {
  * fits `limit` (default: one Telegram/Bale media caption) and is cut, when
  * unavoidable, only at complete-sentence boundaries.
  */
+function categoryHashtags(raw: unknown): string[] {
+  const category = cleanCategory(raw);
+  if (!category) return [];
+  const normalized = category.toLocaleLowerCase('fa-IR').replace(/[\\s_\\-\\u200c]+/g, ' ').trim();
+  if (/مسابقه|رقابت|quiz|game show|competition/.test(normalized)) return ['#مسابقه', '#برنامه_رقابتی'];
+  if (/تاک ?شو|گفت.?و.?گو|مصاحبه|talk show|talkshow/.test(normalized)) return ['#تاک_شو', '#گفتگو'];
+  if (/کودک|نوجوان/.test(normalized)) return ['#برنامه_کودک', '#کودک'];
+  if (/مستند/.test(normalized)) return ['#مستند', '#مستند_تلویزیونی'];
+  if (/آشپز|آشپزی/.test(normalized)) return ['#آشپزی', '#برنامه_آشپزی'];
+  if (/ورزش/.test(normalized)) return ['#ورزشی', '#برنامه_ورزشی'];
+  if (/خبر|اخبار/.test(normalized)) return ['#اخبار', '#برنامه_خبری'];
+  if (/سریال|نمایش|داستانی/.test(normalized)) return ['#سریال', '#نمایش'];
+  if (/موسیقی|موزیک/.test(normalized)) return ['#موسیقی', '#برنامه_موسیقی'];
+  if (/سرگرمی/.test(normalized)) return ['#سرگرمی', '#برنامه_سرگرمی'];
+  const slug = category.replace(/[^\\p{L}\\p{N}]+/gu, '_').replace(/^_+|_+$/g, '');
+  return slug ? ['#' + slug] : [];
+}
+
+function audienceLabel(raw: unknown): string {
+  if (!hasValue(raw)) return '';
+  const value = normalizePersianProse(String(raw)).toLocaleLowerCase('fa-IR');
+  if (/بدون|ندارد|فاقد|no audience|without/.test(value)) return 'بدون تماشاگر';
+  if (/با تماشاگر|تماشاگر دارد|دارای تماشاگر|حضور تماشاگر|با حضور|audience|with audience/.test(value) || /^با\\s/.test(value)) return 'با تماشاگر';
+  return '';
+}
+
+/** Build only the approved archive fields for a single-programme social post. */
 export function buildProgramPostText(
   show: ProgramPostShow,
   limit: number = TELEGRAM_MESSAGE_LIMIT
 ): ProgramPostResult {
   const droppedSections: string[] = [];
   const title = normalizePersianProse(show.name || '');
-  const category = normalizePersianProse(cleanCategory(show.category));
-  const country = normalizePersianProse(cleanLabel(show.country));
-  const format = normalizePersianProse(cleanLabel(show.format));
-  const description = normalizePersianProse(show.descriptionFa || '');
-  const summary = normalizePersianProse(show.summary || '');
-  let about = '';
-  if (description && summary) {
-    if (description.includes(summary)) about = description;
-    else if (summary.includes(description)) about = summary;
-    else about = description + '\n\n' + summary;
-  } else about = description || summary;
-
-  const customPost = normalizePersianProse(show.socialPost || '');
+  const about = pickAboutText(show);
   const capacity = normalizePersianProse(show.operationalCapacity || '');
-  const specs: string[] = [
-    ['سبک دکور', show.style],
-    ['اندازهٔ استودیو', show.size],
-    ['تماشاگر', show.viewers],
-    ['جلوه‌ها', show.effects],
-    ['چیدمان', show.layout],
-    ['نورپردازی', show.lighting],
-    ['عناصر دکور', show.elements],
-    ['مواد', show.materials],
-    ['رنگ‌آمیزی', show.colors],
-  ].filter(([, value]) => hasValue(value))
-    .map(([label, value]) => '• ' + label + ': ' + normalizePersianProse(String(value)));
-  const tags = Array.isArray(show.tags)
-    ? show.tags.filter((tag) => typeof tag === 'string' && tag.trim()).map((tag) => '#' + tag.trim().replace(/^#/, '')).join(' ')
-    : '';
-  const links = [
-    ['منبع', show.source],
-    ['IMDb', show.imdb],
-    ['ویکی‌پدیا', show.wikipedia],
-    ['YouTube', show.youtube],
-  ].filter(([, value]) => hasValue(value))
-    .map(([label, value]) => '• ' + label + ': ' + cleanLabel(value));
+  const year = normalizePersianProse(show.releaseYear || '');
+  const network = normalizePersianProse(show.source || '');
+  const audience = audienceLabel(show.viewers);
+  const hashtags = [...new Set([...categoryHashtags(show.category), '#بانک_رسانه', '#برنامه_تلویزیونی'])];
   const blocks: string[] = [];
   let aboutBlockIndex = -1;
-  let customBlockIndex = -1;
   if (title) blocks.push('🎬 ' + title);
-  const meta = [
-    country ? '🌍 کشور: ' + country : '',
-  ].filter(Boolean);
-  if (meta.length) blocks.push(meta.join(' | '));
-  if (category) blocks.push('🗂 دسته‌بندی\n' + category);
-  if (about) { aboutBlockIndex = blocks.length; blocks.push('📝 معرفی و توضیحات برنامه\n' + about); }
-  if (customPost && customPost !== about && (!about || (!about.includes(customPost) && !customPost.includes(about)))) {
-    customBlockIndex = blocks.length;
-    blocks.push('✍️ توضیح تکمیلی انتشار\n' + customPost);
+  if (about) {
+    aboutBlockIndex = blocks.length;
+    blocks.push('📝 توضیحات برنامه:\\n' + about);
   }
-  if (capacity) blocks.push('⚙️ ظرفیت بهره‌برداری\n' + capacity);
-  if (specs.length) blocks.push('🎨 ویژگی‌های دکور و صحنه\n' + specs.join('\n'));
-  if (tags) blocks.push('🔖 ' + tags);
-  if (links.length) blocks.push('🔗 منابع\n' + links.join('\n'));
-  blocks.push('#بانک_رسانه #برنامه_تلویزیونی');
+  if (capacity) blocks.push('📊 ظرفیت بهره‌برداری: ' + capacity);
+  if (year) blocks.push('📅 سال ساخت: ' + year);
+  if (network) blocks.push('📡 شبکه: ' + network);
+  if (audience) blocks.push('🎨 وضعیت دکور: ' + audience);
+  blocks.push(hashtags.join(' '));
+  blocks.push('📺 برای مشاهده اطلاعات و جزئیات بیشتر این برنامه، به بانک رسانه مراجعه کنید.');
 
-  let text = blocks.join('\n\n').trim();
+  let text = blocks.join('\\n\\n').trim();
   let aboutTruncated = false;
   if (text.length > limit && aboutBlockIndex >= 0) {
     const fixedLength = text.length - about.length;
     const fitted = fitProseToBudget(about, Math.max(0, limit - fixedLength - 1));
-    blocks[aboutBlockIndex] = '📝 معرفی و توضیحات برنامه\n' + fitted.text;
+    blocks[aboutBlockIndex] = '📝 توضیحات برنامه:\\n' + fitted.text;
     aboutTruncated = fitted.trimmed;
-    text = blocks.join('\n\n').trim();
-  }
-  if (text.length > limit && customBlockIndex >= 0) {
-    const currentCustom = blocks[customBlockIndex].replace(/^✍️ توضیح تکمیلی انتشار\n/, '');
-    const fixedLength = text.length - currentCustom.length;
-    const fitted = fitProseToBudget(currentCustom, Math.max(0, limit - fixedLength - 1));
-    blocks[customBlockIndex] = '✍️ توضیح تکمیلی انتشار\n' + fitted.text;
-    text = blocks.join('\n\n').trim();
+    text = blocks.join('\\n\\n').trim();
   }
   return { text, aboutTruncated, droppedSections };
 }
@@ -283,7 +268,7 @@ export function buildSelectionPostText(
   totalLabel: string,
   limit: number = TELEGRAM_CAPTION_LIMIT
 ): SelectionPostResult {
-  const hashtagLine = '#بانک_رسانه #تاک_شو #برنامه_تلویزیونی';
+  const hashtagLine = [...new Set([...shows.flatMap(show => categoryHashtags(show.category)), '#بانک_رسانه', '#برنامه_تلویزیونی'])].join(' ');
   const header = `🎬 ${totalLabel}`;
   const rows: string[] = [];
   let dropped = 0;
