@@ -76,6 +76,10 @@ assert(clientComposer.includes("if (!appLogo || !organizationLogo?.naturalWidth 
 assert(cover.includes('drawCoverPreserveFullImage') && clientComposer.includes('drawCoverPreserveFullImage(ctx, input.cover, W, H)') && cover.includes('foregroundScale = Math.min') && cover.includes("ctx.filter = 'blur(26px) brightness(0.62)'"), 'client covers must preserve every source pixel in a sharp contain foreground and use a softened backdrop only for empty canvas areas');
 assert(serverCover.includes("resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' })") && serverCover.includes("resize(WIDTH, HEIGHT, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })") && serverCover.includes('.blur(26).modulate({ brightness: 0.62 })'), 'server covers must preserve the complete sharp original over a softened fill backdrop');
 assert(centralPublish.includes("objectFit: 'contain', display: 'block'") && !centralPublish.includes("objectFit: 'cover', filter: 'blur(26px) brightness(0.62)'"), 'central publisher must preserve the entire sharp source while avoiding the duplicate blurred artwork layer that previously exceeded Worker CPU limits');
+assert(centralPublish.includes("background: hasArtwork ? '#101820'") &&
+  centralPublish.includes("objectFit: 'cover', opacity: 0.68, display: 'block'") &&
+  centralPublish.includes("objectFit: 'contain', display: 'block'"),
+  'landscape photo cover must use a neutral photo-derived fill behind the complete sharp image, never the emerald no-image background');
 assert(page.includes("aspectRatio: '9/16', objectFit: 'cover'") && page.includes("aspectRatio: '16/9', objectFit: 'cover'"), 'social preview must fill both portrait and landscape cover frames');
 assert(page.includes('src={coverPreviewUrl}') && !page.includes('src={coverPreviewUrl || directImageUrl}'), 'social preview must never silently show raw artwork as the final branded cover');
 assert(page.includes('coverPreviewError'), 'social preview must report branded-cover composition failures');
