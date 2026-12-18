@@ -7013,7 +7013,13 @@ function ProgramAIEngineStatus() {
       : settings?.deepSeekModel === 'deepseek-flash' ? 'DeepSeek V4.1 Flash' : 'DeepSeek V4 Pro';
   const visionModel = settings?.visionProvider === 'workers-ai'
     ? 'Cloudflare Workers AI — Mistral Small 3.1 24B'
-    : 'DeepSeek Flash Vision';
+    : settings?.visionProvider === 'gemini'
+      ? 'Google Gemini Vision'
+      : settings?.visionProvider === 'openai'
+        ? 'OpenAI Vision'
+        : settings?.visionProvider === 'qwen'
+          ? 'Qwen3-VL Plus'
+          : 'DeepSeek Flash Vision';
   return (
     <div className="mt-3 rounded-xl p-3 space-y-1" style={{ background: 'rgba(0,0,0,0.18)', border: '1px solid rgba(56,169,177,0.28)' }}>
       <div className="text-xs font-bold" style={{ color: '#99f6e4' }}>موتورهای فعال این تحلیل</div>
