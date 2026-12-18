@@ -818,7 +818,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
           headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml' },
           signal: AbortSignal.timeout(8000),
         }, 0);
-        if (!response) continue;
+        if (!response) return;
         const html = (await response.text()).slice(0, 2_500_000);
         const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)].slice(0, 10);
         for (const match of cards) {
