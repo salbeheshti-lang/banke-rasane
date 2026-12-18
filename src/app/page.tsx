@@ -7160,11 +7160,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   };
 
   const toggleDecorSearchTerm = (term: string) => {
-    setDecorSearchTerms((previous) => {
-      const next = previous.includes(term) ? previous.filter((item) => item !== term) : [...previous, term].slice(0, 8);
-      setDecorSearchQuery([showName, ...next].filter(Boolean).join(' '));
-      return next;
-    });
+    const next = decorSearchTerms.includes(term)
+      ? decorSearchTerms.filter((item) => item !== term)
+      : [...decorSearchTerms, term].slice(0, 8);
+    setDecorSearchTerms(next);
+    setDecorSearchQuery([showName, ...next].filter(Boolean).join(' '));
   };
 
   const addUrl = async () => {
@@ -7672,7 +7672,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>جست‌وجوی وب برای دکور همین برنامه</div>
           <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>نام برنامه خودکار به عبارت جست‌وجو اضافه شده است. کلمات تخصصی را انتخاب یا عبارت را ویرایش کنید؛ جست‌وجو فقط با زدن دکمه انجام می‌شود.</p>
           <div className="flex flex-wrap gap-2">
-            {['television studio', 'set design', 'studio interior', 'production design', 'stage design', 'filming location', 'talk show set', 'behind the scenes studio'].map((term) => (
+            {['television studio', 'set design', 'studio interior', 'production design', 'stage design', 'filming location', 'talk show set', 'behind the scenes studio', 'studio decor', 'television set decor', 'set interior', 'broadcast studio'].map((term) => (
               <label key={term} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] cursor-pointer" style={{ background: decorSearchTerms.includes(term) ? 'rgba(16,185,129,0.22)' : 'rgba(255,255,255,0.08)', color: '#eafff6', border: '1px solid rgba(56,169,177,0.25)' }}>
                 <input type="checkbox" checked={decorSearchTerms.includes(term)} onChange={() => toggleDecorSearchTerm(term)} />
                 {term}
