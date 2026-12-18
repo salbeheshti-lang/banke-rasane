@@ -28,9 +28,9 @@ function mergeDistinctSocialText(values) {
 }
 
 function categoryHashtags(raw) {
-  const category = normalizeSocialProse(String(raw || '').replace(/^[۰-۹٠-٩0-9]+[.．٫]\\s*/, '').split('|')[0]);
+  const category = normalizeSocialProse(String(raw || '').replace(/^[۰-۹٠-٩0-9]+[.．٫]\s*/, '').split('|')[0]);
   if (!category) return [];
-  const normalized = category.toLocaleLowerCase('fa-IR').replace(/[\\s_\\-\\u200c]+/g, ' ').trim();
+  const normalized = category.toLocaleLowerCase('fa-IR').replace(/[\s_\-\u200c]+/g, ' ').trim();
   if (/مسابقه|رقابت|quiz|game show|competition/.test(normalized)) return ['#مسابقه', '#برنامه_رقابتی'];
   if (/تاک ?شو|گفت.?و.?گو|مصاحبه|talk show|talkshow/.test(normalized)) return ['#تاک_شو', '#گفتگو'];
   if (/کودک|نوجوان/.test(normalized)) return ['#برنامه_کودک', '#کودک'];
@@ -41,7 +41,7 @@ function categoryHashtags(raw) {
   if (/سریال|نمایش|داستانی/.test(normalized)) return ['#سریال', '#نمایش'];
   if (/موسیقی|موزیک/.test(normalized)) return ['#موسیقی', '#برنامه_موسیقی'];
   if (/سرگرمی/.test(normalized)) return ['#سرگرمی', '#برنامه_سرگرمی'];
-  const slug = category.replace(/[^\\p{L}\\p{N}]+/gu, '_').replace(/^_+|_+$/g, '');
+  const slug = category.replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '');
   return slug ? ['#' + slug] : [];
 }
 
@@ -49,7 +49,7 @@ function audienceLabel(raw) {
   if (typeof raw !== 'string' || !raw.trim() || raw.trim() === '—') return '';
   const value = normalizeSocialProse(raw).toLocaleLowerCase('fa-IR');
   if (/بدون|ندارد|فاقد|no audience|without/.test(value)) return 'بدون تماشاگر';
-  if (/با تماشاگر|تماشاگر دارد|دارای تماشاگر|حضور تماشاگر|با حضور|audience|with audience/.test(value) || /^با\\s/.test(value)) return 'با تماشاگر';
+  if (/با تماشاگر|تماشاگر دارد|دارای تماشاگر|حضور تماشاگر|با حضور|audience|with audience/.test(value) || /^با\s/.test(value)) return 'با تماشاگر';
   return '';
 }
 
@@ -68,7 +68,7 @@ export function buildArchiveSocialCaption(show, options = {}) {
   if (title) blocks.push('🎬 ' + title);
   if (about) {
     aboutIndex = blocks.length;
-    blocks.push('📝 توضیحات برنامه\\n' + about);
+    blocks.push('📝 توضیحات برنامه\n' + about);
   }
   if (capacity) blocks.push('📊 ظرفیت بهره‌برداری: ' + capacity);
   if (year) blocks.push('📅 سال ساخت: ' + year);
@@ -83,17 +83,17 @@ export function buildArchiveSocialCaption(show, options = {}) {
     const window = value.slice(0, budget - 1);
     let cut = -1;
     for (let i = window.length - 1; i >= 0; i--) {
-      if (/[.!؟…](?:\\s|$)/.test(window.slice(i))) { cut = i + 1; break; }
+      if (/[.!؟…](?:\s|$)/.test(window.slice(i))) { cut = i + 1; break; }
     }
-    if (cut < Math.floor(budget * 0.4)) cut = Math.max(window.lastIndexOf(' '), window.lastIndexOf('\\n'));
+    if (cut < Math.floor(budget * 0.4)) cut = Math.max(window.lastIndexOf(' '), window.lastIndexOf('\n'));
     if (cut <= 0) cut = window.length;
     return window.slice(0, cut).trimEnd() + '…';
   };
-  let text = blocks.join('\\n\\n').trim();
+  let text = blocks.join('\n\n').trim();
   if (text.length > maxLength && aboutIndex >= 0) {
     const fixedLength = text.length - about.length;
-    blocks[aboutIndex] = '📝 توضیحات برنامه\\n' + fit(about, Math.max(0, maxLength - fixedLength - 1));
-    text = blocks.join('\\n\\n').trim();
+    blocks[aboutIndex] = '📝 توضیحات برنامه\n' + fit(about, Math.max(0, maxLength - fixedLength - 1));
+    text = blocks.join('\n\n').trim();
   }
   return text;
 }
