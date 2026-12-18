@@ -12,15 +12,16 @@ The text-analysis fallback model defaults to `@cf/meta/llama-3.3-70b-instruct-fp
 
 ## Decor image vision providers
 
-The decor-gallery vision step can use one selected provider per analysis:
+The decor-gallery vision step can use one selected provider per analysis. Qwen 3.8 27B is available directly through the existing Cloudflare Workers AI binding and does not require an Alibaba/DashScope key. The same Qwen model can also be selected as the text provider for programme analysis and the Smart Assistant:
 
 - DeepSeek Flash Vision (default)
+- Cloudflare Workers AI / Qwen 3.8 27B (no separate Qwen API key; uses the existing AI binding)
 - Cloudflare Workers AI / Mistral Small 3.1 24B
 - Google Gemini Vision
 - OpenAI Vision
 - Qwen3-VL Plus (experimental; requires an encrypted DashScope key and the Workspace-specific Model Studio endpoint)
 
-Gemini and OpenAI reuse their encrypted provider keys already stored in the manager AI settings. Qwen's endpoint must be the exact Workspace endpoint ending in `/compatible-mode/v1`; do not use a generic or guessed URL. The selected provider receives the actual image bytes, not just a textual image URL. The Moondream first-pass classifier remains separate from this selected detailed-analysis provider.
+Gemini and OpenAI reuse their encrypted provider keys already stored in the manager AI settings. Qwen's endpoint must be the exact Workspace endpoint ending in `/compatible-mode/v1`; do not use a generic or guessed URL. The selected provider receives the actual image bytes, not just a textual image URL. The `qwen-workers-ai` selection uses `@cf/qwen/qwen3.8-27b` for both text and image analysis. Gemini and OpenAI remain available and unchanged. The Moondream first-pass classifier remains separate from this selected detailed-analysis provider.
 
 Cloudflare Workers AI still requires the `AI` binding in `wrangler.jsonc`:
 
@@ -53,4 +54,4 @@ Run the repository checks:
 
 Then test the authenticated routes on the QA Worker and confirm that all 13 field reviews are returned by the field-review assistant, that the full narrative analysis is returned by programme analysis, and that image-classification failures leave candidates pending rather than silently accepting them.
 
-Workers AI usage is subject to the Cloudflare account's current model availability and usage limits; do not describe the service as unlimited or guaranteed free.
+Workers AI usage is subject to Cloudflare's current model availability and usage limits. The Free plan includes 10,000 Neurons per day; requests beyond the free allocation fail unless the account is on a paid Workers plan. Do not describe the service as unlimited or guaranteed free.
