@@ -24,7 +24,7 @@ assert.ok(handler.includes("settingsData.qwenWorkersAiModel || '@cf/qwen/qwen3.8
 assert.ok(handler.includes("'cloudflare-workers-ai-qwen'"), 'the cache identity supports the actual Qwen provider');
 assert.ok(handler.includes('result.analysisAvailable === false'), 'the UI refuses to present a visual analysis when there is no image or approved documentary evidence');
 assert.ok(handler.includes('if (!result)'), 'a successful cached result can be reused without a second model call');
-assert.ok(handler.includes('programAnalysisPreview.proposedFields'), 'the preview displays evidence-backed field proposals');
+assert.ok(page.includes("programAnalysisPreview.proposedFields.filter(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field))"), 'the preview displays only evidence-backed decor field proposals');
 assert.ok(page.includes('const applyProgramAnalysisSection'), 'field proposals are applied only after explicit user action');
 assert.ok(page.includes("decor: ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']"), 'only the approved decor fields can be applied');
 assert.ok(page.includes('setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }))'), 'approving the report saves only the decor report');
