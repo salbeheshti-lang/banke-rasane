@@ -1243,7 +1243,7 @@ export async function POST(request: NextRequest) {
     const episodeSampleCaution = hasEpisodeSampleEvidence
       ? 'تحلیل قسمت‌ها بر پایه نمونه‌ای از ' + episodeSampleCount + ' قسمت در ' + episodeSampleSeasonCount + ' فصل است؛ هر الگوی تکرارشونده فقط قرینه تحلیلی است و به‌معنای تأیید rundown یا بخش رسمی برنامه نیست.'
       : '';
-    const formatAssessment = [formatSnapshot, modelFormatAssessment, episodeSampleCaution, structureEvidenceNote].filter(Boolean).join('\n\n');
+    const formatAssessment = '';
     const coherenceAssessment = '';
     const modelProductionAssessment = sanitizeVisualDecorNarrative(removeContradictedDecorAbsenceClaims(
       cleanNarrative(parsed?.productionAssessment, 1400, { requireDecor: true }),
