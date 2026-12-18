@@ -1035,7 +1035,7 @@ export async function POST(request: NextRequest) {
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
         console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
-        if (/HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
+        if (/HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
           throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
         }
         if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
