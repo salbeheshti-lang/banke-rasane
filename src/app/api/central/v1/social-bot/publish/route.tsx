@@ -457,6 +457,8 @@ export async function POST(request: Request) {
     let response: Response;
     let methodName: 'sendPhoto' | 'sendMessage' | 'sendMediaGroup';
     let coverSource = 'text-only';
+    let coverByteLength = 0;
+    let coverResolution = '';
     if (hasImage) {
       publishStage = 'create-official-cover';
       const coverDimensions = coverOrientation === 'portrait'
@@ -466,6 +468,8 @@ export async function POST(request: Request) {
       let cover = coverResult.bytes;
       let coverMime = coverResult.mime;
       coverSource = coverResult.artworkSource;
+      coverResolution = coverDimensions.width + 'x' + coverDimensions.height;
+      coverByteLength = cover.byteLength;
       if (cover.byteLength > MAX_MEDIA_BYTES) {
         // Re-render the complete branded composition at a smaller resolution
         // while preserving the selected aspect ratio and every brand element.
@@ -476,9 +480,22 @@ export async function POST(request: Request) {
         cover = coverResult.bytes;
         coverMime = coverResult.mime;
         coverSource = coverResult.artworkSource;
+        coverResolution = reducedDimensions.width + 'x' + reducedDimensions.height;
+        coverByteLength = cover.byteLength;
+      }
+      // Tall PNG compositions can remain larger than 5 MB after the first
+      // reduction. Add a final portrait-only tier before refusing publication.
+      if (cover.byteLength > MAX_MEDIA_BYTES && coverOrientation === 'portrait') {
+        const compactDimensions = { width: 540, height: 960 };
+        coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, compactDimensions.width, compactDimensions.height, requestedCoverImage);
+        cover = coverResult.bytes;
+        coverMime = coverResult.mime;
+        coverSource = coverResult.artworkSource;
+        coverResolution = compactDimensions.width + 'x' + compactDimensions.height;
+        coverByteLength = cover.byteLength;
       }
       if (cover.byteLength > MAX_MEDIA_BYTES) {
-        await markAudit(false, 'stage=create-official-cover; image_bytes=' + cover.byteLength + '; exceeds_5mb; source=' + coverSource);
+        await markAudit(false, 'stage=create-official-cover; image_bytes=' + cover.byteLength + '; image_resolution=' + coverResolution + '; exceeds_5mb; source=' + coverSource);
         return fail(coverSource === 'default-no-programme-image'
           ? 'حجم کاور پیش‌فرض پس از کاهش اندازه هنوز از سقف ۵ مگابایت بیشتر است؛ ارسال انجام نشد'
           : 'حجم عکس اصلی برنامه بیش از ۵ مگابایت است؛ برای جلوگیری از تغییر کیفیت یا ظاهر عکس، انتشار انجام نشد', 413);
@@ -509,7 +526,7 @@ export async function POST(request: Request) {
         form.set('chat_id', String(credential.chat_id));
         form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: coverMime }), 'bankresaneh-programme.' + coverExtension);
         form.set('caption', caption);
-        response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(60000) });
+        response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(coverOrientation === 'portrait' ? 90000 : 60000) });
         methodName = 'sendPhoto';
       }
     } else {
@@ -524,7 +541,7 @@ export async function POST(request: Request) {
     const result = await response.json().catch(() => ({})) as any;
     if (!result?.ok) {
       const error = String(result?.description || 'ارسال به کانال ناموفق بود').slice(0, 300);
-      await markAudit(false, 'error=' + error);
+      await markAudit(false, 'error=' + error + '; image_bytes=' + coverByteLength + '; image_resolution=' + coverResolution + '; source=' + coverSource);
       return fail(error, 502);
     }
     const messageIds = Array.isArray(result.result)
