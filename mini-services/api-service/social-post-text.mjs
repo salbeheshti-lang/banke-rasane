@@ -27,47 +27,55 @@ function mergeDistinctSocialText(values) {
   return unique.join('\n\n');
 }
 
-/** Build a complete, readable caption while reserving room for every required section. */
+function categoryHashtags(raw) {
+  const category = normalizeSocialProse(String(raw || '').replace(/^[۰-۹٠-٩0-9]+[.．٫]\\s*/, '').split('|')[0]);
+  if (!category) return [];
+  const normalized = category.toLocaleLowerCase('fa-IR').replace(/[\\s_\\-\\u200c]+/g, ' ').trim();
+  if (/مسابقه|رقابت|quiz|game show|competition/.test(normalized)) return ['#مسابقه', '#برنامه_رقابتی'];
+  if (/تاک ?شو|گفت.?و.?گو|مصاحبه|talk show|talkshow/.test(normalized)) return ['#تاک_شو', '#گفتگو'];
+  if (/کودک|نوجوان/.test(normalized)) return ['#برنامه_کودک', '#کودک'];
+  if (/مستند/.test(normalized)) return ['#مستند', '#مستند_تلویزیونی'];
+  if (/آشپز|آشپزی/.test(normalized)) return ['#آشپزی', '#برنامه_آشپزی'];
+  if (/ورزش/.test(normalized)) return ['#ورزشی', '#برنامه_ورزشی'];
+  if (/خبر|اخبار/.test(normalized)) return ['#اخبار', '#برنامه_خبری'];
+  if (/سریال|نمایش|داستانی/.test(normalized)) return ['#سریال', '#نمایش'];
+  if (/موسیقی|موزیک/.test(normalized)) return ['#موسیقی', '#برنامه_موسیقی'];
+  if (/سرگرمی/.test(normalized)) return ['#سرگرمی', '#برنامه_سرگرمی'];
+  const slug = category.replace(/[^\\p{L}\\p{N}]+/gu, '_').replace(/^_+|_+$/g, '');
+  return slug ? ['#' + slug] : [];
+}
+
+function audienceLabel(raw) {
+  if (typeof raw !== 'string' || !raw.trim() || raw.trim() === '—') return '';
+  const value = normalizeSocialProse(raw).toLocaleLowerCase('fa-IR');
+  if (/بدون|ندارد|فاقد|no audience|without/.test(value)) return 'بدون تماشاگر';
+  if (/با تماشاگر|تماشاگر دارد|دارای تماشاگر|حضور تماشاگر|با حضور|audience|with audience/.test(value) || /^با\\s/.test(value)) return 'با تماشاگر';
+  return '';
+}
+
+/** Build only the approved archive fields for a single-programme social post. */
 export function buildArchiveSocialCaption(show, options = {}) {
   const maxLength = Number.isFinite(options.maxLength) ? Math.max(256, options.maxLength) : 3900;
   const title = normalizeSocialProse(show.name);
-  const category = normalizeSocialProse(String(show.category || '').replace(/^[۰-۹0-9]+\.\s*/, '').split('|').map(value => value.trim()).filter(Boolean)[0] || '');
-  const country = normalizeSocialProse(show.country);
   const about = mergeDistinctSocialText([show.descriptionFa, show.summary]);
-  const customPost = normalizeSocialProse(show.socialPost);
   const capacity = normalizeSocialProse(show.operational_capacity);
-  const format = normalizeSocialProse(show.format);
-  const specs = [
-    ['سبک دکور', show.style], ['اندازهٔ استودیو', show.size], ['تماشاگر', show.viewers],
-    ['جلوه‌ها', show.effects], ['چیدمان', show.layout], ['نورپردازی', show.lighting],
-    ['عناصر دکور', show.elements], ['مواد', show.materials], ['رنگ‌آمیزی', show.colors],
-  ].filter(([, value]) => typeof value === 'string' && value.trim() && value.trim() !== '—')
-    .map(([label, value]) => '• ' + label + ': ' + normalizeSocialProse(value));
-  let tags = [];
-  try { tags = Array.isArray(show.tags) ? show.tags : JSON.parse(show.tags || '[]'); } catch {}
-  const tagLine = Array.isArray(tags)
-    ? tags.filter(value => typeof value === 'string' && value.trim()).map(value => '#' + value.trim().replace(/^#/, '')).join(' ')
-    : '';
-  const links = [['منبع', show.source], ['IMDb', show.imdb], ['ویکی‌پدیا', show.wikipedia], ['YouTube', show.youtube]]
-    .filter(([, value]) => typeof value === 'string' && value.trim() && value.trim() !== '—')
-    .map(([label, value]) => '• ' + label + ': ' + String(value).trim());
+  const year = normalizeSocialProse(show.release_year || show.releaseYear);
+  const network = normalizeSocialProse(show.source);
+  const audience = audienceLabel(show.viewers);
+  const hashtags = [...new Set([...categoryHashtags(show.category), '#بانک_رسانه', '#برنامه_تلویزیونی'])];
   const blocks = [];
   let aboutIndex = -1;
-  let customIndex = -1;
   if (title) blocks.push('🎬 ' + title);
-  const meta = [country ? '🌍 کشور: ' + country : ''].filter(Boolean);
-  if (meta.length) blocks.push(meta.join(' | '));
-  if (category) blocks.push('🗂 دسته‌بندی\n' + category);
-  if (about) { aboutIndex = blocks.length; blocks.push('📝 معرفی و توضیحات برنامه\n' + about); }
-  if (customPost && customPost !== about && (!about || (!about.includes(customPost) && !customPost.includes(about)))) {
-    customIndex = blocks.length;
-    blocks.push('✍️ توضیح تکمیلی انتشار\n' + customPost);
+  if (about) {
+    aboutIndex = blocks.length;
+    blocks.push('📝 توضیحات برنامه\\n' + about);
   }
-  if (capacity) blocks.push('⚙️ ظرفیت بهره‌برداری\n' + capacity);
-  if (specs.length) blocks.push('🎨 ویژگی‌های دکور و صحنه\n' + specs.join('\n'));
-  if (tagLine) blocks.push('🔖 ' + tagLine);
-  if (links.length) blocks.push('🔗 منابع\n' + links.join('\n'));
-  blocks.push('#بانک_رسانه #برنامه_تلویزیونی');
+  if (capacity) blocks.push('📊 ظرفیت بهره‌برداری: ' + capacity);
+  if (year) blocks.push('📅 سال ساخت: ' + year);
+  if (network) blocks.push('📡 شبکه: ' + network);
+  if (audience) blocks.push('🎨 وضعیت دکور: ' + audience);
+  blocks.push(hashtags.join(' '));
+  blocks.push('📺 برای مشاهده اطلاعات و جزئیات بیشتر این برنامه، به بانک رسانه مراجعه کنید.');
 
   const fit = (value, budget) => {
     if (value.length <= budget) return value;
@@ -75,24 +83,17 @@ export function buildArchiveSocialCaption(show, options = {}) {
     const window = value.slice(0, budget - 1);
     let cut = -1;
     for (let i = window.length - 1; i >= 0; i--) {
-      if (/[.!؟…](?:\s|$)/.test(window.slice(i))) { cut = i + 1; break; }
+      if (/[.!؟…](?:\\s|$)/.test(window.slice(i))) { cut = i + 1; break; }
     }
-    if (cut < Math.floor(budget * 0.4)) cut = Math.max(window.lastIndexOf(' '), window.lastIndexOf('\n'));
+    if (cut < Math.floor(budget * 0.4)) cut = Math.max(window.lastIndexOf(' '), window.lastIndexOf('\\n'));
     if (cut <= 0) cut = window.length;
     return window.slice(0, cut).trimEnd() + '…';
   };
-  let text = blocks.join('\n\n').trim();
+  let text = blocks.join('\\n\\n').trim();
   if (text.length > maxLength && aboutIndex >= 0) {
     const fixedLength = text.length - about.length;
-    const fitted = fit(about, Math.max(0, maxLength - fixedLength - 1));
-    blocks[aboutIndex] = '📝 معرفی و توضیحات برنامه\n' + fitted;
-    text = blocks.join('\n\n').trim();
-  }
-  if (text.length > maxLength && customIndex >= 0) {
-    const currentCustom = blocks[customIndex].replace(/^✍️ توضیح تکمیلی انتشار\n/, '');
-    const fixedLength = text.length - currentCustom.length;
-    blocks[customIndex] = '✍️ توضیح تکمیلی انتشار\n' + fit(currentCustom, Math.max(0, maxLength - fixedLength - 1));
-    text = blocks.join('\n\n').trim();
+    blocks[aboutIndex] = '📝 توضیحات برنامه\\n' + fit(about, Math.max(0, maxLength - fixedLength - 1));
+    text = blocks.join('\\n\\n').trim();
   }
   return text;
 }
