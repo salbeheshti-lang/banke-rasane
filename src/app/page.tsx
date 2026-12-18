@@ -11605,7 +11605,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
     <div className="space-y-5">
       <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
         <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مستقل موتورهای هوش مصنوعی</div>
-        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>موتور متن انتخاب‌شده برای دستیار هوشمند و تحلیل برنامه استفاده می‌شود. کلیدهای API رمزنگاری‌شده در سرور ذخیره می‌شوند و هیچ‌گاه دوباره به مرورگر برگردانده نمی‌شوند. هزینه مصرف طبق حساب API هر ارائه‌دهنده جداگانه است و اشتراک ChatGPT یا Gemini به‌تنهایی جای کلید API و اعتبار API را نمی‌گیرد. موتور بینایی دکور تنظیم جداگانه دارد.</p>
+        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>موتور متن انتخاب‌شده برای دستیار هوشمند و تحلیل برنامه استفاده می‌شود. Qwen 3.8 روی Cloudflare هم برای تحلیل متنی و هم برای تحلیل تصویری دکور قابل انتخاب است و کلید جداگانه Qwen یا حساب Alibaba نمی‌خواهد؛ سهمیه رایگان Workers AI روزانه محدود است. کلیدهای Gemini و OpenAI رمزنگاری‌شده در سرور ذخیره می‌شوند و همچنان قابل استفاده‌اند. موتور بینایی دکور تنظیم جداگانه دارد.</p>
         <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>ارائه‌دهندهٔ تحلیل متنی</label>
         <select value={textProvider} onChange={(event) => setTextProvider(event.target.value as 'deepseek' | 'gemini' | 'openai' | 'qwen-workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
           <option value="deepseek">DeepSeek</option>
