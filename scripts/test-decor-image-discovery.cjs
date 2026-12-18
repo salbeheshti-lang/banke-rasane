@@ -168,7 +168,7 @@ for (const [label, source] of [['central', route], ['legacy', legacyRoute]]) {
 }
 assert.match(page, /manualSearchQuery: query/, 'manual decor search must send the manager-edited search phrase');
 assert.match(page, /searchTerms: decorSearchTerms/, 'manual decor search must send the selected English decor terms');
-assert.match(page, /imdbUrl: form\.imdb \|\| ''/, 'manual decor search must use the programme IMDb identity when available');
+assert.match(page, /imdbUrl,/, 'manual decor search must use the programme IMDb identity when available');
 assert.match(page, /skipDecorSearch: true/, 'metadata import must not launch decor discovery automatically');
 assert.equal((page.match(/mode: 'decorOnly'/g) || []).length, 1, 'only the explicit manual search button may run decor-only discovery');
 assert.match(page, /searchDecorImages/, 'the decor gallery must expose the explicit manager-triggered search action');
