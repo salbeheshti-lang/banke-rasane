@@ -1236,6 +1236,10 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     console.error('[program-analysis] Programme analysis failed', message);
+    if (message === 'AI_SECRET_ENCRYPTION_NOT_CONFIGURED') {
+      return NextResponse.json({ error: 'رمزنگاری کلیدهای API در Worker مرکزی فعال نیست؛ تنظیم امنیتی Worker QA را بررسی کنید.', code: message, provider: 'none' },
+        { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
+    }
     if (message === 'AI_GEMINI_KEY_MISSING' || message === 'AI_OPENAI_KEY_MISSING') {
       const provider = message === 'AI_GEMINI_KEY_MISSING' ? 'Google Gemini' : 'OpenAI';
       return NextResponse.json({ error: 'کلید API ' + provider + ' در تنظیمات هوش مصنوعی وارد نشده است.', code: message, provider: 'none' },
