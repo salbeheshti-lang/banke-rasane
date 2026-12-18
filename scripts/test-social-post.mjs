@@ -54,8 +54,8 @@ for (const forbidden of [
   '#نامرتبط',
 ]) assert(!caption.includes(forbidden), 'caption must omit: ' + forbidden);
 
-assert(caption.includes('\\n\\n'), 'caption sections must be separated by real paragraph breaks');
-assert(!caption.includes('\\\\n'), 'caption must not contain literal backslash-n separators');
+assert(caption.includes('\n\n'), 'caption sections must be separated by real paragraph breaks');
+assert(!caption.includes('\\n'), 'caption must not contain literal backslash-n separators');
 
 const competitionCaption = buildArchiveSocialCaption({
   name: 'مسابقه آزمایشی',
