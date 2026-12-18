@@ -84,7 +84,7 @@ export async function saveAiProviderKeys(
   db: Database,
   updatedBy: string,
   input: { geminiApiKey?: string; openaiApiKey?: string; qwenApiKey?: string; removeGeminiKey?: boolean; removeOpenaiKey?: boolean; removeQwenKey?: boolean },
-): Promise<{ gemini: boolean; openai: boolean }> {
+): Promise<{ gemini: boolean; openai: boolean; qwen: boolean }> {
   const record = await readCredentialRecord(db);
   if (input.removeGeminiKey) delete record.gemini;
   if (input.removeOpenaiKey) delete record.openai;
