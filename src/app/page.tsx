@@ -6017,6 +6017,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         aliases: [genre.name, ...(Array.isArray(genre.aliases) ? genre.aliases : [])].filter(Boolean),
       })).filter((option: any) => option.value);
       let selectedAnalysisModel = 'deepseek-v4-pro';
+      let selectedAnalysisProvider = 'deepseek';
       let canUseAnalysisCache = true;
       if (usesCentralApi()) {
         try {
@@ -6025,11 +6026,20 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           });
           if (await confirmSessionExpiry(settingsResponse)) return;
           const settingsData = await settingsResponse.json().catch(() => ({}));
-          if (!settingsResponse.ok || !['deepseek-v4-pro', 'deepseek-flash'].includes(settingsData.deepSeekModel)) canUseAnalysisCache = false;
-          else selectedAnalysisModel = settingsData.deepSeekModel;
+          if (!settingsResponse.ok || !['deepseek', 'gemini', 'openai'].includes(settingsData.textProvider || 'deepseek')) {
+            canUseAnalysisCache = false;
+          } else {
+            selectedAnalysisProvider = settingsData.textProvider || 'deepseek';
+            selectedAnalysisModel = selectedAnalysisProvider === 'gemini'
+              ? (settingsData.geminiModel || 'gemini-2.5-flash')
+              : selectedAnalysisProvider === 'openai'
+                ? (settingsData.openaiModel || 'gpt-4.1-mini')
+                : (settingsData.deepSeekModel || 'deepseek-v4-pro');
+            if (selectedAnalysisProvider === 'deepseek' && !['deepseek-v4-pro', 'deepseek-flash'].includes(selectedAnalysisModel)) canUseAnalysisCache = false;
+          }
         } catch { canUseAnalysisCache = false; }
       }
-      const cachePayload = JSON.stringify({ promptVersion: 'deepseek-primary-field-research-v10-fields-cleanup', selectedAnalysisModel, current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
+      const cachePayload = JSON.stringify({ promptVersion: 'selected-provider-field-research-v11', selectedAnalysisProvider, selectedAnalysisModel, current: analysisCurrent, categoryOptions, sourceInfo: sourceInfo || null, sourceUrl: lookupUrl });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -6045,7 +6055,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
         if (canUseAnalysisCache && cached?.fingerprint === (cacheHash >>> 0).toString(36) &&
             Number.isFinite(cached?.savedAt) && Date.now() - cached.savedAt < 7 * 24 * 60 * 60 * 1000 &&
-            cached?.result && cached.result.provider === 'deepseek' && typeof cached.result.model === 'string' && cached.result.model.includes('deepseek')) {
+            cached?.result && cached.result.provider === selectedAnalysisProvider && typeof cached.result.model === 'string' && cached.result.model.includes('deepseek')) {
           result = cached.result;
           showToast('تحلیل قبلی همین اطلاعات بازیابی شد؛ درخواست هوش مصنوعی جدیدی ارسال نشد.');
         }
@@ -7043,7 +7053,7 @@ function FormSelect({ label, value, onChange, options }: {
 
 // Shows the exact shared providers selected by the manager before an analysis starts.
 function ProgramAIEngineStatus() {
-  const [settings, setSettings] = useState<{ deepSeekModel?: string; visionProvider?: string; fallbackMode?: string } | null>(null);
+  const [settings, setSettings] = useState<{ deepSeekModel?: string; textProvider?: string; geminiModel?: string; openaiModel?: string; visionProvider?: string; fallbackMode?: string } | null>(null);
   const [loadError, setLoadError] = useState(false);
   useEffect(() => {
     let active = true;
@@ -7056,7 +7066,11 @@ function ProgramAIEngineStatus() {
       .catch(() => { if (active) setLoadError(true); });
     return () => { active = false; };
   }, []);
-  const textModel = settings?.deepSeekModel === 'deepseek-flash' ? 'DeepSeek V4.1 Flash' : 'DeepSeek V4 Pro';
+  const textModel = settings?.textProvider === 'gemini'
+    ? (settings.geminiModel === 'gemini-2.5-pro' ? 'Google Gemini 2.5 Pro' : 'Google Gemini 2.5 Flash')
+    : settings?.textProvider === 'openai'
+      ? (settings.openaiModel === 'gpt-4.1' ? 'OpenAI GPT-4.1' : 'OpenAI GPT-4.1 mini')
+      : settings?.deepSeekModel === 'deepseek-flash' ? 'DeepSeek V4.1 Flash' : 'DeepSeek V4 Pro';
   const visionModel = settings?.visionProvider === 'workers-ai'
     ? 'Cloudflare Workers AI — Mistral Small 3.1 24B'
     : 'DeepSeek Flash Vision';
@@ -7070,7 +7084,7 @@ function ProgramAIEngineStatus() {
           <p className="text-[11px]" style={{ color: '#f0fdf4' }}>تحلیل متن و ساختار: <strong>{textModel}</strong></p>
           <p className="text-[11px]" style={{ color: '#f0fdf4' }}>تحلیل تصویری دکور: <strong>{visionModel}</strong> <span style={{ color: 'rgba(240,253,244,0.65)' }}>(در صورت وجود تصویر دکور)</span></p>
           <p className="text-[11px]" style={{ color: settings.fallbackMode === 'workers-ai' ? '#fcdba5' : 'rgba(240,253,244,0.65)' }}>
-            جایگزینی خودکار متن: {settings.fallbackMode === 'workers-ai' ? 'فعال — Cloudflare Llama 3.3 70B' : 'خاموش — در خطای DeepSeek فقط پیام خطا نمایش داده می‌شود'}
+            جایگزینی خودکار متن: {settings.fallbackMode === 'workers-ai' ? 'فعال — Cloudflare Llama 3.3 70B' : 'خاموش — در خطای موتور اصلی فقط پیام خطا نمایش داده می‌شود'}
           </p>
         </>
       )}
