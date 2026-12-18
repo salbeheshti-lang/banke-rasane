@@ -575,7 +575,12 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     const aliasMatched = titleTokenSets.some((aliasTokens) => {
       if (!aliasTokens.length) return false;
       const matched = aliasTokens.filter(token => normalized.includes(token)).length;
-      return matched >= Math.min(aliasTokens.length, Math.max(1, Math.ceil(aliasTokens.length * 0.34)));
+      // Require a meaningful match to the actual programme identity. A single
+      // generic word (for example "plan") must not validate unrelated imagery.
+      const required = aliasTokens.length <= 3
+        ? aliasTokens.length
+        : Math.max(2, Math.ceil(aliasTokens.length * 0.6));
+      return matched >= required;
     });
     if (aliasMatched) return true;
     const celebrityTraitorsQuery = queryVariants.some(value => /\bcelebrity\b/i.test(value) && /\btraitors?\b/i.test(value));
@@ -598,6 +603,62 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     seen.add(candidate.url);
     candidates.push(candidate);
   };
+
+  // Manual search is authoritative: query Bing Images with the exact text
+  // entered by the manager BEFORE broad Commons/title-hint discovery. This
+  // prevents generic Commons hits from filling the gallery and suppressing the
+  // user's exact query. Each result must identify both the programme and decor.
+  const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 320);
+  if (manualSearchQuery) {
+    try {
+      const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(manualSearchQuery) + '&form=HDRSC3&first=1';
+      const response = await fetchRetry(endpoint, {
+        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml' },
+        signal: AbortSignal.timeout(8000),
+      }, 0);
+      if (response) {
+        const html = (await response.text()).slice(0, 2_500_000);
+        const cards = [...html.matchAll(/<a\\b[^>]*class=["'][^"']*\\biusc\\b[^"']*["'][^>]*>/gi)].slice(0, 20);
+        for (const match of cards) {
+          const raw = match[0].match(/\\bm=["']([^"']+)["']/i)?.[1];
+          if (!raw) continue;
+          try {
+            const metadata = JSON.parse(decodeHtml(raw));
+            const metadataText = String([metadata.t, metadata.desc, metadata.alt].filter(Boolean).join(' '));
+            const imageUrl = new URL(String(metadata.murl || ''));
+            const sourceUrl = new URL(String(metadata.purl || ''));
+            if (imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
+                isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname)) continue;
+            let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
+            let combinedEvidence = metadataText;
+            let titleMatched = matchesProgrammeTitle(combinedEvidence);
+            let decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(combinedEvidence);
+            if (!titleMatched || !decorContext) {
+              if (inspectedImageSourcePages >= 16) continue;
+              inspectedImageSourcePages += 1;
+              page = await scrapeGenericPage(sourceUrl);
+              combinedEvidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
+              titleMatched = matchesProgrammeTitle(combinedEvidence);
+              decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(combinedEvidence);
+            }
+            const imagePath = decodeURIComponent(imageUrl.pathname);
+            const posterLike = /\\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image)\\b|پوستر|لوگو/i.test(
+              combinedEvidence + ' ' + String(page.imageAlt || '') + ' ' + imagePath
+            );
+            if (!titleMatched || !decorContext || posterLike) continue;
+            addCandidate({
+              url: imageUrl.href,
+              sourceUrl: sourceUrl.href,
+              description: String([metadataText, page.title, page.description].filter(Boolean).join(' — ')).slice(0, 1200),
+              licenseStatus: 'unknown',
+              license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
+            });
+          } catch { /* malformed manual-search result */ }
+          if (candidates.length >= 8) break;
+        }
+      }
+    } catch { /* continue with the secondary discovery sources */ }
+  }
 
   // Episode stills are not automatically accepted as decor, but may be
   // surfaced as clearly-labelled visual candidates when their source page
@@ -655,7 +716,6 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
           '"The Traitors" Ardross Castle round table room set',
         ]
       : [];
-    const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 320);
     const imageQueries = [
       ...(manualSearchQuery ? [manualSearchQuery] : []),
       ...queryVariants.flatMap((variant) => [
