@@ -457,6 +457,10 @@ export async function POST(request: Request) {
       .bind(success ? 'publish_social_post' : 'publish_social_post_failed',
         'platform=' + platform + '; destination=' + credential.chat_id + '; orientation=' + coverOrientation + '; shows=' + showNums.join(',') + '; ' + details, auditId).run().catch(() => {});
   };
+  const markAuditStage = async (stage: string, details = '') => {
+    await db.prepare('UPDATE activity_log SET details = ? WHERE id = ?')
+      .bind('platform=' + platform + '; destination=' + credential.chat_id + '; orientation=' + coverOrientation + '; shows=' + showNums.join(',') + '; status=attempt; stage=' + stage + (details ? '; ' + details : ''), auditId).run().catch(() => {});
+  };
 
   const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
   let publishStage = 'verify-bot-token';
@@ -483,6 +487,7 @@ export async function POST(request: Request) {
     let coverResolution = '';
     if (hasImage) {
       publishStage = 'create-official-cover';
+      await markAuditStage(publishStage, 'video=' + Boolean(videoId));
       // Start portrait rendering at 720x1280. The previous 1080x1920 render
       // followed by multiple PNG re-renders could exceed the Worker CPU budget.
       // 720x1280 preserves the 9:16 composition and is sufficient for Bale.
@@ -508,6 +513,7 @@ export async function POST(request: Request) {
         coverResolution = reducedDimensions.width + 'x' + reducedDimensions.height;
         coverByteLength = cover.byteLength;
       }
+      await markAuditStage(publishStage, 'image_bytes=' + coverByteLength + '; image_resolution=' + coverResolution + '; source=' + coverSource + '; video=' + Boolean(videoId));
       if (cover.byteLength > MAX_MEDIA_BYTES) {
         await markAudit(false, 'stage=create-official-cover; image_bytes=' + cover.byteLength + '; image_resolution=' + coverResolution + '; exceeds_5mb; source=' + coverSource);
         return fail(coverSource === 'default-no-programme-image'
@@ -527,6 +533,7 @@ export async function POST(request: Request) {
           { type: 'video', media: 'attach://program_video', supports_streaming: true },
         ];
         publishStage = 'send-video-and-cover-to-platform';
+        await markAuditStage(publishStage, 'image_bytes=' + coverByteLength + '; image_resolution=' + coverResolution + '; video_bytes=' + videoBytes.byteLength + '; method=sendMediaGroup');
         const form = new FormData();
         form.set('chat_id', String(credential.chat_id));
         form.set('media', JSON.stringify(media));
@@ -536,6 +543,7 @@ export async function POST(request: Request) {
         methodName = 'sendMediaGroup';
       } else {
         publishStage = 'send-photo-to-platform';
+        await markAuditStage(publishStage, 'image_bytes=' + coverByteLength + '; image_resolution=' + coverResolution + '; method=sendPhoto');
         const form = new FormData();
         form.set('chat_id', String(credential.chat_id));
         form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: coverMime }), 'bankresaneh-programme.' + coverExtension);
@@ -545,6 +553,7 @@ export async function POST(request: Request) {
       }
     } else {
       publishStage = 'send-text-to-platform';
+      await markAuditStage(publishStage, 'method=sendMessage');
       response = await fetch(apiBase + '/bot' + token + '/sendMessage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chat_id: String(credential.chat_id), text: caption }),
