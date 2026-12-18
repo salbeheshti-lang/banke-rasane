@@ -405,11 +405,11 @@ export async function POST(request: Request) {
   } catch { return fail('بازیابی امن توکن ربات ناموفق بود؛ تنظیمات ربات را دوباره ذخیره کنید', 500); }
 
   const placeholders = showNums.map(() => '?').join(',');
-  const rows = await db.prepare(`SELECT num, name, category, country, source, size, viewers, style, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, format, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_key FROM shows WHERE num IN (${placeholders}) ORDER BY num`)
+  const rows = await db.prepare(`SELECT num, name, category, country, source, release_year, size, viewers, style, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, format, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_key FROM shows WHERE num IN (${placeholders}) ORDER BY num`)
     .bind(...showNums).all<any>();
   if (!rows.results || rows.results.length !== showNums.length) return fail('یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد', 404);
   const posts = rows.results.map((row: any) => buildProgramPostText({
-    name: row.name, category: row.category, source: row.source, socialPost: row.socialPost, country: row.country,
+    name: row.name, category: row.category, source: row.source, releaseYear: row.release_year, socialPost: row.socialPost, country: row.country,
     style: row.style, size: row.size, viewers: row.viewers, effects: row.effects, layout: row.layout,
     lighting: row.lighting, elements: row.elements, materials: row.materials, colors: row.colors,
     format: row.format, summary: row.summary, descriptionFa: row.descriptionFa, operationalCapacity: row.operational_capacity,
@@ -489,11 +489,12 @@ export async function POST(request: Request) {
     if (hasImage) {
       publishStage = 'create-official-cover';
       await markAuditStage(publishStage, 'video=' + Boolean(videoId));
-      // Start portrait rendering at 720x1280. The previous 1080x1920 render
-      // followed by multiple PNG re-renders could exceed the Worker CPU budget.
-      // 720x1280 preserves the 9:16 composition and is sufficient for Bale.
+      // Render portrait covers at a conservative 540x960 from the start.
+      // Satori's PNG renderer is CPU/memory intensive on tall canvases; a second
+      // full render after a 5 MiB overflow can exhaust the Worker CPU budget.
+      // The 9:16 aspect ratio is preserved and the image is still crisp on mobile.
       const coverDimensions = coverOrientation === 'portrait'
-        ? { width: 720, height: 1280 }
+        ? { width: 540, height: 960 }
         : { width: 960, height: 540 };
       let coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, coverDimensions.width, coverDimensions.height, requestedCoverImage);
       let cover = coverResult.bytes;
@@ -505,7 +506,7 @@ export async function POST(request: Request) {
         // Re-render the complete branded composition at a smaller resolution
         // while preserving the selected aspect ratio and every brand element.
         const reducedDimensions = coverOrientation === 'portrait'
-          ? { width: 540, height: 960 }
+          ? { width: 360, height: 640 }
           : { width: 720, height: 405 };
         coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, reducedDimensions.width, reducedDimensions.height, requestedCoverImage);
         cover = coverResult.bytes;
