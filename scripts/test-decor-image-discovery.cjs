@@ -40,6 +40,9 @@ for (const domain of ['newscaststudio.com', 'ddgtv.com', 'tvs.com.tr', 'setheast
   assert.ok(discovery.includes(domain), 'decor discovery must search the specialist source ' + domain);
 }
 assert.ok(discovery.includes('specialistImageQueries') && discovery.includes('specialistWebQueries'), 'specialist design sources must be queried through both image and web discovery');
+for (const genreHint of ['music television performance stage set design', 'sports broadcast studio analysis desk set', 'travel documentary television set location scenic studio', 'business financial news television studio set', 'science educational children television studio set', 'television awards ceremony live event stage design', 'fashion lifestyle television studio set design']) {
+  assert.ok(route.includes(genreHint), 'decor search hints must cover the programme genre: ' + genreHint);
+}
 assert.ok(discovery.includes('metadata.murl'), 'image search must use the actual image URL');
 assert.ok(discovery.includes('metadata.purl'), 'image search must retain the publisher/source page URL');
 assert.ok(discovery.includes('Ardross Castle interiors library hall') && discovery.includes('round table room set interior') && discovery.includes('library hall interior filming location'), 'decor search must include specific location interiors, libraries, halls and round-table spaces');
