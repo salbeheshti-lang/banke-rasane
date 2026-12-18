@@ -181,7 +181,9 @@ export async function requestExternalAiVisionJson(
     });
   } else {
     const content: any[] = [{ type: 'text', text: prompt }];
-    for (const url of images) content.push({ type: 'image_url', image_url: { url, detail: 'high' } });
+    for (const url of images) content.push(provider === 'qwen'
+      ? { type: 'image_url', image_url: { url } }
+      : { type: 'image_url', image_url: { url, detail: 'high' } });
     const endpoint = provider === 'qwen'
       ? (qwenEndpoint.trim().replace(/\/+$/, '') + '/chat/completions')
       : 'https://api.openai.com/v1/chat/completions';
