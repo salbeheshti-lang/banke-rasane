@@ -18,7 +18,7 @@ assert.match(page, /source\\?\.topic === 'decor'/, 'the source bundle is restric
 assert.match(page, /decorImageRefs: canAnalyzeDecor\\(form\\)/, 'the request includes actual decor-gallery image references');
 assert.match(page, /settingsResponse = await fetchWithSessionRecovery\\('\\/api\\/central\\/v1\\/settings\\/ai'/, 'the cache identity uses the manager-selected AI provider and model');
 assert.match(page, /settingsData\.qwenWorkersAiModel \\|\\| '@cf\\/qwen\\/qwen3\\.8-27b'/, 'the cache identity uses the configured Qwen model');
-assert.match(page, /result\.provider === 'cloudflare-workers-ai-qwen'/, 'the preview identifies the actual Qwen provider');
+assert.match(page, /expectedResultProvider = selectedAnalysisProvider === 'qwen-workers-ai'[\\s\\S]*?'cloudflare-workers-ai-qwen'/, 'the preview cache expects the actual Qwen provider identifier');
 assert.match(page, /result\.analysisAvailable === false/, 'the UI refuses to present a visual analysis when there is no image or approved documentary evidence');
 assert.match(page, /if \\(!result\\)/, 'a successful cached result can be reused without a second model call');
 assert.match(page, /programAnalysisPreview\.proposedFields/, 'the preview displays evidence-backed field proposals');
