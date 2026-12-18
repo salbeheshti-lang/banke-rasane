@@ -196,7 +196,7 @@ function pickAboutText(show: ProgramPostShow): string {
 function categoryHashtags(raw: unknown): string[] {
   const category = cleanCategory(raw);
   if (!category) return [];
-  const normalized = category.toLocaleLowerCase('fa-IR').replace(/[\\s_\\-\\u200c]+/g, ' ').trim();
+  const normalized = category.toLocaleLowerCase('fa-IR').replace(/[\s_\-\u200c]+/g, ' ').trim();
   if (/مسابقه|رقابت|quiz|game show|competition/.test(normalized)) return ['#مسابقه', '#برنامه_رقابتی'];
   if (/تاک ?شو|گفت.?و.?گو|مصاحبه|talk show|talkshow/.test(normalized)) return ['#تاک_شو', '#گفتگو'];
   if (/کودک|نوجوان/.test(normalized)) return ['#برنامه_کودک', '#کودک'];
@@ -207,7 +207,7 @@ function categoryHashtags(raw: unknown): string[] {
   if (/سریال|نمایش|داستانی/.test(normalized)) return ['#سریال', '#نمایش'];
   if (/موسیقی|موزیک/.test(normalized)) return ['#موسیقی', '#برنامه_موسیقی'];
   if (/سرگرمی/.test(normalized)) return ['#سرگرمی', '#برنامه_سرگرمی'];
-  const slug = category.replace(/[^\\p{L}\\p{N}]+/gu, '_').replace(/^_+|_+$/g, '');
+  const slug = category.replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '');
   return slug ? ['#' + slug] : [];
 }
 
@@ -215,7 +215,7 @@ function audienceLabel(raw: unknown): string {
   if (!hasValue(raw)) return '';
   const value = normalizePersianProse(String(raw)).toLocaleLowerCase('fa-IR');
   if (/بدون|ندارد|فاقد|no audience|without/.test(value)) return 'بدون تماشاگر';
-  if (/با تماشاگر|تماشاگر دارد|دارای تماشاگر|حضور تماشاگر|با حضور|audience|with audience/.test(value) || /^با\\s/.test(value)) return 'با تماشاگر';
+  if (/با تماشاگر|تماشاگر دارد|دارای تماشاگر|حضور تماشاگر|با حضور|audience|with audience/.test(value) || /^با\s/.test(value)) return 'با تماشاگر';
   return '';
 }
 
@@ -237,7 +237,7 @@ export function buildProgramPostText(
   if (title) blocks.push('🎬 ' + title);
   if (about) {
     aboutBlockIndex = blocks.length;
-    blocks.push('📝 توضیحات برنامه:\\n' + about);
+    blocks.push('📝 توضیحات برنامه:\n' + about);
   }
   if (capacity) blocks.push('📊 ظرفیت بهره‌برداری: ' + capacity);
   if (year) blocks.push('📅 سال ساخت: ' + year);
@@ -246,14 +246,14 @@ export function buildProgramPostText(
   blocks.push(hashtags.join(' '));
   blocks.push('📺 برای مشاهده اطلاعات و جزئیات بیشتر این برنامه، به بانک رسانه مراجعه کنید.');
 
-  let text = blocks.join('\\n\\n').trim();
+  let text = blocks.join('\n\n').trim();
   let aboutTruncated = false;
   if (text.length > limit && aboutBlockIndex >= 0) {
     const fixedLength = text.length - about.length;
     const fitted = fitProseToBudget(about, Math.max(0, limit - fixedLength - 1));
-    blocks[aboutBlockIndex] = '📝 توضیحات برنامه:\\n' + fitted.text;
+    blocks[aboutBlockIndex] = '📝 توضیحات برنامه:\n' + fitted.text;
     aboutTruncated = fitted.trimmed;
-    text = blocks.join('\\n\\n').trim();
+    text = blocks.join('\n\n').trim();
   }
   return { text, aboutTruncated, droppedSections };
 }
