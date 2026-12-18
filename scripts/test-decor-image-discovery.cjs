@@ -120,6 +120,7 @@ assert.match(page, /تصاویر پیدا‌شده فقط نامزد پژوهش�
 assert.match(page, /if \(info\.titleMismatch\)/, 'a mismatched IMDb identity must be reported before any source image is accepted');
 assert.doesNotMatch(page, /جست‌وجوی تصاویر دکور در پس‌زمینه ادامه دارد/, 'automatic background decor discovery must not run after metadata import');
 assert.match(route, /manualSearchQuery: cleanQuery\(String\(rawDecorSearchContext\.manualSearchQuery \|\| ''\)\)/, 'the manual query must be validated and passed to the image search');
+assert.match(route, /skipDecorSearch = true/, 'web decor search must be opt-in and never run automatically during metadata import');
 assert.match(route, /Array\.isArray\(rawDecorSearchContext\.searchTerms\)/, 'operator-selected English search terms must reach the image discovery service');
 assert.match(route, /const manualSearchQuery = cleanQuery\(String\(searchContext\.manualSearchQuery \|\| ''\)\)/, 'the exact operator-edited query must be included in the web image search');
 assert.match(page, /international_decor_image_candidate: 0/, 'assistant source context must retain decor image evidence before lower-priority snippets');
