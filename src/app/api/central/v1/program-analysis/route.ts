@@ -1137,7 +1137,7 @@ export async function POST(request: NextRequest) {
         const finalRationale = isDecorProposal && inspirationBacked ? rationale + ' این پیشنهاد صرفاً الهام‌محور است و نباید به‌عنوان واقعیت قطعی دکور ثبت شود.' : rationale;
         return [{ field: proposal.field, label, proposedValue, rationale: finalRationale, evidence: finalEvidence, sourceUrls, imageNumbers, confidence: finalConfidence }];
       });
-    // Decor-only endpoint: programme metadata proposals are intentionally excluded.
+    // Decor-only endpoint: programme metadata proposals are intentionally excluded; no programme fields are analysed or suggested.
     // Keep the established narrative report; synthetic per-field rows obscured the actual analysis.
     const fieldReviews: any[] = [];
     const cleanNarrative = (value: unknown, limit: number, options: { requireDecor?: boolean; requireFormat?: boolean } = {}) => {
