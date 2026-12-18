@@ -267,10 +267,10 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
     throw new Error('programme_artwork_unavailable');
   }
 
-  // Critical split: when a real programme image exists, send its original bytes
-  // and MIME type to Bale. Do not rasterize it into the emerald no-image template.
-  if (artwork) return { bytes: artwork.bytes, mime: artwork.mime, artworkSource };
-
+  // Compose real programme artwork and the image-less fallback through the same
+  // official cover renderer so the published image always carries the gold frame
+  // and the two official logos. Only the fallback receives the programme name.
+  const artworkData = artwork ? toDataUrl(artwork.bytes, artwork.mime) : '';
   const [appLogoSource, orgLogoSource, fontResponse] = await Promise.all([
     loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
     loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
@@ -298,7 +298,6 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   const appLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * appMark.width / appMark.height));
   const orgLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * orgMark.width / orgMark.height));
 
-  const artworkData = '';
   const title = String(show.name || 'برنامه منتخب').slice(0, 160);
   const hasArtwork = Boolean(artworkData);
   const image = new ImageResponse(
@@ -310,8 +309,8 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
       {!hasArtwork ? <div style={{ position: 'absolute', top: 0, bottom: 0, left: 90, right: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFF3C4', fontSize: 68, fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
       <div style={{ position: 'absolute', inset: Math.max(5, Math.round(9 * scale)), border: Math.max(1, Math.round(2 * scale)) + 'px solid #D6AE52', display: 'flex' }} />
       <div style={{ position: 'absolute', bottom: Math.round(18 * scale), left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 0 }}>
-        <img src={appLogo} style={{ width: appLogoWidth, height: logoHeight, objectFit: 'fill', display: 'block' }} />
-        <img src={orgLogo} style={{ width: orgLogoWidth, height: logoHeight, objectFit: 'fill', display: 'block', marginLeft: 0 }} />
+        <img src={appLogo} style={{ width: appLogoWidth, height: logoHeight, objectFit: 'contain', display: 'block' }} />
+        <img src={orgLogo} style={{ width: orgLogoWidth, height: logoHeight, objectFit: 'contain', display: 'block', marginLeft: 0 }} />
       </div>
     </div>,
     { width, height, fonts: [{ name: 'Vazirmatn', data: fontData, weight: 700, style: 'normal' }] },
@@ -330,8 +329,10 @@ export async function POST(request: Request) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return fail('بدنه درخواست نامعتبر است', 400);
     body = value as Record<string, unknown>;
   } catch { return fail('بدنه درخواست نامعتبر است', 400); }
-  if (Object.keys(body).some(key => !['platform', 'destination', 'showNums', 'coverImageReference'].includes(key))) return fail('فقط پلتفرم، مقصد، شناسه برنامه‌ها و تصویر انتخاب‌شدهٔ پوستر پذیرفته می‌شود', 400);
+  if (Object.keys(body).some(key => !['platform', 'destination', 'showNums', 'coverImageReference', 'coverOrientation'].includes(key))) return fail('فقط پلتفرم، مقصد، شناسه برنامه‌ها، تصویر پوستر و قالب افقی یا عمودی پذیرفته می‌شود', 400);
   const requestedCoverImage = typeof body.coverImageReference === 'string' ? body.coverImageReference.trim() : '';
+  if (body.coverOrientation !== undefined && !['landscape', 'portrait'].includes(String(body.coverOrientation))) return fail('قالب تصویر باید افقی یا عمودی باشد', 400);
+  const coverOrientation = body.coverOrientation === 'portrait' ? 'portrait' : 'landscape';
   const platform = String(body.platform || '');
   const destination = String(body.destination || '');
   if (!['telegram', 'bale'].includes(platform) || !['official', 'personal'].includes(destination)) return fail('پلتفرم یا مقصد انتشار نامعتبر است', 400);
@@ -434,7 +435,7 @@ export async function POST(request: Request) {
   const markAudit = async (success: boolean, details: string) => {
     await db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
       .bind(success ? 'publish_social_post' : 'publish_social_post_failed',
-        'platform=' + platform + '; destination=' + credential.chat_id + '; shows=' + showNums.join(',') + '; ' + details, auditId).run().catch(() => {});
+        'platform=' + platform + '; destination=' + credential.chat_id + '; orientation=' + coverOrientation + '; shows=' + showNums.join(',') + '; ' + details, auditId).run().catch(() => {});
   };
 
   const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
@@ -460,14 +461,20 @@ export async function POST(request: Request) {
     let coverSource = 'text-only';
     if (hasImage) {
       publishStage = 'create-official-cover';
-      let coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 960, 540, requestedCoverImage);
+      const coverDimensions = coverOrientation === 'portrait'
+        ? { width: 1080, height: 1920 }
+        : { width: 960, height: 540 };
+      let coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, coverDimensions.width, coverDimensions.height, requestedCoverImage);
       let cover = coverResult.bytes;
       let coverMime = coverResult.mime;
       coverSource = coverResult.artworkSource;
-      if (cover.byteLength > MAX_MEDIA_BYTES && coverSource === 'default-no-programme-image') {
-        // Only the generated no-image template may be re-rendered smaller.
-        // Real programme artwork is never silently cropped, blurred or recomposed.
-        coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 720, 405, requestedCoverImage);
+      if (cover.byteLength > MAX_MEDIA_BYTES) {
+        // Re-render the complete branded composition at a smaller resolution
+        // while preserving the selected aspect ratio and every brand element.
+        const reducedDimensions = coverOrientation === 'portrait'
+          ? { width: 720, height: 1280 }
+          : { width: 720, height: 405 };
+        coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, reducedDimensions.width, reducedDimensions.height, requestedCoverImage);
         cover = coverResult.bytes;
         coverMime = coverResult.mime;
         coverSource = coverResult.artworkSource;
