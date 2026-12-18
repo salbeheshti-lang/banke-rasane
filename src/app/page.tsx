@@ -5860,8 +5860,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast(imageFailure);
       } else if (info.titleMismatch) {
         showToast(`لینک IMDb مربوط به «${info.detectedTitle}» است؛ عنوان «${info.title}» حفظ شد و تصویر از منبع رسمی دریافت شد.`);
-      } else if (canAnalyzeDecor(updated) && !Array.isArray(info.decorImages) && !info.decorImage) {
-        showToast('اطلاعات اصلی سریع وارد شد؛ جست‌وجوی تصاویر دکور در پس‌زمینه ادامه دارد.');
       } else {
         showToast(t('add.autoFetchSuccess'));
       }
