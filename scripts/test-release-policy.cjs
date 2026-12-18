@@ -77,6 +77,10 @@ assert(clientComposer.includes('drawCoverCropToFill') && !clientComposer.include
 assert(serverCover.includes("resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' })"), 'server-generated cover artwork must fill the complete cover frame');
 assert(centralPublish.includes("objectFit: 'cover', display: 'block'") && !centralPublish.includes("filter: 'blur(22px) brightness(0.62)'"), 'central publisher must render original artwork full-bleed instead of a small sharp image over blur');
 assert(page.includes("aspectRatio: '9/16', objectFit: 'cover'") && page.includes("aspectRatio: '16/9', objectFit: 'cover'"), 'social preview must fill both portrait and landscape cover frames');
+assert(clientComposer.includes('drawCoverCropToFill') && !clientComposer.includes('drawCoverContainWithBackdrop'), 'client cover artwork must fill portrait and landscape frames without a small contained foreground');
+assert(serverCover.includes("resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' })"), 'server-generated cover artwork must fill the complete cover frame');
+assert(centralPublish.includes("objectFit: 'cover', display: 'block'") && !centralPublish.includes("filter: 'blur(22px) brightness(0.62)'"), 'central publisher must render original artwork full-bleed instead of a small sharp image over blur');
+assert(page.includes("aspectRatio: '9/16', objectFit: 'cover'") && page.includes("aspectRatio: '16/9', objectFit: 'cover'"), 'social preview must fill both portrait and landscape cover frames');
 assert(page.includes('src={coverPreviewUrl}') && !page.includes('src={coverPreviewUrl || directImageUrl}'), 'social preview must never silently show raw artwork as the final branded cover');
 assert(page.includes('coverPreviewError'), 'social preview must report branded-cover composition failures');
 assert(pdfClient.includes("const summary = normalizePersianDisplay(show.summary || '').trim();") && pdfClient.includes("const description = normalizePersianDisplay(show.descriptionFa || '').trim();"), 'client PDF must render summary and description as separate compact blocks without inserting a blank paragraph');
