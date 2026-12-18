@@ -91,7 +91,7 @@ const aiSettings = readFileSync('src/app/api/central/v1/settings/ai/route.ts', '
 assert.match(aiSecrets, /requestExternalAiVisionJson/, 'external multimodal providers must have a dedicated image-input path');
 assert.match(aiSecrets, /inlineData: \{ mimeType: match\[1\]\.toLowerCase\(\), data: match\[2\] \}/, 'Gemini vision must receive image bytes, not only a textual URL');
 assert.match(aiSecrets, /type: 'image_url', image_url: \{ url, detail: 'high' \}/, 'OpenAI-compatible vision providers must receive actual image inputs');
-assert.match(aiSecrets, /qwen3-vl-plus/, 'Qwen3-VL Plus must be available as the experimental vision model');
+assert.match(aiSettings, /qwen3-vl-plus/, 'Qwen3-VL Plus must be available as the experimental vision model');
 assert.match(aiSettings, /'deepseek', 'workers-ai', 'gemini', 'openai', 'qwen'/, 'the manager AI settings must allow the new vision providers');
 assert.match(aiSettings, /qwenEndpoint/, 'Qwen requires an explicit Workspace endpoint rather than an invented generic URL');
 
