@@ -307,7 +307,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
         <img src={artworkData} style={{ position: 'absolute', top: '6%', left: '3%', width: '94%', height: '88%', objectFit: 'contain' }} />
       </> : null}
       {!hasArtwork ? <div style={{ position: 'absolute', top: 0, bottom: 0, left: 90, right: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFF3C4', fontSize: 68, fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
-      <div style={{ position: 'absolute', inset: Math.max(5, Math.round(9 * scale)), border: Math.max(1, Math.round(2 * scale)) + 'px solid #D6AE52', display: 'flex' }} />
+      <div style={{ position: 'absolute', inset: Math.max(8, Math.round(Math.min(width, height) * 0.012)), border: Math.max(2, Math.round(Math.min(width, height) * 0.003)) + 'px solid #D6AE52', display: 'flex' }} />
       <div style={{ position: 'absolute', bottom: Math.round(18 * scale), left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 0 }}>
         <img src={appLogo} style={{ width: appLogoWidth, height: logoHeight, objectFit: 'contain', display: 'block' }} />
         <img src={orgLogo} style={{ width: orgLogoWidth, height: logoHeight, objectFit: 'contain', display: 'block', marginLeft: 0 }} />
