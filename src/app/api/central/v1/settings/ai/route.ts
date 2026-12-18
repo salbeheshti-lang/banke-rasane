@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 const DEFAULT_MODEL = 'deepseek-v4-pro';
 const ALLOWED_MODELS = new Set(['deepseek-v4-pro', 'deepseek-flash']);
-const DEFAULT_FALLBACK_MODE = 'manual';
+const DEFAULT_FALLBACK_MODE = 'workers-ai';
 const ALLOWED_FALLBACK_MODES = new Set(['manual', 'workers-ai']);
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const DEFAULT_VISION_PROVIDER = 'deepseek';
