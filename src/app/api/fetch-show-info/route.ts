@@ -582,12 +582,12 @@ async function fetchDirectSpecialistDecorSources(
   const output: DecorImageCandidate[] = [];
   const seen = new Set<string>();
   const getAttr = (tag: string, name: string): string => {
-    const match = tag.match(new RegExp("(?:^|\\\\s)" + name + "\\\\s*=\\\\s*(?:\\"([^\\"]*)\\"|'([^']*)'|([^\\\\s>]+))", 'i'));
+    const match = tag.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", 'i'));
     return decodeHtml(match ? (match[1] || match[2] || match[3] || '') : '');
   };
-  const cleanText = (value: string) => decodeHtml(value.replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ')
-    .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
-    .replace(/\\s+/g, ' ').trim()).slice(0, 1800);
+  const cleanText = (value: string) => decodeHtml(value.replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ').trim()).slice(0, 1800);
   const inspectSource = async (source: { name: string; url: string }) => {
     const local: DecorImageCandidate[] = [];
     try {
@@ -597,11 +597,11 @@ async function fetchDirectSpecialistDecorSources(
       }, 0);
       if (!response?.ok) return local;
       const html = (await response.text()).slice(0, 1_800_000);
-      const anchors = [...html.matchAll(/<a\\b([^>]*)>([\\s\\S]{0,14000}?)<\\/a>/gi)].slice(0, 220);
+      const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]{0,14000}?)<\/a>/gi)].slice(0, 220);
       for (const match of anchors) {
         const anchorTag = '<a ' + match[1] + '>';
         const block = match[2];
-        const imageTags = [...block.matchAll(/<img\\b[^>]*>/gi)].slice(0, 4);
+        const imageTags = [...block.matchAll(/<img\b[^>]*>/gi)].slice(0, 4);
         if (!imageTags.length) continue;
         const hrefRaw = getAttr(anchorTag, 'href');
         let sourcePage: URL;
@@ -614,13 +614,13 @@ async function fetchDirectSpecialistDecorSources(
         const anchorText = cleanText(getAttr(anchorTag, 'aria-label') + ' ' + getAttr(anchorTag, 'title') + ' ' + block);
         const localEvidence = anchorText + ' ' + cleanText(before) + ' ' + cleanText(after);
         if (!matchesProgrammeTitle(localEvidence)) continue;
-        if (!/\\b(?:studio|stage|set|decor|interior|broadcast|newsroom|television|production design|filming|audience|lighting|portfolio|project)\\b|استودیو|دکور|صحنه|تلویزیون|پخش|طراحی/i.test(localEvidence)) continue;
+        if (!/\b(?:studio|stage|set|decor|interior|broadcast|newsroom|television|production design|filming|audience|lighting|portfolio|project)\b|استودیو|دکور|صحنه|تلویزیون|پخش|طراحی/i.test(localEvidence)) continue;
         for (const imageMatch of imageTags) {
           const imageTag = imageMatch[0];
           const imageAlt = getAttr(imageTag, 'alt');
           const rawImage = getAttr(imageTag, 'data-src') || getAttr(imageTag, 'data-lazy-src') ||
             getAttr(imageTag, 'data-original') || getAttr(imageTag, 'data-image') ||
-            getAttr(imageTag, 'src') || getAttr(imageTag, 'srcset').split(',')[0].trim().split(/\\s+/)[0];
+            getAttr(imageTag, 'src') || getAttr(imageTag, 'srcset').split(',')[0].trim().split(/\s+/)[0];
           if (!rawImage || /^data:/i.test(rawImage)) continue;
           let imageUrl: URL;
           try {
@@ -628,7 +628,7 @@ async function fetchDirectSpecialistDecorSources(
             if (imageUrl.protocol !== 'https:' || isPrivateOrReservedHost(imageUrl.hostname)) continue;
           } catch { continue; }
           const imageEvidence = localEvidence + ' ' + imageAlt + ' ' + decodeURIComponent(imageUrl.pathname);
-          if (/\\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|thumbnail|avatar)\\b|پوستر|لوگو/i.test(imageEvidence)) continue;
+          if (/\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|thumbnail|avatar)\b|پوستر|لوگو/i.test(imageEvidence)) continue;
           if (!seen.has(imageUrl.href)) {
             seen.add(imageUrl.href);
             local.push({
@@ -650,7 +650,7 @@ async function fetchDirectSpecialistDecorSources(
           if (inspected >= 2 || local.length >= 4) break;
           const anchorTag = '<a ' + match[1] + '>';
           const evidence = cleanText(getAttr(anchorTag, 'aria-label') + ' ' + getAttr(anchorTag, 'title') + ' ' + match[2]);
-          if (!matchesProgrammeTitle(evidence) || !/\\b(?:studio|stage|set|decor|interior|broadcast|television|production design|project)\\b/i.test(evidence)) continue;
+          if (!matchesProgrammeTitle(evidence) || !/\b(?:studio|stage|set|decor|interior|broadcast|television|production design|project)\b/i.test(evidence)) continue;
           const href = getAttr(anchorTag, 'href');
           if (!href) continue;
           try {
@@ -660,10 +660,10 @@ async function fetchDirectSpecialistDecorSources(
             const page = await scrapeGenericPage(detailUrl);
             const pageEvidence = [page.title, page.description, page.text].filter(Boolean).join(' ');
             if (page.blocked || !page.image || !matchesProgrammeTitle(evidence + ' ' + pageEvidence) ||
-                !/\\b(?:studio|stage|set|decor|interior|broadcast|television|production design|filming)\\b/i.test(evidence + ' ' + pageEvidence)) continue;
+                !/\b(?:studio|stage|set|decor|interior|broadcast|television|production design|filming)\b/i.test(evidence + ' ' + pageEvidence)) continue;
             const imageUrl = new URL(page.image);
             if (imageUrl.protocol !== 'https:' || isPrivateOrReservedHost(imageUrl.hostname) ||
-                /\\b(?:poster|key[ -]?art|logo|cover[ -]?art)\\b/i.test(page.imageAlt || '')) continue;
+                /\b(?:poster|key[ -]?art|logo|cover[ -]?art)\b/i.test(page.imageAlt || '')) continue;
             if (!seen.has(imageUrl.href)) {
               seen.add(imageUrl.href);
               local.push({
@@ -709,7 +709,7 @@ async function fetchDuckDuckGoDecorSources(
     }, 0);
     if (!response?.ok) return output;
     const html = (await response.text()).slice(0, 900_000);
-    const results = [...html.matchAll(/<a\\b([^>]*)class=["'][^"']*\\bresult__a\\b[^"']*["']([^>]*)>([\\s\\S]*?)<\\/a>/gi)].slice(0, 12);
+    const results = [...html.matchAll(/<a\b([^>]*)class=["'][^"']*\bresult__a\b[^"']*["']([^>]*)>([\s\S]*?)<\/a>/gi)].slice(0, 12);
     const inspected = await Promise.all(results.map(async match => {
       try {
         const tag = '<a ' + match[1] + ' ' + match[2] + '>';
@@ -722,8 +722,8 @@ async function fetchDuckDuckGoDecorSources(
         const page = await scrapeGenericPage(pageUrl);
         const evidence = [snippet, page.title, page.description, page.text].filter(Boolean).join(' ');
         if (page.blocked || !page.image || !matchesProgrammeTitle(evidence) ||
-            !/\\b(?:studio|stage|set|decor|interior|broadcast|television|production design|filming|audience|lighting)\\b|استودیو|دکور|صحنه|تلویزیون/i.test(evidence)) return null;
-        if (/\\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\\b|پوستر|لوگو/i.test((page.imageAlt || '') + ' ' + page.title + ' ' + page.description)) return null;
+            !/\b(?:studio|stage|set|decor|interior|broadcast|television|production design|filming|audience|lighting)\b|استودیو|دکور|صحنه|تلویزیون/i.test(evidence)) return null;
+        if (/\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b|پوستر|لوگو/i.test((page.imageAlt || '') + ' ' + page.title + ' ' + page.description)) return null;
         const imageUrl = new URL(page.image);
         if (imageUrl.protocol !== 'https:' || isPrivateOrReservedHost(imageUrl.hostname)) return null;
         return {
@@ -740,7 +740,7 @@ async function fetchDuckDuckGoDecorSources(
 }
 
 function getDuckDuckGoHref(tag: string): string {
-  const raw = tag.match(/\\bhref=["']([^"']+)["']/i)?.[1] || '';
+  const raw = tag.match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
   if (!raw) return '';
   try {
     const parsed = new URL(decodeHtml(raw), 'https://html.duckduckgo.com');
@@ -749,7 +749,7 @@ function getDuckDuckGoHref(tag: string): string {
   } catch { return ''; }
 }
 function cleanDuckDuckGoText(value: string): string {
-  return decodeHtml(value.replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim()).slice(0, 1200);
+  return decodeHtml(value.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 1200);
 }
 
 async function fetchDecorImage(title: string, expectedImdbId = '', searchContext: Record<string, any> = {}): Promise<(DecorImageCandidate & { images: DecorImageCandidate[] }) | null> {
