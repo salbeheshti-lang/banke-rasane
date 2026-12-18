@@ -66,6 +66,20 @@ jobs:
             echo "Created a new 256-bit QA-only social encryption secret."
           fi
 
+      - name: Create AI provider encryption secret once if absent
+        shell: bash
+        run: |
+          set -euo pipefail
+          existing="$(bunx wrangler secret list --config wrangler.jsonc)"
+          if printf '%s' "$existing" | grep -q 'BANKRESANEH_AI_ENCRYPTION_KEY'; then
+            echo "AI provider encryption secret already exists; preserving it."
+          else
+            key="$(openssl rand -hex 32)"
+            printf '%s' "$key" | bunx wrangler secret put BANKRESANEH_AI_ENCRYPTION_KEY --config wrangler.jsonc
+            unset key
+            echo "Created a QA-only 256-bit AI provider encryption secret."
+          fi
+
       - name: Apply additive migrations to isolated QA D1 only
         run: bunx wrangler d1 migrations apply bankresaneh-central-qa --remote --config wrangler.jsonc
 
