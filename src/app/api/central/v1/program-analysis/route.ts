@@ -123,7 +123,7 @@ async function analyzeDecorImages(
   if (visionProvider === 'workers-ai' && !workersAI) {
     return { analyses, warnings: ['اتصال Cloudflare Workers AI برای تحلیل تصویری در دسترس نیست؛ Binding با نام AI باید فعال باشد.'], provider: visionProvider };
   }
-  const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey() : await getAiProviderKey(db, visionProvider);
+  const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey() : visionProvider === 'workers-ai' ? '' : await getAiProviderKey(db, visionProvider);
   if (!apiKey) {
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
     return { analyses, warnings: ['کلید API موتور تصویری ' + providerName + ' در تنظیمات ذخیره نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider };
