@@ -6784,6 +6784,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showLogoPicker={false}
           showName={form.name || ''}
           category={form.category || ''}
+          imdbUrl={form.imdb || ''}
           onMetadata={(info) => setForm((prev) => ({
             ...prev,
             name: prev.name || info.title || '',
@@ -7042,7 +7043,7 @@ function ProgramAIEngineStatus() {
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata, onMoveToProgramGallery, discoveredCandidates = [], allowInternalArchiveApproval = false }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', imdbUrl = '', onMetadata, onMoveToProgramGallery, discoveredCandidates = [], allowInternalArchiveApproval = false }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
@@ -7053,6 +7054,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   showLogoPicker?: boolean;
   showName?: string;
   category?: string;
+  imdbUrl?: string;
   onMetadata?: (info: Record<string, string>) => void;
   onMoveToProgramGallery?: (imageReference: string) => boolean;
   discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string }>;
@@ -7115,6 +7117,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           mode: 'decorOnly',
           isDecor: true,
           showName,
+          imdbUrl,
           decorSearchContext: {
             manualSearchQuery: query,
             searchTerms: decorSearchTerms,
