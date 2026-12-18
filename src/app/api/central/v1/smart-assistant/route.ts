@@ -717,7 +717,7 @@ export async function POST(request: NextRequest) {
               : code === 'AI_WORKERS_BINDING_MISSING'
                 ? 'اتصال Workers AI برای مدل جایگزین فعال نیست؛ Binding با نام AI را در Worker QA بررسی کنید.'
                 : code === 'AI_WORKERS_AI_UNAVAILABLE'
-                  ? 'مدل جایگزین Llama در Workers AI پاسخ معتبر نداد؛ فرم بدون تغییر باقی ماند.'
+                  ? 'مدل انتخاب‌شده در Workers AI پاسخ معتبر نداد؛ فرم بدون تغییر باقی ماند.'
                   : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
       code,
     }, { status, headers: { 'Cache-Control': 'no-store' } });
