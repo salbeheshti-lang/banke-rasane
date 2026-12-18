@@ -5639,66 +5639,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       // Render direct metadata immediately; optional decor discovery must never block the first populated form.
       setForm(updated);
-      // Run optional decor discovery in the background: core metadata and field extraction must not wait for image search.
-      void (async () => {
-        try {
-        const decorResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
-          method: 'POST',
-          cache: 'no-store',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({
-            mode: 'decorOnly',
-            isDecor: true,
-            showName: info.title || updated.name || lookupName,
-            imdbId: info.imdbUrl || updated.imdb || '',
-            category: updated.category || form.category || '',
-            decorSearchContext: {
-              format: updated.format || form.format || '',
-              category: updated.category || form.category || '',
-              genres: updated.summary || form.summary || '',
-              description: updated.descriptionFa || form.descriptionFa || '',
-              topics: [...(updated.topicTags || []), ...(updated.tags || form.tags || [])].slice(0, 16),
-              titleAliases: [info.originalTitle, info.title, updated.name, form.name, lookupName]
-                .filter((value) => typeof value === 'string' && value.trim()).slice(0, 5),
-              decorDetails: [updated.style, updated.layout, updated.elements, updated.materials, updated.colors, updated.lighting].filter(Boolean).join(' '),
-            },
-          }),
-        });
-        const decorData = await decorResponse.json().catch(() => ({}));
-        if (decorResponse.ok && decorData.info) {
-          Object.assign(info, decorData.info);
-          const candidates = Array.isArray(decorData.info.decorImages) ? decorData.info.decorImages : [];
-          const validCandidates = candidates
-            .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
-            .map((item: any) => ({
-              url: item.url,
-              sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
-              description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
-              licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
-              license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
-              licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
-              creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
-              date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
-            }));
-          setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new') + ':' + String(updated.name || form.name || ''), items: validCandidates });
-          if (!info.research || typeof info.research !== 'object') info.research = { sources: [], facts: {} };
-          if (!Array.isArray(info.research.sources)) info.research.sources = [];
-          for (const [index, item] of candidates.entries()) {
-            if (!item?.sourceUrl) continue;
-            info.research.sources.push({
-              type: String(item.sourceUrl).includes('commons.wikimedia.org') ? 'wikimedia_commons_decor' : 'international_decor_image_candidate',
-              title: 'تصویر دکور/استودیو ' + (index + 1),
-              url: item.sourceUrl,
-              text: [String(item.description || ''), item.license ? 'License: ' + String(item.license) : '', item.creator ? 'Creator: ' + String(item.creator) : '', item.date ? 'Date: ' + String(item.date) : ''].filter(Boolean).join('\n').slice(0, 1400),
-              evidenceNote: 'Candidate image source; visual relevance must be confirmed before treating it as programme-set evidence.',
-            });
-          }
-          setAssistantSourceInfo(buildAssistantSourceInfo(info, sourceUrl || lookupName));
-        }
-        } catch (decorError) {
-          console.warn('[show-import] decor_discovery_failed', { errorName: decorError instanceof Error ? decorError.name : 'UnknownError' });
-        }
-      })();
       // Use the entire international research bundle for a structured AI extraction pass.
       // Apply only evidence-backed proposals to empty fields; never change archive category
       // or operational capacity, and keep the existing decor-eligibility gate.
@@ -7113,6 +7053,10 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   allowInternalArchiveApproval?: boolean;
 }) {
   const [urlInput, setUrlInput] = useState('');
+  const defaultDecorTerms = ['television studio', 'set design', 'studio interior', 'production design'];
+  const [decorSearchTerms, setDecorSearchTerms] = useState<string[]>(imageKind === 'decor' ? defaultDecorTerms : []);
+  const [decorSearchQuery, setDecorSearchQuery] = useState(() => imageKind === 'decor' ? [showName, ...defaultDecorTerms].filter(Boolean).join(' ') : '');
+  const [searchingDecor, setSearchingDecor] = useState(false);
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
   type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string };
@@ -7143,6 +7087,79 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       return [...previous, ...incoming].slice(0, 24);
     });
   }, [discoveredCandidates, imageKind]);
+
+  const searchDecorImages = async () => {
+    if (imageKind !== 'decor' || searchingDecor) return;
+    if (!showName.trim()) {
+      showToast('ابتدا نام برنامه را از بخش اطلاعات برنامه وارد کنید.');
+      return;
+    }
+    const query = decorSearchQuery.trim();
+    if (!query) {
+      showToast('عبارت جست‌وجوی تصاویر دکور را وارد کنید.');
+      return;
+    }
+    setSearchingDecor(true);
+    try {
+      const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          mode: 'decorOnly',
+          isDecor: true,
+          showName,
+          decorSearchContext: {
+            manualSearchQuery: query,
+            searchTerms: decorSearchTerms,
+            category,
+          },
+        }),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload.error) throw new Error(payload.error || 'جست‌وجوی تصاویر دکور ناموفق بود');
+      const info = payload.info || {};
+      const candidates = Array.isArray(info.decorImages) ? info.decorImages : [];
+      const valid = candidates
+        .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+        .map((item: any) => ({
+          url: item.url,
+          sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+          sourceDescription: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+          description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+          licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
+          license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
+          licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
+          creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
+          date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
+          discovered: true,
+          status: 'pending',
+          label: 'نیازمند بررسی',
+        }));
+      if (!valid.length) {
+        showToast('برای این عبارت، تصویر دکور قابل تطبیق با نام برنامه پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
+        return;
+      }
+      setPendingCandidates((previous) => {
+        const known = new Set(previous.map((item) => item.url));
+        return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 24);
+      });
+      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر پیدا شد؛ پس از بررسی و تأیید وارد گالری می‌شوند.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'جست‌وجوی تصاویر دکور ناموفق بود.');
+    } finally {
+      setSearchingDecor(false);
+    }
+  };
+
+  const toggleDecorSearchTerm = (term: string) => {
+    setDecorSearchTerms((previous) => {
+      const next = previous.includes(term) ? previous.filter((item) => item !== term) : [...previous, term].slice(0, 8);
+      setDecorSearchQuery([showName, ...next].filter(Boolean).join(' '));
+      return next;
+    });
+  };
 
   const addUrl = async () => {
     const trimmed = urlInput.trim();
@@ -7643,6 +7660,35 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           </span>
         )}
       </div>
+
+      {imageKind === 'decor' && (
+        <div className="mb-3 rounded-xl p-3 space-y-3" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
+          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>جست‌وجوی وب برای دکور همین برنامه</div>
+          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>نام برنامه خودکار به عبارت جست‌وجو اضافه شده است. کلمات تخصصی را انتخاب یا عبارت را ویرایش کنید؛ جست‌وجو فقط با زدن دکمه انجام می‌شود.</p>
+          <div className="flex flex-wrap gap-2">
+            {['television studio', 'set design', 'studio interior', 'production design', 'stage design', 'filming location', 'talk show set', 'behind the scenes studio'].map((term) => (
+              <label key={term} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] cursor-pointer" style={{ background: decorSearchTerms.includes(term) ? 'rgba(16,185,129,0.22)' : 'rgba(255,255,255,0.08)', color: '#eafff6', border: '1px solid rgba(56,169,177,0.25)' }}>
+                <input type="checkbox" checked={decorSearchTerms.includes(term)} onChange={() => toggleDecorSearchTerm(term)} />
+                {term}
+              </label>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={decorSearchQuery}
+              onChange={(e) => setDecorSearchQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), searchDecorImages())}
+              placeholder="Program name + studio / set design / interior"
+              disabled={searchingDecor}
+              style={{ flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: '10px', background: '#fff', color: '#0d2818', border: '1px solid rgba(13,124,74,0.25)', direction: 'ltr', textAlign: 'left', fontSize: '13px', fontFamily: 'inherit' }}
+            />
+            <button type="button" onClick={searchDecorImages} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white', whiteSpace: 'nowrap' }}>
+              {searchingDecor ? 'در حال جست‌وجو…' : '🔎 جست‌وجو'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* URL input + file upload */}
       <div className="flex gap-2 mb-3">
