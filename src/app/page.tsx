@@ -11566,9 +11566,9 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
           <option value="deepseek">DeepSeek Flash Vision — استفاده از کلید تصویری مستقل</option>
           <option value="workers-ai">Cloudflare Mistral Small 3.1 24B — بینایی چندوجهی با سهمیه Workers AI</option>
         </select>
-        <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>رفتار هنگام خطای DeepSeek در تحلیل متنی</label>
+        <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>جایگزینی خودکار در صورت خطای DeepSeek</label>
         <select value={fallbackMode} onChange={(event) => setFallbackMode(event.target.value as 'manual' | 'workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
-          <option value="manual">فقط اعلام خطا؛ بدون جایگزینی خودکار (پیش‌فرض)</option><option value="workers-ai">جایگزینی خودکار با Cloudflare Llama 3.3 70B</option>
+          <option value="manual">فقط اعلام خطا؛ بدون جایگزینی خودکار (پیش‌فرض)</option><option value="workers-ai">جایگزینی خودکار با Cloudflare Llama 3.3 70B (فقط برای DeepSeek)</option>
         </select>
         <button type="button" onClick={save} disabled={loading || saving} className="btn-enter-premium w-full mt-3" style={{ opacity: loading || saving ? 0.55 : 1 }}>{saving ? 'در حال ذخیره…' : 'ذخیره تنظیمات مشترک برای همه کاربران'}</button>
       </div>
