@@ -9,6 +9,7 @@ export const runtime = 'nodejs';
 
 const VISION_MODEL = '@cf/moondream/moondream3.1-9B-A2B';
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b';
 const WORKERS_AI_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
 const MAX_DECOR_ANALYSIS_IMAGES = 8;
 
@@ -111,20 +112,20 @@ async function analyzeDecorImages(
   const warnings: string[] = [];
   if (!refs.length) return { analyses, warnings, provider: 'none' };
 
-  let visionProvider: 'deepseek' | 'workers-ai' | 'gemini' | 'openai' | 'qwen' = 'deepseek';
+  let visionProvider: 'deepseek' | 'workers-ai' | 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai' = 'deepseek';
   let savedVisionSettings: Record<string, any> = {};
   try {
     const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
     savedVisionSettings = row?.setting_json ? JSON.parse(row.setting_json) : {};
-    if (['deepseek', 'workers-ai', 'gemini', 'openai', 'qwen'].includes(savedVisionSettings?.visionProvider)) visionProvider = savedVisionSettings.visionProvider;
+    if (['deepseek', 'workers-ai', 'gemini', 'openai', 'qwen', 'qwen-workers-ai'].includes(savedVisionSettings?.visionProvider)) visionProvider = savedVisionSettings.visionProvider;
   } catch { /* DeepSeek Vision remains the safe default */ }
 
-  const workersAI = visionProvider === 'workers-ai' ? getWorkersAI() : null;
-  if (visionProvider === 'workers-ai' && !workersAI) {
+  const workersAI = visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai' ? getWorkersAI() : null;
+  if ((visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai') && !workersAI) {
     return { analyses, warnings: ['اتصال Cloudflare Workers AI برای تحلیل تصویری در دسترس نیست؛ Binding با نام AI باید فعال باشد.'], provider: visionProvider };
   }
-  const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey() : visionProvider === 'workers-ai' ? '' : await getAiProviderKey(db, visionProvider);
-  if (visionProvider !== 'workers-ai' && !apiKey) {
+  const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey() : visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai' ? '' : await getAiProviderKey(db, visionProvider);
+  if (visionProvider !== 'workers-ai' && visionProvider !== 'qwen-workers-ai' && !apiKey) {
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
     return { analyses, warnings: ['کلید API موتور تصویری ' + providerName + ' در تنظیمات ذخیره نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider };
   }
@@ -190,12 +191,13 @@ async function analyzeDecorImages(
     }
     try {
       let parsed: any;
-      if (visionProvider === 'workers-ai') {
+      if (visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai') {
         if (!workersAI) throw new Error('WORKERS_AI_VISION_UNAVAILABLE');
         const workerContent = content.map(part => part.type === 'image_url'
           ? { type: 'image_url', image_url: { url: part.image_url.url } }
           : part);
-        const result = await workersAI.binding.run(WORKERS_AI_VISION_MODEL, {
+        const selectedVisionModel = visionProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
+        const result = await workersAI.binding.run(selectedVisionModel, {
           messages: [{ role: 'user', content: workerContent }],
           max_tokens: 4200,
           temperature: 0.15,
@@ -256,7 +258,7 @@ async function analyzeDecorImages(
       }
     } catch (error) {
       console.error('[program-analysis] Vision request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
-      const providerLabel = visionProvider === 'workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'deepseek' ? 'DeepSeek' : visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : 'Qwen';
+      const providerLabel = visionProvider === 'workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek' : visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : 'Qwen';
       warnings.push('درخواست تحلیل تصویری ' + providerLabel + ' ناموفق بود؛ تصویر بدون تأیید مستند باقی ماند.');
       break;
     }
@@ -966,7 +968,7 @@ export async function POST(request: NextRequest) {
     try {
       const saved = aiModelRow?.setting_json ? JSON.parse(aiModelRow.setting_json) : {};
       if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') selectedDeepSeekModel = saved.deepSeekModel;
-      if (['deepseek', 'gemini', 'openai'].includes(saved?.textProvider)) selectedTextProvider = saved.textProvider;
+      if (['deepseek', 'gemini', 'openai', 'qwen-workers-ai'].includes(saved?.textProvider)) selectedTextProvider = saved.textProvider;
       if (['gemini-2.5-flash', 'gemini-2.5-pro'].includes(saved?.geminiModel)) selectedGeminiModel = saved.geminiModel;
       if (['gpt-4.1-mini', 'gpt-4.1'].includes(saved?.openaiModel)) selectedOpenAiModel = saved.openaiModel;
       if (saved?.fallbackMode === 'workers-ai' || saved?.fallbackMode === 'manual') fallbackMode = saved.fallbackMode;
@@ -1017,7 +1019,23 @@ export async function POST(request: NextRequest) {
       max_tokens: 5000,
     };
     let modelExecution: { result: any; provider: string; model: string; providerWarning?: string };
-    if (selectedTextProvider === 'gemini' || selectedTextProvider === 'openai') {
+    if (selectedTextProvider === 'qwen-workers-ai') {
+      const workersAI = getWorkersAI();
+      if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+      const result = await workersAI.binding.run(WORKERS_AI_QWEN_MODEL, {
+        messages: input.messages,
+        max_tokens: 10000,
+        temperature: 0.15,
+        response_format: { type: 'json_object' },
+      });
+      const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
+      if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+      modelExecution = {
+        result: { choices: [{ message: { content } }], model: WORKERS_AI_QWEN_MODEL, usage: result?.usage || null },
+        provider: 'cloudflare-workers-ai-qwen',
+        model: WORKERS_AI_QWEN_MODEL,
+      };
+    } else if (selectedTextProvider === 'gemini' || selectedTextProvider === 'openai') {
       const providerKey = await getAiProviderKey(db, selectedTextProvider);
       if (!providerKey) throw new Error(selectedTextProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
       const external = await requestExternalAiJson(selectedTextProvider, providerKey,
