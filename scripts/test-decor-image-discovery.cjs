@@ -40,6 +40,22 @@ for (const domain of ['newscaststudio.com', 'ddgtv.com', 'tvs.com.tr', 'setheast
   assert.ok(discovery.includes(domain), 'decor discovery must search the specialist source ' + domain);
 }
 assert.ok(discovery.includes('specialistImageQueries') && discovery.includes('specialistWebQueries'), 'specialist design sources must be queried through both image and web discovery');
+
+const directAdaptersStart = route.indexOf('async function fetchDirectSpecialistDecorSources(');
+const directAdaptersEnd = route.indexOf('async function fetchDecorImage(', directAdaptersStart);
+assert.ok(directAdaptersStart >= 0 && directAdaptersEnd > directAdaptersStart, 'direct specialist source adapters must exist outside the Bing-dependent search block');
+const directAdapters = route.slice(directAdaptersStart, directAdaptersEnd);
+assert.ok(directAdapters.includes('html.duckduckgo.com/html/'), 'DuckDuckGo must provide an independent HTML search fallback');
+assert.ok(directAdapters.includes('await Promise.all(sources.slice(offset, offset + 6).map(inspectSource))'), 'specialist publishers must be contacted directly in bounded batches');
+assert.ok(directAdapters.includes('newscaststudio.com/?s=') && directAdapters.includes('ddgtv.com/our-work/') && directAdapters.includes('tvs.com.tr/en'), 'NewscastStudio, Devlin Design Group and TVS must have direct source adapters');
+assert.ok(directAdapters.includes('setheasterdesign.com/work/') && directAdapters.includes('michaelgilldesigns.com/gallery/') && directAdapters.includes('jackmorton.com/work?search='), 'Seth Easter, Michael Gill and Jack Morton must have direct source adapters');
+assert.ok(directAdapters.includes('fenhagendesign.com/') && directAdapters.includes('studiozier.com/tv-set-design/') && directAdapters.includes('mediastyles.de/en/television/'), 'Fenhagen, Studio Zier and Mediastyles must have direct source adapters');
+assert.ok(directAdapters.includes('scottfleary.com/portfolios/') && directAdapters.includes('behance.net/search/projects') && directAdapters.includes('pinterest.com/search/pins/'), 'Scott Fleary, Behance and Pinterest must have direct source adapters');
+assert.ok(directAdapters.includes('AbortSignal.timeout(4800)') && directAdapters.includes('AbortSignal.timeout(5200)'), 'direct source adapters must have bounded timeouts');
+assert.ok(route.includes('const directSpecialistPromise = fetchDirectSpecialistDecorSources(') && route.includes('const duckDuckGoPromise = fetchDuckDuckGoDecorSources('), 'independent sources must start for every explicit decor search');
+assert.ok(route.includes('for (const candidate of directSpecialistResults) addCandidate(candidate)') && route.includes('for (const candidate of duckDuckGoResults) addCandidate(candidate)'), 'direct source results must enter the same reviewed candidate gallery');
+assert.ok(route.includes("console.info('[fetch-show-info] decor_source_results'"), 'source-level result counts must be observable in Worker logs');
+
 assert.ok(discovery.includes('await Promise.all(imageQueryBatch.map(async (imageQuery) =>'), 'image searches run concurrently in bounded batches');
 assert.ok(discovery.includes('const openverseSearchPromise = (async () => {') && discovery.includes('const openverseResults = await openverseSearchPromise;') && discovery.includes('openverseResults.push({'), 'Openverse runs concurrently but is appended after higher-priority specialist and Bing candidates');
 for (const genreHint of ['music television performance stage set design', 'sports broadcast studio analysis desk set', 'travel documentary television set location scenic studio', 'business financial news television studio set', 'science educational children television studio set', 'television awards ceremony live event stage design', 'fashion lifestyle television studio set design']) {
