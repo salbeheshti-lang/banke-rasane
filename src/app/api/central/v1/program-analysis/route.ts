@@ -253,7 +253,7 @@ async function analyzeDecorImages(
           imageNumber: item.imageNumber,
           imageReference: item.imageReference,
           evidenceOrigin,
-          description: 'تحلیل بصری ' + (evidenceOrigin === 'externally-documented' ? 'دارای تطبیق منبع' : 'تصویر گالری با انتساب بیرونی تأییدنشده') + ' برای «' + safeText(programName, 200) + '» با موتور ' + (visionProvider === 'workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + '؛ ' + provenanceNote + ': ' + description,
+          description: 'تحلیل بصری ' + (evidenceOrigin === 'externally-documented' ? 'دارای تطبیق منبع' : 'تصویر گالری با انتساب بیرونی تأییدنشده') + ' برای «' + safeText(programName, 200) + '» با موتور ' + (visionProvider === 'workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + '؛ ' + provenanceNote + ': ' + description,
         });
       }
     } catch (error) {
@@ -477,7 +477,7 @@ function aiUnavailableMessage(code: string) {
   if (code === 'AI_WORKERS_BINDING_MISSING') return 'اتصال Cloudflare Workers AI در محیط مرکزی فعال نیست؛ Binding با نام AI را در تنظیمات Worker بررسی کنید.';
   if (code === 'AI_WORKERS_AI_QUOTA_EXCEEDED') return 'سهمیهٔ فعلی Cloudflare Workers AI در دسترس نیست؛ پس از بازیابی سهمیه دوباره تلاش کنید. اطلاعات فرم تغییر نکرد.';
   if (code === 'AI_WORKERS_AI_TIMEOUT') return 'پاسخ Cloudflare Workers AI در مهلت مقرر نرسید؛ دوباره تلاش کنید. اطلاعات فرم تغییر نکرد.';
-  if (code === 'AI_WORKERS_AI_UNAVAILABLE') return 'مدل جایگزین Llama در Cloudflare Workers AI پاسخ معتبر نداد؛ اطلاعات فرم تغییر نکرد.';
+  if (code === 'AI_WORKERS_AI_UNAVAILABLE') return 'مدل انتخاب‌شده در Cloudflare Workers AI پاسخ معتبر نداد؛ اطلاعات فرم تغییر نکرد.';
   return 'تحلیل با Cloudflare Workers AI انجام نشد؛ وضعیت سرویس را بررسی کنید. اطلاعات برنامه تغییر نکرد.';
 }
 
