@@ -40,7 +40,7 @@ assert.ok(programAnalysis.includes('if (safeText(current[proposal.field], 1600))
 assert.ok(programAnalysis.includes('!DECOR_FIELDS.includes(proposal.field)'), 'the server rejects proposals outside the decor field allowlist');
 assert.ok(programAnalysis.includes('if (!decorImageEvidence && decorTextSources.length === 0)'), 'no image and no documentary decor evidence means no AI analysis call');
 assert.ok(programAnalysis.includes("const formatAssessment = '';") && programAnalysis.includes("const coherenceAssessment = '';"), 'legacy format and content-coherence narratives are suppressed');
-assert.ok(programAnalysis.includes('const structuredMetadataProposals: any[] = [];'), 'programme metadata and category proposals are not added to decor analysis');
+assert.ok(!programAnalysis.includes('structuredMetadataProposals') && programAnalysis.includes('Decor-only endpoint: programme metadata proposals are intentionally excluded'), 'programme metadata and category proposals are not added to decor analysis');
 assert.ok(aiSettings.includes("'qwen-workers-ai'"), 'Qwen remains an available centrally configured provider');
 assert.ok(fetchShowInfo.includes('skipDecorSearch = true'), 'IMDb/Wikipedia metadata import does not automatically launch optional decor discovery');
 assert.ok(page.includes("mode: 'decorOnly'"), 'decor image discovery remains a separate explicit action');
