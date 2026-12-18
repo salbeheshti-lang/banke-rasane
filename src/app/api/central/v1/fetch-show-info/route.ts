@@ -531,6 +531,27 @@ function buildDecorSearchHints(context: Record<string, any> = {}): string[] {
   }
   if (/morning|breakfast|صبحگاهی|صبح/i.test(identity)) hints.push('morning television show studio interior set');
   if (/podcast|radio|رادیو|پادکست/i.test(identity)) hints.push('podcast radio broadcast studio interior');
+  if (/music|musical|performance|concert|موسیقی|هنری/i.test(identity)) {
+    hints.push('music television performance stage set design', 'live music show studio stage lighting');
+  }
+  if (/sports?|football|soccer|basketball|esports|ورزشی|فوتبال|الکترونیک.?اسپورت/i.test(identity)) {
+    hints.push('sports broadcast studio analysis desk set', 'esports competition stage studio design');
+  }
+  if (/documentary|travel|nature|wildlife|مستند|سفر|طبیعت/i.test(identity)) {
+    hints.push('travel documentary television set location scenic studio', 'nature programme studio set design');
+  }
+  if (/business|finance|market|economic|اقتصادی|تجاری|بازار/i.test(identity)) {
+    hints.push('business financial news television studio set', 'market analysis broadcast studio design');
+  }
+  if (/science|education|educational|kids|children|علمی|آموزشی|کودک/i.test(identity)) {
+    hints.push('science educational children television studio set', 'kids learning programme stage design');
+  }
+  if (/award|ceremony|event|live show|جوایز|مراسم|رویداد/i.test(identity)) {
+    hints.push('television awards ceremony live event stage design', 'special event broadcast stage set');
+  }
+  if (/fashion|style|home makeover|مد|خانه/i.test(identity)) {
+    hints.push('fashion lifestyle television studio set design', 'home makeover television set interior');
+  }
   const topics = (Array.isArray(context.topics) ? context.topics : [])
     .map((value: unknown) => cleanQuery(String(value || '')).slice(0, 70))
     .filter(Boolean).slice(0, 4);
