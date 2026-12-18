@@ -132,9 +132,9 @@ async function analyzeDecorImages(
     return { analyses, warnings: ['نشانی اختصاصی Workspace در Qwen Model Studio تنظیم نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider };
   }
   const visionModel = visionProvider === 'gemini'
-    ? String(savedVisionSettings.geminiVisionModel || 'gemini-2.5-flash')
+    ? String(savedVisionSettings.geminiVisionModel || savedVisionSettings.geminiModel || 'gemini-2.5-flash')
     : visionProvider === 'openai'
-      ? String(savedVisionSettings.openaiVisionModel || 'gpt-4.1-mini')
+      ? String(savedVisionSettings.openaiVisionModel || savedVisionSettings.openaiModel || 'gpt-4.1-mini')
       : visionProvider === 'qwen'
         ? String(savedVisionSettings.qwenVisionModel || 'qwen3-vl-plus')
         : '';
