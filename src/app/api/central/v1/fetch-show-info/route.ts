@@ -1812,7 +1812,9 @@ export async function POST(request: NextRequest) {
       }
 
       // 3) Decor artwork is resolved independently from programme artwork.
-      if (isDecor) {
+      // The core metadata request can explicitly skip this optional, slower lookup;
+      // the client then runs mode=decorOnly in the background after the form is populated.
+      if (isDecor && !skipDecorSearch) {
         failureStage = 'name_decor_search';
         let decor: Awaited<ReturnType<typeof fetchDecorImage>> = null;
         try {
