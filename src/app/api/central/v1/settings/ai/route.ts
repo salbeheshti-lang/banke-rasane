@@ -137,8 +137,11 @@ export async function POST(request: Request) {
       VALUES ('ai_model_settings', ?, ?, ?)
       ON CONFLICT(setting_key) DO UPDATE SET setting_json=excluded.setting_json, updated_by=excluded.updated_by, updated_at=excluded.updated_at`)
       .bind(JSON.stringify(settings), user!.id, now).run();
+    const selectedTextModel = textProvider === 'gemini' ? geminiModel
+      : textProvider === 'openai' ? openaiModel
+        : textProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : deepSeekModel;
     await db.prepare("INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'update_ai_model_settings', 'settings', 'ai-model', ?, ?)")
-      .bind(user!.id, user!.username, 'provider=' + textProvider + '; model=' + (textProvider === 'gemini' ? geminiModel : textProvider === 'openai' ? openaiModel : deepSeekModel) + '; fallback=' + fallbackMode + '; vision=' + visionProvider + '; geminiKey=' + (keyStatus.gemini ? 'configured' : 'missing') + '; openaiKey=' + (keyStatus.openai ? 'configured' : 'missing') + '; qwenKey=' + (keyStatus.qwen ? 'configured' : 'missing'), now).run();
+      .bind(user!.id, user!.username, 'provider=' + textProvider + '; model=' + selectedTextModel + '; fallback=' + fallbackMode + '; vision=' + visionProvider + '; geminiKey=' + (keyStatus.gemini ? 'configured' : 'missing') + '; openaiKey=' + (keyStatus.openai ? 'configured' : 'missing') + '; qwenKey=' + (keyStatus.qwen ? 'configured' : 'missing'), now).run();
     return NextResponse.json({ ok: true, ...settings, providers: { ...providerStatus(), ...keyStatus } }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
