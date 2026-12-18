@@ -11512,8 +11512,10 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [openaiApiKey, setOpenaiApiKey] = useState('');
   const [fallbackMode, setFallbackMode] = useState<'manual' | 'workers-ai'>('manual');
-  const [visionProvider, setVisionProvider] = useState<'deepseek' | 'workers-ai'>('deepseek');
-  const [providers, setProviders] = useState<{ deepseekText: boolean; deepseekVision: boolean; workersAi: boolean; gemini: boolean; openai: boolean }>({ deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false });
+  const [visionProvider, setVisionProvider] = useState<'deepseek' | 'workers-ai' | 'gemini' | 'openai' | 'qwen'>('deepseek');
+  const [qwenApiKey, setQwenApiKey] = useState('');
+  const [qwenEndpoint, setQwenEndpoint] = useState('');
+  const [providers, setProviders] = useState<{ deepseekText: boolean; deepseekVision: boolean; workersAi: boolean; gemini: boolean; openai: boolean; qwen: boolean }>({ deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false, qwen: false });
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false);
   const [balance, setBalance] = useState<{ configured?: boolean; isAvailable?: boolean; balances?: Array<{ currency: string; totalBalance: string; grantedBalance: string; toppedUpBalance: string }>; checkedAt?: string; error?: string } | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(false);
@@ -11544,8 +11546,9 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         if (data.geminiModel === 'gemini-2.5-pro' || data.geminiModel === 'gemini-2.5-flash') setGeminiModel(data.geminiModel);
         if (data.openaiModel === 'gpt-4.1' || data.openaiModel === 'gpt-4.1-mini') setOpenaiModel(data.openaiModel);
         setFallbackMode(data.fallbackMode === 'workers-ai' ? 'workers-ai' : 'manual');
-        setVisionProvider(data.visionProvider === 'workers-ai' ? 'workers-ai' : 'deepseek');
-        setProviders(data.providers || { deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false });
+        setVisionProvider(['workers-ai', 'gemini', 'openai', 'qwen'].includes(data.visionProvider) ? data.visionProvider : 'deepseek');
+        setQwenEndpoint(typeof data.qwenEndpoint === 'string' ? data.qwenEndpoint : '');
+        setProviders(data.providers || { deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false, qwen: false });
         void refreshBalance(false);
       } catch (error) { if (!cancelled) showToast(error instanceof Error ? error.message : 'دریافت تنظیمات هوش مصنوعی ناموفق بود'); }
       finally { if (!cancelled) setLoading(false); }
@@ -11556,15 +11559,17 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
     setSaving(true);
     try {
       const payload = {
-        deepSeekModel: model, textProvider, geminiModel, openaiModel, fallbackMode, visionProvider,
+        deepSeekModel: model, textProvider, geminiModel, openaiModel, fallbackMode, visionProvider, qwenEndpoint,
         ...(geminiApiKey.trim() ? { geminiApiKey: geminiApiKey.trim() } : {}),
         ...(openaiApiKey.trim() ? { openaiApiKey: openaiApiKey.trim() } : {}),
+        ...(qwenApiKey.trim() ? { qwenApiKey: qwenApiKey.trim() } : {}),
       };
       const response = await fetch('/api/central/v1/settings/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(payload) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات مدل ناموفق بود');
       setGeminiApiKey('');
       setOpenaiApiKey('');
+      setQwenApiKey('');
       setProviders(data.providers || providers);
       showToast('اتصال‌ها و تنظیمات موتورهای هوش مصنوعی برای همه کاربران ذخیره شد.');
     } catch (error) { showToast(error instanceof Error ? error.message : 'ذخیره تنظیمات ناموفق بود'); }
@@ -11596,7 +11601,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
           <option value="gemini">Google Gemini</option>
           <option value="openai">OpenAI (ChatGPT API)</option>
         </select>
-        {textProvider === 'gemini' ? (
+        {textProvider === 'gemini' || visionProvider === 'gemini' ? (
           <div className="mt-4 space-y-2">
             <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API گوگل Gemini</label>
             <input type="password" autoComplete="new-password" value={geminiApiKey} onChange={(event) => setGeminiApiKey(event.target.value)} placeholder={providers.gemini ? 'کلید قبلی ذخیره شده؛ برای جایگزینی کلید جدید وارد کنید' : 'کلید Gemini را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
@@ -11611,7 +11616,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
             </div>
           </div>
         ) : null}
-        {textProvider === 'openai' ? (
+        {textProvider === 'openai' || visionProvider === 'openai' ? (
           <div className="mt-4 space-y-2">
             <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API اوپن‌ای‌آی (ChatGPT API)</label>
             <input type="password" autoComplete="new-password" value={openaiApiKey} onChange={(event) => setOpenaiApiKey(event.target.value)} placeholder={providers.openai ? 'کلید قبلی ذخیره شده؛ برای جایگزینی کلید جدید وارد کنید' : 'کلید OpenAI را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
@@ -11635,10 +11640,25 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         </>
         ) : null}
         <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>موتور مستقل تحلیل تصویری دکور</label>
-        <select value={visionProvider} onChange={(event) => setVisionProvider(event.target.value as 'deepseek' | 'workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
-          <option value="deepseek">DeepSeek Flash Vision — استفاده از کلید تصویری مستقل</option>
-          <option value="workers-ai">Cloudflare Mistral Small 3.1 24B — بینایی چندوجهی با سهمیه Workers AI</option>
+        <select value={visionProvider} onChange={(event) => setVisionProvider(event.target.value as 'deepseek' | 'workers-ai' | 'gemini' | 'openai' | 'qwen')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
+          <option value="deepseek">DeepSeek Flash Vision</option>
+          <option value="workers-ai">Cloudflare Mistral Small 3.1 24B</option>
+          <option value="gemini">Google Gemini Vision — استفاده از کلید Gemini ذخیره‌شده</option>
+          <option value="openai">OpenAI Vision — استفاده از کلید OpenAI ذخیره‌شده</option>
+          <option value="qwen">Qwen3-VL Plus — آزمایشی</option>
         </select>
+        {visionProvider === 'gemini' ? <p className="text-xs mt-2" style={{ color: providers.gemini ? '#6ee7b7' : '#fcd34d' }}>{providers.gemini ? 'کلید Gemini برای تحلیل تصویر موجود است.' : 'برای تحلیل تصویر، کلید Gemini را در همین صفحه ثبت کنید.'}</p> : null}
+        {visionProvider === 'openai' ? <p className="text-xs mt-2" style={{ color: providers.openai ? '#6ee7b7' : '#fcd34d' }}>{providers.openai ? 'کلید OpenAI برای تحلیل تصویر موجود است.' : 'برای تحلیل تصویر، کلید OpenAI را در همین صفحه ثبت کنید.'}</p> : null}
+        {visionProvider === 'qwen' ? (
+          <div className="mt-3 space-y-2">
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API از Qwen Model Studio</label>
+            <input type="password" autoComplete="new-password" value={qwenApiKey} onChange={(event) => setQwenApiKey(event.target.value)} placeholder={providers.qwen ? 'کلید قبلی ذخیره شده؛ برای جایگزینی وارد کنید' : 'کلید DashScope را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>نشانی Workspace API (Singapore / Japan / US)</label>
+            <input type="url" value={qwenEndpoint} onChange={(event) => setQwenEndpoint(event.target.value)} placeholder="https://WORKSPACE_ID.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1" disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
+            <p className="text-xs" style={{ color: 'rgba(240,253,244,0.65)' }}>کلید و Workspace ID از حساب Model Studio دریافت می‌شوند؛ کلید به‌صورت رمزنگاری‌شده ذخیره می‌شود.</p>
+            <span className="text-xs" style={{ color: providers.qwen ? '#6ee7b7' : '#fcd34d' }}>{providers.qwen ? 'کلید Qwen ذخیره شده است' : 'کلید Qwen هنوز ثبت نشده است'}</span>
+          </div>
+        ) : null}
         <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>جایگزینی خودکار در صورت خطای DeepSeek</label>
         <select value={fallbackMode} onChange={(event) => setFallbackMode(event.target.value as 'manual' | 'workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
           <option value="manual">فقط اعلام خطا؛ بدون جایگزینی خودکار (پیش‌فرض)</option><option value="workers-ai">جایگزینی خودکار با Cloudflare Llama 3.3 70B (فقط برای DeepSeek)</option>
