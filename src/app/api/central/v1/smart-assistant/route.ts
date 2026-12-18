@@ -9,6 +9,7 @@ import { getAiProviderKey, requestExternalAiJson } from '@/lib/ai-provider-secre
 export const runtime = 'nodejs';
 
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b';
 
 const ALLOWED_FIELDS = [
   'name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'format',
@@ -215,10 +216,23 @@ async function requestModelJson(db: NonNullable<Awaited<ReturnType<typeof getCen
     const saved = row?.setting_json ? JSON.parse(row.setting_json) : {};
     if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') model = saved.deepSeekModel;
     if (saved?.fallbackMode === 'workers-ai' || saved?.fallbackMode === 'manual') fallbackMode = saved.fallbackMode;
-    if (['deepseek', 'gemini', 'openai'].includes(saved?.textProvider)) selectedProvider = saved.textProvider;
+    if (['deepseek', 'gemini', 'openai', 'qwen-workers-ai'].includes(saved?.textProvider)) selectedProvider = saved.textProvider;
     if (['gemini-2.5-flash', 'gemini-2.5-pro'].includes(saved?.geminiModel)) geminiModel = saved.geminiModel;
     if (['gpt-4.1-mini', 'gpt-4.1'].includes(saved?.openaiModel)) openaiModel = saved.openaiModel;
   } catch { /* stable defaults */ }
+  if (selectedProvider === 'qwen-workers-ai') {
+    const workersAI = getWorkersAI();
+    if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+    const result = await workersAI.binding.run(WORKERS_AI_QWEN_MODEL, {
+      messages,
+      max_tokens: 4500,
+      temperature: 0.15,
+      response_format: { type: 'json_object' },
+    });
+    const responseText = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
+    if (typeof responseText !== 'string' || !responseText.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+    return { parsed: parseModelJsonContent(responseText), provider: 'cloudflare-workers-ai-qwen', model: WORKERS_AI_QWEN_MODEL };
+  }
   if (selectedProvider === 'gemini' || selectedProvider === 'openai') {
     const key = await getAiProviderKey(db, selectedProvider);
     if (!key) throw new Error(selectedProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
