@@ -10,7 +10,7 @@ assert.ok(route.includes("const DECOR_FIELDS = ['size', 'viewers', 'style', 'eff
 assert.ok(route.includes('analyzeDecorImages(db, decorImageRefs') && route.includes('decorImageAssessments'), 'The real decor gallery images are inspected before any field proposal');
 assert.ok(route.includes("visionProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL") && route.includes("WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b'"), 'The configured Qwen vision model is used for decor images');
 assert.ok(route.includes('max_tokens: 1800') && route.includes("reasoning_effort: 'low'"), 'Each Qwen image batch has a bounded output budget and low reasoning effort');
-assert.ok(route.includes("if (!decorImageEvidence && decorEvidenceSources.length === 0)") && route.includes('برای تحلیل واقعی دکور، ابتدا دست‌کم یک عکس معتبر'), 'No photo and no approved documentary evidence means no model-generated decor analysis');
+assert.ok(route.includes("if (!decorImageEvidence && decorTextSources.length === 0)") && route.includes('برای تحلیل واقعی دکور، ابتدا دست‌کم یک عکس معتبر'), 'No photo and no approved documentary evidence means no model-generated decor analysis');
 assert.ok(route.includes('تو تحلیلگر تخصصی دکور') && route.includes('فقط دکور را بررسی کن') && route.includes('ابعاد دقیق، مساحت، تعداد صندلی'), 'The model prompt is explicitly decor-only and forbids unsupported exact specifications');
 assert.ok(route.includes('فقط فیلدهای خالی دکور را پیشنهاد کن') && route.includes('مقادیر موجود را بازنویسی یا جایگزین نکن'), 'Only empty decor fields may be proposed; existing values are preserved');
 assert.ok(route.includes('!DECOR_FIELDS.includes(proposal.field)'), 'The server rejects any proposed field outside the decor allowlist');
