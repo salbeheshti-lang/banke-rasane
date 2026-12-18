@@ -114,6 +114,7 @@ assert.match(analysis, /source\.topic === 'format' \|\| \['catalogue', 'wikipedi
 
 assert.match(page, /info\.decorImages/, 'verified decor candidates must be passed to the decor gallery');
 assert.match(page, /const searchDecorImages = async \(\) =>/, 'decor discovery must start only from the explicit search control');
+assert.match(page, /imdbUrl=\{form\.imdb \|\| ''\}/, 'manual decor search must also use the programme IMDb identity when available');
 assert.match(page, /mode: 'decorOnly'/, 'manual decor search must use the dedicated decor-only API mode');
 assert.match(page, /onClick=\{searchDecorImages\}/, 'the decor search button must be the only UI trigger for web discovery');
 assert.match(page, /useState\(\(\) => imageKind === 'decor' \? \[showName, \.\.\.defaultDecorTerms\]/, 'the search field must be prefilled from the programme name and default English set-design terms');
