@@ -682,6 +682,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   }
 
   const openverseSearchPromise = (async () => {
+    const openverseResults: DecorImageCandidate[] = [];
     // Openverse is a public, supplementary index for openly licensed images.
   // It is optional and isolated: API outages/rate limits never block Commons,
   // Bing, or the programme metadata workflow. Only title + decor evidence pass.
@@ -731,7 +732,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             const rawLicense = String(result?.license || '').toLowerCase();
             const license = ({ cc0: 'CC0', pdm: 'Public domain', by: 'CC BY', 'by-sa': 'CC BY-SA' } as Record<string, string>)[rawLicense] || rawLicense.toUpperCase();
             const licenseUrl = String(result?.license_url || '');
-            addCandidate({
+            openverseResults.push({
               url: imageUrl.href,
               sourceUrl: sourceUrl.href,
               description: String([metadataText, page.title, page.description].filter(Boolean).join(' — ')).slice(0, 1200),
@@ -740,15 +741,14 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               licenseUrl,
               creator: String(result?.creator || '').slice(0, 400),
             });
-            if (candidates.length >= 8) break;
+            if (openverseResults.length >= 8) break;
           } catch { /* ignore malformed Openverse entries */ }
         }
       }
     } catch { /* Openverse is supplementary; continue with the other providers */ }
   }
-
+    return openverseResults;
   })();
-
 // Episode stills are not automatically accepted as decor, but may be
   // surfaced as clearly-labelled visual candidates when their source page
   // establishes the programme and a visible set/location context. Final
@@ -971,7 +971,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     }
   }
 
-  await openverseSearchPromise;
+  const openverseResults = await openverseSearchPromise;
+  for (const candidate of openverseResults) addCandidate(candidate);
 
   if (!candidates.length) return null;
   return { ...candidates[0], images: candidates };
