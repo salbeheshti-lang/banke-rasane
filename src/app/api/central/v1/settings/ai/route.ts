@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
+import { getAiProviderStatus, saveAiProviderKeys } from '@/lib/ai-provider-secrets';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -12,10 +13,15 @@ const ALLOWED_FALLBACK_MODES = new Set(['manual', 'workers-ai']);
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const DEFAULT_VISION_PROVIDER = 'deepseek';
 const ALLOWED_VISION_PROVIDERS = new Set(['deepseek', 'workers-ai']);
+const ALLOWED_TEXT_PROVIDERS = new Set(['deepseek', 'gemini', 'openai']);
+const ALLOWED_GEMINI_MODELS = new Set(['gemini-2.5-flash', 'gemini-2.5-pro']);
+const ALLOWED_OPENAI_MODELS = new Set(['gpt-4.1-mini', 'gpt-4.1']);
 const WORKERS_AI_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
+
 function canManageAI(user: Awaited<ReturnType<typeof authenticateCentralRequest>>): boolean {
   return !!user && (user.role === 'manager' || hasCentralPermission(user, 'manage_ai_models'));
 }
+
 function providerStatus() {
   let env: Record<string, any> = {};
   try { env = getCloudflareContext().env as Record<string, any>; } catch { /* Node test runtime */ }
@@ -28,59 +34,101 @@ function providerStatus() {
     workersAi: workersAI,
     workersAiText: workersAI,
     workersAiVision: workersAI,
-    gemini: has('GEMINI_API_KEY', 'GOOGLE_GEMINI_API_KEY'),
-    openai: has('OPENAI_API_KEY'),
   };
 }
+
 async function readSettings(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>) {
   const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
   try {
     const saved = row?.setting_json ? JSON.parse(row.setting_json) : {};
     return {
       deepSeekModel: ALLOWED_MODELS.has(saved?.deepSeekModel) ? saved.deepSeekModel : DEFAULT_MODEL,
+      textProvider: ALLOWED_TEXT_PROVIDERS.has(saved?.textProvider) ? saved.textProvider : 'deepseek',
+      geminiModel: ALLOWED_GEMINI_MODELS.has(saved?.geminiModel) ? saved.geminiModel : 'gemini-2.5-flash',
+      openaiModel: ALLOWED_OPENAI_MODELS.has(saved?.openaiModel) ? saved.openaiModel : 'gpt-4.1-mini',
       fallbackMode: ALLOWED_FALLBACK_MODES.has(saved?.fallbackMode) ? saved.fallbackMode : DEFAULT_FALLBACK_MODE,
       visionProvider: ALLOWED_VISION_PROVIDERS.has(saved?.visionProvider) ? saved.visionProvider : DEFAULT_VISION_PROVIDER,
     };
-  } catch { return { deepSeekModel: DEFAULT_MODEL, fallbackMode: DEFAULT_FALLBACK_MODE, visionProvider: DEFAULT_VISION_PROVIDER }; }
+  } catch {
+    return { deepSeekModel: DEFAULT_MODEL, textProvider: 'deepseek', geminiModel: 'gemini-2.5-flash', openaiModel: 'gpt-4.1-mini', fallbackMode: DEFAULT_FALLBACK_MODE, visionProvider: DEFAULT_VISION_PROVIDER };
+  }
 }
+
 export async function GET(request: Request) {
   const db = await getCentralDatabase();
   if (!db) return NextResponse.json({ error: 'پایگاه مرکزی در دسترس نیست' }, { status: 503 });
   const user = await authenticateCentralRequest(request);
   if (!user) return NextResponse.json({ error: 'احراز هویت لازم است' }, { status: 401 });
   const settings = await readSettings(db);
-  const response: Record<string, unknown> = { ...settings, primaryProvider: 'deepseek', fallbackProvider: 'workers-ai', workersAiTextModel: WORKERS_AI_TEXT_MODEL, workersAiVisionModel: WORKERS_AI_VISION_MODEL };
-  if (canManageAI(user)) response.providers = providerStatus();
+  const response: Record<string, unknown> = {
+    ...settings,
+    primaryProvider: settings.textProvider,
+    fallbackProvider: 'workers-ai',
+    workersAiTextModel: WORKERS_AI_TEXT_MODEL,
+    workersAiVisionModel: WORKERS_AI_VISION_MODEL,
+  };
+  if (canManageAI(user)) {
+    const stored = await getAiProviderStatus(db);
+    response.providers = { ...providerStatus(), ...stored };
+  }
   return NextResponse.json(response, { headers: { 'Cache-Control': 'private, no-store' } });
 }
+
 export async function POST(request: Request) {
   const db = await getCentralDatabase();
   if (!db) return NextResponse.json({ error: 'پایگاه مرکزی در دسترس نیست' }, { status: 503 });
   const user = await authenticateCentralRequest(request);
   if (!canManageAI(user)) return NextResponse.json({ error: 'فقط مدیر یا ادمین دارای مجوز مدیریت مدل‌های هوش مصنوعی اجازه تغییر دارد' }, { status: user ? 403 : 401 });
+
   let body: Record<string, unknown>;
   try {
     const parsed = await request.json();
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return NextResponse.json({ error: 'درخواست نامعتبر است' }, { status: 400 });
     body = parsed as Record<string, unknown>;
   } catch { return NextResponse.json({ error: 'درخواست نامعتبر است' }, { status: 400 }); }
-  if (Object.keys(body).some(key => !['deepSeekModel', 'fallbackMode', 'visionProvider'].includes(key)) ||
-      typeof body.deepSeekModel !== 'string' || !ALLOWED_MODELS.has(body.deepSeekModel) ||
+
+  const allowedKeys = ['deepSeekModel', 'textProvider', 'geminiModel', 'openaiModel', 'fallbackMode', 'visionProvider', 'geminiApiKey', 'openaiApiKey', 'removeGeminiKey', 'removeOpenaiKey'];
+  if (Object.keys(body).some(key => !allowedKeys.includes(key)) ||
+      (body.deepSeekModel !== undefined && (typeof body.deepSeekModel !== 'string' || !ALLOWED_MODELS.has(body.deepSeekModel))) ||
+      (body.textProvider !== undefined && (typeof body.textProvider !== 'string' || !ALLOWED_TEXT_PROVIDERS.has(body.textProvider))) ||
+      (body.geminiModel !== undefined && (typeof body.geminiModel !== 'string' || !ALLOWED_GEMINI_MODELS.has(body.geminiModel))) ||
+      (body.openaiModel !== undefined && (typeof body.openaiModel !== 'string' || !ALLOWED_OPENAI_MODELS.has(body.openaiModel))) ||
       (body.fallbackMode !== undefined && (typeof body.fallbackMode !== 'string' || !ALLOWED_FALLBACK_MODES.has(body.fallbackMode))) ||
-      (body.visionProvider !== undefined && (typeof body.visionProvider !== 'string' || !ALLOWED_VISION_PROVIDERS.has(body.visionProvider)))) {
-    return NextResponse.json({ error: 'مدل یا سیاست جایگزینی انتخاب‌شده معتبر نیست' }, { status: 400 });
+      (body.visionProvider !== undefined && (typeof body.visionProvider !== 'string' || !ALLOWED_VISION_PROVIDERS.has(body.visionProvider))) ||
+      (body.geminiApiKey !== undefined && (typeof body.geminiApiKey !== 'string' || body.geminiApiKey.length > 500)) ||
+      (body.openaiApiKey !== undefined && (typeof body.openaiApiKey !== 'string' || body.openaiApiKey.length > 500)) ||
+      (body.removeGeminiKey !== undefined && typeof body.removeGeminiKey !== 'boolean') ||
+      (body.removeOpenaiKey !== undefined && typeof body.removeOpenaiKey !== 'boolean')) {
+    return NextResponse.json({ error: 'مدل، ارائه‌دهنده یا کلید واردشده معتبر نیست' }, { status: 400 });
   }
-  const now = Math.floor(Date.now() / 1000);
-  const fallbackMode = typeof body.fallbackMode === 'string' ? body.fallbackMode : DEFAULT_FALLBACK_MODE;
-  const visionProvider = typeof body.visionProvider === 'string' ? body.visionProvider : DEFAULT_VISION_PROVIDER;
-  const settings = { deepSeekModel: body.deepSeekModel, primaryProvider: 'deepseek', fallbackMode, fallbackProvider: 'workers-ai', visionProvider, updatedAt: new Date().toISOString() };
+
+  const previous = await readSettings(db);
+  const deepSeekModel = typeof body.deepSeekModel === 'string' ? body.deepSeekModel : previous.deepSeekModel;
+  const textProvider = typeof body.textProvider === 'string' ? body.textProvider : previous.textProvider;
+  const geminiModel = typeof body.geminiModel === 'string' ? body.geminiModel : previous.geminiModel;
+  const openaiModel = typeof body.openaiModel === 'string' ? body.openaiModel : previous.openaiModel;
+  const fallbackMode = typeof body.fallbackMode === 'string' ? body.fallbackMode : previous.fallbackMode;
+  const visionProvider = typeof body.visionProvider === 'string' ? body.visionProvider : previous.visionProvider;
+
   try {
+    const keyStatus = await saveAiProviderKeys(db, String(user!.id), {
+      geminiApiKey: body.geminiApiKey as string | undefined,
+      openaiApiKey: body.openaiApiKey as string | undefined,
+      removeGeminiKey: body.removeGeminiKey === true,
+      removeOpenaiKey: body.removeOpenaiKey === true,
+    });
+    const now = Math.floor(Date.now() / 1000);
+    const settings = { deepSeekModel, textProvider, geminiModel, openaiModel, primaryProvider: textProvider, fallbackMode, fallbackProvider: 'workers-ai', visionProvider, updatedAt: new Date().toISOString() };
     await db.prepare(`INSERT INTO app_settings (setting_key, setting_json, updated_by, updated_at)
       VALUES ('ai_model_settings', ?, ?, ?)
       ON CONFLICT(setting_key) DO UPDATE SET setting_json=excluded.setting_json, updated_by=excluded.updated_by, updated_at=excluded.updated_at`)
       .bind(JSON.stringify(settings), user!.id, now).run();
     await db.prepare("INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'update_ai_model_settings', 'settings', 'ai-model', ?, ?)")
-      .bind(user!.id, user!.username, 'deepSeekModel=' + body.deepSeekModel + '; fallback=' + fallbackMode + '; vision=' + visionProvider, now).run();
-    return NextResponse.json({ ok: true, deepSeekModel: body.deepSeekModel, primaryProvider: 'deepseek', fallbackMode, fallbackProvider: 'workers-ai', visionProvider }, { headers: { 'Cache-Control': 'private, no-store' } });
-  } catch { return NextResponse.json({ error: 'ذخیره تنظیم مدل هوش مصنوعی ناموفق بود' }, { status: 503 }); }
+      .bind(user!.id, user!.username, 'provider=' + textProvider + '; model=' + (textProvider === 'gemini' ? geminiModel : textProvider === 'openai' ? openaiModel : deepSeekModel) + '; fallback=' + fallbackMode + '; vision=' + visionProvider + '; geminiKey=' + (keyStatus.gemini ? 'configured' : 'missing') + '; openaiKey=' + (keyStatus.openai ? 'configured' : 'missing'), now).run();
+    return NextResponse.json({ ok: true, ...settings, providers: { ...providerStatus(), ...keyStatus } }, { headers: { 'Cache-Control': 'private, no-store' } });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    console.error('[ai-settings] save failed', message);
+    return NextResponse.json({ error: message === 'AI_SECRET_ENCRYPTION_NOT_CONFIGURED' ? 'رمزنگاری کلیدهای API در سرور آماده نیست؛ تنظیم امنیتی Worker QA را بررسی کنید.' : 'ذخیره تنظیم مدل هوش مصنوعی ناموفق بود' }, { status: 503 });
+  }
 }

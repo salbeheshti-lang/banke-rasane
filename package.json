@@ -55,6 +55,7 @@
     "test:ai-output-sanitizer": "bun scripts/test-ai-output-sanitizer.mjs",
     "test:video-transcode-client": "bun scripts/test-video-transcode-client.mjs",
     "test:client-secret-boundary": "bun scripts/test-client-secret-boundary.mjs",
+    "test:ai-provider-integrations": "bun scripts/test-ai-provider-integrations.mjs",
     "test:report-category-cleanup": "bun scripts/test-report-category-cleanup.mjs",
     "test:program-structure": "bun scripts/test-program-structure.mjs",
     "test:decor-image-discovery": "node scripts/test-decor-image-discovery.cjs"

@@ -78,6 +78,9 @@ jobs:
       - name: Verify permanent secrets stay server-side
         run: bun run test:client-secret-boundary
 
+      - name: Test Gemini and OpenAI provider integrations
+        run: bun run test:ai-provider-integrations
+
       - name: Verify numbered category cleanup in PDF and Excel
         run: bun run test:report-category-cleanup
 

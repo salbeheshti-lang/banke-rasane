@@ -4,6 +4,7 @@ import { fixZwnj } from '@/lib/persian-text';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
+import { getAiProviderKey, requestExternalAiJson } from '@/lib/ai-provider-secrets';
 
 export const runtime = 'nodejs';
 
@@ -207,11 +208,23 @@ async function requestModelJson(db: NonNullable<Awaited<ReturnType<typeof getCen
   const apiKey = getDeepSeekApiKey();
   const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
   let model = 'deepseek-v4-pro', fallbackMode = 'workers-ai';
+  let selectedProvider = 'deepseek';
+  let geminiModel = 'gemini-2.5-flash';
+  let openaiModel = 'gpt-4.1-mini';
   try {
     const saved = row?.setting_json ? JSON.parse(row.setting_json) : {};
     if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') model = saved.deepSeekModel;
     if (saved?.fallbackMode === 'workers-ai' || saved?.fallbackMode === 'manual') fallbackMode = saved.fallbackMode;
+    if (['deepseek', 'gemini', 'openai'].includes(saved?.textProvider)) selectedProvider = saved.textProvider;
+    if (['gemini-2.5-flash', 'gemini-2.5-pro'].includes(saved?.geminiModel)) geminiModel = saved.geminiModel;
+    if (['gpt-4.1-mini', 'gpt-4.1'].includes(saved?.openaiModel)) openaiModel = saved.openaiModel;
   } catch { /* stable defaults */ }
+  if (selectedProvider === 'gemini' || selectedProvider === 'openai') {
+    const key = await getAiProviderKey(db, selectedProvider);
+    if (!key) throw new Error(selectedProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
+    const external = await requestExternalAiJson(selectedProvider, key, selectedProvider === 'gemini' ? geminiModel : openaiModel, messages, 4500);
+    return { parsed: parseModelJsonContent(external.content), provider: selectedProvider, model: external.model };
+  }
   let primaryFailure = 'AI_DEEPSEEK_UNAVAILABLE';
   try {
     if (!apiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
@@ -661,12 +674,25 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('[smart-assistant] analysis failed', error instanceof Error ? error.message : 'unknown');
     const errorMessage = error instanceof Error ? error.message : '';
-    const code = ['AI_DEEPSEEK_KEY_MISSING', 'AI_DEEPSEEK_QUOTA_EXCEEDED', 'AI_DEEPSEEK_AUTH_FAILED', 'AI_DEEPSEEK_UNAVAILABLE', 'AI_WORKERS_BINDING_MISSING', 'AI_WORKERS_AI_UNAVAILABLE'].includes(errorMessage)
-      ? errorMessage
-      : 'AI_ANALYSIS_FAILED';
+    const knownCodes = ['AI_DEEPSEEK_KEY_MISSING', 'AI_DEEPSEEK_QUOTA_EXCEEDED', 'AI_DEEPSEEK_AUTH_FAILED', 'AI_DEEPSEEK_UNAVAILABLE', 'AI_SECRET_ENCRYPTION_NOT_CONFIGURED', 'AI_GEMINI_KEY_MISSING', 'AI_GEMINI_AUTH_FAILED', 'AI_GEMINI_QUOTA_EXCEEDED', 'AI_GEMINI_UNAVAILABLE', 'AI_OPENAI_KEY_MISSING', 'AI_OPENAI_AUTH_FAILED', 'AI_OPENAI_QUOTA_EXCEEDED', 'AI_OPENAI_UNAVAILABLE', 'AI_WORKERS_BINDING_MISSING', 'AI_WORKERS_AI_UNAVAILABLE'];
+    const code = knownCodes.includes(errorMessage) ? errorMessage : 'AI_ANALYSIS_FAILED';
     const status = code === 'AI_ANALYSIS_FAILED' ? 502 : 503;
     return NextResponse.json({
-      error: code === 'AI_DEEPSEEK_KEY_MISSING'
+      error: code === 'AI_SECRET_ENCRYPTION_NOT_CONFIGURED'
+        ? 'رمزنگاری کلیدهای API در Worker مرکزی فعال نیست؛ پس از آماده‌شدن تنظیم امنیتی، دوباره تلاش کنید.'
+        : code === 'AI_GEMINI_KEY_MISSING'
+        ? 'کلید Google Gemini در تنظیمات هوش مصنوعی وارد نشده است.'
+        : code === 'AI_OPENAI_KEY_MISSING'
+          ? 'کلید OpenAI API در تنظیمات هوش مصنوعی وارد نشده است.'
+          : code === 'AI_GEMINI_AUTH_FAILED'
+            ? 'کلید Gemini معتبر نیست یا مجوز دسترسی ندارد.'
+            : code === 'AI_OPENAI_AUTH_FAILED'
+              ? 'کلید OpenAI معتبر نیست یا مجوز دسترسی ندارد.'
+              : code === 'AI_GEMINI_QUOTA_EXCEEDED' || code === 'AI_OPENAI_QUOTA_EXCEEDED'
+                ? 'سهمیه یا اعتبار ارائه‌دهنده هوش مصنوعی کافی نیست.'
+                : code === 'AI_GEMINI_UNAVAILABLE' || code === 'AI_OPENAI_UNAVAILABLE'
+                  ? 'ارائه‌دهنده انتخاب‌شده پاسخ معتبر نداد؛ فرم بدون تغییر باقی ماند.'
+                  : code === 'AI_DEEPSEEK_KEY_MISSING'
         ? 'کلید DeepSeek در محیط مرکزی تنظیم نشده است؛ تحلیل متوقف شد و هیچ مدل جایگزینی اجرا نشد.'
         : code === 'AI_DEEPSEEK_QUOTA_EXCEEDED'
           ? 'اعتبار یا سهمیه DeepSeek کافی نیست؛ تحلیل متوقف شد و هیچ مدل جایگزینی اجرا نشد.'
