@@ -1,13 +1,28 @@
 # QA Smart Assistant and programme-analysis configuration
 
-Both central AI features run through the Cloudflare Workers AI binding on the QA Worker:
+The central AI routes use separate text and vision providers:
 
 - `/api/central/v1/smart-assistant` — evidence-based review of the programme form and field-level suggestions.
-- `/api/central/v1/program-analysis` — the full content, format and production analysis, plus visual inspection of decor-gallery images.
+- `/api/central/v1/program-analysis` — content, format and production analysis, plus visual inspection of decor-gallery images.
+- The initial single-image classification step continues to use Cloudflare Workers AI `@cf/moondream/moondream3.1-9B-A2B`.
 
-## Required Worker binding
+## Text analysis
 
-The QA Worker configuration in `wrangler.jsonc` must include:
+The text-analysis fallback model defaults to `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. DeepSeek, Gemini and OpenAI text providers are configured separately in the manager AI settings. Provider keys are encrypted in D1 with `BANKRESANEH_AI_ENCRYPTION_KEY`.
+
+## Decor image vision providers
+
+The decor-gallery vision step can use one selected provider per analysis:
+
+- DeepSeek Flash Vision (default)
+- Cloudflare Workers AI / Mistral Small 3.1 24B
+- Google Gemini Vision
+- OpenAI Vision
+- Qwen3-VL Plus (experimental; requires an encrypted DashScope key and the Workspace-specific Model Studio endpoint)
+
+Gemini and OpenAI reuse their encrypted provider keys already stored in the manager AI settings. Qwen's endpoint must be the exact Workspace endpoint ending in `/compatible-mode/v1`; do not use a generic or guessed URL. The selected provider receives the actual image bytes, not just a textual image URL. The Moondream first-pass classifier remains separate from this selected detailed-analysis provider.
+
+Cloudflare Workers AI still requires the `AI` binding in `wrangler.jsonc`:
 
 ```jsonc
 "ai": {
@@ -15,9 +30,7 @@ The QA Worker configuration in `wrangler.jsonc` must include:
 }
 ```
 
-The text-analysis model defaults to `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. The decor-image vision classifier uses `@cf/moondream/moondream3.1-9B-A2B`.
-
-No DeepSeek key, Z AI key, external OpenAI-compatible endpoint, or third-party model secret is required for these central routes. The model override `BANKRESANEH_AI_MODEL` applies only to the field-review Smart Assistant route; leave it unset to use its Cloudflare Workers AI default.
+The model override `BANKRESANEH_AI_MODEL` applies only to the field-review Smart Assistant route.
 
 ## Evidence and safety rules
 
