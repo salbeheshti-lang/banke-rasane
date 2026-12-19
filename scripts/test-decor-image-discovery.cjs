@@ -270,7 +270,7 @@ assert.match(page, /setDiscoveredDecorCandidates\(discoveredImages\.length \?/, 
 assert.match(route, /Promise\.all\(\[\s*fetchDecorWebResearch/,'web research and broad image discovery should start concurrently');
 assert.match(route, /pageOnly: true/,'publisher-page image extraction should run as a lightweight follow-up only when image slots remain');
 assert.match(route, /const pageOnly = searchContext\.pageOnly === true/,'page-only extraction must not invoke other search providers');
-assert.match(route, /pageOnly \? Promise\.resolve\(\[\] as DecorImageCandidate\[\]\)/,'page-only extraction must bypass direct and supplementary search services');
+assert.match(route, /pageOnly \|\| skipLegacySearch \? Promise\.resolve\(\[\] as DecorImageCandidate\[\]\)/,'page-only and bounded two-route extraction must bypass direct and supplementary search services');
 console.log('PASS: decor discovery is genre-aware, section-aware, parallelized, and keeps publisher-page image extraction as a conditional follow-up.');
 
 assert.match(route, /LicenseShortName\?\.value/, 'Wikimedia Commons license labels must be captured with each decor candidate');
