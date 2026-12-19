@@ -952,7 +952,25 @@ export async function POST(request: NextRequest) {
         }
       }
       await recordCentralWorkersAiUsage(db, usageActor, actualWorkersModel, result?.usage, 'decor-report-synthesis');
-      const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
+      let content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
+      if ((typeof content !== 'string' || !content.trim()) && fallbackMode === 'workers-ai' && actualWorkersModel !== WORKERS_AI_TEXT_MODEL) {
+        console.warn('[program-analysis] Cloudflare primary text model returned an empty response; trying Llama fallback');
+        const fallbackResult = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, {
+          messages: input.messages, max_tokens: 4500, temperature: 0.1,
+          response_format: { type: 'json_object' },
+        });
+        await recordCentralWorkersAiUsage(db, usageActor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-empty-response-fallback');
+        const fallbackContent = typeof fallbackResult?.response === 'string' ? fallbackResult.response : fallbackResult?.choices?.[0]?.message?.content;
+        if (typeof fallbackContent !== 'string' || !fallbackContent.trim()) {
+          if (isWorkersAiQuotaError(fallbackResult)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+          if (isWorkersAiRateLimitedError(fallbackResult)) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
+          throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        }
+        result = fallbackResult;
+        content = fallbackContent;
+        actualWorkersModel = WORKERS_AI_TEXT_MODEL;
+        providerWarning = 'مدل اصلی Cloudflare پاسخ خالی داد؛ گزارش با مدل جایگزین Llama 3.3 70B تولید شد.';
+      }
       if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       modelExecution = {
         result: { choices: [{ message: { content } }], model: actualWorkersModel, usage: result?.usage || null },
