@@ -5881,12 +5881,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const expectedResultModels = selectedAnalysisFallbackMode === 'manual'
         ? [selectedAnalysisModel]
         : [selectedAnalysisModel, '@cf/qwen/qwen3.8-27b', '@cf/moondream/moondream3.1-9B-A2B', '@cf/mistralai/mistral-small-3.1-24b-instruct'];
-      const decorSourceInfo = sourceInfo && typeof sourceInfo === 'object'
-        ? { research: { sources: Array.isArray((sourceInfo as any)?.research?.sources)
-          ? (sourceInfo as any).research.sources.filter((source: any) => source?.topic === 'decor').slice(0, 12)
-          : [] } }
-        : undefined;
-      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-single-provider-v14', selectedAnalysisProvider, selectedAnalysisModel, selectedAnalysisFallbackMode, current: analysisCurrent, sourceInfo: decorSourceInfo || null });
+      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-single-provider-v15-image-only', selectedAnalysisProvider, selectedAnalysisModel, selectedAnalysisFallbackMode, current: analysisCurrent });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -5913,10 +5908,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           method: 'POST',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({
-            current: analysisCurrent,
-            sourceInfo: decorSourceInfo,
-          }),
+          body: JSON.stringify({ current: analysisCurrent }),
         });
         if (await confirmSessionExpiry(response)) return;
         result = await response.json().catch(() => ({}));
