@@ -17,7 +17,7 @@ assert.ok(page.includes('onClick={handleProgramAnalysis}'), 'the decor analysis 
 assert.ok(page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور'), 'the action and preview are clearly labelled as decor-only');
 assert.ok(handler.includes('decor-only-single-provider-v15-image-only'), 'the cache version invalidates all older programme-wide and text-grounded analysis results');
 assert.ok(!handler.includes('sourceInfo') && !handler.includes('decorSourceInfo'), 'no programme research text is sent to the image-only analysis endpoint');
-assert.ok(handler.includes('decorImageRefs: canAnalyzeDecor(form)'), 'the request includes actual decor-gallery image references');
+assert.ok(handler.includes('const decorImageRefs = canAnalyzeDecor(form)') && handler.includes('decorImageRefs,'), 'the request includes actual decor-gallery image references');
 assert.ok(handler.includes("settingsResponse = await fetchWithSessionRecovery('/api/central/v1/settings/ai'"), 'the cache identity uses the manager-selected AI provider and model');
 assert.ok(handler.includes("settingsData.qwenWorkersAiModel || '@cf/qwen/qwen3.8-27b'"), 'the cache identity uses the configured Qwen model');
 assert.ok(handler.includes("'cloudflare-workers-ai-qwen'"), 'the cache identity supports the actual Qwen provider');
