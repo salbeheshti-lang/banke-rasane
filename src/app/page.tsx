@@ -6417,7 +6417,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         <MultiTagField label="موضوع‌ها" values={form.topicTags || []} onChange={values => setForm({ ...form, topicTags: values })} placeholder="موضوع را بنویسید و Enter بزنید؛ مثل تاریخی، سیاسی، اجتماعی" />
         {String(form.programAnalysis || '').trim() && (
           <div className="sm:col-span-2 rounded-xl p-4" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.28)' }}>
-            <label className="block text-sm font-bold mb-2" style={{ color: '#a7f3d0' }}>تحلیل هوشمند برنامه</label>
+            <label className="block text-sm font-bold mb-2" style={{ color: '#a7f3d0' }}>گزارش تحلیل دکور</label>
             <textarea value={form.programAnalysis || ''} readOnly rows={12} className="w-full rounded-lg p-3 text-sm leading-8" style={{ background: 'rgba(0,0,0,0.22)', color: '#f0fdf4', border: '1px solid rgba(255,255,255,0.12)', resize: 'vertical' }} />
             <p className="text-xs mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>این فیلد فقط پس از تأیید تحلیل پر می‌شود و همراه پرونده برنامه ذخیره خواهد شد.</p>
           </div>
@@ -11505,11 +11505,11 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {[
-          { id: 'deepseekText', name: 'DeepSeek — تحلیل متنی', detail: 'دستیار هوشمند و تحلیل محتوایی/ساختاری' },
-          { id: 'deepseekVision', name: 'DeepSeek Flash Vision — تحلیل عکس', detail: 'تحلیل عمیق تصاویر تأییدشدهٔ دکور' },
-          { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Llama 3.3 70B برای متن جایگزین؛ Mistral Small 3.1 برای تحلیل کامل تصویر؛ Moondream برای تشخیص اولیه' },
-          { id: 'gemini', name: 'Google Gemini', detail: 'اتصال اجرایی برای دستیار هوشمند و تحلیل برنامه' },
-          { id: 'openai', name: 'OpenAI API', detail: 'اتصال اجرایی ChatGPT API برای دستیار هوشمند و تحلیل برنامه' },
+          { id: 'deepseekText', name: 'DeepSeek متن (قدیمی)', detail: 'در مسیر جدید تحلیل دکور استفاده نمی‌شود' },
+          { id: 'deepseekVision', name: 'DeepSeek Vision (قدیمی)', detail: 'در مسیر جدید تحلیل دکور استفاده نمی‌شود' },
+          { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Qwen 3.8 مدل اصلی؛ Moondream 3.1 و Mistral Small 3.1 جایگزین‌های متوالی در خطای فنی' },
+          { id: 'gemini', name: 'Google Gemini', detail: 'قابل انتخاب به‌عنوان مدل اصلی تمام مراحل تحلیل دکور' },
+          { id: 'openai', name: 'OpenAI API', detail: 'قابل انتخاب به‌عنوان مدل اصلی تمام مراحل تحلیل دکور' },
         ].map((item) => {
           const ready = providers[item.id as keyof typeof providers];
           return <div key={item.id} className="rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(255,255,255,0.12)' }}>
