@@ -5739,7 +5739,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         updated.format = normalizePersianDisplay(importedProgrammeFormat);
         updated.isFilm = Boolean(info.isFilm);
       }
-      // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format && !String(updated.format || '').trim()) updated.format = normalizePersianDisplay(info.format);
+      // Link-derived programme form is authoritative here; the archive category remains untouched.
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
       if (info.titleMismatch && updated.imdb && sourceUrl && updated.imdb === sourceUrl) updated.imdb = '';
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
@@ -7448,15 +7448,22 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           status: 'pending',
           label: 'نیازمند بررسی',
         }));
-      if (!valid.length && !foundTextSources.length) {
-        showToast('برای این عبارت تصویر یا متن مستند دکور پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
+      if (!valid.length) {
+        const diagnostics = info.decorSearchDiagnostics || {};
+        const routeOne = diagnostics.routeOne || {};
+        const routeTwo = diagnostics.routeTwo || {};
+        const reasons = [routeOne.error, routeTwo.error].filter(Boolean).join(' · ');
+        showToast('از دو مسیر مستقل تصویر معتبری پیدا نشد.' + (reasons ? ' وضعیت: ' + reasons : ' عبارت جست‌وجو را دقیق‌تر کنید.'));
         return;
       }
       setPendingCandidates((previous) => {
         const known = new Set(previous.map((item) => item.url));
         return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 20);
       });
-      showToast((valid.length ? valid.length.toLocaleString('fa-IR') + ' نامزد تصویر' : 'تصویری') + ' و ' + foundTextSources.length.toLocaleString('fa-IR') + ' متن دکور پیدا شد.');
+      const diagnostics = info.decorSearchDiagnostics || {};
+      const routeOneCount = Number(diagnostics.routeOne?.candidates || 0);
+      const routeTwoCount = Number(diagnostics.routeTwo?.candidates || 0);
+      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر پیدا شد؛ مسیر اول: ' + routeOneCount.toLocaleString('fa-IR') + '، مسیر دوم Tavily: ' + routeTwoCount.toLocaleString('fa-IR') + '.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'جست‌وجوی تصاویر دکور ناموفق بود.');
     } finally {
@@ -8015,18 +8022,19 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               </label>
             ))}
           </div>
+          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>مسیر اول: جست‌وجوی تصاویر در منابع طراحی و صحنه و صفحات عمومی اینستاگرام/فیسبوک با کلید مستقل. مسیر دوم: جست‌وجوی تصویری Tavily با کلید جداگانه.</p>
           <div className="flex gap-2">
             <input
               type="text"
               value={decorSearchQuery}
               onChange={(e) => setDecorSearchQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), searchDecorImages())}
-              placeholder="Program name + studio / set design / interior"
+              placeholder="نام برنامه + studio / set design / interior / stage"
               disabled={searchingDecor}
               style={{ flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: '10px', background: '#fff', color: '#0d2818', border: '1px solid rgba(13,124,74,0.25)', direction: 'ltr', textAlign: 'left', fontSize: '13px', fontFamily: 'inherit' }}
             />
             <button type="button" onClick={searchDecorImages} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white', whiteSpace: 'nowrap' }}>
-              {searchingDecor ? 'در حال جست‌وجو…' : '🔎 جست‌وجو'}
+              {searchingDecor ? 'در حال جست‌وجوی دو مسیر…' : '🔎 جست‌وجوی تصویر (دو مسیر)'}
             </button>
           </div>
         </div>
@@ -12095,7 +12103,7 @@ function SettingsTavilyUsage() {
     </div>
     {loading && !usage ? <div className="text-sm" style={{ color: '#d1fae5' }}>در حال دریافت سهمیه ماهانه…</div> : null}
     {error ? <div className="rounded-xl p-3 text-xs" style={{ background: 'rgba(248,113,113,0.12)', color: '#fecaca' }}>{error}</div> : null}
-    {usage ? <div className="grid grid-cols-1 md:grid-cols-2 gap-3">{renderScope('کلید تحقیق عمومی · TAVILY_API_KEY', usage.general)}{renderScope('کلید اختصاصی دکور · TAVILY_DECOR_API_KEY', usage.decor)}</div> : null}
+    {usage ? <div className="grid grid-cols-1 md:grid-cols-3 gap-3">{renderScope('کلید تحقیق عمومی · TAVILY_API_KEY', usage.general)}{renderScope('کلید متن دکور · TAVILY_DECOR_API_KEY', usage.decor)}{renderScope('کلید تصویر دکور · TAVILY_DECOR_IMAGE_API_KEY', usage.decorImages)}</div> : null}
     {usage?.localDaily ? <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
       <div className="rounded-xl p-3 text-xs space-y-1" style={{ background: 'rgba(56,169,177,0.08)', color: 'rgba(240,253,244,0.82)' }}>
         <div className="font-bold" style={{ color: '#a7f3d0' }}>سقف محافظ داخلی امروز · تحقیق عمومی</div>
