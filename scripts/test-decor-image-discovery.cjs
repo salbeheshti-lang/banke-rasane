@@ -9,6 +9,17 @@ const page = readFileSync('src/app/page.tsx', 'utf8');
 const mediaImportRoute = readFileSync('src/app/api/central/v1/media/import-image/route.ts', 'utf8');
 const attributionMigration = readFileSync('migrations/0015_media_attributions.sql', 'utf8');
 
+const decorProvider = readFileSync('src/lib/research-provider-orchestrator.ts', 'utf8');
+assert.match(decorProvider, /readKey\(env, \['TAVILY_DECOR_API_KEY'\]\)/, 'decor discovery must use its own Tavily secret');
+const decorProviderBlock = decorProvider.slice(decorProvider.indexOf('export async function searchDecorResearchSources('));
+assert.doesNotMatch(decorProviderBlock, /TAVILY_API_KEY|TAVILY_SEARCH_API_KEY|SERPER_API_KEY|SERPER_SEARCH_API_KEY/, 'decor Tavily must never fall back to the general research key');
+assert.match(decorProvider, /include_domains: includeDomains/, 'decor Tavily must support a social-platform-only search');
+assert.ok(decorProvider.includes("['instagram.com', 'facebook.com']"), 'the dedicated decor search must query Instagram and Facebook domains');
+assert.ok(route.includes('searchDecorResearchSources(db, manualQuery, socialQuery)'), 'manual decor search must call the dedicated Tavily provider');
+assert.ok(route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'public Instagram/Facebook pages may be inspected as decor sources');
+assert.match(page, /defaultDecorTerms = \['دکور',/, 'the standalone Persian word decor must be a default search term');
+
+
 const start = route.indexOf('async function fetchDecorImage(');
 const end = route.indexOf('\n/**\n * Collect independent', start);
 assert.ok(start >= 0 && end > start, 'decor image discovery function must exist');
