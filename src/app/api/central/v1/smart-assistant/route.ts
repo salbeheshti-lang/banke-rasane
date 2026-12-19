@@ -3,6 +3,7 @@ import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } 
 import { fixZwnj } from '@/lib/persian-text';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { translateWithGoogle } from '@/lib/translation-fallback';
+import { searchResearchSources, searchDecorResearchSources } from '@/lib/research-provider-orchestrator';
 
 export const runtime = 'nodejs';
 
@@ -301,6 +302,165 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
   return { parsed, provider: 'cloudflare-workers-ai', model: actualModel };
 }
 
+
+function safeResearchPageUrl(value: string): URL | null {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== 'https:' || url.username || url.password || !host.includes('.')) return null;
+    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(':')) return null;
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+        host.endsWith('.internal') || host === 'metadata.google.internal') return null;
+    if (/(^|\.)instagram\.com$|(^|\.)facebook\.com$|(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(host)) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+function decodeResearchHtml(value: string): string {
+  return value
+    .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Math.min(0x10ffff, Number(code))))
+    .replace(/&#x([0-9a-f]+);/gi, (_match, code) => String.fromCodePoint(Math.min(0x10ffff, parseInt(code, 16))));
+}
+
+async function readResearchPage(rawUrl: string): Promise<{ title: string; text: string } | null> {
+  const initialUrl = safeResearchPageUrl(rawUrl);
+  if (!initialUrl) return null;
+  try {
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (compatible; BankResanehResearch/1.0)',
+      Accept: 'text/html,application/xhtml+xml,text/plain;q=0.8',
+    };
+    let response = await fetch(initialUrl.toString(), {
+      headers, redirect: 'manual', signal: AbortSignal.timeout(8000), cache: 'no-store',
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location');
+      const target = location ? safeResearchPageUrl(new URL(location, initialUrl).toString()) : null;
+      if (!target) return null;
+      response = await fetch(target.toString(), {
+        headers, redirect: 'error', signal: AbortSignal.timeout(8000), cache: 'no-store',
+      });
+    }
+    if (!response.ok) return null;
+    const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+    if (contentType && !/(?:text\/html|application\/xhtml\+xml|text\/plain)/.test(contentType)) return null;
+    const reader = response.body?.getReader();
+    if (!reader) return null;
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (total < 350_000) {
+      const part = await reader.read();
+      if (part.done) break;
+      chunks.push(part.value);
+      total += part.value.byteLength;
+    }
+    if (total >= 350_000) await reader.cancel().catch(() => undefined);
+    const bytes = new Uint8Array(Math.min(total, 350_000));
+    let offset = 0;
+    for (const chunk of chunks) {
+      const slice = chunk.subarray(0, Math.min(chunk.byteLength, bytes.length - offset));
+      bytes.set(slice, offset);
+      offset += slice.byteLength;
+      if (offset >= bytes.length) break;
+    }
+    const html = new TextDecoder().decode(bytes);
+    const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const descriptionMatch = html.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']+)["'][^>]*>/i)
+      || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:name|property)=["'](?:description|og:description)["'][^>]*>/i);
+    const title = decodeResearchHtml(titleMatch?.[1] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);
+    const description = decodeResearchHtml(descriptionMatch?.[1] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const visible = decodeResearchHtml(html
+      .replace(/<(script|style|noscript|svg|nav|header|footer|form|iframe)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<[^>]+>/g, ' '))
+      .replace(/\s+/g, ' ').trim();
+    const text = [title, description, visible].filter(Boolean).join('\n').slice(0, 2200);
+    if (text.replace(/\s/g, '').length < 180) return null;
+    return { title, text };
+  } catch (error) {
+    console.warn('[smart-assistant] source page read failed', error instanceof Error ? error.name : 'unknown');
+    return null;
+  }
+}
+
+async function enrichAssistantResearch(
+  db: { prepare: (sql: string) => any },
+  current: Record<string, unknown>,
+  input: Record<string, any>,
+): Promise<{ sourceInfo: Record<string, any>; diagnostics: { general: number; decor: number; pageReads: number; errors: string[] } }> {
+  const title = cleanText(current.name || input.title, 180);
+  if (!title) return { sourceInfo: input, diagnostics: { general: 0, decor: 0, pageReads: 0, errors: ['PROGRAM_TITLE_MISSING'] } };
+  const generalQuery = title + ' television programme official format synopsis country network production year';
+  const decorQuery = title + ' television studio set design stage decor production design';
+  const [generalResult, decorResult] = await Promise.allSettled([
+    searchResearchSources(db, generalQuery),
+    searchDecorResearchSources(db, decorQuery),
+  ]);
+  const general = generalResult.status === 'fulfilled' ? generalResult.value : null;
+  const decor = decorResult.status === 'fulfilled' ? decorResult.value : null;
+  const errors = [
+    ...(general?.providerErrors || (generalResult.status === 'rejected' ? ['GENERAL_RESEARCH_FAILED'] : [])),
+    ...(decor?.providerErrors || (decorResult.status === 'rejected' ? ['DECOR_RESEARCH_FAILED'] : [])),
+  ];
+  const readItems = async (items: Array<{ title: string; url: string; snippet: string }>, type: string, topic: string) => {
+    const unique = [...new Map(items.filter(item => safeResearchPageUrl(item.url)).map(item => [item.url, item])).values()].slice(0, 2);
+    const pages = await Promise.all(unique.map(async item => {
+      const page = await readResearchPage(item.url);
+      if (!page) return null;
+      return {
+        type, topic, title: page.title || item.title,
+        url: item.url, text: page.text,
+      };
+    }));
+    return pages.filter((item): item is NonNullable<typeof item> => !!item);
+  };
+  const [generalPages, decorPages] = await Promise.all([
+    readItems(general?.items || [], 'international_page_reader', 'programme_research'),
+    readItems(decor?.items || [], 'tavily-decor', 'decor'),
+  ]);
+  const existing = Array.isArray(input?.research?.sources) ? input.research.sources : [];
+  const compactExisting = existing.slice(0, 8).map((source: any) => ({
+    type: String(source?.type || 'unknown').slice(0, 80),
+    topic: String(source?.topic || '').slice(0, 40),
+    title: cleanText(source?.title, 180),
+    url: String(source?.url || '').slice(0, 1000),
+    text: cleanText(source?.text, 650),
+  }));
+  const merged = [...compactExisting, ...generalPages, ...decorPages];
+  const deduped = [...new Map(merged.filter(source => source.url).map(source => [source.url, source])).values()].slice(0, 14);
+  const facts = input?.facts && typeof input.facts === 'object'
+    ? Object.fromEntries(Object.entries(input.facts).slice(0, 12).map(([key, value]) => [String(key).slice(0, 80), cleanText(value, 160)]))
+    : {};
+  const sourceInfo: Record<string, any> = {
+    ...input,
+    title: cleanText(input.title || title, 220),
+    facts,
+    research: {
+      ...(input.research && typeof input.research === 'object' ? input.research : {}),
+      sources: deduped,
+      independentSearch: {
+        generalProvider: general?.provider || 'none',
+        decorProvider: decor?.provider || 'none',
+        generalSearchResults: general?.items?.length || 0,
+        decorSearchResults: decor?.items?.length || 0,
+      },
+    },
+  };
+  return {
+    sourceInfo,
+    diagnostics: {
+      general: general?.items?.length || 0,
+      decor: decor?.items?.length || 0,
+      pageReads: generalPages.length + decorPages.length,
+      errors: errors.slice(0, 6),
+    },
+  };
+}
+
 export async function POST(request: NextRequest) {
   const db = await getCentralDatabase();
   if (!db) {
@@ -335,9 +495,15 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const current = body?.current && typeof body.current === 'object' ? body.current : {};
-    const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
+    const rawCurrent = body?.current && typeof body.current === 'object' ? body.current : {};
+    const current = Object.fromEntries(ALLOWED_FIELDS.map((field) => [
+      field,
+      cleanText(rawCurrent[field], field === 'descriptionFa' ? 3000 : field === 'summary' ? 1200 : 700),
+    ]));
+    const rawSourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.slice(0, 1500) : '';
+    const enriched = await enrichAssistantResearch(db, current, rawSourceInfo);
+    const sourceInfo = enriched.sourceInfo;
     fallbackInput = { current, sourceInfo, sourceUrl };
     const payload = JSON.stringify({ current, sourceInfo, sourceUrl });
     if (payload.length > 24000) {
@@ -376,7 +542,7 @@ export async function POST(request: NextRequest) {
       'برای descriptionFa و summary اگر منبع انگلیسی است، quote باید متن انگلیسی مبنای ترجمه را نشان دهد؛ صریحاً آن را «مبنای محتوایی ترجمه» بنام، نه متن فارسی استخراج‌شده از IMDb. اگر توضیح فارسی فعلی جزئیاتی فراتر از quote دارد، آن جزئیات را تأییدشده اعلام نکن.',
       'برای فیلدهای خالی که مدرک کافی ندارند، به‌جای ساختن متن پیشنهادی، در reason دقیقاً نوع منبع/مدرک موردنیاز را مشخص کن؛ مثلاً مشخصات رسمی تولید برای شبکه، صفحه اطلاعات تولید برای کشور، تصویر پشت‌صحنه یا توضیح رسمی استودیو برای دکور. هرگز وضعیت missing را با حدس به needs_update تبدیل نکن.',
       'بسته پژوهش خارجی ممکن است شامل رکورد ساختاریافته OMDb و TVmaze، ویکی‌پدیا، ویکی‌داده، فرادادهٔ صفحه‌های عمومی و نتایج جست‌وجوی بین‌المللی باشد؛ منابع صداوسیما و رسانه‌ها یا پخش‌کننده‌های داخلی خارج از دامنه پژوهش‌اند. خلاصه جست‌وجو را متن کامل صفحه یا تأیید مستقل معرفی نکن و فقط منابع واقعاً موجود در ورودی را ذکر کن.',
-      'برای decorSummary فقط وقتی فیلد فعلی خالی است و فقط از منابع انتخاب‌شدهٔ کاربر با نوع tavily-decor استفاده کن؛ اگر چند منبع مرتبط وجود دارد، یک خلاصهٔ کوتاه و منسجم فارسی از شواهد مشترک بساز، اختلاف‌ها را قطعی جلوه نده و هیچ جزئیاتی را که در متن منابع نیست اضافه نکن. اگر فیلد از قبل پر است، منبع انتخاب‌شده وجود ندارد یا شواهد کافی نیست، پیشنهاد خلاصه نساز.',
+      'برای decorSummary فقط وقتی فیلد فعلی خالی است و فقط از منابع نوع tavily-decor که کاربر انتخاب کرده یا در جست‌وجوی مستقل همین درخواست پیدا شده‌اند استفاده کن؛ اگر چند منبع مرتبط وجود دارد، یک خلاصهٔ کوتاه و منسجم فارسی از شواهد مشترک بساز، اختلاف‌ها را قطعی جلوه نده و هیچ جزئیاتی را که در متن منابع نیست اضافه نکن. اگر فیلد از قبل پر است، منبع انتخاب‌شده وجود ندارد یا شواهد کافی نیست، پیشنهاد خلاصه نساز.',
       'نتیجهٔ جست‌وجو فقط سرنخ است و به‌تنهایی برای تأیید جزئیات فنی دکور، مصالح، رنگ یا ظرفیت کافی نیست. برای این فیلدها فقط از متن صفحهٔ خوانده‌شده، رکورد ساختاریافته یا شرح/فرادادهٔ مستقیم تصویر استفاده کن؛ اگر چنین مدرکی نیست، دقیقاً بگو چه مدرکی لازم است و وضعیت را unverified یا missing بگذار.',
       'برای هر فیلد جداگانه جست‌وجو و استدلال کن؛ اطلاعات یک فیلد را به فیلد دیگر تعمیم نده. ژانر یا قالب برنامه، شبکهٔ پخش، کشور تولید و ویژگی‌های استودیو مفاهیم جداگانه‌اند.',
       'اگر یک فیلد ناقص است اما منبع موجود فقط بخشی از آن را ثابت می‌کند، فقط همان بخش محدود را پیشنهاد بده و بقیه را صریحاً نامعلوم نگه دار. پیشنهادها باید قابل انتقال مستقیم به فرم باشند، نه توصیه‌های کلی مانند «اطلاعات بیشتر اضافه شود».',
@@ -536,9 +702,12 @@ export async function POST(request: NextRequest) {
       suggestions,
       descriptionDecision,
       descriptionReason,
-      warnings,
+      warnings: enriched.diagnostics.pageReads === 0
+        ? [...warnings, 'جست‌وجوی مستقل انجام شد، اما صفحهٔ متنی قابل استناد از نتایج بازیابی نشد؛ برای پیشنهاد دقیق‌تر، لینک رسمی یا منبع متنی معتبر اضافه کنید.'].slice(0, 12)
+        : warnings,
       missing,
       evidence,
+      researchDiagnostics: enriched.diagnostics,
       sourceUrl,
       sourceTitle: cleanText(sourceInfo.title, 300),
       note: 'هر ۲۱ فیلد اطلاعاتی شامل قالب برنامه، جزئیات دکور و خلاصه دکور جداگانه ارزیابی شدند. وضعیت «تأییدنشده» به معنی درست یا کافی بودن اطلاعات نیست؛ پیشنهادها فقط با شواهد قابل مشاهده ارائه می‌شوند و هیچ تغییری خودکار اعمال نشده است.',
