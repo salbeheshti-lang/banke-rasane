@@ -1168,7 +1168,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
     if (!source || result.sources.some(existing => existing.url === source.url)) continue;
     result.sources.push(source);
     result.diagnostics.publisherPagesAccepted += 1;
-    if (result.sources.length >= 7) break;
+    if (result.sources.length >= 4) break;
   }
   return result;
 }
@@ -1311,6 +1311,52 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     } catch { /* continue with the secondary discovery sources */ }
   }
 
+
+
+  // Openverse is a no-key, independent image-index fallback. It is deliberately
+  // separate from Tavily text research and returns direct image URLs plus source/license metadata.
+  if (!pageOnly && candidates.length < maxCandidates) {
+    try {
+      const openverseQuery = posterMode
+        ? queryVariants[0] + ' official programme poster'
+        : queryVariants[0] + ' television studio set interior';
+      const endpoint = 'https://api.openverse.org/v1/images/?q=' + encodeURIComponent(openverseQuery) + '&page_size=20&license=cc0,by,by-sa';
+      const response = await fetchRetry(endpoint, {
+        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/json' },
+        signal: AbortSignal.timeout(7000),
+      }, 0);
+      if (response?.ok) {
+        const payload = await response.json() as any;
+        for (const item of (Array.isArray(payload?.results) ? payload.results : [])) {
+          if (candidates.length >= maxCandidates) break;
+          try {
+            const imageUrl = new URL(String(item?.url || item?.thumbnail || ''));
+            const sourceUrl = new URL(String(item?.foreign_landing_url || ''));
+            const evidence = [item?.title, item?.category, item?.source, item?.provider].filter(Boolean).join(' ');
+            const posterLike = /poster|key.?art|cover/i.test(evidence);
+            const decorLike = /studio|stage|set|decor|interior|audience|filming|production design/i.test(evidence);
+            if (imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
+                isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname) ||
+                !matchesProgrammeTitle(evidence) || (posterMode ? !posterLike : !decorLike)) continue;
+            const license = String(item?.license || 'unknown').toUpperCase();
+            addCandidate({
+              url: imageUrl.href,
+              sourceUrl: sourceUrl.href,
+              description: String([item?.title, item?.creator, item?.source].filter(Boolean).join(' — ')).slice(0, 1200),
+              candidateType: posterMode ? 'poster' : 'decor',
+              licenseStatus: /^(?:CC0|BY|BY-SA|PDM)$/.test(license) ? 'reusable' : 'unknown',
+              license: license,
+              licenseUrl: String(item?.license_url || ''),
+              creator: String(item?.creator || ''),
+              searchSection: inferDecorImageSection(String(item?.title || '')),
+            });
+          } catch { /* Ignore malformed or non-public image records. */ }
+        }
+      }
+    } catch (error) {
+      console.warn('[fetch-show-info] Openverse image fallback unavailable', error instanceof Error ? error.message : String(error));
+    }
+  }
 
   // Independent direct portfolio adapters and DuckDuckGo do not depend on Bing.
   const directSpecialistResults = await directSpecialistPromise;
@@ -1543,7 +1589,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         ]
       : [];
     const boundedImageQueries = fastMode
-      ? [...new Set([...sectionImageQueries, ...specialistImageQueries, ...socialImageQueries])].slice(0, 9)
+      ? [...new Set([...sectionImageQueries, ...socialImageQueries, ...specialistImageQueries])].slice(0, 9)
       : [...new Set([...imageQueries, ...socialImageQueries])].slice(0, 18);
     for (let batchOffset = 0; batchOffset < boundedImageQueries.length && candidates.length < maxCandidates; batchOffset += 4) {
       const imageQueryBatch = boundedImageQueries.slice(batchOffset, batchOffset + 4);
@@ -2758,10 +2804,10 @@ export async function POST(request: NextRequest) {
             const originalExcerpt = String(item.snippet || '').slice(0, 1800);
             let excerpt = originalExcerpt;
             let translationStatus = 'unavailable';
-            if (originalExcerpt && !/[\\u0600-\\u06FF]/.test(originalExcerpt)) {
+            if (originalExcerpt && !/[\u0600-\u06FF]/.test(originalExcerpt)) {
               try {
                 const translated = await translateWithGoogle(originalExcerpt);
-                if (translated && /[\\u0600-\\u06FF]/.test(translated) && !containsCjkText(translated)) {
+                if (translated && /[\u0600-\u06FF]/.test(translated) && !containsCjkText(translated)) {
                   excerpt = fixZwnj(translated.trim());
                   translationStatus = 'translated';
                 }
