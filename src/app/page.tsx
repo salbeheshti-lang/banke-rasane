@@ -5969,7 +5969,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         identityAssessment ? 'تحلیل محتوایی و هویت برنامه\n' + identityAssessment : '',
         formatAssessment ? 'تحلیل ساختار و فرمت برنامه\n' + formatAssessment : '',
         coherenceAssessment ? 'انسجام اطلاعات\n' + coherenceAssessment : '',
-        productionAssessment ? 'تحلیل دکور و بهره‌برداری\n' + productionAssessment : '',
+        productionAssessment ? 'تحلیل دکور\n' + productionAssessment : '',
         ...fieldReviews.map((review: any) => [
           review.label || review.field, review.analysis,
           review.strengths?.length ? 'نقاط قوت: ' + review.strengths.join('؛ ') : '',
@@ -6291,6 +6291,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش تحلیل تخصصی دکور</h5>
+                  <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.72)' }}>فقط فیلدهای خالی دکور پیشنهاد می‌شوند؛ هیچ مقداری بدون تأیید شما تغییر نمی‌کند.</p>
                   <p className="text-xs mt-1" style={{ color: '#a7f3d0' }}>موتور تحلیل: {programAnalysisPreview.providerLabel} · مدل: {programAnalysisPreview.modelLabel}{programAnalysisPreview.usageLabel ? ' · مصرف: ' + programAnalysisPreview.usageLabel : ''}</p>
                 </div>
                 <div className="flex gap-2">
@@ -6300,55 +6301,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               </div>
               {programAnalysisPreview.overview && (
                 <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>جمع‌بندی ارزیابی</h6>
+                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>خلاصه شواهد دکور</h6>
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.overview}</p>
-                </div>
-              )}
-              {(programAnalysisPreview.identityAssessment || programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','topicTags','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.hosts','keyCredits.cast'].includes(item.field))) && (
-                <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل محتوایی و هویت برنامه</h6>
-                  {programAnalysisPreview.identityAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.identityAssessment}</p>}
-                  <button type="button" onClick={() => goToProgramAnalysisSection('content')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای اطلاعات محتوایی</button>
-                  {programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.hosts','keyCredits.cast'].includes(item.field)) && (
-                    <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
-                      {programAnalysisPreview.proposedFields.filter(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.hosts','keyCredits.cast'].includes(item.field)).map(item => (
-                        <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
-                          <strong>{item.label}</strong>: {item.proposedValue}
-                          <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
-                          {item.sourceUrls?.length > 0 && <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>}
-                          {(item.imageNumbers?.length || 0) > 0 && <div style={{ color: '#a7f3d0' }}>شواهد تصویری: تصویر شمارهٔ {item.imageNumbers?.join('، ')}</div>}
-                        </div>
-                      ))}
-                      <button type="button" onClick={() => applyProgramAnalysisSection('content')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای بخش محتوایی به فیلدهای مربوط</button>
-                    </div>
-                  )}
-                </div>
-              )}
-              {(programAnalysisPreview.formatAssessment || programAnalysisPreview.proposedFields.some(item => item.field === 'format')) && (
-                <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل ساختار و فرمت برنامه</h6>
-                  {programAnalysisPreview.formatAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.formatAssessment}</p>}
-                  <button type="button" onClick={() => goToProgramAnalysisSection('format')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلد ساختار برنامه</button>
-                  {programAnalysisPreview.proposedFields.some(item => item.field === 'format') && (
-                    <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
-                      {programAnalysisPreview.proposedFields.filter(item => item.field === 'format').map(item => (
-                        <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
-                          <strong>{item.label}</strong>: {item.proposedValue}
-                          <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
-                          {item.sourceUrls?.length > 0 && <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>}
-                          {(item.imageNumbers?.length || 0) > 0 && <div style={{ color: '#a7f3d0' }}>شواهد تصویری: تصویر شمارهٔ {item.imageNumbers?.join('، ')}</div>}
-                        </div>
-                      ))}
-                      <button type="button" onClick={() => applyProgramAnalysisSection('format')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهاد ساختار به فیلد مربوط</button>
-                    </div>
-                  )}
-                </div>
-              )}
-              {programAnalysisPreview.coherenceAssessment && (
-                <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>انسجام اطلاعات</h6>
-                  <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.coherenceAssessment}</p>
-                  <button type="button" onClick={() => goToProgramAnalysisSection('content')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای مرتبط</button>
                 </div>
               )}
               {(programAnalysisPreview.productionAssessment || programAnalysisPreview.proposedFields.some(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field))) && (
@@ -6369,28 +6323,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                       <button type="button" onClick={() => applyProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای دکور به فیلدهای مربوط</button>
                     </div>
                   )}
-                </div>
-              )}
-              {programAnalysisPreview.fieldReviews.length > 0 && (
-                <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>بررسی جزئی فیلدها</h6>
-                  {programAnalysisPreview.fieldReviews.map((review, index) => (
-                    <div key={review.field || index} className="rounded-lg p-3 text-sm leading-7" style={{ background: 'rgba(255,255,255,0.04)', color: '#f0fdf4' }}>
-                      <strong>{review.label || review.field}</strong>
-                      <p>{review.analysis}</p>
-                      {review.strengths?.length > 0 && <p className="text-xs">نقاط قوت: {review.strengths.join('؛ ')}</p>}
-                      {review.issues?.length > 0 && <p className="text-xs">کمبودها: {review.issues.join('؛ ')}</p>}
-                      {review.suggestion && <p className="text-xs">پیشنهاد: {review.suggestion}</p>}
-                    </div>
-                  ))}
-                </div>
-              )}
-              {programAnalysisPreview.recommendations.length > 0 && (
-                <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>اقدام‌های پیشنهادی</h6>
-                  <ol className="list-decimal pr-5 text-sm leading-7" style={{ color: '#f0fdf4' }}>
-                    {programAnalysisPreview.recommendations.map((item, index) => <li key={index}>{item}</li>)}
-                  </ol>
                 </div>
               )}
               {programAnalysisPreview.warnings.length > 0 && (
