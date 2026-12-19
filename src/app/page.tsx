@@ -6043,7 +6043,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             manualSearchQuery: [showName, form.format, form.category, 'television studio set design production design stage interior'].filter(Boolean).join(' '),
           },
         }),
-        signal: AbortSignal.timeout(30000),
+        signal: AbortSignal.timeout(45000),
       });
       if (await confirmSessionExpiry(response)) return;
       const payload = await response.json().catch(() => ({}));
@@ -6054,9 +6054,26 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         typeof item?.excerpt === 'string' && /[\u0600-\u06FF]/.test(item.excerpt)
       ).slice(0, 4);
       setDecorTextSuggestions(persianSuggestions);
-      showToast(persianSuggestions.length
-        ? persianSuggestions.length.toLocaleString('fa-IR') + ' پیشنهاد فارسی توضیحات دکور پیدا شد.'
-        : 'منبع متنی پیدا شد، اما ترجمه فارسی معتبری برای نمایش دریافت نشد.');
+      const imageCandidates = Array.isArray(payload.info?.decorImages)
+        ? payload.info.decorImages.filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url)).slice(0, 20).map((item: any) => ({
+            url: item.url,
+            sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+            description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+            licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
+            license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
+            licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
+            creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
+            date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
+            searchSection: typeof item.searchSection === 'string' ? item.searchSection : 'overview',
+            candidateType: 'decor' as const,
+          }))
+        : [];
+      const discoveryScope = String(editingShow?.num ?? 'new') + ':' + String(form.name || showName);
+      setDiscoveredDecorCandidates(imageCandidates.length ? { scope: discoveryScope, items: imageCandidates } : null);
+      showToast(
+        (persianSuggestions.length ? persianSuggestions.length.toLocaleString('fa-IR') + ' پیشنهاد فارسی متن' : 'پیشنهاد متنی فارسی پیدا نشد') +
+        '؛ ' + imageCandidates.length.toLocaleString('fa-IR') + ' تصویر مرتبط هم از وب و Tavily پیدا شد.'
+      );
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'دریافت توضیحات دکور ناموفق بود.');
     } finally {
@@ -8034,7 +8051,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               </label>
             ))}
           </div>
-          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>مسیر اول: جست‌وجوی تصاویر در منابع طراحی و صحنه و صفحات عمومی اینستاگرام/فیسبوک با کلید مستقل. مسیر دوم: جست‌وجوی تصویری Tavily با کلید جداگانه.</p>
+          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>مسیر اول: جست‌وجوی وب در Bing و منابع تخصصی طراحی صحنه. مسیر دوم: جست‌وجوی تصویری Tavily. جست‌وجوی متنی دکور فقط منابع متنی غیرشبکه‌اجتماعی را بررسی می‌کند.</p>
           <div className="flex gap-2">
             <input
               type="text"
@@ -8046,7 +8063,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               style={{ flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: '10px', background: '#fff', color: '#0d2818', border: '1px solid rgba(13,124,74,0.25)', direction: 'ltr', textAlign: 'left', fontSize: '13px', fontFamily: 'inherit' }}
             />
             <button type="button" onClick={searchDecorImages} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white', whiteSpace: 'nowrap' }}>
-              {searchingDecor ? 'در حال جست‌وجوی دو مسیر…' : '🔎 جست‌وجوی تصویر (دو مسیر)'}
+              {searchingDecor ? 'در حال جست‌وجوی وب و Tavily…' : '🔎 جست‌وجوی تصویر (وب + Tavily)'}
             </button>
           </div>
         </div>
@@ -8157,11 +8174,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>بررسی تصاویر پیش از ورود به گالری دکور</div>
           <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>هیچ نامزد پژوهشی یا تصویر نامطمئنی بدون بررسی وارد گالری دکور نمی‌شود.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {pendingCandidates.map((candidate) => (
+            {pendingCandidates.map((candidate, candidateIndex) => (
               <div key={candidate.url} className="rounded-lg p-2 flex gap-3 items-center" style={{ background: 'rgba(0,0,0,0.18)' }}>
                 <img src={resolveMediaReference(candidate.mediaRef || candidate.url)} alt="نامزد تصویر" className="w-20 h-16 rounded-lg object-cover shrink-0" />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="text-xs font-bold" style={{ color: candidate.status === 'decor' ? '#6ee7b7' : '#fcdba5' }}>{candidate.label || 'نیازمند بررسی'}</div>
+                  <p className="text-[11px] font-bold" style={{ color: '#99f6e4' }}>شماره پیشنهادی در گالری دکور: {(images.length + candidateIndex + 1).toLocaleString('fa-IR')}</p>
                   {candidate.candidateType === 'poster' && <p className="text-[11px] font-bold" style={{ color: '#fcdba5' }}>این نتیجه احتمالاً پوستر یا تصویر تبلیغاتی برنامه است؛ در صورت تناسب می‌توانید آن را دستی به گالری دکور اضافه کنید.</p>}
                   {candidate.searchSection && <p className="text-[11px]" style={{ color: 'rgba(244,255,255,0.76)' }}>بخش پیشنهادی تصویر: {decorSectionLabels[candidate.searchSection] || 'نمای کلی دکور'}</p>}
                   {candidate.sourceDescription && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>شرح منبع: {candidate.sourceDescription}</p>}
@@ -8190,12 +8208,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                     )}
                     {candidate.discovered && candidate.licenseStatus === 'reusable' && candidate.status !== 'decor' && (
                       <button type="button" onClick={() => approveDiscoveredDecorCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>
-                        {checkingCandidate === candidate.url ? 'در حال افزودن…' : candidate.status === 'program' ? 'تأیید پوستر و افزودن به دکور' : 'تأیید و افزودن به دکور'}
+                        {checkingCandidate === candidate.url ? 'در حال افزودن…' : candidate.status === 'program' ? 'تأیید پوستر و افزودن به دکور' : 'تأیید و افزودن به دکور · تصویر شماره ' + (images.length + candidateIndex + 1).toLocaleString('fa-IR')}
                       </button>
                     )}
                     {candidate.mediaRef && candidate.status !== 'decor' && !candidate.discovered && (
                       <button type="button" onClick={() => approveUncertainDecorCandidate(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>
-                        {candidate.status === 'program' ? 'تأیید پوستر و افزودن به دکور' : 'تأیید دستی به‌عنوان دکور'}
+                        {candidate.status === 'program' ? 'تأیید پوستر و افزودن به دکور' : 'تأیید دستی به‌عنوان دکور · تصویر شماره ' + (images.length + candidateIndex + 1).toLocaleString('fa-IR')}
                       </button>
                     )}
                     <button type="button" onClick={() => setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url))} className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#ffd7df' }}>رد نامزد</button>
