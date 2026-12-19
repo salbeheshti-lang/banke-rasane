@@ -80,7 +80,7 @@ assert.ok(route.includes('for (const candidate of directSpecialistResults) addCa
 assert.ok(route.includes("console.info('[fetch-show-info] decor_source_results'"), 'source-level result counts must be observable in Worker logs');
 assert.ok(route.includes('news.google.com/rss/search'), 'Google News RSS must provide a no-key documentary-source fallback when Bing RSS is empty');
 assert.ok(discovery.includes('searchContext.webResearchSources') && discovery.includes('researchPageCandidates'), 'inspected documentary pages must also be used to discover their published studio stills');
-assert.ok(discovery.includes(".slice(0, 7)"), 'fast-mode web image search must run multiple independent title-specific queries rather than only one query per candidate slot');
+assert.ok(discovery.includes(".slice(0, 9)"), 'fast-mode web image search must run multiple independent title-specific queries rather than only one query per candidate slot');
 assert.ok(discovery.includes('studio layout host desk guest seating arrangement') && discovery.includes('set furniture sofa desk table chairs') && discovery.includes('studio lighting LED wall backdrop design') && discovery.includes('studio audience seating'), 'fast-mode image search must target separate layout, furniture, lighting and audience sections');
 
 assert.ok(discovery.includes('await Promise.all(imageQueryBatch.map(async (imageQuery) =>'), 'image searches run concurrently in bounded batches');
