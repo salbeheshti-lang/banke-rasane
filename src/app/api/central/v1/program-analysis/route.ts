@@ -576,6 +576,7 @@ export async function POST(request: NextRequest) {
   if (user.role !== 'manager' && !(user.role === 'admin' && hasCentralPermission(user, 'edit_shows'))) {
     return NextResponse.json({ error: 'تحلیل هوشمند برنامه فقط در اختیار مدیر و ادمین مجاز است.' }, { status: 403 });
   }
+  const usageActor = { id: user.id, username: user.username, role: user.role === 'manager' ? 'manager' as const : 'admin' as const };
   let body: any;
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'درخواست نامعتبر است.' }, { status: 400 });
@@ -619,7 +620,7 @@ export async function POST(request: NextRequest) {
       if (!image) return NextResponse.json({ error: 'تصویر معتبر یا قابل دریافت از فضای رسانه پیدا نشد.' }, { status: 422 });
       const classificationPrompt = 'این تصویر را فقط از روی محتوای بصری خودش ارزیابی کن و هیچ نام، عنوان یا اطلاعاتی درباره برنامه در اختیار نداری. در خط اول دقیقاً یکی از این برچسب‌ها را بنویس: «رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه»، «رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی»، «رده‌بندی تصویر: چهره یا شرکت‌کننده»، «رده‌بندی تصویر: صحنه مأموریت یا رویداد»، یا «رده‌بندی تصویر: نامشخص». در خط دوم دقیقاً بنویس «اطمینان: بالا»، «اطمینان: متوسط» یا «اطمینان: پایین». اطمینان بالا فقط وقتی مجاز است که تصویر به‌وضوح یک فضای فیزیکی قابل استفاده به‌عنوان دکور را نشان دهد؛ تعلق رسمی تصویر به برنامه را از روی نام یا داستان حدس نزن. عکس بازیگر، پوستر، تبلیغ، رویداد یا صحنه مأموریت به‌تنهایی دکور نیست. پس از دو خط اول فقط شواهد قابل مشاهده و محدودیت تشخیص را کوتاه بنویس؛ درباره IMDb، Wikipedia یا شرح داستان حدس نزن.';
       let description = '';
-      try { description = safeText(await requestDecorClassificationText(db, image, classificationPrompt, user), 1800); }
+      try { description = safeText(await requestDecorClassificationText(db, image, classificationPrompt, usageActor), 1800); }
       catch { return NextResponse.json({ error: 'مدل اصلی و جایگزین‌های مجاز نتوانستند تصویر را بررسی کنند؛ تصویر برای تأیید دستی باقی ماند.' }, { status: 503 }); }
       const firstLine = description.split('\n', 1)[0].replace(/\r/g, '').trim().replace('：', ':').replace(/^[*#]+|[*#]+$/g, '').replace(/[.!؟]+$/g, '');
       const normalizedVisionLabel = normalizeCategoryLabel(firstLine);
@@ -729,7 +730,7 @@ export async function POST(request: NextRequest) {
       materials: /\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
       colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?|red|blue|green|black|white|gold|silver|grey|gray|brown|purple|pink|orange|yellow|beige|teal)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی|قرمز|آبی|سبز|مشکی|سیاه|سفید|طلایی|نقره‌ای|خاکستری|قهوه‌ای|بنفش|صورتی|نارنجی|زرد/i,
     };
-    const decorImageResult = await analyzeDecorImages(db, webImageRefs, user, undefined, webImages);
+    const decorImageResult = await analyzeDecorImages(db, webImageRefs, usageActor, undefined, webImages);
     const decorImageAssessments = decorImageResult.analyses;
     const decorImageWarnings = decorImageResult.warnings;
     if (decorImageWarnings.some((warning: string) => warning.includes('سهمیه روزانه مشترک Cloudflare Workers AI'))) {
@@ -885,7 +886,7 @@ export async function POST(request: NextRequest) {
         if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
         throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       }
-      await recordCentralWorkersAiUsage(db, user, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
+      await recordCentralWorkersAiUsage(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
       const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       modelExecution = {
@@ -903,7 +904,7 @@ export async function POST(request: NextRequest) {
         task: 'query', image: synthesisImage, question, reasoning: false,
         temperature: 0.1, max_tokens: 4500, stream: false,
       });
-      await recordCentralWorkersAiUsage(db, user, VISION_MODEL, result?.usage, 'decor-report-synthesis');
+      await recordCentralWorkersAiUsage(db, usageActor, VISION_MODEL, result?.usage, 'decor-report-synthesis');
       const content = typeof result?.answer === 'string' ? result.answer : result?.response;
       if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       modelExecution = { result: { choices: [{ message: { content } }], model: VISION_MODEL, usage: result?.usage || null }, provider: 'cloudflare-workers-ai-moondream', model: VISION_MODEL };
@@ -919,7 +920,7 @@ export async function POST(request: NextRequest) {
         model: external.model,
       };
     } else {
-      modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, user, selectedDeepSeekModel, fallbackMode);
+      modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, selectedDeepSeekModel, fallbackMode);
     }
     let parsed: any;
     try {
@@ -945,7 +946,7 @@ export async function POST(request: NextRequest) {
           temperature: 0.1,
           response_format: { type: 'json_object' },
         });
-        await recordCentralWorkersAiUsage(db, user, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
+        await recordCentralWorkersAiUsage(db, usageActor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
         const fallbackContent = typeof fallbackResult?.response === 'string'
           ? fallbackResult.response
           : fallbackResult?.choices?.[0]?.message?.content;
