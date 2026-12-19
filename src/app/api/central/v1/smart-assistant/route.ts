@@ -304,6 +304,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (false as boolean) {
+  if (!user) return NextResponse.json({ error: 'احراز هویت لازم است' }, { status: 401 });
   const now = Math.floor(Date.now() / 1000);
   const windowStart = Math.floor(now / 60) * 60;
   const rate = await db.prepare(`INSERT INTO smart_assistant_rate_limits (user_id, window_start, window_count)
