@@ -904,56 +904,6 @@ export async function POST(request: NextRequest) {
     const sourceValues = researchSources.map((source: any) => source.text);
     // Narrative claims may use only title-matched catalogue/primary-source text.
     // Search snippets and AI-generated discovery summaries are leads, not proof.
-    const trustedProgrammeText = researchSources
-      .filter((source: any) => ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'wikidata', 'official_programme_page', 'official_broadcaster_page', 'international_page_metadata'].includes(source.type))
-      .map((source: any) => source.text).join('\n');
-    const trustedNarrativeText = trustedProgrammeText;
-    const hasDirectGuestEvidence = /\bguest(?:s| star| host)?\b|مهمان/i.test(trustedProgrammeText);
-    const hasDirectSocialEvidence = researchSources.some((source: any) => ['official_programme_page', 'official_broadcaster_page'].includes(source.type) &&
-      /social media|social network|audience interaction|viewer interaction|رسانه‌های اجتماعی|شبکه‌های اجتماعی|تعامل با بینندگان/i.test(source.text));
-    const hasDirectHostEvidence = /\b(?:female|woman|women) hosts?\b|\bco-hosts?\b|مجریان زن|مجری زن/i.test(trustedProgrammeText);
-    const hasMultipleHostEvidence = /(?:hosts?|co-hosts?)\s*(?:include|are|:)?\s*[A-Z][\p{L}'’. -]{1,50}(?:,|\s+and\s+|\s*&\s+)[A-Z][\p{L}'’. -]{1,50}/u.test(trustedProgrammeText);
-    const hasDirectPanelEvidence = /\bpanel(?:ists?)?\b|پنل|پنلیست/i.test(trustedProgrammeText);
-    const hasComparativeEvidence = /compared with|unlike other|distinctive|differentiates? from|مقایسه با|متفاوت از سایر|متمایز از/i.test(trustedProgrammeText);
-    const hasMultipleTopicEvidence = /variety of topics|wide range of topics|multiple subject areas|تنوع موضوعات|موضوعات گوناگون|حوزه‌های مختلف/i.test(trustedProgrammeText);
-    const sanitizeContentClaims = (value: string): string => {
-      const sentences = value.split(/(?<=[.!؟؛])\s+|\n+/).map((part) => part.trim()).filter(Boolean);
-      return sentences.filter((sentence) => {
-        if (/شبکه‌های اجتماعی|رسانه‌های اجتماعی|تعامل با بینندگان|social media|social network|viewer interaction/i.test(sentence) && !hasDirectSocialEvidence) return false;
-        if (/مهمان|guest/i.test(sentence) && !hasDirectGuestEvidence) return false;
-        if (/پنل|پنلیست|شخصیت‌های سرگرمی|چهره‌های سرگرمی|panelists?|entertainment personalities/i.test(sentence) && !hasDirectPanelEvidence) return false;
-        if (/مجریان زن|مجری زن|پنل از مجریان|female hosts?/i.test(sentence) && !hasDirectHostEvidence) return false;
-        if (/منحصربه‌فرد|منحصربفرد|unique|منظم و ساختارمند|فرمت منظم|regular format/i.test(sentence) && !hasComparativeEvidence && !hasEpisodeStructureEvidence) return false;
-        if (/هماهنگ و یکپارچه|اطلاعات .* تصویر .* برنامه ارائه می‌دهند|coherent and integrated/i.test(sentence)) return false;
-        if (/ساختار منسجم|انسجام ساختاری|coherent structure|well[- ]structured/i.test(sentence) && !hasEpisodeStructureEvidence) return false;
-        if (/موضوعات مختلف|موضوعات گوناگون|حوزه‌های مختلف|various topics|different topics/i.test(sentence) && !hasMultipleTopicEvidence) return false;
-        if (/موضوعات زنانه|مسائل زنان|محوریت موضوعات زنان|women.?s issues/i.test(sentence) && !/women.?s issues|issues affecting women|مسائل زنان|موضوعات زنان/i.test(trustedNarrativeText)) return false;
-        if (/مجریان مختلف|چند مجری|مجری(?:ان)? مختلف|multiple hosts|different hosts/i.test(sentence) && !hasMultipleHostEvidence) return false;
-        if (/متمایز|تمایز|از سایر برنامه|distinctive|differentiat/i.test(sentence) && !hasComparativeEvidence) return false;
-        if (/تنوع موضوعی|موضوعات متنوع|گستره موضوعی/i.test(sentence) && !hasMultipleTopicEvidence) return false;
-        if (/محدودیت در موضوعات مورد بحث|موضوعات محدود|دامنه موضوعی محدود|limited topics|narrow topic range/i.test(sentence) && !hasMultipleTopicEvidence) return false;
-        return true;
-      }).join(' ').trim();
-    };
-    const weekdayEvidence = /\bweekdays?\b/i.test(researchText);
-    const dailyEvidence = /\b(?:airs|broadcasts|is broadcast|is shown)\s+(?:every\s+)?day\b|\bevery day\b|\bdaily (?:episodes|broadcasts|schedule)\b/i.test(researchText);
-    const countryOriginMatch = researchText.match(/(?:Country of origin|Country)\s*:\s*([^\n]+)/i);
-    const rawOriginCountry = countryOriginMatch?.[1]?.split(/[;,]/)[0]?.trim() || '';
-    const originCountryTranslations: Record<string, string> = {
-      'united states': 'ایالات متحده آمریکا',
-      'united states of america': 'ایالات متحده آمریکا',
-      'usa': 'ایالات متحده آمریکا',
-      'united kingdom': 'بریتانیا',
-      'uk': 'بریتانیا',
-      'canada': 'کانادا',
-      'australia': 'استرالیا',
-      'france': 'فرانسه',
-      'germany': 'آلمان',
-      'japan': 'ژاپن',
-      'south korea': 'کره جنوبی',
-    };
-    const originCountry = originCountryTranslations[rawOriginCountry.toLocaleLowerCase()] || rawOriginCountry;
-    const guestFocusEvidence = /guest[- ](?:focused|driven|led|dependent)|reliance on guests|مهمان‌محور|وابسته به مهمان|متکی به مهمان/i.test(researchText);
     const sanitizeNarrative = (value: unknown, limit: number) => {
       const text = safeText(value, limit);
       if (!text) return '';
