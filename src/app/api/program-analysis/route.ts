@@ -65,6 +65,8 @@ export async function POST(request: NextRequest) {
   if (!user.isSuperAdmin && user.role !== 'manager' && user.role !== 'admin') {
     return NextResponse.json({ error: 'تحلیل هوشمند برنامه فقط در اختیار مدیر و ادمین است.' }, { status: 403 });
   }
+  // Deprecated: this local route has no image-grounded decor workflow and can inspect programme metadata.
+  return NextResponse.json({ error: 'تحلیل دکور فقط از مسیر سرور مرکزی و مدل بینایی پیکربندی‌شده انجام می‌شود.' }, { status: 410 });
 
   try {
     const body = await request.json();
