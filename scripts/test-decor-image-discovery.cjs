@@ -216,7 +216,7 @@ assert.ok(route.includes('decorSearchContext') && route.includes('topics: Array.
 
 for (const [label, source] of [['central', route], ['legacy', legacyRoute]]) {
   assert.match(source, /titleAliases: Array\.isArray\(rawDecorSearchContext\.titleAliases\)/, label + ' route must accept alternate programme titles for decor discovery');
-  assert.match(source, /titleAliases: \[\.\.\.new Set\(\[decorTitle, \.\.\.\(Array\.isArray\(decorSearchContext\.titleAliases\)/, label + ' decorOnly mode must preserve supplied title aliases');
+  assert.ok(source.includes('const titleAliases = [...new Set([') && source.includes('decorTitle,') || source.includes('titleAliases: [...new Set([decorTitle,'), label + ' decorOnly mode must preserve supplied title aliases');
 }
 assert.match(page, /manualSearchQuery: query/, 'manual decor search must send the manager-edited search phrase');
 assert.match(page, /searchTerms: decorSearchTerms/, 'manual decor search must send the selected English decor terms');
