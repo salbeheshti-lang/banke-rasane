@@ -990,7 +990,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
           let resultUrl = decodeHtml(anchor[1]).trim();
           try {
             const parsedResultUrl = new URL(resultUrl);
-            if (/(^|\\.)bing\\.com$/i.test(parsedResultUrl.hostname)) {
+            if (/(^|\.)bing\.com$/i.test(parsedResultUrl.hostname)) {
               const encodedDestination = parsedResultUrl.searchParams.get('u') || '';
               if (!encodedDestination.startsWith('a1')) continue;
               const base64Url = encodedDestination.slice(2).replace(/-/g, '+').replace(/_/g, '/');
