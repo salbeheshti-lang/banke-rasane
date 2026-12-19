@@ -5975,9 +5975,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           item.evidence ? 'شاهد: ' + item.evidence : '',
           item.imageNumbers?.length ? 'تصاویر شاهد: ' + item.imageNumbers.join('، ') : '',
         ].filter(Boolean).join('\n')),
-        sources.length ? 'منابع وب\n' + sources.map((item: any) => (item.title || 'منبع') + (item.seasonLabel ? ' — ' + item.seasonLabel : '') + '\n' + item.url).join('\n') : '',
         warnings.length ? 'محدودیت شواهد\n' + warnings.join('\n') : '',
         note,
+        sources.length ? 'منابع وب\n' + sources.map((item: any) => (item.title || 'منبع') + (item.seasonLabel ? ' — ' + item.seasonLabel : '') + '\n' + item.url).join('\n') : '',
       ].filter(Boolean).join('\n\n');
       if (!fullText.trim()) {
         showToast('تحلیل قابل ثبت تولید نشد؛ اطلاعات برنامه بدون تغییر ماند.');
@@ -6320,6 +6320,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   )}
                 </div>
               )}
+              {programAnalysisPreview.warnings.length > 0 && (
+                <div className="space-y-2">
+                  <h6 className="text-sm font-bold" style={{ color: '#fcd34d' }}>هشدارها</h6>
+                  {programAnalysisPreview.warnings.map((item, index) => <p key={index} className="text-sm leading-7" style={{ color: '#f0fdf4' }}>{item}</p>)}
+                </div>
+              )}
+              {programAnalysisPreview.note && <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.7)' }}>{programAnalysisPreview.note}</p>}
               {programAnalysisPreview.sources.length > 0 && (
                 <div className="space-y-2">
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>منابع وب بررسی‌شده</h6>
@@ -6330,13 +6337,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   ))}
                 </div>
               )}
-              {programAnalysisPreview.warnings.length > 0 && (
-                <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#fcd34d' }}>هشدارها</h6>
-                  {programAnalysisPreview.warnings.map((item, index) => <p key={index} className="text-sm leading-7" style={{ color: '#f0fdf4' }}>{item}</p>)}
-                </div>
-              )}
-              {programAnalysisPreview.note && <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.7)' }}>{programAnalysisPreview.note}</p>}
             </div>
           )}
           </div>
