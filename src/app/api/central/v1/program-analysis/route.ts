@@ -230,6 +230,7 @@ async function analyzeDecorImages(
           continue;
         }
         const evidenceOrigin = 'gallery-visual' as const;
+        warnings.push('تعلق تصویر به این برنامه از منبع بیرونی مستقل تأیید نشده است؛ پیشنهادها فقط توصیف ویژگی‌های قابل مشاهده تصویر هستند.');
         analyses.push({
           imageNumber: item.imageNumber,
           imageReference: item.imageReference,
