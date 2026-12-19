@@ -6889,7 +6889,7 @@ function FormSelect({ label, value, onChange, options }: {
 
 // Shows the exact shared providers selected by the manager before an analysis starts.
 function ProgramAIEngineStatus() {
-  const [settings, setSettings] = useState<{ deepSeekModel?: string; textProvider?: string; geminiModel?: string; openaiModel?: string; visionProvider?: string; fallbackMode?: string } | null>(null);
+  const [settings, setSettings] = useState<{ deepSeekModel?: string; textProvider?: string; decorProvider?: string; geminiModel?: string; openaiModel?: string; visionProvider?: string; fallbackMode?: string } | null>(null);
   const [loadError, setLoadError] = useState(false);
   useEffect(() => {
     let active = true;
@@ -6902,24 +6902,14 @@ function ProgramAIEngineStatus() {
       .catch(() => { if (active) setLoadError(true); });
     return () => { active = false; };
   }, []);
-  const textModel = settings?.textProvider === 'qwen-workers-ai'
+  const selectedDecorProvider = settings?.decorProvider || settings?.visionProvider || settings?.textProvider;
+  const decorModel = selectedDecorProvider === 'qwen-workers-ai'
     ? 'Cloudflare Qwen 3.8 27B'
-    : settings?.textProvider === 'gemini'
-    ? (settings.geminiModel === 'gemini-2.5-pro' ? 'Google Gemini 2.5 Pro' : 'Google Gemini 2.5 Flash')
-    : settings?.textProvider === 'openai'
-      ? (settings.openaiModel === 'gpt-4.1' ? 'OpenAI GPT-4.1' : 'OpenAI GPT-4.1 mini')
-      : settings?.deepSeekModel === 'deepseek-flash' ? 'DeepSeek V4.1 Flash' : 'DeepSeek V4 Pro';
-  const visionModel = settings?.visionProvider === 'qwen-workers-ai'
-    ? 'Cloudflare Qwen 3.8 27B Vision'
-    : settings?.visionProvider === 'workers-ai'
-      ? 'Cloudflare Workers AI — Mistral Small 3.1 24B'
-    : settings?.visionProvider === 'gemini'
-      ? 'Google Gemini Vision'
-      : settings?.visionProvider === 'openai'
-        ? 'OpenAI Vision'
-        : settings?.visionProvider === 'qwen'
-          ? 'Qwen3-VL Plus'
-          : 'DeepSeek Flash Vision';
+    : selectedDecorProvider === 'gemini'
+      ? (settings?.geminiModel === 'gemini-2.5-pro' ? 'Google Gemini 2.5 Pro' : 'Google Gemini 2.5 Flash')
+      : selectedDecorProvider === 'openai'
+        ? (settings?.openaiModel === 'gpt-4.1' ? 'OpenAI GPT-4.1' : 'OpenAI GPT-4.1 mini')
+        : 'مدل پیش‌فرض Qwen 3.8 27B';
   return (
     <div className="mt-3 rounded-xl p-3 space-y-1" style={{ background: 'rgba(0,0,0,0.18)', border: '1px solid rgba(56,169,177,0.28)' }}>
       <div className="text-xs font-bold" style={{ color: '#99f6e4' }}>موتورهای فعال این تحلیل</div>
@@ -6927,10 +6917,9 @@ function ProgramAIEngineStatus() {
         <p className="text-[11px]" style={{ color: '#fcdba5' }}>تنظیمات موتور در دسترس نیست؛ پیش از تحلیل، اتصال تنظیمات هوش مصنوعی را بررسی کنید. نام موتور حدس زده نمی‌شود.</p>
       ) : (
         <>
-          <p className="text-[11px]" style={{ color: '#f0fdf4' }}>تحلیل متن و ساختار: <strong>{textModel}</strong></p>
-          <p className="text-[11px]" style={{ color: '#f0fdf4' }}>تحلیل تصویری دکور: <strong>{visionModel}</strong> <span style={{ color: 'rgba(240,253,244,0.65)' }}>(در صورت وجود تصویر دکور)</span></p>
+          <p className="text-[11px]" style={{ color: '#f0fdf4' }}>مدل اصلی تمام مراحل تحلیل دکور: <strong>{decorModel}</strong></p>
           <p className="text-[11px]" style={{ color: settings.fallbackMode === 'workers-ai' ? '#fcdba5' : 'rgba(240,253,244,0.65)' }}>
-            جایگزینی خودکار متن: {settings.fallbackMode === 'workers-ai' ? 'فعال — Cloudflare Llama 3.3 70B' : 'خاموش — در خطای موتور اصلی فقط پیام خطا نمایش داده می‌شود'}
+            جایگزینی خودکار در خطای فنی: {settings.fallbackMode === 'workers-ai' ? (selectedDecorProvider === 'qwen-workers-ai' ? 'Moondream 3.1 سپس Mistral Small 3.1' : 'Qwen 3.8 سپس Moondream 3.1 و Mistral Small 3.1') : 'خاموش — فقط پیام خطا نمایش داده می‌شود'}
           </p>
         </>
       )}
@@ -11542,14 +11531,6 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
               <button type="button" onClick={() => void testProvider('openai')} disabled={loading || saving || !providers.openai} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش تحلیل تصویر</button>
             </div>
           </div>
-        ) : null}
-        {textProvider === 'deepseek' ? (
-        <>
-        <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>مدل تحلیل متنی DeepSeek</label>
-        <select value={model} onChange={(event) => setModel(event.target.value)} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
-          <option value="deepseek-v4-pro">DeepSeek V4 Pro — تحلیل عمیق</option><option value="deepseek-flash">DeepSeek V4.1 Flash — سریع‌تر و کم‌هزینه‌تر</option>
-        </select>
-        </>
         ) : null}
         <div className="mt-4 rounded-xl p-3 text-xs" style={{ background: 'rgba(56,169,177,0.10)', color: '#d1fae5' }}>جایگزین‌های خودکار در صورت خطای فنی: ابتدا Moondream 3.1 و سپس Mistral Small 3.1. اگر مدل اصلی پاسخ معتبر بدهد، هیچ مدل دیگری اجرا نمی‌شود.</div>
         <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>جایگزینی خودکار در صورت خطای فنی مدل اصلی</label>
