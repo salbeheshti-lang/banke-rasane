@@ -12,7 +12,8 @@ const DEFAULT_FALLBACK_MODE = 'workers-ai';
 const ALLOWED_FALLBACK_MODES = new Set(['manual', 'workers-ai']);
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b';
-const DEFAULT_VISION_PROVIDER = 'deepseek';
+const DEFAULT_DECOR_PROVIDER = 'qwen-workers-ai';
+const ALLOWED_DECOR_PROVIDERS = new Set(['qwen-workers-ai', 'gemini', 'openai']);
 const ALLOWED_VISION_PROVIDERS = new Set(['deepseek', 'workers-ai', 'gemini', 'openai', 'qwen', 'qwen-workers-ai']);
 const ALLOWED_TEXT_PROVIDERS = new Set(['deepseek', 'gemini', 'openai', 'qwen-workers-ai']);
 const ALLOWED_GEMINI_MODELS = new Set(['gemini-2.5-flash', 'gemini-2.5-pro']);
@@ -46,16 +47,18 @@ async function readSettings(db: NonNullable<Awaited<ReturnType<typeof getCentral
     const saved = row?.setting_json ? JSON.parse(row.setting_json) : {};
     return {
       deepSeekModel: ALLOWED_MODELS.has(saved?.deepSeekModel) ? saved.deepSeekModel : DEFAULT_MODEL,
-      textProvider: ALLOWED_TEXT_PROVIDERS.has(saved?.textProvider) ? saved.textProvider : 'deepseek',
+      textProvider: ALLOWED_TEXT_PROVIDERS.has(saved?.textProvider) ? saved.textProvider : 'qwen-workers-ai',
+      decorProvider: ALLOWED_DECOR_PROVIDERS.has(saved?.decorProvider) ? saved.decorProvider :
+        (ALLOWED_DECOR_PROVIDERS.has(saved?.visionProvider) ? saved.visionProvider : DEFAULT_DECOR_PROVIDER),
       geminiModel: ALLOWED_GEMINI_MODELS.has(saved?.geminiModel) ? saved.geminiModel : 'gemini-2.5-flash',
       openaiModel: ALLOWED_OPENAI_MODELS.has(saved?.openaiModel) ? saved.openaiModel : 'gpt-4.1-mini',
       fallbackMode: ALLOWED_FALLBACK_MODES.has(saved?.fallbackMode) ? saved.fallbackMode : DEFAULT_FALLBACK_MODE,
-      visionProvider: ALLOWED_VISION_PROVIDERS.has(saved?.visionProvider) ? saved.visionProvider : DEFAULT_VISION_PROVIDER,
+      visionProvider: ALLOWED_VISION_PROVIDERS.has(saved?.visionProvider) ? saved.visionProvider : DEFAULT_DECOR_PROVIDER,
       qwenVisionModel: ALLOWED_QWEN_VISION_MODELS.has(saved?.qwenVisionModel) ? saved.qwenVisionModel : 'qwen3-vl-plus',
       qwenEndpoint: typeof saved?.qwenEndpoint === 'string' && /^https:\/\/[a-z0-9.-]+\.maas\.aliyuncs\.com\/compatible-mode\/v1$/i.test(saved.qwenEndpoint.replace(/\/+$/, '')) ? saved.qwenEndpoint.replace(/\/+$/, '') : '',
     };
   } catch {
-    return { deepSeekModel: DEFAULT_MODEL, textProvider: 'deepseek', geminiModel: 'gemini-2.5-flash', openaiModel: 'gpt-4.1-mini', fallbackMode: DEFAULT_FALLBACK_MODE, visionProvider: DEFAULT_VISION_PROVIDER, qwenVisionModel: 'qwen3-vl-plus', qwenEndpoint: '' };
+    return { deepSeekModel: DEFAULT_MODEL, textProvider: 'qwen-workers-ai', decorProvider: DEFAULT_DECOR_PROVIDER, geminiModel: 'gemini-2.5-flash', openaiModel: 'gpt-4.1-mini', fallbackMode: DEFAULT_FALLBACK_MODE, visionProvider: DEFAULT_DECOR_PROVIDER, qwenVisionModel: 'qwen3-vl-plus', qwenEndpoint: '' };
   }
 }
 
@@ -67,7 +70,8 @@ export async function GET(request: Request) {
   const settings = await readSettings(db);
   const response: Record<string, unknown> = {
     ...settings,
-    primaryProvider: settings.textProvider,
+    primaryProvider: settings.decorProvider,
+    decorProvider: settings.decorProvider,
     fallbackProvider: 'workers-ai',
     workersAiTextModel: WORKERS_AI_TEXT_MODEL,
     workersAiVisionModel: WORKERS_AI_VISION_MODEL,
@@ -93,10 +97,11 @@ export async function POST(request: Request) {
     body = parsed as Record<string, unknown>;
   } catch { return NextResponse.json({ error: 'درخواست نامعتبر است' }, { status: 400 }); }
 
-  const allowedKeys = ['deepSeekModel', 'textProvider', 'geminiModel', 'openaiModel', 'fallbackMode', 'visionProvider', 'geminiApiKey', 'openaiApiKey', 'qwenApiKey', 'qwenVisionModel', 'qwenEndpoint', 'removeGeminiKey', 'removeOpenaiKey', 'removeQwenKey'];
+  const allowedKeys = ['deepSeekModel', 'textProvider', 'decorProvider', 'geminiModel', 'openaiModel', 'fallbackMode', 'visionProvider', 'geminiApiKey', 'openaiApiKey', 'qwenApiKey', 'qwenVisionModel', 'qwenEndpoint', 'removeGeminiKey', 'removeOpenaiKey', 'removeQwenKey'];
   if (Object.keys(body).some(key => !allowedKeys.includes(key)) ||
       (body.deepSeekModel !== undefined && (typeof body.deepSeekModel !== 'string' || !ALLOWED_MODELS.has(body.deepSeekModel))) ||
       (body.textProvider !== undefined && (typeof body.textProvider !== 'string' || !ALLOWED_TEXT_PROVIDERS.has(body.textProvider))) ||
+      (body.decorProvider !== undefined && (typeof body.decorProvider !== 'string' || !ALLOWED_DECOR_PROVIDERS.has(body.decorProvider))) ||
       (body.geminiModel !== undefined && (typeof body.geminiModel !== 'string' || !ALLOWED_GEMINI_MODELS.has(body.geminiModel))) ||
       (body.openaiModel !== undefined && (typeof body.openaiModel !== 'string' || !ALLOWED_OPENAI_MODELS.has(body.openaiModel))) ||
       (body.fallbackMode !== undefined && (typeof body.fallbackMode !== 'string' || !ALLOWED_FALLBACK_MODES.has(body.fallbackMode))) ||
@@ -114,11 +119,15 @@ export async function POST(request: Request) {
 
   const previous = await readSettings(db);
   const deepSeekModel = typeof body.deepSeekModel === 'string' ? body.deepSeekModel : previous.deepSeekModel;
-  const textProvider = typeof body.textProvider === 'string' ? body.textProvider : previous.textProvider;
+  const decorProvider = typeof body.decorProvider === 'string' ? body.decorProvider
+    : typeof body.visionProvider === 'string' && ALLOWED_DECOR_PROVIDERS.has(body.visionProvider) ? body.visionProvider
+      : previous.decorProvider;
+  // Keep legacy settings in sync so every active stage uses the same provider.
+  const textProvider = decorProvider;
   const geminiModel = typeof body.geminiModel === 'string' ? body.geminiModel : previous.geminiModel;
   const openaiModel = typeof body.openaiModel === 'string' ? body.openaiModel : previous.openaiModel;
   const fallbackMode = typeof body.fallbackMode === 'string' ? body.fallbackMode : previous.fallbackMode;
-  const visionProvider = typeof body.visionProvider === 'string' ? body.visionProvider : previous.visionProvider;
+  const visionProvider = decorProvider;
   const qwenVisionModel = typeof body.qwenVisionModel === 'string' ? body.qwenVisionModel : previous.qwenVisionModel;
   const qwenEndpoint = typeof body.qwenEndpoint === 'string' ? body.qwenEndpoint.trim().replace(/\/+$/, '') : previous.qwenEndpoint;
 
@@ -132,7 +141,7 @@ export async function POST(request: Request) {
       removeQwenKey: body.removeQwenKey === true,
     });
     const now = Math.floor(Date.now() / 1000);
-    const settings = { deepSeekModel, textProvider, geminiModel, openaiModel, primaryProvider: textProvider, fallbackMode, fallbackProvider: 'workers-ai', visionProvider, qwenVisionModel, qwenEndpoint, updatedAt: new Date().toISOString() };
+    const settings = { deepSeekModel, textProvider, decorProvider, geminiModel, openaiModel, primaryProvider: decorProvider, fallbackMode, fallbackProvider: 'workers-ai', visionProvider: decorProvider, qwenVisionModel, qwenEndpoint, updatedAt: new Date().toISOString() };
     await db.prepare(`INSERT INTO app_settings (setting_key, setting_json, updated_by, updated_at)
       VALUES ('ai_model_settings', ?, ?, ?)
       ON CONFLICT(setting_key) DO UPDATE SET setting_json=excluded.setting_json, updated_by=excluded.updated_by, updated_at=excluded.updated_at`)
@@ -141,7 +150,7 @@ export async function POST(request: Request) {
       : textProvider === 'openai' ? openaiModel
         : textProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : deepSeekModel;
     await db.prepare("INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'update_ai_model_settings', 'settings', 'ai-model', ?, ?)")
-      .bind(user!.id, user!.username, 'provider=' + textProvider + '; model=' + selectedTextModel + '; fallback=' + fallbackMode + '; vision=' + visionProvider + '; geminiKey=' + (keyStatus.gemini ? 'configured' : 'missing') + '; openaiKey=' + (keyStatus.openai ? 'configured' : 'missing') + '; qwenKey=' + (keyStatus.qwen ? 'configured' : 'missing'), now).run();
+      .bind(user!.id, user!.username, 'provider=' + decorProvider + '; model=' + selectedTextModel + '; fallback=' + fallbackMode + '; vision=' + visionProvider + '; geminiKey=' + (keyStatus.gemini ? 'configured' : 'missing') + '; openaiKey=' + (keyStatus.openai ? 'configured' : 'missing') + '; qwenKey=' + (keyStatus.qwen ? 'configured' : 'missing'), now).run();
     return NextResponse.json({ ok: true, ...settings, providers: { ...providerStatus(), ...keyStatus } }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
