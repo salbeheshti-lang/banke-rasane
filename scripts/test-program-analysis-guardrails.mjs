@@ -26,7 +26,7 @@ assert.ok(page.includes('مدل اصلی تحلیل دکور (تمام مراح�
 assert.ok(page.includes("body: JSON.stringify({ action: 'classify-image', imageReference, showName })"), 'Image classification sends only the selected image and record name, never programme descriptions or external source text');
 assert.ok(page.includes("const applyProgramAnalysisSection = (section: 'decor')") && page.includes('const alreadyFilled =') && page.includes('if (alreadyFilled) { existingFieldSkipped = true; continue; }'), 'The approval UI only applies decor proposals and rechecks that each field is still empty');
 assert.ok(route.includes('max_tokens: 1800') && route.includes("reasoning_effort: 'low'"), 'Each Qwen image batch has a bounded output budget and low reasoning effort');
-assert.ok(route.includes('if (!decorImageEvidence)') && route.includes('برای تحلیل واقعی دکور، ابتدا دست‌کم یک عکس معتبر'), 'No photo and no approved documentary evidence means no model-generated decor analysis');
+assert.ok(route.includes('if (!decorImageEvidence)') && route.includes('برای تحلیل دکور، دست‌کم یک تصویر معتبر از گالری دکور لازم است'), 'No photo and no approved documentary evidence means no model-generated decor analysis');
 assert.ok(route.includes('تو تحلیلگر تخصصی دکور') && route.includes('فقط دکور را بررسی کن') && route.includes('ابعاد دقیق، مساحت، تعداد صندلی'), 'The model prompt is explicitly decor-only and forbids unsupported exact specifications');
 assert.ok(route.includes('فقط فیلدهای خالی دکور را پیشنهاد کن') && route.includes('مقادیر موجود را بازنویسی یا جایگزین نکن'), 'Only empty decor fields may be proposed; existing values are preserved');
 assert.ok(route.includes('!DECOR_FIELDS.includes(proposal.field)'), 'The server rejects any proposed field outside the decor allowlist');
