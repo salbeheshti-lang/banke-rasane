@@ -125,20 +125,6 @@ async function analyzeDecorImages(
         ? String(savedVisionSettings.qwenVisionModel || 'qwen3-vl-plus')
         : '';
 
-  const documentarySources = referenceSources.filter(source =>
-    source?.topic === 'decor' && source?.url && source?.text &&
-    (source.sourceClass === 'production_design' || source.sourceClass === 'official' || source.type === 'decor_production_design_reference')
-  ).slice(0, 6);
-  const inspirationSources = referenceSources.filter(source =>
-    source?.topic === 'decor' && source?.url && source?.text &&
-    (source.sourceClass === 'inspiration' || source.type === 'decor_inspiration_reference')
-  ).slice(0, 5);
-  const documentaryContext = documentarySources.length
-    ? documentarySources.map((source, index) => '[' + (index + 1) + '] ' + safeText(source.title, 220) + '\nURL: ' + safeText(source.url, 500) + '\n' + safeText(source.text, 1100) + (source.evidenceNote ? '\nنکته منبع: ' + safeText(source.evidenceNote, 300) : '')).join('\n\n')
-    : 'هیچ منبع مستند تولید/پخش درباره دکور این برنامه در بسته پژوهش پیدا نشد.';
-  const inspirationContext = inspirationSources.length
-    ? inspirationSources.map(source => safeText(source.title, 200) + ' — ' + safeText(source.url, 400) + '\n' + safeText(source.text, 500)).join('\n\n')
-    : 'منبع الهام دکور در دسترس نیست.';
   const resolved: Array<{ imageNumber: number; imageReference: string; dataUrl: string }> = [];
   for (let index = 0; index < refs.length; index += 1) {
     try {
@@ -159,10 +145,7 @@ async function analyzeDecorImages(
     const prompt = [
       'تو کارشناس تحلیل بصری دکور و لوکیشن برنامه‌های تلویزیونی هستی.',
       'نام دقیق برنامه: ' + safeText(programName, 240),
-      'منابع مستند تولید/پخش (در صورت تطبیق دقیق می‌توانند تعلق تصویر را مستقل‌تر پشتیبانی کنند؛ نبود منبع، مانع تحلیل بصری تصویر ثبت‌شده در گالری نیست):',
-      documentaryContext,
-      'منابع الهام سبک (فقط برای پیشنهاد الهام؛ هرگز مدرک تعلق عکس به دکور واقعی برنامه نیستند):',
-      inspirationContext,
+      'تصویر را فقط از روی پیکسل‌های قابل مشاهده تحلیل کن؛ هیچ متن، خلاصه، ژانر، توضیح برنامه یا منبع بیرونی را برای استنباط ویژگی‌های دکور به کار نبر.',
       'تصاویر بعد از این متن به ترتیب شماره‌گذاری شده‌اند. برای هر تصویر دقیقاً یک رکورد در آرایه images بساز و imageNumber را مطابق شماره اعلام‌شده نگه دار.',
       'اگر تصویر به‌وضوح فضای واقعی دکور، استودیو، صحنه یا لوکیشن داخلی را نشان می‌دهد، classification=decor و confidence=high انتخاب کن؛ برای این تشخیص بصری لازم نیست تصویر در وب یا منابع مستند پیدا شود، چون تصویر از گالری دکور همین برنامه ارسال شده است. فقط اگر واقعاً تطبیق مشخصی با یکی از منابع مستند بالا وجود دارد sourceUrl همان URL دقیق باشد؛ در غیر این صورت sourceUrl را خالی بگذار. گالری بودن تصویر اجازه توصیف ویژگی‌های قابل مشاهده را می‌دهد، نه ادعای تأیید مستقل تعلق تاریخی/رسمی آن به برنامه.',
       'اگر تصویر صرفاً بازیگر/شرکت‌کننده، صحنه مأموریت یا رویداد، پوستر، لوگو یا عکس قسمت را نشان می‌دهد و فضای دکور قابل مشاهده‌ای ندارد، آن را decor تأیید نکن؛ classification را به‌ترتیب event/person/poster/unknown قرار بده. یک اتاق یا فضای عمومی را فقط به‌دلیل نداشتن منبع بیرونی رد نکن؛ ویژگی‌های بصری آن را توصیف کن و تعلقش به برنامه را تأییدنشده نگه دار.',
@@ -686,27 +669,11 @@ export async function POST(request: NextRequest) {
     // Text may substantiate documented design facts only when it comes from
     // a production-design interview, a specialist technical case study or the
     // broadcaster. Lifestyle "get the look" articles remain inspiration only.
-    const trustedDecorSourceDomains = ['rts.org.uk', 'architecturaldigest.com', 'aputure.com', 'bbc.co.uk', 'bbc.com'];
-    const isTrustedDecorSource = (source: any) => {
-      if (source?.topic !== 'decor' || !source?.url || !source?.text) return false;
-      try {
-        const host = new URL(String(source.url)).hostname.toLowerCase().replace(/^www\./, '');
-        return trustedDecorSourceDomains.some(domain => host === domain || host.endsWith('.' + domain));
-      } catch { return false; }
-    };
-    const decorTextSources = researchSources.filter(isTrustedDecorSource);
-    // Lifestyle coverage can support clearly-labelled inspiration, never factual
-    // claims about the actual production set or technical specifications.
-    const inspirationDecorDomains = ['housebeautiful.com', 'goodhomesmagazine.com', 'graziadaily.co.uk'];
-    const decorInspirationSources = researchSources.filter((source: any) => {
-      if (source?.topic !== 'decor' || !source?.url || !source?.text) return false;
-      try {
-        const host = new URL(String(source.url)).hostname.toLowerCase().replace(/^www\\./, '');
-        return inspirationDecorDomains.some(domain => host === domain || host.endsWith('.' + domain));
-      } catch { return false; }
-    });
-    const decorEvidenceSources = [...decorTextSources, ...decorInspirationSources];
-    const hasDecorEvidence = decorImageEvidence || decorEvidenceSources.length > 0;
+    // Textual programme research is never evidence for decor fields; only inspected gallery pixels count.
+    const decorTextSources: any[] = [];
+    const decorInspirationSources: any[] = [];
+    const decorEvidenceSources: any[] = [];
+    const hasDecorEvidence = decorImageEvidence;
     if (!decorImageEvidence && decorTextSources.length === 0) {
       return NextResponse.json({
         analysisAvailable: false,
@@ -738,18 +705,7 @@ export async function POST(request: NextRequest) {
       const shared = tokens.filter((token) => visualDecorEvidenceTokens.has(token));
       return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.25;
     };
-    const hasDecorTextSupport = (value: string, field?: string): boolean => {
-      if (!value) return false;
-      const tokens = [...new Set(normalizeCategoryLabel(value).split(' ').filter((token) => token.length > 2 && !visualDecorStopWords.has(token)))];
-      if (!tokens.length) return false;
-      return decorEvidenceSources.some((source: any) => {
-        const pattern = field ? decorFieldEvidencePatterns[field] : decorEvidenceTextPattern;
-        if (pattern && !pattern.test(source.text)) return false;
-        const sourceTokens = new Set(normalizeCategoryLabel(source.text).split(' ').filter((token) => token.length > 2));
-        const shared = tokens.filter((token) => sourceTokens.has(token));
-        return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.25;
-      });
-    };
+    const hasDecorTextSupport = (_value: string, _field?: string): boolean => false;
     const sourceValues = researchSources.map((source: any) => source.text);
     // Narrative claims may use only title-matched catalogue/primary-source text.
     // Search snippets and AI-generated discovery summaries are leads, not proof.
@@ -805,9 +761,7 @@ export async function POST(request: NextRequest) {
           '\\nفیلدهای فعلی دکور (فقط برای جلوگیری از بازنویسی؛ این مقادیر شاهد صحت خودشان نیستند):\\n' +
           JSON.stringify(submittedDecorFields) +
           '\\nتحلیل بصری تصاویر واقعی گالری دکور: \\n' + JSON.stringify(decorImageAssessments) +
-          '\\nمنابع مستند مرتبط با دکور: \\n' + JSON.stringify(decorTextSources) +
-          '\\nمنابع الهام ثانویه (فقط الهام، نه واقعیت تولید): \\n' + JSON.stringify(decorInspirationSources) +
-          '\\nفقط فیلدهای خالی دکور را با شواهد قابل اتکا تکمیل کن.'
+          '\\nفقط فیلدهای خالی دکور را با شواهد مستقیم و قابل مشاهده در تصاویر گالری تکمیل کن؛ از هیچ منبع متنی یا اطلاعات برنامه استفاده نکن.'
       }],
       temperature: 0.1,
       max_tokens: 3500,
@@ -879,7 +833,7 @@ export async function POST(request: NextRequest) {
     // of spending quota on a second repair request.
     const nonPersianOutputRecovered = containsCjkText(parsed);
     if (nonPersianOutputRecovered) parsed = stripCjkText(parsed);
-    const allowedSourceUrls = new Set<string>(researchSources.map((source: any) => source.url).filter((url: unknown): url is string => typeof url === 'string' && !!url));
+    const allowedSourceUrls = new Set<string>();
     const acceptedImageNumbers = new Set<number>(decorImageAssessments.map((item: any) => Number(item.imageNumber)));
     const proposedFields = (Array.isArray(parsed?.proposedFields) ? parsed.proposedFields : [])
       .flatMap((proposal: any) => {
@@ -908,13 +862,7 @@ export async function POST(request: NextRequest) {
           const sharedImageTokens = [...evidenceTokens].filter((token) => imageTokens.has(token));
           const imageBacked = decorImageEvidence && imageEvidence.length > 0 &&
             !!decorFieldEvidencePatterns[proposal.field]?.test(imageText) && sharedImageTokens.length >= 2;
-          const textBacked = sourceUrls.some((url: string) => {
-            const source = decorEvidenceSources.find((item: any) => item.url === url);
-            if (!source || !decorFieldEvidencePatterns[proposal.field]?.test(source.text)) return false;
-            const sourceTokens = new Set(normalizeCategoryLabel(source.text).split(' ').filter((token) => token.length > 2));
-            const sharedTextTokens = [...evidenceTokens].filter((token) => sourceTokens.has(token));
-            return sharedTextTokens.length >= 2;
-          });
+          const textBacked = false;
           inspirationBacked = !imageBacked &&
             sourceUrls.some((url: string) => decorInspirationSources.some((source: any) => source.url === url)) &&
             !sourceUrls.some((url: string) => decorTextSources.some((source: any) => source.url === url));
