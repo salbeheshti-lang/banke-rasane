@@ -643,7 +643,7 @@ export async function POST(request: NextRequest) {
         })
       : [];
     const seasonPlan = {
-      seasonCount: Number.isSafeInteger(Number(rawResearch.seasonCount)) ? Number(rawResearch.seasonCount) : null,
+      seasonCount: rawResearch.seasonCount !== null && rawResearch.seasonCount !== undefined && Number.isSafeInteger(Number(rawResearch.seasonCount)) ? Number(rawResearch.seasonCount) : null,
       strategy: ['latest_two_seasons', 'long_running_timeline', 'single_season', 'season_count_unverified'].includes(rawResearch.strategy)
         ? String(rawResearch.strategy) : 'season_count_unverified',
       analyzedSeasons: Array.isArray(rawResearch.analyzedSeasons) ? rawResearch.analyzedSeasons.slice(0, 3).map((v: unknown) => safeText(v, 80)).filter(Boolean) : [],
