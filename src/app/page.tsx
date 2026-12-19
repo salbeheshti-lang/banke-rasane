@@ -5964,21 +5964,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ? totalTokens.toLocaleString('fa-IR') + ' توکن'
         : '';
       const fullText = [
-        'موتور تحلیل: ' + providerLabel + ' — مدل: ' + modelLabel,
-        overview,
-        identityAssessment ? 'تحلیل محتوایی و هویت برنامه\n' + identityAssessment : '',
-        formatAssessment ? 'تحلیل ساختار و فرمت برنامه\n' + formatAssessment : '',
-        coherenceAssessment ? 'انسجام اطلاعات\n' + coherenceAssessment : '',
-        productionAssessment ? 'تحلیل دکور\n' + productionAssessment : '',
-        ...fieldReviews.map((review: any) => [
-          review.label || review.field, review.analysis,
-          review.strengths?.length ? 'نقاط قوت: ' + review.strengths.join('؛ ') : '',
-          review.issues?.length ? 'کمبودها: ' + review.issues.join('؛ ') : '',
-          review.suggestion ? 'پیشنهاد: ' + review.suggestion : '',
-          review.confidence ? 'میزان اطمینان: ' + (review.confidence === 'high' ? 'بالا' : review.confidence === 'medium' ? 'متوسط' : 'محدود') : '',
+        'تحلیل دکور — موتور: ' + providerLabel + ' — مدل: ' + modelLabel,
+        productionAssessment ? 'خلاصه شواهد دکور\n' + productionAssessment : '',
+        ...proposedFields.map((item: any) => [
+          (item.label || item.field) + ': ' + item.proposedValue,
+          item.rationale ? 'دلیل: ' + item.rationale : '',
+          item.evidence ? 'شاهد: ' + item.evidence : '',
+          item.imageNumbers?.length ? 'تصاویر شاهد: ' + item.imageNumbers.join('، ') : '',
         ].filter(Boolean).join('\n')),
-        recommendations.length ? 'اقدام‌های پیشنهادی\n' + recommendations.map((item: string, index: number) => (index + 1) + '. ' + item).join('\n') : '',
-        warnings.length ? 'هشدارها\n' + warnings.join('\n') : '',
+        warnings.length ? 'محدودیت شواهد\n' + warnings.join('\n') : '',
         note,
       ].filter(Boolean).join('\n\n');
       if (!fullText.trim()) {
