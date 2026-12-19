@@ -838,7 +838,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
       duckDuckGoResponses: 0, duckDuckGoCandidates: 0, publisherPagesInspected: 0,
       publisherPagesAccepted: 0, rejectedLowTrust: 0, rejectedFetch: 0,
       rejectedTitleMismatch: 0, rejectedNoDecorContext: 0,
-      researchProvider: 'none', researchCacheHit: false, researchFallbackUsed: false, researchQuotaBlocked: [],
+      researchProvider: 'none', researchCacheHit: false, researchFallbackUsed: false, researchQuotaBlocked: [] as string[],
     },
   };
   if (!cleanTitle) return result;
