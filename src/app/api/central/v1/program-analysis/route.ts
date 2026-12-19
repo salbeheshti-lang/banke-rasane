@@ -691,6 +691,7 @@ export async function POST(request: NextRequest) {
     const decorImageAssessments = decorImageResult.analyses;
     const decorImageWarnings = decorImageResult.warnings;
     const decorImageEvidence = decorImageAssessments.length > 0;
+    const documentaryDecorSources = webResearchSources.filter((item: any) => item.sourceType !== 'season-catalogue');
     // Web pages establish programme/season provenance and explicit facts; image pixels support visual observations.
     const hasDecorEvidence = decorImageEvidence || documentaryDecorSources.length > 0;
     if (!hasDecorEvidence) {
@@ -715,7 +716,6 @@ export async function POST(request: NextRequest) {
       }, { headers: { 'Cache-Control': 'no-store, private' } });
     }
     const visualDecorEvidenceTokens = new Set(normalizeCategoryLabel(decorImageAssessments.map((item: any) => item.description).join(' ')).split(' ').filter((token) => token.length > 2));
-    const documentaryDecorSources = webResearchSources.filter((item: any) => item.sourceType !== 'season-catalogue');
     const documentaryEvidenceText = documentaryDecorSources.map((item: any) => item.excerpt).join(' ');
     const documentaryEvidenceTokens = new Set(normalizeCategoryLabel(documentaryEvidenceText).split(' ').filter((token) => token.length > 2));
     const visualDecorStopWords = new Set(['این', 'آن', 'برای', 'است', 'هست', 'شود', 'شده', 'دارد', 'دارند', 'می', 'در', 'از', 'به', 'با', 'و', 'یا', 'که', 'یک', 'روی', 'بین', 'همراه', 'تصویر', 'برنامه', 'دکور', 'فضا', 'محیط']);
