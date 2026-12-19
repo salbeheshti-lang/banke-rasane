@@ -56,6 +56,7 @@ assert.match(migration, /idx_ai_usage_events_day/);
 assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_meta/);
 assert.match(quotaRoute, /trackingStartedAt/);
 assert.match(quotaRoute, /estimatedRemainingFullAnalyses/);
+assert.match(quotaRoute, /unmeteredCalls === 0/, 'full-analysis estimates must be hidden when some inference usage is unmetered');
 assert.match(quotaRoute, /three image reviews plus one text synthesis/);
 assert.match(page, /شروع ثبت/);
 assert.match(page, /تعداد تحلیل کامل باقی‌مانده/);
