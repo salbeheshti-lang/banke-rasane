@@ -37,7 +37,8 @@ export async function recordCentralWorkersAiUsage(
   const promptTokens = prompt ?? 0;
   const completionTokens = completion ?? 0;
   const totalTokens = explicitTotal ?? (promptTokens + completionTokens);
-  const usageAvailable = prompt !== null || completion !== null || explicitTotal !== null;
+  const totalTokensAvailable = prompt !== null || completion !== null || explicitTotal !== null;
+  const usageAvailable = prompt !== null && completion !== null;
   const rate = WORKERS_AI_NEURON_RATES[model];
   const neurons = usageAvailable && rate
     ? Number(((promptTokens * rate.input + completionTokens * rate.output) / 1_000_000).toFixed(6))
@@ -50,8 +51,8 @@ export async function recordCentralWorkersAiUsage(
      total_tokens, estimated_neurons, usage_available, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(dayUtc, actor.id, actor.username, actor.role, operation.slice(0, 80), model.slice(0, 160),
-      usageAvailable ? promptTokens : null, usageAvailable ? completionTokens : null,
-      usageAvailable ? totalTokens : null, neurons, usageAvailable && rate ? 1 : 0, now)
+      prompt !== null ? promptTokens : null, completion !== null ? completionTokens : null,
+      totalTokensAvailable ? totalTokens : null, neurons, usageAvailable && rate ? 1 : 0, now)
     .run();
   } catch (error) {
     console.warn('[ai-usage] could not persist Workers AI usage', error instanceof Error ? error.message : 'unknown');
