@@ -1732,9 +1732,18 @@ function applyStructuredResearchMetadata(info: Record<string, any>): void {
     credits.cast = splitImportedMetadataList(String(facts.tvmazeCast));
   }
   info.keyCredits = credits;
+  const wikipediaIntro = String(facts.wikipediaExtract || '').trim();
+  const currentDescription = String(info.description || '').trim();
+  // Prefer a full exact-title encyclopedia lead over a very short catalogue
+  // plot, but never replace a substantive description with a shorter snippet.
+  if (wikipediaIntro.length > 240 && currentDescription.length < 260 &&
+      wikipediaIntro.length > currentDescription.length + 100) {
+    info.description = wikipediaIntro.slice(0, 5000);
+  }
+  const descriptionKey = normalizeTitle(String(info.description || ''));
   const summaryCandidates = [facts.tvmazeSummary, facts.wikipediaExtract]
     .map((value: unknown) => String(value || '').trim())
-    .filter((value: string) => value.length > 120 && normalizeTitle(value) !== normalizeTitle(String(info.description || '')));
+    .filter((value: string) => value.length > 120 && normalizeTitle(value) !== descriptionKey);
   if (!info.summary && summaryCandidates.length) info.summary = summaryCandidates[0].slice(0, 5000);
   if (!Array.isArray(info.topicTags) || info.topicTags.length === 0) {
     const genres = info.imdbGenres || info.genres || facts.tvmazeGenres || facts.wikidataGenres;
