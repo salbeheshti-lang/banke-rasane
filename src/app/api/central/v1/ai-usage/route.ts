@@ -18,6 +18,7 @@ export async function GET(request: Request) {
   const now = new Date();
   const dayUtc = now.toISOString().slice(0, 10);
   const resetAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
+  const trackingMeta = await db.prepare('SELECT tracking_started_at FROM ai_usage_meta WHERE id = 1').first<{ tracking_started_at: number }>();
   const totals = await db.prepare(`SELECT
       COUNT(*) AS inference_count,
       COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
@@ -48,6 +49,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     dayUtc,
     resetAt,
+    trackingStartedAt: trackingMeta?.tracking_started_at ? new Date(Number(trackingMeta.tracking_started_at) * 1000).toISOString() : null,
     dailyBudgetNeurons: DAILY_APP_BUDGET_NEURONS,
     app: {
       inferenceCount: Number(totals?.inference_count || 0),
