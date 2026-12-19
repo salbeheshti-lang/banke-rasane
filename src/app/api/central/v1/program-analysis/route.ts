@@ -360,7 +360,7 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
   let settings: any = {};
   try { settings = row?.setting_json ? JSON.parse(row.setting_json) : {}; } catch {}
   const rawProvider = String(settings.decorProvider || settings.visionProvider || 'qwen-workers-ai');
-  const primary = rawProvider === 'gemini' || rawProvider === 'openai' ? rawProvider : 'qwen-workers-ai';
+  const primary: 'gemini' | 'openai' | 'qwen-workers-ai' = rawProvider === 'gemini' || rawProvider === 'openai' ? rawProvider : 'qwen-workers-ai';
   const automaticFallback = settings.fallbackMode !== 'manual';
   const chain: Array<'gemini' | 'openai' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai'> = [primary, ...(automaticFallback ? (primary === 'qwen-workers-ai' ? ['moondream-workers-ai', 'mistral-workers-ai'] : ['qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai']) : [])];
   let lastError: unknown = null;
