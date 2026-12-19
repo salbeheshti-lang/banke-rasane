@@ -5287,6 +5287,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     sources: Array<{ title: string; url: string; sourceType?: string; seasonLabel?: string }>;
     fullText: string;
   } | null>(null);
+  const [programAnalysisNotice, setProgramAnalysisNotice] = useState('');
 
   const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
   const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string }> } | null>(null);
@@ -5785,9 +5786,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const handleProgramAnalysis = async () => {
     setProgramAnalysisLoading(true);
     setProgramAnalysisPreview(null);
+    setProgramAnalysisNotice('');
     try {
       if (!usesCentralApi()) {
-        showToast('برای تحلیل وب‌محور دکور، ابتدا اتصال سرور مرکزی را در تنظیمات سرور فعال کنید.');
+        const notice = 'برای تحلیل وب‌محور دکور، ابتدا اتصال سرور مرکزی را در تنظیمات سرور فعال کنید.';
+        setProgramAnalysisNotice(notice);
+        showToast(notice);
         return;
       }
       const analysisCurrent: Record<string, any> = {
@@ -5804,7 +5808,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         decorSummary: form.decorSummary || '',
       };
       if (!analysisCurrent.name) {
-        showToast('برای پژوهش وب‌محور، ابتدا نام برنامه را وارد کنید.');
+        const notice = 'برای پژوهش وب‌محور، ابتدا نام برنامه را وارد کنید.';
+        setProgramAnalysisNotice(notice);
+        showToast(notice);
         return;
       }
       let discoveryInfo: Record<string, any> | null = null;
@@ -5838,7 +5844,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (await confirmSessionExpiry(discoveryResponse)) return;
         const discoveryData = await discoveryResponse.json().catch(() => ({}));
         if (!discoveryResponse.ok || discoveryData.error) {
-          showToast(discoveryData.error || 'جست‌وجوی منابع وب برای دکور ناموفق بود.');
+          const notice = discoveryData.error || 'جست‌وجوی منابع وب برای دکور ناموفق بود.';
+          setProgramAnalysisNotice(notice);
+          showToast(notice);
           return;
         }
         discoveryInfo = discoveryData.info && typeof discoveryData.info === 'object' ? discoveryData.info : {};
@@ -5850,7 +5858,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const webResearch = resolvedDiscoveryInfo.decorResearch && typeof resolvedDiscoveryInfo.decorResearch === 'object'
         ? resolvedDiscoveryInfo.decorResearch : { sources: [] };
       if (!webImages.length && !(Array.isArray(webResearch.sources) && webResearch.sources.length)) {
-        showToast('منبع معتبر یا تصویر مرتبطی از وب پیدا نشد؛ اطلاعات برنامه بدون تغییر ماند.');
+        const notice = 'جست‌وجوی وب برای این برنامه هنوز تصویر یا منبع مستند قابل استفاده‌ای پیدا نکرده است. اطلاعات برنامه تغییر نکرده؛ می‌توانید بعداً دوباره تلاش کنید.';
+        setProgramAnalysisNotice(notice);
+        showToast(notice);
         return;
       }
       analysisCurrent.webImages = webImages;
@@ -5924,13 +5934,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (await confirmSessionExpiry(response)) return;
         result = await response.json().catch(() => ({}));
         if (!response.ok || result.error) {
-          showToast(result.error || 'تحلیل دکور انجام نشد؛ اطلاعات فرم بدون تغییر ماند.');
+          const notice = result.error || 'تحلیل دکور انجام نشد؛ اطلاعات فرم بدون تغییر ماند.';
+          setProgramAnalysisNotice(notice);
+          showToast(notice);
           return;
         }
         if (result.analysisAvailable === false) {
-          showToast(Array.isArray(result.warnings) && result.warnings[0]
+          const notice = Array.isArray(result.warnings) && result.warnings[0]
             ? result.warnings[0]
-            : 'برای تحلیل وب‌محور، منبع معتبر کافی از وب پیدا نشد.');
+            : 'برای تحلیل وب‌محور، منبع معتبر کافی از وب پیدا نشد.';
+          setProgramAnalysisNotice(notice);
+          showToast(notice);
           return;
         }
         if (canUseAnalysisCache && expectedResultProviders.includes(result.provider) && expectedResultModels.includes(result.model)) {
@@ -5943,6 +5957,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           } catch { /* A full or disabled localStorage must not block analysis. */ }
         }
       }
+      setProgramAnalysisNotice('');
       const overview = typeof result.overview === 'string' ? result.overview.trim() : '';
       const identityAssessment = typeof result.identityAssessment === 'string' ? result.identityAssessment.trim() : '';
       const formatAssessment = typeof result.formatAssessment === 'string' ? result.formatAssessment.trim() : '';
@@ -5997,9 +6012,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     } catch (error) {
       console.error('[program-analysis] request failed', error);
       const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
-      showToast(timedOut
+      const notice = timedOut
         ? 'زمان مجاز جست‌وجو یا تحلیل تمام شد؛ هیچ فیلدی تغییر نکرد. دوباره تلاش کن؛ اگر جست‌وجو کامل شده باشد، منابع وب بازیابی می‌شوند.'
-        : 'تحلیل دکور ناموفق بود؛ اطلاعات برنامه تغییر نکردند.');
+        : 'تحلیل دکور ناموفق بود؛ اطلاعات برنامه تغییر نکردند.';
+      setProgramAnalysisNotice(notice);
+      showToast(notice);
     } finally {
       setProgramAnalysisLoading(false);
     }
@@ -6288,6 +6305,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             </button>
             <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل فقط بر پایه منابع معتبر و تصاویر پیدا‌شده در وب انجام می‌شود؛ گالری داخلی در تحلیل دخالت ندارد.</span>
           </div>
+          {programAnalysisNotice && (
+            <div role="status" aria-live="polite" className="mt-3 rounded-xl px-4 py-3 text-sm leading-7" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: '#fde68a' }}>
+              {programAnalysisNotice}
+            </div>
+          )}
           {programAnalysisPreview && (
             <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(16,185,129,0.35)' }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
