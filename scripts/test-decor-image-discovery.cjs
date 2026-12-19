@@ -16,6 +16,8 @@ assert.doesNotMatch(decorProviderBlock, /TAVILY_API_KEY|TAVILY_SEARCH_API_KEY|SE
 assert.match(decorProvider, /include_domains: includeDomains/, 'decor Tavily must support a social-platform-only search');
 assert.ok(decorProvider.includes("['instagram.com', 'facebook.com']"), 'the dedicated decor search must query Instagram and Facebook domains');
 assert.ok(route.includes('searchDecorResearchSources(db, manualQuery, socialQuery)'), 'manual decor search must call the dedicated Tavily provider');
+assert.ok(route.includes('const [providerSearch, initialDecor] = await Promise.all([') && route.includes('sources: manualProviderSources'), 'the decor image search returns Tavily text sources from the same request while running both searches concurrently');
+assert.ok(page.includes('mode: \'decorOnly\'') && page.includes('decorTextSources') && page.includes('selectedDecorSourceUrls'), 'the decor image search UI displays and lets the user select returned text sources');
 assert.ok(route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'public Instagram/Facebook pages may be inspected as decor sources');
 assert.ok(route.includes('isLowTrustDecorSourceHost(pageUrl.hostname) && !isPublicSocialPage'), 'decor research must allow public Instagram/Facebook publisher pages while retaining other low-trust filters');
 assert.match(page, /defaultDecorTerms = \['دکور',/, 'the standalone Persian word decor must be a default search term');
