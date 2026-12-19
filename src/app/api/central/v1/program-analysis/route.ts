@@ -680,7 +680,7 @@ export async function POST(request: NextRequest) {
     const decorImageEvidence = decorImageAssessments.length > 0;
     const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600)); // Used only to explain why an unverified stored value was not assessed.
     // Web pages establish programme/season provenance and explicit facts; image pixels support visual observations.
-    const hasDecorEvidence = decorImageEvidence || webResearchSources.length > 0;
+    const hasDecorEvidence = decorImageEvidence || documentaryDecorSources.length > 0;
     if (!hasDecorEvidence) {
       return NextResponse.json({
         analysisAvailable: false,
@@ -703,7 +703,8 @@ export async function POST(request: NextRequest) {
       }, { headers: { 'Cache-Control': 'no-store, private' } });
     }
     const visualDecorEvidenceTokens = new Set(normalizeCategoryLabel(decorImageAssessments.map((item: any) => item.description).join(' ')).split(' ').filter((token) => token.length > 2));
-    const documentaryEvidenceText = webResearchSources.map((item: any) => item.excerpt).join(' ');
+    const documentaryDecorSources = webResearchSources.filter((item: any) => item.sourceType !== 'season-catalogue');
+    const documentaryEvidenceText = documentaryDecorSources.map((item: any) => item.excerpt).join(' ');
     const documentaryEvidenceTokens = new Set(normalizeCategoryLabel(documentaryEvidenceText).split(' ').filter((token) => token.length > 2));
     const visualDecorStopWords = new Set(['این', 'آن', 'برای', 'است', 'هست', 'شود', 'شده', 'دارد', 'دارند', 'می', 'در', 'از', 'به', 'با', 'و', 'یا', 'که', 'یک', 'روی', 'بین', 'همراه', 'تصویر', 'برنامه', 'دکور', 'فضا', 'محیط']);
     const hasVisualDecorSupport = (value: string): boolean => {
@@ -714,7 +715,7 @@ export async function POST(request: NextRequest) {
       return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.25;
     };
     const hasDocumentaryDecorSupport = (value: string): boolean => {
-      if (!webResearchSources.length || !value) return false;
+      if (!documentaryDecorSources.length || !value) return false;
       const tokens = [...new Set(normalizeCategoryLabel(value).split(' ').filter((token) => token.length > 2 && !visualDecorStopWords.has(token)))];
       if (!tokens.length) return false;
       const shared = tokens.filter((token) => documentaryEvidenceTokens.has(token));
