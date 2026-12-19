@@ -5872,9 +5872,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           current: {
             name: form.name, descriptionFa: form.descriptionFa, summary: form.summary,
             category: form.category, source: form.source, country: form.country, format: form.format,
-            style: form.style, layout: form.layout, elements: form.elements,
-            materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
-            decorSummary: form.decorSummary,
+            size: form.size, viewers: form.viewers, style: form.style, layout: form.layout, elements: form.elements,
+            materials: form.materials, effects: form.effects, colors: form.colors, lighting: form.lighting,
+            operationalCapacity: form.operationalCapacity, releaseYear: form.releaseYear, runtime: form.runtime,
+            broadcastStatus: form.broadcastStatus, decorSummary: form.decorSummary,
           },
           sourceInfo,
           sourceUrl,
@@ -5910,7 +5911,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     if (!smartAssistantPreview) return;
     const allowedFields = new Set([
       'name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'format',
-      'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity', 'decorSummary',
+      'size', 'viewers', 'style', 'layout', 'elements', 'materials', 'effects', 'colors', 'lighting',
+      'operationalCapacity', 'releaseYear', 'runtime', 'broadcastStatus', 'decorSummary',
     ]);
     const entries = Object.entries(smartAssistantPreview.suggestions || {})
       .filter(([field, value]) => allowedFields.has(field) && typeof value === 'string' && value.trim());
@@ -6501,7 +6503,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             >
               {smartAssistantLoading ? '⏳ در حال بررسی منابع…' : '✦ دستیار پژوهشی و پیشنهاد اصلاح'}
             </button>
-            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>دستیار ۱۴ فیلد را جداگانه با منابع قابل‌ردیابی بررسی می‌کند؛ خلاصه دکور را نیز از منابع انتخاب‌شده پیشنهاد می‌دهد و هیچ پیشنهادی بدون تأیید اعمال نمی‌شود.</span>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>دستیار ۲۱ فیلد اطلاعاتی را جداگانه با منابع قابل‌ردیابی بررسی می‌کند؛ فیلدهای خالی دکور و خلاصه دکور را نیز بررسی می‌کند و هیچ پیشنهادی بدون تأیید اعمال نمی‌شود.</span>
             <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل فقط بر پایه منابع معتبر و تصاویر پیدا‌شده در وب انجام می‌شود؛ گالری داخلی در تحلیل دخالت ندارد.</span>
           </div>
           {programAnalysisNotice && (
