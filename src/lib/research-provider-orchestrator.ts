@@ -255,7 +255,6 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
 export async function searchDecorResearchSources(
   db: ResearchDatabase,
   generalQuery: string,
-  _socialQuery = generalQuery,
 ): Promise<ResearchSearchResult> {
   const cleanGeneral = String(generalQuery || '').replace(/\s+/g, ' ').trim().slice(0, 420);
   // Text research excludes social networks; Instagram/Facebook belong only to image discovery.
