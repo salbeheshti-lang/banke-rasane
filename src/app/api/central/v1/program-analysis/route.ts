@@ -679,9 +679,9 @@ export async function POST(request: NextRequest) {
     const decorImageWarnings = decorImageResult.warnings;
     const decorImageEvidence = decorImageAssessments.length > 0;
     const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600)); // Used only to explain why an unverified stored value was not assessed.
-    // Only inspected gallery pixels can support decor fields; programme text and external research are not inputs.
-    const hasDecorEvidence = decorImageEvidence;
-    if (!decorImageEvidence) {
+    // Web pages establish programme/season provenance and explicit facts; image pixels support visual observations.
+    const hasDecorEvidence = decorImageEvidence || webResearchSources.length > 0;
+    if (!hasDecorEvidence) {
       return NextResponse.json({
         analysisAvailable: false,
         provider: 'none',
@@ -696,14 +696,15 @@ export async function POST(request: NextRequest) {
         fieldReviews: [],
         proposedFields: [],
         suggestions: {},
-        warnings: [...new Set(['برای تحلیل واقعی دکور، ابتدا دست‌کم یک عکس معتبر به گالری دکور اضافه کنید.', ...decorImageWarnings])],
+        warnings: [...new Set(['منبع وب معتبر یا تصویر دکور مرتبط برای تحلیل پیدا نشد.', ...decorImageWarnings])],
         providerWarning: '',
         usage: null,
-        note: 'هیچ تحلیل تصویری بدون عکس انجام نشد و هیچ فیلدی تغییر نکرد.',
+        note: 'هیچ منبع وب قابل اتکایی برای تحلیل پیدا نشد و هیچ فیلدی تغییر نکرد.',
       }, { headers: { 'Cache-Control': 'no-store, private' } });
     }
-    const visualDecorEvidenceTokens = new Set(normalizeCategoryLabel(decorImageAssessments.map((item: any) => item.description).join(' '))
-      .split(' ').filter((token) => token.length > 2));
+    const visualDecorEvidenceTokens = new Set(normalizeCategoryLabel(decorImageAssessments.map((item: any) => item.description).join(' ')).split(' ').filter((token) => token.length > 2));
+    const documentaryEvidenceText = webResearchSources.map((item: any) => item.excerpt).join(' ');
+    const documentaryEvidenceTokens = new Set(normalizeCategoryLabel(documentaryEvidenceText).split(' ').filter((token) => token.length > 2));
     const visualDecorStopWords = new Set(['این', 'آن', 'برای', 'است', 'هست', 'شود', 'شده', 'دارد', 'دارند', 'می', 'در', 'از', 'به', 'با', 'و', 'یا', 'که', 'یک', 'روی', 'بین', 'همراه', 'تصویر', 'برنامه', 'دکور', 'فضا', 'محیط']);
     const hasVisualDecorSupport = (value: string): boolean => {
       if (!decorImageEvidence || !value) return false;
@@ -712,14 +713,22 @@ export async function POST(request: NextRequest) {
       const shared = tokens.filter((token) => visualDecorEvidenceTokens.has(token));
       return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.25;
     };
-    const sourceValues: string[] = [];
+    const hasDocumentaryDecorSupport = (value: string): boolean => {
+      if (!webResearchSources.length || !value) return false;
+      const tokens = [...new Set(normalizeCategoryLabel(value).split(' ').filter((token) => token.length > 2 && !visualDecorStopWords.has(token)))];
+      if (!tokens.length) return false;
+      const shared = tokens.filter((token) => documentaryEvidenceTokens.has(token));
+      return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.2;
+    };
+    const hasDecorSupport = (value: string) => hasVisualDecorSupport(value) || hasDocumentaryDecorSupport(value);
+    const sourceValues: string[] = [...webResearchSources.map((item: any) => item.excerpt), ...webImages.map((item: any) => item.description)];
     const sanitizeNarrative = (value: unknown, limit: number) => {
       const text = safeText(value, limit);
       if (!text) return '';
       const forbidden = /(?:ظرفیت بهره‌برداری|ظرفیت سالن|تعداد صندلی|مساحت دقیق|ابعاد دقیق|فرمت برنامه|ژانر برنامه|ساختار قسمت|ترتیب آیتم‌ها|episode structure|programme format|program format|genre|rundown|episode sequence)/i;
       return text.split(/(?<=[.!؟؛])\\s+|\\n+/)
         .map((sentence) => sentence.trim())
-        .filter((sentence) => sentence && !forbidden.test(sentence) && (hasVisualDecorSupport(sentence) || false))
+        .filter((sentence) => sentence && !forbidden.test(sentence) && hasDecorSupport(sentence))
         .join(' ')
         .replace(/\\s{2,}/g, ' ')
         .trim();
@@ -877,7 +886,7 @@ export async function POST(request: NextRequest) {
       const text = sanitizeNarrative(value, limit);
       if (!text || copiesSourceText(text, sourceValues)) return '';
       if (options.requireDecor && !hasDecorEvidence) return '';
-      if (hasUnsupportedDecorClaim(text) && !hasVisualDecorSupport(text)) return '';
+      if (hasUnsupportedDecorClaim(text) && !hasDecorSupport(text)) return '';
       return text;
     };
     const sanitizeVisualDecorNarrative = (value: string) => value
