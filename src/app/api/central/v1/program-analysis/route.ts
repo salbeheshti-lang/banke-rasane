@@ -681,6 +681,10 @@ export async function POST(request: NextRequest) {
       googleNewsResponses: diagnosticNumber('googleNewsResponses'),
       bingCandidates: diagnosticNumber('bingCandidates'),
       googleNewsCandidates: diagnosticNumber('googleNewsCandidates'),
+      bingHtmlResponses: diagnosticNumber('bingHtmlResponses'),
+      bingHtmlCandidates: diagnosticNumber('bingHtmlCandidates'),
+      duckDuckGoResponses: diagnosticNumber('duckDuckGoResponses'),
+      duckDuckGoCandidates: diagnosticNumber('duckDuckGoCandidates'),
       publisherPagesInspected: diagnosticNumber('publisherPagesInspected'),
       publisherPagesAccepted: diagnosticNumber('publisherPagesAccepted'),
       rejectedLowTrust: diagnosticNumber('rejectedLowTrust'),
@@ -735,14 +739,14 @@ export async function POST(request: NextRequest) {
     const hasDecorEvidence = decorImageEvidence || documentaryDecorSources.length > 0;
     const discoveryWarnings: string[] = [];
     if (!documentaryDecorSources.length) {
-      const candidateCount = researchDiagnostics.bingCandidates + researchDiagnostics.googleNewsCandidates;
+      const candidateCount = researchDiagnostics.bingCandidates + researchDiagnostics.googleNewsCandidates + researchDiagnostics.bingHtmlCandidates + researchDiagnostics.duckDuckGoCandidates;
       discoveryWarnings.push('جست‌وجوی متنی: ' + candidateCount + ' نتیجه اولیه از موتورهای جست‌وجو دریافت شد؛ ' + researchDiagnostics.publisherPagesInspected + ' صفحه ناشر بررسی شد و هیچ منبع متنی معتبر و مرتبط با دکور پذیرفته نشد.');
       if (researchDiagnostics.rejectedLowTrust) discoveryWarnings.push(researchDiagnostics.rejectedLowTrust + ' نتیجه به‌دلیل دامنه نامعتبر یا کم‌اعتماد کنار گذاشته شد.');
       if (researchDiagnostics.rejectedFetch) discoveryWarnings.push(researchDiagnostics.rejectedFetch + ' صفحه به‌دلیل خطای دسترسی، پاسخ نامعتبر یا مهلت دریافت کنار گذاشته شد.');
       if (researchDiagnostics.rejectedTitleMismatch) discoveryWarnings.push(researchDiagnostics.rejectedTitleMismatch + ' صفحه به‌دلیل تطبیق نداشتن عنوان برنامه رد شد.');
       if (researchDiagnostics.rejectedNoDecorContext) discoveryWarnings.push(researchDiagnostics.rejectedNoDecorContext + ' صفحه به‌دلیل نداشتن شاهد مرتبط با استودیو، صحنه یا طراحی دکور رد شد.');
-      if (!candidateCount && !researchDiagnostics.bingResponses && !researchDiagnostics.googleNewsResponses) discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ قابل استفاده ندادند؛ Bing و Google News فید قابل پردازشی برنگرداندند.');
-      else if (!candidateCount) discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ دادند، اما نتیجه‌ای با تطبیق کافی عنوان برنامه پیدا نشد.');
+      if (!candidateCount && !researchDiagnostics.bingResponses && !researchDiagnostics.googleNewsResponses && !researchDiagnostics.bingHtmlResponses && !researchDiagnostics.duckDuckGoResponses) discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ قابل پردازشی ندادند؛ Bing RSS/HTML، Google News و DuckDuckGo در دسترس نبودند.');
+      else if (!candidateCount) discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ دادند، اما نتیجه‌ای با تطبیق کافی عنوان برنامه و زمینه دکور پیدا نشد.');
     }
     if (!decorImageEvidence) discoveryWarnings.push(researchDiagnostics.imageCandidates
       ? researchDiagnostics.imageCandidates + ' نامزد تصویر پیدا شد، اما هیچ تصویر قابل دریافت و تأییدشده‌ای به‌عنوان دکور باقی نماند.'
