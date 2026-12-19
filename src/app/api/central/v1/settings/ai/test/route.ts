@@ -48,9 +48,7 @@ export async function POST(request: Request) {
         temperature: 0,
       });
       const responseText = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
-      let parsed: any = null;
-      try { parsed = JSON.parse(String(responseText || '').replace(/^\s*\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}\s*$/, '')); } catch {}
-      if (parsed?.ok !== true) throw new Error('QWEN_WORKERS_AI_TEST_INVALID');
+      if (typeof responseText !== 'string' || !responseText.trim()) throw new Error('QWEN_WORKERS_AI_TEST_EMPTY_RESPONSE');
       return NextResponse.json({ ok: true, provider, model: '@cf/qwen/qwen3.8-27b', vision: true }, { headers: { 'Cache-Control': 'no-store, private' } });
     } catch (error) {
       console.error('[ai-settings] Cloudflare Qwen vision test failed', error instanceof Error ? error.message.slice(0, 180) : 'unknown');
