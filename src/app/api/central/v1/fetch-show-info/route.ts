@@ -1178,7 +1178,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
   const searchHints = buildDecorSearchHints(searchContext);
-  const maxCandidates = Math.min(12, Math.max(1, Number(searchContext.maxCandidates) || 12));
+  const maxCandidates = Math.min(20, Math.max(1, Number(searchContext.maxCandidates) || 20));
   const fastMode = searchContext.fastMode === true;
   const pageOnly = searchContext.pageOnly === true;
   // IMDb/Wikipedia title is authoritative; the form title is retained as a
@@ -1635,7 +1635,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             return decodeHtml(value.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
           };
           return { title: field('title'), url: field('link'), snippet: field('description') };
-        }).slice(0, 6);
+        }).slice(0, 20);
         const inspected = await Promise.all(pageCandidates.map(async candidate => {
           try {
             const pageUrl = new URL(candidate.url);
@@ -2658,7 +2658,7 @@ export async function POST(request: NextRequest) {
           fetchDecorImage(decorTitle, imdbId, {
             ...decorSearchContext,
             fastMode: true,
-            maxCandidates: 6,
+            maxCandidates: 20,
             searchTerms: requestSearchTerms,
             titleAliases,
             allowSocialSources: true,
@@ -2666,7 +2666,7 @@ export async function POST(request: NextRequest) {
         ]);
         decorResearch = researchResult;
         decor = initialDecor;
-        const remainingImageSlots = Math.max(0, 6 - (decor?.images.length || 0));
+        const remainingImageSlots = Math.max(0, 20 - (decor?.images.length || 0));
         if (remainingImageSlots > 0 && Array.isArray(decorResearch?.sources) && decorResearch.sources.length) {
           const pageImages = await fetchDecorImage(decorTitle, imdbId, {
             ...decorSearchContext,
@@ -2679,7 +2679,7 @@ export async function POST(request: NextRequest) {
             allowSocialSources: true,
           });
           const mergedImages = [...(decor?.images || []), ...(pageImages?.images || [])];
-          const uniqueImages = [...new Map(mergedImages.map((item: any) => [item.url, item])).values()].slice(0, 6);
+          const uniqueImages = [...new Map(mergedImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
           if (uniqueImages.length) decor = { ...uniqueImages[0], images: uniqueImages };
         }
       } else {
@@ -2714,7 +2714,7 @@ export async function POST(request: NextRequest) {
         decor = await fetchDecorImage(decorTitle, imdbId, {
           ...decorSearchContext,
           fastMode: false,
-          maxCandidates: 12,
+          maxCandidates: 20,
           searchTerms: requestSearchTerms,
           titleAliases,
           webResearchSources: manualProviderSources,

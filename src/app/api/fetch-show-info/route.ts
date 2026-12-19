@@ -776,7 +776,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
   const searchHints = buildDecorSearchHints(searchContext);
-  const maxCandidates = Math.min(12, Math.max(1, Number(searchContext.maxCandidates) || 12));
+  const maxCandidates = Math.min(20, Math.max(1, Number(searchContext.maxCandidates) || 20));
   const fastMode = searchContext.fastMode === true;
   const pageOnly = searchContext.pageOnly === true;
   // IMDb/Wikipedia title is authoritative; the form title is retained as a
@@ -1233,7 +1233,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             return decodeHtml(value.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
           };
           return { title: field('title'), url: field('link'), snippet: field('description') };
-        }).slice(0, 6);
+        }).slice(0, 20);
         const inspected = await Promise.all(pageCandidates.map(async candidate => {
           try {
             const pageUrl = new URL(candidate.url);
