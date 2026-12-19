@@ -1368,7 +1368,9 @@ async function fetchDecorWebResearch(title: string): Promise<{
       const seasonMatch = evidence.match(/\b(?:season|series)\s*(\d{1,2})\b/i);
       const seasonLabel = seasonMatch ? 'فصل ' + seasonMatch[1] : '';
       const year = evidence.match(/\b(?:19|20)\d{2}\b/)?.[0] || '';
-      const excerpt = [description, candidate.snippet, visible].filter(Boolean).join(' ').slice(0, 1600);
+      const decorMatch = decorContext.exec(visible);
+      const relevantExcerpt = decorMatch ? visible.slice(Math.max(0, decorMatch.index - 350), decorMatch.index + 1250) : visible.slice(0, 1250);
+      const excerpt = [description, candidate.snippet, relevantExcerpt].filter(Boolean).join(' ').slice(0, 1600);
       return {
         title: title || candidate.title,
         url: finalUrl.href,
