@@ -966,24 +966,35 @@ export async function POST(request: NextRequest) {
       ? 'تعداد فصل‌های ثبت‌شده در منبع فصل‌شناسی: ' + current.seasonPlan.seasonCount + '.'
       : 'تعداد فصل‌ها در منابع فصل‌شناسی قابل تأیید نبود.';
     const seasonStrategyNote = current.seasonPlan.strategy === 'long_running_timeline'
-      ? 'برنامه طولانی‌مدت تشخیص داده شد؛ روند تغییرات با دوره‌های نماینده بررسی و دکور آخرین فصل جداگانه تحلیل شده است.'
+      ? 'برنامه طولانی‌مدت تشخیص داده شد؛ محدوده بررسی شامل دوره‌های نماینده برای روند تغییرات و دکور آخرین فصل است.'
       : current.seasonPlan.strategy === 'latest_two_seasons'
-        ? 'برای برنامه چندفصلی، حداکثر دو فصل آخر مبنای بررسی قرار گرفته‌اند.'
+        ? 'محدوده بررسی برای برنامه چندفصلی، دو فصل آخر است؛ هر فصل فقط در صورت وجود شاهد قابل انتساب تحلیل می‌شود.'
         : current.seasonPlan.strategy === 'single_season'
           ? 'برنامه در منبع فصل‌شناسی یک فصل ثبت‌شده دارد.'
           : 'تعداد فصل‌ها از منبع فصل‌شناسی قابل تأیید نبود؛ از نسبت‌دادن فصل یا تاریخ نامطمئن خودداری شد.';
+    const expectedSeasonLabels = current.seasonPlan.strategy === 'long_running_timeline'
+      ? current.seasonPlan.trendSeasons : current.seasonPlan.analyzedSeasons;
+    const observedSeasonLabels = [...webImages.map((item: any) => item.seasonLabel), ...webResearchSources.map((item: any) => item.seasonLabel)].filter(Boolean);
+    const seasonNumber = (label: string) => Number(String(label).match(/\\d{1,2}/)?.[0] || 0);
+    const observedSeasonNumbers = new Set(observedSeasonLabels.map((label: string) => seasonNumber(label)).filter((value: number) => value > 0));
+    const coveredSeasons = expectedSeasonLabels.filter((label: string) => observedSeasonNumbers.has(seasonNumber(label)));
+    const missingSeasons = expectedSeasonLabels.filter((label: string) => !observedSeasonNumbers.has(seasonNumber(label)));
+    const seasonCoverageNote = expectedSeasonLabels.length
+      ? 'فصل‌های هدف: ' + expectedSeasonLabels.join('، ') + '. شواهد وبِ قابل انتساب به فصل: ' + (coveredSeasons.length ? coveredSeasons.join('، ') : 'هیچ‌کدام به‌طور صریح تأیید نشد') + '.'
+      : 'برچسب فصل برای شواهد وب قابل تأیید نبود.';
     const sourceEvidenceNote = webResearchSources.length
       ? 'منابع متنی وب بررسی‌شده: ' + webResearchSources.map((item: any) => item.title).join('، ') + '.'
       : 'منبع متنی وب مستقلی برای روند فصل‌ها یا جزئیات طراحی صحنه پیدا نشد.';
     const visualEvidenceNote = decorImageAssessments.length
       ? 'تصاویر وب شاهد برای ارزیابی دکور: ' + decorImageAssessments.map((item: any) => 'شماره ' + item.imageNumber + ' (صفحه ناشر: ' + (webImages[item.imageNumber - 1]?.sourceUrl || 'نامشخص') + ')').join('، ') + '.'
       : 'تصویر قابل اتکای دکور از وب تأیید نشد؛ ویژگی‌های بصری فقط در صورت تصریح منبع متنی گزارش شده‌اند.';
-    const productionAssessment = [registeredDecorSummary, seasonCountNote, seasonStrategyNote, sourceEvidenceNote, visualEvidenceNote, modelProductionAssessment].filter(Boolean).join('\n\n');
+    const productionAssessment = [registeredDecorSummary, seasonCountNote, seasonStrategyNote, seasonCoverageNote, sourceEvidenceNote, visualEvidenceNote, modelProductionAssessment].filter(Boolean).join('\n\n');
     // The assistant is a field-completion tool only; free-form programme recommendations are intentionally disabled.
     const recommendations: string[] = [];
     const warnings = [
       ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 400), current as Record<string, unknown>)).filter(Boolean) : []),
       ...(!decorImageEvidence && webResearchSources.length ? ['تصویر قابل اتکای دکور از وب پیدا نشد؛ ویژگی‌های صرفاً بصری بدون شاهد تصویری پیشنهاد نمی‌شوند.'] : []),
+      ...(missingSeasons.length ? ['برای همه فصل‌های هدف، تصویر یا منبع وبِ قابل انتساب پیدا نشد: ' + missingSeasons.join('، ') + '. روند تغییرات برای این فصل‌ها قطعی نیست.'] : []),
       ...decorImageWarnings,
       ...(nonPersianOutputRecovered ? ['بخش‌های غیر فارسی پاسخ مدل حذف شدند؛ برای دریافت نسخه کامل‌تر می‌توانید تحلیل را دوباره اجرا کنید.'] : []),
     ].slice(0, 8);
