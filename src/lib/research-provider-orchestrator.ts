@@ -84,7 +84,7 @@ async function callTavily(apiKey: string, query: string, includeDomains: string[
  * and specialist-source crawling in the fetch-show-info route.
  */
 export async function searchResearchSources(db: ResearchDatabase, query: string): Promise<ResearchSearchResult> {
-  const cleanQuery = String(query || '').replace(/\\s+/g, ' ').trim().slice(0, 420);
+  const cleanQuery = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 420);
   if (!cleanQuery) return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
@@ -104,7 +104,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
     try { items = await callTavily(tavilyKey, cleanQuery); provider = items.length ? 'tavily' : 'none'; }
     catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      providerErrors.push(message.match(/TAVILY_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
+      providerErrors.push(message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
       console.warn('[research-search] Tavily unavailable', providerErrors[providerErrors.length - 1]);
     }
   } else quotaBlocked.push('tavily');
@@ -263,7 +263,7 @@ export async function searchDecorResearchSources(
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
     try {
       const value = JSON.parse(cached.response_json) as ResearchSearchResult;
-      return { ...value, items: (Array.isArray(value.items) ? value.items : []).filter((item: any) => { try { const host = new URL(String(item.url || '')).hostname.toLowerCase().replace(/^www\\./, ''); return host !== 'instagram.com' && !host.endsWith('.instagram.com') && host !== 'facebook.com' && !host.endsWith('.facebook.com'); } catch { return false; } }), cached: true };
+      return { ...value, items: (Array.isArray(value.items) ? value.items : []).filter((item: any) => { try { const host = new URL(String(item.url || '')).hostname.toLowerCase().replace(/^www\./, ''); return host !== 'instagram.com' && !host.endsWith('.instagram.com') && host !== 'facebook.com' && !host.endsWith('.facebook.com'); } catch { return false; } }), cached: true };
     } catch { /* discard malformed cache row */ }
   }
 
@@ -294,7 +294,7 @@ export async function searchDecorResearchSources(
       providerErrors.push(message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
       continue;
     }
-    for (const item of outcome.value) { let host = ''; try { host = new URL(item.url).hostname.toLowerCase().replace(/^www\\./, ''); } catch { continue; } if (host === 'instagram.com' || host.endsWith('.instagram.com') || host === 'facebook.com' || host.endsWith('.facebook.com')) continue; if (!items.some(existing => existing.url === item.url)) items.push(item); }
+    for (const item of outcome.value) { let host = ''; try { host = new URL(item.url).hostname.toLowerCase().replace(/^www\./, ''); } catch { continue; } if (host === 'instagram.com' || host.endsWith('.instagram.com') || host === 'facebook.com' || host.endsWith('.facebook.com')) continue; if (!items.some(existing => existing.url === item.url)) items.push(item); }
   }
   const result: ResearchSearchResult = {
     items: items.slice(0, 4),
