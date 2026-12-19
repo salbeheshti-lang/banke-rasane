@@ -8174,12 +8174,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>بررسی تصاویر پیش از ورود به گالری دکور</div>
           <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>هیچ نامزد پژوهشی یا تصویر نامطمئنی بدون بررسی وارد گالری دکور نمی‌شود.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {pendingCandidates.map((candidate, candidateIndex) => (
+            {pendingCandidates.map((candidate) => (
               <div key={candidate.url} className="rounded-lg p-2 flex gap-3 items-center" style={{ background: 'rgba(0,0,0,0.18)' }}>
                 <img src={resolveMediaReference(candidate.mediaRef || candidate.url)} alt="نامزد تصویر" className="w-20 h-16 rounded-lg object-cover shrink-0" />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="text-xs font-bold" style={{ color: candidate.status === 'decor' ? '#6ee7b7' : '#fcdba5' }}>{candidate.label || 'نیازمند بررسی'}</div>
-                  <p className="text-[11px] font-bold" style={{ color: '#99f6e4' }}>شماره پیشنهادی در گالری دکور: {(images.length + candidateIndex + 1).toLocaleString('fa-IR')}</p>
+                  <p className="text-[11px] font-bold" style={{ color: '#99f6e4' }}>شماره پیشنهادی در گالری دکور: {(images.length + 1).toLocaleString('fa-IR')}</p>
                   {candidate.candidateType === 'poster' && <p className="text-[11px] font-bold" style={{ color: '#fcdba5' }}>این نتیجه احتمالاً پوستر یا تصویر تبلیغاتی برنامه است؛ در صورت تناسب می‌توانید آن را دستی به گالری دکور اضافه کنید.</p>}
                   {candidate.searchSection && <p className="text-[11px]" style={{ color: 'rgba(244,255,255,0.76)' }}>بخش پیشنهادی تصویر: {decorSectionLabels[candidate.searchSection] || 'نمای کلی دکور'}</p>}
                   {candidate.sourceDescription && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>شرح منبع: {candidate.sourceDescription}</p>}
@@ -8194,7 +8194,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                         <span className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#fcdba5' }}>مجوز نامشخص؛ بازنشر عمومی ممنوع</span>
                         {allowInternalArchiveApproval && candidate.status !== 'approved_internal' && (
                           <button type="button" onClick={() => approveInternalArchiveCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.22)', color: '#ffe4f1' }}>
-                            {checkingCandidate === candidate.url ? 'در حال ثبت…' : candidate.status === 'program' ? 'تأیید مدیر؛ افزودن پوستر به دکور (آرشیو داخلی)' : 'تأیید مدیر و ثبت داخلی · تصویر شماره ' + (images.length + candidateIndex + 1).toLocaleString('fa-IR')}
+                            {checkingCandidate === candidate.url ? 'در حال ثبت…' : candidate.status === 'program' ? 'تأیید مدیر؛ افزودن پوستر به دکور (آرشیو داخلی)' : 'تأیید مدیر و ثبت داخلی · تصویر شماره ' + (images.length + 1).toLocaleString('fa-IR')}
                           </button>
                         )}
                       </>
@@ -8208,12 +8208,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                     )}
                     {candidate.discovered && candidate.licenseStatus === 'reusable' && candidate.status !== 'decor' && (
                       <button type="button" onClick={() => approveDiscoveredDecorCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>
-                        {checkingCandidate === candidate.url ? 'در حال افزودن…' : candidate.status === 'program' ? 'تأیید پوستر و افزودن به دکور' : 'تأیید و افزودن به دکور · تصویر شماره ' + (images.length + candidateIndex + 1).toLocaleString('fa-IR')}
+                        {checkingCandidate === candidate.url ? 'در حال افزودن…' : candidate.status === 'program' ? 'تأیید پوستر و افزودن به دکور' : 'تأیید و افزودن به دکور · تصویر شماره ' + (images.length + 1).toLocaleString('fa-IR')}
                       </button>
                     )}
                     {candidate.mediaRef && candidate.status !== 'decor' && !candidate.discovered && (
                       <button type="button" onClick={() => approveUncertainDecorCandidate(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>
-                        {candidate.status === 'program' ? 'تأیید پوستر و افزودن به دکور' : 'تأیید دستی به‌عنوان دکور · تصویر شماره ' + (images.length + candidateIndex + 1).toLocaleString('fa-IR')}
+                        {candidate.status === 'program' ? 'تأیید پوستر و افزودن به دکور' : 'تأیید دستی به‌عنوان دکور · تصویر شماره ' + (images.length + 1).toLocaleString('fa-IR')}
                       </button>
                     )}
                     <button type="button" onClick={() => setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url))} className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#ffd7df' }}>رد نامزد</button>
