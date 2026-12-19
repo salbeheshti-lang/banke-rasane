@@ -894,7 +894,7 @@ export async function POST(request: NextRequest) {
           ? [...new Set<number>(proposal.imageNumbers.map((value: unknown) => Number(value)).filter((value: number) => Number.isSafeInteger(value) && acceptedImageNumbers.has(value)))].slice(0, 8)
           : [];
         const confidence = ['high', 'medium', 'low'].includes(proposal.confidence) ? proposal.confidence : 'low';
-        const label = FIELDS.find(([key]) => key === proposal.field)?.[1] || proposal.field;
+        const label = (DECOR_FIELD_LABELS as Record<string, string>)[proposal.field] || proposal.field;
         const isDecorProposal = DECOR_FIELDS.includes(proposal.field);
         let inspirationBacked = false;
         if (!proposedValue || !evidence || !rationale || (!sourceUrls.length && !(isDecorProposal && imageNumbers.length))) return [];
