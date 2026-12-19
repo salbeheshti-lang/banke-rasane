@@ -1303,6 +1303,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'مدل نتوانست از اطلاعات فعلی تحلیل مستدل و قابل استفاده‌ای ارائه کند؛ اطلاعات برنامه تغییر نکرد.' }, { status: 422 });
     }
     const suggestions = Object.fromEntries(fieldReviews.filter(item => item.suggestion).map(item => [item.field, item.suggestion]));
+    const totalUsage = mergeAIUsage(decorImageResult.usage, modelExecution.result?.usage);
+    const totalModelCalls = (decorImageResult.modelCalls || 0) + 1;
     return NextResponse.json({
       analysisAvailable: true,
       provider: modelExecution.provider,
@@ -1313,12 +1315,15 @@ export async function POST(request: NextRequest) {
       suggestions,
       warnings: modelExecution.providerWarning ? [...warnings, modelExecution.providerWarning] : warnings,
       providerWarning: modelExecution.providerWarning || '',
-      usage: modelExecution.result?.usage ? {
-        promptTokens: Number(modelExecution.result.usage.prompt_tokens || 0),
-        completionTokens: Number(modelExecution.result.usage.completion_tokens || 0),
-        totalTokens: Number(modelExecution.result.usage.total_tokens || 0),
-        cachedPromptTokens: Number(modelExecution.result.usage.prompt_tokens_details?.cached_tokens || modelExecution.result.usage.prompt_cache_hit_tokens || 0),
-      } : null,
+      usage: {
+        promptTokens: Number(totalUsage?.prompt_tokens || 0),
+        completionTokens: Number(totalUsage?.completion_tokens || 0),
+        totalTokens: Number(totalUsage?.total_tokens || 0),
+        usageAvailable: !!totalUsage,
+        visionCalls: Number(decorImageResult.modelCalls || 0),
+        synthesisCalls: 1,
+        totalCalls: totalModelCalls,
+      },
       note: 'پیشنهادها فقط برای فیلدهای خالی دکور و بر پایه شواهد تصویری قابل مشاهده‌اند؛ هیچ فیلدی خودکار تغییر نکرده و اعمال پیشنهادها نیازمند تأیید مدیر یا ادمین است. هیچ فیلدی خودکار تغییر نکرده و اعمال پیشنهادها نیازمند انتخاب و تأیید مدیر یا ادمین است.',
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
