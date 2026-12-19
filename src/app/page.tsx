@@ -6303,7 +6303,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     if (!programAnalysisPreview?.fullText.trim()) return;
     const productionAssessment = String(programAnalysisPreview.productionAssessment || '').trim();
     const summaryCandidate = productionAssessment.split(/(?<=[.!؟])\s+|\n+/).map((part) => part.trim()).filter(Boolean).slice(0, 2).join(' ').slice(0, 650);
-    const decorDetailText = [productionAssessment, ...(programAnalysisPreview.sources || []).length ? ['منابع بررسی‌شده:', ...programAnalysisPreview.sources.map((item: any) => (item.title || 'منبع') + (item.url ? '\n' + item.url : ''))] : []].filter(Boolean).join('\n\n');
+    const decorDetailText = [productionAssessment, ...((programAnalysisPreview.sources || []).length ? ['منابع بررسی‌شده:', ...programAnalysisPreview.sources.map((item: any) => (item.title || 'منبع') + (item.url ? '\n' + item.url : ''))] : [])].filter(Boolean).join('\n\n');
     setForm(current => ({
       ...current,
       programAnalysis: programAnalysisPreview.fullText,
@@ -6797,7 +6797,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             value={normalizePersianDisplay(form.descriptionFa || '')}
             onChange={(e) => setForm({ ...form, descriptionFa: e.target.value })}
             placeholder="توضیحات فارسی دربارهٔ برنامه — چه برنامه‌ای است، چه محتوایی دارد..."
-            rows={3}
+            rows={5}
             style={{
               width: '100%',
               padding: '12px 16px',
