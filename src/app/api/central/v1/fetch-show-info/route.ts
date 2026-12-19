@@ -2859,7 +2859,7 @@ export async function POST(request: NextRequest) {
           },
         };
       }
-{
+      if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
         info.decorImageDescription = decor.description;
