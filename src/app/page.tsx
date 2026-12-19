@@ -7147,7 +7147,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
   type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string; searchSection?: string; candidateType?: 'poster' | 'decor' };
-  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, 20) : []);
+  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, 20));
   const [checkingCandidate, setCheckingCandidate] = useState('');
   const autoReviewedCandidates = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -7155,18 +7155,18 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const imagesRef = useRef<string[]>(images);
   // eslint-disable-next-line react-hooks/refs -- Async FileReader callbacks need the latest render's image list.
   imagesRef.current = images;
-  const MAX_IMAGES = 8;
+  const MAX_IMAGES = imageKind === 'program' ? 9 : 8;
   const decorSectionLabels: Record<string, string> = {
     overview: 'نمای کلی دکور', layout: 'چیدمان و جانمایی', furniture: 'مبلمان و عناصر',
     lighting: 'نورپردازی و نمایشگرها', stage: 'صحنه و سکوی اجرا', audience: 'جایگاه تماشاگران', other: 'سایر جزئیات',
   };
 
   useEffect(() => {
-    if (imageKind !== 'decor' || !discoveredCandidates.length) return;
+    if (!discoveredCandidates.length) return;
     setPendingCandidates((previous) => {
       const known = new Set(previous.map((item) => item.url));
       const incoming = discoveredCandidates
-        .filter((item) => !known.has(item.url))
+        .filter((item) => (imageKind !== 'program' || item.candidateType === 'poster') && !known.has(item.url))
         .map((item) => ({
           ...item,
           sourceDescription: item.description,
@@ -7253,6 +7253,73 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       : [...decorSearchTerms, term].slice(0, 8);
     setDecorSearchTerms(next);
     setDecorSearchQuery([showName, ...next].filter(Boolean).join(' '));
+  };
+
+  const searchProgramPosters = async () => {
+    if (imageKind !== 'program' || searchingDecor || !showName.trim()) return;
+    setSearchingDecor(true);
+    try {
+      const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ mode: 'posterResearch', showName, imdbUrl }),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload.error) throw new Error(payload.error || 'جست‌وجوی پیشنهادهای کاور ناموفق بود');
+      const candidates = Array.isArray(payload?.info?.posterCandidates) ? payload.info.posterCandidates : [];
+      const valid = candidates.filter((item: any) => item?.candidateType === 'poster' && typeof item.url === 'string' && /^https:\/\//i.test(item.url))
+        .slice(0, 20).map((item: any) => ({
+          url: item.url, sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+          sourceDescription: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+          description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+          candidateType: 'poster' as const, discovered: true, status: 'pending', label: 'پیشنهاد کاور',
+          licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
+          license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
+        }));
+      if (!valid.length) {
+        showToast('برای این برنامه پیشنهاد کاور قابل تطبیق پیدا نشد؛ عنوان یا شناسه IMDb را بررسی کنید.');
+        return;
+      }
+      setPendingCandidates((previous) => {
+        const known = new Set(previous.map((item) => item.url));
+        return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 20);
+      });
+      showToast(valid.length.toLocaleString('fa-IR') + ' پیشنهاد کاور پیدا شد؛ کاور فعلی تغییر نکرده است.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'جست‌وجوی پیشنهادهای کاور ناموفق بود.');
+    } finally { setSearchingDecor(false); }
+  };
+
+  const addPosterCandidate = async (candidate: PendingDecorCandidate) => {
+    if (imageKind !== 'program' || importingUrl || checkingCandidate) return;
+    if (images.length >= MAX_IMAGES) {
+      showToast('گالری کاور ظرفیتش تکمیل شده است؛ حداکثر یک کاور فعلی و ۸ تصویر افزوده‌شده نگهداری می‌شود.');
+      return;
+    }
+    if (images.includes(candidate.url)) {
+      setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
+      showToast('این تصویر از قبل در گالری کاور وجود دارد.');
+      return;
+    }
+    setCheckingCandidate(candidate.url);
+    try {
+      const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ url: candidate.url }),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      const mediaUrl = typeof payload?.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl) ? payload.mediaUrl : '';
+      const dataUrl = typeof payload?.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
+      const imageReference = mediaUrl || dataUrl;
+      if (!response.ok || !imageReference) throw new Error(payload.error || 'ذخیره تصویر پیشنهادی ناموفق بود');
+      onChange([...images, imageReference]);
+      setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
+      showToast('تصویر تأییدشده به گالری کاور اضافه و در فضای رسانه ذخیره شد.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'ذخیره تصویر پیشنهادی ناموفق بود.');
+    } finally { setCheckingCandidate(''); }
   };
 
   const addUrl = async () => {
@@ -7745,7 +7812,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         <h4 className="font-bold" style={{ color: '#f0fdf4' }}>
           🖼 {title}
           <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-            ({images.length.toLocaleString('fa-IR')} از ۸ تصویر تأییدشده · {pendingCandidates.length.toLocaleString('fa-IR')} از ۲۰ نامزد در صف بررسی)
+            ({imageKind === 'program' ? (images.length.toLocaleString('fa-IR') + ' از ۹ تصویر؛ کاور فعلی + حداکثر ۸ تصویر افزوده‌شده') : (images.length.toLocaleString('fa-IR') + ' از ۸ تصویر تأییدشده')} · {pendingCandidates.length.toLocaleString('fa-IR')} از ۲۰ نامزد در صف بررسی)
           </span>
         </h4>
         {showLogoPicker && images.length > 0 && (
@@ -7784,6 +7851,15 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         </div>
       )}
 
+      {imageKind === 'program' && (
+        <div className="mb-3 rounded-xl p-3 space-y-2" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
+          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>پیشنهاد خودکار کاور و پوستر</div>
+          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>کاور فعلی حفظ می‌شود. تا ۲۰ گزینهٔ دیگر جست‌وجو می‌شود و شما می‌توانید حداکثر ۸ تصویر را جداگانه به گالری اضافه کنید؛ هیچ پیشنهادی خودکار ذخیره یا جایگزین کاور نمی‌شود.</p>
+          <button type="button" onClick={searchProgramPosters} disabled={searchingDecor || !showName.trim()} className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>
+            {searchingDecor ? 'در حال جست‌وجوی حداکثر ۲۰ گزینه…' : '🔎 جست‌وجوی ۲۰ پیشنهاد کاور'}
+          </button>
+        </div>
+      )}
       {/* URL input + file upload */}
       <div className="flex gap-2 mb-3">
         <input
@@ -7899,6 +7975,30 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                       </button>
                     )}
                     <button type="button" onClick={() => setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url))} className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#ffd7df' }}>رد نامزد</button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {imageKind === 'program' && pendingCandidates.length > 0 && (
+        <div className="mb-4 rounded-xl p-3 space-y-3" style={{ background: 'rgba(211,142,175,0.10)', border: '1px solid rgba(211,142,175,0.35)' }}>
+          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>پیشنهادهای کاور؛ انتخاب و ذخیره با تأیید شما</div>
+          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>گزینه‌های این فهرست هنوز ذخیره نشده‌اند. افزودن هر تصویر، آن را به حافظه رسانه منتقل می‌کند؛ کاور فعلی در جای خود باقی می‌ماند.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {pendingCandidates.filter((candidate) => candidate.candidateType === 'poster').map((candidate) => (
+              <div key={candidate.url} className="rounded-lg p-2 flex gap-3 items-center" style={{ background: 'rgba(0,0,0,0.18)' }}>
+                <img src={resolveMediaReference(candidate.url)} alt="پیشنهاد کاور برنامه" className="w-20 h-16 rounded-lg object-cover shrink-0" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="text-xs font-bold" style={{ color: '#fcdba5' }}>پیشنهاد کاور · ذخیره‌نشده</div>
+                  {candidate.sourceDescription && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>{candidate.sourceDescription}</p>}
+                  {candidate.sourceUrl && <a href={candidate.sourceUrl} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#a7f3d0' }}>مشاهده صفحه منبع</a>}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => void addPosterCandidate(candidate)} disabled={!!checkingCandidate || images.length >= MAX_IMAGES} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>
+                      {checkingCandidate === candidate.url ? 'در حال ذخیره…' : 'تأیید و ذخیره در گالری'}
+                    </button>
+                    <button type="button" onClick={() => setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url))} className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#ffd7df' }}>رد پیشنهاد</button>
                   </div>
                 </div>
               </div>
