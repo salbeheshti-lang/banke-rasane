@@ -13,7 +13,7 @@ export type ResearchSearchResult = {
 };
 
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
-const PROVIDER_LIMITS: Record<string, number> = { tavily: 30, tavily_decor: 40, tavily_decor_images: 30, serper: 40, decor_image_sources: 40 };
+const PROVIDER_LIMITS: Record<string, number> = { tavily: 30, tavily_decor: 40, tavily_decor_images: 30 };
 
 function getResearchEnv(): Record<string, unknown> {
   let cloudflareEnv: Record<string, unknown> = {};
@@ -61,11 +61,11 @@ async function reserveDailyCall(db: ResearchDatabase, provider: string, now: num
   return !!row;
 }
 
-async function callTavily(apiKey: string, query: string, includeDomains: string[] = []): Promise<ResearchSearchItem[]> {
+async function callTavily(apiKey: string, query: string, includeDomains: string[] = [], excludeDomains: string[] = []): Promise<ResearchSearchItem[]> {
   const response = await fetch('https://api.tavily.com/search', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ api_key: apiKey, query, topic: 'general', search_depth: 'basic', max_results: 8, include_answer: false, include_raw_content: false, ...(includeDomains.length ? { include_domains: includeDomains } : {}) }),
+    body: JSON.stringify({ api_key: apiKey, query, topic: 'general', search_depth: 'basic', max_results: 8, include_answer: false, include_raw_content: false, ...(includeDomains.length ? { include_domains: includeDomains } : {}), ...(excludeDomains.length ? { exclude_domains: excludeDomains } : {}) }),
     signal: AbortSignal.timeout(9000),
     cache: 'no-store',
   });
@@ -79,100 +79,46 @@ async function callTavily(apiKey: string, query: string, includeDomains: string[
   });
 }
 
-async function callSerper(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
-  const response = await fetch('https://google.serper.dev/search', {
-    method: 'POST',
-    headers: { 'X-API-KEY': apiKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ q: query, num: 8, gl: 'us', hl: 'en' }),
-    signal: AbortSignal.timeout(9000),
-    cache: 'no-store',
-  });
-  if (!response.ok) throw new Error('SERPER_HTTP_' + response.status);
-  const payload = await response.json() as any;
-  return (Array.isArray(payload?.organic) ? payload.organic : []).flatMap((item: any) => {
-    const url = String(item?.link || '').trim();
-    const title = String(item?.title || '').trim();
-    if (!/^https:\/\//i.test(url) || !title) return [];
-    return [{ title, url, snippet: String(item?.snippet || '').slice(0, 1800), provider: 'serper' }];
-  });
-}
-
 /**
- * One paid search call per lookup by default: Tavily is primary; Serper is only
- * attempted when Tavily fails or returns too few usable results. D1 cache and
- * atomic daily counters are shared across Worker isolates and app instances.
+ * General research uses Tavily only. Decor web discovery is handled by Bing
+ * and specialist-source crawling in the fetch-show-info route.
  */
 export async function searchResearchSources(db: ResearchDatabase, query: string): Promise<ResearchSearchResult> {
-  const cleanQuery = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 420);
+  const cleanQuery = String(query || '').replace(/\\s+/g, ' ').trim().slice(0, 420);
   if (!cleanQuery) return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
   const cacheKey = await hashQuery(cleanQuery);
-  const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
-    .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
+  const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
-    try {
-      const value = JSON.parse(cached.response_json) as ResearchSearchResult;
-      const cachedProvider = String(value.provider || '');
-      const inferredConfigured = cachedProvider === 'serper' ? ['serper'] : cachedProvider.includes('tavily') ? ['tavily', ...(cachedProvider.includes('serper') ? ['serper'] : [])] : [];
-      return { ...value, cached: true, configuredProviders: Array.isArray(value.configuredProviders) ? value.configuredProviders : inferredConfigured, providerErrors: Array.isArray(value.providerErrors) ? value.providerErrors : [] };
-    } catch { /* discard malformed cache row */ }
+    try { const value = JSON.parse(cached.response_json) as ResearchSearchResult; return { ...value, cached: true, configuredProviders: Array.isArray(value.configuredProviders) ? value.configuredProviders : (value.provider === 'tavily' ? ['tavily'] : []), providerErrors: Array.isArray(value.providerErrors) ? value.providerErrors : [] }; }
+    catch { /* discard malformed cache row */ }
   }
-
-  const env = getResearchEnv();
-  const tavilyKey = readKey(env, ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
-  const serperKey = readKey(env, ['SERPER_API_KEY', 'SERPER_SEARCH_API_KEY']);
+  const tavilyKey = readKey(getResearchEnv(), ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
   const quotaBlocked: string[] = [];
-  const configuredProviders = [ ...(tavilyKey ? ['tavily'] : []), ...(serperKey ? ['serper'] : []) ];
   const providerErrors: string[] = [];
   let items: ResearchSearchItem[] = [];
   let provider = 'none';
-  let fallbackUsed = false;
-
-  if (tavilyKey) {
-    if (await reserveDailyCall(db, 'tavily', now)) {
-      try { items = await callTavily(tavilyKey, cleanQuery); provider = 'tavily'; }
-      catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        const code = message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED');
-        providerErrors.push(code);
-        console.warn('[research-search] Tavily unavailable', code);
-      }
-    } else quotaBlocked.push('tavily');
-  }
-
-  if (items.length < 3 && serperKey) {
-    if (await reserveDailyCall(db, 'serper', now)) {
-      fallbackUsed = provider !== 'none';
-      try {
-        const fallbackItems = await callSerper(serperKey, cleanQuery);
-        if (fallbackItems.length > items.length) items = fallbackItems;
-        provider = items.length ? (fallbackUsed ? 'tavily+serper-fallback' : 'serper') : provider;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        const code = message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED');
-        providerErrors.push(code);
-        console.warn('[research-search] Serper fallback unavailable', code);
-      }
-    } else quotaBlocked.push('serper');
-  }
-
-  const result: ResearchSearchResult = { items: items.slice(0, 12), provider, cached: false, fallbackUsed, quotaBlocked, configuredProviders, providerErrors };
-  if (provider !== 'none' || items.length > 0) {
-    await db.prepare(`INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json,
-        expires_at = excluded.expires_at, created_at = excluded.created_at`)
-      .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
+  if (!tavilyKey) providerErrors.push('TAVILY_NOT_CONFIGURED');
+  else if (await reserveDailyCall(db, 'tavily', now)) {
+    try { items = await callTavily(tavilyKey, cleanQuery); provider = items.length ? 'tavily' : 'none'; }
+    catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      providerErrors.push(message.match(/TAVILY_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
+      console.warn('[research-search] Tavily unavailable', providerErrors[providerErrors.length - 1]);
+    }
+  } else quotaBlocked.push('tavily');
+  const result: ResearchSearchResult = { items: items.slice(0, 12), provider, cached: false, fallbackUsed: false, quotaBlocked, configuredProviders: tavilyKey ? ['tavily'] : [], providerErrors };
+  if (provider !== 'none' || items.length) {
+    await db.prepare(`INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at`).bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
   }
   return result;
 }
 
-
 /**
  * Decor-only Tavily search. It intentionally reads ONLY TAVILY_DECOR_API_KEY,
  * uses its own D1 cache namespace and daily counter, and never falls back to
- * the general programme-research key or Serper.
+ * the general programme-research key.
  */
 
 export type TavilyUsageScope = {
@@ -300,38 +246,6 @@ export async function searchDecorImagesWithTavily(db: ResearchDatabase, query: s
   }
 }
 
-/** Route one: Serper image search for design publishers and public social pages. */
-export async function searchDecorImagesWithSerper(db: ResearchDatabase, query: string): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string }> {
-  const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 420);
-  if (!clean) return { items: [], configured: false, cached: false };
-  await ensureResearchTables(db);
-  const apiKey = readKey(getResearchEnv(), ['DECOR_IMAGE_SOURCES_API_KEY']);
-  if (!apiKey) return { items: [], configured: false, cached: false, error: 'DECOR_IMAGE_SOURCES_NOT_CONFIGURED' };
-  const now = Math.floor(Date.now() / 1000);
-  const cacheKey = await hashQuery('decor-images-serper::' + clean);
-  const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
-  if (cached?.response_json && Number(cached.expires_at || 0) > now) { try { return { ...(JSON.parse(cached.response_json) as any), cached: true }; } catch { /* refresh malformed cache */ } }
-  if (!await reserveDailyCall(db, 'decor_image_sources', now)) return { items: [], configured: true, cached: false, error: 'DECOR_IMAGE_SOURCES_DAILY_LIMIT' };
-  try {
-    const response = await fetch('https://google.serper.dev/images', { method: 'POST', headers: { 'X-API-KEY': apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ q: clean + ' (site:newscaststudio.com OR site:ddgtv.com OR site:tvs.com.tr OR site:setheasterdesign.com OR site:michaelgilldesigns.com OR site:jackmorton.com OR site:fenhagendesign.com OR site:studiozier.com OR site:mediastyles.de OR site:scottfleary.com OR site:behance.net OR site:pinterest.com OR site:instagram.com OR site:facebook.com)', num: 20, gl: 'us', hl: 'en' }), signal: AbortSignal.timeout(12000), cache: 'no-store' });
-    if (!response.ok) throw new Error('SERPER_IMAGES_HTTP_' + response.status);
-    const payload = await response.json() as any;
-    const items = (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
-      const url = String(item?.imageUrl || '').trim(), sourceUrl = String(item?.link || '').trim();
-      if (!/^https:\/\//i.test(url) || !/^https:\/\//i.test(sourceUrl)) return [];
-      return [{ url, sourceUrl, description: String([item?.title, item?.source, item?.snippet].filter(Boolean).join(' — ')).slice(0, 1200), provider: 'serper-images' }];
-    }).slice(0, 20);
-    const result = { items, configured: true, cached: false };
-    await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at').bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
-    return result;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const code = message.match(/SERPER_IMAGES_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_IMAGES_TIMEOUT' : 'SERPER_IMAGES_REQUEST_FAILED');
-    console.warn('[decor-images] Serper image search unavailable', code);
-    return { items: [], configured: true, cached: false, error: code };
-  }
-}
-
 export async function searchDecorResearchSources(
   db: ResearchDatabase,
   generalQuery: string,
@@ -366,7 +280,7 @@ export async function searchDecorResearchSources(
   const providerErrors: string[] = [];
   const jobs: Array<Promise<ResearchSearchItem[]>> = [];
   const generalReserved = !!cleanGeneral && await reserveDailyCall(db, 'tavily_decor', now);
-  if (cleanGeneral && generalReserved) jobs.push(callTavily(apiKey, cleanGeneral));
+  if (cleanGeneral && generalReserved) jobs.push(callTavily(apiKey, cleanGeneral, [], ['instagram.com', 'facebook.com']));
   else if (cleanGeneral) quotaBlocked.push('tavily_decor_general');
 
   // Social platforms are not queried as text sources.
@@ -380,7 +294,7 @@ export async function searchDecorResearchSources(
       providerErrors.push(message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
       continue;
     }
-    for (const item of outcome.value) if (!items.some(existing => existing.url === item.url)) items.push(item);
+    for (const item of outcome.value) { let host = ''; try { host = new URL(item.url).hostname.toLowerCase().replace(/^www\\./, ''); } catch { continue; } if (host === 'instagram.com' || host.endsWith('.instagram.com') || host === 'facebook.com' || host.endsWith('.facebook.com')) continue; if (!items.some(existing => existing.url === item.url)) items.push(item); }
   }
   const result: ResearchSearchResult = {
     items: items.slice(0, 4),
