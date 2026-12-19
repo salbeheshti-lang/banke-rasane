@@ -387,7 +387,11 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
       const answer = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       return answer;
-    } catch (error) { lastError = error; }
+    } catch (error) {
+      lastError = error;
+      const detail = error instanceof Error ? error.message : String(error || '');
+      if (/HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail) && provider.endsWith('workers-ai')) break;
+    }
   }
   throw lastError instanceof Error ? lastError : new Error('AI_DECOR_CLASSIFICATION_FAILED');
 }
@@ -1244,9 +1248,6 @@ export async function POST(request: NextRequest) {
       cleanNarrative(parsed?.productionAssessment, 1400, { requireDecor: true }),
       current as Record<string, unknown>,
     ));
-    const registeredDecorValues = DECOR_FIELDS
-      .map((field) => ({ field, value: safeText(current[field], 1600) }))
-      .filter((item) => item.value);
     const registeredDecorSummary = '';
     const visualEvidenceNote = decorImageAssessments.length
       ? 'تصاویر شاهد برای ارزیابی دکور: ' + decorImageAssessments.map((item: any) => 'شماره ' + item.imageNumber + (item.evidenceOrigin === 'externally-documented' ? ' (دارای تطبیق منبع مستند)' : ' (تصویر گالری؛ ویژگی‌های بصری تحلیل شده‌اند اما تعلق به برنامه مستقلاً تأیید نشده است)')).join('، ') + '.'
