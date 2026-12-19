@@ -602,8 +602,9 @@ export async function POST(request: NextRequest) {
         { headers: { 'Cache-Control': 'no-store, private' } });
     }
     const rawCurrent = body?.current && typeof body.current === 'object' ? body.current : {};
-    const current = {
+    const current: Record<string, any> = {
       name: safeText(rawCurrent.name, 240),
+      decorImageRefs: Array.isArray(rawCurrent.decorImageRefs) ? rawCurrent.decorImageRefs.filter((value: unknown) => typeof value === 'string').slice(0, MAX_DECOR_ANALYSIS_IMAGES) : [],
       ...Object.fromEntries(DECOR_FIELDS.map((field) => [field, safeText(rawCurrent[field], 1600)])),
     };
     const rawSourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
