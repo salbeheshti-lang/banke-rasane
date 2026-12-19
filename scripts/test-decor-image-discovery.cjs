@@ -122,15 +122,16 @@ const visionTestRoute = readFileSync('src/app/api/central/v1/settings/ai/test/ro
 assert.match(aiSecrets, /requestExternalAiVisionJson/, 'external multimodal providers must have a dedicated image-input path');
 assert.match(aiSecrets, /inlineData: \{ mimeType: match\[1\]\.toLowerCase\(\), data: match\[2\] \}/, 'Gemini vision must receive image bytes, not only a textual URL');
 assert.match(aiSecrets, /type: 'image_url', image_url: \{ url, detail: 'high' \}/, 'OpenAI-compatible vision providers must receive actual image inputs');
-assert.match(aiSettings, /qwen3-vl-plus/, 'Qwen3-VL Plus must be available as the experimental vision model');
-assert.match(aiSettings, /'deepseek', 'workers-ai', 'gemini', 'openai', 'qwen'/, 'the manager AI settings must allow the new vision providers');
-assert.match(aiSettings, /qwenEndpoint/, 'Qwen requires an explicit Workspace endpoint rather than an invented generic URL');
-assert.match(visionTestRoute, /provider !== 'qwen'/, 'the provider test route must exercise Qwen as a vision model');
+assert.match(aiSettings, /ALLOWED_DECOR_PROVIDERS/ , 'the manager settings must expose a single decor-provider allowlist');
+assert.match(aiSettings, /new Set\(\['qwen-workers-ai', 'gemini', 'openai'\]\)/, 'only Qwen Workers AI, Gemini and OpenAI can be selected as the primary decor provider');
+assert.match(aiSettings, /qwen-workers-ai/, 'Qwen uses the existing Cloudflare Workers AI binding without a separate provider key');
+assert.match(visionTestRoute, /moondream-workers-ai/ , 'the provider test route must exercise the Moondream fallback');
+assert.match(visionTestRoute, /mistral-workers-ai/ , 'the provider test route must exercise the Mistral fallback');
 assert.match(visionTestRoute, /requestExternalAiVisionJson/, 'provider connection tests must send an actual test image');
 
 const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
 assert.match(analysis, /international_page_metadata/, 'inspected title-matched pages must be eligible evidence for field analysis');
-assert.match(analysis, /hasEpisodeSampleEvidence/, 'episode samples must enable cautious format analysis');
+assert.doesNotMatch(analysis, /hasEpisodeSampleEvidence|episodeSampleCount|operationalCapacity|descriptionFa|current\.format/, 'the decor route must not analyze programme content, episode structure or operating capacity');
 assert.match(analysis, /source\?\.topic === 'decor'/, 'analysis retains decor-topic research context while keeping it separate from visual decor evidence');
 assert.match(analysis, /classification === 'decor' && result\?\.confidence === 'high' && description\.length >= 45/, 'a clear high-confidence decor image in the programme gallery is accepted without requiring an external source match');
 assert.match(analysis, /evidenceOrigin = matchedSource \? 'externally-documented' as const : 'gallery-visual' as const/, 'visual evidence provenance is kept separate from external corroboration');
