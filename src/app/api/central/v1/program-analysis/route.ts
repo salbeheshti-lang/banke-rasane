@@ -134,9 +134,9 @@ function mergeAIUsage(total: any, next: any): any {
 async function analyzeDecorImages(
   db: DecorAnalysisDatabase,
   imageRefs: string[],
+  actor: { id: number; username: string; role: 'manager' | 'admin' },
   providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai',
   imageMetadata: Array<{ sourceUrl?: string; description?: string; seasonLabel?: string }> = [],
-  actor: { id: number; username: string; role: 'manager' | 'admin' },
 ): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'web-visual' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
   const analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'web-visual' }> = [];
@@ -170,7 +170,7 @@ async function analyzeDecorImages(
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
     if (savedVisionSettings.fallbackMode !== 'manual') {
       const nextProvider = visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai' : 'moondream-workers-ai';
-      const fallback = await analyzeDecorImages(db, imageRefs, nextProvider, imageMetadata, actor);
+      const fallback = await analyzeDecorImages(db, imageRefs, actor, nextProvider, imageMetadata);
       fallback.warnings = [...fallback.warnings, 'کلید مدل اصلی در تنظیمات موجود نبود؛ از مدل جایگزین استفاده شد.'];
       return fallback;
     }
@@ -729,7 +729,7 @@ export async function POST(request: NextRequest) {
       materials: /\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
       colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?|red|blue|green|black|white|gold|silver|grey|gray|brown|purple|pink|orange|yellow|beige|teal)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی|قرمز|آبی|سبز|مشکی|سیاه|سفید|طلایی|نقره‌ای|خاکستری|قهوه‌ای|بنفش|صورتی|نارنجی|زرد/i,
     };
-    const decorImageResult = await analyzeDecorImages(db, webImageRefs, undefined, webImages, user);
+    const decorImageResult = await analyzeDecorImages(db, webImageRefs, user, undefined, webImages);
     const decorImageAssessments = decorImageResult.analyses;
     const decorImageWarnings = decorImageResult.warnings;
     if (decorImageWarnings.some((warning: string) => warning.includes('سهمیه روزانه مشترک Cloudflare Workers AI'))) {
