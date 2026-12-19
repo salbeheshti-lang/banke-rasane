@@ -321,7 +321,7 @@ async function analyzeDecorImages(
           : visionProvider === 'qwen-workers-ai' ? 'moondream-workers-ai'
             : visionProvider === 'moondream-workers-ai' ? 'mistral-workers-ai' : null;
         if (nextProvider) {
-          const fallback = await analyzeDecorImages(db, imageRefs, nextProvider, imageMetadata, actor);
+          const fallback = await analyzeDecorImages(db, imageRefs, actor, nextProvider, imageMetadata);
           fallback.usage = mergeAIUsage(fallback.usage, usage);
           fallback.modelCalls = (fallback.modelCalls || 0) + modelCalls;
           fallback.warnings = [...fallback.warnings, 'مدل اصلی با خطای فنی روبه‌رو شد؛ تلاش بعدی با ' + nextProvider + ' انجام شد.'];
