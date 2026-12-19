@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { getAiProviderKey, requestExternalAiVisionJson } from '@/lib/ai-provider-secrets';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,9 +12,10 @@ export async function POST(request: Request) {
   if (!db) return NextResponse.json({ error: 'پایگاه مرکزی در دسترس نیست' }, { status: 503 });
   const user = await authenticateCentralRequest(request);
   if (!user) return NextResponse.json({ error: 'احراز هویت لازم است' }, { status: 401 });
-  if (user.role !== 'manager' && !hasCentralPermission(user, 'manage_ai_models')) {
+  if (user.role !== 'manager' && (user.role !== 'admin' || !hasCentralPermission(user, 'manage_ai_models'))) {
     return NextResponse.json({ error: 'مجوز مدیریت مدل‌های هوش مصنوعی لازم است' }, { status: 403 });
   }
+  const usageActor = { id: user.id, username: user.username, role: user.role === 'manager' ? 'manager' as const : 'admin' as const };
   let body: any;
   try { body = await request.json(); } catch { return NextResponse.json({ error: 'درخواست نامعتبر است' }, { status: 400 }); }
   const provider = body?.provider;
@@ -26,6 +28,7 @@ export async function POST(request: Request) {
       const result = provider === 'moondream-workers-ai'
         ? await env.AI.run(model, { task: 'query', image: testImage, question: 'فقط JSON معتبر با کلید ok و مقدار true برگردان.', reasoning: false, max_tokens: 128, temperature: 0 })
         : await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: 'فقط JSON معتبر با کلید ok و مقدار true برگردان.' }, { type: 'image_url', image_url: { url: testImage } }] }], max_tokens: 128, temperature: 0 });
+      await recordCentralWorkersAiUsage(db, usageActor, model, result?.usage, 'ai-provider-connection-test');
       const responseText = typeof result?.answer === 'string' ? result.answer : typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if (typeof responseText !== 'string' || !responseText.trim()) throw new Error('DECOR_FALLBACK_TEST_EMPTY_RESPONSE');
       return NextResponse.json({ ok: true, provider, model, vision: true }, { headers: { 'Cache-Control': 'no-store, private' } });
@@ -47,6 +50,7 @@ export async function POST(request: Request) {
         max_tokens: 128,
         temperature: 0,
       });
+      await recordCentralWorkersAiUsage(db, usageActor, '@cf/qwen/qwen3.8-27b', result?.usage, 'ai-provider-connection-test');
       const responseText = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if (typeof responseText !== 'string' || !responseText.trim()) throw new Error('QWEN_WORKERS_AI_TEST_EMPTY_RESPONSE');
       return NextResponse.json({ ok: true, provider, model: '@cf/qwen/qwen3.8-27b', vision: true }, { headers: { 'Cache-Control': 'no-store, private' } });
