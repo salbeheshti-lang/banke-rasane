@@ -8,7 +8,8 @@ export const runtime = 'nodejs';
 
 const ALLOWED_FIELDS = [
   'name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'format',
-  'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity', 'decorSummary',
+  'size', 'viewers', 'style', 'layout', 'elements', 'materials', 'effects', 'colors', 'lighting',
+  'operationalCapacity', 'releaseYear', 'runtime', 'broadcastStatus', 'decorSummary',
 ] as const;
 type FieldKey = typeof ALLOWED_FIELDS[number];
 type ReviewStatus = 'adequate' | 'needs_update' | 'unverified' | 'missing';
@@ -43,12 +44,19 @@ const FIELD_LABELS: Record<FieldKey, string> = {
   source: 'شبکه یا منبع پخش',
   country: 'کشور',
   format: 'ساختار و قالب برنامه',
+  size: 'ابعاد و اندازه استودیو',
+  viewers: 'وضعیت حضور تماشاگر',
   style: 'سبک دکور',
   layout: 'چیدمان',
   elements: 'عناصر دکور',
   materials: 'مواد و مصالح',
+  effects: 'جلوه‌های صحنه',
   colors: 'رنگ‌ها',
+  lighting: 'نورپردازی',
   operationalCapacity: 'ظرفیت بهره‌برداری',
+  releaseYear: 'سال تولید یا آغاز پخش',
+  runtime: 'مدت زمان برنامه',
+  broadcastStatus: 'وضعیت پخش',
   decorSummary: 'خلاصه دکور',
 };
 
@@ -62,12 +70,19 @@ const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
   source: ['tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
   country: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
   format: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-  style: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  size: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor', 'tavily-decor'],
+  viewers: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor', 'tavily-decor'],
+  style: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor', 'tavily-decor'],
   layout: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-  elements: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-  materials: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
-  colors: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  elements: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor', 'tavily-decor'],
+  materials: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor', 'tavily-decor'],
+  effects: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor', 'tavily-decor'],
+  colors: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor', 'tavily-decor'],
+  lighting: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor', 'tavily-decor'],
   operationalCapacity: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  releaseYear: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
+  runtime: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+  broadcastStatus: ['tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
   decorSummary: ['tavily-decor'],
 };
 
@@ -349,10 +364,10 @@ export async function POST(request: NextRequest) {
     const systemPrompt = [
       'تو دستیار پژوهشی و ارزیاب کیفیت آرشیو تخصصی برنامه‌های تلویزیونی «بانک رسانه» هستی.',
       'وظیفه تو فقط کنترل وجود یا خالی بودن فیلدها نیست؛ باید کیفیت، دقت، جزئیات، سازگاری و کفایت هر فیلد را جداگانه بررسی کنی.',
-      'تمام ۱۴ فیلد زیر باید در fieldReviews ارزیابی شوند: name, descriptionFa, summary, category, source, country, format, style, layout, elements, materials, colors, operationalCapacity, decorSummary.',
+      'تمام ۲۱ فیلد اطلاعاتی زیر باید در fieldReviews ارزیابی شوند: name, descriptionFa, summary, category, source, country, format, size, viewers, style, layout, elements, materials, effects, colors, lighting, operationalCapacity, releaseYear, runtime, broadcastStatus, decorSummary.',
       categoryRule,
       'وجود متن در یک فیلد به‌تنهایی به معنی کافی یا درست بودن آن نیست. توضیحات را از نظر معرفی دقیق ماهیت برنامه، موضوع، قالب، شیوه اجرا و تمایز آن از برنامه‌های مشابه ارزیابی کن؛ اگر متن کلی، تبلیغاتی، تکراری، مبهم، بسیار کوتاه یا ناسازگار است، با شواهد کافی پیشنهاد اصلاح بده.',
-      'برای سبک، چیدمان، عناصر دکور، مواد، رنگ‌ها و ظرفیت بهره‌برداری نیز وجود مقدار را کافی تلقی نکن؛ میزان مشخص‌بودن و سازگاری آن با شواهد را بررسی کن. مقدارهای تک‌واژه‌ای مانند «مدرن»، «باز»، «چوبی» یا یک نام رنگ، شرح کامل محسوب نمی‌شوند و نباید adequate شوند.',
+      'برای ابعاد استودیو، حضور تماشاگر، سبک، چیدمان، عناصر دکور، مواد، جلوه‌ها، رنگ‌ها، نورپردازی و ظرفیت بهره‌برداری نیز وجود مقدار را کافی تلقی نکن؛ میزان مشخص‌بودن و سازگاری آن با شواهد را بررسی کن. مقدارهای تک‌واژه‌ای مانند «مدرن»، «باز»، «چوبی» یا یک نام رنگ، شرح کامل محسوب نمی‌شوند و نباید adequate شوند.',
       'اگر فیلد خالی است و شواهد معتبر برای تکمیل آن وجود دارد، status را needs_update قرار بده و پیشنهاد مستند بده. اگر خالی است و مدرک کافی نیست، missing قرار بده. اگر فیلد پر است اما شواهد مستقل برای تأیید آن وجود ندارد، unverified قرار بده؛ هرگز صرفاً به دلیل وجود متن، آن را adequate اعلام نکن.',
       'فقط وقتی status=adequate مجاز است که مقدار فعلی روشن و کافی باشد و شواهد موجود آن را نقض نکنند. اگر شواهد برای قضاوت کافی نیست، unverified را انتخاب کن، نه adequate.',
       'اگر داده‌ها ناقص یا متناقض‌اند، دقیقاً توضیح بده چه چیزی نامعلوم یا متناقض است. هیچ سال، شبکه، کشور، عامل، تعداد قسمت، ظرفیت یا مشخصه‌ای را حدس نزن.',
@@ -369,7 +384,7 @@ export async function POST(request: NextRequest) {
       'توضیحات فعلی را فقط وقتی keep کن که واقعاً دقیق، کافی و بدون تناقض باشند. لینک عکس یا پوستر به‌تنهایی دلیل بازنویسی توضیحات نیست، اما مانع ارزیابی سایر فیلدها هم نیست.',
       'پیشنهادها باید فارسی روان، بی‌طرف، دقیق و با نیم‌فاصله درست باشند. نام اصلی برنامه را بی‌دلیل ترجمه نکن.',
       'فقط JSON معتبر و بدون markdown برگردان. ساختار: {"fieldReviews":[{"field":"descriptionFa","status":"adequate|needs_update|unverified|missing","reason":"توضیح فارسی","suggestion":"متن پیشنهادی اختیاری"}],"descriptionDecision":"keep|revise|insufficient_evidence","descriptionReason":"توضیح فارسی","suggestions":{"descriptionFa":"..."},"warnings":[],"missing":[],"evidence":[{"field":"","source":"","note":"","quote":""}]}.',
-      'fieldReviews باید دقیقاً برای هر ۱۴ فیلد یک مورد داشته باشد. در suggestions فقط فیلدهای قابل اصلاح را بیاور. اگر برای فیلدی suggestion می‌دهی، status آن باید needs_update باشد و همان پیشنهاد در suggestions نیز قرار گیرد.',
+      'fieldReviews باید دقیقاً برای هر ۲۱ فیلد یک مورد داشته باشد. در suggestions فقط فیلدهای قابل اصلاح را بیاور. اگر برای فیلدی suggestion می‌دهی، status آن باید needs_update باشد و همان پیشنهاد در suggestions نیز قرار گیرد.',
       'descriptionDecision فقط بر اساس ارزیابی descriptionFa تعیین شود: adequate یعنی keep، needs_update همراه پیشنهاد مستند یعنی revise، و unverified یا missing یعنی insufficient_evidence.',
     ].join('\n');
 
@@ -526,7 +541,7 @@ export async function POST(request: NextRequest) {
       evidence,
       sourceUrl,
       sourceTitle: cleanText(sourceInfo.title, 300),
-      note: 'هر ۱۳ فیلد شامل قالب برنامه جداگانه ارزیابی شدند. وضعیت «تأییدنشده» به معنی درست یا کافی بودن اطلاعات نیست؛ پیشنهادها فقط با شواهد قابل مشاهده ارائه می‌شوند و هیچ تغییری خودکار اعمال نشده است.',
+      note: 'هر ۲۱ فیلد اطلاعاتی شامل قالب برنامه، جزئیات دکور و خلاصه دکور جداگانه ارزیابی شدند. وضعیت «تأییدنشده» به معنی درست یا کافی بودن اطلاعات نیست؛ پیشنهادها فقط با شواهد قابل مشاهده ارائه می‌شوند و هیچ تغییری خودکار اعمال نشده است.',
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[smart-assistant] analysis failed', error instanceof Error ? error.message : 'unknown');
