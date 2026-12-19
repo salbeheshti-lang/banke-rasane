@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/qa-reports-users-activity-2026-12-09
+      - fix/bing-search-redirect-resolution-2026-12-19
   workflow_dispatch:
 
 permissions:
@@ -15,7 +16,7 @@ concurrency:
 
 jobs:
   deploy-qa:
-    if: github.ref == 'refs/heads/fix/qa-reports-users-activity-2026-12-09'
+    if: github.ref == 'refs/heads/fix/qa-reports-users-activity-2026-12-09' || github.ref == 'refs/heads/fix/bing-search-redirect-resolution-2026-12-19'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
@@ -30,7 +31,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/fix/qa-reports-users-activity-2026-12-09"
+          case "$GITHUB_REF" in
+            refs/heads/fix/qa-reports-users-activity-2026-12-09|refs/heads/fix/bing-search-redirect-resolution-2026-12-19) ;;
+            *) echo "Refusing deployment from an unapproved branch: $GITHUB_REF"; exit 1 ;;
+          esac
           test -n "$CLOUDFLARE_API_TOKEN"
           node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));if(c.name!=='bankresaneh-visual-preview-qa'||c.d1_databases?.[0]?.database_name!=='bankresaneh-central-qa'||c.d1_databases?.[0]?.database_id!=='aba67e74-fc32-4d6c-b24e-d63df652d733')throw Error('Refusing deployment: Wrangler config is not the approved isolated QA target');console.log('Verified QA Worker and QA D1 target.');"
 
