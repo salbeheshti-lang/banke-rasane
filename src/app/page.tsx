@@ -5955,13 +5955,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const providerLabel = result.provider === 'deepseek' ? 'DeepSeek' :
         result.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI (Llama)' :
           result.provider === 'cloudflare-workers-ai-qwen' ? 'Qwen روی Cloudflare Workers AI' :
-            result.provider === 'gemini' ? 'Google Gemini' :
-              result.provider === 'openai' ? 'OpenAI' : 'نامشخص';
+            result.provider === 'cloudflare-workers-ai-moondream' ? 'Moondream روی Cloudflare Workers AI' :
+              result.provider === 'cloudflare-workers-ai-mistral' ? 'Mistral روی Cloudflare Workers AI' :
+                result.provider === 'gemini' ? 'Google Gemini' :
+                  result.provider === 'openai' ? 'OpenAI' : 'نامشخص';
       const modelLabel = typeof result.model === 'string' ? result.model : 'مدل اعلام نشده';
       const usage = result.usage && typeof result.usage === 'object' ? result.usage : null;
       const totalTokens = Number(usage?.totalTokens || 0);
-      const usageLabel = Number.isFinite(totalTokens) && totalTokens > 0
-        ? totalTokens.toLocaleString('fa-IR') + ' توکن'
+      const usageLabel = usage
+        ? (usage.usageAvailable && Number.isFinite(totalTokens) && totalTokens > 0 ? totalTokens.toLocaleString('fa-IR') + ' توکن' : 'مصرف توکن از سرویس گزارش نشد') +
+          ' · ' + Number(usage.totalCalls || 0).toLocaleString('fa-IR') + ' فراخوانی (' + Number(usage.visionCalls || 0).toLocaleString('fa-IR') + ' تصویری + ' + Number(usage.synthesisCalls || 0).toLocaleString('fa-IR') + ' جمع‌بندی)'
         : '';
       const fullText = [
         'تحلیل دکور — موتور: ' + providerLabel + ' — مدل: ' + modelLabel,
