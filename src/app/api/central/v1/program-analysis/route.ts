@@ -670,10 +670,8 @@ export async function POST(request: NextRequest) {
     // a production-design interview, a specialist technical case study or the
     // broadcaster. Lifestyle "get the look" articles remain inspiration only.
     // Textual programme research is never evidence for decor fields; only inspected gallery pixels count.
-    const decorTextSources: any[] = [];
-    const decorInspirationSources: any[] = [];
     const hasDecorEvidence = decorImageEvidence;
-    if (!decorImageEvidence && decorTextSources.length === 0) {
+    if (!decorImageEvidence) {
       return NextResponse.json({
         analysisAvailable: false,
         provider: 'none',
@@ -704,7 +702,6 @@ export async function POST(request: NextRequest) {
       const shared = tokens.filter((token) => visualDecorEvidenceTokens.has(token));
       return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.25;
     };
-    const hasDecorTextSupport = (_value: string, _field?: string): boolean => false;
     const sourceValues = researchSources.map((source: any) => source.text);
     // Narrative claims may use only title-matched catalogue/primary-source text.
     // Search snippets and AI-generated discovery summaries are leads, not proof.
@@ -714,7 +711,7 @@ export async function POST(request: NextRequest) {
       const forbidden = /(?:ظرفیت بهره‌برداری|ظرفیت سالن|تعداد صندلی|مساحت دقیق|ابعاد دقیق|فرمت برنامه|ژانر برنامه|ساختار قسمت|ترتیب آیتم‌ها|episode structure|programme format|program format|genre|rundown|episode sequence)/i;
       return text.split(/(?<=[.!؟؛])\\s+|\\n+/)
         .map((sentence) => sentence.trim())
-        .filter((sentence) => sentence && !forbidden.test(sentence) && (hasVisualDecorSupport(sentence) || hasDecorTextSupport(sentence)))
+        .filter((sentence) => sentence && !forbidden.test(sentence) && (hasVisualDecorSupport(sentence) || false))
         .join(' ')
         .replace(/\\s{2,}/g, ' ')
         .trim();
@@ -849,7 +846,6 @@ export async function POST(request: NextRequest) {
         const confidence = ['high', 'medium', 'low'].includes(proposal.confidence) ? proposal.confidence : 'low';
         const label = (DECOR_FIELD_LABELS as Record<string, string>)[proposal.field] || proposal.field;
         const isDecorProposal = DECOR_FIELDS.includes(proposal.field);
-        let inspirationBacked = false;
         if (!proposedValue || !evidence || !rationale || (!sourceUrls.length && !(isDecorProposal && imageNumbers.length))) return [];
         if (isDecorProposal) {
           // A populated archive value is never replaced by an AI proposal.
@@ -861,17 +857,9 @@ export async function POST(request: NextRequest) {
           const sharedImageTokens = [...evidenceTokens].filter((token) => imageTokens.has(token));
           const imageBacked = decorImageEvidence && imageEvidence.length > 0 &&
             !!decorFieldEvidencePatterns[proposal.field]?.test(imageText) && sharedImageTokens.length >= 2;
-          const textBacked = false;
-          inspirationBacked = !imageBacked &&
-            sourceUrls.some((url: string) => decorInspirationSources.some((source: any) => source.url === url)) &&
-            !sourceUrls.some((url: string) => decorTextSources.some((source: any) => source.url === url));
-          if (inspirationBacked && !['style', 'colors', 'materials', 'elements', 'lighting', 'decorSummary'].includes(proposal.field)) return [];
-          if (!imageBacked && !textBacked) return [];
+          if (!imageBacked) return [];
         }
-        const finalConfidence = isDecorProposal && inspirationBacked ? 'low' : confidence;
-        const finalEvidence = isDecorProposal && inspirationBacked ? 'برداشت الهام‌محور از منبع ثانویه؛ تأیید مستقل دکور واقعی برنامه نیست. ' + evidence : evidence;
-        const finalRationale = isDecorProposal && inspirationBacked ? rationale + ' این پیشنهاد صرفاً الهام‌محور است و نباید به‌عنوان واقعیت قطعی دکور ثبت شود.' : rationale;
-        return [{ field: proposal.field, label, proposedValue, rationale: finalRationale, evidence: finalEvidence, sourceUrls, imageNumbers, confidence: finalConfidence }];
+        return [{ field: proposal.field, label, proposedValue, rationale, evidence, sourceUrls, imageNumbers, confidence }];
       });
     // Decor-only endpoint: programme metadata proposals are intentionally excluded; no programme fields are analysed or suggested.
     // Keep the established narrative report; synthetic per-field rows obscured the actual analysis.
@@ -880,13 +868,13 @@ export async function POST(request: NextRequest) {
       const text = sanitizeNarrative(value, limit);
       if (!text || copiesSourceText(text, sourceValues)) return '';
       if (options.requireDecor && !hasDecorEvidence) return '';
-      if (hasUnsupportedDecorClaim(text) && !hasVisualDecorSupport(text) && !hasDecorTextSupport(text)) return '';
+      if (hasUnsupportedDecorClaim(text) && !hasVisualDecorSupport(text) && !false) return '';
       return text;
     };
     const sanitizeVisualDecorNarrative = (value: string) => value
       .split(/(?<=[.!؟؛])\\s+|\\n+/)
       .map((sentence) => sentence.trim())
-      .filter((sentence) => sentence && (hasVisualDecorSupport(sentence) || hasDecorTextSupport(sentence)))
+      .filter((sentence) => sentence && (hasVisualDecorSupport(sentence) || false))
       .join(' ')
       .trim();
     const overview = '';
