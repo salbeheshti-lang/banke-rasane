@@ -1802,6 +1802,7 @@ export async function POST(request: NextRequest) {
         ? [...new Set(rawDecorSearchContext.titleAliases.map((value: unknown) => cleanQuery(String(value || '')).slice(0, 180)).filter((value: string) => value.length >= 2))].slice(0, 5)
         : [],
       decorDetails: String(rawDecorSearchContext.decorDetails || '').slice(0, 400),
+      manualSearchQuery: cleanQuery(String(rawDecorSearchContext.manualSearchQuery || '')).slice(0, 420),
     };
     const isDecor = typeof explicitIsDecor === 'boolean'
       ? explicitIsDecor
