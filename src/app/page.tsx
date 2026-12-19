@@ -11717,11 +11717,72 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
           </div> : null}
         </> : null}
       </div>
+      <SettingsTavilyUsage />
       <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.09)', border: '1px solid rgba(56,169,177,0.18)', color: 'rgba(240,253,244,0.78)' }}>
         این عدد، مصرف Workers AI ثبت‌شده توسط خود بانک رسانه است؛ نه گزارش کل حساب Cloudflare. فعالیت سایر Workerها یا برنامه‌های همان حساب در این جمع نیست و می‌تواند سهمیه واقعی حساب را زودتر مصرف کند. نورون از تعداد توکن‌های گزارش‌شده برای هر مدل و نرخ رسمی همان مدل محاسبه می‌شود؛ اگر Cloudflare برای فراخوانی‌ای آمار توکن ندهد، آن مورد جداگانه مشخص می‌شود. تعداد تحلیل باقی‌مانده تخمینی است؛ نوع اجزای محاسبه‌شده در دادهٔ سهمیه مشخص شده است. سهمیه رایگان Cloudflare برابر ۱۰٬۰۰۰ نورون در روز است و در ۰۰:۰۰ UTC بازنشانی می‌شود. مصرف مدل‌های بیرونی مانند DeepSeek، Gemini یا OpenAI در این پنل و سهمیه نورونی Cloudflare محاسبه نمی‌شود و حساب جداگانه دارد. این پنل فقط پایش می‌کند و به‌تنهایی درخواست‌ها را در سقف ۱۰٬۰۰۰ متوقف نمی‌کند؛ در پلن پولی، مصرف بالاتر از سهمیه رایگان هزینه دارد.
       </div>
     </div>
   );
+}
+
+
+function SettingsTavilyUsage() {
+  const [usage, setUsage] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/central/v1/research-usage', { headers: authHeaders(), cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'دریافت سهمیه ماهانه Tavily ناموفق بود');
+      setUsage(data);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'دریافت سهمیه ماهانه Tavily ناموفق بود');
+    } finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void refresh(); }, [refresh]);
+  const fmt = (value: unknown) => value == null ? 'نامشخص' : Number(value).toLocaleString('fa-IR');
+  const renderScope = (title: string, scope: any) => {
+    if (!scope?.configured) return <div className="rounded-xl p-3 text-xs" style={{ background: 'rgba(0,0,0,0.16)', color: '#fde68a' }}>{title}: کلید در Worker تنظیم نشده است.</div>;
+    if (!scope?.ok) {
+      const message = scope.error === 'TAVILY_AUTH_FAILED' ? 'کلید پذیرفته نشد؛ Secret و اعتبار کلید را بررسی کنید.'
+        : scope.error === 'TAVILY_RATE_LIMITED' ? 'سرویس موقتاً درخواست سهمیه را محدود کرده؛ کمی بعد به‌روزرسانی کنید.'
+          : 'سرویس سهمیه Tavily فعلاً پاسخ معتبر نداد.';
+      return <div className="rounded-xl p-3 text-xs" style={{ background: 'rgba(251,191,36,0.10)', color: '#fde68a' }}>{title}: {message}</div>;
+    }
+    const key = scope.key || {};
+    const account = scope.account || {};
+    const keyPercent = key.limit > 0 ? Math.min(100, Math.max(0, key.usage / key.limit * 100)) : null;
+    const accountPercent = account.limit > 0 ? Math.min(100, Math.max(0, account.usage / account.limit * 100)) : null;
+    return <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)' }}>
+      <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>{title}</div>
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <div><div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.58)' }}>مصرف کلید</div><div className="font-bold" style={{ color: '#fcd34d' }}>{fmt(key.usage)}</div></div>
+        <div><div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.58)' }}>سقف کلید</div><div className="font-bold" style={{ color: '#f0fdf4' }}>{key.limit == null ? 'بدون سقف مستقل' : fmt(key.limit)}</div></div>
+        <div><div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.58)' }}>مانده کلید</div><div className="font-bold" style={{ color: '#6ee7b7' }}>{key.remaining == null ? 'نامحدود/نامشخص' : fmt(key.remaining)}</div></div>
+      </div>
+      {keyPercent != null ? <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.12)' }}><div className="h-full rounded-full" style={{ width: keyPercent + '%', background: 'linear-gradient(90deg, #38A9B1, #D38EAF)' }} /></div> : null}
+      <div className="pt-2 border-t text-xs space-y-1" style={{ borderColor: 'rgba(255,255,255,0.10)', color: 'rgba(240,253,244,0.76)' }}>
+        <div>طرح حساب: {account.plan || 'نامشخص'}</div>
+        <div>مصرف حساب: {fmt(account.usage)} از {fmt(account.limit)} اعتبار ماهانه</div>
+        <div className="font-bold" style={{ color: '#6ee7b7' }}>مانده سهمیه طرح: {account.remaining == null ? 'نامشخص' : fmt(account.remaining)} اعتبار</div>
+        {accountPercent != null ? <div className="h-1.5 rounded-full overflow-hidden mt-1" style={{ background: 'rgba(255,255,255,0.12)' }}><div className="h-full rounded-full" style={{ width: accountPercent + '%', background: 'linear-gradient(90deg, #38A9B1, #D38EAF)' }} /></div> : null}
+        {account.paygoUsage != null || account.paygoLimit != null ? <div>مصرف/سقف Pay-as-you-go: {fmt(account.paygoUsage)} / {fmt(account.paygoLimit)} <span style={{ color: 'rgba(240,253,244,0.5)' }}>(واحد همان‌طور که Tavily گزارش می‌کند)</span></div> : null}
+      </div>
+    </div>;
+  };
+  return <div className="rounded-2xl p-4 sm:p-5 space-y-3" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
+    <div className="flex items-center justify-between gap-3">
+      <div><div className="font-bold text-lg" style={{ color: '#f0fdf4' }}>سهمیه ماهانه Tavily</div><p className="text-xs mt-1" style={{ color: 'rgba(240,253,244,0.65)' }}>اطلاعات زنده از Usage API خود Tavily؛ این درخواست فقط خواندنی است و اعتبار جست‌وجو مصرف نمی‌کند.</p></div>
+      <button type="button" onClick={() => void refresh()} disabled={loading} className="rounded-lg px-3 py-2 text-xs font-bold" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)', opacity: loading ? 0.55 : 1 }}>به‌روزرسانی</button>
+    </div>
+    {loading && !usage ? <div className="text-sm" style={{ color: '#d1fae5' }}>در حال دریافت سهمیه ماهانه…</div> : null}
+    {error ? <div className="rounded-xl p-3 text-xs" style={{ background: 'rgba(248,113,113,0.12)', color: '#fecaca' }}>{error}</div> : null}
+    {usage ? <div className="grid grid-cols-1 md:grid-cols-2 gap-3">{renderScope('کلید تحقیق عمومی · TAVILY_API_KEY', usage.general)}{renderScope('کلید اختصاصی دکور · TAVILY_DECOR_API_KEY', usage.decor)}</div> : null}
+    <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.56)' }}>سهمیه طرح حساب و سقف اختصاصی هر کلید جداگانه نمایش داده می‌شوند؛ ممکن است دو کلید به یک حساب Tavily تعلق داشته باشند. مانده طرح از سقف منهای مصرف محاسبه می‌شود. آخرین بررسی: {usage?.checkedAt ? new Date(usage.checkedAt).toLocaleString('fa-IR') : '—'}.</div>
+  </div>;
 }
 
 // --- Tab: Shared AI configuration ---
