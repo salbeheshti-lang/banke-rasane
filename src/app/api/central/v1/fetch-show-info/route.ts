@@ -1116,7 +1116,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
   const searchHints = buildDecorSearchHints(searchContext);
-  const maxCandidates = Math.min(8, Math.max(1, Number(searchContext.maxCandidates) || 8));
+  const maxCandidates = Math.min(12, Math.max(1, Number(searchContext.maxCandidates) || 12));
   const fastMode = searchContext.fastMode === true;
   // IMDb/Wikipedia title is authoritative; the form title is retained as a
   // secondary alias so localized and broadcaster titles can both be found.
@@ -1195,14 +1195,14 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
             let combinedEvidence = metadataText;
             let titleMatched = matchesProgrammeTitle(combinedEvidence);
-            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(combinedEvidence);
+            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
             if (!titleMatched || !decorContext) {
               if (inspectedImageSourcePages >= 16) continue;
               inspectedImageSourcePages += 1;
               page = await scrapeGenericPage(sourceUrl);
               combinedEvidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
               titleMatched = matchesProgrammeTitle(combinedEvidence);
-              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(combinedEvidence);
+              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
             const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر|لوگو/i.test(
@@ -1305,14 +1305,14 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             const metadataText = [result?.title, tags, result?.source].map(value => String(value || '')).join(' ');
             let evidenceText = metadataText;
             let titleMatched = matchesProgrammeTitle(evidenceText);
-            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting|location)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
+            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(evidenceText);
             let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
             if ((!titleMatched || !decorContext) && inspectedOpenversePages < 4) {
               inspectedOpenversePages += 1;
               page = await scrapeGenericPage(sourceUrl);
               evidenceText += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
               titleMatched = matchesProgrammeTitle(evidenceText);
-              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting|location)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
+              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(evidenceText);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
             const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر|لوگو/i.test(
@@ -1331,7 +1331,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               licenseUrl,
               creator: String(result?.creator || '').slice(0, 400),
             });
-            if (openverseResults.length >= 8) break;
+            if (openverseResults.length >= 12) break;
           } catch { /* ignore malformed Openverse entries */ }
         }
       }
@@ -1414,6 +1414,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         '"' + variant + '" studio set audience',
         '"' + variant + '" television set stage',
         '"' + variant + '" filming location interior architecture',
+        '"' + variant + '" villa castle house kitchen ballroom',
+        '"' + variant + '" production designer set design set supplier',
         '"' + variant + '" behind the scenes production design set designer',
         '"' + variant + '" round table room set interior',
         '"' + variant + '" library hall interior filming location',
@@ -1438,7 +1440,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
           ]),
           ...specialistImageQueries,
         ])].slice(0, 7)
-      : imageQueries;
+      : [...new Set(imageQueries)].slice(0, 16);
     for (let batchOffset = 0; batchOffset < boundedImageQueries.length && candidates.length < maxCandidates; batchOffset += 4) {
       const imageQueryBatch = boundedImageQueries.slice(batchOffset, batchOffset + 4);
       await Promise.all(imageQueryBatch.map(async (imageQuery) => {
@@ -1470,15 +1472,15 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             // title/studio words in the image alt text or filename.
             let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
             let titleMatched = matchesProgrammeTitle(metadataText);
-            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|castle|library|hall|round table|production design|lighting)\b|استودیو|دکور|صحنه|تماشاگر|قلعه|کتابخانه|تالار/i.test(metadataText);
+            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|library|hall|round table|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|کتابخانه|تالار/i.test(metadataText);
             if (!titleMatched || !decorContext) {
-              if (inspectedImageSourcePages >= 10) continue;
+              if (inspectedImageSourcePages >= 12) continue;
               inspectedImageSourcePages += 1;
               page = await scrapeGenericPage(sourceUrl);
               const pageEvidence = [page.title, page.description, page.text].filter(Boolean).join(' ');
               const combinedEvidence = metadataText + ' ' + pageEvidence;
               titleMatched = matchesProgrammeTitle(combinedEvidence);
-              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|castle|library|hall|round table|production design|lighting)\b|استودیو|دکور|صحنه|تماشاگر|قلعه|کتابخانه|تالار/i.test(combinedEvidence);
+              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|library|hall|round table|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|کتابخانه|تالار/i.test(combinedEvidence);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
             const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b|پوستر|لوگو/i.test(
@@ -1515,7 +1517,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         '"' + variant + '" television studio set stage decor',
         '"' + variant + '" studio audience set design',
         '"' + variant + '" filming location interior rooms',
-        '"' + variant + '" production design set designer behind the scenes',
+        '"' + variant + '" villa castle house kitchen ballroom',
+        '"' + variant + '" production design set designer set supplier behind the scenes',
         '"' + variant + '" round table room set interior',
         '"' + variant + '" library hall interior filming location',
         ...(year ? ['"' + variant + '" ' + year + ' studio set filming location'] : []),
