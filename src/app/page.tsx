@@ -6301,19 +6301,23 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const approveProgramAnalysis = () => {
     if (!programAnalysisPreview?.fullText.trim()) return;
+    setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }));
+    setProgramAnalysisPreview(null);
+    showToast('گزارش تحلیل دکور ثبت شد؛ هیچ‌کدام از اطلاعات محتوایی برنامه تغییر نکرد. برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
+  };
+
+  const applyDecorReportToFields = () => {
+    if (!programAnalysisPreview) return;
     const productionAssessment = String(programAnalysisPreview.productionAssessment || '').trim();
     const summaryCandidate = productionAssessment.split(/(?<=[.!؟])\s+|\n+/).map((part) => part.trim()).filter(Boolean).slice(0, 2).join(' ').slice(0, 650);
     const decorDetailText = [productionAssessment, ...((programAnalysisPreview.sources || []).length ? ['منابع بررسی‌شده:', ...programAnalysisPreview.sources.map((item: any) => (item.title || 'منبع') + (item.url ? '\n' + item.url : ''))] : [])].filter(Boolean).join('\n\n');
     setForm(current => ({
       ...current,
-      programAnalysis: programAnalysisPreview.fullText,
       decorDescription: String(current.decorDescription || '').trim() ? current.decorDescription : decorDetailText,
       decorSummary: String(current.decorSummary || '').trim() ? current.decorSummary : summaryCandidate,
     }));
-    setProgramAnalysisPreview(null);
-    showToast('گزارش تحلیل دکور ثبت شد؛ هیچ‌کدام از اطلاعات محتوایی برنامه تغییر نکرد. برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
+    showToast('خلاصه و توضیحات دکور به فرم منتقل شد؛ برای ذخیره دائمی، دکمه ذخیره برنامه را بزنید.');
   };
-
 
   const handleSubmit = async () => {
     if (!form.name?.trim()) {
@@ -6499,6 +6503,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setProgramAnalysisPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد تحلیل</button>
                   <button type="button" onClick={approveProgramAnalysis} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>ثبت گزارش تحلیل دکور</button>
+                  <button type="button" onClick={applyDecorReportToFields} disabled={!programAnalysisPreview.productionAssessment?.trim()} className="px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(56,169,177,0.24)', color: '#a7f3d0' }}>انتقال خلاصه و توضیحات دکور به فرم</button>
                 </div>
               </div>
               {programAnalysisPreview.overview && (
