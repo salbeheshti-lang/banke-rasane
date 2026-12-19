@@ -720,7 +720,7 @@ export async function POST(request: NextRequest) {
       layout: /\b(?:floor plan|room layout|office layout|studio layout|spatial arrangement|seating arrangement|desk placement|room configuration|open plan|open-plan)\b|پلان|چیدمان|آرایش فضا|نحوه قرارگیری|جایگاه صندلی/i,
       elements: /\b(?:furniture|desk|chair|sofa|table|counter|shelving|lighting rig|backdrop|display unit)\b|مبلمان|میز|صندلی|مبل|پیشخوان|قفسه|نورپردازی|پس‌زمینه|ویترین/i,
       materials: /\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
-      colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی/i,
+      colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?|red|blue|green|black|white|gold|silver|grey|gray|brown|purple|pink|orange|yellow|beige|teal)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی|قرمز|آبی|سبز|مشکی|سیاه|سفید|طلایی|نقره‌ای|خاکستری|قهوه‌ای|بنفش|صورتی|نارنجی|زرد/i,
     };
     const decorImageResult = await analyzeDecorImages(db, webImageRefs, undefined, webImages);
     const decorImageAssessments = decorImageResult.analyses;
