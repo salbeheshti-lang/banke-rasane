@@ -3,6 +3,7 @@ import { gatePermissionAny } from '@/lib/server-auth';
 import { fixZwnj } from '@/lib/persian-text';
 import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
+import { searchDecorImagesWithTavily } from '@/lib/research-provider-orchestrator';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -1835,16 +1836,38 @@ export async function POST(request: NextRequest) {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
       const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
-      const decor = await fetchDecorImage(decorTitle, imdbId, {
-        ...decorSearchContext,
-        titleAliases: [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])])].slice(0, 5),
-      });
+      const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) ||
+        [decorTitle, decorSearchContext.format, decorSearchContext.category, 'television studio set design stage interior'].filter(Boolean).join(' ');
+      const titleAliases = [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])])].slice(0, 5);
+      const [webDecor, tavilySearch] = await Promise.all([
+        fetchDecorImage(decorTitle, imdbId, {
+          ...decorSearchContext, fastMode: true, maxCandidates: 20, manualSearchQuery: manualQuery,
+          titleAliases, allowSocialSources: true,
+        }).catch(() => null),
+        searchDecorImagesWithTavily(undefined, manualQuery).catch((error) => ({
+          items: [], configured: false, cached: false, error: String(error).slice(0, 120),
+        })),
+      ]);
+      const tavilyPreloaded = (tavilySearch.items || []).map((item: any) => ({
+        url: item.url, sourceUrl: item.sourceUrl || item.url, description: item.description || '', provider: item.provider || 'tavily-images',
+      }));
+      const filteredTavily = tavilyPreloaded.length ? await fetchDecorImage(decorTitle, imdbId, {
+        ...decorSearchContext, fastMode: true, maxCandidates: 20, titleAliases,
+        allowSocialSources: true, skipLegacySearch: true, preloadedImageCandidates: tavilyPreloaded,
+      }).catch(() => null) : null;
+      const mergedImages = [...(webDecor?.images || []), ...(filteredTavily?.images || [])];
+      const uniqueImages = [...new Map(mergedImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
+      const decor = uniqueImages.length ? { ...uniqueImages[0], images: uniqueImages } : null;
+      info.decorSearchDiagnostics = {
+        routeOne: { provider: 'web-bing-specialist-sources', configured: true, cached: false, error: null, candidates: webDecor?.images?.length || 0 },
+        routeTwo: { provider: 'tavily-images', configured: tavilySearch.configured, cached: tavilySearch.cached, error: tavilySearch.error || null, candidates: tavilySearch.items.length },
+      };
       if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
         info.decorImageDescription = decor.description;
         info.decorImages = decor.images;
-      }
+      } else info.decorImages = [];
       return NextResponse.json({ info });
     }
     let imdbEvidenceText = '';
