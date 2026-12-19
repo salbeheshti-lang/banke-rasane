@@ -72,7 +72,6 @@ function mergeAIUsage(total: any, next: any): any {
 async function analyzeDecorImages(
   db: DecorAnalysisDatabase,
   imageRefs: string[],
-  programName: string,
   providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai',
 ): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
@@ -107,7 +106,7 @@ async function analyzeDecorImages(
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
     if (savedVisionSettings.fallbackMode !== 'manual') {
       const nextProvider = visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai' : 'moondream-workers-ai';
-      const fallback = await analyzeDecorImages(db, imageRefs, programName, nextProvider);
+      const fallback = await analyzeDecorImages(db, imageRefs, nextProvider);
       fallback.warnings = [...fallback.warnings, 'کلید مدل اصلی در تنظیمات موجود نبود؛ از مدل جایگزین استفاده شد.'];
       return fallback;
     }
@@ -143,7 +142,7 @@ async function analyzeDecorImages(
     const batch = resolved.slice(offset, offset + 3);
     const prompt = [
       'تو کارشناس تحلیل بصری دکور و لوکیشن برنامه‌های تلویزیونی هستی.',
-      'نام دقیق برنامه: ' + safeText(programName, 240),
+      'فقط تصویر را ارزیابی کن؛ نام یا اطلاعات برنامه ارائه نشده است.',
       'تصویر را فقط از روی پیکسل‌های قابل مشاهده تحلیل کن؛ هیچ متن، خلاصه، ژانر، توضیح برنامه یا منبع بیرونی را برای استنباط ویژگی‌های دکور به کار نبر.',
       'تصاویر بعد از این متن به ترتیب شماره‌گذاری شده‌اند. برای هر تصویر دقیقاً یک رکورد در آرایه images بساز و imageNumber را مطابق شماره اعلام‌شده نگه دار.',
       'اگر تصویر به‌وضوح فضای فیزیکی دکور، استودیو، صحنه یا لوکیشن داخلی را نشان می‌دهد، classification=decor و confidence=high انتخاب کن. گالری بودن تصویر فقط اجازه توصیف ویژگی‌های بصری قابل مشاهده را می‌دهد؛ درباره هویت، محتوا یا تعلق تاریخی تصویر به برنامه هیچ استنباطی نکن.',
@@ -235,7 +234,7 @@ async function analyzeDecorImages(
           imageNumber: item.imageNumber,
           imageReference: item.imageReference,
           evidenceOrigin,
-          description: 'تحلیل بصری مستقیم تصویر شماره ' + item.imageNumber + ' از گالری دکور برای پرونده «' + safeText(programName, 200) + '» با موتور ' + (visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + ': ' + description,
+          description: 'تحلیل بصری مستقیم تصویر شماره ' + item.imageNumber + ' از گالری دکور با موتور ' + (visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + ': ' + description,
         });
       }
     } catch (error) {
@@ -247,7 +246,7 @@ async function analyzeDecorImages(
           : visionProvider === 'qwen-workers-ai' ? 'moondream-workers-ai'
             : visionProvider === 'moondream-workers-ai' ? 'mistral-workers-ai' : null;
         if (nextProvider) {
-          const fallback = await analyzeDecorImages(db, imageRefs, programName, nextProvider);
+          const fallback = await analyzeDecorImages(db, imageRefs, nextProvider);
           fallback.usage = mergeAIUsage(fallback.usage, usage);
           fallback.modelCalls = (fallback.modelCalls || 0) + modelCalls;
           fallback.warnings = [...fallback.warnings, 'مدل اصلی با خطای فنی روبه‌رو شد؛ تلاش بعدی با ' + nextProvider + ' انجام شد.'];
@@ -533,11 +532,10 @@ export async function POST(request: NextRequest) {
       if (!imageRate) return NextResponse.json({ error: 'برای بررسی تصاویر به سقف ۸ درخواست در دقیقه رسیدید؛ یک دقیقه دیگر دوباره تلاش کنید.' },
         { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store, private' } });
       const imageReference = safeText(body?.imageReference, 2_000_000);
-      const showName = safeText(body?.showName, 300);
       if (!imageReference) return NextResponse.json({ error: 'تصویر برای بررسی ارسال نشده است.' }, { status: 400 });
       const image = await resolveDecorImageInput(imageReference, db);
       if (!image) return NextResponse.json({ error: 'تصویر معتبر یا قابل دریافت از فضای رسانه پیدا نشد.' }, { status: 422 });
-      const classificationPrompt = 'این تصویر را فقط از روی محتوای بصری خودش ارزیابی کن. نام برنامه فقط برای شناسایی پرونده است: «' + showName + '». در خط اول دقیقاً یکی از این برچسب‌ها را بنویس: «رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه»، «رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی»، «رده‌بندی تصویر: چهره یا شرکت‌کننده»، «رده‌بندی تصویر: صحنه مأموریت یا رویداد»، یا «رده‌بندی تصویر: نامشخص». در خط دوم دقیقاً بنویس «اطمینان: بالا»، «اطمینان: متوسط» یا «اطمینان: پایین». اطمینان بالا فقط وقتی مجاز است که تصویر به‌وضوح یک فضای فیزیکی قابل استفاده به‌عنوان دکور را نشان دهد؛ تعلق رسمی تصویر به برنامه را از روی نام یا داستان حدس نزن. عکس بازیگر، پوستر، تبلیغ، رویداد یا صحنه مأموریت به‌تنهایی دکور نیست. پس از دو خط اول فقط شواهد قابل مشاهده و محدودیت تشخیص را کوتاه بنویس؛ درباره IMDb، Wikipedia یا شرح داستان حدس نزن.';
+      const classificationPrompt = 'این تصویر را فقط از روی محتوای بصری خودش ارزیابی کن و هیچ نام، عنوان یا اطلاعاتی درباره برنامه در اختیار نداری. در خط اول دقیقاً یکی از این برچسب‌ها را بنویس: «رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه»، «رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی»، «رده‌بندی تصویر: چهره یا شرکت‌کننده»، «رده‌بندی تصویر: صحنه مأموریت یا رویداد»، یا «رده‌بندی تصویر: نامشخص». در خط دوم دقیقاً بنویس «اطمینان: بالا»، «اطمینان: متوسط» یا «اطمینان: پایین». اطمینان بالا فقط وقتی مجاز است که تصویر به‌وضوح یک فضای فیزیکی قابل استفاده به‌عنوان دکور را نشان دهد؛ تعلق رسمی تصویر به برنامه را از روی نام یا داستان حدس نزن. عکس بازیگر، پوستر، تبلیغ، رویداد یا صحنه مأموریت به‌تنهایی دکور نیست. پس از دو خط اول فقط شواهد قابل مشاهده و محدودیت تشخیص را کوتاه بنویس؛ درباره IMDb، Wikipedia یا شرح داستان حدس نزن.';
       let description = '';
       try { description = safeText(await requestDecorClassificationText(db, image, classificationPrompt), 1800); }
       catch { return NextResponse.json({ error: 'مدل اصلی و جایگزین‌های مجاز نتوانستند تصویر را بررسی کنند؛ تصویر برای تأیید دستی باقی ماند.' }, { status: 503 }); }
@@ -603,7 +601,7 @@ export async function POST(request: NextRequest) {
       materials: /\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
       colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی/i,
     };
-    const decorImageResult = await analyzeDecorImages(db, decorImageRefs, safeText(current.name, 240));
+    const decorImageResult = await analyzeDecorImages(db, decorImageRefs);
     const decorImageAssessments = decorImageResult.analyses;
     const decorImageWarnings = decorImageResult.warnings;
     const decorImageEvidence = decorImageAssessments.length > 0;
@@ -690,7 +688,6 @@ export async function POST(request: NextRequest) {
       messages: [
         { role: 'system', content: system },
         { role: 'user', content:
-          'نام برنامه فقط برای شناسایی پرونده: ' + safeText(current.name, 240) +
           '\\nفیلدهای فعلی دکور (فقط برای جلوگیری از بازنویسی؛ این مقادیر شاهد صحت خودشان نیستند):\\n' +
           JSON.stringify(submittedDecorFields) +
           '\\nتحلیل بصری تصاویر واقعی گالری دکور: \\n' + JSON.stringify(decorImageAssessments) +
