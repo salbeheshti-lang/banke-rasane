@@ -648,13 +648,13 @@ export async function POST(request: NextRequest) {
       ...Object.fromEntries(DECOR_FIELDS.map((field) => [field, safeText(rawCurrent[field], 1600)])),
     };
     // Gallery references are intentionally not read or used by this endpoint.
-    const decorImageRefs = webImages.map((item: any) => item.url);
+    const webImageRefs = webImages.map((item: any) => item.url);
     // Preserve every populated decor text field for review, even when the
     // rule-based plausibility filter keeps it out of the trusted field set.
     const submittedDecorFields = Object.fromEntries(DECOR_FIELDS
       .filter(key => safeText(current[key], 1600))
       .map(key => [key, safeText(current[key], 1600)]));
-    if (decorImageRefs.length === 0 && webResearchSources.length === 0) {
+    if (webImageRefs.length === 0 && webResearchSources.length === 0) {
       return NextResponse.json({ error: 'برای تحلیل وب‌محور، منبع معتبر یا تصویر دکور مرتبط با برنامه در وب پیدا نشد؛ فیلدها بدون تغییر ماندند.' }, { status: 422 });
     }
     // Web evidence is the sole source. Text pages establish identity, season and explicit documented facts;
@@ -675,11 +675,10 @@ export async function POST(request: NextRequest) {
       materials: /\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
       colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی/i,
     };
-    const decorImageResult = await analyzeDecorImages(db, decorImageRefs, undefined, webImages);
+    const decorImageResult = await analyzeDecorImages(db, webImageRefs, undefined, webImages);
     const decorImageAssessments = decorImageResult.analyses;
     const decorImageWarnings = decorImageResult.warnings;
     const decorImageEvidence = decorImageAssessments.length > 0;
-    const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600)); // Used only to explain why an unverified stored value was not assessed.
     // Web pages establish programme/season provenance and explicit facts; image pixels support visual observations.
     const hasDecorEvidence = decorImageEvidence || documentaryDecorSources.length > 0;
     if (!hasDecorEvidence) {
@@ -819,7 +818,7 @@ export async function POST(request: NextRequest) {
     } else if (selectedTextProvider === 'moondream-workers-ai') {
       const workersAI = getWorkersAI();
       if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
-      const synthesisImage = await resolveDecorImageInput(decorImageRefs[0], db);
+      const synthesisImage = await resolveDecorImageInput(webImageRefs[0], db);
       if (!synthesisImage) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       const question = input.messages.map((message: any) => message.content).join('\n\n');
       const result = await workersAI.binding.run(VISION_MODEL, {
