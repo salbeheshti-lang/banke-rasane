@@ -13,7 +13,7 @@ export type ResearchSearchResult = {
 };
 
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
-const PROVIDER_LIMITS: Record<string, number> = { tavily: 100, serper: 40 };
+const PROVIDER_LIMITS: Record<string, number> = { tavily: 30, serper: 40 };
 
 function getResearchEnv(): Record<string, unknown> {
   let cloudflareEnv: Record<string, unknown> = {};

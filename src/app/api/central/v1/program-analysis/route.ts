@@ -690,6 +690,10 @@ export async function POST(request: NextRequest) {
     };
     const researchDiagnostics = {
       seasonCatalogueFound: rawDiagnostics.seasonCatalogueFound === true,
+      researchProvider: safeText(rawDiagnostics.researchProvider, 40) || 'none',
+      researchProviderCandidates: diagnosticNumber('researchProviderCandidates'),
+      researchProviderConfigured: Array.isArray(rawDiagnostics.researchProviderConfigured) ? rawDiagnostics.researchProviderConfigured.slice(0, 3).map((value: unknown) => safeText(value, 24)).filter(Boolean) : [],
+      researchProviderErrors: Array.isArray(rawDiagnostics.researchProviderErrors) ? rawDiagnostics.researchProviderErrors.slice(0, 3).map((value: unknown) => safeText(value, 48)).filter(Boolean) : [],
       bingResponses: diagnosticNumber('bingResponses'),
       googleNewsResponses: diagnosticNumber('googleNewsResponses'),
       bingCandidates: diagnosticNumber('bingCandidates'),
@@ -752,13 +756,14 @@ export async function POST(request: NextRequest) {
     const hasDecorEvidence = decorImageEvidence || documentaryDecorSources.length > 0;
     const discoveryWarnings: string[] = [];
     if (!documentaryDecorSources.length) {
-      const candidateCount = researchDiagnostics.bingCandidates + researchDiagnostics.googleNewsCandidates + researchDiagnostics.bingHtmlCandidates + researchDiagnostics.duckDuckGoCandidates;
+      const candidateCount = researchDiagnostics.researchProviderCandidates + researchDiagnostics.bingCandidates + researchDiagnostics.googleNewsCandidates + researchDiagnostics.bingHtmlCandidates + researchDiagnostics.duckDuckGoCandidates;
       discoveryWarnings.push('جست‌وجوی متنی: ' + candidateCount + ' نتیجه اولیه از موتورهای جست‌وجو دریافت شد؛ ' + researchDiagnostics.publisherPagesInspected + ' صفحه ناشر بررسی شد و هیچ منبع متنی معتبر و مرتبط با دکور پذیرفته نشد.');
       if (researchDiagnostics.rejectedLowTrust) discoveryWarnings.push(researchDiagnostics.rejectedLowTrust + ' نتیجه به‌دلیل دامنه نامعتبر یا کم‌اعتماد کنار گذاشته شد.');
       if (researchDiagnostics.rejectedFetch) discoveryWarnings.push(researchDiagnostics.rejectedFetch + ' صفحه به‌دلیل خطای دسترسی، پاسخ نامعتبر یا مهلت دریافت کنار گذاشته شد.');
       if (researchDiagnostics.rejectedTitleMismatch) discoveryWarnings.push(researchDiagnostics.rejectedTitleMismatch + ' صفحه به‌دلیل تطبیق نداشتن عنوان برنامه رد شد.');
       if (researchDiagnostics.rejectedNoDecorContext) discoveryWarnings.push(researchDiagnostics.rejectedNoDecorContext + ' صفحه به‌دلیل نداشتن شاهد مرتبط با استودیو، صحنه یا طراحی دکور رد شد.');
-      if (!candidateCount && !researchDiagnostics.bingResponses && !researchDiagnostics.googleNewsResponses && !researchDiagnostics.bingHtmlResponses && !researchDiagnostics.duckDuckGoResponses) discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ قابل پردازشی ندادند؛ Bing RSS/HTML، Google News و DuckDuckGo در دسترس نبودند.');
+      if (researchDiagnostics.researchProviderErrors.length) discoveryWarnings.push('وضعیت Tavily: ' + researchDiagnostics.researchProviderErrors.join('، ') + '؛ جست‌وجوی عمومی جایگزین نیز بررسی شد.');
+      if (!candidateCount && !researchDiagnostics.bingResponses && !researchDiagnostics.googleNewsResponses && !researchDiagnostics.bingHtmlResponses && !researchDiagnostics.duckDuckGoResponses) discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ قابل پردازشی ندادند؛ Tavily، Bing RSS/HTML، Google News و DuckDuckGo در دسترس نبودند.');
       else if (!candidateCount) discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ دادند، اما نتیجه‌ای با تطبیق کافی عنوان برنامه و زمینه دکور پیدا نشد.');
     }
     if (!decorImageEvidence) discoveryWarnings.push(researchDiagnostics.imageCandidates

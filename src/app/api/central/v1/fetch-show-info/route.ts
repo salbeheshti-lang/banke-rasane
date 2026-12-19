@@ -2184,6 +2184,13 @@ async function fetchProgramResearch(title: string, expectedImdbId = '', db?: any
       '"The Traitors" round table room library hall set',
     ] : []),
   ];
+  const paidResearchPromise = db
+    ? searchResearchSources(db, '"' + query + '" television programme official broadcaster format country host synopsis')
+        .catch((error) => {
+          console.warn('[fetch-show-info] Tavily programme research unavailable; continuing with public search', error instanceof Error ? error.name : 'unknown');
+          return null;
+        })
+    : Promise.resolve(null);
   const webResults = await Promise.all(webQueries.map(async (searchQuery, queryIndex) => {
     const researchTopic = queryIndex === 6 ? 'official' : queryIndex === 7 ? 'format' : queryIndex >= 10 ? 'decor' : 'general';
     try {
@@ -2230,45 +2237,39 @@ async function fetchProgramResearch(title: string, expectedImdbId = '', db?: any
     } catch { return []; }
   }));
   const searchLeads = webResults.flat().filter(Boolean) as any[];
-  let paidResearchProvider: Awaited<ReturnType<typeof searchResearchSources>> | null = null;
-  if (db) {
-    try {
-      paidResearchProvider = await searchResearchSources(db, '"' + query + '" television programme official broadcaster format country host synopsis');
-      facts.researchProvider = paidResearchProvider.provider;
-      facts.researchCacheHit = String(paidResearchProvider.cached);
-      facts.researchFallbackUsed = String(paidResearchProvider.fallbackUsed);
-      facts.researchQuotaBlocked = paidResearchProvider.quotaBlocked.join(',');
-      facts.researchProviderConfigured = paidResearchProvider.configuredProviders.join(',');
-      facts.researchProviderErrors = paidResearchProvider.providerErrors.join(',');
-      const tavilyLeads = paidResearchProvider.items.flatMap((item) => {
-        try {
-          const parsed = new URL(item.url);
-          const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
-          if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname) ||
-              domain === 'ir' || domain.endsWith('.ir') || excludedDomainsForResearch(domain) ||
-              !hasTitleMatch(item.title + ' ' + item.snippet)) return [];
-          return [{
-            type: 'international_web_search',
-            topic: 'general',
-            language: /[\u0600-\u06FF]/.test(item.title + ' ' + item.snippet) ? 'fa' : 'en',
-            title: item.title.slice(0, 300),
-            url: parsed.href,
-            domain,
-            sourceClass: 'international_reference',
-            text: item.snippet.slice(0, 1800),
-            evidenceNote: 'Tavily search-result excerpt only; not the full page. Treat as a lead until the linked page is checked.',
-          }];
-        } catch { return []; }
-      });
-      searchLeads.unshift(...tavilyLeads);
-    } catch (error) {
-      console.warn('[fetch-show-info] Tavily programme research unavailable; continuing with public search', String(error).slice(0, 140));
-      facts.researchProvider = 'none';
-      facts.researchProviderErrors = 'TAVILY_ORCHESTRATOR_FAILED';
-    }
+  const paidResearchProvider = await paidResearchPromise;
+  if (paidResearchProvider) {
+    facts.researchProvider = paidResearchProvider.provider;
+    facts.researchCacheHit = String(paidResearchProvider.cached);
+    facts.researchFallbackUsed = String(paidResearchProvider.fallbackUsed);
+    facts.researchQuotaBlocked = paidResearchProvider.quotaBlocked.join(',');
+    facts.researchProviderConfigured = paidResearchProvider.configuredProviders.join(',');
+    facts.researchProviderErrors = paidResearchProvider.providerErrors.join(',');
+    const tavilyLeads = paidResearchProvider.items.flatMap((item) => {
+      try {
+        const parsed = new URL(item.url);
+        const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+        if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname) ||
+            domain === 'ir' || domain.endsWith('.ir') || excludedDomainsForResearch(domain) ||
+            !hasTitleMatch(item.title + ' ' + item.snippet)) return [];
+        return [{
+          type: 'international_web_search',
+          topic: 'general',
+          language: /[\u0600-\u06FF]/.test(item.title + ' ' + item.snippet) ? 'fa' : 'en',
+          title: item.title.slice(0, 300),
+          url: parsed.href,
+          domain,
+          sourceClass: 'international_reference',
+          text: item.snippet.slice(0, 1800),
+          evidenceNote: 'Tavily search-result excerpt only; not the full page. Treat as a lead until the linked page is checked.',
+        }];
+      } catch { return []; }
+    });
+    searchLeads.unshift(...tavilyLeads);
   } else {
     facts.researchProvider = 'none';
     facts.researchProviderConfigured = '';
+    facts.researchProviderErrors = db ? 'TAVILY_ORCHESTRATOR_FAILED' : '';
   }
   // Prioritize programme-environment research so general synopsis hits cannot
   // crowd out the documentary sources needed by the decor-analysis pathway.

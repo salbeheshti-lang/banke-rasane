@@ -143,6 +143,7 @@ assert.ok(analysis.includes('نبود تصویر دکور نباید مانع ت
 assert.ok(analysis.includes('if (decorImageEvidence && decorImageResult.provider && decorImageResult.provider !== \'none\') selectedTextProvider = decorImageResult.provider;'), 'a failed or rejected image pass must not route text-only synthesis through an image-required provider');
 assert.ok(analysis.includes('اگر تصویر تأییدشده‌ای وجود ندارد، همچنان گزارش محدود و مستند') && analysis.includes('خود منبع معتبر همان ویژگی را به‌طور روشن و مستقیم مستند کرده باشد'), 'text-only analysis must be limited to explicitly documented facts and must not infer visual features');
 assert.ok(analysis.includes('acceptedDocumentarySources') && analysis.includes('verifiedDecorImages') && analysis.includes('publisherPagesInspected'), 'no-evidence responses include structured discovery diagnostics');
+assert.ok(analysis.includes('researchProviderCandidates') && analysis.includes('researchProviderErrors') && analysis.includes('Tavily'), 'decor diagnostics expose Tavily candidate counts and safe provider errors');
 assert.ok(analysis.includes('red|blue|green|black|white|gold|silver') && analysis.includes('قرمز|آبی|سبز'), 'explicitly documented colour names can support a text-only colour field proposal');
 assert.doesNotMatch(analysis, /webImageRefs\.length === 0 && webResearchSources\.length === 0/, 'an empty discovery result must reach the diagnostics response rather than returning a generic early error');
 assert.ok(page.includes('diagnosticLines.join') && page.includes('whitespace-pre-line'), 'the editor displays all discovery failure reasons persistently with readable line breaks');
@@ -224,7 +225,7 @@ assert.match(page, /imdbUrl,/, 'manual decor search must use the programme IMDb 
 assert.match(page, /skipDecorSearch: true/, 'metadata import must not launch decor discovery automatically');
 assert.equal((page.match(/mode: 'decorOnly'/g) || []).length, 1, 'only the explicit manual search button may run decor-only discovery');
 assert.match(page, /searchDecorImages/, 'the decor gallery must expose the explicit manager-triggered search action');
-assert.ok(!page.includes('structured_research_enrichment_failed') && !page.includes('proposal.confidence === \'high\' && !String(updated.category'), 'metadata import must not run background AI field proposals; only the explicit decor-analysis action may call the AI model');
+assert.ok(!page.includes('structured_research_enrichment_failed') && !page.includes('proposal.confidence === \'high\' && !String(updated.category') && page.includes('handleSmartAssistant') && page.includes('onClick={handleSmartAssistant}'), 'metadata import must not run background AI proposals; programme-wide assistant and decor analysis remain explicit user-triggered actions');
 assert.match(route, /\/shows\/.*\/cast/, 'exact-match TV catalogue research must retrieve cast credits');
 assert.match(route, /\/shows\/.*\/crew/, 'exact-match TV catalogue research must retrieve crew credits');
 assert.ok(!route.includes('facts.tvmazeDirectors') && !analysis.includes('keyCredits.directors'), 'director credits must not be fetched into programme fields or proposed for archive metadata');
@@ -280,7 +281,7 @@ const aiSettingsRoute = readFileSync('src/app/api/central/v1/settings/ai/route.t
 assert.ok(analysisRoute.includes("const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b'"), 'Qwen vision must use the Cloudflare-hosted Qwen model, not DashScope');
 assert.ok(analysisRoute.includes("visionProvider === 'qwen-workers-ai'"), 'Qwen Cloudflare must be selectable for actual decor-image analysis');
 assert.ok(analysisRoute.includes("selectedTextProvider === 'qwen-workers-ai'"), 'Qwen Cloudflare must be selectable for programme text analysis');
-assert.ok(smartAssistantRoute.includes('این مسیر قدیمی غیرفعال است') && smartAssistantRoute.includes('status: 410'), 'the legacy programme-wide Smart Assistant endpoint is disabled in favour of decor-only analysis');
+assert.ok(smartAssistantRoute.includes('authenticateCentralRequest') && smartAssistantRoute.includes('smart_assistant_rate_limits') && smartAssistantRoute.includes('ALLOWED_FIELDS') && smartAssistantRoute.includes('archiveCategories') && smartAssistantRoute.includes('operationalCapacity') && !smartAssistantRoute.includes('status: 410'), 'the programme-wide Smart Assistant is active, permission-gated and checks all 13 fields against source evidence and archive categories');
 assert.ok(aiSettingsRoute.includes("'qwen-workers-ai'"), 'AI settings API must accept the no-key Cloudflare Qwen option');
 assert.ok(page.includes('Qwen 3.8 27B — Cloudflare (بدون کلید جداگانه)'), 'manager settings must expose Qwen without requiring a separate key');
 assert.ok(page.includes('Google Gemini') && page.includes('OpenAI GPT'), 'Gemini and OpenAI vision options must remain available');
