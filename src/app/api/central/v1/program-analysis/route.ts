@@ -703,15 +703,13 @@ export async function POST(request: NextRequest) {
     // Existing BankResaneh values are used only server-side to identify empty fields
     // and recheck them before approval; their contents are never sent to the model.
     const emptyDecorFields = DECOR_FIELDS.filter(key => !safeText(current[key], 1600));
-    if (webImageRefs.length === 0 && webResearchSources.length === 0) {
-      return NextResponse.json({ error: 'برای تحلیل وب‌محور، منبع معتبر یا تصویر دکور مرتبط با برنامه در وب پیدا نشد؛ فیلدها بدون تغییر ماندند.' }, { status: 422 });
-    }
+    // Even an empty discovery result continues to the diagnostics gate below;
+    // this produces a precise explanation without invoking a synthesis model.
     // Web evidence is the sole source. Text pages establish identity, season and explicit documented facts;
     // accepted web images support visible visual characteristics. Gallery references are intentionally ignored.
     const decorEvidenceTextPattern = /\b(?:television studio|broadcast studio|filming studio|studio set|studio audience|studio interior|studio design|set design|stage design|stage layout|audience seating|filmed in a studio|recorded in a studio|filming location|production location|real estate office|office interior|workplace|office|property|properties|house|houses|home|homes|apartment|apartments|interior|interiors|architecture|restaurant|kitchen|hotel|store|shop|warehouse|factory|courtroom|classroom|hospital)\b|دکور استودیو|استودیوی برنامه|استودیوی تلویزیونی|طراحی صحنه|چیدمان استودیو|صحنه برنامه|جایگاه تماشاگران|محل ضبط برنامه|محل فیلمبرداری|لوکیشن ضبط|دفتر کار|دفتر املاک|املاک|ملک|خانه|منزل|آپارتمان|فضای داخلی|معماری|محیط کار|رستوران|آشپزخانه|هتل|فروشگاه|کارگاه|کارخانه|دادگاه|کلاس درس|بیمارستان/i;
-    // Documentary text can identify the programme, but it is never evidence
-    // for physical decor features. Every decor field must be traceable to an
-    // individually verified image assessment below.
+    // Documentary text may support only facts explicitly stated by a trusted
+    // source. Visual claims still require an individually verified image.
     const decorFieldEvidencePatterns: Record<string, RegExp> = {
       decorSummary: decorEvidenceTextPattern,
       size: /\b(?:large studio|small studio|medium studio|studio scale|studio size|spacious set|compact set)\b|اندازه استودیو|ابعاد استودیو|فضای بزرگ|فضای کوچک/i,
