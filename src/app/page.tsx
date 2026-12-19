@@ -5791,7 +5791,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         return;
       }
       const analysisCurrent = {
-        name: form.name,
         size: form.size || '',
         viewers: form.viewers || '',
         style: form.style || '',
@@ -7121,7 +7120,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ action: 'classify-image', imageReference, showName }),
+        body: JSON.stringify({ action: 'classify-image', imageReference }),
         cache: 'no-store',
       });
       if (await confirmSessionExpiry(response)) return;
