@@ -5277,6 +5277,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
+  const [decorTextLoading, setDecorTextLoading] = useState(false);
+  const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; translationStatus?: string }>>([]);
   const [translating, setTranslating] = useState(false);
   const [translatePreview, setTranslatePreview] = useState<Record<string, string> | null>(null);
   const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
@@ -5626,10 +5628,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const values = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,،;؛|\n]+/) : [];
         return [...new Set(values.map(item => normalizePersianDisplay(String(item || '').trim())).filter(Boolean))].slice(0, 24);
       };
-      const incomingTopics = splitImportedTags(info.topicTags || info.imdbGenres || info.genres ||
-        (info.research as any)?.facts?.tvmazeGenres || (info.research as any)?.facts?.wikidataGenres);
+      const importFacts = (info.research as any)?.facts || {};
+      const incomingTopics = [...new Set([
+        ...splitImportedTags(info.topicTags),
+        ...splitImportedTags(info.imdbGenres),
+        ...splitImportedTags(info.genres),
+        ...splitImportedTags(importFacts.tvmazeGenres),
+        ...splitImportedTags(importFacts.wikidataGenres),
+      ])].slice(0, 24);
       if ((!Array.isArray(updated.topicTags) || updated.topicTags.length === 0) && incomingTopics.length) updated.topicTags = incomingTopics;
-      if (!String(updated.category || '').trim() && incomingTopics.length) {
+      if (!String(updated.category || '').trim() && (incomingTopics.length || info.format || info.description || info.summary || importFacts.wikipediaFormat || importFacts.tvmazeType)) {
         const normalizeCategoryEvidence = (value: unknown) => normalizeComparableText(String(value || ''))
           .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
         const sourceGenreTerms = new Set(incomingTopics.map(normalizeCategoryEvidence).filter(Boolean));
@@ -5646,12 +5654,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             info.format,
             info.description,
             info.summary,
+            importFacts.tvmazeType,
+            importFacts.wikipediaType,
+            importFacts.wikipediaFormat,
+            importFacts.wikipediaFormatSection,
+            importFacts.wikidataDescription,
           ].filter(Boolean).join(' '));
           const categoryRules: Array<{ id: string; pattern: RegExp }> = [
             { id: 'competition', pattern: /game show|quiz show|competition|contest|مسابقه|رقابت/ },
             { id: 'reality-show', pattern: /reality tv|reality television|unscripted|رئالیتی|واقع نما/ },
             { id: 'news', pattern: /news|current affairs|politic|debate|journalism|خبری|سیاسی|مناظره/ },
             { id: 'comedy', pattern: /comedy|humou?r|satire|stand up|طنز|کمدی/ },
+            { id: 'celebrity', pattern: /celebrity|famous people|celebrities|سلبریتی|چهره ها/ },
             { id: 'interview', pattern: /talk show|interview|chat show|discussion|مصاحبه|گفت و گو|تاک شو/ },
             { id: 'lifestyle', pattern: /lifestyle|cooking|food|fashion|home improvement|سبک زندگی|آشپزی/ },
             { id: 'panel', pattern: /panel show|roundtable|round table|میزگرد|پنلی/ },
@@ -5663,9 +5677,23 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             { id: 'cultural', pattern: /cultural|culture|arts?|music|history|فرهنگی|هنری/ },
             { id: 'relationships', pattern: /relationship|dating|family|روابط|خانوادگی/ },
           ];
-          const inferred = categoryRules.filter((rule) => rule.pattern.test(categoryEvidence));
+          const primaryCategoryEvidence = normalizeCategoryEvidence([
+            info.format,
+            importFacts.wikipediaFormat,
+            importFacts.tvmazeType,
+            importFacts.wikipediaType,
+          ].filter(Boolean).join(' '));
+          const primaryInferred = categoryRules.filter((rule) => rule.pattern.test(primaryCategoryEvidence));
+          const inferred = primaryInferred.length === 1
+            ? primaryInferred
+            : categoryRules.filter((rule) => rule.pattern.test(categoryEvidence));
           if (inferred.length === 1) {
-            const matchedGenre = genres.find((genre: any) => genre?.id === inferred[0].id && !genre?.legacyOnly);
+            const matchedGenre = genres.find((genre: any) => {
+              if (genre?.legacyOnly || genre?.id === 'decor') return false;
+              if (genre?.id === inferred[0].id) return true;
+              const aliases = [genre?.nameFa, genre?.name, ...(Array.isArray(genre?.aliases) ? genre.aliases : [])];
+              return aliases.some((alias: unknown) => inferred[0].pattern.test(normalizeCategoryEvidence(alias)));
+            });
             if (matchedGenre) updated.category = String(matchedGenre.nameFa || matchedGenre.name || '').trim();
           }
         }
@@ -5717,7 +5745,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         updated.source = String(info.source || researchFacts.tvmazeNetwork).trim();
       }
       if (info.format && !String(updated.format || '').trim()) updated.isFilm = Boolean(info.isFilm);
-      // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format && !String(updated.format || '').trim()) updated.format = normalizePersianDisplay(info.format);
+      if (info.format && !String(updated.format || '').trim()) updated.format = normalizePersianDisplay(info.format);
+      const importedProgrammeFormat = String(importFacts.wikipediaFormat || importFacts.tvmazeType || '').trim();
+      if (importedProgrammeFormat && !String(updated.format || '').trim()) {
+        updated.format = normalizePersianDisplay(importedProgrammeFormat);
+        updated.isFilm = Boolean(info.isFilm);
+      }
+      // Link-derived programme form is authoritative here; the archive category remains untouched.
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
       if (info.titleMismatch && updated.imdb && sourceUrl && updated.imdb === sourceUrl) updated.imdb = '';
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
@@ -5988,6 +6022,46 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     });
     setSmartAssistantPreview(null);
     showToast('پیشنهادهای مستند اعمال شدند؛ برای ثبت نهایی برنامه، دکمه ذخیره را بزنید.');
+  };
+
+  const handleDecorTextSearch = async () => {
+    const showName = String(form.name || '').trim();
+    if (!showName) { showToast('ابتدا نام برنامه را وارد کنید.'); return; }
+    setDecorTextLoading(true);
+    try {
+      const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          mode: 'decorTextOnly', showName, isDecor: true,
+          decorSearchContext: {
+            category: String(form.category || ''),
+            format: String(form.format || ''),
+            genres: [...(Array.isArray(form.topicTags) ? form.topicTags : []), ...(Array.isArray(form.tags) ? form.tags : [])].join(', '),
+            description: String(form.descriptionFa || form.summary || '').slice(0, 700),
+            decorDetails: [form.style, form.layout, form.elements, form.materials, form.lighting, form.colors].filter(Boolean).join(' ').slice(0, 400),
+            manualSearchQuery: [showName, form.format, form.category, 'television studio set design production design stage interior'].filter(Boolean).join(' '),
+          },
+        }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload.error) throw new Error(payload.error || 'دریافت توضیحات دکور ناموفق بود.');
+      const sources = Array.isArray(payload.info?.decorTextSuggestions) ? payload.info.decorTextSuggestions : [];
+      const persianSuggestions = sources.filter((item: any) =>
+        typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
+        typeof item?.excerpt === 'string' && /[\u0600-\u06FF]/.test(item.excerpt)
+      ).slice(0, 4);
+      setDecorTextSuggestions(persianSuggestions);
+      showToast(persianSuggestions.length
+        ? persianSuggestions.length.toLocaleString('fa-IR') + ' پیشنهاد فارسی توضیحات دکور پیدا شد.'
+        : 'منبع متنی پیدا شد، اما ترجمه فارسی معتبری برای نمایش دریافت نشد.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'دریافت توضیحات دکور ناموفق بود.');
+    } finally {
+      setDecorTextLoading(false);
+    }
   };
 
   const handleProgramAnalysis = async () => {
@@ -6854,6 +6928,24 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} placeholder="خلاصهٔ مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
           <label className="text-sm font-bold block pt-2" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</label>
           <textarea value={form.decorDescription || ''} onChange={(e) => setForm({ ...form, decorDescription: e.target.value })} placeholder="گزارش مستند طراحی صحنه، ویژگی‌های دکور، روند تغییرات و جزئیات منابع..." rows={7} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.96)', color: '#17352c', direction: 'rtl', lineHeight: 1.9 }} />
+          <button type="button" onClick={handleDecorTextSearch} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="mt-2 rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>
+            {decorTextLoading ? '⏳ در حال دریافت و ترجمه پیشنهادها از Tavily…' : '✦ دریافت پیشنهادهای توضیحات دکور از Tavily'}
+          </button>
+          {decorTextSuggestions.length ? <div className="mt-3 space-y-3">
+            <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>حداکثر ۴ پیشنهاد فارسی؛ فقط مواردی را که تأیید می‌کنید به توضیحات اضافه کنید.</div>
+            {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
+              <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{item.title || ('منبع دکور ' + (index + 1).toLocaleString('fa-IR'))}</div>
+              <p className="text-xs leading-7 whitespace-pre-wrap" style={{ color: 'rgba(240,253,244,0.82)' }}>{item.excerpt}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
+                <button type="button" onClick={() => {
+                  const block = [item.title, item.excerpt, 'منبع: ' + item.url].filter(Boolean).join('\n');
+                  setForm((current) => ({ ...current, decorDescription: [String(current.decorDescription || '').trim(), block].filter(Boolean).join('\n\n') }));
+                  showToast('پیشنهاد فارسی به توضیحات دکور اضافه شد؛ برای ذخیره دائمی برنامه را ذخیره کنید.');
+                }} className="rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>افزودن به توضیحات دکور</button>
+              </div>
+            </div>)}
+          </div> : null}
         </div>
         <FormField label="عناصر دکور" value={form.elements || ''} onChange={v => setForm({ ...form, elements: v })} placeholder="مثلاً: plants, screens/monitors" />
         <FormField label="مواد و مصالح دکور" value={form.materials || ''} onChange={v => setForm({ ...form, materials: v })} placeholder="مثلاً: چوب، سنگ، فلز، مخمل" />
@@ -7368,15 +7460,22 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           status: 'pending',
           label: 'نیازمند بررسی',
         }));
-      if (!valid.length && !foundTextSources.length) {
-        showToast('برای این عبارت تصویر یا متن مستند دکور پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
+      if (!valid.length) {
+        const diagnostics = info.decorSearchDiagnostics || {};
+        const routeOne = diagnostics.routeOne || {};
+        const routeTwo = diagnostics.routeTwo || {};
+        const reasons = [routeOne.error, routeTwo.error].filter(Boolean).join(' · ');
+        showToast('از دو مسیر مستقل تصویر معتبری پیدا نشد.' + (reasons ? ' وضعیت: ' + reasons : ' عبارت جست‌وجو را دقیق‌تر کنید.'));
         return;
       }
       setPendingCandidates((previous) => {
         const known = new Set(previous.map((item) => item.url));
         return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 20);
       });
-      showToast((valid.length ? valid.length.toLocaleString('fa-IR') + ' نامزد تصویر' : 'تصویری') + ' و ' + foundTextSources.length.toLocaleString('fa-IR') + ' متن دکور پیدا شد.');
+      const diagnostics = info.decorSearchDiagnostics || {};
+      const routeOneCount = Number(diagnostics.routeOne?.candidates || 0);
+      const routeTwoCount = Number(diagnostics.routeTwo?.candidates || 0);
+      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر پیدا شد؛ مسیر اول: ' + routeOneCount.toLocaleString('fa-IR') + '، مسیر دوم Tavily: ' + routeTwoCount.toLocaleString('fa-IR') + '.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'جست‌وجوی تصاویر دکور ناموفق بود.');
     } finally {
@@ -7935,18 +8034,19 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               </label>
             ))}
           </div>
+          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>مسیر اول: جست‌وجوی تصاویر در منابع طراحی و صحنه و صفحات عمومی اینستاگرام/فیسبوک با کلید مستقل. مسیر دوم: جست‌وجوی تصویری Tavily با کلید جداگانه.</p>
           <div className="flex gap-2">
             <input
               type="text"
               value={decorSearchQuery}
               onChange={(e) => setDecorSearchQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), searchDecorImages())}
-              placeholder="Program name + studio / set design / interior"
+              placeholder="نام برنامه + studio / set design / interior / stage"
               disabled={searchingDecor}
               style={{ flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: '10px', background: '#fff', color: '#0d2818', border: '1px solid rgba(13,124,74,0.25)', direction: 'ltr', textAlign: 'left', fontSize: '13px', fontFamily: 'inherit' }}
             />
             <button type="button" onClick={searchDecorImages} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white', whiteSpace: 'nowrap' }}>
-              {searchingDecor ? 'در حال جست‌وجو…' : '🔎 جست‌وجو'}
+              {searchingDecor ? 'در حال جست‌وجوی دو مسیر…' : '🔎 جست‌وجوی تصویر (دو مسیر)'}
             </button>
           </div>
         </div>
@@ -12015,8 +12115,8 @@ function SettingsTavilyUsage() {
     </div>
     {loading && !usage ? <div className="text-sm" style={{ color: '#d1fae5' }}>در حال دریافت سهمیه ماهانه…</div> : null}
     {error ? <div className="rounded-xl p-3 text-xs" style={{ background: 'rgba(248,113,113,0.12)', color: '#fecaca' }}>{error}</div> : null}
-    {usage ? <div className="grid grid-cols-1 md:grid-cols-2 gap-3">{renderScope('کلید تحقیق عمومی · TAVILY_API_KEY', usage.general)}{renderScope('کلید اختصاصی دکور · TAVILY_DECOR_API_KEY', usage.decor)}</div> : null}
-    {usage?.localDaily ? <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+    {usage ? <div className="grid grid-cols-1 md:grid-cols-3 gap-3">{renderScope('کلید تحقیق عمومی · TAVILY_API_KEY', usage.general)}{renderScope('کلید متن دکور · TAVILY_DECOR_API_KEY', usage.decor)}{renderScope('کلید تصویر دکور · TAVILY_DECOR_IMAGE_API_KEY', usage.decorImages)}</div> : null}
+    {usage?.localDaily ? <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
       <div className="rounded-xl p-3 text-xs space-y-1" style={{ background: 'rgba(56,169,177,0.08)', color: 'rgba(240,253,244,0.82)' }}>
         <div className="font-bold" style={{ color: '#a7f3d0' }}>سقف محافظ داخلی امروز · تحقیق عمومی</div>
         <div>مصرف: {fmt(usage.localDaily.general.used)} از {fmt(usage.localDaily.general.limit)} درخواست</div>
@@ -12026,6 +12126,11 @@ function SettingsTavilyUsage() {
         <div className="font-bold" style={{ color: '#a7f3d0' }}>سقف محافظ داخلی امروز · تحقیق دکور</div>
         <div>مصرف: {fmt(usage.localDaily.decor.used)} از {fmt(usage.localDaily.decor.limit)} درخواست</div>
         <div>مانده مجاز امروز: <strong>{fmt(usage.localDaily.decor.remaining)}</strong></div>
+      </div>
+      <div className="rounded-xl p-3 text-xs space-y-1" style={{ background: 'rgba(56,169,177,0.08)', color: 'rgba(240,253,244,0.82)' }}>
+        <div className="font-bold" style={{ color: '#a7f3d0' }}>سقف محافظ داخلی امروز · تصاویر دکور</div>
+        <div>مصرف: {fmt(usage.localDaily.decorImages.used)} از {fmt(usage.localDaily.decorImages.limit)} درخواست</div>
+        <div>مانده مجاز امروز: <strong>{fmt(usage.localDaily.decorImages.remaining)}</strong></div>
       </div>
     </div> : null}
     <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.56)' }}>سهمیه ماهانه واقعی از حساب Tavily خوانده می‌شود؛ سقف محافظ داخلی روزانهٔ بانک رسانه جداست و می‌تواند حتی با وجود اعتبار ماهانه، تعداد جست‌وجوهای امروز را محدود کند. ممکن است دو کلید به یک حساب Tavily تعلق داشته باشند. آخرین بررسی: {usage?.checkedAt ? new Date(usage.checkedAt).toLocaleString('fa-IR') : '—'}.</div>

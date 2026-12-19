@@ -13,7 +13,7 @@ export type ResearchSearchResult = {
 };
 
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
-const PROVIDER_LIMITS: Record<string, number> = { tavily: 30, tavily_decor: 40, serper: 40 };
+const PROVIDER_LIMITS: Record<string, number> = { tavily: 30, tavily_decor: 40, tavily_decor_images: 30, serper: 40, decor_image_sources: 40 };
 
 function getResearchEnv(): Record<string, unknown> {
   let cloudflareEnv: Record<string, unknown> = {};
@@ -187,10 +187,11 @@ export type TavilyUsageScope = {
  * Read-only Tavily usage endpoint. This endpoint reports the current billing
  * cycle without consuming search credits. Never returns or logs API keys.
  */
-export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ general: TavilyUsageScope; decor: TavilyUsageScope; localDaily: { general: { used: number; limit: number; remaining: number }; decor: { used: number; limit: number; remaining: number } }; checkedAt: string }> {
+export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ general: TavilyUsageScope; decor: TavilyUsageScope; decorImages: TavilyUsageScope; localDaily: { general: { used: number; limit: number; remaining: number }; decor: { used: number; limit: number; remaining: number }; decorImages: { used: number; limit: number; remaining: number } }; checkedAt: string }> {
   const env = getResearchEnv();
   const generalKey = readKey(env, ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
-  const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
+  const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']) || readKey(env, ['TAVILY_DECOR_TEXT_API_KEY']);
+  const decorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY']);
   const readOne = async (apiKey: string): Promise<TavilyUsageScope> => {
     if (!apiKey) return { configured: false, ok: false };
     try {
@@ -226,30 +227,109 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
       return { configured: true, ok: false, error: 'TAVILY_USAGE_UNAVAILABLE' };
     }
   };
-  const [general, decor] = await Promise.all([readOne(generalKey), readOne(decorKey)]);
+  const [general, decor, decorImages] = await Promise.all([readOne(generalKey), readOne(decorKey), readOne(decorImageKey)]);
   let dailyGeneralUsed = 0;
   let dailyDecorUsed = 0;
+  let dailyDecorImagesUsed = 0;
   if (db) {
     try {
       await ensureResearchTables(db);
       const today = new Date().toISOString().slice(0, 10);
-      const result = await db.prepare("SELECT provider, request_count FROM research_provider_usage WHERE usage_day = ? AND provider IN ('tavily', 'tavily_decor')").bind(today).all() as { results?: Array<{ provider: string; request_count: number }> };
+      const result = await db.prepare("SELECT provider, request_count FROM research_provider_usage WHERE usage_day = ? AND provider IN ('tavily', 'tavily_decor', 'tavily_decor_images')").bind(today).all() as { results?: Array<{ provider: string; request_count: number }> };
       for (const row of result.results || []) {
         if (row.provider === 'tavily') dailyGeneralUsed = Number(row.request_count || 0);
         if (row.provider === 'tavily_decor') dailyDecorUsed = Number(row.request_count || 0);
+        if (row.provider === 'tavily_decor_images') dailyDecorImagesUsed = Number(row.request_count || 0);
       }
     } catch { /* monthly provider usage remains available even if local daily stats cannot be read */ }
   }
   const generalLimit = PROVIDER_LIMITS.tavily;
   const decorLimit = PROVIDER_LIMITS.tavily_decor;
   return {
-    general, decor,
+    general, decor, decorImages,
     localDaily: {
       general: { used: dailyGeneralUsed, limit: generalLimit, remaining: Math.max(0, generalLimit - dailyGeneralUsed) },
       decor: { used: dailyDecorUsed, limit: decorLimit, remaining: Math.max(0, decorLimit - dailyDecorUsed) },
+      decorImages: { used: dailyDecorImagesUsed, limit: PROVIDER_LIMITS.tavily_decor_images, remaining: Math.max(0, PROVIDER_LIMITS.tavily_decor_images - dailyDecorImagesUsed) },
     },
     checkedAt: new Date().toISOString(),
   };
+}
+
+export type DecorImageSearchItem = { url: string; sourceUrl: string; description: string; provider: string };
+
+async function callTavilyDecorImages(apiKey: string, query: string): Promise<DecorImageSearchItem[]> {
+  const response = await fetch('https://api.tavily.com/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ api_key: apiKey, query, topic: 'general', search_depth: 'basic', max_results: 8, include_answer: false, include_raw_content: false, include_images: true, include_image_descriptions: true }),
+    signal: AbortSignal.timeout(12000), cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('TAVILY_IMAGE_HTTP_' + response.status);
+  const payload = await response.json() as any;
+  return (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
+    const url = String(item?.url || '').trim();
+    if (!/^https:\/\//i.test(url)) return [];
+    const sourceUrl = String(item?.source_url || item?.source || '').trim();
+    return [{ url, sourceUrl: /^https:\/\//i.test(sourceUrl) ? sourceUrl : url, description: String(item?.description || item?.title || '').slice(0, 1200), provider: 'tavily-images' }];
+  });
+}
+
+/** Dedicated image-search key and cache/quota namespace; never consumes the text-research key. */
+export async function searchDecorImagesWithTavily(db: ResearchDatabase, query: string): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string }> {
+  const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 420);
+  if (!clean) return { items: [], configured: false, cached: false };
+  await ensureResearchTables(db);
+  const apiKey = readKey(getResearchEnv(), ['TAVILY_DECOR_IMAGE_API_KEY']);
+  if (!apiKey) return { items: [], configured: false, cached: false, error: 'TAVILY_DECOR_IMAGE_NOT_CONFIGURED' };
+  const now = Math.floor(Date.now() / 1000);
+  const cacheKey = await hashQuery('decor-images-tavily::' + clean);
+  const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
+  if (cached?.response_json && Number(cached.expires_at || 0) > now) { try { return { ...(JSON.parse(cached.response_json) as any), cached: true }; } catch { /* refresh malformed cache */ } }
+  if (!await reserveDailyCall(db, 'tavily_decor_images', now)) return { items: [], configured: true, cached: false, error: 'TAVILY_DECOR_IMAGE_DAILY_LIMIT' };
+  try {
+    const items = (await callTavilyDecorImages(apiKey, clean)).slice(0, 20);
+    const result = { items, configured: true, cached: false };
+    await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at').bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
+    return result;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const code = message.match(/TAVILY_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_IMAGE_TIMEOUT' : 'TAVILY_IMAGE_REQUEST_FAILED');
+    console.warn('[decor-images] Tavily image search unavailable', code);
+    return { items: [], configured: true, cached: false, error: code };
+  }
+}
+
+/** Route one: Serper image search for design publishers and public social pages. */
+export async function searchDecorImagesWithSerper(db: ResearchDatabase, query: string): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string }> {
+  const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 420);
+  if (!clean) return { items: [], configured: false, cached: false };
+  await ensureResearchTables(db);
+  const apiKey = readKey(getResearchEnv(), ['DECOR_IMAGE_SOURCES_API_KEY']);
+  if (!apiKey) return { items: [], configured: false, cached: false, error: 'DECOR_IMAGE_SOURCES_NOT_CONFIGURED' };
+  const now = Math.floor(Date.now() / 1000);
+  const cacheKey = await hashQuery('decor-images-serper::' + clean);
+  const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
+  if (cached?.response_json && Number(cached.expires_at || 0) > now) { try { return { ...(JSON.parse(cached.response_json) as any), cached: true }; } catch { /* refresh malformed cache */ } }
+  if (!await reserveDailyCall(db, 'decor_image_sources', now)) return { items: [], configured: true, cached: false, error: 'DECOR_IMAGE_SOURCES_DAILY_LIMIT' };
+  try {
+    const response = await fetch('https://google.serper.dev/images', { method: 'POST', headers: { 'X-API-KEY': apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ q: clean + ' (site:newscaststudio.com OR site:ddgtv.com OR site:tvs.com.tr OR site:setheasterdesign.com OR site:michaelgilldesigns.com OR site:jackmorton.com OR site:fenhagendesign.com OR site:studiozier.com OR site:mediastyles.de OR site:scottfleary.com OR site:behance.net OR site:pinterest.com OR site:instagram.com OR site:facebook.com)', num: 20, gl: 'us', hl: 'en' }), signal: AbortSignal.timeout(12000), cache: 'no-store' });
+    if (!response.ok) throw new Error('SERPER_IMAGES_HTTP_' + response.status);
+    const payload = await response.json() as any;
+    const items = (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
+      const url = String(item?.imageUrl || '').trim(), sourceUrl = String(item?.link || '').trim();
+      if (!/^https:\/\//i.test(url) || !/^https:\/\//i.test(sourceUrl)) return [];
+      return [{ url, sourceUrl, description: String([item?.title, item?.source, item?.snippet].filter(Boolean).join(' — ')).slice(0, 1200), provider: 'serper-images' }];
+    }).slice(0, 20);
+    const result = { items, configured: true, cached: false };
+    await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at').bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
+    return result;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const code = message.match(/SERPER_IMAGES_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_IMAGES_TIMEOUT' : 'SERPER_IMAGES_REQUEST_FAILED');
+    console.warn('[decor-images] Serper image search unavailable', code);
+    return { items: [], configured: true, cached: false, error: code };
+  }
 }
 
 export async function searchDecorResearchSources(
@@ -274,7 +354,7 @@ export async function searchDecorResearchSources(
   }
 
   const env = getResearchEnv();
-  const apiKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
+  const apiKey = readKey(env, ['TAVILY_DECOR_API_KEY']) || readKey(env, ['TAVILY_DECOR_TEXT_API_KEY']);
   if (!apiKey) {
     return {
       items: [], provider: 'none', cached: false, fallbackUsed: false,

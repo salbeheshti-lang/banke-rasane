@@ -5,7 +5,7 @@ import { fixZwnj } from '@/lib/persian-text';
 import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
-import { searchResearchSources, searchDecorResearchSources } from '@/lib/research-provider-orchestrator';
+import { searchResearchSources, searchDecorResearchSources, searchDecorImagesWithSerper, searchDecorImagesWithTavily } from '@/lib/research-provider-orchestrator';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -1217,6 +1217,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // Search results are only candidates: programme title and studio/set context
   // must both be present in file metadata or inspected page metadata.
   const candidates: DecorImageCandidate[] = [];
+  const posterMode = searchContext.posterMode === true;
   const seen = new Map<string, number>();
   let inspectedImageSourcePages = 0;
   const addCandidate = (candidate: DecorImageCandidate | null) => {
@@ -1232,18 +1233,44 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       try {
         const candidateHost = new URL(candidate.sourceUrl).hostname.toLowerCase();
         const isPublicSocialPage = /(^|\.)instagram\.com$|(^|\.)facebook\.com$/.test(candidateHost);
-        if (isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage)) return;
+        const providerImageCandidate = /^(?:tavily-images|serper-images)$/.test(String((candidate as any).provider || ''));
+        if (isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage) && !providerImageCandidate) return;
       } catch { return; }
     }
     seen.set(candidate.url, candidates.length);
     candidates.push({ ...candidate, candidateType: candidate.candidateType || 'decor', searchSection: candidate.searchSection || inferDecorImageSection(candidate.description) });
   };
 
+  // Results from the two keyed image routes are still pending candidates, not approved gallery media.
+  for (const raw of (Array.isArray(searchContext.preloadedImageCandidates) ? searchContext.preloadedImageCandidates : []).slice(0, 20)) {
+    try {
+      const imageUrl = new URL(String(raw?.url || ''));
+      const sourceUrl = new URL(String(raw?.sourceUrl || raw?.url || ''));
+      const description = String(raw?.description || '').slice(0, 1200);
+      if (imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
+          isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname)) continue;
+      const evidence = description + ' ' + sourceUrl.hostname + ' ' + sourceUrl.pathname;
+      const decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|production design|lighting|furniture)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|نورپردازی|مبلمان/i.test(evidence);
+      // Provider query already contains the exact programme title; keep results with
+      // explicit studio/set evidence visible for human/vision review even if image
+      // metadata omits the title itself.
+      if (!decorContext && !matchesProgrammeTitle(evidence)) continue;
+      addCandidate({
+        url: imageUrl.href, sourceUrl: sourceUrl.href,
+        description: description || 'نامزد تصویر از جست‌وجوی تصویری مستقل',
+        licenseStatus: 'unknown',
+        license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
+        searchSection: inferDecorImageSection(description),
+        provider: String(raw?.provider || 'decor-image-search'),
+      } as DecorImageCandidate);
+      
+    } catch { /* reject malformed provider image URLs */ }
+  }
+
   // Manual search is authoritative: query Bing Images with the exact text
   // entered by the manager BEFORE broad Commons/title-hint discovery. This
   // prevents generic Commons hits from crowding out the
   // user's exact query. Each result must identify both the programme and decor.
-  const posterMode = searchContext.posterMode === true;
   const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 300);
   const effectiveManualSearchQuery = posterMode
     ? (manualSearchQuery || (queryVariants[0] + ' official programme poster key art cover')).slice(0, 320)
@@ -1252,9 +1279,10 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
     searchContext.network, searchContext.country, year,
   ].filter(Boolean).join(' ')).slice(0, 320);
-  const directSpecialistPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  const duckDuckGoPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  if (!pageOnly && effectiveManualSearchQuery) {
+  const skipLegacySearch = searchContext.skipLegacySearch === true;
+  const directSpecialistPromise = pageOnly || skipLegacySearch ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  const duckDuckGoPromise = pageOnly || skipLegacySearch ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  if (!pageOnly && !skipLegacySearch && effectiveManualSearchQuery) {
     try {
       const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(effectiveManualSearchQuery) + '&form=HDRSC3&first=1';
       const response = await fetchRetry(endpoint, {
@@ -1362,7 +1390,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     bingConfiguredAsSupplement: true,
     documentaryPageImages: researchPageImageCount,
   });
-  const openverseSearchPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : (async () => {
+  const openverseSearchPromise = pageOnly || skipLegacySearch ? Promise.resolve([] as DecorImageCandidate[]) : (async () => {
     const openverseResults: DecorImageCandidate[] = [];
     // Openverse is a public, supplementary index for openly licensed images.
   // It is optional and isolated: API outages/rate limits never block Commons,
@@ -1437,7 +1465,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // establishes the programme and a visible set/location context. Final
   // gallery insertion still requires visual classification or human approval.
 
-  if (!pageOnly) {
+  if (!pageOnly && !skipLegacySearch) {
   const titleVariantsToSearch = fastMode ? queryVariants.slice(0, 1) : queryVariants;
   const suffixesToSearch = fastMode
     ? [...new Set([...searchHints.slice(0, 1), 'television studio set'])].slice(0, 2)
@@ -1487,7 +1515,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // Search image indexes directly as well as ordinary web pages. Broadcaster
   // articles often expose a poster as og:image; image search provides the
   // actual editorial still and its publisher page separately.
-  if (!pageOnly && candidates.length < maxCandidates) {
+  if (!pageOnly && !skipLegacySearch && candidates.length < maxCandidates) {
     const traitorsQueries = queryVariants.some(value => /\btraitors?\b/i.test(value))
       ? [
           '"The Traitors" Ardross Castle interiors library hall',
@@ -1759,20 +1787,23 @@ function applyStructuredResearchMetadata(info: Record<string, any>): void {
 function applyProgramStructure(info: Record<string, any>): void {
   const evidence = info?.research?.facts || {};
   const structure = inferProgramStructure({
-    imdbContentType: info.imdbContentType,
-    imdbGenres: info.imdbGenres || info.genres,
-    imdbDescription: info.description,
+    imdbContentType: info.imdbContentType || evidence.imdbContentType,
+    imdbGenres: [info.imdbGenres, info.genres, evidence.tvmazeGenres, evidence.wikidataGenres].filter(Boolean).join(', '),
+    imdbDescription: [info.description, info.summary, evidence.wikipediaExtract].filter(Boolean).join(' '),
     tvmazeType: evidence.tvmazeType,
     tvmazeGenres: evidence.tvmazeGenres,
     wikipediaType: evidence.wikipediaType,
-    wikipediaFormat: evidence.wikipediaFormat,
+    wikipediaFormat: [evidence.wikipediaFormat, evidence.wikipediaFormatSection].filter(Boolean).join(' '),
     wikidataDescription: evidence.wikidataDescription,
   });
   // This is the broad programme form, never the archive's user-defined category.
   if (structure) {
     info.format = structure.label;
     info.isFilm = structure.isFilm;
-  } // If source evidence is inconclusive, preserve any explicit format already returned by a provider.
+  } else if (!String(info.format || '').trim()) {
+    const explicitFormat = String(evidence.wikipediaFormat || evidence.tvmazeType || '').trim();
+    if (explicitFormat) info.format = explicitFormat;
+  }
 }
 
 function sampleEpisodesAcrossSeasons(episodes: any[], maxSamples = 24): Array<Record<string, string | number>> {
@@ -2686,6 +2717,62 @@ export async function POST(request: NextRequest) {
       }, { headers: { 'Cache-Control': 'no-store, private' } });
     }
 
+    if (mode === 'decorTextOnly') {
+      const decorTitle = cleanQuery(String(showName || ''));
+      if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
+      failureStage = 'decor_text_research';
+      const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) ||
+        [decorTitle, decorSearchContext.format, decorSearchContext.category, 'television studio set design production design'].filter(Boolean).join(' ');
+      const providerSearch = db
+        ? await searchDecorResearchSources(db, manualQuery).catch((error) => {
+            console.warn('[fetch-show-info] decor Tavily text search unavailable', String(error).slice(0, 160));
+            return null;
+          })
+        : null;
+      const translatedSources: any[] = [];
+      for (const item of (providerSearch?.items || []).slice(0, 4)) {
+        if (!/^https:\/\//i.test(String(item.url || ''))) continue;
+        const originalExcerpt = String(item.snippet || '').slice(0, 1800);
+        let title = String(item.title || 'منبع دکور').slice(0, 300);
+        let excerpt = originalExcerpt;
+        let translationStatus = 'unavailable';
+        const textToTranslate = [title, originalExcerpt].filter(Boolean).join('\n');
+        if (originalExcerpt && !/[\u0600-\u06FF]/.test(originalExcerpt)) {
+          try {
+            const translated = await translateWithGoogle(textToTranslate);
+            if (translated && /[\u0600-\u06FF]/.test(translated) && !containsCjkText(translated)) {
+              const translatedParts = translated.split(/\n+/).map((part: string) => part.trim()).filter(Boolean);
+              if (translatedParts.length) {
+                title = translatedParts[0].slice(0, 300);
+                excerpt = translatedParts.slice(1).join('\n').slice(0, 1800) || translatedParts[0].slice(0, 1800);
+                translationStatus = 'translated';
+              }
+            }
+          } catch { /* keep source excerpt; never fabricate a translation */ }
+        } else if (originalExcerpt) translationStatus = 'already_persian';
+        if (!/[\u0600-\u06FF]/.test(excerpt)) continue;
+        translatedSources.push({
+          title, url: item.url, excerpt,
+          originalExcerpt,
+          translationStatus,
+          sourceType: 'tavily-decor-text',
+          seasonLabel: '',
+        });
+      }
+      info.decorResearch = {
+        sources: translatedSources.slice(0, 4),
+        diagnostics: {
+          provider: providerSearch?.provider || 'none',
+          configured: providerSearch?.configuredProviders || [],
+          errors: providerSearch?.providerErrors || ['TAVILY_DECOR_NOT_CONFIGURED_OR_UNAVAILABLE'],
+          candidates: translatedSources.length,
+          cached: !!providerSearch?.cached,
+        },
+      };
+      info.decorTextSuggestions = info.decorResearch.sources;
+      return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private' } });
+    }
+
     if (mode === 'decorOnly' || mode === 'decorResearch') {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
@@ -2734,93 +2821,46 @@ export async function POST(request: NextRequest) {
           if (uniqueImages.length) decor = { ...uniqueImages[0], images: uniqueImages };
         }
       } else {
-        // Text discovery and the first image pass are independent: run them together.
-        const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) || (decorTitle + ' television studio set design');
-        const [providerSearch, initialDecor] = await Promise.all([
-          db
-            ? searchDecorResearchSources(db, manualQuery).catch((error) => {
-                console.warn('[fetch-show-info] decor Tavily search unavailable', String(error).slice(0, 160));
-                return null;
-              })
-            : Promise.resolve(null),
-          fetchDecorImage(decorTitle, imdbId, {
-            ...decorSearchContext,
-            fastMode: true,
-            maxCandidates: 20,
-            searchTerms: requestSearchTerms,
-            titleAliases,
-            allowSocialSources: true,
-          }),
+        // Image discovery is independent from Tavily text research.
+        // Route one uses the existing publisher/social image-search key; route two uses a dedicated Tavily image key.
+        const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) ||
+          [decorTitle, decorSearchContext.format, decorSearchContext.category, 'television studio set design stage interior'].filter(Boolean).join(' ');
+        const imageQuery = [manualQuery, ...requestSearchTerms].filter(Boolean).join(' ').slice(0, 420);
+        const [routeOne, routeTwo] = await Promise.all([
+          db ? searchDecorImagesWithSerper(db, imageQuery).catch((error) => ({
+            items: [], configured: false, cached: false, error: String(error).slice(0, 120),
+          })) : Promise.resolve({ items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE' }),
+          db ? searchDecorImagesWithTavily(db, imageQuery).catch((error) => ({
+            items: [], configured: false, cached: false, error: String(error).slice(0, 120),
+          })) : Promise.resolve({ items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE' }),
         ]);
-        const manualProviderSources = await Promise.all((providerSearch?.items || [])
-          .filter((item) => /^https:\/\//i.test(item.url))
-          .slice(0, 4)
-          .map(async (item) => {
-            const originalExcerpt = String(item.snippet || '').slice(0, 1800);
-            let excerpt = originalExcerpt;
-            let translationStatus = 'unavailable';
-            if (originalExcerpt && !/[\u0600-\u06FF]/.test(originalExcerpt)) {
-              try {
-                const translated = await translateWithGoogle(originalExcerpt);
-                if (translated && /[\u0600-\u06FF]/.test(translated) && !containsCjkText(translated)) {
-                  excerpt = fixZwnj(translated.trim());
-                  translationStatus = 'translated';
-                }
-              } catch { /* Keep the original if translation is unavailable. */ }
-            } else if (originalExcerpt) translationStatus = 'already_persian';
-            return {
-              title: String(item.title || '').slice(0, 300),
-              url: item.url,
-              excerpt: translationStatus === 'translated' ? excerpt + '\n\nمتن اصلی: ' + originalExcerpt : excerpt,
-              originalExcerpt,
-              translationStatus,
-              sourceType: 'tavily-decor',
-              seasonLabel: '',
-            };
-          }));
-        const manualProviderDiagnostics = providerSearch ? {
-          provider: providerSearch.provider,
-          cached: providerSearch.cached,
-          configured: providerSearch.configuredProviders,
-          quotaBlocked: providerSearch.quotaBlocked,
-          errors: providerSearch.providerErrors,
-          candidates: providerSearch.items.length,
-        } : {
-          provider: 'none',
-          configured: [],
-          errors: ['TAVILY_DECOR_NOT_CONFIGURED_OR_UNAVAILABLE'],
-          candidates: 0,
+        const preloadedImageCandidates = [...routeOne.items, ...routeTwo.items].map((item: any) => ({
+          url: item.url,
+          sourceUrl: item.sourceUrl || item.url,
+          description: item.description || '',
+          provider: item.provider || 'decor-image-search',
+        }));
+        decor = await fetchDecorImage(decorTitle, imdbId, {
+          ...decorSearchContext,
+          fastMode: true,
+          maxCandidates: 20,
+          searchTerms: requestSearchTerms,
+          titleAliases,
+          allowSocialSources: true,
+          skipLegacySearch: true,
+          preloadedImageCandidates,
+        });
+        info.decorSearchDiagnostics = {
+          routeOne: { provider: 'serper-images-and-publisher-social-sources', configured: routeOne.configured, cached: routeOne.cached, error: routeOne.error || null, candidates: routeOne.items.length },
+          routeTwo: { provider: 'tavily-images', configured: routeTwo.configured, cached: routeTwo.cached, error: routeTwo.error || null, candidates: routeTwo.items.length },
         };
-        decor = initialDecor;
-        // Once both independent searches finish, use the textual source pages
-        // as a secondary image-discovery pass only when image slots remain.
-        const remainingImageSlots = Math.max(0, 20 - (decor?.images.length || 0));
-        if (remainingImageSlots > 0 && manualProviderSources.length) {
-          const pageImages = await fetchDecorImage(decorTitle, imdbId, {
-            ...decorSearchContext,
-            fastMode: true,
-            pageOnly: true,
-            maxCandidates: remainingImageSlots,
-            searchTerms: requestSearchTerms,
-            titleAliases,
-            webResearchSources: manualProviderSources,
-            allowSocialSources: true,
-          });
-          const mergedImages = [...(decor?.images || []), ...(pageImages?.images || [])];
-          const uniqueImages = [...new Map(mergedImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
-          if (uniqueImages.length) decor = { ...uniqueImages[0], images: uniqueImages };
-        }
-        info.decorSearchDiagnostics = manualProviderDiagnostics;
         decorResearch = {
-          sources: manualProviderSources,
+          sources: [],
           searchTerms: requestSearchTerms,
           diagnostics: {
-            researchProvider: manualProviderDiagnostics.provider,
-            researchProviderConfigured: manualProviderDiagnostics.configured || [],
-            researchProviderErrors: manualProviderDiagnostics.errors || [],
-            researchProviderCandidates: manualProviderDiagnostics.candidates || 0,
-            researchCacheHit: !!manualProviderDiagnostics.cached,
-            researchQuotaBlocked: manualProviderDiagnostics.quotaBlocked || [],
+            imageRouteOneCandidates: routeOne.items.length,
+            imageRouteTwoCandidates: routeTwo.items.length,
+            imageSearchStatus: decor?.images.length ? 'candidates_found' : 'no_candidates',
           },
         };
       }
