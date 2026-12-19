@@ -247,7 +247,7 @@ const aiSettingsRoute = readFileSync('src/app/api/central/v1/settings/ai/route.t
 assert.ok(analysisRoute.includes("const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b'"), 'Qwen vision must use the Cloudflare-hosted Qwen model, not DashScope');
 assert.ok(analysisRoute.includes("visionProvider === 'qwen-workers-ai'"), 'Qwen Cloudflare must be selectable for actual decor-image analysis');
 assert.ok(analysisRoute.includes("selectedTextProvider === 'qwen-workers-ai'"), 'Qwen Cloudflare must be selectable for programme text analysis');
-assert.ok(smartAssistantRoute.includes("selectedProvider === 'qwen-workers-ai'"), 'Qwen Cloudflare must be selectable for Smart Assistant text analysis');
+assert.ok(smartAssistantRoute.includes('این مسیر قدیمی غیرفعال است') && smartAssistantRoute.includes('status: 410'), 'the legacy programme-wide Smart Assistant endpoint is disabled in favour of decor-only analysis');
 assert.ok(aiSettingsRoute.includes("'qwen-workers-ai'"), 'AI settings API must accept the no-key Cloudflare Qwen option');
-assert.ok(page.includes('Qwen 3.8 27B — Cloudflare (بدون کلید API جداگانه)'), 'manager settings must expose Qwen without requiring a separate key');
-assert.ok(page.includes('Google Gemini Vision') && page.includes('OpenAI Vision'), 'Gemini and OpenAI vision options must remain available');
+assert.ok(page.includes('Qwen 3.8 27B — Cloudflare (بدون کلید جداگانه)'), 'manager settings must expose Qwen without requiring a separate key');
+assert.ok(page.includes('Google Gemini') && page.includes('OpenAI GPT'), 'Gemini and OpenAI vision options must remain available');
