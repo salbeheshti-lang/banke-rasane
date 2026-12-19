@@ -5842,6 +5842,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         decorSummary: form.decorSummary || '',
         decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [],
       };
+      if (!usesCentralApi()) {
+        showToast('برای تحلیل مستند دکور، ابتدا اتصال سرور مرکزی را در تنظیمات سرور فعال کنید. مسیر تحلیل محلی قدیمی غیرفعال است.');
+        return;
+      }
       let selectedAnalysisModel = 'deepseek-v4-pro';
       let selectedAnalysisProvider = 'deepseek';
       let selectedAnalysisFallbackMode: 'manual' | 'workers-ai' = 'workers-ai';
@@ -5905,7 +5909,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       } catch { /* Ignore unavailable or malformed local cache. */ }
 
       if (!result) {
-        const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/program-analysis' : '/api/program-analysis', {
+        const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
           method: 'POST',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
