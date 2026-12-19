@@ -694,6 +694,7 @@ export async function POST(request: NextRequest) {
       researchProviderCandidates: diagnosticNumber('researchProviderCandidates'),
       researchProviderConfigured: Array.isArray(rawDiagnostics.researchProviderConfigured) ? rawDiagnostics.researchProviderConfigured.slice(0, 3).map((value: unknown) => safeText(value, 24)).filter(Boolean) : [],
       researchProviderErrors: Array.isArray(rawDiagnostics.researchProviderErrors) ? rawDiagnostics.researchProviderErrors.slice(0, 3).map((value: unknown) => safeText(value, 48)).filter(Boolean) : [],
+      researchQuotaBlocked: Array.isArray(rawDiagnostics.researchQuotaBlocked) ? rawDiagnostics.researchQuotaBlocked.slice(0, 3).map((value: unknown) => safeText(value, 24)).filter(Boolean) : [],
       bingResponses: diagnosticNumber('bingResponses'),
       googleNewsResponses: diagnosticNumber('googleNewsResponses'),
       bingCandidates: diagnosticNumber('bingCandidates'),
@@ -763,6 +764,7 @@ export async function POST(request: NextRequest) {
       if (researchDiagnostics.rejectedTitleMismatch) discoveryWarnings.push(researchDiagnostics.rejectedTitleMismatch + ' صفحه به‌دلیل تطبیق نداشتن عنوان برنامه رد شد.');
       if (researchDiagnostics.rejectedNoDecorContext) discoveryWarnings.push(researchDiagnostics.rejectedNoDecorContext + ' صفحه به‌دلیل نداشتن شاهد مرتبط با استودیو، صحنه یا طراحی دکور رد شد.');
       if (researchDiagnostics.researchProviderErrors.length) discoveryWarnings.push('وضعیت Tavily: ' + researchDiagnostics.researchProviderErrors.join('، ') + '؛ جست‌وجوی عمومی جایگزین نیز بررسی شد.');
+      if (researchDiagnostics.researchQuotaBlocked.length) discoveryWarnings.push('سقف داخلی روزانهٔ موتور جست‌وجو پر شده است: ' + researchDiagnostics.researchQuotaBlocked.join('، ') + '؛ مسیرهای عمومی رایگان همچنان بررسی شدند.');
       if (!candidateCount && !researchDiagnostics.bingResponses && !researchDiagnostics.googleNewsResponses && !researchDiagnostics.bingHtmlResponses && !researchDiagnostics.duckDuckGoResponses && researchDiagnostics.researchProvider === 'none') discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ قابل پردازشی ندادند؛ Tavily، Bing RSS/HTML، Google News و DuckDuckGo در دسترس نبودند.');
       else if (!candidateCount) discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ دادند، اما نتیجه‌ای با تطبیق کافی عنوان برنامه و زمینه دکور پیدا نشد.');
     }

@@ -113,7 +113,9 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
     try {
       const value = JSON.parse(cached.response_json) as ResearchSearchResult;
-      return { ...value, cached: true, configuredProviders: Array.isArray(value.configuredProviders) ? value.configuredProviders : [], providerErrors: Array.isArray(value.providerErrors) ? value.providerErrors : [] };
+      const cachedProvider = String(value.provider || '');
+      const inferredConfigured = cachedProvider === 'serper' ? ['serper'] : cachedProvider.includes('tavily') ? ['tavily', ...(cachedProvider.includes('serper') ? ['serper'] : [])] : [];
+      return { ...value, cached: true, configuredProviders: Array.isArray(value.configuredProviders) ? value.configuredProviders : inferredConfigured, providerErrors: Array.isArray(value.providerErrors) ? value.providerErrors : [] };
     } catch { /* discard malformed cache row */ }
   }
 
