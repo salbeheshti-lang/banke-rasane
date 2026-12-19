@@ -20,6 +20,7 @@ try {
     '0013_program_metadata_credits.sql',
     '0014_program_image_classification_rate_limits.sql',
     '0015_media_attributions.sql',
+    '0016_ai_usage_events.sql',
   ]) {
     db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
   }
@@ -41,6 +42,12 @@ try {
     assert.ok(attributionColumns.has(name), `media_attributions.${name} must exist after migration 0015`);
   }
   assert.ok(columns('user_favorites').has('user_id'), 'user_favorites must exist');
+  const aiUsageColumns = columns('ai_usage_events');
+  for (const name of ['day_utc', 'user_id', 'username', 'role', 'operation', 'model', 'prompt_tokens', 'completion_tokens', 'total_tokens', 'estimated_neurons', 'usage_available', 'created_at']) {
+    assert.ok(aiUsageColumns.has(name), `ai_usage_events.${name} must exist after migration 0016`);
+  }
+  const aiUsageIndexes = new Set(db.prepare('PRAGMA index_list(ai_usage_events)').all().map((row) => row.name));
+  assert.ok(aiUsageIndexes.has('idx_ai_usage_events_day'), 'daily AI usage must be indexed');
   for (const name of ['image_window_start', 'image_window_count']) {
     assert.ok(columns('program_analysis_rate_limits').has(name), `program_analysis_rate_limits.${name} must exist after migration 0014`);
   }
