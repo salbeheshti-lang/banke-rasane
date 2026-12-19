@@ -11426,7 +11426,7 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
         {app ? <>
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.18)' }}>
-              <div className="text-[11px]" style={{ color: 'rgba(240,253,244,0.65)' }}>بودجه روزانه</div>
+              <div className="text-[11px]" style={{ color: 'rgba(240,253,244,0.65)' }}>سقف مرجع روزانه</div>
               <div className="text-xl font-bold mt-1" style={{ color: '#f0fdf4' }}>{fmt(budget)}</div>
               <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.55)' }}>نورون</div>
             </div>
