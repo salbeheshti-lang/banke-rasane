@@ -131,18 +131,18 @@ assert.match(visionTestRoute, /requestExternalAiVisionJson/, 'provider connectio
 
 const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
 assert.match(analysis, /const hasDecorEvidence = decorImageEvidence;/, 'only inspected gallery-image evidence can support decor proposals');
-assert.match(analysis, /Textual programme research is never evidence for decor fields/);
+assert.match(analysis, /Only inspected gallery pixels can support decor fields/);
 assert.doesNotMatch(analysis, /trustedDecorSourceDomains|decorTextSources|decorInspirationSources|hasDecorTextSupport/, 'text sources and lifestyle inspiration cannot substantiate decor-field values');
 assert.doesNotMatch(analysis, /hasEpisodeSampleEvidence|episodeSampleCount|operationalCapacity|descriptionFa|current\.format/, 'the decor route must not analyze programme content, episode structure or operating capacity');
 assert.doesNotMatch(analysis, /source\?\.topic === 'decor'|research\.sources|sourceInfo\.facts/, 'no programme text or research-source context enters the visual decor analysis model');
 assert.match(analysis, /classification === 'decor' && result\?\.confidence === 'high' && description\.length >= 45/, 'a clear high-confidence decor image in the programme gallery is accepted without requiring an external source match');
-assert.match(analysis, /evidenceOrigin = matchedSource \? 'externally-documented' as const : 'gallery-visual' as const/, 'visual evidence provenance is kept separate from external corroboration');
-assert.match(analysis, /تعلق تصویر به این برنامه از منبع بیرونی مستقل تأیید نشده است/, 'gallery-only visual evidence is explicitly labelled as not independently attributed');
+assert.match(analysis, /evidenceOrigin = 'gallery-visual' as const/, 'all accepted decor evidence comes directly from inspected gallery pixels');
+assert.match(analysis, /تعلق تصویر به برنامه مستقلاً تأیید نشده است/, 'gallery-only visual evidence is explicitly labelled as not independently attributed');
 assert.match(analysis, /classification را به‌ترتیب event\/person\/poster\/unknown قرار بده/, 'non-decor event, person and poster images remain excluded');
 assert.match(analysis, /acceptedImageNumbers\.has\(value\)/, 'proposed image references must use accepted image numbers even when earlier images were rejected');
 assert.match(analysis, /تصویر گالری؛ ویژگی‌های بصری تحلیل شده‌اند اما تعلق به برنامه مستقلاً تأیید نشده است/, 'the final report displays the provenance limitation beside gallery-only image evidence');
 
-assert.match(analysis, /\.filter\(\(source: any\) => source\?\.topic === 'decor'\)/, 'only decor-topic documentary sources may enter the analysis context');
+assert.doesNotMatch(analysis, /sourceInfo|researchSources|referenceSources|documentarySources|sourceContext/, 'no programme text, source context or documentary research enters the visual decor analysis');
 assert.doesNotMatch(analysis, /source\.topic === 'format'|episodeSample|operationalCapacity|descriptionFa/, 'programme format, episode structure, content description and capacity must not be analyzed');
 
 assert.match(page, /info\.decorImages/, 'verified decor candidates must be passed to the decor gallery');
