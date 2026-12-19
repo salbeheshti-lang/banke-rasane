@@ -962,6 +962,9 @@ export async function POST(request: NextRequest) {
       current as Record<string, unknown>,
     ));
     const registeredDecorSummary = '';
+    const seasonCountNote = current.seasonPlan.seasonCount !== null
+      ? 'تعداد فصل‌های ثبت‌شده در منبع فصل‌شناسی: ' + current.seasonPlan.seasonCount + '.'
+      : 'تعداد فصل‌ها در منابع فصل‌شناسی قابل تأیید نبود.';
     const seasonStrategyNote = current.seasonPlan.strategy === 'long_running_timeline'
       ? 'برنامه طولانی‌مدت تشخیص داده شد؛ روند تغییرات با دوره‌های نماینده بررسی و دکور آخرین فصل جداگانه تحلیل شده است.'
       : current.seasonPlan.strategy === 'latest_two_seasons'
@@ -975,7 +978,7 @@ export async function POST(request: NextRequest) {
     const visualEvidenceNote = decorImageAssessments.length
       ? 'تصاویر وب شاهد برای ارزیابی دکور: ' + decorImageAssessments.map((item: any) => 'شماره ' + item.imageNumber + ' (صفحه ناشر: ' + (webImages[item.imageNumber - 1]?.sourceUrl || 'نامشخص') + ')').join('، ') + '.'
       : 'تصویر قابل اتکای دکور از وب تأیید نشد؛ ویژگی‌های بصری فقط در صورت تصریح منبع متنی گزارش شده‌اند.';
-    const productionAssessment = [registeredDecorSummary, seasonStrategyNote, sourceEvidenceNote, visualEvidenceNote, modelProductionAssessment].filter(Boolean).join('\n\n');
+    const productionAssessment = [registeredDecorSummary, seasonCountNote, seasonStrategyNote, sourceEvidenceNote, visualEvidenceNote, modelProductionAssessment].filter(Boolean).join('\n\n');
     // The assistant is a field-completion tool only; free-form programme recommendations are intentionally disabled.
     const recommendations: string[] = [];
     const warnings = [
