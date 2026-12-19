@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { recordCentralWorkersAiUsage } from '../src/lib/central-ai-usage.ts';
+
+const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
+const quotaRoute = readFileSync(new URL('../src/app/api/central/v1/ai-usage/route.ts', import.meta.url), 'utf8');
+const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+const migration = readFileSync(new URL('../migrations/0015_ai_usage_events.sql', import.meta.url), 'utf8');
+
+const writes = [];
+const db = {
+  prepare(sql) {
+    return {
+      bind(...args) {
+        return { run: async () => writes.push({ sql, args }) };
+      },
+    };
+  },
+};
+const actor = { id: 7, username: 'qa-admin', role: 'admin' };
+await recordCentralWorkersAiUsage(db, actor, '@cf/qwen/qwen3.8-27b', {
+  prompt_tokens: 1000, completion_tokens: 1000, total_tokens: 2000,
+}, 'decor-report-synthesis');
+assert.equal(writes.length, 1);
+assert.match(writes[0].sql, /INSERT INTO ai_usage_events/);
+assert.equal(writes[0].args[1], 7);
+assert.equal(writes[0].args[3], 'admin');
+assert.equal(writes[0].args[6], 1000);
+assert.equal(writes[0].args[7], 1000);
+assert.equal(writes[0].args[9], 331.818);
+
+await recordCentralWorkersAiUsage(db, actor, '@cf/qwen/qwen3.8-27b', null, 'unknown-usage');
+assert.equal(writes.length, 2);
+assert.equal(writes[1].args[9], null);
+assert.equal(writes[1].args[10], 0);
+
+assert.match(route, /recordCentralWorkersAiUsage/);
+assert.match(route, /'decor-image-review'/);
+assert.match(route, /'decor-image-classification'/);
+assert.match(route, /'decor-report-synthesis'/);
+assert.match(route, /'decor-report-synthesis-fallback'/);
+assert.match(quotaRoute, /user\.role !== 'manager' && user\.role !== 'admin'/);
+assert.match(quotaRoute, /FROM ai_usage_events WHERE day_utc = \?/);
+assert.match(quotaRoute, /remainingIsUpperBound/);
+assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_events/);
+assert.match(migration, /idx_ai_usage_events_day/);
+assert.match(page, /SettingsAiQuotaTab/);
+assert.match(page, /سهمیه روزانه مشترک هوش مصنوعی/);
+assert.match(page, /currentUser\.role === 'manager' \|\| currentUser\.role === 'admin'/);
+
+console.log('Shared AI quota metering tests passed.');
