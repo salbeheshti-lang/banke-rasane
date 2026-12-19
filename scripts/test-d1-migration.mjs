@@ -48,6 +48,7 @@ try {
   }
   const aiUsageIndexes = new Set(db.prepare('PRAGMA index_list(ai_usage_events)').all().map((row) => row.name));
   assert.ok(aiUsageIndexes.has('idx_ai_usage_events_day'), 'daily AI usage must be indexed');
+  const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((row) => row.name));
   assert.ok(tables.has('ai_usage_meta'), 'ai_usage_meta must record when app-level quota tracking begins');
   for (const name of ['image_window_start', 'image_window_count']) {
     assert.ok(columns('program_analysis_rate_limits').has(name), `program_analysis_rate_limits.${name} must exist after migration 0014`);
@@ -55,9 +56,6 @@ try {
   const imageRateIndexes = new Set(db.prepare('PRAGMA index_list(program_analysis_rate_limits)').all().map((row) => row.name));
   assert.ok(imageRateIndexes.has('idx_program_analysis_image_rate_window'), 'image classification rate windows must be indexed');
 
-  const tables = new Set(
-    db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((row) => row.name)
-  );
   for (const name of [
     'central_migration_runs', 'central_migration_chunks', 'login_challenges',
     'social_discovery_rate_limits', 'smart_assistant_rate_limits',
