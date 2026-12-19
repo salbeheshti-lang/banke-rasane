@@ -60,13 +60,29 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
     if (!response.ok) return null;
     let finalUrl: URL;
     try { finalUrl = new URL(response.url || imageUrl.href); } catch { return null; }
-    if (finalUrl.protocol !== 'https:' || isPrivateOrReservedHost(finalUrl.hostname)) return null;
+    if (finalUrl.protocol !== 'https:' || (finalUrl.port && finalUrl.port !== '443') || isPrivateOrReservedHost(finalUrl.hostname)) return null;
     const responseType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
     if (!/^image\/(?:jpeg|png|webp|gif)$/.test(responseType)) return null;
     const declaredLength = Number(response.headers.get('content-length') || 0);
-    if (declaredLength > 7 * 1024 * 1024) return null;
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > 7 * 1024 * 1024) return null;
+    const maxBytes = 7 * 1024 * 1024;
+    if (declaredLength > maxBytes || !response.body) return null;
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      totalBytes += part.value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(part.value);
+    }
+    if (!totalBytes) return null;
+    const bytes = new Uint8Array(totalBytes);
+    let byteOffset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, byteOffset); byteOffset += chunk.byteLength; }
     let binary = '';
     for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
     return 'data:' + responseType + ';base64,' + btoa(binary);
