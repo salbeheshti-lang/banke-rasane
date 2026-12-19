@@ -1052,14 +1052,15 @@ export async function POST(request: NextRequest) {
     const deepSeekApiKey = getDeepSeekApiKey();
     const aiModelRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
     let selectedDeepSeekModel = 'deepseek-v4-pro';
-    let selectedTextProvider = 'deepseek';
+    let selectedTextProvider = 'qwen-workers-ai';
     let selectedGeminiModel = 'gemini-2.5-flash';
     let selectedOpenAiModel = 'gpt-4.1-mini';
     let fallbackMode = 'workers-ai';
     try {
       const saved = aiModelRow?.setting_json ? JSON.parse(aiModelRow.setting_json) : {};
       if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') selectedDeepSeekModel = saved.deepSeekModel;
-      if (['deepseek', 'gemini', 'openai', 'qwen-workers-ai'].includes(saved?.textProvider)) selectedTextProvider = saved.textProvider;
+      const savedDecorProvider = saved?.decorProvider || saved?.visionProvider || saved?.textProvider;
+      if (['gemini', 'openai', 'qwen-workers-ai'].includes(savedDecorProvider)) selectedTextProvider = savedDecorProvider;
       if (['gemini-2.5-flash', 'gemini-2.5-pro'].includes(saved?.geminiModel)) selectedGeminiModel = saved.geminiModel;
       if (['gpt-4.1-mini', 'gpt-4.1'].includes(saved?.openaiModel)) selectedOpenAiModel = saved.openaiModel;
       if (saved?.fallbackMode === 'workers-ai' || saved?.fallbackMode === 'manual') fallbackMode = saved.fallbackMode;
