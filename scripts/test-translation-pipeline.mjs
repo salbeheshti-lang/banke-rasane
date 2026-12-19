@@ -15,7 +15,7 @@ const result = await translateFieldsWithFallback(
     if (value === 'A new way of living') return 'شیوه‌ای نو برای زندگی';
     if (value === 'Satirical newscaster Stephen Colbert') return 'استیون کولبر، مجری خبر طنزپرداز';
     if (value === 'A talk show') return 'تاک‌شو';
-    if (value === 'برنامه The Talk airs on weekdays') return 'برنامه The Talk در روزهای کاری هفته پخش می‌شود';
+    if (value === 'برنامه The Talk airs on weekdays') return 'برنامه The Talk در روز‌های کاری هفته پخش می‌شود';
     return null;
   },
 );
