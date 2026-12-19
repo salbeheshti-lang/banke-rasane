@@ -11410,6 +11410,7 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
   const percent = budget > 0 ? Math.min(100, Math.max(0, used / budget * 100)) : 0;
   const fmt = (value: number) => Number(value || 0).toLocaleString('fa-IR', { maximumFractionDigits: 2 });
   const models = Array.isArray(app?.models) ? app.models : [];
+  const analysisEstimate = app?.analysisEstimate;
 
   return (
     <div className="space-y-4">
@@ -11450,6 +11451,15 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
             <span>بازنشانی: {quota.resetAt ? new Date(quota.resetAt).toLocaleString('fa-IR', { timeZone: 'UTC' }) + ' UTC' : '۰۰:۰۰ UTC'}</span>
             <span>شروع ثبت: {quota.trackingStartedAt ? new Date(quota.trackingStartedAt).toLocaleString('fa-IR', { timeZone: 'UTC' }) + ' UTC' : 'پس از اجرای مهاجرت'}</span>
           </div>
+          <div className="rounded-xl p-3 mt-3 flex flex-wrap items-center justify-between gap-2" style={{ background: 'rgba(56,169,177,0.10)', border: '1px solid rgba(56,169,177,0.20)' }}>
+            <div>
+              <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>تعداد تحلیل کامل باقی‌مانده (تخمینی)</div>
+              <div className="text-[11px] mt-1" style={{ color: 'rgba(240,253,244,0.65)' }}>بر اساس میانگین مصرف ثبت‌شده؛ با فرض ۳ بررسی تصویر و یک جمع‌بندی متنی</div>
+            </div>
+            <div className="text-2xl font-bold" style={{ color: '#6ee7b7' }}>
+              {analysisEstimate?.estimatedRemainingFullAnalyses == null ? 'پس از اولین تحلیل کامل' : fmt(analysisEstimate.estimatedRemainingFullAnalyses)}
+            </div>
+          </div>
           {Number(app.unmeteredCalls || 0) > 0 ? <div className="rounded-xl p-3 mt-3 text-xs" style={{ background: 'rgba(251,191,36,0.12)', color: '#fde68a' }}>{fmt(app.unmeteredCalls)} فراخوانی موفق، توکن مصرفی قابل خواندن نداشتند؛ بنابراین مصرف محاسبه‌شده کمتر از مقدار واقعی است و مانده فقط سقف بالای قابل محاسبه است.</div> : null}
           {models.length ? <div className="mt-4 space-y-2">
             <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>تفکیک مصرف بر اساس مدل</div>
@@ -11461,7 +11471,7 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
         </> : null}
       </div>
       <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.09)', border: '1px solid rgba(56,169,177,0.18)', color: 'rgba(240,253,244,0.78)' }}>
-        این عدد، مصرف Workers AI ثبت‌شده توسط خود بانک رسانه است؛ نه گزارش کل حساب Cloudflare. فعالیت سایر Workerها یا برنامه‌های همان حساب در این جمع نیست و می‌تواند سهمیه واقعی حساب را زودتر مصرف کند. نورون از تعداد توکن‌های گزارش‌شده برای هر مدل و نرخ رسمی همان مدل محاسبه می‌شود؛ اگر Cloudflare برای فراخوانی‌ای آمار توکن ندهد، آن مورد جداگانه مشخص می‌شود. سهمیه رایگان Cloudflare برابر ۱۰٬۰۰۰ نورون در روز است و در ۰۰:۰۰ UTC بازنشانی می‌شود. این پنل فقط پایش می‌کند و به‌تنهایی درخواست‌ها را در سقف ۱۰٬۰۰۰ متوقف نمی‌کند؛ در پلن پولی، مصرف بالاتر از سهمیه رایگان هزینه دارد.
+        این عدد، مصرف Workers AI ثبت‌شده توسط خود بانک رسانه است؛ نه گزارش کل حساب Cloudflare. فعالیت سایر Workerها یا برنامه‌های همان حساب در این جمع نیست و می‌تواند سهمیه واقعی حساب را زودتر مصرف کند. نورون از تعداد توکن‌های گزارش‌شده برای هر مدل و نرخ رسمی همان مدل محاسبه می‌شود؛ اگر Cloudflare برای فراخوانی‌ای آمار توکن ندهد، آن مورد جداگانه مشخص می‌شود. تعداد تحلیل باقی‌مانده تخمینی است و با فرض سه بررسی تصویر و یک جمع‌بندی محاسبه می‌شود. سهمیه رایگان Cloudflare برابر ۱۰٬۰۰۰ نورون در روز است و در ۰۰:۰۰ UTC بازنشانی می‌شود. این پنل فقط پایش می‌کند و به‌تنهایی درخواست‌ها را در سقف ۱۰٬۰۰۰ متوقف نمی‌کند؛ در پلن پولی، مصرف بالاتر از سهمیه رایگان هزینه دارد.
       </div>
     </div>
   );
