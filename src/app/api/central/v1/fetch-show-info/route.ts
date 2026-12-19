@@ -987,9 +987,22 @@ async function fetchDecorWebResearch(title: string): Promise<{
         for (const block of blocks) {
           const anchor = block[0].match(/<h2[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
           if (!anchor) continue;
+          let resultUrl = decodeHtml(anchor[1]).trim();
+          try {
+            const parsedResultUrl = new URL(resultUrl);
+            if (/(^|\\.)bing\\.com$/i.test(parsedResultUrl.hostname)) {
+              const encodedDestination = parsedResultUrl.searchParams.get('u') || '';
+              if (!encodedDestination.startsWith('a1')) continue;
+              const base64Url = encodedDestination.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+              const paddedBase64 = base64Url.padEnd(Math.ceil(base64Url.length / 4) * 4, '=');
+              const decodedDestination = atob(paddedBase64);
+              if (!/^https:\/\//i.test(decodedDestination)) continue;
+              resultUrl = decodedDestination;
+            }
+          } catch { continue; }
           const item = {
             title: decodeHtml(anchor[2].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()),
-            url: decodeHtml(anchor[1]).trim(),
+            url: resultUrl,
             snippet: decodeHtml((block[0].match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()),
           };
           if (!item.url || !matchesTitle(item.title + ' ' + item.snippet) || !/^https:\/\//i.test(item.url)) continue;
