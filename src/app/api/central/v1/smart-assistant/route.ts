@@ -213,8 +213,16 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
   };
   const runModel = async (model: string): Promise<any> => {
     if (config.kind === 'binding') {
-      try { return await config.ai.run(model, requestBody); }
-      catch (error) {
+      try {
+        const result = await config.ai.run(model, requestBody) as any;
+        if (result?.success === false) {
+          const details = JSON.stringify(result?.errors || []);
+          if (isWorkersAiQuotaError({ message: details })) throw new Error('AI_QUOTA_EXCEEDED');
+          if (isWorkersAiRateLimitedError({ message: details })) throw new Error('AI_RATE_LIMITED');
+          throw new Error('AI_PROVIDER_REQUEST_FAILED');
+        }
+        return result;
+      } catch (error) {
         if (isWorkersAiQuotaError(error)) throw new Error('AI_QUOTA_EXCEEDED');
         if (isWorkersAiRateLimitedError(error)) throw new Error('AI_RATE_LIMITED');
         throw error;
