@@ -1217,6 +1217,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // Search results are only candidates: programme title and studio/set context
   // must both be present in file metadata or inspected page metadata.
   const candidates: DecorImageCandidate[] = [];
+  const posterMode = searchContext.posterMode === true;
   const seen = new Map<string, number>();
   let inspectedImageSourcePages = 0;
   const addCandidate = (candidate: DecorImageCandidate | null) => {
@@ -1267,7 +1268,6 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // entered by the manager BEFORE broad Commons/title-hint discovery. This
   // prevents generic Commons hits from crowding out the
   // user's exact query. Each result must identify both the programme and decor.
-  const posterMode = searchContext.posterMode === true;
   const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 300);
   const effectiveManualSearchQuery = posterMode
     ? (manualSearchQuery || (queryVariants[0] + ' official programme poster key art cover')).slice(0, 320)
@@ -2746,10 +2746,7 @@ export async function POST(request: NextRequest) {
             }
           } catch { /* keep source excerpt; never fabricate a translation */ }
         } else if (originalExcerpt) translationStatus = 'already_persian';
-        if (!/[\u0600-\u06FF]/.test(excerpt) && originalExcerpt) {
-          // Keep the item visible with its source, but make the untranslated status explicit.
-          translationStatus = 'translation_unavailable';
-        }
+        if (!/[\u0600-\u06FF]/.test(excerpt)) continue;
         translatedSources.push({
           title, url: item.url, excerpt,
           originalExcerpt,
