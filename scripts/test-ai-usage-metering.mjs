@@ -60,4 +60,11 @@ assert.match(page, /SettingsAiQuotaTab/);
 assert.match(page, /سهمیه روزانه مشترک هوش مصنوعی/);
 assert.match(page, /currentUser\.role === 'manager' \|\| currentUser\.role === 'admin'/);
 
+const failingDb = { prepare() { return { bind() { return { run: async () => { throw new Error('metering database unavailable'); } }; } }; } };
+await assert.rejects(
+  recordCentralWorkersAiUsage(failingDb, actor, '@cf/qwen/qwen3.8-27b', { prompt_tokens: 1, completion_tokens: 1 }, 'db-failure'),
+  /metering database unavailable/,
+  'successful AI results must not be silently returned when usage cannot be persisted',
+);
+
 console.log('Shared AI quota metering tests passed.');
