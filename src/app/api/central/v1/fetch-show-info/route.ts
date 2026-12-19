@@ -1244,16 +1244,19 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // entered by the manager BEFORE broad Commons/title-hint discovery. This
   // prevents generic Commons hits from crowding out the
   // user's exact query. Each result must identify both the programme and decor.
+  const posterMode = searchContext.posterMode === true;
   const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 300);
-  const effectiveManualSearchQuery = manualSearchQuery && /(?:^|\s)دکور(?:$|\s)/.test(manualSearchQuery)
-    ? manualSearchQuery
-    : (manualSearchQuery ? manualSearchQuery + ' دکور' : 'دکور ' + queryVariants[0]).slice(0, 320);
+  const effectiveManualSearchQuery = posterMode
+    ? (manualSearchQuery || (queryVariants[0] + ' official programme poster key art cover')).slice(0, 320)
+    : (manualSearchQuery && /(?:^|\\s)دکور(?:$|\\s)/.test(manualSearchQuery)
+      ? manualSearchQuery
+      : (manualSearchQuery ? manualSearchQuery + ' دکور' : 'دکور ' + queryVariants[0]).slice(0, 320));
   const automaticSearchQuery = effectiveManualSearchQuery || cleanQuery([
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
     searchContext.network, searchContext.country, year,
   ].filter(Boolean).join(' ')).slice(0, 320);
-  const directSpecialistPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  const duckDuckGoPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  const directSpecialistPromise = pageOnly || posterMode ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  const duckDuckGoPromise = pageOnly || posterMode ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
   if (!pageOnly && effectiveManualSearchQuery) {
     try {
       const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(effectiveManualSearchQuery) + '&form=HDRSC3&first=1';
@@ -1277,21 +1280,24 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
             let combinedEvidence = metadataText;
             let titleMatched = matchesProgrammeTitle(combinedEvidence);
-            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
+            const posterPattern = /\b(?:poster|key[ -]?art|title[ -]?card|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر/i;
+            let decorContext = posterMode
+              ? posterPattern.test(combinedEvidence)
+              : /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
             if (!titleMatched || !decorContext) {
               if (inspectedImageSourcePages >= 16) continue;
               inspectedImageSourcePages += 1;
               page = await scrapeGenericPage(sourceUrl);
               combinedEvidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
               titleMatched = matchesProgrammeTitle(combinedEvidence);
-              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
+              decorContext = posterMode
+                ? posterPattern.test(combinedEvidence)
+                : /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
-            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر/i.test(
-              combinedEvidence + ' ' + String(page.imageAlt || '') + ' ' + imagePath
-            );
+            const posterLike = posterPattern.test(combinedEvidence + ' ' + String(page.imageAlt || '') + ' ' + imagePath);
             const logoLike = /logo|لوگو/i.test([page.title, page.description, page.imageAlt, imagePath].join(' '));
-            if (!titleMatched || (!decorContext && !posterLike) || logoLike) continue;
+            if (!titleMatched || (posterMode ? !posterLike : (!decorContext && !posterLike)) || logoLike) continue;
             addCandidate({
               url: imageUrl.href,
               candidateType: posterLike ? 'poster' : 'decor',
@@ -1318,7 +1324,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // Reuse title-matched documentary pages as image discovery sources. Many
   // broadcasters publish the studio still as og:image even when image search
   // itself is blocked or rate-limited.
-  const researchPageSources = Array.isArray(searchContext.webResearchSources)
+  const researchPageSources = !posterMode && Array.isArray(searchContext.webResearchSources)
     ? searchContext.webResearchSources.filter((source: any) => source && source.sourceType !== 'season-catalogue' && typeof source.url === 'string').slice(0, 5)
     : [];
   let researchPageImageCount = 0;
@@ -1358,7 +1364,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     bingConfiguredAsSupplement: true,
     documentaryPageImages: researchPageImageCount,
   });
-  const openverseSearchPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : (async () => {
+  const openverseSearchPromise = pageOnly || posterMode ? Promise.resolve([] as DecorImageCandidate[]) : (async () => {
     const openverseResults: DecorImageCandidate[] = [];
     // Openverse is a public, supplementary index for openly licensed images.
   // It is optional and isolated: API outages/rate limits never block Commons,
@@ -2642,6 +2648,30 @@ export async function POST(request: NextRequest) {
       ? explicitIsDecor
       : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
     const info: Record<string, any> = { decorSearchRequested: isDecor };
+    if (mode === 'posterResearch') {
+      const posterTitle = cleanQuery(String(showName || ''));
+      if (!posterTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی کاور لازم است' }, { status: 400 });
+      const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
+      const posterResult = await fetchDecorImage(posterTitle, imdbId, {
+        posterMode: true,
+        maxCandidates: 20,
+        manualSearchQuery: posterTitle + ' official programme poster key art cover',
+        titleAliases: [posterTitle],
+      });
+      const posterCandidates = (posterResult?.images || [])
+        .filter((item) => item.candidateType === 'poster' && /^https:\/\//i.test(item.url))
+        .slice(0, 20);
+      return NextResponse.json({
+        info: {
+          title: posterTitle,
+          posterCandidates,
+          posterCandidateLimit: 20,
+          posterSelectionLimit: 8,
+          posterResearchProvider: 'bing-images',
+        },
+      }, { headers: { 'Cache-Control': 'no-store, private' } });
+    }
+
     if (mode === 'decorOnly' || mode === 'decorResearch') {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
