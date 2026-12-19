@@ -5637,7 +5637,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ...splitImportedTags(importFacts.wikidataGenres),
       ])].slice(0, 24);
       if ((!Array.isArray(updated.topicTags) || updated.topicTags.length === 0) && incomingTopics.length) updated.topicTags = incomingTopics;
-      if (!String(updated.category || '').trim() && incomingTopics.length) {
+      if (!String(updated.category || '').trim() && (incomingTopics.length || info.format || info.description || info.summary || importFacts.wikipediaFormat || importFacts.tvmazeType)) {
         const normalizeCategoryEvidence = (value: unknown) => normalizeComparableText(String(value || ''))
           .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
         const sourceGenreTerms = new Set(incomingTopics.map(normalizeCategoryEvidence).filter(Boolean));
@@ -5665,6 +5665,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             { id: 'reality-show', pattern: /reality tv|reality television|unscripted|رئالیتی|واقع نما/ },
             { id: 'news', pattern: /news|current affairs|politic|debate|journalism|خبری|سیاسی|مناظره/ },
             { id: 'comedy', pattern: /comedy|humou?r|satire|stand up|طنز|کمدی/ },
+            { id: 'celebrity', pattern: /celebrity|famous people|celebrities|سلبریتی|چهره ها/ },
             { id: 'interview', pattern: /talk show|interview|chat show|discussion|مصاحبه|گفت و گو|تاک شو/ },
             { id: 'lifestyle', pattern: /lifestyle|cooking|food|fashion|home improvement|سبک زندگی|آشپزی/ },
             { id: 'panel', pattern: /panel show|roundtable|round table|میزگرد|پنلی/ },
