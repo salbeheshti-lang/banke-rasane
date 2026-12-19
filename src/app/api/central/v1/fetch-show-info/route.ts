@@ -1279,9 +1279,10 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
     searchContext.network, searchContext.country, year,
   ].filter(Boolean).join(' ')).slice(0, 320);
-  const directSpecialistPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  const duckDuckGoPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  if (!pageOnly && effectiveManualSearchQuery) {
+  const skipLegacySearch = searchContext.skipLegacySearch === true;
+  const directSpecialistPromise = pageOnly || skipLegacySearch ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  const duckDuckGoPromise = pageOnly || skipLegacySearch ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  if (!pageOnly && !skipLegacySearch && effectiveManualSearchQuery) {
     try {
       const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(effectiveManualSearchQuery) + '&form=HDRSC3&first=1';
       const response = await fetchRetry(endpoint, {
@@ -1389,7 +1390,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     bingConfiguredAsSupplement: true,
     documentaryPageImages: researchPageImageCount,
   });
-  const openverseSearchPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : (async () => {
+  const openverseSearchPromise = pageOnly || skipLegacySearch ? Promise.resolve([] as DecorImageCandidate[]) : (async () => {
     const openverseResults: DecorImageCandidate[] = [];
     // Openverse is a public, supplementary index for openly licensed images.
   // It is optional and isolated: API outages/rate limits never block Commons,
@@ -1464,7 +1465,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // establishes the programme and a visible set/location context. Final
   // gallery insertion still requires visual classification or human approval.
 
-  if (!pageOnly) {
+  if (!pageOnly && !skipLegacySearch) {
   const titleVariantsToSearch = fastMode ? queryVariants.slice(0, 1) : queryVariants;
   const suffixesToSearch = fastMode
     ? [...new Set([...searchHints.slice(0, 1), 'television studio set'])].slice(0, 2)
@@ -1514,7 +1515,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // Search image indexes directly as well as ordinary web pages. Broadcaster
   // articles often expose a poster as og:image; image search provides the
   // actual editorial still and its publisher page separately.
-  if (!pageOnly && candidates.length < maxCandidates) {
+  if (!pageOnly && !skipLegacySearch && candidates.length < maxCandidates) {
     const traitorsQueries = queryVariants.some(value => /\btraitors?\b/i.test(value))
       ? [
           '"The Traitors" Ardross Castle interiors library hall',
@@ -2846,6 +2847,7 @@ export async function POST(request: NextRequest) {
           searchTerms: requestSearchTerms,
           titleAliases,
           allowSocialSources: true,
+          skipLegacySearch: true,
           preloadedImageCandidates,
         });
         info.decorSearchDiagnostics = {
