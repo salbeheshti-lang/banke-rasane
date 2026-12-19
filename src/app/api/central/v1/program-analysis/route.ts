@@ -683,11 +683,9 @@ export async function POST(request: NextRequest) {
     };
     // Gallery references are intentionally not read or used by this endpoint.
     const webImageRefs = webImages.map((item: any) => item.url);
-    // Preserve every populated decor text field for review, even when the
-    // rule-based plausibility filter keeps it out of the trusted field set.
-    const submittedDecorFields = Object.fromEntries(DECOR_FIELDS
-      .filter(key => safeText(current[key], 1600))
-      .map(key => [key, safeText(current[key], 1600)]));
+    // Existing BankResaneh values are used only server-side to identify empty fields
+    // and recheck them before approval; their contents are never sent to the model.
+    const emptyDecorFields = DECOR_FIELDS.filter(key => !safeText(current[key], 1600));
     if (webImageRefs.length === 0 && webResearchSources.length === 0) {
       return NextResponse.json({ error: 'برای تحلیل وب‌محور، منبع معتبر یا تصویر دکور مرتبط با برنامه در وب پیدا نشد؛ فیلدها بدون تغییر ماندند.' }, { status: 422 });
     }
@@ -816,8 +814,8 @@ export async function POST(request: NextRequest) {
           '\\nبرنامه فصل‌ها و محدوده بررسی: ' + JSON.stringify(current.seasonPlan) +
           '\\nفهرست منابع وب شماره‌گذاری‌شده: ' + JSON.stringify(webResearchSources.map((item: any, index: number) => ({ id: index + 1, title: item.title, url: item.url, excerpt: item.excerpt, seasonLabel: item.seasonLabel }))) +
           '\\nفهرست تصاویر وب و منبع ناشر: ' + JSON.stringify(webImages.map((item: any, index: number) => ({ imageNumber: index + 1, sourceUrl: item.sourceUrl, description: item.description, seasonLabel: item.seasonLabel }))) +
-          '\\nفیلدهای فعلی دکور (فقط برای جلوگیری از بازنویسی؛ این مقادیر شاهد صحت خودشان نیستند):\\n' +
-          JSON.stringify(submittedDecorFields) +
+          '\\nفیلدهای خالی مجاز برای پیشنهاد (هیچ مقدار ذخیره‌شده‌ای به مدل ارسال نشده است):\\n' +
+          JSON.stringify(emptyDecorFields) +
           '\\nتحلیل بصری تصاویر وب: \\n' + JSON.stringify(decorImageAssessments) +
           '\\nفقط از منابع وب و تصاویر وب استفاده کن. برای ویژگی‌های بصری، تصویر شاهد لازم است؛ برای فصل‌ها و روند تاریخی، منبع وب لازم است. فقط فیلدهای خالی دکور را پیشنهاد کن.'
       }],
