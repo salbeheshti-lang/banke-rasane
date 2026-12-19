@@ -197,7 +197,7 @@ const GENRES: Genre[] = [
     color: '#10E98B', description: 'برنامه‌های قابل تحلیل از نظر دکور و صحنه', filterFn: hasDecor,
     tags: DEFAULT_GENRE_TAGS,
     presetTags: ['مدرن', 'مینیمال', 'چوب', 'تکنولوژی', 'گرم', 'لوکس', 'تاریک', 'روشن'],
-    searchFields: ['name', 'summary', 'decorSummary', 'colors'],
+    searchFields: ['name', 'summary', 'decorSummary', 'decorDescription', 'descriptionFa', 'colors'],
   },
   {
     id: 'interview', key: 'interview', nameFa: 'تاک‌شوی مصاحبه‌محور', name: 'Interview',
@@ -562,7 +562,7 @@ const ISLAMIC_COUNTRIES: string[] = [
 
 // Returns the list of Islamic countries mentioned in a show's text (description, summary, country).
 function detectCountries(show: TalkShow): string[] {
-  const text = `${show.descriptionFa || ''} ${show.summary || ''} ${show.country || ''} ${(show.tags || []).join(' ')} ${show.category || ''}`;
+  const text = `${show.descriptionFa || ''} ${show.summary || ''} ${show.decorSummary || ''} ${show.decorDescription || ''} ${show.country || ''} ${(show.tags || []).join(' ')} ${show.category || ''}`;
   const found: string[] = [];
   for (const c of ISLAMIC_COUNTRIES) {
     // Word-boundary-style match: country must not be part of a longer Persian word.
