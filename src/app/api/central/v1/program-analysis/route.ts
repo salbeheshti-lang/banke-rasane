@@ -816,8 +816,10 @@ export async function POST(request: NextRequest) {
       if (['gpt-4.1-mini', 'gpt-4.1'].includes(saved?.openaiModel)) selectedOpenAiModel = saved.openaiModel;
       if (saved?.fallbackMode === 'workers-ai' || saved?.fallbackMode === 'manual') fallbackMode = saved.fallbackMode;
     } catch { /* stable defaults */ }
-    // The provider that actually completed visual inspection is also responsible for the final decor proposal stage.
-    if (decorImageResult.provider && decorImageResult.provider !== 'none') selectedTextProvider = decorImageResult.provider;
+    // Reuse the vision provider for synthesis only when it produced accepted decor evidence.
+    // A failed/empty image pass must not route a text-only request through Moondream,
+    // which requires an image input; keep the configured text-capable provider instead.
+    if (decorImageEvidence && decorImageResult.provider && decorImageResult.provider !== 'none') selectedTextProvider = decorImageResult.provider;
     if (selectedTextProvider === 'deepseek' && !deepSeekApiKey && fallbackMode !== 'workers-ai') throw new Error('AI_DEEPSEEK_KEY_MISSING');
 
     const system = [
