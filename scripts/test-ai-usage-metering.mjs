@@ -4,6 +4,7 @@ import { recordCentralWorkersAiUsage } from '../src/lib/central-ai-usage.ts';
 
 const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
 const quotaRoute = readFileSync(new URL('../src/app/api/central/v1/ai-usage/route.ts', import.meta.url), 'utf8');
+const providerTestRoute = readFileSync(new URL('../src/app/api/central/v1/settings/ai/test/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const migration = readFileSync(new URL('../migrations/0015_ai_usage_events.sql', import.meta.url), 'utf8');
 
@@ -39,6 +40,8 @@ assert.match(route, /'decor-image-review'/);
 assert.match(route, /'decor-image-classification'/);
 assert.match(route, /'decor-report-synthesis'/);
 assert.match(route, /'decor-report-synthesis-fallback'/);
+assert.match(providerTestRoute, /recordCentralWorkersAiUsage/);
+assert.match(providerTestRoute, /'ai-provider-connection-test'/);
 assert.match(quotaRoute, /user\.role !== 'manager' && user\.role !== 'admin'/);
 assert.match(quotaRoute, /FROM ai_usage_events WHERE day_utc = \?/);
 assert.match(quotaRoute, /remainingIsUpperBound/);
