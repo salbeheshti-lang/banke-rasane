@@ -77,6 +77,7 @@ interface TalkShow {
   summary: string;
   decorSummary?: string;
   decorDescription?: string;
+  decorSources?: Array<{ title: string; url: string; excerpt: string; sourceType?: string; seasonLabel?: string }>;
   descriptionFa: string;
   format?: string;
   operationalCapacity?: string;
@@ -5187,6 +5188,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       summary: '',
       decorSummary: '',
       decorDescription: '',
+      decorSources: [],
       descriptionFa: '',
       operationalCapacity: '',
       releaseYear: '',
@@ -5847,6 +5849,20 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         setAssistantSourceInfo(sourceInfo);
       }
 
+      const selectedDecorSources = Array.isArray(form.decorSources) ? form.decorSources : [];
+      const sourceInfoBase = sourceInfo && typeof sourceInfo === 'object' ? sourceInfo as any : {};
+      sourceInfo = {
+        ...sourceInfoBase,
+        research: {
+          ...(sourceInfoBase.research && typeof sourceInfoBase.research === 'object' ? sourceInfoBase.research : {}),
+          sources: [
+            ...(Array.isArray(sourceInfoBase.research?.sources) ? sourceInfoBase.research.sources : []),
+            ...selectedDecorSources.map((source) => ({
+              type: 'tavily-decor', title: source.title, url: source.url, text: source.excerpt,
+            })),
+          ],
+        },
+      };
       const sourceUrl = String(fetchUrl || form.imdb || form.wikipedia || (sourceInfo as any)?.url || '').trim();
       const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/smart-assistant' : '/api/smart-assistant', {
         method: 'POST',
@@ -5858,6 +5874,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             category: form.category, source: form.source, country: form.country, format: form.format,
             style: form.style, layout: form.layout, elements: form.elements,
             materials: form.materials, colors: form.colors, operationalCapacity: form.operationalCapacity,
+            decorSummary: form.decorSummary,
           },
           sourceInfo,
           sourceUrl,
@@ -5893,7 +5910,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     if (!smartAssistantPreview) return;
     const allowedFields = new Set([
       'name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'format',
-      'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity',
+      'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity', 'decorSummary',
     ]);
     const entries = Object.entries(smartAssistantPreview.suggestions || {})
       .filter(([field, value]) => allowedFields.has(field) && typeof value === 'string' && value.trim());
@@ -6484,7 +6501,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             >
               {smartAssistantLoading ? '⏳ در حال بررسی منابع…' : '✦ دستیار پژوهشی و پیشنهاد اصلاح'}
             </button>
-            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>دستیار ۱۳ فیلد را جداگانه با منابع قابل‌ردیابی بررسی می‌کند؛ هیچ پیشنهادی بدون تأیید اعمال نمی‌شود.</span>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>دستیار ۱۴ فیلد را جداگانه با منابع قابل‌ردیابی بررسی می‌کند؛ خلاصه دکور را نیز از منابع انتخاب‌شده پیشنهاد می‌دهد و هیچ پیشنهادی بدون تأیید اعمال نمی‌شود.</span>
             <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل فقط بر پایه منابع معتبر و تصاویر پیدا‌شده در وب انجام می‌شود؛ گالری داخلی در تحلیل دخالت ندارد.</span>
           </div>
           {programAnalysisNotice && (
@@ -6851,6 +6868,21 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           allowInternalArchiveApproval={canApproveInternalDecor}
           images={form.images || []}
           onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
+          onDecorSourcesSelected={(sources) => {
+            setForm((prev) => {
+              const existing = Array.isArray(prev.decorSources) ? prev.decorSources : [];
+              const known = new Set(existing.map((source) => source.url));
+              const additions = sources.filter((source) => !known.has(source.url));
+              if (!additions.length) return prev;
+              const detailBlocks = additions.map((source) => [source.title, source.excerpt, 'منبع: ' + source.url].filter(Boolean).join('\n')).join('\n\n');
+              return {
+                ...prev,
+                decorSources: [...existing, ...additions],
+                decorDescription: [String(prev.decorDescription || '').trim(), detailBlocks].filter(Boolean).join('\n\n'),
+              };
+            });
+            showToast('مطالب انتخاب‌شده به توضیحات دکور و فهرست منابع برنامه اضافه شدند.');
+          }}
           programLogo={form.programLogo || ''}
           onProgramLogoChange={(logo) => setForm({ ...form, programLogo: logo })}
           showToast={showToast}
@@ -7148,7 +7180,7 @@ function ProgramAIEngineStatus() {
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', imdbUrl = '', onMetadata, onMoveToProgramGallery, discoveredCandidates = [], allowInternalArchiveApproval = false }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', imdbUrl = '', onMetadata, onMoveToProgramGallery, onDecorSourcesSelected, discoveredCandidates = [], allowInternalArchiveApproval = false }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
@@ -7162,6 +7194,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   imdbUrl?: string;
   onMetadata?: (info: Record<string, string>) => void;
   onMoveToProgramGallery?: (imageReference: string) => boolean;
+  onDecorSourcesSelected?: (sources: Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>) => void;
   discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; searchSection?: string; candidateType?: 'poster' | 'decor' }>;
   allowInternalArchiveApproval?: boolean;
 }) {
@@ -7170,6 +7203,8 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [decorSearchTerms, setDecorSearchTerms] = useState<string[]>(imageKind === 'decor' ? defaultDecorTerms : []);
   const [decorSearchQuery, setDecorSearchQuery] = useState(() => imageKind === 'decor' ? [showName, ...defaultDecorTerms].filter(Boolean).join(' ') : '');
   const [searchingDecor, setSearchingDecor] = useState(false);
+  const [decorTextSources, setDecorTextSources] = useState<Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>>([]);
+  const [selectedDecorSourceUrls, setSelectedDecorSourceUrls] = useState<string[]>([]);
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
   type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string; searchSection?: string; candidateType?: 'poster' | 'decor' };
@@ -7238,6 +7273,18 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload.error) throw new Error(payload.error || 'جست‌وجوی تصاویر دکور ناموفق بود');
       const info = payload.info || {};
+      const foundTextSources = Array.isArray(info.decorResearch?.sources)
+        ? info.decorResearch.sources.filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+            .slice(0, 12).map((item: any) => ({
+              title: String(item.title || 'منبع دکور').slice(0, 300),
+              url: item.url,
+              excerpt: String(item.excerpt || '').slice(0, 1800),
+              sourceType: String(item.sourceType || 'tavily-decor'),
+              seasonLabel: String(item.seasonLabel || ''),
+            }))
+        : [];
+      setDecorTextSources(foundTextSources);
+      setSelectedDecorSourceUrls([]);
       const candidates = Array.isArray(info.decorImages) ? info.decorImages : [];
       const valid = candidates
         .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
@@ -7257,15 +7304,15 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           status: 'pending',
           label: 'نیازمند بررسی',
         }));
-      if (!valid.length) {
-        showToast('برای این عبارت، تصویر دکور قابل تطبیق با نام برنامه پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
+      if (!valid.length && !foundTextSources.length) {
+        showToast('برای این عبارت تصویر یا متن مستند دکور پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
         return;
       }
       setPendingCandidates((previous) => {
         const known = new Set(previous.map((item) => item.url));
         return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 20);
       });
-      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر پیدا شد؛ پس از بررسی و تأیید وارد گالری می‌شوند.');
+      showToast((valid.length ? valid.length.toLocaleString('fa-IR') + ' نامزد تصویر' : 'تصویری') + ' و ' + foundTextSources.length.toLocaleString('fa-IR') + ' متن دکور پیدا شد.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'جست‌وجوی تصاویر دکور ناموفق بود.');
     } finally {
@@ -7874,6 +7921,35 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               {searchingDecor ? 'در حال جست‌وجو…' : '🔎 جست‌وجو'}
             </button>
           </div>
+        </div>
+      )}
+
+      {imageKind === 'decor' && decorTextSources.length > 0 && (
+        <div className="mb-4 rounded-xl p-3 space-y-3" style={{ background: 'rgba(56,169,177,0.09)', border: '1px solid rgba(56,169,177,0.32)' }}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-bold text-sm" style={{ color: '#b8f5f2' }}>مطالب مستند پیدا‌شده درباره دکور</div>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.7)' }}>{decorTextSources.length.toLocaleString('fa-IR')} منبع</span>
+          </div>
+          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>فقط مطالبی را که مرتبط می‌دانید انتخاب کنید؛ با افزودن انتخاب‌ها، متن و نشانی منابع در پرونده برنامه ثبت می‌شوند.</p>
+          <div className="space-y-2">
+            {decorTextSources.map((source) => (
+              <label key={source.url} className="flex gap-2 rounded-lg p-3 cursor-pointer" style={{ background: 'rgba(0,0,0,0.16)', border: selectedDecorSourceUrls.includes(source.url) ? '1px solid rgba(16,185,129,0.65)' : '1px solid rgba(255,255,255,0.1)' }}>
+                <input type="checkbox" checked={selectedDecorSourceUrls.includes(source.url)} onChange={(event) => setSelectedDecorSourceUrls((previous) => event.target.checked ? [...previous, source.url] : previous.filter((url) => url !== source.url))} className="mt-1" />
+                <span className="min-w-0 flex-1 space-y-1">
+                  <span className="block text-xs font-bold" style={{ color: '#f0fdf4' }}>{source.title}</span>
+                  {source.excerpt && <span className="block text-xs leading-6" style={{ color: 'rgba(244,255,255,0.8)' }}>{source.excerpt}</span>}
+                  <a href={source.url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="block text-[11px] underline break-all" style={{ color: '#99f6e4' }}>مشاهده منبع اصلی</a>
+                </span>
+              </label>
+            ))}
+          </div>
+          <button type="button" disabled={!selectedDecorSourceUrls.length} onClick={() => {
+            const selected = decorTextSources.filter((source) => selectedDecorSourceUrls.includes(source.url));
+            onDecorSourcesSelected?.(selected);
+            setSelectedDecorSourceUrls([]);
+          }} className="px-4 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(16,185,129,0.85)', color: '#082f24' }}>
+            افزودن {selectedDecorSourceUrls.length.toLocaleString('fa-IR')} مطلب انتخاب‌شده به توضیحات دکور
+          </button>
         </div>
       )}
 
