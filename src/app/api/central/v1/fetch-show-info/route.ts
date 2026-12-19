@@ -971,7 +971,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
   // Search-engine RSS feeds are frequently empty or blocked from Worker egress.
   // Fall back to public HTML result pages, then inspect publisher pages using the
   // same title, trust and decor-context checks used for RSS candidates.
-  if (rssItems.length < 4) {
+  if (rssItems.length < 8) {
     const fallbackQueries = queries.slice(0, 3);
     await Promise.all(fallbackQueries.map(async query => {
       try {
@@ -1004,7 +1004,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
     }));
   }
 
-  if (rssItems.length < 4) {
+  if (rssItems.length < 8) {
     const fallbackQueries = queries.slice(0, 3);
     await Promise.all(fallbackQueries.map(async query => {
       try {
