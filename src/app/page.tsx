@@ -5997,7 +5997,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       console.error('[program-analysis] request failed', error);
       const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
       showToast(timedOut
-        ? 'زمان مجاز جست‌وجو یا تحلیل تمام شد؛ هیچ فیلدی تغییر نکرد. دوباره تلاش کن؛ منابع وب تا ۱۲ ساعت ذخیره می‌شوند.'
+        ? 'زمان مجاز جست‌وجو یا تحلیل تمام شد؛ هیچ فیلدی تغییر نکرد. دوباره تلاش کن؛ اگر جست‌وجو کامل شده باشد، منابع وب بازیابی می‌شوند.'
         : 'تحلیل دکور ناموفق بود؛ اطلاعات برنامه تغییر نکردند.');
     } finally {
       setProgramAnalysisLoading(false);
