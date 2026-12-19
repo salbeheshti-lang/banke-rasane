@@ -307,7 +307,7 @@ export async function POST(request: NextRequest) {
   if (!user) return NextResponse.json({ error: 'احراز هویت لازم است' }, { status: 401 });
   const now = Math.floor(Date.now() / 1000);
   const windowStart = Math.floor(now / 60) * 60;
-  const rate = await db.prepare(`INSERT INTO smart_assistant_rate_limits (user_id, window_start, window_count)
+  const rate = await db!.prepare(`INSERT INTO smart_assistant_rate_limits (user_id, window_start, window_count)
     VALUES (?, ?, 1)
     ON CONFLICT(user_id) DO UPDATE SET
       window_start = excluded.window_start,
@@ -324,9 +324,9 @@ export async function POST(request: NextRequest) {
   let internalCategoryOptions: InternalCategoryOption[] = [];
   try {
     const [customRows, storedRows] = await Promise.all([
-      db.prepare('SELECT name_fa, name, aliases FROM custom_genres WHERE is_active = 1 ORDER BY name_fa')
+      db!.prepare('SELECT name_fa, name, aliases FROM custom_genres WHERE is_active = 1 ORDER BY name_fa')
         .all<{ name_fa: string; name: string; aliases: string }>(),
-      db.prepare("SELECT DISTINCT category FROM shows WHERE category IS NOT NULL AND category <> '' LIMIT 300")
+      db!.prepare("SELECT DISTINCT category FROM shows WHERE category IS NOT NULL AND category <> '' LIMIT 300")
         .all<{ category: string }>(),
     ]);
     internalCategoryOptions = buildInternalCategoryOptions(customRows.results || [], storedRows.results || []);
