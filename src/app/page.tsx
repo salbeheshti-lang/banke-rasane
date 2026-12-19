@@ -5844,7 +5844,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         try { localStorage.setItem(discoveryCacheKey, JSON.stringify({ savedAt: Date.now(), info: discoveryInfo })); }
         catch { /* A full or disabled localStorage must not block analysis. */ }
       }
-      const webImages = Array.isArray(discoveryInfo.decorImages) ? discoveryInfo.decorImages.slice(0, 4) : [];
+      const webImages = Array.isArray(discoveryInfo.decorImages) ? discoveryInfo.decorImages.slice(0, 3) : [];
       const webResearch = discoveryInfo.decorResearch && typeof discoveryInfo.decorResearch === 'object'
         ? discoveryInfo.decorResearch : { sources: [] };
       if (!webImages.length && !(Array.isArray(webResearch.sources) && webResearch.sources.length)) {
