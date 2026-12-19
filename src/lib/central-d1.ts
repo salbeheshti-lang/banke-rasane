@@ -148,6 +148,7 @@ export function centralRowToShow(row: Record<string, unknown>) {
     lighting: fa(row.lighting),
     summary: fa(row.summary),
     decorSummary: fa(row.decor_summary || ''),
+    decorDescription: fa(row.decor_description || ''),
     descriptionFa: fa(row.descriptionFa),
     format: fa(row.format || ''),
     releaseYear: fa(row.release_year || ''),
