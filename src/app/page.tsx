@@ -5545,7 +5545,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           const posterResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
             method: 'POST', cache: 'no-store',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
-            body: JSON.stringify({ mode: 'posterResearch', showName: lookupName || form.name, imdbUrl: form.imdb || '' }),
+            body: JSON.stringify({ mode: 'posterResearch', showName: lookupName || form.name, imdbUrl: form.imdb || sourceUrl || '' }),
           });
           if (await confirmSessionExpiry(posterResponse)) return [];
           const posterPayload = await posterResponse.json().catch(() => ({}));
