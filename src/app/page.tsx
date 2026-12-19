@@ -5999,13 +5999,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
-  const applyProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
-    const sectionFields: Record<typeof section, string[]> = {
-      content: ['name', 'descriptionFa', 'summary', 'topicTags', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits.hosts', 'keyCredits.cast'],
-      format: ['format'],
-      decor: ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'],
-    };
-    const allowed = new Set(sectionFields[section]);
+  const applyProgramAnalysisSection = (section: 'decor') => {
+    const allowed = new Set(['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']);
     const selectedItems = (programAnalysisPreview?.proposedFields || [])
       .filter(item => allowed.has(item.field) && typeof item.proposedValue === 'string' && item.proposedValue.trim());
     if (selectedItems.length === 0) {
@@ -6018,7 +6013,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     let categorySkipped = false;
     let categoryCloseSuggestion = '';
     let categoryAmbiguous = false;
+    let existingFieldSkipped = false;
     for (const item of selectedItems) {
+      const existingValue = (form as any)[item.field];
+      const alreadyFilled = Array.isArray(existingValue) ? existingValue.length > 0 : String(existingValue ?? '').trim().length > 0;
+      if (alreadyFilled) { existingFieldSkipped = true; continue; }
       let proposedValue = item.proposedValue.trim();
       if (item.field === 'category') {
         const normalizeGenreCategory = (value: unknown) => normalizeComparableText(cleanReportCategory(value || ''))
@@ -6088,11 +6087,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
     }
     if (Object.keys(updates).length === 0 && Object.keys(tagUpdates).length === 0 && Object.keys(keyCreditUpdates).length === 0) {
-      showToast(categoryAmbiguous
-        ? 'دسته‌بندی پیشنهادی مبهم است و چند گزینهٔ نزدیک دارد؛ هیچ تغییری اعمال نشد.'
-        : categorySkipped
-          ? 'هیچ دسته‌بندی مناسبی در آرشیو پیدا نشد؛ هیچ تغییری اعمال نشد.'
-          : 'هیچ پیشنهاد قابل اعمالی باقی نماند؛ فرم بدون تغییر ماند.');
+      showToast(existingFieldSkipped
+        ? 'فیلدهای از قبل تکمیل‌شده دست‌نخورده ماندند؛ هیچ فیلد خالیِ قابل اعمالی باقی نماند.'
+        : 'هیچ پیشنهاد قابل اعمالی باقی نماند؛ فرم بدون تغییر ماند.');
       return;
     }
     setForm(current => ({
@@ -6111,7 +6108,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     showToast('پیشنهادهای همین بخش به فیلدهای فرم منتقل شدند: ' + appliedLabels +
       (categoryCloseSuggestion ? '؛ عنوان پیشنهادی دقیقاً منطبق نبود و نزدیک‌ترین دستهٔ آرشیو «' + categoryCloseSuggestion + '» پیشنهاد شد.' : '') +
       (categorySkipped ? (categoryAmbiguous ? '؛ دسته‌بندی مبهم بود و اعمال نشد.' : '؛ دسته‌بندی مناسبی پیدا نشد و اعمال نشد.') : '') +
-      '. برای ثبت در آرشیو، ذخیره برنامه را بزنید.');
+      '. برای ثبت در آرشیو، ذخیره برنامه را بزنید.' + (existingFieldSkipped ? ' فیلدهایی که پس از تحلیل تکمیل شده بودند دست‌نخورده ماندند.' : ''));
   };
 
   const approveProgramAnalysis = () => {
