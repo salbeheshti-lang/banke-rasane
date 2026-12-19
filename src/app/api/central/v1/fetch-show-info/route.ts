@@ -782,6 +782,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
   const searchHints = buildDecorSearchHints(searchContext);
+  const maxCandidates = Math.min(8, Math.max(1, Number(searchContext.maxCandidates) || 8));
+  const fastMode = searchContext.fastMode === true;
   // IMDb/Wikipedia title is authoritative; the form title is retained as a
   // secondary alias so localized and broadcaster titles can both be found.
   const queryVariants = [...new Set([query, ...(Array.isArray(searchContext.titleAliases) ? searchContext.titleAliases : [])]
@@ -821,7 +823,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const seen = new Set<string>();
   let inspectedImageSourcePages = 0;
   const addCandidate = (candidate: DecorImageCandidate | null) => {
-    if (!candidate || candidates.length >= 8 || seen.has(candidate.url)) return;
+    if (!candidate || candidates.length >= maxCandidates || seen.has(candidate.url)) return;
     seen.add(candidate.url);
     candidates.push(candidate);
   };
@@ -878,7 +880,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
             });
           } catch { /* malformed manual-search result */ }
-          if (candidates.length >= 8) break;
+          if (candidates.length >= maxCandidates) break;
         }
       }
     } catch { /* continue with the secondary discovery sources */ }
@@ -900,7 +902,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     // Openverse is a public, supplementary index for openly licensed images.
   // It is optional and isolated: API outages/rate limits never block Commons,
   // Bing, or the programme metadata workflow. Only title + decor evidence pass.
-  if (candidates.length < 8) {
+  if (candidates.length < maxCandidates) {
     const openverseQuery = manualSearchQuery || (queryVariants[0] + ' studio set decor');
     try {
       const params = new URLSearchParams({
@@ -968,8 +970,10 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // establishes the programme and a visible set/location context. Final
   // gallery insertion still requires visual classification or human approval.
 
-  for (const titleVariant of queryVariants) {
-    for (const suffix of [...searchHints.slice(0, 3), 'studio interior']) {
+  const titleVariantsToSearch = fastMode ? queryVariants.slice(0, 1) : queryVariants;
+  const suffixesToSearch = fastMode ? searchHints.slice(0, 1) : [...searchHints.slice(0, 3), 'studio interior'];
+  for (const titleVariant of titleVariantsToSearch) {
+    for (const suffix of suffixesToSearch) {
     try {
       const endpoint = 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=30&gsrsearch=' +
         encodeURIComponent(titleVariant + ' ' + suffix + (year ? ' ' + year : '')) +
@@ -1001,18 +1005,18 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             licenseStatus, license, licenseUrl, creator, date,
           });
         } catch { /* skip malformed candidates */ }
-        if (candidates.length >= 8) break;
+        if (candidates.length >= maxCandidates) break;
       }
     } catch { /* continue with the next Commons query */ }
-    if (candidates.length >= 8) break;
+    if (candidates.length >= maxCandidates) break;
     }
-    if (candidates.length >= 8) break;
+    if (candidates.length >= maxCandidates) break;
   }
 
   // Search image indexes directly as well as ordinary web pages. Broadcaster
   // articles often expose a poster as og:image; image search provides the
   // actual editorial still and its publisher page separately.
-  if (candidates.length < 8) {
+  if (candidates.length < maxCandidates) {
     const traitorsQueries = queryVariants.some(value => /\btraitors?\b/i.test(value))
       ? [
           '"The Traitors" Ardross Castle interiors library hall',
@@ -1046,12 +1050,12 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       ...(country ? queryVariants.map((variant) => '"' + variant + '" ' + country + ' studio location set design') : []),
       ...traitorsQueries,
     ];
-    // Query four image searches at a time: specialist domains and the broad
-    // image index are contacted concurrently, while fan-out remains bounded.
-    for (let batchOffset = 0; batchOffset < imageQueries.length && candidates.length < 8; batchOffset += 4) {
-      const imageQueryBatch = imageQueries.slice(batchOffset, batchOffset + 4);
+    // Keep web-first analysis bounded: four image queries at most, four candidates at most.
+    const boundedImageQueries = fastMode ? imageQueries.slice(0, 4) : imageQueries;
+    for (let batchOffset = 0; batchOffset < boundedImageQueries.length && candidates.length < maxCandidates; batchOffset += 4) {
+      const imageQueryBatch = boundedImageQueries.slice(batchOffset, batchOffset + 4);
       await Promise.all(imageQueryBatch.map(async (imageQuery) => {
-        if (candidates.length >= 8) return;
+        if (candidates.length >= maxCandidates) return;
       try {
         const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(imageQuery) + '&form=HDRSC3';
         const response = await fetchRetry(endpoint, {
@@ -1101,7 +1105,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               licenseStatus: 'unknown',
               license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
             });
-            if (candidates.length >= 8) break;
+            if (candidates.length >= maxCandidates) break;
           } catch { /* malformed image metadata is ignored */ }
         }
         } catch { /* image search is optional; retain other discovery sources */ }
@@ -1111,13 +1115,13 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
 
   // Broaden discovery when Commons alone does not provide a full gallery.
   // Each page must independently identify the programme and studio/set context.
-  if (candidates.length < 8) {
+  if (candidates.length < maxCandidates) {
     const specialistWebQueries = queryVariants.length ? [
       '"' + queryVariants[0] + '" studio set decor site:newscaststudio.com OR site:ddgtv.com OR site:tvs.com.tr',
       '"' + queryVariants[0] + '" production design set site:setheasterdesign.com OR site:michaelgilldesigns.com OR site:jackmorton.com OR site:fenhagendesign.com',
       '"' + queryVariants[0] + '" television studio set site:studiozier.com OR site:mediastyles.de OR site:scottfleary.com OR site:behance.net OR site:pinterest.com',
     ] : [];
-    const webQueries = [
+    const webQueries = fastMode ? specialistWebQueries.slice(0, 2) : [
       ...specialistWebQueries,
       ...queryVariants.flatMap((variant) => [
         ...(imdbId ? ['"' + imdbId + '" "' + variant + '" filming location interior set'] : []),
@@ -1134,7 +1138,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         : []),
     ];
     for (const searchQuery of webQueries) {
-      if (candidates.length >= 8) break;
+      if (candidates.length >= maxCandidates) break;
       try {
         const endpoint = 'https://www.bing.com/search?format=rss&count=10&q=' + encodeURIComponent(searchQuery);
         const response = await fetchRetry(endpoint, {
@@ -2291,6 +2295,8 @@ export async function POST(request: NextRequest) {
       ])].slice(0, 8);
       const decor = await fetchDecorImage(decorTitle, imdbId, {
         ...decorSearchContext,
+        fastMode: mode === 'decorResearch',
+        maxCandidates: mode === 'decorResearch' ? 4 : 8,
         searchTerms,
         titleAliases: [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])])].slice(0, 5),
       });
@@ -2303,7 +2309,7 @@ export async function POST(request: NextRequest) {
           const season = (decorResearch?.seasons || []).find((entry: any) => {
             const numberMatch = evidence.match(new RegExp('\\b(?:season|series)\\s*' + entry.number + '\\b', 'i'));
             const year = [entry.premiereDate, entry.endDate].map((date: string) => date.match(/\\b(?:19|20)\\d{2}\\b/)?.[0]).filter(Boolean);
-            return !!numberMatch || year.some((value: string) => value && evidence.includes(value));
+            return !!numberMatch || year.some((value) => !!value && evidence.includes(value));
           });
           return { ...item, seasonLabel: season?.label || '' };
         });
