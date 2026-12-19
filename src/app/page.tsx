@@ -8194,7 +8194,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                         <span className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#fcdba5' }}>مجوز نامشخص؛ بازنشر عمومی ممنوع</span>
                         {allowInternalArchiveApproval && candidate.status !== 'approved_internal' && (
                           <button type="button" onClick={() => approveInternalArchiveCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.22)', color: '#ffe4f1' }}>
-                            {checkingCandidate === candidate.url ? 'در حال ثبت…' : candidate.status === 'program' ? 'تأیید مدیر؛ افزودن پوستر به دکور (آرشیو داخلی)' : 'تأیید مدیر و ثبت داخلی'}
+                            {checkingCandidate === candidate.url ? 'در حال ثبت…' : candidate.status === 'program' ? 'تأیید مدیر؛ افزودن پوستر به دکور (آرشیو داخلی)' : 'تأیید مدیر و ثبت داخلی · تصویر شماره ' + (images.length + candidateIndex + 1).toLocaleString('fa-IR')}
                           </button>
                         )}
                       </>
