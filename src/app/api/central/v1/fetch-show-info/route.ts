@@ -787,6 +787,189 @@ function isLowTrustDecorSourceHost(hostname: string): boolean {
   ].some(domain => host === domain || host.endsWith('.' + domain));
 }
 
+/**
+ * Independent web-first decor research. This is a temporary analysis payload:
+ * it never writes to the programme record or the user's decor gallery.
+ */
+async function fetchDecorWebResearch(title: string): Promise<{
+  seasonCount: number | null;
+  seasons: Array<{ number: number; premiereDate: string; endDate: string; label: string }>;
+  strategy: 'latest_two_seasons' | 'long_running_timeline' | 'single_season' | 'season_count_unverified';
+  analyzedSeasons: string[];
+  trendSeasons: string[];
+  sources: Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>;
+  searchTerms: string[];
+}> {
+  const cleanTitle = cleanQuery(title);
+  const result = {
+    seasonCount: null as number | null,
+    seasons: [] as Array<{ number: number; premiereDate: string; endDate: string; label: string }>,
+    strategy: 'season_count_unverified' as 'latest_two_seasons' | 'long_running_timeline' | 'single_season' | 'season_count_unverified',
+    analyzedSeasons: [] as string[],
+    trendSeasons: [] as string[],
+    sources: [] as Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>,
+    searchTerms: [] as string[],
+  };
+  if (!cleanTitle) return result;
+
+  // TVmaze is used only as a season catalogue. A fuzzy title result is rejected.
+  try {
+    const endpoint = 'https://api.tvmaze.com/singlesearch/shows?q=' + encodeURIComponent(cleanTitle) + '&embed=seasons';
+    const response = await fetch(endpoint, {
+      headers: { 'User-Agent': UA, 'Accept': 'application/json' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.ok) {
+      const payload: any = await response.json();
+      if (normalizeTitle(String(payload?.name || '')) === normalizeTitle(cleanTitle)) {
+        const rawSeasons = Array.isArray(payload?._embedded?.seasons) ? payload._embedded.seasons : [];
+        result.seasons = rawSeasons.flatMap((season: any) => {
+          const number = Number(season?.number);
+          if (!Number.isSafeInteger(number) || number < 1) return [];
+          const premiereDate = String(season?.premiereDate || '');
+          const endDate = String(season?.endDate || '');
+          const years = [premiereDate, endDate].map(value => value.match(/\b(?:19|20)\d{2}\b/)?.[0]).filter(Boolean);
+          const yearLabel = years.length ? ' (' + [...new Set(years)].join('–') + ')' : '';
+          return [{ number, premiereDate, endDate, label: 'فصل ' + number + yearLabel }];
+        }).sort((a: any, b: any) => a.number - b.number).slice(0, 40);
+        if (result.seasons.length) {
+          result.seasonCount = result.seasons.length;
+          const firstYear = Number(result.seasons[0].premiereDate.match(/\b(?:19|20)\d{2}\b/)?.[0] || 0);
+          const lastSeason = result.seasons[result.seasons.length - 1];
+          const lastYear = Number((lastSeason.endDate || lastSeason.premiereDate).match(/\b(?:19|20)\d{2}\b/)?.[0] || 0);
+          const longRunning = result.seasons.length >= 8 || (firstYear > 0 && lastYear > 0 && lastYear - firstYear >= 10);
+          if (longRunning) {
+            result.strategy = 'long_running_timeline';
+            const middle = result.seasons[Math.floor((result.seasons.length - 1) / 2)];
+            result.trendSeasons = [...new Set([result.seasons[0].label, middle.label, lastSeason.label])];
+            result.analyzedSeasons = [lastSeason.label];
+          } else if (result.seasons.length === 1) {
+            result.strategy = 'single_season';
+            result.analyzedSeasons = [lastSeason.label];
+            result.trendSeasons = [lastSeason.label];
+          } else {
+            result.strategy = 'latest_two_seasons';
+            result.analyzedSeasons = result.seasons.slice(-2).map(season => season.label);
+            result.trendSeasons = [...result.analyzedSeasons];
+          }
+          const seasonSummary = result.seasons.map(season => season.label).join('، ');
+          const tvmazeUrl = String(payload?.url || ('https://www.tvmaze.com/shows/' + payload.id));
+          result.sources.push({
+            title: 'TVmaze — فهرست فصل‌ها',
+            url: tvmazeUrl,
+            excerpt: 'فهرست فصل‌های ثبت‌شده برای «' + cleanTitle + '»: ' + seasonSummary + '. تعداد فصل‌های ثبت‌شده: ' + result.seasonCount + '.',
+            sourceType: 'season-catalogue',
+            seasonLabel: '',
+          });
+        }
+      }
+    }
+  } catch {
+    // Season catalogue is optional; never substitute an unverified fuzzy match.
+  }
+
+  const seasonSearchTerms = result.strategy === 'long_running_timeline'
+    ? result.trendSeasons.map(label => '"' + cleanTitle + '" "' + label.replace(/[()]/g, '') + '" set design decor filming location')
+    : result.analyzedSeasons.map(label => '"' + cleanTitle + '" "' + label.replace(/[()]/g, '') + '" set design studio interior');
+  result.searchTerms = [
+    ...seasonSearchTerms,
+    '"' + cleanTitle + '" production designer set design television',
+    '"' + cleanTitle + '" filming location studio interior decor',
+  ].slice(0, 5);
+
+  const tokens = normalizeTitle(cleanTitle).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
+  const matchesTitle = (value: string) => {
+    const normalized = normalizeTitle(value);
+    if (!tokens.length) return false;
+    const matched = tokens.filter(token => normalized.includes(token)).length;
+    return matched >= (tokens.length <= 2 ? tokens.length : Math.max(2, Math.ceil(tokens.length * 0.6)));
+  };
+  const decorContext = /\b(?:studio|stage|set design|set designer|production design|production designer|interior|filming location|filming studio|set build|scenography|art direction|television set|broadcast set|lighting design|decor)\b|دکور|طراحی صحنه|طراح صحنه|طراحی تولید|استودیو|لوکیشن|نورپردازی/i;
+  const queries = [
+    '"' + cleanTitle + '" production designer set design',
+    '"' + cleanTitle + '" filming location studio interior decor',
+    '"' + cleanTitle + '" television set stage design behind the scenes',
+    ...seasonSearchTerms,
+  ].slice(0, 5);
+
+  const rssItems: Array<{ title: string; url: string; snippet: string }> = [];
+  await Promise.all(queries.map(async query => {
+    try {
+      const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(query);
+      const response = await fetch(endpoint, {
+        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/rss+xml, application/xml, text/xml' },
+        signal: AbortSignal.timeout(5500),
+      });
+      if (!response.ok) return;
+      const xml = (await response.text()).slice(0, 120000);
+      for (const match of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+        const field = (name: string) => {
+          const raw = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
+          return decodeHtml(raw.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+        };
+        const item = { title: field('title'), url: field('link'), snippet: field('description') };
+        if (!item.url || !matchesTitle(item.title + ' ' + item.snippet)) continue;
+        if (!/^https:\/\//i.test(item.url)) continue;
+        if (!rssItems.some(existing => existing.url === item.url)) rssItems.push(item);
+      }
+    } catch {
+      // A search engine failure is isolated; other queries may still succeed.
+    }
+  }));
+
+  const pages = await Promise.all(rssItems.slice(0, 8).map(async candidate => {
+    try {
+      const pageUrl = new URL(candidate.url);
+      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) || isLowTrustDecorSourceHost(pageUrl.hostname)) return null;
+      const response = await fetch(pageUrl.href, {
+        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
+        signal: AbortSignal.timeout(6000),
+        redirect: 'follow',
+      });
+      if (!response.ok) return null;
+      const finalUrl = new URL(response.url || pageUrl.href);
+      if (finalUrl.protocol !== 'https:' || isPrivateOrReservedHost(finalUrl.hostname)) return null;
+      const html = (await response.text()).slice(0, 1_200_000);
+      const title = decodeHtml((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || candidate.title).replace(/<[^>]*>/g, ' ')).slice(0, 260);
+      const description = decodeHtml(
+        html.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']*)["']/i)?.[1] ||
+        html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["'](?:description|og:description)["']/i)?.[1] || '',
+      ).slice(0, 1000);
+      const visible = decodeHtml(html
+        .replace(/<!--[\s\S]*?-->/g, ' ')
+        .replace(/<(script|style|noscript|svg|iframe)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/[\t\r\n]+/g, ' ')
+      ).replace(/\s+/g, ' ').trim().slice(0, 5000);
+      const evidence = [title, description, candidate.snippet, visible].filter(Boolean).join(' ');
+      if (!matchesTitle(evidence) || !decorContext.test(evidence)) return null;
+      const seasonMatch = evidence.match(/\b(?:season|series)\s*(\d{1,2})\b/i);
+      const seasonLabel = seasonMatch ? 'فصل ' + seasonMatch[1] : '';
+      const year = evidence.match(/\b(?:19|20)\d{2}\b/)?.[0] || '';
+      const decorMatch = decorContext.exec(visible);
+      const relevantExcerpt = decorMatch ? visible.slice(Math.max(0, decorMatch.index - 350), decorMatch.index + 1250) : visible.slice(0, 1250);
+      const excerpt = [description, candidate.snippet, relevantExcerpt].filter(Boolean).join(' ').slice(0, 1600);
+      return {
+        title: title || candidate.title,
+        url: finalUrl.href,
+        excerpt: (year ? 'سال/دورهٔ اشاره‌شده: ' + year + '. ' : '') + excerpt,
+        sourceType: 'web-article',
+        seasonLabel,
+      };
+    } catch {
+      return null;
+    }
+  }));
+  for (const source of pages) {
+    if (!source || result.sources.some(existing => existing.url === source.url)) continue;
+    result.sources.push(source);
+    if (result.sources.length >= 7) break;
+  }
+  return result;
+}
+
+
 async function fetchDecorImage(title: string, expectedImdbId = '', searchContext: Record<string, any> = {}): Promise<(DecorImageCandidate & { images: DecorImageCandidate[] }) | null> {
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
@@ -1212,188 +1395,6 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
 
   if (!candidates.length) return null;
   return { ...candidates[0], images: candidates };
-}
-
-/**
- * Independent web-first decor research. This is a temporary analysis payload:
- * it never writes to the programme record or the user's decor gallery.
- */
-async function fetchDecorWebResearch(title: string): Promise<{
-  seasonCount: number | null;
-  seasons: Array<{ number: number; premiereDate: string; endDate: string; label: string }>;
-  strategy: 'latest_two_seasons' | 'long_running_timeline' | 'single_season' | 'season_count_unverified';
-  analyzedSeasons: string[];
-  trendSeasons: string[];
-  sources: Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>;
-  searchTerms: string[];
-}> {
-  const cleanTitle = cleanQuery(title);
-  const result = {
-    seasonCount: null as number | null,
-    seasons: [] as Array<{ number: number; premiereDate: string; endDate: string; label: string }>,
-    strategy: 'season_count_unverified' as 'latest_two_seasons' | 'long_running_timeline' | 'single_season' | 'season_count_unverified',
-    analyzedSeasons: [] as string[],
-    trendSeasons: [] as string[],
-    sources: [] as Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>,
-    searchTerms: [] as string[],
-  };
-  if (!cleanTitle) return result;
-
-  // TVmaze is used only as a season catalogue. A fuzzy title result is rejected.
-  try {
-    const endpoint = 'https://api.tvmaze.com/singlesearch/shows?q=' + encodeURIComponent(cleanTitle) + '&embed=seasons';
-    const response = await fetch(endpoint, {
-      headers: { 'User-Agent': UA, 'Accept': 'application/json' },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (response.ok) {
-      const payload: any = await response.json();
-      if (normalizeTitle(String(payload?.name || '')) === normalizeTitle(cleanTitle)) {
-        const rawSeasons = Array.isArray(payload?._embedded?.seasons) ? payload._embedded.seasons : [];
-        result.seasons = rawSeasons.flatMap((season: any) => {
-          const number = Number(season?.number);
-          if (!Number.isSafeInteger(number) || number < 1) return [];
-          const premiereDate = String(season?.premiereDate || '');
-          const endDate = String(season?.endDate || '');
-          const years = [premiereDate, endDate].map(value => value.match(/\b(?:19|20)\d{2}\b/)?.[0]).filter(Boolean);
-          const yearLabel = years.length ? ' (' + [...new Set(years)].join('–') + ')' : '';
-          return [{ number, premiereDate, endDate, label: 'فصل ' + number + yearLabel }];
-        }).sort((a: any, b: any) => a.number - b.number).slice(0, 40);
-        if (result.seasons.length) {
-          result.seasonCount = result.seasons.length;
-          const firstYear = Number(result.seasons[0].premiereDate.match(/\b(?:19|20)\d{2}\b/)?.[0] || 0);
-          const lastSeason = result.seasons[result.seasons.length - 1];
-          const lastYear = Number((lastSeason.endDate || lastSeason.premiereDate).match(/\b(?:19|20)\d{2}\b/)?.[0] || 0);
-          const longRunning = result.seasons.length >= 8 || (firstYear > 0 && lastYear > 0 && lastYear - firstYear >= 10);
-          if (longRunning) {
-            result.strategy = 'long_running_timeline';
-            const middle = result.seasons[Math.floor((result.seasons.length - 1) / 2)];
-            result.trendSeasons = [...new Set([result.seasons[0].label, middle.label, lastSeason.label])];
-            result.analyzedSeasons = [lastSeason.label];
-          } else if (result.seasons.length === 1) {
-            result.strategy = 'single_season';
-            result.analyzedSeasons = [lastSeason.label];
-            result.trendSeasons = [lastSeason.label];
-          } else {
-            result.strategy = 'latest_two_seasons';
-            result.analyzedSeasons = result.seasons.slice(-2).map(season => season.label);
-            result.trendSeasons = [...result.analyzedSeasons];
-          }
-          const seasonSummary = result.seasons.map(season => season.label).join('، ');
-          const tvmazeUrl = String(payload?.url || ('https://www.tvmaze.com/shows/' + payload.id));
-          result.sources.push({
-            title: 'TVmaze — فهرست فصل‌ها',
-            url: tvmazeUrl,
-            excerpt: 'فهرست فصل‌های ثبت‌شده برای «' + cleanTitle + '»: ' + seasonSummary + '. تعداد فصل‌های ثبت‌شده: ' + result.seasonCount + '.',
-            sourceType: 'season-catalogue',
-            seasonLabel: '',
-          });
-        }
-      }
-    }
-  } catch {
-    // Season catalogue is optional; never substitute an unverified fuzzy match.
-  }
-
-  const seasonSearchTerms = result.strategy === 'long_running_timeline'
-    ? result.trendSeasons.map(label => '"' + cleanTitle + '" "' + label.replace(/[()]/g, '') + '" set design decor filming location')
-    : result.analyzedSeasons.map(label => '"' + cleanTitle + '" "' + label.replace(/[()]/g, '') + '" set design studio interior');
-  result.searchTerms = [
-    ...seasonSearchTerms,
-    '"' + cleanTitle + '" production designer set design television',
-    '"' + cleanTitle + '" filming location studio interior decor',
-  ].slice(0, 5);
-
-  const tokens = normalizeTitle(cleanTitle).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
-  const matchesTitle = (value: string) => {
-    const normalized = normalizeTitle(value);
-    if (!tokens.length) return false;
-    const matched = tokens.filter(token => normalized.includes(token)).length;
-    return matched >= (tokens.length <= 2 ? tokens.length : Math.max(2, Math.ceil(tokens.length * 0.6)));
-  };
-  const decorContext = /\b(?:studio|stage|set design|set designer|production design|production designer|interior|filming location|filming studio|set build|scenography|art direction|television set|broadcast set|lighting design|decor)\b|دکور|طراحی صحنه|طراح صحنه|طراحی تولید|استودیو|لوکیشن|نورپردازی/i;
-  const queries = [
-    '"' + cleanTitle + '" production designer set design',
-    '"' + cleanTitle + '" filming location studio interior decor',
-    '"' + cleanTitle + '" television set stage design behind the scenes',
-    ...seasonSearchTerms,
-  ].slice(0, 5);
-
-  const rssItems: Array<{ title: string; url: string; snippet: string }> = [];
-  await Promise.all(queries.map(async query => {
-    try {
-      const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(query);
-      const response = await fetch(endpoint, {
-        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/rss+xml, application/xml, text/xml' },
-        signal: AbortSignal.timeout(5500),
-      });
-      if (!response.ok) return;
-      const xml = (await response.text()).slice(0, 120000);
-      for (const match of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
-        const field = (name: string) => {
-          const raw = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
-          return decodeHtml(raw.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
-        };
-        const item = { title: field('title'), url: field('link'), snippet: field('description') };
-        if (!item.url || !matchesTitle(item.title + ' ' + item.snippet)) continue;
-        if (!/^https:\/\//i.test(item.url)) continue;
-        if (!rssItems.some(existing => existing.url === item.url)) rssItems.push(item);
-      }
-    } catch {
-      // A search engine failure is isolated; other queries may still succeed.
-    }
-  }));
-
-  const pages = await Promise.all(rssItems.slice(0, 8).map(async candidate => {
-    try {
-      const pageUrl = new URL(candidate.url);
-      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) || isLowTrustDecorSourceHost(pageUrl.hostname)) return null;
-      const response = await fetch(pageUrl.href, {
-        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
-        signal: AbortSignal.timeout(6000),
-        redirect: 'follow',
-      });
-      if (!response.ok) return null;
-      const finalUrl = new URL(response.url || pageUrl.href);
-      if (finalUrl.protocol !== 'https:' || isPrivateOrReservedHost(finalUrl.hostname)) return null;
-      const html = (await response.text()).slice(0, 1_200_000);
-      const title = decodeHtml((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || candidate.title).replace(/<[^>]*>/g, ' ')).slice(0, 260);
-      const description = decodeHtml(
-        html.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']*)["']/i)?.[1] ||
-        html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["'](?:description|og:description)["']/i)?.[1] || '',
-      ).slice(0, 1000);
-      const visible = decodeHtml(html
-        .replace(/<!--[\s\S]*?-->/g, ' ')
-        .replace(/<(script|style|noscript|svg|iframe)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/&nbsp;/gi, ' ')
-        .replace(/[\t\r\n]+/g, ' ')
-      ).replace(/\s+/g, ' ').trim().slice(0, 5000);
-      const evidence = [title, description, candidate.snippet, visible].filter(Boolean).join(' ');
-      if (!matchesTitle(evidence) || !decorContext.test(evidence)) return null;
-      const seasonMatch = evidence.match(/\b(?:season|series)\s*(\d{1,2})\b/i);
-      const seasonLabel = seasonMatch ? 'فصل ' + seasonMatch[1] : '';
-      const year = evidence.match(/\b(?:19|20)\d{2}\b/)?.[0] || '';
-      const decorMatch = decorContext.exec(visible);
-      const relevantExcerpt = decorMatch ? visible.slice(Math.max(0, decorMatch.index - 350), decorMatch.index + 1250) : visible.slice(0, 1250);
-      const excerpt = [description, candidate.snippet, relevantExcerpt].filter(Boolean).join(' ').slice(0, 1600);
-      return {
-        title: title || candidate.title,
-        url: finalUrl.href,
-        excerpt: (year ? 'سال/دورهٔ اشاره‌شده: ' + year + '. ' : '') + excerpt,
-        sourceType: 'web-article',
-        seasonLabel,
-      };
-    } catch {
-      return null;
-    }
-  }));
-  for (const source of pages) {
-    if (!source || result.sources.some(existing => existing.url === source.url)) continue;
-    result.sources.push(source);
-    if (result.sources.length >= 7) break;
-  }
-  return result;
 }
 
 /**
