@@ -5930,7 +5930,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             : 'برای تحلیل تصویری، ابتدا عکس دکور را به گالری اضافه کنید.');
           return;
         }
-        if (canUseAnalysisCache && result.provider === expectedResultProvider && result.model === selectedAnalysisModel) {
+        if (canUseAnalysisCache && expectedResultProviders.includes(result.provider) && expectedResultModels.includes(result.model)) {
           try {
             localStorage.setItem(cacheKey, JSON.stringify({
               fingerprint: (cacheHash >>> 0).toString(36),
