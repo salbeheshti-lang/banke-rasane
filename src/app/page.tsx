@@ -5744,7 +5744,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (!String(updated.source || '').trim() && String(info.source || researchFacts.tvmazeNetwork || '').trim()) {
         updated.source = String(info.source || researchFacts.tvmazeNetwork).trim();
       }
-      const importedProgrammeFormat = String(info.format || importFacts.wikipediaFormat || importFacts.tvmazeType || '').trim();
+      if (info.format && !String(updated.format || '').trim()) updated.isFilm = Boolean(info.isFilm);
+      if (info.format && !String(updated.format || '').trim()) updated.format = normalizePersianDisplay(info.format);
+      const importedProgrammeFormat = String(importFacts.wikipediaFormat || importFacts.tvmazeType || '').trim();
       if (importedProgrammeFormat && !String(updated.format || '').trim()) {
         updated.format = normalizePersianDisplay(importedProgrammeFormat);
         updated.isFilm = Boolean(info.isFilm);
