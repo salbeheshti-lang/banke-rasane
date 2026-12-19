@@ -11906,7 +11906,19 @@ function SettingsTavilyUsage() {
     {loading && !usage ? <div className="text-sm" style={{ color: '#d1fae5' }}>در حال دریافت سهمیه ماهانه…</div> : null}
     {error ? <div className="rounded-xl p-3 text-xs" style={{ background: 'rgba(248,113,113,0.12)', color: '#fecaca' }}>{error}</div> : null}
     {usage ? <div className="grid grid-cols-1 md:grid-cols-2 gap-3">{renderScope('کلید تحقیق عمومی · TAVILY_API_KEY', usage.general)}{renderScope('کلید اختصاصی دکور · TAVILY_DECOR_API_KEY', usage.decor)}</div> : null}
-    <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.56)' }}>سهمیه طرح حساب و سقف اختصاصی هر کلید جداگانه نمایش داده می‌شوند؛ ممکن است دو کلید به یک حساب Tavily تعلق داشته باشند. مانده طرح از سقف منهای مصرف محاسبه می‌شود. آخرین بررسی: {usage?.checkedAt ? new Date(usage.checkedAt).toLocaleString('fa-IR') : '—'}.</div>
+    {usage?.localDaily ? <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div className="rounded-xl p-3 text-xs space-y-1" style={{ background: 'rgba(56,169,177,0.08)', color: 'rgba(240,253,244,0.82)' }}>
+        <div className="font-bold" style={{ color: '#a7f3d0' }}>سقف محافظ داخلی امروز · تحقیق عمومی</div>
+        <div>مصرف: {fmt(usage.localDaily.general.used)} از {fmt(usage.localDaily.general.limit)} درخواست</div>
+        <div>مانده مجاز امروز: <strong>{fmt(usage.localDaily.general.remaining)}</strong></div>
+      </div>
+      <div className="rounded-xl p-3 text-xs space-y-1" style={{ background: 'rgba(56,169,177,0.08)', color: 'rgba(240,253,244,0.82)' }}>
+        <div className="font-bold" style={{ color: '#a7f3d0' }}>سقف محافظ داخلی امروز · تحقیق دکور</div>
+        <div>مصرف: {fmt(usage.localDaily.decor.used)} از {fmt(usage.localDaily.decor.limit)} درخواست</div>
+        <div>مانده مجاز امروز: <strong>{fmt(usage.localDaily.decor.remaining)}</strong></div>
+      </div>
+    </div> : null}
+    <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.56)' }}>سهمیه ماهانه واقعی از حساب Tavily خوانده می‌شود؛ سقف محافظ داخلی روزانهٔ بانک رسانه جداست و می‌تواند حتی با وجود اعتبار ماهانه، تعداد جست‌وجوهای امروز را محدود کند. ممکن است دو کلید به یک حساب Tavily تعلق داشته باشند. آخرین بررسی: {usage?.checkedAt ? new Date(usage.checkedAt).toLocaleString('fa-IR') : '—'}.</div>
   </div>;
 }
 
