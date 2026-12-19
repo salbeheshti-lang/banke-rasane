@@ -1104,7 +1104,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       ...traitorsQueries,
     ];
     // Six targeted image searches cover the main visual areas without running every source.
-    const fastTitle = queryVariants[0] || cleanTitle;
+    const fastTitle = queryVariants[0] || query;
     const genreAnchor = cleanQuery([
       searchContext.format, searchContext.category, searchContext.genres,
       searchContext.network, searchContext.country, year,
