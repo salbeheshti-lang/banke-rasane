@@ -13,50 +13,6 @@ const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b';
 const WORKERS_AI_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
 const MAX_DECOR_ANALYSIS_IMAGES = 8;
 
-// Built-in archive categories. Keep labels identical to the built-in GENRES in
-// src/app/page.tsx; custom_genres adds user-managed categories on top of these.
-const BUILTIN_CATEGORY_LABELS = [
-  'تاک‌شوی مصاحبه‌محور',
-  'تاک‌شوی طنز و کمدی',
-  'تاک‌شوی سیاسی و خبری',
-  'تاک‌شوی تخصصی و سبک زندگی',
-  'تاک‌شوی فرهنگی، هنری',
-  'تاک‌شوی گروهی سلبریتی‌ها',
-  'تاک‌شوی پنلی و میزگرد',
-  'تاک‌شوی روزانه/صبحگاهی',
-  'رئالیتی‌شو',
-  'مسابقه',
-  'تاک‌شوی شبانه',
-  'صنعت سرگرمی / پشت‌صحنه',
-  'موقعیت‌محور / خارج از استودیو',
-  'تاک‌شوی دیجیتال / اینترنتی',
-  'تاک‌شوی روابط و تعارض',
-  'تاک‌شوی رادیویی / صوتی',
-  'تاک‌شوی انسانی و داستان‌محور',
-  'پایش تحلیلی',
-  'سوگواری و خاکسپاری',
-  'برنامه‌های جنگ و بحران',
-  'مناظرات انتخاباتی',
-  'آگهی‌های تبلیغاتی',
-  'درختکاری',
-  'کریسمس',
-  'پلیسی',
-  'برنامه‌های ماه مبارک رمضان',
-  'سفرنامه و ماجراجویی',
-  'مدرسه و دانش‌آموزی',
-  'نقد فیلم',
-  'قانون اساسی',
-  'پخش زنده',
-  'ستون پنجم',
-  'زندان و اصلاح',
-  'اهدا و پیوند اعضا',
-  'تاریخ و تمدن',
-  'رادیو و پادکست',
-  'روستا و کشاورزی',
-  'کتاب و کتاب‌خوانی',
-  'سرمایه‌گذاری در تولید',
-] as const;
-
 type DecorAnalysisDatabase = NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>;
 
 async function resolveDecorImageInput(reference: string, db: DecorAnalysisDatabase): Promise<string | null> {
@@ -101,36 +57,63 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
   return 'data:' + responseType + ';base64,' + btoa(binary);
 }
 
+function mergeAIUsage(total: any, next: any): any {
+  if (!next || typeof next !== 'object') return total;
+  const prompt = Number(next.prompt_tokens ?? next.promptTokenCount ?? next.promptTokens ?? 0);
+  const completion = Number(next.completion_tokens ?? next.candidatesTokenCount ?? next.completionTokens ?? 0);
+  const totalTokens = Number(next.total_tokens ?? next.totalTokenCount ?? next.totalTokens ?? (prompt + completion));
+  const result = total || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
+  result.prompt_tokens += Number.isFinite(prompt) ? prompt : 0;
+  result.completion_tokens += Number.isFinite(completion) ? completion : 0;
+  result.total_tokens += Number.isFinite(totalTokens) ? totalTokens : 0;
+  return result;
+}
+
 async function analyzeDecorImages(
   db: DecorAnalysisDatabase,
   imageRefs: string[],
-  programName: string,
-  referenceSources: Array<{ type?: string; topic?: string; title?: string; url?: string; text?: string; sourceClass?: string; evidenceNote?: string }>,
-): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' | 'externally-documented' }>; warnings: string[]; provider: string }> {
+  providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai',
+): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
-  const analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' | 'externally-documented' }> = [];
+  const analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' }> = [];
   const warnings: string[] = [];
-  if (!refs.length) return { analyses, warnings, provider: 'none' };
+  let usage: any = null;
+  let modelCalls = 0;
+  if (!refs.length) return { analyses, warnings, provider: 'none', usage, modelCalls };
 
-  let visionProvider: 'deepseek' | 'workers-ai' | 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai' = 'deepseek';
+  let visionProvider: 'deepseek' | 'workers-ai' | 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' = 'qwen-workers-ai';
   let savedVisionSettings: Record<string, any> = {};
   try {
     const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
     savedVisionSettings = row?.setting_json ? JSON.parse(row.setting_json) : {};
-    if (['deepseek', 'workers-ai', 'gemini', 'openai', 'qwen', 'qwen-workers-ai'].includes(savedVisionSettings?.visionProvider)) visionProvider = savedVisionSettings.visionProvider;
-  } catch { /* DeepSeek Vision remains the safe default */ }
+    const configuredProvider = ['gemini', 'openai', 'qwen-workers-ai'].includes(savedVisionSettings?.decorProvider)
+      ? savedVisionSettings.decorProvider
+      : ['gemini', 'openai', 'qwen-workers-ai'].includes(savedVisionSettings?.visionProvider)
+        ? savedVisionSettings.visionProvider
+        : 'qwen-workers-ai';
+    visionProvider = configuredProvider;
+    if (providerOverride) visionProvider = providerOverride;
+  } catch { /* Qwen Workers AI remains the free safe default */ }
 
-  const workersAI = visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai' ? getWorkersAI() : null;
-  if ((visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai') && !workersAI) {
-    return { analyses, warnings: ['اتصال Cloudflare Workers AI برای تحلیل تصویری در دسترس نیست؛ Binding با نام AI باید فعال باشد.'], provider: visionProvider };
+  const workersAI = ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) ? getWorkersAI() : null;
+  if (['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) && !workersAI) {
+    return { analyses, warnings: ['اتصال Cloudflare Workers AI برای تحلیل تصویری در دسترس نیست؛ Binding با نام AI باید فعال باشد.'], provider: visionProvider, usage, modelCalls };
   }
-  const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey() : visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai' ? '' : await getAiProviderKey(db, visionProvider);
-  if (visionProvider !== 'workers-ai' && visionProvider !== 'qwen-workers-ai' && !apiKey) {
+  const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey()
+    : visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai' || visionProvider === 'moondream-workers-ai' || visionProvider === 'mistral-workers-ai' ? ''
+      : await getAiProviderKey(db, visionProvider);
+  if (!['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) && !apiKey) {
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
-    return { analyses, warnings: ['کلید API موتور تصویری ' + providerName + ' در تنظیمات ذخیره نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider };
+    if (savedVisionSettings.fallbackMode !== 'manual') {
+      const nextProvider = visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai' : 'moondream-workers-ai';
+      const fallback = await analyzeDecorImages(db, imageRefs, nextProvider);
+      fallback.warnings = [...fallback.warnings, 'کلید مدل اصلی در تنظیمات موجود نبود؛ از مدل جایگزین استفاده شد.'];
+      return fallback;
+    }
+    return { analyses, warnings: ['کلید API موتور تصویری ' + providerName + ' در تنظیمات ذخیره نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider, usage, modelCalls };
   }
   if (visionProvider === 'qwen' && !String(savedVisionSettings.qwenEndpoint || '').trim()) {
-    return { analyses, warnings: ['نشانی اختصاصی Workspace در Qwen Model Studio تنظیم نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider };
+    return { analyses, warnings: ['نشانی اختصاصی Workspace در Qwen Model Studio تنظیم نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider, usage, modelCalls };
   }
   const visionModel = visionProvider === 'gemini'
     ? String(savedVisionSettings.geminiVisionModel || savedVisionSettings.geminiModel || 'gemini-2.5-flash')
@@ -140,20 +123,6 @@ async function analyzeDecorImages(
         ? String(savedVisionSettings.qwenVisionModel || 'qwen3-vl-plus')
         : '';
 
-  const documentarySources = referenceSources.filter(source =>
-    source?.topic === 'decor' && source?.url && source?.text &&
-    (source.sourceClass === 'production_design' || source.sourceClass === 'official' || source.type === 'decor_production_design_reference')
-  ).slice(0, 6);
-  const inspirationSources = referenceSources.filter(source =>
-    source?.topic === 'decor' && source?.url && source?.text &&
-    (source.sourceClass === 'inspiration' || source.type === 'decor_inspiration_reference')
-  ).slice(0, 5);
-  const documentaryContext = documentarySources.length
-    ? documentarySources.map((source, index) => '[' + (index + 1) + '] ' + safeText(source.title, 220) + '\nURL: ' + safeText(source.url, 500) + '\n' + safeText(source.text, 1100) + (source.evidenceNote ? '\nنکته منبع: ' + safeText(source.evidenceNote, 300) : '')).join('\n\n')
-    : 'هیچ منبع مستند تولید/پخش درباره دکور این برنامه در بسته پژوهش پیدا نشد.';
-  const inspirationContext = inspirationSources.length
-    ? inspirationSources.map(source => safeText(source.title, 200) + ' — ' + safeText(source.url, 400) + '\n' + safeText(source.text, 500)).join('\n\n')
-    : 'منبع الهام دکور در دسترس نیست.';
   const resolved: Array<{ imageNumber: number; imageReference: string; dataUrl: string }> = [];
   for (let index = 0; index < refs.length; index += 1) {
     try {
@@ -167,22 +136,19 @@ async function analyzeDecorImages(
         : 'دریافت تصویر ' + (index + 1) + ' از فضای ذخیره‌سازی ناموفق بود.');
     }
   }
-  if (!resolved.length) return { analyses, warnings: [...new Set(warnings)], provider: visionProvider };
+  if (!resolved.length) return { analyses, warnings: [...new Set(warnings)], provider: visionProvider, usage, modelCalls };
 
   for (let offset = 0; offset < resolved.length; offset += 3) {
     const batch = resolved.slice(offset, offset + 3);
     const prompt = [
       'تو کارشناس تحلیل بصری دکور و لوکیشن برنامه‌های تلویزیونی هستی.',
-      'نام دقیق برنامه: ' + safeText(programName, 240),
-      'منابع مستند تولید/پخش (در صورت تطبیق دقیق می‌توانند تعلق تصویر را مستقل‌تر پشتیبانی کنند؛ نبود منبع، مانع تحلیل بصری تصویر ثبت‌شده در گالری نیست):',
-      documentaryContext,
-      'منابع الهام سبک (فقط برای پیشنهاد الهام؛ هرگز مدرک تعلق عکس به دکور واقعی برنامه نیستند):',
-      inspirationContext,
+      'فقط تصویر را ارزیابی کن؛ نام یا اطلاعات برنامه ارائه نشده است.',
+      'تصویر را فقط از روی پیکسل‌های قابل مشاهده تحلیل کن؛ هیچ متن، خلاصه، ژانر، توضیح برنامه یا منبع بیرونی را برای استنباط ویژگی‌های دکور به کار نبر.',
       'تصاویر بعد از این متن به ترتیب شماره‌گذاری شده‌اند. برای هر تصویر دقیقاً یک رکورد در آرایه images بساز و imageNumber را مطابق شماره اعلام‌شده نگه دار.',
-      'اگر تصویر به‌وضوح فضای واقعی دکور، استودیو، صحنه یا لوکیشن داخلی را نشان می‌دهد، classification=decor و confidence=high انتخاب کن؛ برای این تشخیص بصری لازم نیست تصویر در وب یا منابع مستند پیدا شود، چون تصویر از گالری دکور همین برنامه ارسال شده است. فقط اگر واقعاً تطبیق مشخصی با یکی از منابع مستند بالا وجود دارد sourceUrl همان URL دقیق باشد؛ در غیر این صورت sourceUrl را خالی بگذار. گالری بودن تصویر اجازه توصیف ویژگی‌های قابل مشاهده را می‌دهد، نه ادعای تأیید مستقل تعلق تاریخی/رسمی آن به برنامه.',
-      'اگر تصویر صرفاً بازیگر/شرکت‌کننده، صحنه مأموریت یا رویداد، پوستر، لوگو یا عکس قسمت را نشان می‌دهد و فضای دکور قابل مشاهده‌ای ندارد، آن را decor تأیید نکن؛ classification را به‌ترتیب event/person/poster/unknown قرار بده. یک اتاق یا فضای عمومی را فقط به‌دلیل نداشتن منبع بیرونی رد نکن؛ ویژگی‌های بصری آن را توصیف کن و تعلقش به برنامه را تأییدنشده نگه دار.',
+      'اگر تصویر به‌وضوح فضای فیزیکی دکور، استودیو، صحنه یا لوکیشن داخلی را نشان می‌دهد، classification=decor و confidence=high انتخاب کن. گالری بودن تصویر فقط اجازه توصیف ویژگی‌های بصری قابل مشاهده را می‌دهد؛ درباره هویت، محتوا یا تعلق تاریخی تصویر به برنامه هیچ استنباطی نکن.',
+      'اگر تصویر صرفاً بازیگر/شرکت‌کننده، صحنه مأموریت یا رویداد، پوستر، لوگو یا عکس قسمت را نشان می‌دهد و فضای دکور قابل مشاهده‌ای ندارد، آن را decor تأیید نکن؛ classification را به‌ترتیب event/person/poster/unknown قرار بده. یک اتاق یا فضای عمومی را فقط وقتی دکور تشخیص بده که نشانه‌های بصری کافی از فضای صحنه داشته باشد.',
       'در description فقط واقعیت‌های قابل مشاهده را شرح بده: نوع فضا، چیدمان، مبلمان، عناصر، رنگ، نور و بافت. جنس دقیق، ابعاد، تعداد صندلی، ظرفیت، هزینه، تجهیزات خارج از قاب و جزئیات نامرئی را حدس نزن. مشاهده مستقیم و برداشت احتمالی را جدا کن.',
-      'خروجی فقط JSON معتبر با این ساختار باشد: {"images":[{"imageNumber":1,"classification":"decor|event|person|poster|unknown","confidence":"high|medium|low","sourceUrl":"exact source URL or empty","description":"Persian visual analysis"}]}. هیچ متن بیرون JSON ننویس.',
+      'خروجی فقط JSON معتبر با این ساختار باشد: {"images":[{"imageNumber":1,"classification":"decor|event|person|poster|unknown","confidence":"high|medium|low","description":"Persian visual analysis"}]}. هیچ متن بیرون JSON ننویس.',
     ].join('\n\n');
     const content: any[] = [{ type: 'text', text: prompt }];
     for (const item of batch) {
@@ -191,7 +157,7 @@ async function analyzeDecorImages(
     }
     try {
       let parsed: any;
-      if (visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai') {
+      if (['workers-ai', 'qwen-workers-ai', 'mistral-workers-ai'].includes(visionProvider)) {
         if (!workersAI) throw new Error('WORKERS_AI_VISION_UNAVAILABLE');
         const workerContent = content.map(part => part.type === 'image_url'
           ? { type: 'image_url', image_url: { url: part.image_url.url } }
@@ -203,7 +169,21 @@ async function analyzeDecorImages(
           reasoning_effort: 'low',
           temperature: 0.1,
         });
+        modelCalls += 1;
+        usage = mergeAIUsage(usage, result?.usage);
         parsed = parseResponse(result);
+      } else if (visionProvider === 'moondream-workers-ai') {
+        if (!workersAI) throw new Error('WORKERS_AI_VISION_UNAVAILABLE');
+        const imageResults: any[] = [];
+        for (const item of batch) {
+          const result = await workersAI.binding.run(VISION_MODEL, { task: 'query', image: item.dataUrl, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 2200, stream: false });
+          modelCalls += 1;
+          usage = mergeAIUsage(usage, result?.usage);
+          const answer = typeof result?.answer === 'string' ? result.answer : result?.response;
+          const one = parseResponse(answer);
+          if (Array.isArray(one?.images)) imageResults.push(...one.images);
+        }
+        parsed = { images: imageResults };
       } else if (visionProvider === 'deepseek') {
         const response = await fetch('https://api.deepseek.com/chat/completions', {
           method: 'POST',
@@ -228,102 +208,129 @@ async function analyzeDecorImages(
           console.error('[program-analysis] DeepSeek vision request failed', ('HTTP ' + response.status + ' ' + detail).slice(0, 240));
           break;
         }
-        parsed = parseResponse(await response.json());
+        const payload = await response.json();
+        modelCalls += 1;
+        usage = mergeAIUsage(usage, payload?.usage);
+        parsed = parseResponse(payload);
       } else if (visionProvider === 'gemini' || visionProvider === 'openai' || visionProvider === 'qwen') {
         const external = await requestExternalAiVisionJson(visionProvider, apiKey, visionModel, prompt, batch.map(item => item.dataUrl), 4200, String(savedVisionSettings.qwenEndpoint || ''));
+        modelCalls += 1;
+        usage = mergeAIUsage(usage, external.usage);
         parsed = parseResponse(external.content);
       }
       const records = Array.isArray(parsed?.images) ? parsed.images : [];
       for (const item of batch) {
         const result = records.find((record: any) => Number(record?.imageNumber) === item.imageNumber);
-        const sourceUrl = safeText(result?.sourceUrl, 500);
-        const matchedSource = documentarySources.find(source => source.url === sourceUrl);
         const description = safeText(result?.description, 2200);
-        const accepted = result?.classification === 'decor' && result?.confidence === 'high' && description.length >= 80;
+        const accepted = result?.classification === 'decor' && result?.confidence === 'high' && description.length >= 45;
         if (!accepted) {
           const classification = safeText(result?.classification, 40) || 'unknown';
           warnings.push('تصویر ' + item.imageNumber + ' به‌عنوان دکور قابل اتکا پذیرفته نشد (تشخیص: ' + classification + '، اطمینان: ' + safeText(result?.confidence, 20) + ')؛ تصاویر افراد، پوسترها و صحنه‌های رویداد وارد شواهد دکور نمی‌شوند.');
           continue;
         }
-        const evidenceOrigin = matchedSource ? 'externally-documented' as const : 'gallery-visual' as const;
-        const provenanceNote = matchedSource
-          ? 'تطبیق با منبع مستند «' + safeText(matchedSource.title, 200) + '» (' + sourceUrl + ')'
-          : 'تصویر موجود در گالری دکور؛ ویژگی‌های بصری آن تحلیل شده‌اند، اما تعلق تصویر به این برنامه از منبع بیرونی مستقل تأیید نشده است';
-        if (!matchedSource) warnings.push('تصویر ' + item.imageNumber + ' از گالری دکور برای توصیف ویژگی‌های قابل مشاهده تحلیل شد؛ تعلق آن به برنامه از منبع بیرونی مستقل تأیید نشده است.');
+        const evidenceOrigin = 'gallery-visual' as const;
+        warnings.push('تعلق تصویر به این برنامه از منبع بیرونی مستقل تأیید نشده است؛ پیشنهادها فقط توصیف ویژگی‌های قابل مشاهده تصویر هستند.');
         analyses.push({
           imageNumber: item.imageNumber,
           imageReference: item.imageReference,
           evidenceOrigin,
-          description: 'تحلیل بصری ' + (evidenceOrigin === 'externally-documented' ? 'دارای تطبیق منبع' : 'تصویر گالری با انتساب بیرونی تأییدنشده') + ' برای «' + safeText(programName, 200) + '» با موتور ' + (visionProvider === 'workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + '؛ ' + provenanceNote + ': ' + description,
+          description: 'تحلیل بصری مستقیم تصویر شماره ' + item.imageNumber + ' از گالری دکور با موتور ' + (visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + ': ' + description,
         });
       }
     } catch (error) {
-      console.error('[program-analysis] Vision request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
-      const providerLabel = visionProvider === 'workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek' : visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : 'Qwen';
+      const detail = error instanceof Error ? error.message : 'unknown';
+      console.error('[program-analysis] Vision request failed', visionProvider, detail.slice(0, 240));
+      const sharedCloudflareQuotaExhausted = /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail);
+      if (!sharedCloudflareQuotaExhausted && savedVisionSettings.fallbackMode !== 'manual') {
+        const nextProvider = !providerOverride && visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai'
+          : visionProvider === 'qwen-workers-ai' ? 'moondream-workers-ai'
+            : visionProvider === 'moondream-workers-ai' ? 'mistral-workers-ai' : null;
+        if (nextProvider) {
+          const fallback = await analyzeDecorImages(db, imageRefs, nextProvider);
+          fallback.usage = mergeAIUsage(fallback.usage, usage);
+          fallback.modelCalls = (fallback.modelCalls || 0) + modelCalls;
+          fallback.warnings = [...fallback.warnings, 'مدل اصلی با خطای فنی روبه‌رو شد؛ تلاش بعدی با ' + nextProvider + ' انجام شد.'];
+          return fallback;
+        }
+      }
+      const providerLabel = visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek' : visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : 'Qwen';
       warnings.push('درخواست تحلیل تصویری ' + providerLabel + ' ناموفق بود؛ تصویر بدون تأیید مستند باقی ماند.');
       break;
     }
   }
-  return { analyses, warnings: [...new Set(warnings)], provider: visionProvider };
+  return { analyses, warnings: [...new Set(warnings)], provider: visionProvider, usage, modelCalls };
 }
 
-
-const FIELDS = [
-  ['name', 'نام برنامه'],
-  ['descriptionFa', 'توضیحات فارسی'],
-  ['summary', 'خلاصه محتوایی برنامه'],
-  ['topicTags', 'موضوع‌ها'],
-  ['decorSummary', 'خلاصه دکور'],
-  ['format', 'فرمت برنامه'],
-  ['category', 'دسته‌بندی'],
-  ['source', 'شبکه پخش'],
-  ['country', 'کشور مبدأ'],
-  ['size', 'اندازهٔ استودیو'],
-  ['viewers', 'وضعیت حضور تماشاگر'],
-  ['style', 'سبک دکور'],
-  ['effects', 'جلوه‌های صحنه'],
-  ['lighting', 'نورپردازی'],
-  ['materials', 'مواد و مصالح'],
-  ['layout', 'چیدمان'],
-  ['elements', 'عناصر دکور'],
-  ['colors', 'رنگ‌ها'],
-  ['releaseYear', 'سال تولید'],
-  ['runtime', 'مدت زمان هر قسمت'],
-  ['broadcastStatus', 'وضعیت پخش'],
-  ['keyCredits.hosts', 'مجری یا مجریان'],
-  ['keyCredits.cast', 'بازیگران و شرکت‌کنندگان اصلی'],
-] as const;
 
 function getDeepSeekApiKey(): string {
   let cloudflareEnv: Record<string, any> = {};
   try { cloudflareEnv = getCloudflareContext().env as Record<string, any>; } catch { /* Node/preview runtime */ }
-  const candidates = [cloudflareEnv.DEEPSEEK_TEXT_API_KEY, cloudflareEnv.DEEPSEEK_API_KEY, cloudflareEnv.DEEPSEEK_KEY,
-    process.env.DEEPSEEK_TEXT_API_KEY, process.env.DEEPSEEK_API_KEY, process.env.DEEPSEEK_KEY];
+  const candidates = [cloudflareEnv.DEEPSEEK_TEXT_API_KEY, cloudflareEnv.DEEPSEEK_API_KEY, cloudflareEnv.DEEPSEEK_KEY, process.env.DEEPSEEK_TEXT_API_KEY, process.env.DEEPSEEK_API_KEY, process.env.DEEPSEEK_KEY];
   const value = candidates.find((candidate) => typeof candidate === 'string' && candidate.trim());
   return typeof value === 'string' ? value.trim() : '';
 }
 function getDeepSeekVisionApiKey(): string {
   let cloudflareEnv: Record<string, any> = {};
   try { cloudflareEnv = getCloudflareContext().env as Record<string, any>; } catch { /* Node/preview runtime */ }
-  const candidates = [cloudflareEnv.DEEPSEEK_VISION_API_KEY, cloudflareEnv.DEEPSEEK_API_KEY, cloudflareEnv.DEEPSEEK_KEY,
-    process.env.DEEPSEEK_VISION_API_KEY, process.env.DEEPSEEK_API_KEY, process.env.DEEPSEEK_KEY];
+  const candidates = [cloudflareEnv.DEEPSEEK_VISION_API_KEY, cloudflareEnv.DEEPSEEK_API_KEY, cloudflareEnv.DEEPSEEK_KEY, process.env.DEEPSEEK_VISION_API_KEY, process.env.DEEPSEEK_API_KEY, process.env.DEEPSEEK_KEY];
   const value = candidates.find((candidate) => typeof candidate === 'string' && candidate.trim());
   return typeof value === 'string' ? value.trim() : '';
 }
-
 function getWorkersAI() {
   try {
     const env = getCloudflareContext().env as Record<string, any>;
-    return env.AI && typeof env.AI.run === 'function'
-      ? { kind: 'workers-ai' as const, binding: env.AI }
-      : null;
+    return env.AI && typeof env.AI.run === 'function' ? { kind: 'workers-ai' as const, binding: env.AI } : null;
   } catch { return null; }
+}
+async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: string, prompt: string): Promise<string> {
+  const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
+  let settings: any = {};
+  try { settings = row?.setting_json ? JSON.parse(row.setting_json) : {}; } catch {}
+  const rawProvider = String(settings.decorProvider || settings.visionProvider || 'qwen-workers-ai');
+  const primary: 'gemini' | 'openai' | 'qwen-workers-ai' = rawProvider === 'gemini' || rawProvider === 'openai' ? rawProvider : 'qwen-workers-ai';
+  const automaticFallback = settings.fallbackMode !== 'manual';
+  const fallbackProviders: Array<'gemini' | 'openai' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai'> = primary === 'qwen-workers-ai'
+    ? ['moondream-workers-ai', 'mistral-workers-ai']
+    : ['qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'];
+  const chain: Array<'gemini' | 'openai' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai'> = [primary, ...(automaticFallback ? fallbackProviders : [])];
+  let lastError: unknown = null;
+  for (const provider of [...new Set(chain)]) {
+    try {
+      if (provider === 'gemini' || provider === 'openai') {
+        const key = await getAiProviderKey(db, provider);
+        if (!key) throw new Error(provider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
+        const model = provider === 'gemini' ? String(settings.geminiModel || 'gemini-2.5-flash') : String(settings.openaiModel || 'gpt-4.1-mini');
+        const result = await requestExternalAiVisionJson(provider, key, model, prompt, [image], 900);
+        return result.content;
+      }
+      const workers = getWorkersAI();
+      if (!workers) throw new Error('AI_WORKERS_BINDING_MISSING');
+      if (provider === 'moondream-workers-ai') {
+        const result = await workers.binding.run(VISION_MODEL, { task: 'query', image, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 600, stream: false });
+        const answer = typeof result?.answer === 'string' ? result.answer : result?.response;
+        if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        return answer;
+      }
+      const model = provider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
+      const result = await workers.binding.run(model, {
+        messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: image, detail: 'high' } }] }],
+        max_tokens: 900, temperature: 0.1, reasoning_effort: 'low',
+      });
+      const answer = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
+      if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+      return answer;
+    } catch (error) {
+      lastError = error;
+      const detail = error instanceof Error ? error.message : String(error || '');
+      if (/HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail) && provider.endsWith('workers-ai')) break;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('AI_DECOR_CLASSIFICATION_FAILED');
 }
 
 function safeText(value: unknown, limit = 1800) {
   return typeof value === 'string' ? value.trim().slice(0, limit) : '';
 }
-
 function parseResponse(result: any) {
   const raw = typeof result === 'string' ? result
     : typeof result?.response === 'string' ? result.response
@@ -338,6 +345,18 @@ function parseResponse(result: any) {
 }
 
 const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'] as const;
+const DECOR_FIELD_LABELS: Record<(typeof DECOR_FIELDS)[number], string> = {
+  size: 'اندازهٔ استودیو',
+  viewers: 'وضعیت حضور تماشاگر',
+  style: 'سبک دکور',
+  effects: 'جلوه‌های صحنه',
+  lighting: 'نورپردازی',
+  materials: 'مواد و مصالح',
+  layout: 'چیدمان',
+  elements: 'عناصر دکور',
+  colors: 'رنگ‌ها',
+  decorSummary: 'خلاصه دکور',
+};
 
 function normalizedAnalysisText(value: unknown): string {
   return typeof value === 'string'
@@ -368,64 +387,6 @@ function normalizeCategoryLabel(value: unknown): string {
     .replace(/[‌‍﻿]/g, ' ')
     .replace(/\s+/g, ' ').trim();
 }
-
-function resolveCanonicalCategoryProposal(
-  proposedValue: string,
-  options: Array<{ value: string; aliases: string[] }>,
-): string | null {
-  const proposed = normalizeCategoryLabel(proposedValue);
-  if (!proposed || !options.length) return null;
-  const exactMatchesByCanonical = new Map<string, (typeof options)[number]>();
-  for (const option of options) {
-    if ([option.value, ...option.aliases].some((candidate) => normalizeCategoryLabel(candidate) === proposed)) {
-      const canonical = normalizeCategoryLabel(option.value);
-      if (canonical) exactMatchesByCanonical.set(canonical, option);
-    }
-  }
-  const exactMatches = [...exactMatchesByCanonical.values()];
-  if (exactMatches.length === 1) return exactMatches[0].value;
-  if (exactMatches.length > 1) return null;
-
-  const hasRealitySignal = /\b(?:reality tv|reality television|reality show|reality series|reality competition)\b|ریلیتی|رئالیتی|واقع نما/.test(proposed);
-  const hasCompetitionSignal = /\b(?:competition|competitive|game show|contest|competition show)\b|مسابقه|رقابتی/.test(proposed);
-  // A hybrid reality-competition format is stored under the archive's more
-  // specific competition category; the legacy combined label is not a new
-  // selectable category.
-  if (hasRealitySignal && hasCompetitionSignal) {
-    const competition = options.filter((option) => normalizeCategoryLabel(option.value) === normalizeCategoryLabel('مسابقه'));
-    if (competition.length === 1) return competition[0].value;
-  }
-  const realityAliases = new Set([
-    'reality tv', 'reality television', 'reality show', 'reality series',
-    'ریلیتی شو', 'رئالیتی شو', 'برنامه رئالیتی', 'برنامه واقع نما',
-    'واقع نما',
-  ]);
-  if (realityAliases.has(proposed)) {
-    const target = normalizeCategoryLabel('رئالیتی‌شو');
-    const matches = options.filter((option) => normalizeCategoryLabel(option.value) === target);
-    return matches.length === 1 ? matches[0].value : null;
-  }
-  const competitionAliases = new Set(['competition', 'game show', 'contest', 'competition show', 'مسابقه تلویزیونی']);
-  if (competitionAliases.has(proposed)) {
-    const target = normalizeCategoryLabel('مسابقه');
-    const matches = options.filter((option) => normalizeCategoryLabel(option.value) === target);
-    return matches.length === 1 ? matches[0].value : null;
-  }
-  return null;
-}
-
-const DECOR_FIELD_LABELS: Record<(typeof DECOR_FIELDS)[number], string> = {
-  size: 'اندازهٔ استودیو',
-  viewers: 'وضعیت حضور تماشاگر',
-  style: 'سبک دکور',
-  effects: 'جلوه‌های صحنه',
-  lighting: 'نورپردازی',
-  materials: 'مواد و مصالح',
-  layout: 'چیدمان',
-  elements: 'عناصر دکور',
-  colors: 'رنگ‌ها',
-  decorSummary: 'خلاصه دکور',
-};
 
 function removeContradictedDecorAbsenceClaims(value: string, current: Record<string, unknown>): string {
   const presentFields = DECOR_FIELDS.filter((field) => safeText(current[field], 1600));
@@ -571,28 +532,13 @@ export async function POST(request: NextRequest) {
       if (!imageRate) return NextResponse.json({ error: 'برای بررسی تصاویر به سقف ۸ درخواست در دقیقه رسیدید؛ یک دقیقه دیگر دوباره تلاش کنید.' },
         { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store, private' } });
       const imageReference = safeText(body?.imageReference, 2_000_000);
-      const showName = safeText(body?.showName, 300);
-      const sourceContext = body?.sourceContext && typeof body.sourceContext === 'object' ? body.sourceContext : {};
-      const sourceUrl = safeText(sourceContext.sourceUrl, 500);
-      const sourceDescription = safeText(sourceContext.description, 1600);
       if (!imageReference) return NextResponse.json({ error: 'تصویر برای بررسی ارسال نشده است.' }, { status: 400 });
       const image = await resolveDecorImageInput(imageReference, db);
       if (!image) return NextResponse.json({ error: 'تصویر معتبر یا قابل دریافت از فضای رسانه پیدا نشد.' }, { status: 422 });
-      const vision = getWorkersAI();
-      if (!vision) return NextResponse.json({ error: 'مدل بینایی Cloudflare در دسترس نیست؛ تصویر در وضعیت نیازمند تأیید باقی ماند.' }, { status: 503 });
-      const visionResult = await vision.binding.run(VISION_MODEL, {
-        task: 'query',
-        image,
-        question: 'این تصویر را فقط از روی محتوای بصری خودش ارزیابی کن. نام برنامه برای تشخیص ارتباط داده شده: «' + showName + '». در خط اول دقیقاً یکی از این برچسب‌ها را بنویس: «رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه»، «رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی»، «رده‌بندی تصویر: چهره یا شرکت‌کننده»، «رده‌بندی تصویر: صحنه مأموریت یا رویداد»، یا «رده‌بندی تصویر: نامشخص». در خط دوم دقیقاً بنویس «اطمینان: بالا»، «اطمینان: متوسط» یا «اطمینان: پایین». اطمینان بالا فقط وقتی مجاز است که تصویر به‌وضوح محیط فیزیکی اصلی یا تکرارشوندهٔ همین برنامه را نشان دهد و نشانه‌های بصری قوی برای تعلق آن به همین برنامه وجود داشته باشد؛ در غیر این صورت متوسط یا پایین را انتخاب کن. عکس بازیگر، پوستر، عکس تبلیغاتی، عکس عمومی قلعه یا محل داستان، صحنهٔ مأموریت یا یک رویداد، به‌تنهایی دکور اصلی برنامه نیست. اگر ارتباط تصویر با همین برنامه یا ماهیت محیط روشن نیست، نامشخص را انتخاب کن. پس از دو خط اول فقط شواهد قابل مشاهده و محدودیت تشخیص را کوتاه بنویس؛ درباره اطلاعات IMDb، Wikipedia یا شرح داستان حدس نزن.',
-        reasoning: false,
-        temperature: 0.1,
-        max_tokens: 500,
-        stream: false,
-      });
-      const description = safeText(
-        visionResult?.answer ?? visionResult?.result?.answer ?? visionResult?.data?.answer ??
-        visionResult?.response ?? visionResult?.result?.response ?? visionResult?.data?.response, 1800,
-      );
+      const classificationPrompt = 'این تصویر را فقط از روی محتوای بصری خودش ارزیابی کن و هیچ نام، عنوان یا اطلاعاتی درباره برنامه در اختیار نداری. در خط اول دقیقاً یکی از این برچسب‌ها را بنویس: «رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه»، «رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی»، «رده‌بندی تصویر: چهره یا شرکت‌کننده»، «رده‌بندی تصویر: صحنه مأموریت یا رویداد»، یا «رده‌بندی تصویر: نامشخص». در خط دوم دقیقاً بنویس «اطمینان: بالا»، «اطمینان: متوسط» یا «اطمینان: پایین». اطمینان بالا فقط وقتی مجاز است که تصویر به‌وضوح یک فضای فیزیکی قابل استفاده به‌عنوان دکور را نشان دهد؛ تعلق رسمی تصویر به برنامه را از روی نام یا داستان حدس نزن. عکس بازیگر، پوستر، تبلیغ، رویداد یا صحنه مأموریت به‌تنهایی دکور نیست. پس از دو خط اول فقط شواهد قابل مشاهده و محدودیت تشخیص را کوتاه بنویس؛ درباره IMDb، Wikipedia یا شرح داستان حدس نزن.';
+      let description = '';
+      try { description = safeText(await requestDecorClassificationText(db, image, classificationPrompt), 1800); }
+      catch { return NextResponse.json({ error: 'مدل اصلی و جایگزین‌های مجاز نتوانستند تصویر را بررسی کنند؛ تصویر برای تأیید دستی باقی ماند.' }, { status: 503 }); }
       const firstLine = description.split('\n', 1)[0].replace(/\r/g, '').trim().replace('：', ':').replace(/^[*#]+|[*#]+$/g, '').replace(/[.!؟]+$/g, '');
       const normalizedVisionLabel = normalizeCategoryLabel(firstLine);
       const decorLabel = normalizeCategoryLabel('رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه');
@@ -604,129 +550,33 @@ export async function POST(request: NextRequest) {
       const confidenceMatch = confidenceLine.match(/^(?:اطمینان|confidence)\s*[:：]\s*(بالا|متوسط|پایین|high|medium|low)/i);
       const confidenceValue = String(confidenceMatch?.[1] || '').toLowerCase();
       const highConfidence = confidenceValue === 'بالا' || confidenceValue === 'high';
-      const sourceContextSupplied = !!(body?.sourceContext && typeof body.sourceContext === 'object');
-      const sourceContextProvided = sourceContextSupplied || !!(sourceUrl || sourceDescription);
-      const titleTokens = normalizeCategoryLabel(showName).split(' ')
-        .filter((token) => token.length > 2 && !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us'].includes(token));
-      const normalizedSourceContext = normalizeCategoryLabel(sourceUrl + ' ' + sourceDescription);
-      const sourceTitleMatch = !sourceContextProvided || (titleTokens.length > 0 &&
-        titleTokens.filter((token) => normalizedSourceContext.includes(token)).length >= Math.min(2, titleTokens.length));
-      const sourceDecorContext = !sourceContextProvided ||
-        /\b(?:studio|stage|set|decor|interior|filming|production design|set design|location)\b|استودیو|دکور|طراحی صحنه|لوکیشن|محل ضبط/i.test(sourceDescription + ' ' + sourceUrl);
-      const verifiedEpisodeStill = sourceTitleMatch && /tvmaze\.com/i.test(sourceUrl) && /تصویر ثابت از قسمت/.test(sourceDescription);
-      const sourceContextVerified = sourceTitleMatch && (sourceDecorContext || verifiedEpisodeStill);
-      const classification = normalizedVisionLabel === decorLabel && sourceContextVerified && highConfidence ? 'decor'
+      const classification = normalizedVisionLabel === decorLabel && highConfidence ? 'decor'
         : [posterLabel, participantLabel, eventLabel].includes(normalizedVisionLabel) ? 'program' : 'needs_review';
       const label = classification === 'decor' ? 'دکور تأیید شد'
         : classification === 'program' ? 'تصویر برنامه' : 'نیازمند تأیید';
-      const sourceWarning = sourceContextProvided && !sourceContextVerified
-        ? 'منبع تصویر تطبیق کافی با عنوان برنامه و زمینه دکور ندارد؛ تصویر خودکار به گالری دکور وارد نمی‌شود.'
-        : normalizedVisionLabel === decorLabel && !highConfidence
-          ? 'مدل تصویر را احتمالاً دکور تشخیص داده، اما اطمینان بالا ثبت نشده است؛ تصویر برای بررسی بیشتر باقی می‌ماند.'
-          : '';
+      const sourceWarning = normalizedVisionLabel === decorLabel && !highConfidence
+        ? 'مدل تصویر را احتمالاً دکور تشخیص داده، اما اطمینان بالا ثبت نشده است؛ تصویر برای بررسی بیشتر باقی می‌ماند.'
+        : '';
       return NextResponse.json({ success: true, classification, label, visionLabel: firstLine || unknownLabel, confidence: highConfidence ? 'high' : confidenceValue === 'متوسط' || confidenceValue === 'medium' ? 'medium' : 'low', description: [description, sourceWarning].filter(Boolean).join('\n') },
         { headers: { 'Cache-Control': 'no-store, private' } });
     }
-    const current = body?.current && typeof body.current === 'object' ? body.current : {};
-    const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
-    // The central genre catalogue is authoritative. Never trust a client-supplied
-    // category list when generating or validating a category proposal.
-    const genreRows = await db.prepare(
-      'SELECT name_fa, aliases FROM custom_genres WHERE is_active = 1 ORDER BY created_at, name_fa',
-    ).all<{ name_fa: string; aliases: string }>();
-    const databaseCategoryOptions = (genreRows.results || []).map((row) => {
-      let aliases: string[] = [];
-      try {
-        const parsed = JSON.parse(String(row.aliases || '[]'));
-        if (Array.isArray(parsed)) aliases = parsed.filter((item): item is string => typeof item === 'string').slice(0, 20);
-      } catch {}
-      return { value: safeText(row.name_fa, 120), aliases };
-    }).filter((option) => option.value);
-    const categoryOptionMap = new Map<string, { value: string; aliases: string[] }>();
-    const builtInOptions = BUILTIN_CATEGORY_LABELS.map((value) => ({
-      value,
-      aliases: value === 'رئالیتی‌شو'
-        ? ['Reality TV', 'Reality Television', 'Reality Show', 'Reality Series', 'ریلیتی شو', 'رئالیتی شو', 'رئالیتی', 'واقع‌نما']
-        : value === 'مسابقه'
-          ? ['Competition', 'Game Show', 'Contest', 'Competition Show', 'مسابقه تلویزیونی']
-          : [],
-    }));
-    const legacyCombinedCategoryKey = normalizeCategoryLabel('ریلیتی شو / مسابقه');
-    for (const option of [...builtInOptions, ...databaseCategoryOptions]) {
-      const key = normalizeCategoryLabel(option.value);
-      if (!key || key === legacyCombinedCategoryKey) continue;
-      const existing = categoryOptionMap.get(key);
-      if (existing) existing.aliases = [...new Set([...existing.aliases, ...option.aliases])].slice(0, 20);
-      else categoryOptionMap.set(key, { value: option.value, aliases: [...new Set(option.aliases)].slice(0, 20) });
-    }
-    const categoryOptions = [...categoryOptionMap.values()].slice(0, 100);
+    const rawCurrent = body?.current && typeof body.current === 'object' ? body.current : {};
+    const current: Record<string, any> = {
+      name: safeText(rawCurrent.name, 240),
+      decorImageRefs: Array.isArray(rawCurrent.decorImageRefs) ? rawCurrent.decorImageRefs.filter((value: unknown) => typeof value === 'string').slice(0, MAX_DECOR_ANALYSIS_IMAGES) : [],
+      ...Object.fromEntries(DECOR_FIELDS.map((field) => [field, safeText(rawCurrent[field], 1600)])),
+    };
     const decorImageRefs = Array.isArray(current.decorImageRefs)
       ? current.decorImageRefs.filter((value: unknown): value is string => typeof value === 'string' && !!value.trim()).slice(0, MAX_DECOR_ANALYSIS_IMAGES)
       : [];
-    const currentFieldValue = (key: string) => {
-      if (key.startsWith('keyCredits.')) {
-        const role = key.slice('keyCredits.'.length);
-        const value = current.keyCredits && typeof current.keyCredits === 'object' ? current.keyCredits[role] : null;
-        return Array.isArray(value) ? value.map((name: unknown) => safeText(name, 120)).filter(Boolean).join('، ') : safeText(value, 1600);
-      }
-      const value = current[key];
-      if (Array.isArray(value)) return value.map((item: unknown) => safeText(item, 120)).filter(Boolean).join('، ');
-      return safeText(value, 1600);
-    };
-    const availableFields = FIELDS.filter(([key]) => {
-      if (!currentFieldValue(key)) return false;
-      // Existing decor values are never evidence for themselves. Keep them in
-      // submittedDecorFields for a secondary audit, not in the model's trusted
-      // current-field context; only independently retrieved sources can justify
-      // a decor assessment or a proposed replacement.
-      if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[number])) return false;
-      return true;
-    });
-    const currentFields = Object.fromEntries(availableFields.map(([key, label]) => [
-      key, { label, value: currentFieldValue(key) },
-    ]));
     // Preserve every populated decor text field for review, even when the
     // rule-based plausibility filter keeps it out of the trusted field set.
     const submittedDecorFields = Object.fromEntries(DECOR_FIELDS
       .filter(key => safeText(current[key], 1600))
       .map(key => [key, safeText(current[key], 1600)]));
-    const isImageSourceUrl = (value: unknown) => {
-      try {
-        const pathname = new URL(String(value || '')).pathname;
-        return /\.(?:jpe?g|png|webp|gif|avif|bmp|svg)$/i.test(pathname) ||
-          /\/(?:image|images|poster|posters|cover|covers)\//i.test(pathname);
-      } catch { return false; }
-    };
-    const researchSources = (Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [])
-      .slice()
-      .sort((a: any, b: any) => {
-        const rank = (source: any) => source?.topic === 'decor' ? 0
-          : source?.topic === 'format' ? 1
-            : source?.type === 'official_programme_page' || source?.type === 'official_broadcaster_page' ? 2
-              : source?.type === 'tvmaze_episode_sample' ? 3 : 4;
-        return rank(a) - rank(b);
-      })
-      .slice(0, 14)
-      .map((source: any) => ({
-        type: safeText(source?.type, 80),
-        topic: safeText(source?.topic, 40),
-        title: safeText(source?.title, 220),
-        url: safeText(source?.url, 500),
-        text: safeText(source?.text, source?.type === 'tvmaze_episode_sample' ? 7000 : 3000),
-        sourceClass: safeText(source?.sourceClass, 60),
-        evidenceNote: safeText(source?.evidenceNote, 500),
-      }))
-      .filter((source: any) => !isImageSourceUrl(source.url) && source.text.length > 40);
-    const researchFacts: Record<string, string> = {};
-    for (const [key, value] of Object.entries(sourceInfo?.facts && typeof sourceInfo.facts === 'object' ? sourceInfo.facts : {}).slice(0, 16)) {
-      const cleanKey = safeText(key, 100);
-      const cleanValue = safeText(value, 600);
-      if (cleanKey && cleanValue) researchFacts[cleanKey] = cleanValue;
+    if (decorImageRefs.length === 0) {
+      return NextResponse.json({ error: 'برای تحلیل دکور، دست‌کم یک تصویر معتبر از گالری دکور لازم است.' }, { status: 422 });
     }
-    if (availableFields.length === 0 && researchSources.length === 0 && Object.keys(researchFacts).length === 0 && decorImageRefs.length === 0) {
-      return NextResponse.json({ error: 'برای تحلیل، اطلاعات متنی برنامه یا منبع پژوهشی معتبر لازم است؛ لینک عکس یا کاور به‌تنهایی ساختار برنامه را ثابت نمی‌کند.' }, { status: 422 });
-    }
-    const researchFactText = Object.values(researchFacts).join('\n');
     // A decor claim needs an inspected, title-matched page from a decor-focused
     // research query AND explicit studio/set-design language. Search snippets,
     // episode descriptions, posters and generic uses of the word "set" are leads,
@@ -750,38 +600,15 @@ export async function POST(request: NextRequest) {
       elements: /\b(?:furniture|desk|chair|sofa|table|counter|shelving|lighting rig|backdrop|display unit)\b|مبلمان|میز|صندلی|مبل|پیشخوان|قفسه|نورپردازی|پس‌زمینه|ویترین/i,
       materials: /\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
       colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی/i,
-      operationalCapacity: /\b(?:capacity|seating capacity|maximum occupancy|number of seats|audience seats)\b|تعداد صندلی|ظرفیت سالن|گنجایش/i,
     };
-    const decorImageResult = await analyzeDecorImages(db, decorImageRefs, safeText(current.name, 240), researchSources);
+    const decorImageResult = await analyzeDecorImages(db, decorImageRefs);
     const decorImageAssessments = decorImageResult.analyses;
     const decorImageWarnings = decorImageResult.warnings;
     const decorImageEvidence = decorImageAssessments.length > 0;
     const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600)); // Used only to explain why an unverified stored value was not assessed.
-    // Text may substantiate documented design facts only when it comes from
-    // a production-design interview, a specialist technical case study or the
-    // broadcaster. Lifestyle "get the look" articles remain inspiration only.
-    const trustedDecorSourceDomains = ['rts.org.uk', 'architecturaldigest.com', 'aputure.com', 'bbc.co.uk', 'bbc.com'];
-    const isTrustedDecorSource = (source: any) => {
-      if (source?.topic !== 'decor' || !source?.url || !source?.text) return false;
-      try {
-        const host = new URL(String(source.url)).hostname.toLowerCase().replace(/^www\./, '');
-        return trustedDecorSourceDomains.some(domain => host === domain || host.endsWith('.' + domain));
-      } catch { return false; }
-    };
-    const decorTextSources = researchSources.filter(isTrustedDecorSource);
-    // Lifestyle coverage can support clearly-labelled inspiration, never factual
-    // claims about the actual production set or technical specifications.
-    const inspirationDecorDomains = ['housebeautiful.com', 'goodhomesmagazine.com', 'graziadaily.co.uk'];
-    const decorInspirationSources = researchSources.filter((source: any) => {
-      if (source?.topic !== 'decor' || !source?.url || !source?.text) return false;
-      try {
-        const host = new URL(String(source.url)).hostname.toLowerCase().replace(/^www\\./, '');
-        return inspirationDecorDomains.some(domain => host === domain || host.endsWith('.' + domain));
-      } catch { return false; }
-    });
-    const decorEvidenceSources = [...decorTextSources, ...decorInspirationSources];
-    const hasDecorEvidence = decorImageEvidence || decorEvidenceSources.length > 0;
-    if (!decorImageEvidence && decorTextSources.length === 0) {
+    // Only inspected gallery pixels can support decor fields; programme text and external research are not inputs.
+    const hasDecorEvidence = decorImageEvidence;
+    if (!decorImageEvidence) {
       return NextResponse.json({
         analysisAvailable: false,
         provider: 'none',
@@ -812,189 +639,36 @@ export async function POST(request: NextRequest) {
       const shared = tokens.filter((token) => visualDecorEvidenceTokens.has(token));
       return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.25;
     };
-    const hasDecorTextSupport = (value: string, field?: string): boolean => {
-      if (!value) return false;
-      const tokens = [...new Set(normalizeCategoryLabel(value).split(' ').filter((token) => token.length > 2 && !visualDecorStopWords.has(token)))];
-      if (!tokens.length) return false;
-      return decorEvidenceSources.some((source: any) => {
-        const pattern = field ? decorFieldEvidencePatterns[field] : decorEvidenceTextPattern;
-        if (pattern && !pattern.test(source.text)) return false;
-        const sourceTokens = new Set(normalizeCategoryLabel(source.text).split(' ').filter((token) => token.length > 2));
-        const shared = tokens.filter((token) => sourceTokens.has(token));
-        return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.25;
-      });
-    };
-    const explicitFormatLine = /^(?:format|programme format|program format|episode structure|قالب برنامه|فرمت برنامه|ساختار قسمت)\s*:/im;
-    const explicitStructureDescription = /(?:episode|programme|program|قسمت|برنامه)\s+(?:is structured around|is divided into|consists of|follows a recurring sequence)|(?:recurring|regular|weekly)\s+(?:segments?|features?|items?)|(?:segments?|features?)\s+(?:include|included|such as)|(?:ترتیب|روند اجرای|ساختار قسمت|بخش‌های ثابت|بخش‌های تکرارشونده|آیتم‌های ثابت|مراحل اجرای)\s*(?:برنامه|قسمت|آن)?/i;
-    const formatSourceEvidence = researchSources.some((source: any) =>
-      (source.topic === 'format' || /catalogue|wikipedia|international_page_reader|international_page_metadata|tvmaze|omdb_title_metadata/i.test(source.type)) &&
-      (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
-    );
-    const formatEvidenceSources = researchSources.filter((source: any) =>
-      (source.topic === 'format' || /catalogue|wikipedia|international_page_reader|international_page_metadata|tvmaze|omdb_title_metadata|official_programme_page|official_broadcaster_page/i.test(source.type)) &&
-      (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
-    );
-    const operationalCapacitySources = researchSources.filter((source: any) =>
-      /capacity|seating capacity|maximum occupancy|number of seats|audience seats|تعداد صندلی|ظرفیت سالن|گنجایش/i.test(source.text)
-    );
-    const explicitSegmentLine = /^(?:segments?|recurring segments?|segment order|episode structure|programme structure|program structure|بخش‌های ثابت|بخش‌های تکرارشونده|ترتیب آیتم‌ها)\s*:/im;
-    const episodeSampleSource = researchSources.find((source: any) => source.type === 'tvmaze_episode_sample');
-    const episodeSampleCount = Number(episodeSampleSource?.text.match(/Episodes in sample:\s*(\d+)/i)?.[1] || 0);
-    const episodeSampleSeasonCount = Number(episodeSampleSource?.text.match(/Seasons represented in sample:\s*(\d+)/i)?.[1] || 0);
-    const hasEpisodeSampleEvidence = episodeSampleCount >= 6 && episodeSampleSeasonCount >= 2;
-    const hasEpisodeStructureEvidence = hasEpisodeSampleEvidence || researchSources.some((source: any) =>
-      (source.topic === 'format' || ['catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata', 'tv_catalogue', 'official_programme_page', 'official_broadcaster_page'].includes(source.type)) &&
-      (explicitStructureDescription.test(source.text) || explicitSegmentLine.test(source.text))
-    ) || explicitStructureDescription.test(researchFactText);
-    // A form value or "Format: Talk Show" supports only a broad format label,
-    // never a recurring segment list, episode sequence, duration, or comparison.
-    const hasFormatEvidence = !!safeText(current.format, 1600) || formatSourceEvidence || hasEpisodeSampleEvidence ||
-      explicitStructureDescription.test(safeText(current.descriptionFa, 1600) + ' ' + safeText(current.summary, 1600) + ' ' + researchFactText);
-    const sourceValues = [
-      ...Object.values(currentFields).map((field: any) => String(field.value || '')),
-      ...researchSources.map((source: any) => source.text),
-      ...Object.values(researchFacts),
-    ];
-    const researchText = [...researchSources.map((source: any) => source.text), ...Object.values(researchFacts)].join('\n');
-    // Narrative claims may use only title-matched catalogue/primary-source text.
-    // Search snippets and AI-generated discovery summaries are leads, not proof.
-    const trustedProgrammeText = researchSources
-      .filter((source: any) => ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'wikidata', 'official_programme_page', 'official_broadcaster_page', 'international_page_metadata'].includes(source.type))
-      .map((source: any) => source.text).join('\n');
-    const trustedNarrativeText = trustedProgrammeText;
-    const hasDirectGuestEvidence = /\bguest(?:s| star| host)?\b|مهمان/i.test(trustedProgrammeText);
-    const hasDirectSocialEvidence = researchSources.some((source: any) => ['official_programme_page', 'official_broadcaster_page'].includes(source.type) &&
-      /social media|social network|audience interaction|viewer interaction|رسانه‌های اجتماعی|شبکه‌های اجتماعی|تعامل با بینندگان/i.test(source.text));
-    const hasDirectHostEvidence = /\b(?:female|woman|women) hosts?\b|\bco-hosts?\b|مجریان زن|مجری زن/i.test(trustedProgrammeText);
-    const hasMultipleHostEvidence = /(?:hosts?|co-hosts?)\s*(?:include|are|:)?\s*[A-Z][\p{L}'’. -]{1,50}(?:,|\s+and\s+|\s*&\s+)[A-Z][\p{L}'’. -]{1,50}/u.test(trustedProgrammeText);
-    const hasDirectPanelEvidence = /\bpanel(?:ists?)?\b|پنل|پنلیست/i.test(trustedProgrammeText);
-    const hasComparativeEvidence = /compared with|unlike other|distinctive|differentiates? from|مقایسه با|متفاوت از سایر|متمایز از/i.test(trustedProgrammeText);
-    const hasMultipleTopicEvidence = /variety of topics|wide range of topics|multiple subject areas|تنوع موضوعات|موضوعات گوناگون|حوزه‌های مختلف/i.test(trustedProgrammeText);
-    const sanitizeContentClaims = (value: string): string => {
-      const sentences = value.split(/(?<=[.!؟؛])\s+|\n+/).map((part) => part.trim()).filter(Boolean);
-      return sentences.filter((sentence) => {
-        if (/شبکه‌های اجتماعی|رسانه‌های اجتماعی|تعامل با بینندگان|social media|social network|viewer interaction/i.test(sentence) && !hasDirectSocialEvidence) return false;
-        if (/مهمان|guest/i.test(sentence) && !hasDirectGuestEvidence) return false;
-        if (/پنل|پنلیست|شخصیت‌های سرگرمی|چهره‌های سرگرمی|panelists?|entertainment personalities/i.test(sentence) && !hasDirectPanelEvidence) return false;
-        if (/مجریان زن|مجری زن|پنل از مجریان|female hosts?/i.test(sentence) && !hasDirectHostEvidence) return false;
-        if (/منحصربه‌فرد|منحصربفرد|unique|منظم و ساختارمند|فرمت منظم|regular format/i.test(sentence) && !hasComparativeEvidence && !hasEpisodeStructureEvidence) return false;
-        if (/هماهنگ و یکپارچه|اطلاعات .* تصویر .* برنامه ارائه می‌دهند|coherent and integrated/i.test(sentence)) return false;
-        if (/ساختار منسجم|انسجام ساختاری|coherent structure|well[- ]structured/i.test(sentence) && !hasEpisodeStructureEvidence) return false;
-        if (/موضوعات مختلف|موضوعات گوناگون|حوزه‌های مختلف|various topics|different topics/i.test(sentence) && !hasMultipleTopicEvidence) return false;
-        if (/موضوعات زنانه|مسائل زنان|محوریت موضوعات زنان|women.?s issues/i.test(sentence) && !/women.?s issues|issues affecting women|مسائل زنان|موضوعات زنان/i.test(trustedNarrativeText)) return false;
-        if (/مجریان مختلف|چند مجری|مجری(?:ان)? مختلف|multiple hosts|different hosts/i.test(sentence) && !hasMultipleHostEvidence) return false;
-        if (/متمایز|تمایز|از سایر برنامه|distinctive|differentiat/i.test(sentence) && !hasComparativeEvidence) return false;
-        if (/تنوع موضوعی|موضوعات متنوع|گستره موضوعی/i.test(sentence) && !hasMultipleTopicEvidence) return false;
-        if (/محدودیت در موضوعات مورد بحث|موضوعات محدود|دامنه موضوعی محدود|limited topics|narrow topic range/i.test(sentence) && !hasMultipleTopicEvidence) return false;
-        return true;
-      }).join(' ').trim();
-    };
-    const weekdayEvidence = /\bweekdays?\b/i.test(researchText);
-    const dailyEvidence = /\b(?:airs|broadcasts|is broadcast|is shown)\s+(?:every\s+)?day\b|\bevery day\b|\bdaily (?:episodes|broadcasts|schedule)\b/i.test(researchText);
-    const countryOriginMatch = researchText.match(/(?:Country of origin|Country)\s*:\s*([^\n]+)/i);
-    const rawOriginCountry = countryOriginMatch?.[1]?.split(/[;,]/)[0]?.trim() || '';
-    const originCountryTranslations: Record<string, string> = {
-      'united states': 'ایالات متحده آمریکا',
-      'united states of america': 'ایالات متحده آمریکا',
-      'usa': 'ایالات متحده آمریکا',
-      'united kingdom': 'بریتانیا',
-      'uk': 'بریتانیا',
-      'canada': 'کانادا',
-      'australia': 'استرالیا',
-      'france': 'فرانسه',
-      'germany': 'آلمان',
-      'japan': 'ژاپن',
-      'south korea': 'کره جنوبی',
-    };
-    const originCountry = originCountryTranslations[rawOriginCountry.toLocaleLowerCase()] || rawOriginCountry;
-    const guestFocusEvidence = /guest[- ](?:focused|driven|led|dependent)|reliance on guests|مهمان‌محور|وابسته به مهمان|متکی به مهمان/i.test(researchText);
+    const sourceValues: string[] = [];
     const sanitizeNarrative = (value: unknown, limit: number) => {
-      let text = safeText(value, limit);
+      const text = safeText(value, limit);
       if (!text) return '';
-      const hasSourceTerm = (terms: RegExp) => terms.test(trustedProgrammeText);
-      text = text.split(/(?<=[.!؟؛])\s+|\n+/).map((sentence) => {
-        const quotedClaims = [...sentence.matchAll(/[«“"]([^»”"]{3,90})[»”"]/g)].map(match => match[1].trim());
-        const currentText = Object.values(currentFields).map((field: any) => field.value).join(' ');
-        if (quotedClaims.some(claim => !normalizedAnalysisText(researchText).includes(normalizedAnalysisText(claim)) &&
-          !normalizedAnalysisText(currentText).includes(normalizedAnalysisText(claim)))) return '';
-        const durations = [...sentence.matchAll(/([0-9۰-۹]{1,3})\s*(?:تا|[-–])\s*([0-9۰-۹]{1,3})\s*(?:دقیقه|ثانیه|ساعت)/g)];
-        const normalizedRange = (value: string) => value.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/\s+/g, '');
-        if (durations.some(match => {
-          const range = normalizedRange(match[0]);
-          return !researchText.split(/\r?\n/).some((line: string) => normalizedRange(line).includes(range));
-        })) return '';
-        const structuralClaim = /بخش(?:‌های)?|آیتم(?:‌های)?|segment|round|opening section|opening segment|ترتیب اجرا|ترتیب بخش|ساختار قسمت|episode structure/i.test(sentence);
-        const explicitMissingStructure = /(?:بخش|آیتم|ساختار|ترتیب|segment|structure).{0,55}(?:مشخص نیست|ثبت نشده|در دسترس نیست|شواهد کافی نیست|قابل ارزیابی نیست|نامعلوم است)|(?:مشخص نیست|ثبت نشده|در دسترس نیست).{0,35}(?:بخش|آیتم|ساختار|ترتیب|segment|structure)/i.test(sentence);
-        if (structuralClaim && !hasEpisodeStructureEvidence && !explicitMissingStructure) return '';
-        if (/اخبار جاری|رویدادهای خبری|موضوعات روز|current affairs|current events|topical issues/i.test(sentence) &&
-          !hasSourceTerm(/current affairs|current events|topical issues|hot topics|اخبار جاری|رویدادهای خبری|موضوعات روز/i)) return '';
-        if (/داستان(?:‌های)? انسان‌محور|human[- ]interest stor(?:y|ies)/i.test(sentence) &&
-          !hasSourceTerm(/human[- ]interest stor(?:y|ies)|human interest|داستان(?:‌های)? انسان‌محور/i)) return '';
-        if (/پنل|پنلیست|شخصیت‌های سرگرمی|چهره‌های سرگرمی|celebrity panel|entertainment personalities|panelists?/i.test(sentence) &&
-          !hasSourceTerm(/panel|panelists?|entertainment personalities|celebrity panel|پنل|پنلیست|شخصیت‌های سرگرمی|چهره‌های سرگرمی/i)) return '';
-        if (/فرهنگ عامه|فرهنگ پاپ|popular culture|pop culture/i.test(sentence) &&
-          !hasSourceTerm(/popular culture|pop culture|فرهنگ عامه|فرهنگ پاپ/i)) return '';
-        if (/بحث آزاد|گفتگوی آزاد|گفت‌وگوی آزاد|open discussion|free discussion/i.test(sentence) &&
-          !hasSourceTerm(/open discussion|free discussion|بحث آزاد|گفتگوی آزاد|گفت‌وگوی آزاد/i)) return '';
-        if (/وابستگی برنامه به مهمان|متکی به مهمان|وابسته به مهمان|guest[- ]dependent|reliance on guests/i.test(sentence) && !guestFocusEvidence) return '';
-        if (/مهمان(?:ان)?(?: مختلف| متنوع)?/.test(sentence) && !hasSourceTerm(/guest|guests|مهمان/i)) return '';
-        if (/رویکردی? زنانه|دیدگاه زنانه|زن\s*محور|women.?s perspective|female perspective|women.?s issues/i.test(sentence)) {
-          if (!hasSourceTerm(/women.?s perspectives?|female perspective|women.?s issues|issues affecting women|دیدگاه زنان|مسائل زنان|رویکرد زنانه/i)) return '';
-          return 'منبع، زاویهٔ ارائهٔ اخبار روز را دارای دیدگاه زنانه توصیف می‌کند؛ این عبارت به‌تنهایی ترکیب مجریان یا محور موضوعات برنامه را مشخص نمی‌کند.';
-        }
-        if (/مادری|مادران|مادر\s+محور|motherhood|parenting/i.test(sentence) &&
-          !hasSourceTerm(/motherhood|parenting|mothers.? issues|مسائل مادران|محوریت مادری/i)) return '';
-        if (/شباهت|مشابه|همانند|مانند|similar|compared/i.test(sentence) && /The View/i.test(sentence) &&
-          !/similar to The View|compared (?:with|to) The View|in the style of The View|مانند برنامه The View|مشابه برنامه The View/i.test(researchText)) return '';
-        if (/(?:Everybody Talks|Top Talker)/i.test(sentence) && !/(?:Everybody Talks|Top Talker)/i.test(trustedProgrammeText)) return '';
-        if (/داستان(?:‌های)? (?:مختلف|گوناگون)|various stories|different stories/i.test(sentence) && !hasSourceTerm(/various stories|different stories|داستان(?:‌های)? (?:مختلف|گوناگون)/i)) return '';
-        if (/مصاحبه با مهمان|مصاحبه مهمان|guest interviews?|guest interview segments?/i.test(sentence) && !hasSourceTerm(/guest interviews?|guest interview segments?|مصاحبه با مهمان|مصاحبه مهمان/i)) return '';
-        if (/آشپزی|آشپزخانه|پخت و پذیرایی|cooking|cookery/i.test(sentence) && !hasSourceTerm(/آشپزی|آشپزخانه|پخت و پذیرایی|cooking|cookery/i)) return '';
-        if (/شبکه(?:‌| )های اجتماعی|social media/i.test(sentence) && !hasSourceTerm(/شبکه(?:‌| )های اجتماعی|social media/i)) return '';
-        if (/بخش(?: آغازین| ابتدایی)? برنامه.{0,50}(?:۱۲|۲۵|12|25)|(?:۱۲|۲۵|12|25).{0,30}دقیقه/i.test(sentence) &&
-          !/Everybody Talks/i.test(researchText)) return '';
-        if (/فرمت مشابه|قالب مشابه|ساختار مشابه|similar format|similar structure/i.test(sentence) && !hasFormatEvidence) return '';
-        if (/برای افزایش تنوع موضوعی برنامه/.test(sentence) && /مهمان/.test(sentence)) return '';
-        if (/(?:می‌توان(?:ید)?\s+)?از مهمان(?:‌| )های مختلف استفاده (?:کرد|کنید)/.test(sentence)) return '';
-        const hasDailyClaim = /روزانه/.test(sentence);
-        const hasBroadcastLocationClaim = /(?:در\s+)?(?:کشور\s+)?(?:ایالات متحده(?: آمریکا)?|آمریکا|United States|بریتانیا|کانادا|استرالیا)\s+پخش می‌شود/i.test(sentence);
-        if (!hasDailyClaim && !hasBroadcastLocationClaim) {
-          if (!guestFocusEvidence && /مهمان‌محور/.test(sentence)) return '';
-          return sentence;
-        }
-        const replacements: string[] = [];
-        if (hasDailyClaim) {
-          if (weekdayEvidence && !dailyEvidence) replacements.push('منبع پژوهشی، برنامه را برنامه‌ای برای روزهای کاری هفته توصیف می‌کند.');
-          else if (!dailyEvidence) replacements.push('تناوب پخش برنامه در منابع ارائه‌شده مشخص نشده است.');
-          else replacements.push(sentence);
-        }
-        if (hasBroadcastLocationClaim) {
-          replacements.push(originCountry
-            ? 'کشور مبدأ در منبع پژوهشی «' + originCountry + '» ثبت شده است؛ این داده به‌تنهایی محل پخش را مشخص نمی‌کند.'
-            : 'محل پخش برنامه در منابع ارائه‌شده تأیید نشده است.');
-        }
-        return replacements.join(' ');
-      }).filter(Boolean).join(' ');
-      text = text.replace(/\s+و\s+(?:جذاب(?:یت)?|شیک|دلنشین|زیبا|چشم‌نواز|خیره‌کننده)/g, '')
-        .replace(/(?:جذاب(?:یت)?|شیک|دلنشین|زیبا|چشم‌نواز|خیره‌کننده)/g, '')
-        .replace(/\s+،/g, '،').replace(/،\s*،/g, '،').replace(/\s{2,}/g, ' ').trim();
-      return text;
+      const forbidden = /(?:ظرفیت بهره‌برداری|ظرفیت سالن|تعداد صندلی|مساحت دقیق|ابعاد دقیق|فرمت برنامه|ژانر برنامه|ساختار قسمت|ترتیب آیتم‌ها|episode structure|programme format|program format|genre|rundown|episode sequence)/i;
+      return text.split(/(?<=[.!؟؛])\\s+|\\n+/)
+        .map((sentence) => sentence.trim())
+        .filter((sentence) => sentence && !forbidden.test(sentence) && (hasVisualDecorSupport(sentence) || false))
+        .join(' ')
+        .replace(/\\s{2,}/g, ' ')
+        .trim();
     };
     const deepSeekApiKey = getDeepSeekApiKey();
     const aiModelRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
     let selectedDeepSeekModel = 'deepseek-v4-pro';
-    let selectedTextProvider = 'deepseek';
+    let selectedTextProvider = 'qwen-workers-ai';
     let selectedGeminiModel = 'gemini-2.5-flash';
     let selectedOpenAiModel = 'gpt-4.1-mini';
     let fallbackMode = 'workers-ai';
     try {
       const saved = aiModelRow?.setting_json ? JSON.parse(aiModelRow.setting_json) : {};
       if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') selectedDeepSeekModel = saved.deepSeekModel;
-      if (['deepseek', 'gemini', 'openai', 'qwen-workers-ai'].includes(saved?.textProvider)) selectedTextProvider = saved.textProvider;
+      const savedDecorProvider = saved?.decorProvider || saved?.visionProvider || saved?.textProvider;
+      if (['gemini', 'openai', 'qwen-workers-ai'].includes(savedDecorProvider)) selectedTextProvider = savedDecorProvider;
       if (['gemini-2.5-flash', 'gemini-2.5-pro'].includes(saved?.geminiModel)) selectedGeminiModel = saved.geminiModel;
       if (['gpt-4.1-mini', 'gpt-4.1'].includes(saved?.openaiModel)) selectedOpenAiModel = saved.openaiModel;
       if (saved?.fallbackMode === 'workers-ai' || saved?.fallbackMode === 'manual') fallbackMode = saved.fallbackMode;
     } catch { /* stable defaults */ }
+    // The provider that actually completed visual inspection is also responsible for the final decor proposal stage.
+    if (decorImageResult.provider && decorImageResult.provider !== 'none') selectedTextProvider = decorImageResult.provider;
     if (selectedTextProvider === 'deepseek' && !deepSeekApiKey && fallbackMode !== 'workers-ai') throw new Error('AI_DEEPSEEK_KEY_MISSING');
 
     const system = [
@@ -1004,34 +678,32 @@ export async function POST(request: NextRequest) {
       'ابعاد دقیق، مساحت، تعداد صندلی، ظرفیت بهره‌برداری، هزینه، جنس دقیق نامطمئن، تجهیزات خارج از قاب و مشخصات فنی پنهان را حدس نزن. اگر مقدار دقیق از عکس قابل استخراج نیست، آن فیلد را پیشنهاد نکن.',
       'مواد و مصالح را فقط در حدی نام ببر که از ظاهر تصویر با اطمینان قابل تشخیص است؛ اگر فقط ظاهر شبیه چوب یا سنگ است، آن را به‌عنوان جنس قطعی ثبت نکن.',
       'اگر تصویرها متعلق به دوره‌ها یا دکورهای متفاوت‌اند، تفاوت را در تحلیل توضیح بده و آن‌ها را یک دکور واحد فرض نکن.',
-      'منابع متنی فقط وقتی مجازند که مستقیماً درباره طراحی صحنه، تولید، استودیو یا ظرفیت واقعی همین برنامه باشند. منبع الهام را فقط به‌عنوان الهام و با اطمینان پایین معرفی کن؛ هرگز آن را واقعیت تولید جا نزن.',
-      'برای هر پیشنهاد، evidence باید دقیقاً بگوید کدام تصویر یا کدام منبع آن را پشتیبانی می‌کند. imageNumbers فقط شماره تصاویر تحلیل‌شده و sourceUrls فقط URL دقیق منابع دکور ورودی باشند.',
-      'اگر هیچ تصویر یا منبع قابل اتکایی وجود ندارد، تحلیل تصویری نساز و فیلدها را خالی بگذار. اگر فقط بخشی از دکور دیده می‌شود، فقط همان بخش را توصیف کن.',
-      'خروجی فقط JSON معتبر و فارسی روان باشد؛ متن خارج از JSON ننویس. ساختار: {"productionAssessment":"تحلیل تخصصی دکور","proposedFields":[{"field":"style","proposedValue":"...","rationale":"...","evidence":"...","sourceUrls":[],"imageNumbers":[1],"confidence":"high"}],"recommendations":["اقدام مشخص مرتبط با دکور"],"warnings":["محدودیت یا عدم قطعیت"]}. اگر شاهد کافی نیست آرایه‌ها و رشته‌های مربوط را خالی برگردان.',
+      'هیچ منبع متنی، اطلاعات برنامه، شرح داستان یا برداشت بیرونی را برای استنباط دکور به کار نبر؛ فقط آنچه مستقیماً در پیکسل‌های تصاویر گالری دیده می‌شود قابل استفاده است.',
+      'برای هر پیشنهاد، evidence باید دقیقاً بگوید کدام تصویر آن را پشتیبانی می‌کند. imageNumbers فقط شماره تصاویر تحلیل‌شده را شامل شود.',
+      'اگر هیچ تصویر قابل اتکایی وجود ندارد، تحلیل تصویری نساز و فیلدها را خالی بگذار. اگر فقط بخشی از دکور دیده می‌شود، فقط همان بخش را توصیف کن.',
+      'خروجی فقط JSON معتبر و فارسی روان باشد؛ متن خارج از JSON ننویس. ساختار: {"productionAssessment":"تحلیل تخصصی دکور","proposedFields":[{"field":"style","proposedValue":"...","rationale":"...","evidence":"...","imageNumbers":[1],"confidence":"high"}],"recommendations":["اقدام مشخص مرتبط با دکور"],"warnings":["محدودیت یا عدم قطعیت"]}. اگر شاهد کافی نیست آرایه‌ها و رشته‌های مربوط را خالی برگردان.',
     ].join('\\n');
 
     const input = {
       messages: [
         { role: 'system', content: system },
         { role: 'user', content:
-          'نام برنامه فقط برای شناسایی پرونده: ' + safeText(current.name, 240) +
           '\\nفیلدهای فعلی دکور (فقط برای جلوگیری از بازنویسی؛ این مقادیر شاهد صحت خودشان نیستند):\\n' +
           JSON.stringify(submittedDecorFields) +
           '\\nتحلیل بصری تصاویر واقعی گالری دکور: \\n' + JSON.stringify(decorImageAssessments) +
-          '\\nمنابع مستند مرتبط با دکور: \\n' + JSON.stringify(decorTextSources) +
-          '\\nمنابع الهام ثانویه (فقط الهام، نه واقعیت تولید): \\n' + JSON.stringify(decorInspirationSources) +
-          '\\nفقط فیلدهای خالی دکور را با شواهد قابل اتکا تکمیل کن.'
+          '\\nفقط فیلدهای خالی دکور را با شواهد مستقیم و قابل مشاهده در تصاویر گالری تکمیل کن؛ از هیچ منبع متنی یا اطلاعات برنامه استفاده نکن.'
       }],
       temperature: 0.1,
       max_tokens: 3500,
     };
     let modelExecution: { result: any; provider: string; model: string; providerWarning?: string };
-    if (selectedTextProvider === 'qwen-workers-ai') {
+    if (selectedTextProvider === 'qwen-workers-ai' || selectedTextProvider === 'workers-ai' || selectedTextProvider === 'mistral-workers-ai') {
       const workersAI = getWorkersAI();
       if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
       let result: any;
+      const selectedWorkersModel = selectedTextProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
       try {
-        result = await workersAI.binding.run(WORKERS_AI_QWEN_MODEL, {
+        result = await workersAI.binding.run(selectedWorkersModel, {
           messages: input.messages,
           max_tokens: 4500,
           reasoning_effort: 'medium',
@@ -1050,10 +722,23 @@ export async function POST(request: NextRequest) {
       const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       modelExecution = {
-        result: { choices: [{ message: { content } }], model: WORKERS_AI_QWEN_MODEL, usage: result?.usage || null },
-        provider: 'cloudflare-workers-ai-qwen',
-        model: WORKERS_AI_QWEN_MODEL,
+        result: { choices: [{ message: { content } }], model: selectedWorkersModel, usage: result?.usage || null },
+        provider: selectedTextProvider === 'qwen-workers-ai' ? 'cloudflare-workers-ai-qwen' : 'cloudflare-workers-ai-mistral',
+        model: selectedWorkersModel,
       };
+    } else if (selectedTextProvider === 'moondream-workers-ai') {
+      const workersAI = getWorkersAI();
+      if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+      const synthesisImage = await resolveDecorImageInput(decorImageRefs[0], db);
+      if (!synthesisImage) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+      const question = input.messages.map((message: any) => message.content).join('\n\n');
+      const result = await workersAI.binding.run(VISION_MODEL, {
+        task: 'query', image: synthesisImage, question, reasoning: false,
+        temperature: 0.1, max_tokens: 4500, stream: false,
+      });
+      const content = typeof result?.answer === 'string' ? result.answer : result?.response;
+      if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+      modelExecution = { result: { choices: [{ message: { content } }], model: VISION_MODEL, usage: result?.usage || null }, provider: 'cloudflare-workers-ai-moondream', model: VISION_MODEL };
     } else if (selectedTextProvider === 'gemini' || selectedTextProvider === 'openai') {
       const providerKey = await getAiProviderKey(db, selectedTextProvider);
       if (!providerKey) throw new Error(selectedTextProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
@@ -1083,31 +768,21 @@ export async function POST(request: NextRequest) {
     // of spending quota on a second repair request.
     const nonPersianOutputRecovered = containsCjkText(parsed);
     if (nonPersianOutputRecovered) parsed = stripCjkText(parsed);
-    const allowedSourceUrls = new Set<string>(researchSources.map((source: any) => source.url).filter((url: unknown): url is string => typeof url === 'string' && !!url));
     const acceptedImageNumbers = new Set<number>(decorImageAssessments.map((item: any) => Number(item.imageNumber)));
     const proposedFields = (Array.isArray(parsed?.proposedFields) ? parsed.proposedFields : [])
       .flatMap((proposal: any) => {
-        if (!proposal || !DECOR_FIELDS.includes(proposal.field) || !FIELDS.some(([key]) => key === proposal.field)) return [];
+        if (!proposal || !DECOR_FIELDS.includes(proposal.field)) return [];
         let proposedValue = safeText(proposal.proposedValue, 1800);
         const evidence = safeText(proposal.evidence, 700);
         const rationale = safeText(proposal.rationale, 900);
-        const sourceUrls: string[] = Array.isArray(proposal.sourceUrls)
-          ? Array.from(new Set<string>(proposal.sourceUrls.map((url: unknown) => safeText(url, 500)).filter((url: string) => allowedSourceUrls.has(url)))).slice(0, 4)
-          : [];
+        const sourceUrls: string[] = [];
         const imageNumbers: number[] = Array.isArray(proposal.imageNumbers)
           ? [...new Set<number>(proposal.imageNumbers.map((value: unknown) => Number(value)).filter((value: number) => Number.isSafeInteger(value) && acceptedImageNumbers.has(value)))].slice(0, 8)
           : [];
         const confidence = ['high', 'medium', 'low'].includes(proposal.confidence) ? proposal.confidence : 'low';
-        const label = FIELDS.find(([key]) => key === proposal.field)?.[1] || proposal.field;
+        const label = (DECOR_FIELD_LABELS as Record<string, string>)[proposal.field] || proposal.field;
         const isDecorProposal = DECOR_FIELDS.includes(proposal.field);
-        let inspirationBacked = false;
         if (!proposedValue || !evidence || !rationale || (!sourceUrls.length && !(isDecorProposal && imageNumbers.length))) return [];
-        if (proposal.field === 'category') {
-          const canonicalCategory = resolveCanonicalCategoryProposal(proposedValue, categoryOptions);
-          if (!canonicalCategory) return [];
-          proposedValue = canonicalCategory;
-        }
-        if (proposal.field === 'format' && !sourceUrls.some((url: string) => formatEvidenceSources.some((source: any) => source.url === url))) return [];
         if (isDecorProposal) {
           // A populated archive value is never replaced by an AI proposal.
           if (safeText(current[proposal.field], 1600)) return [];
@@ -1118,78 +793,42 @@ export async function POST(request: NextRequest) {
           const sharedImageTokens = [...evidenceTokens].filter((token) => imageTokens.has(token));
           const imageBacked = decorImageEvidence && imageEvidence.length > 0 &&
             !!decorFieldEvidencePatterns[proposal.field]?.test(imageText) && sharedImageTokens.length >= 2;
-          const textBacked = sourceUrls.some((url: string) => {
-            const source = decorEvidenceSources.find((item: any) => item.url === url);
-            if (!source || !decorFieldEvidencePatterns[proposal.field]?.test(source.text)) return false;
-            const sourceTokens = new Set(normalizeCategoryLabel(source.text).split(' ').filter((token) => token.length > 2));
-            const sharedTextTokens = [...evidenceTokens].filter((token) => sourceTokens.has(token));
-            return sharedTextTokens.length >= 2;
-          });
-          inspirationBacked = !imageBacked &&
-            sourceUrls.some((url: string) => decorInspirationSources.some((source: any) => source.url === url)) &&
-            !sourceUrls.some((url: string) => decorTextSources.some((source: any) => source.url === url));
-          if (inspirationBacked && !['style', 'colors', 'materials', 'elements', 'lighting', 'decorSummary'].includes(proposal.field)) return [];
-          if (!imageBacked && !textBacked) return [];
+          if (!imageBacked) return [];
         }
-        if (proposal.field === 'operationalCapacity' && !sourceUrls.some((url: string) => operationalCapacitySources.some((source: any) => source.url === url))) return [];
-        const finalConfidence = isDecorProposal && inspirationBacked ? 'low' : confidence;
-        const finalEvidence = isDecorProposal && inspirationBacked ? 'برداشت الهام‌محور از منبع ثانویه؛ تأیید مستقل دکور واقعی برنامه نیست. ' + evidence : evidence;
-        const finalRationale = isDecorProposal && inspirationBacked ? rationale + ' این پیشنهاد صرفاً الهام‌محور است و نباید به‌عنوان واقعیت قطعی دکور ثبت شود.' : rationale;
-        return [{ field: proposal.field, label, proposedValue, rationale: finalRationale, evidence: finalEvidence, sourceUrls, imageNumbers, confidence: finalConfidence }];
+        return [{ field: proposal.field, label, proposedValue, rationale, evidence, sourceUrls, imageNumbers, confidence }];
       });
     // Decor-only endpoint: programme metadata proposals are intentionally excluded; no programme fields are analysed or suggested.
     // Keep the established narrative report; synthetic per-field rows obscured the actual analysis.
     const fieldReviews: any[] = [];
-    const cleanNarrative = (value: unknown, limit: number, options: { requireDecor?: boolean; requireFormat?: boolean } = {}) => {
+    const cleanNarrative = (value: unknown, limit: number, options: { requireDecor?: boolean } = {}) => {
       const text = sanitizeNarrative(value, limit);
       if (!text || copiesSourceText(text, sourceValues)) return '';
       if (options.requireDecor && !hasDecorEvidence) return '';
-      if (options.requireFormat && !hasFormatEvidence) return '';
-      if (hasUnsupportedDecorClaim(text) && !hasVisualDecorSupport(text) && !hasDecorTextSupport(text)) return '';
+      if (hasUnsupportedDecorClaim(text) && !hasVisualDecorSupport(text)) return '';
       return text;
     };
     const sanitizeVisualDecorNarrative = (value: string) => value
       .split(/(?<=[.!؟؛])\\s+|\\n+/)
       .map((sentence) => sentence.trim())
-      .filter((sentence) => sentence && (hasVisualDecorSupport(sentence) || hasDecorTextSupport(sentence)))
+      .filter((sentence) => sentence && hasVisualDecorSupport(sentence))
       .join(' ')
       .trim();
     const overview = '';
     const identityAssessment = '';
     const modelFormatAssessment = '';
-    const registeredFormatValue = safeText(current.format, 500);
-    const formatSnapshot = registeredFormatValue
-      ? 'مقدار ثبت‌شده در فرم برای فرمت برنامه: «' + registeredFormatValue + '». این مقدار snapshot فرم است و به‌تنهایی ترتیب بخش‌ها یا ساختار تکرارشونده قسمت‌ها را ثابت نمی‌کند.'
-      : '';
-    const structureEvidenceNote = !hasEpisodeStructureEvidence
-      ? 'در منابع پژوهشی، مدرک مستقیمی برای نام بخش‌های ثابت، ترتیب آیتم‌ها یا زمان‌بندی قسمت پیدا نشد؛ این جزئیات قابل تأیید نیستند.'
-      : '';
-    const episodeSampleCaution = hasEpisodeSampleEvidence
-      ? 'تحلیل قسمت‌ها بر پایه نمونه‌ای از ' + episodeSampleCount + ' قسمت در ' + episodeSampleSeasonCount + ' فصل است؛ هر الگوی تکرارشونده فقط قرینه تحلیلی است و به‌معنای تأیید rundown یا بخش رسمی برنامه نیست.'
-      : '';
     const formatAssessment = '';
     const coherenceAssessment = '';
     const modelProductionAssessment = sanitizeVisualDecorNarrative(removeContradictedDecorAbsenceClaims(
       cleanNarrative(parsed?.productionAssessment, 1400, { requireDecor: true }),
       current as Record<string, unknown>,
     ));
-    const registeredDecorValues = DECOR_FIELDS
-      .map((field) => ({ field, value: safeText(current[field], 1600) }))
-      .filter((item) => item.value);
-    const registeredDecorSummary = registeredDecorValues.length
-      ? 'مقادیر دریافتی از فرم در زمان تحلیل: ' + registeredDecorValues
-          .map((item) => DECOR_FIELD_LABELS[item.field] + ' «' + item.value + '»')
-          .join('؛ ') + '. این‌ها snapshot فرم هنگام اجرای تحلیل هستند؛ صحت مستقل آن‌ها تأیید نشده و ممکن است با آخرین نسخه ذخیره‌شده در آرشیو تفاوت داشته باشند.'
-      : '';
+    const registeredDecorSummary = '';
     const visualEvidenceNote = decorImageAssessments.length
-      ? 'تصاویر شاهد برای ارزیابی دکور: ' + decorImageAssessments.map((item: any) => 'شماره ' + item.imageNumber + (item.evidenceOrigin === 'externally-documented' ? ' (دارای تطبیق منبع مستند)' : ' (تصویر گالری؛ ویژگی‌های بصری تحلیل شده‌اند اما تعلق به برنامه مستقلاً تأیید نشده است)')).join('، ') + '.'
+      ? 'تصاویر شاهد برای ارزیابی دکور: ' + decorImageAssessments.map((item: any) => 'شماره ' + item.imageNumber + ' (تصویر گالری؛ ویژگی‌های بصری تحلیل شده‌اند اما تعلق به برنامه مستقلاً تأیید نشده است)').join('، ') + '.'
       : '';
     const productionAssessment = [registeredDecorSummary, visualEvidenceNote, modelProductionAssessment].filter(Boolean).join('\n\n');
-    const recommendations = Array.isArray(parsed?.recommendations)
-      ? parsed.recommendations.map((v: unknown) => sanitizeContentClaims(removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 500), current as Record<string, unknown>)))
-        .filter((value: string) => value && isActionableRecommendation(value) && !copiesSourceText(value, sourceValues) &&
-          !/گسترش موضوعات|افزایش تعامل در شبکه‌های اجتماعی|دعوت از مهمانان بیشتر|ایجاد ساختار تکرارشونده|ایجاد بخش(?:های)? ثابت|استفاده از مهمانان مختلف|اطلاعات بیشتر لازم است/i.test(value) &&
-          (!hasUnsupportedDecorClaim(value) || hasVisualDecorSupport(value) || hasDecorTextSupport(value))).slice(0, 5) : [];
+    // The assistant is a field-completion tool only; free-form programme recommendations are intentionally disabled.
+    const recommendations: string[] = [];
     const warnings = [
       ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 400), current as Record<string, unknown>)).filter(Boolean) : []),
       ...(!hasDecorEvidence ? [hasDecorInput ? 'فقط مقادیر فرم درباره دکور دریافت شد؛ تصویر تأییدشده‌ای برای سنجش مستقل وجود ندارد و این مقادیر شاهد صحت خودشان نیستند.' : 'تصویر تأییدشده‌ای از دکور در دسترس نیست؛ بنابراین تحلیل و پیشنهاد دکور انجام نشد.'] : []),
@@ -1207,6 +846,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'مدل نتوانست از اطلاعات فعلی تحلیل مستدل و قابل استفاده‌ای ارائه کند؛ اطلاعات برنامه تغییر نکرد.' }, { status: 422 });
     }
     const suggestions = Object.fromEntries(fieldReviews.filter(item => item.suggestion).map(item => [item.field, item.suggestion]));
+    const totalUsage = mergeAIUsage(decorImageResult.usage, modelExecution.result?.usage);
+    const totalModelCalls = (decorImageResult.modelCalls || 0) + 1;
     return NextResponse.json({
       analysisAvailable: true,
       provider: modelExecution.provider,
@@ -1217,13 +858,16 @@ export async function POST(request: NextRequest) {
       suggestions,
       warnings: modelExecution.providerWarning ? [...warnings, modelExecution.providerWarning] : warnings,
       providerWarning: modelExecution.providerWarning || '',
-      usage: modelExecution.result?.usage ? {
-        promptTokens: Number(modelExecution.result.usage.prompt_tokens || 0),
-        completionTokens: Number(modelExecution.result.usage.completion_tokens || 0),
-        totalTokens: Number(modelExecution.result.usage.total_tokens || 0),
-        cachedPromptTokens: Number(modelExecution.result.usage.prompt_tokens_details?.cached_tokens || modelExecution.result.usage.prompt_cache_hit_tokens || 0),
-      } : null,
-      note: 'پیشنهادهای تکمیل فیلدها بر پایه منابع پژوهشیِ پیوست‌شده‌اند؛ مقادیر فعلی فرم فقط برای ممیزی ثانویه استفاده شده‌اند. هیچ فیلدی خودکار تغییر نکرده و اعمال پیشنهادها نیازمند انتخاب و تأیید مدیر یا ادمین است.',
+      usage: {
+        promptTokens: Number(totalUsage?.prompt_tokens || 0),
+        completionTokens: Number(totalUsage?.completion_tokens || 0),
+        totalTokens: Number(totalUsage?.total_tokens || 0),
+        usageAvailable: !!totalUsage,
+        visionCalls: Number(decorImageResult.modelCalls || 0),
+        synthesisCalls: 1,
+        totalCalls: totalModelCalls,
+      },
+      note: 'پیشنهادها فقط برای فیلدهای خالی دکور و بر پایه شواهد تصویری قابل مشاهده‌اند؛ هیچ فیلدی خودکار تغییر نکرده و اعمال پیشنهادها نیازمند تأیید مدیر یا ادمین است. هیچ فیلدی خودکار تغییر نکرده و اعمال پیشنهادها نیازمند انتخاب و تأیید مدیر یا ادمین است.',
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';

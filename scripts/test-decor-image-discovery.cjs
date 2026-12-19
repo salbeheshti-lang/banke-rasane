@@ -122,25 +122,28 @@ const visionTestRoute = readFileSync('src/app/api/central/v1/settings/ai/test/ro
 assert.match(aiSecrets, /requestExternalAiVisionJson/, 'external multimodal providers must have a dedicated image-input path');
 assert.match(aiSecrets, /inlineData: \{ mimeType: match\[1\]\.toLowerCase\(\), data: match\[2\] \}/, 'Gemini vision must receive image bytes, not only a textual URL');
 assert.match(aiSecrets, /type: 'image_url', image_url: \{ url, detail: 'high' \}/, 'OpenAI-compatible vision providers must receive actual image inputs');
-assert.match(aiSettings, /qwen3-vl-plus/, 'Qwen3-VL Plus must be available as the experimental vision model');
-assert.match(aiSettings, /'deepseek', 'workers-ai', 'gemini', 'openai', 'qwen'/, 'the manager AI settings must allow the new vision providers');
-assert.match(aiSettings, /qwenEndpoint/, 'Qwen requires an explicit Workspace endpoint rather than an invented generic URL');
-assert.match(visionTestRoute, /provider !== 'qwen'/, 'the provider test route must exercise Qwen as a vision model');
+assert.match(aiSettings, /ALLOWED_DECOR_PROVIDERS/ , 'the manager settings must expose a single decor-provider allowlist');
+assert.match(aiSettings, /new Set\(\['qwen-workers-ai', 'gemini', 'openai'\]\)/, 'only Qwen Workers AI, Gemini and OpenAI can be selected as the primary decor provider');
+assert.match(aiSettings, /qwen-workers-ai/, 'Qwen uses the existing Cloudflare Workers AI binding without a separate provider key');
+assert.match(visionTestRoute, /moondream-workers-ai/ , 'the provider test route must exercise the Moondream fallback');
+assert.match(visionTestRoute, /mistral-workers-ai/ , 'the provider test route must exercise the Mistral fallback');
 assert.match(visionTestRoute, /requestExternalAiVisionJson/, 'provider connection tests must send an actual test image');
 
 const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
-assert.match(analysis, /international_page_metadata/, 'inspected title-matched pages must be eligible evidence for field analysis');
-assert.match(analysis, /hasEpisodeSampleEvidence/, 'episode samples must enable cautious format analysis');
-assert.match(analysis, /source\?\.topic === 'decor'/, 'analysis retains decor-topic research context while keeping it separate from visual decor evidence');
-assert.match(analysis, /classification === 'decor' && result\?\.confidence === 'high' && description\.length >= 80/, 'a clear high-confidence decor image in the programme gallery is accepted without requiring an external source match');
-assert.match(analysis, /evidenceOrigin = matchedSource \? 'externally-documented' as const : 'gallery-visual' as const/, 'visual evidence provenance is kept separate from external corroboration');
-assert.match(analysis, /تعلق تصویر به این برنامه از منبع بیرونی مستقل تأیید نشده است/, 'gallery-only visual evidence is explicitly labelled as not independently attributed');
+assert.match(analysis, /const hasDecorEvidence = decorImageEvidence;/, 'only inspected gallery-image evidence can support decor proposals');
+assert.match(analysis, /Only inspected gallery pixels can support decor fields/);
+assert.doesNotMatch(analysis, /trustedDecorSourceDomains|decorTextSources|decorInspirationSources|hasDecorTextSupport/, 'text sources and lifestyle inspiration cannot substantiate decor-field values');
+assert.doesNotMatch(analysis, /hasEpisodeSampleEvidence|episodeSampleCount|operationalCapacity|descriptionFa|current\.format/, 'the decor route must not analyze programme content, episode structure or operating capacity');
+assert.doesNotMatch(analysis, /source\?\.topic === 'decor'|research\.sources|sourceInfo\.facts/, 'no programme text or research-source context enters the visual decor analysis model');
+assert.match(analysis, /classification === 'decor' && result\?\.confidence === 'high' && description\.length >= 45/, 'a clear high-confidence decor image in the programme gallery is accepted without requiring an external source match');
+assert.match(analysis, /evidenceOrigin = 'gallery-visual' as const/, 'all accepted decor evidence comes directly from inspected gallery pixels');
+assert.match(analysis, /تعلق به برنامه مستقلاً تأیید نشده است/, 'gallery-only visual evidence is explicitly labelled as not independently attributed');
 assert.match(analysis, /classification را به‌ترتیب event\/person\/poster\/unknown قرار بده/, 'non-decor event, person and poster images remain excluded');
 assert.match(analysis, /acceptedImageNumbers\.has\(value\)/, 'proposed image references must use accepted image numbers even when earlier images were rejected');
 assert.match(analysis, /تصویر گالری؛ ویژگی‌های بصری تحلیل شده‌اند اما تعلق به برنامه مستقلاً تأیید نشده است/, 'the final report displays the provenance limitation beside gallery-only image evidence');
 
-assert.match(analysis, /source\.topic === 'format'/, 'analysis must prioritize independently researched format sources');
-assert.match(analysis, /source\.topic === 'format' \|\| \['catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'/, 'inspected format pages must survive structural-claim evidence validation');
+assert.doesNotMatch(analysis, /sourceInfo|researchSources|referenceSources|documentarySources|sourceContext/, 'no programme text, source context or documentary research enters the visual decor analysis');
+assert.doesNotMatch(analysis, /source\.topic === 'format'|episodeSample|operationalCapacity|descriptionFa/, 'programme format, episode structure, content description and capacity must not be analyzed');
 
 assert.match(page, /info\.decorImages/, 'verified decor candidates must be passed to the decor gallery');
 assert.match(page, /const searchDecorImages = async \(\) =>/, 'decor discovery must start only from the explicit search control');
@@ -247,7 +250,7 @@ const aiSettingsRoute = readFileSync('src/app/api/central/v1/settings/ai/route.t
 assert.ok(analysisRoute.includes("const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b'"), 'Qwen vision must use the Cloudflare-hosted Qwen model, not DashScope');
 assert.ok(analysisRoute.includes("visionProvider === 'qwen-workers-ai'"), 'Qwen Cloudflare must be selectable for actual decor-image analysis');
 assert.ok(analysisRoute.includes("selectedTextProvider === 'qwen-workers-ai'"), 'Qwen Cloudflare must be selectable for programme text analysis');
-assert.ok(smartAssistantRoute.includes("selectedProvider === 'qwen-workers-ai'"), 'Qwen Cloudflare must be selectable for Smart Assistant text analysis');
+assert.ok(smartAssistantRoute.includes('این مسیر قدیمی غیرفعال است') && smartAssistantRoute.includes('status: 410'), 'the legacy programme-wide Smart Assistant endpoint is disabled in favour of decor-only analysis');
 assert.ok(aiSettingsRoute.includes("'qwen-workers-ai'"), 'AI settings API must accept the no-key Cloudflare Qwen option');
-assert.ok(page.includes('Qwen 3.8 27B — Cloudflare (بدون کلید API جداگانه)'), 'manager settings must expose Qwen without requiring a separate key');
-assert.ok(page.includes('Google Gemini Vision') && page.includes('OpenAI Vision'), 'Gemini and OpenAI vision options must remain available');
+assert.ok(page.includes('Qwen 3.8 27B — Cloudflare (بدون کلید جداگانه)'), 'manager settings must expose Qwen without requiring a separate key');
+assert.ok(page.includes('Google Gemini') && page.includes('OpenAI GPT'), 'Gemini and OpenAI vision options must remain available');

@@ -5785,51 +5785,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setProgramAnalysisLoading(true);
     setProgramAnalysisPreview(null);
     try {
-      let sourceInfo = assistantSourceInfo;
-      const existingSources = (sourceInfo as any)?.research?.sources;
-      const lookupCandidate = String(form.imdb || form.wikipedia || fetchUrl || '').trim();
-      const isImageUrl = (value: string) => {
-        try {
-          const parsed = new URL(value);
-          return /\.(?:jpe?g|png|webp|gif|avif|bmp|svg)(?:$|[?#])/i.test(parsed.pathname) ||
-            /\/(?:image|images|poster|posters|cover|covers)\//i.test(parsed.pathname);
-        } catch { return false; }
-      };
-      // A poster/cover URL is never a programme-information source.
-      const lookupUrl = isImageUrl(lookupCandidate) ? '' : lookupCandidate;
-      const cachedUrl = String((sourceInfo as any)?.url || '').trim();
-      const cachedTitle = String((sourceInfo as any)?.title || '').trim();
-      const requestedTitle = String(form.name || '').trim();
-      const requestedImdbId = lookupUrl.match(/\btt\d+\b/i)?.[0] || '';
-      const cachedIdentityVerified = !requestedImdbId ||
-        (Array.isArray(existingSources) && existingSources.some((source: any) => source?.type === 'wikidata' && String(source?.text || '').includes('IMDb ID: ' + requestedImdbId))) ||
-        String((sourceInfo as any)?.research?.facts?.tvmazeMatchBasis || '') === 'IMDb ID exact match';
-      const sourceContextMatches =
-        (!lookupUrl || lookupUrl === cachedUrl ||
-          lookupUrl === String((sourceInfo as any)?.imdbUrl || '') ||
-          lookupUrl === String((sourceInfo as any)?.wikipediaUrl || '')) &&
-        (!requestedTitle || requestedTitle.toLowerCase() === cachedTitle.toLowerCase()) &&
-        cachedIdentityVerified &&
-        (sourceInfo as any)?.researchVersion === 'documentary-decor-v4-production-design-sources' &&
-        (!canAnalyzeDecor(form) || (sourceInfo as any)?.decorSearchRequested === true);
-      if (!Array.isArray(existingSources) || existingSources.length === 0 || !sourceContextMatches) {
-        const lookupResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
-          method: 'POST',
-          cache: 'no-store',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ url: lookupUrl, category: form.category, showName: form.name, isDecor: canAnalyzeDecor(form) }),
-        });
-        if (await confirmSessionExpiry(lookupResponse)) return;
-        const lookupData = await lookupResponse.json().catch(() => ({}));
-        if (!lookupResponse.ok || lookupData.error) {
-          showToast(lookupData.error || 'دریافت منابع پژوهشی برای تحلیل برنامه ناموفق بود.');
-          return;
-        }
-        sourceInfo = buildAssistantSourceInfo(lookupData.info || {}, lookupUrl);
-        setAssistantSourceInfo(sourceInfo);
+      const decorImageRefs = canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [];
+      if (!decorImageRefs.length) {
+        showToast('برای تحلیل دکور ابتدا دست‌کم یک تصویر معتبر به گالری دکور اضافه کنید.');
+        return;
       }
       const analysisCurrent = {
-        name: form.name,
         size: form.size || '',
         viewers: form.viewers || '',
         style: form.style || '',
@@ -5840,10 +5801,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         lighting: form.lighting || '',
         colors: form.colors || '',
         decorSummary: form.decorSummary || '',
-        decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [],
+        decorImageRefs,
       };
+      if (!usesCentralApi()) {
+        showToast('برای تحلیل مستند دکور، ابتدا اتصال سرور مرکزی را در تنظیمات سرور فعال کنید. مسیر تحلیل محلی قدیمی غیرفعال است.');
+        return;
+      }
       let selectedAnalysisModel = 'deepseek-v4-pro';
       let selectedAnalysisProvider = 'deepseek';
+      let selectedAnalysisFallbackMode: 'manual' | 'workers-ai' = 'workers-ai';
       let canUseAnalysisCache = true;
       if (usesCentralApi()) {
         try {
@@ -5855,7 +5821,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           if (!settingsResponse.ok || !['deepseek', 'gemini', 'openai', 'qwen-workers-ai'].includes(settingsData.textProvider || 'deepseek')) {
             canUseAnalysisCache = false;
           } else {
-            selectedAnalysisProvider = settingsData.textProvider || 'deepseek';
+            selectedAnalysisProvider = settingsData.decorProvider || settingsData.textProvider || 'qwen-workers-ai';
+            selectedAnalysisFallbackMode = settingsData.fallbackMode === 'manual' ? 'manual' : 'workers-ai';
             selectedAnalysisModel = selectedAnalysisProvider === 'gemini'
               ? (settingsData.geminiModel || 'gemini-2.5-flash')
               : selectedAnalysisProvider === 'openai'
@@ -5867,15 +5834,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           }
         } catch { canUseAnalysisCache = false; }
       }
-      const expectedResultProvider = selectedAnalysisProvider === 'qwen-workers-ai'
-        ? 'cloudflare-workers-ai-qwen'
-        : selectedAnalysisProvider;
-      const decorSourceInfo = sourceInfo && typeof sourceInfo === 'object'
-        ? { research: { sources: Array.isArray((sourceInfo as any)?.research?.sources)
-          ? (sourceInfo as any).research.sources.filter((source: any) => source?.topic === 'decor').slice(0, 12)
-          : [] } }
-        : undefined;
-      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-qwen-v13', selectedAnalysisProvider, selectedAnalysisModel, current: analysisCurrent, sourceInfo: decorSourceInfo || null });
+      const primaryResultProvider = selectedAnalysisProvider === 'qwen-workers-ai' ? 'cloudflare-workers-ai-qwen' : selectedAnalysisProvider;
+      const fallbackResultProviders = selectedAnalysisProvider === 'qwen-workers-ai'
+        ? ['cloudflare-workers-ai-moondream', 'cloudflare-workers-ai-mistral']
+        : ['cloudflare-workers-ai-qwen', 'cloudflare-workers-ai-moondream', 'cloudflare-workers-ai-mistral'];
+      const expectedResultProviders = selectedAnalysisFallbackMode === 'manual' ? [primaryResultProvider] : [primaryResultProvider, ...fallbackResultProviders];
+      const expectedResultModels = selectedAnalysisFallbackMode === 'manual'
+        ? [selectedAnalysisModel]
+        : [selectedAnalysisModel, '@cf/qwen/qwen3.8-27b', '@cf/moondream/moondream3.1-9B-A2B', '@cf/mistralai/mistral-small-3.1-24b-instruct'];
+      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-single-provider-v15-image-only', selectedAnalysisProvider, selectedAnalysisModel, selectedAnalysisFallbackMode, current: analysisCurrent });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -5891,21 +5858,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
         if (canUseAnalysisCache && cached?.fingerprint === (cacheHash >>> 0).toString(36) &&
             Number.isFinite(cached?.savedAt) && Date.now() - cached.savedAt < 24 * 60 * 60 * 1000 &&
-            cached?.result && cached.result.provider === expectedResultProvider && cached.result.model === selectedAnalysisModel) {
+            cached?.result && expectedResultProviders.includes(cached.result.provider) && expectedResultModels.includes(cached.result.model)) {
           result = cached.result;
           showToast('تحلیل قبلی همین اطلاعات بازیابی شد؛ درخواست هوش مصنوعی جدیدی ارسال نشد.');
         }
       } catch { /* Ignore unavailable or malformed local cache. */ }
 
       if (!result) {
-        const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/program-analysis' : '/api/program-analysis', {
+        const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
           method: 'POST',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({
-            current: analysisCurrent,
-            sourceInfo: decorSourceInfo,
-          }),
+          body: JSON.stringify({ current: analysisCurrent }),
         });
         if (await confirmSessionExpiry(response)) return;
         result = await response.json().catch(() => ({}));
@@ -5919,7 +5883,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             : 'برای تحلیل تصویری، ابتدا عکس دکور را به گالری اضافه کنید.');
           return;
         }
-        if (canUseAnalysisCache && result.provider === expectedResultProvider && result.model === selectedAnalysisModel) {
+        if (canUseAnalysisCache && expectedResultProviders.includes(result.provider) && expectedResultModels.includes(result.model)) {
           try {
             localStorage.setItem(cacheKey, JSON.stringify({
               fingerprint: (cacheHash >>> 0).toString(36),
@@ -5944,30 +5908,27 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const providerLabel = result.provider === 'deepseek' ? 'DeepSeek' :
         result.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI (Llama)' :
           result.provider === 'cloudflare-workers-ai-qwen' ? 'Qwen روی Cloudflare Workers AI' :
-            result.provider === 'gemini' ? 'Google Gemini' :
-              result.provider === 'openai' ? 'OpenAI' : 'نامشخص';
+            result.provider === 'cloudflare-workers-ai-moondream' ? 'Moondream روی Cloudflare Workers AI' :
+              result.provider === 'cloudflare-workers-ai-mistral' ? 'Mistral روی Cloudflare Workers AI' :
+                result.provider === 'gemini' ? 'Google Gemini' :
+                  result.provider === 'openai' ? 'OpenAI' : 'نامشخص';
       const modelLabel = typeof result.model === 'string' ? result.model : 'مدل اعلام نشده';
       const usage = result.usage && typeof result.usage === 'object' ? result.usage : null;
       const totalTokens = Number(usage?.totalTokens || 0);
-      const usageLabel = Number.isFinite(totalTokens) && totalTokens > 0
-        ? totalTokens.toLocaleString('fa-IR') + ' توکن'
+      const usageLabel = usage
+        ? (usage.usageAvailable && Number.isFinite(totalTokens) && totalTokens > 0 ? totalTokens.toLocaleString('fa-IR') + ' توکن' : 'مصرف توکن از سرویس گزارش نشد') +
+          ' · ' + Number(usage.totalCalls || 0).toLocaleString('fa-IR') + ' فراخوانی (' + Number(usage.visionCalls || 0).toLocaleString('fa-IR') + ' تصویری + ' + Number(usage.synthesisCalls || 0).toLocaleString('fa-IR') + ' جمع‌بندی)'
         : '';
       const fullText = [
-        'موتور تحلیل: ' + providerLabel + ' — مدل: ' + modelLabel,
-        overview,
-        identityAssessment ? 'تحلیل محتوایی و هویت برنامه\n' + identityAssessment : '',
-        formatAssessment ? 'تحلیل ساختار و فرمت برنامه\n' + formatAssessment : '',
-        coherenceAssessment ? 'انسجام اطلاعات\n' + coherenceAssessment : '',
-        productionAssessment ? 'تحلیل دکور و بهره‌برداری\n' + productionAssessment : '',
-        ...fieldReviews.map((review: any) => [
-          review.label || review.field, review.analysis,
-          review.strengths?.length ? 'نقاط قوت: ' + review.strengths.join('؛ ') : '',
-          review.issues?.length ? 'کمبودها: ' + review.issues.join('؛ ') : '',
-          review.suggestion ? 'پیشنهاد: ' + review.suggestion : '',
-          review.confidence ? 'میزان اطمینان: ' + (review.confidence === 'high' ? 'بالا' : review.confidence === 'medium' ? 'متوسط' : 'محدود') : '',
+        'تحلیل دکور — موتور: ' + providerLabel + ' — مدل: ' + modelLabel,
+        productionAssessment ? 'خلاصه شواهد دکور\n' + productionAssessment : '',
+        ...proposedFields.map((item: any) => [
+          (item.label || item.field) + ': ' + item.proposedValue,
+          item.rationale ? 'دلیل: ' + item.rationale : '',
+          item.evidence ? 'شاهد: ' + item.evidence : '',
+          item.imageNumbers?.length ? 'تصاویر شاهد: ' + item.imageNumbers.join('، ') : '',
         ].filter(Boolean).join('\n')),
-        recommendations.length ? 'اقدام‌های پیشنهادی\n' + recommendations.map((item: string, index: number) => (index + 1) + '. ' + item).join('\n') : '',
-        warnings.length ? 'هشدارها\n' + warnings.join('\n') : '',
+        warnings.length ? 'محدودیت شواهد\n' + warnings.join('\n') : '',
         note,
       ].filter(Boolean).join('\n\n');
       if (!fullText.trim()) {
@@ -5994,13 +5955,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
-  const applyProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
-    const sectionFields: Record<typeof section, string[]> = {
-      content: ['name', 'descriptionFa', 'summary', 'topicTags', 'category', 'source', 'country', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits.hosts', 'keyCredits.cast'],
-      format: ['format'],
-      decor: ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'],
-    };
-    const allowed = new Set(sectionFields[section]);
+  const applyProgramAnalysisSection = (section: 'decor') => {
+    const allowed = new Set(['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']);
     const selectedItems = (programAnalysisPreview?.proposedFields || [])
       .filter(item => allowed.has(item.field) && typeof item.proposedValue === 'string' && item.proposedValue.trim());
     if (selectedItems.length === 0) {
@@ -6013,7 +5969,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     let categorySkipped = false;
     let categoryCloseSuggestion = '';
     let categoryAmbiguous = false;
+    let existingFieldSkipped = false;
     for (const item of selectedItems) {
+      const existingValue = (form as any)[item.field];
+      const alreadyFilled = Array.isArray(existingValue) ? existingValue.length > 0 : String(existingValue ?? '').trim().length > 0;
+      if (alreadyFilled) { existingFieldSkipped = true; continue; }
       let proposedValue = item.proposedValue.trim();
       if (item.field === 'category') {
         const normalizeGenreCategory = (value: unknown) => normalizeComparableText(cleanReportCategory(value || ''))
@@ -6083,11 +6043,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
     }
     if (Object.keys(updates).length === 0 && Object.keys(tagUpdates).length === 0 && Object.keys(keyCreditUpdates).length === 0) {
-      showToast(categoryAmbiguous
-        ? 'دسته‌بندی پیشنهادی مبهم است و چند گزینهٔ نزدیک دارد؛ هیچ تغییری اعمال نشد.'
-        : categorySkipped
-          ? 'هیچ دسته‌بندی مناسبی در آرشیو پیدا نشد؛ هیچ تغییری اعمال نشد.'
-          : 'هیچ پیشنهاد قابل اعمالی باقی نماند؛ فرم بدون تغییر ماند.');
+      showToast(existingFieldSkipped
+        ? 'فیلدهای از قبل تکمیل‌شده دست‌نخورده ماندند؛ هیچ فیلد خالیِ قابل اعمالی باقی نماند.'
+        : 'هیچ پیشنهاد قابل اعمالی باقی نماند؛ فرم بدون تغییر ماند.');
       return;
     }
     setForm(current => ({
@@ -6106,7 +6064,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     showToast('پیشنهادهای همین بخش به فیلدهای فرم منتقل شدند: ' + appliedLabels +
       (categoryCloseSuggestion ? '؛ عنوان پیشنهادی دقیقاً منطبق نبود و نزدیک‌ترین دستهٔ آرشیو «' + categoryCloseSuggestion + '» پیشنهاد شد.' : '') +
       (categorySkipped ? (categoryAmbiguous ? '؛ دسته‌بندی مبهم بود و اعمال نشد.' : '؛ دسته‌بندی مناسبی پیدا نشد و اعمال نشد.') : '') +
-      '. برای ثبت در آرشیو، ذخیره برنامه را بزنید.');
+      '. برای ثبت در آرشیو، ذخیره برنامه را بزنید.' + (existingFieldSkipped ? ' فیلدهایی که پس از تحلیل تکمیل شده بودند دست‌نخورده ماندند.' : ''));
   };
 
   const approveProgramAnalysis = () => {
@@ -6280,6 +6238,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش تحلیل تخصصی دکور</h5>
+                  <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.72)' }}>فقط فیلدهای خالی دکور پیشنهاد می‌شوند؛ هیچ مقداری بدون تأیید شما تغییر نمی‌کند.</p>
                   <p className="text-xs mt-1" style={{ color: '#a7f3d0' }}>موتور تحلیل: {programAnalysisPreview.providerLabel} · مدل: {programAnalysisPreview.modelLabel}{programAnalysisPreview.usageLabel ? ' · مصرف: ' + programAnalysisPreview.usageLabel : ''}</p>
                 </div>
                 <div className="flex gap-2">
@@ -6289,55 +6248,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               </div>
               {programAnalysisPreview.overview && (
                 <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>جمع‌بندی ارزیابی</h6>
+                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>خلاصه شواهد دکور</h6>
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.overview}</p>
-                </div>
-              )}
-              {(programAnalysisPreview.identityAssessment || programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','topicTags','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.hosts','keyCredits.cast'].includes(item.field))) && (
-                <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل محتوایی و هویت برنامه</h6>
-                  {programAnalysisPreview.identityAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.identityAssessment}</p>}
-                  <button type="button" onClick={() => goToProgramAnalysisSection('content')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای اطلاعات محتوایی</button>
-                  {programAnalysisPreview.proposedFields.some(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.hosts','keyCredits.cast'].includes(item.field)) && (
-                    <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
-                      {programAnalysisPreview.proposedFields.filter(item => ['name','descriptionFa','summary','category','source','country','releaseYear','runtime','broadcastStatus','keyCredits.hosts','keyCredits.cast'].includes(item.field)).map(item => (
-                        <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
-                          <strong>{item.label}</strong>: {item.proposedValue}
-                          <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
-                          {item.sourceUrls?.length > 0 && <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>}
-                          {(item.imageNumbers?.length || 0) > 0 && <div style={{ color: '#a7f3d0' }}>شواهد تصویری: تصویر شمارهٔ {item.imageNumbers?.join('، ')}</div>}
-                        </div>
-                      ))}
-                      <button type="button" onClick={() => applyProgramAnalysisSection('content')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای بخش محتوایی به فیلدهای مربوط</button>
-                    </div>
-                  )}
-                </div>
-              )}
-              {(programAnalysisPreview.formatAssessment || programAnalysisPreview.proposedFields.some(item => item.field === 'format')) && (
-                <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل ساختار و فرمت برنامه</h6>
-                  {programAnalysisPreview.formatAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.formatAssessment}</p>}
-                  <button type="button" onClick={() => goToProgramAnalysisSection('format')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلد ساختار برنامه</button>
-                  {programAnalysisPreview.proposedFields.some(item => item.field === 'format') && (
-                    <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
-                      {programAnalysisPreview.proposedFields.filter(item => item.field === 'format').map(item => (
-                        <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
-                          <strong>{item.label}</strong>: {item.proposedValue}
-                          <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
-                          {item.sourceUrls?.length > 0 && <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>}
-                          {(item.imageNumbers?.length || 0) > 0 && <div style={{ color: '#a7f3d0' }}>شواهد تصویری: تصویر شمارهٔ {item.imageNumbers?.join('، ')}</div>}
-                        </div>
-                      ))}
-                      <button type="button" onClick={() => applyProgramAnalysisSection('format')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهاد ساختار به فیلد مربوط</button>
-                    </div>
-                  )}
-                </div>
-              )}
-              {programAnalysisPreview.coherenceAssessment && (
-                <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>انسجام اطلاعات</h6>
-                  <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.coherenceAssessment}</p>
-                  <button type="button" onClick={() => goToProgramAnalysisSection('content')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای مرتبط</button>
                 </div>
               )}
               {(programAnalysisPreview.productionAssessment || programAnalysisPreview.proposedFields.some(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field))) && (
@@ -6358,28 +6270,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                       <button type="button" onClick={() => applyProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای دکور به فیلدهای مربوط</button>
                     </div>
                   )}
-                </div>
-              )}
-              {programAnalysisPreview.fieldReviews.length > 0 && (
-                <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>بررسی جزئی فیلدها</h6>
-                  {programAnalysisPreview.fieldReviews.map((review, index) => (
-                    <div key={review.field || index} className="rounded-lg p-3 text-sm leading-7" style={{ background: 'rgba(255,255,255,0.04)', color: '#f0fdf4' }}>
-                      <strong>{review.label || review.field}</strong>
-                      <p>{review.analysis}</p>
-                      {review.strengths?.length > 0 && <p className="text-xs">نقاط قوت: {review.strengths.join('؛ ')}</p>}
-                      {review.issues?.length > 0 && <p className="text-xs">کمبودها: {review.issues.join('؛ ')}</p>}
-                      {review.suggestion && <p className="text-xs">پیشنهاد: {review.suggestion}</p>}
-                    </div>
-                  ))}
-                </div>
-              )}
-              {programAnalysisPreview.recommendations.length > 0 && (
-                <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>اقدام‌های پیشنهادی</h6>
-                  <ol className="list-decimal pr-5 text-sm leading-7" style={{ color: '#f0fdf4' }}>
-                    {programAnalysisPreview.recommendations.map((item, index) => <li key={index}>{item}</li>)}
-                  </ol>
                 </div>
               )}
               {programAnalysisPreview.warnings.length > 0 && (
@@ -6480,7 +6370,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         <MultiTagField label="موضوع‌ها" values={form.topicTags || []} onChange={values => setForm({ ...form, topicTags: values })} placeholder="موضوع را بنویسید و Enter بزنید؛ مثل تاریخی، سیاسی، اجتماعی" />
         {String(form.programAnalysis || '').trim() && (
           <div className="sm:col-span-2 rounded-xl p-4" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.28)' }}>
-            <label className="block text-sm font-bold mb-2" style={{ color: '#a7f3d0' }}>تحلیل هوشمند برنامه</label>
+            <label className="block text-sm font-bold mb-2" style={{ color: '#a7f3d0' }}>گزارش تحلیل دکور</label>
             <textarea value={form.programAnalysis || ''} readOnly rows={12} className="w-full rounded-lg p-3 text-sm leading-8" style={{ background: 'rgba(0,0,0,0.22)', color: '#f0fdf4', border: '1px solid rgba(255,255,255,0.12)', resize: 'vertical' }} />
             <p className="text-xs mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>این فیلد فقط پس از تأیید تحلیل پر می‌شود و همراه پرونده برنامه ذخیره خواهد شد.</p>
           </div>
@@ -6889,7 +6779,7 @@ function FormSelect({ label, value, onChange, options }: {
 
 // Shows the exact shared providers selected by the manager before an analysis starts.
 function ProgramAIEngineStatus() {
-  const [settings, setSettings] = useState<{ deepSeekModel?: string; textProvider?: string; geminiModel?: string; openaiModel?: string; visionProvider?: string; fallbackMode?: string } | null>(null);
+  const [settings, setSettings] = useState<{ deepSeekModel?: string; textProvider?: string; decorProvider?: string; geminiModel?: string; openaiModel?: string; visionProvider?: string; fallbackMode?: string } | null>(null);
   const [loadError, setLoadError] = useState(false);
   useEffect(() => {
     let active = true;
@@ -6902,24 +6792,14 @@ function ProgramAIEngineStatus() {
       .catch(() => { if (active) setLoadError(true); });
     return () => { active = false; };
   }, []);
-  const textModel = settings?.textProvider === 'qwen-workers-ai'
+  const selectedDecorProvider = settings?.decorProvider || settings?.visionProvider || settings?.textProvider;
+  const decorModel = selectedDecorProvider === 'qwen-workers-ai'
     ? 'Cloudflare Qwen 3.8 27B'
-    : settings?.textProvider === 'gemini'
-    ? (settings.geminiModel === 'gemini-2.5-pro' ? 'Google Gemini 2.5 Pro' : 'Google Gemini 2.5 Flash')
-    : settings?.textProvider === 'openai'
-      ? (settings.openaiModel === 'gpt-4.1' ? 'OpenAI GPT-4.1' : 'OpenAI GPT-4.1 mini')
-      : settings?.deepSeekModel === 'deepseek-flash' ? 'DeepSeek V4.1 Flash' : 'DeepSeek V4 Pro';
-  const visionModel = settings?.visionProvider === 'qwen-workers-ai'
-    ? 'Cloudflare Qwen 3.8 27B Vision'
-    : settings?.visionProvider === 'workers-ai'
-      ? 'Cloudflare Workers AI — Mistral Small 3.1 24B'
-    : settings?.visionProvider === 'gemini'
-      ? 'Google Gemini Vision'
-      : settings?.visionProvider === 'openai'
-        ? 'OpenAI Vision'
-        : settings?.visionProvider === 'qwen'
-          ? 'Qwen3-VL Plus'
-          : 'DeepSeek Flash Vision';
+    : selectedDecorProvider === 'gemini'
+      ? (settings?.geminiModel === 'gemini-2.5-pro' ? 'Google Gemini 2.5 Pro' : 'Google Gemini 2.5 Flash')
+      : selectedDecorProvider === 'openai'
+        ? (settings?.openaiModel === 'gpt-4.1' ? 'OpenAI GPT-4.1' : 'OpenAI GPT-4.1 mini')
+        : 'مدل پیش‌فرض Qwen 3.8 27B';
   return (
     <div className="mt-3 rounded-xl p-3 space-y-1" style={{ background: 'rgba(0,0,0,0.18)', border: '1px solid rgba(56,169,177,0.28)' }}>
       <div className="text-xs font-bold" style={{ color: '#99f6e4' }}>موتورهای فعال این تحلیل</div>
@@ -6927,10 +6807,9 @@ function ProgramAIEngineStatus() {
         <p className="text-[11px]" style={{ color: '#fcdba5' }}>تنظیمات موتور در دسترس نیست؛ پیش از تحلیل، اتصال تنظیمات هوش مصنوعی را بررسی کنید. نام موتور حدس زده نمی‌شود.</p>
       ) : (
         <>
-          <p className="text-[11px]" style={{ color: '#f0fdf4' }}>تحلیل متن و ساختار: <strong>{textModel}</strong></p>
-          <p className="text-[11px]" style={{ color: '#f0fdf4' }}>تحلیل تصویری دکور: <strong>{visionModel}</strong> <span style={{ color: 'rgba(240,253,244,0.65)' }}>(در صورت وجود تصویر دکور)</span></p>
+          <p className="text-[11px]" style={{ color: '#f0fdf4' }}>مدل اصلی تمام مراحل تحلیل دکور: <strong>{decorModel}</strong></p>
           <p className="text-[11px]" style={{ color: settings.fallbackMode === 'workers-ai' ? '#fcdba5' : 'rgba(240,253,244,0.65)' }}>
-            جایگزینی خودکار متن: {settings.fallbackMode === 'workers-ai' ? 'فعال — Cloudflare Llama 3.3 70B' : 'خاموش — در خطای موتور اصلی فقط پیام خطا نمایش داده می‌شود'}
+            جایگزینی خودکار در خطای فنی: {settings.fallbackMode === 'workers-ai' ? (selectedDecorProvider === 'qwen-workers-ai' ? 'Moondream 3.1 سپس Mistral Small 3.1' : 'Qwen 3.8 سپس Moondream 3.1 و Mistral Small 3.1') : 'خاموش — فقط پیام خطا نمایش داده می‌شود'}
           </p>
         </>
       )}
@@ -7241,7 +7120,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ action: 'classify-image', imageReference, showName, category, sourceContext }),
+        body: JSON.stringify({ action: 'classify-image', imageReference }),
         cache: 'no-store',
       });
       if (await confirmSessionExpiry(response)) return;
@@ -11414,13 +11293,13 @@ function SettingsModal({
 // --- Tab: Shared AI configuration ---
 function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   const [model, setModel] = useState('deepseek-v4-pro');
-  const [textProvider, setTextProvider] = useState<'deepseek' | 'gemini' | 'openai' | 'qwen-workers-ai'>('deepseek');
+  const [textProvider, setTextProvider] = useState<'gemini' | 'openai' | 'qwen-workers-ai'>('qwen-workers-ai');
   const [geminiModel, setGeminiModel] = useState('gemini-2.5-flash');
   const [openaiModel, setOpenaiModel] = useState('gpt-4.1-mini');
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [openaiApiKey, setOpenaiApiKey] = useState('');
   const [fallbackMode, setFallbackMode] = useState<'manual' | 'workers-ai'>('manual');
-  const [visionProvider, setVisionProvider] = useState<'deepseek' | 'workers-ai' | 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai'>('deepseek');
+  const [visionProvider, setVisionProvider] = useState<'gemini' | 'openai' | 'qwen-workers-ai'>('qwen-workers-ai');
   const [qwenApiKey, setQwenApiKey] = useState('');
   const [qwenEndpoint, setQwenEndpoint] = useState('');
   const [providers, setProviders] = useState<{ deepseekText: boolean; deepseekVision: boolean; workersAi: boolean; gemini: boolean; openai: boolean; qwen: boolean }>({ deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false, qwen: false });
@@ -11450,11 +11329,14 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         if (!response.ok) throw new Error(data.error || 'دریافت تنظیمات هوش مصنوعی ناموفق بود');
         if (cancelled) return;
         if (data.deepSeekModel === 'deepseek-flash' || data.deepSeekModel === 'deepseek-v4-pro') setModel(data.deepSeekModel);
-        if (['gemini', 'openai', 'deepseek', 'qwen-workers-ai'].includes(data.textProvider)) setTextProvider(data.textProvider);
+        const configuredDecorProvider = ['gemini', 'openai', 'qwen-workers-ai'].includes(data.decorProvider) ? data.decorProvider
+          : ['gemini', 'openai', 'qwen-workers-ai'].includes(data.visionProvider) ? data.visionProvider : 'qwen-workers-ai';
+        setTextProvider(configuredDecorProvider);
+        setVisionProvider(configuredDecorProvider);
         if (data.geminiModel === 'gemini-2.5-pro' || data.geminiModel === 'gemini-2.5-flash') setGeminiModel(data.geminiModel);
         if (data.openaiModel === 'gpt-4.1' || data.openaiModel === 'gpt-4.1-mini') setOpenaiModel(data.openaiModel);
         setFallbackMode(data.fallbackMode === 'workers-ai' ? 'workers-ai' : 'manual');
-        setVisionProvider(['workers-ai', 'gemini', 'openai', 'qwen', 'qwen-workers-ai'].includes(data.visionProvider) ? data.visionProvider : 'deepseek');
+        
         setQwenEndpoint(typeof data.qwenEndpoint === 'string' ? data.qwenEndpoint : '');
         setProviders(data.providers || { deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false, qwen: false });
         void refreshBalance(false);
@@ -11467,7 +11349,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
     setSaving(true);
     try {
       const payload = {
-        deepSeekModel: model, textProvider, geminiModel, openaiModel, fallbackMode, visionProvider, qwenEndpoint,
+        deepSeekModel: model, textProvider: visionProvider, decorProvider: visionProvider, geminiModel, openaiModel, fallbackMode, visionProvider, qwenEndpoint,
         ...(geminiApiKey.trim() ? { geminiApiKey: geminiApiKey.trim() } : {}),
         ...(openaiApiKey.trim() ? { openaiApiKey: openaiApiKey.trim() } : {}),
         ...(qwenApiKey.trim() ? { qwenApiKey: qwenApiKey.trim() } : {}),
@@ -11483,7 +11365,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
     } catch (error) { showToast(error instanceof Error ? error.message : 'ذخیره تنظیمات ناموفق بود'); }
     finally { setSaving(false); }
   };
-  const testProvider = async (provider: 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai') => {
+  const testProvider = async (provider: 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai') => {
     setSaving(true);
     try {
       const response = await fetch('/api/central/v1/settings/ai/test', {
@@ -11493,7 +11375,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) throw new Error(data.error || 'آزمون اتصال ناموفق بود');
-      showToast('آزمون تصویری ' + (provider === 'gemini' ? 'Gemini' : provider === 'openai' ? 'OpenAI' : provider === 'qwen-workers-ai' ? 'Qwen روی Cloudflare' : 'Qwen') + ' موفق بود؛ مدل ' + data.model + ' تصویر را دریافت و پاسخ داد.');
+      showToast('آزمون تصویری ' + (provider === 'gemini' ? 'Gemini' : provider === 'openai' ? 'OpenAI' : provider === 'moondream-workers-ai' ? 'Moondream' : provider === 'mistral-workers-ai' ? 'Mistral' : provider === 'qwen-workers-ai' ? 'Qwen روی Cloudflare' : 'Qwen') + ' موفق بود؛ مدل ' + data.model + ' تصویر را دریافت و پاسخ داد.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'آزمون اتصال ناموفق بود');
     } finally { setSaving(false); }
@@ -11501,15 +11383,16 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   return (
     <div className="space-y-5">
       <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
-        <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مستقل موتورهای هوش مصنوعی</div>
-        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>موتور متن انتخاب‌شده برای دستیار هوشمند و تحلیل برنامه استفاده می‌شود. Qwen 3.8 روی Cloudflare هم برای تحلیل متنی و هم برای تحلیل تصویری دکور قابل انتخاب است و کلید جداگانه Qwen یا حساب Alibaba نمی‌خواهد؛ سهمیه رایگان Workers AI روزانه محدود است. کلیدهای Gemini و OpenAI رمزنگاری‌شده در سرور ذخیره می‌شوند و همچنان قابل استفاده‌اند. موتور بینایی دکور تنظیم جداگانه دارد.</p>
-        <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>ارائه‌دهندهٔ تحلیل متنی</label>
-        <select value={textProvider} onChange={(event) => setTextProvider(event.target.value as 'deepseek' | 'gemini' | 'openai' | 'qwen-workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
-          <option value="deepseek">DeepSeek</option>
+        <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مدل اصلی تحلیل دکور</div>
+        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>مدل انتخاب‌شده فقط برای بررسی تصاویر دکور و پیشنهاد مقادیر مستند برای فیلدهای خالی دکور استفاده می‌شود؛ اطلاعات محتوایی برنامه و ظرفیت بهره‌برداری در این مسیر تحلیل یا پیشنهاد نمی‌شوند. Qwen 3.8 روی Cloudflare کلید جداگانه نمی‌خواهد و سهمیه روزانه Workers AI محدود است. کلیدهای Gemini و OpenAI به‌صورت رمزنگاری‌شده در سرور ذخیره می‌شوند. تمام مراحل تحلیل دکور با یک مدل انجام می‌شود.</p>
+        <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>مدل اصلی تحلیل دکور (تمام مراحل با همین مدل)</label>
+        <select value={visionProvider} onChange={(event) => { const provider = event.target.value as 'gemini' | 'openai' | 'qwen-workers-ai'; setVisionProvider(provider); setTextProvider(provider); }} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
+          <option value="qwen-workers-ai">Qwen 3.8 27B — Cloudflare (بدون کلید جداگانه)</option>
           <option value="gemini">Google Gemini</option>
-          <option value="openai">OpenAI (ChatGPT API)</option>
-          <option value="qwen-workers-ai">Qwen 3.8 27B — Cloudflare (بدون کلید API جداگانه)</option>
+          <option value="openai">OpenAI GPT</option>
         </select>
+        <p className="text-xs mt-2" style={{ color: 'rgba(240,253,244,0.72)' }}>تشخیص تصویر، بررسی دکور و ساخت پیشنهاد فیلدهای خالی همگی با همین مدل انجام می‌شوند؛ مدل‌ها هم‌زمان اجرا نمی‌شوند.</p>
+        {visionProvider === 'qwen-workers-ai' ? <div className="mt-2"><button type="button" onClick={() => void testProvider('qwen-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2 text-xs" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش مدل اصلی Qwen</button></div> : null}
         {textProvider === 'gemini' || visionProvider === 'gemini' ? (
           <div className="mt-4 space-y-2">
             <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API گوگل Gemini</label>
@@ -11540,42 +11423,10 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
             </div>
           </div>
         ) : null}
-        {textProvider === 'deepseek' ? (
-        <>
-        <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>مدل تحلیل متنی DeepSeek</label>
-        <select value={model} onChange={(event) => setModel(event.target.value)} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
-          <option value="deepseek-v4-pro">DeepSeek V4 Pro — تحلیل عمیق</option><option value="deepseek-flash">DeepSeek V4.1 Flash — سریع‌تر و کم‌هزینه‌تر</option>
-        </select>
-        </>
-        ) : null}
-        <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>موتور مستقل تحلیل تصویری دکور</label>
-        <select value={visionProvider} onChange={(event) => setVisionProvider(event.target.value as 'deepseek' | 'workers-ai' | 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
-          <option value="deepseek">DeepSeek Flash Vision</option>
-          <option value="workers-ai">Cloudflare Mistral Small 3.1 24B</option>
-          <option value="qwen-workers-ai">Qwen 3.8 27B Vision — Cloudflare (بدون کلید API جداگانه)</option>
-          <option value="gemini">Google Gemini Vision — استفاده از کلید Gemini ذخیره‌شده</option>
-          <option value="openai">OpenAI Vision — استفاده از کلید OpenAI ذخیره‌شده</option>
-          <option value="qwen">Qwen3-VL Plus — آزمایشی</option>
-        </select>
-        {visionProvider === 'qwen-workers-ai' ? <div className="text-xs mt-2 space-y-2" style={{ color: providers.workersAi ? '#6ee7b7' : '#fcd34d' }}><p>از اتصال موجود Cloudflare Workers AI استفاده می‌کند؛ کلید Qwen یا حساب Alibaba لازم نیست. سهمیه رایگان روزانه Cloudflare محدود است.</p><button type="button" onClick={() => void testProvider('qwen-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش اتصال و تحلیل تصویر Qwen</button></div> : null}
-        {visionProvider === 'gemini' ? <p className="text-xs mt-2" style={{ color: providers.gemini ? '#6ee7b7' : '#fcd34d' }}>{providers.gemini ? 'کلید Gemini برای تحلیل تصویر موجود است.' : 'برای تحلیل تصویر، کلید Gemini را در همین صفحه ثبت کنید.'}</p> : null}
-        {visionProvider === 'openai' ? <p className="text-xs mt-2" style={{ color: providers.openai ? '#6ee7b7' : '#fcd34d' }}>{providers.openai ? 'کلید OpenAI برای تحلیل تصویر موجود است.' : 'برای تحلیل تصویر، کلید OpenAI را در همین صفحه ثبت کنید.'}</p> : null}
-        {visionProvider === 'qwen' ? (
-          <div className="mt-3 space-y-2">
-            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API از Qwen Model Studio</label>
-            <input type="password" autoComplete="new-password" value={qwenApiKey} onChange={(event) => setQwenApiKey(event.target.value)} placeholder={providers.qwen ? 'کلید قبلی ذخیره شده؛ برای جایگزینی وارد کنید' : 'کلید DashScope را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
-            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>نشانی Workspace API (Singapore / Japan / US)</label>
-            <input type="url" value={qwenEndpoint} onChange={(event) => setQwenEndpoint(event.target.value)} placeholder="https://WORKSPACE_ID.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1" disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
-            <p className="text-xs" style={{ color: 'rgba(240,253,244,0.65)' }}>کلید و Workspace ID از حساب Model Studio دریافت می‌شوند؛ کلید به‌صورت رمزنگاری‌شده ذخیره می‌شود.</p>
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-xs" style={{ color: providers.qwen ? '#6ee7b7' : '#fcd34d' }}>{providers.qwen ? 'کلید Qwen ذخیره شده است' : 'کلید Qwen هنوز ثبت نشده است'}</span>
-              <button type="button" onClick={() => void testProvider('qwen')} disabled={loading || saving || !providers.qwen || !qwenEndpoint.trim()} className="rounded-lg px-3 py-2 text-xs" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)', opacity: loading || saving || !providers.qwen || !qwenEndpoint.trim() ? 0.5 : 1 }}>آزمایش تحلیل تصویر Qwen</button>
-            </div>
-          </div>
-        ) : null}
-        <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>جایگزینی خودکار در صورت خطای DeepSeek</label>
+        <div className="mt-4 rounded-xl p-3 text-xs space-y-2" style={{ background: 'rgba(56,169,177,0.10)', color: '#d1fae5' }}><p>جایگزین‌های خودکار در صورت خطای فنی: برای Qwen ابتدا Moondream 3.1 و سپس Mistral Small 3.1؛ برای Gemini یا GPT ابتدا Qwen و سپس Moondream و Mistral. اگر مدل اصلی پاسخ معتبر بدهد، هیچ مدل دیگری اجرا نمی‌شود. اگر سهمیه روزانه Cloudflare تمام شده باشد، مدل‌های Cloudflare جایگزین اجرا نمی‌شوند؛ چون سهمیه‌شان مشترک است.</p><div className="flex flex-wrap gap-2"><button type="button" onClick={() => void testProvider('moondream-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش Moondream</button><button type="button" onClick={() => void testProvider('mistral-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش Mistral</button></div></div>
+        <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>جایگزینی خودکار در صورت خطای فنی مدل اصلی</label>
         <select value={fallbackMode} onChange={(event) => setFallbackMode(event.target.value as 'manual' | 'workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
-          <option value="manual">فقط اعلام خطا؛ بدون جایگزینی خودکار (پیش‌فرض)</option><option value="workers-ai">جایگزینی خودکار با Cloudflare Llama 3.3 70B (فقط برای DeepSeek)</option>
+          <option value="manual">فقط اعلام خطا؛ بدون جایگزینی خودکار (پیش‌فرض)</option><option value="workers-ai">جایگزینی خودکار با Moondream 3.1 و سپس Mistral Small 3.1 برای تحلیل دکور</option>
         </select>
         <button type="button" onClick={save} disabled={loading || saving} className="btn-enter-premium w-full mt-3" style={{ opacity: loading || saving ? 0.55 : 1 }}>{saving ? 'در حال ذخیره…' : 'ذخیره تنظیمات مشترک برای همه کاربران'}</button>
       </div>
@@ -11607,11 +11458,11 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {[
-          { id: 'deepseekText', name: 'DeepSeek — تحلیل متنی', detail: 'دستیار هوشمند و تحلیل محتوایی/ساختاری' },
-          { id: 'deepseekVision', name: 'DeepSeek Flash Vision — تحلیل عکس', detail: 'تحلیل عمیق تصاویر تأییدشدهٔ دکور' },
-          { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Llama 3.3 70B برای متن جایگزین؛ Mistral Small 3.1 برای تحلیل کامل تصویر؛ Moondream برای تشخیص اولیه' },
-          { id: 'gemini', name: 'Google Gemini', detail: 'اتصال اجرایی برای دستیار هوشمند و تحلیل برنامه' },
-          { id: 'openai', name: 'OpenAI API', detail: 'اتصال اجرایی ChatGPT API برای دستیار هوشمند و تحلیل برنامه' },
+          { id: 'deepseekText', name: 'DeepSeek متن (قدیمی)', detail: 'در مسیر جدید تحلیل دکور استفاده نمی‌شود' },
+          { id: 'deepseekVision', name: 'DeepSeek Vision (قدیمی)', detail: 'در مسیر جدید تحلیل دکور استفاده نمی‌شود' },
+          { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Qwen 3.8 مدل اصلی؛ Moondream 3.1 و Mistral Small 3.1 جایگزین‌های متوالی در خطای فنی' },
+          { id: 'gemini', name: 'Google Gemini', detail: 'قابل انتخاب به‌عنوان مدل اصلی تمام مراحل تحلیل دکور' },
+          { id: 'openai', name: 'OpenAI API', detail: 'قابل انتخاب به‌عنوان مدل اصلی تمام مراحل تحلیل دکور' },
         ].map((item) => {
           const ready = providers[item.id as keyof typeof providers];
           return <div key={item.id} className="rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(255,255,255,0.12)' }}>
