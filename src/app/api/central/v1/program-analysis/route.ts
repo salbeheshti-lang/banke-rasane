@@ -346,7 +346,7 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
     } catch (error) {
       lastError = error;
       const detail = error instanceof Error ? error.message : String(error || '');
-      if (/HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail) && provider.endsWith('workers-ai')) break;
+      if (/HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail) && provider.endsWith('workers-ai')) break;
     }
   }
   throw lastError instanceof Error ? lastError : new Error('AI_DECOR_CLASSIFICATION_FAILED');
