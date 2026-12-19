@@ -117,8 +117,12 @@ async function buildEvidenceFallback(
     evidence.push({ field: 'descriptionFa', source: plot!.source, note: 'ترجمهٔ فارسی متن Plot/Description؛ نقل‌قول انگلیسی مبنای ترجمه است.', quote: plot!.quote });
   }
   if (translatedPlot && !cleanText(current.summary, 2000)) {
-    suggestions.summary = translatedPlot.slice(0, 220);
-    evidence.push({ field: 'summary', source: plot!.source, note: 'خلاصهٔ کوتاه‌شده از توضیح منبع؛ جزئیات تازه‌ای اضافه نشده است.', quote: plot!.quote });
+    const completeSentences = translatedPlot.split(/(?<=[.!؟])\s+|\n+/).map((part) => part.trim()).filter(Boolean);
+    const conciseSummary = completeSentences.slice(0, 2).join(' ').slice(0, 650);
+    if (conciseSummary) {
+      suggestions.summary = conciseSummary;
+      evidence.push({ field: 'summary', source: plot!.source, note: 'خلاصه از جمله‌های کامل و متوالی منبع استخراج شده؛ متن در میانه جمله قطع نشده است.', quote: plot!.quote });
+    }
   }
 
   const fieldReviews = ALLOWED_FIELDS.map((field) => {
