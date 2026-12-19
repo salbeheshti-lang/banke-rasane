@@ -14,6 +14,20 @@ const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b';
 const WORKERS_AI_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
 const MAX_DECOR_ANALYSIS_IMAGES = 6;
 
+/**
+ * Only classify explicit HTTP/rate/quota exhaustion as a shared Workers AI
+ * quota failure. Generic words such as "neurons", "billing" or "quota" in
+ * arbitrary runtime/model error messages are not sufficient evidence.
+ */
+function isWorkersAiQuotaError(error: unknown): boolean {
+  const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
+  const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
+  if (status === 402 || status === 429) return true;
+  const detail = error instanceof Error ? error.message : String(error ?? '');
+  return /\bHTTP(?:\/\d(?:\.\d)?)?\s*(?:402|429)\b|\bstatus(?:\s+code)?\s*[:=]?\s*(?:402|429)\b|\b(?:402|429)\b|(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)\s+(?:exceeded|reached)|(?:exceeded|reached)\s+(?:the\s+)?(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)|insufficient\s+(?:neurons|credits)/i.test(detail);
+}
+
+
 type DecorAnalysisDatabase = NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>;
 
 /** Reject hostnames that point at private / loopback / reserved addresses (SSRF guard). */
@@ -320,7 +334,7 @@ async function analyzeDecorImages(
       console.error('[program-analysis] Vision request failed', visionProvider, detail.slice(0, 240));
       const sharedCloudflareQuotaExhausted =
         ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) &&
-        /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail);
+        isWorkersAiQuotaError(error);
       if (!sharedCloudflareQuotaExhausted && savedVisionSettings.fallbackMode !== 'manual') {
         const nextProvider = !providerOverride && visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai'
           : visionProvider === 'qwen-workers-ai' ? 'moondream-workers-ai'
@@ -408,7 +422,7 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
     } catch (error) {
       lastError = error;
       const detail = error instanceof Error ? error.message : String(error || '');
-      if (/HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail) && provider.endsWith('workers-ai')) break;
+      if (isWorkersAiQuotaError(error) && provider.endsWith('workers-ai')) break;
     }
   }
   throw lastError instanceof Error ? lastError : new Error('AI_DECOR_CLASSIFICATION_FAILED');
@@ -896,7 +910,7 @@ export async function POST(request: NextRequest) {
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
         console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
-        if (/HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
+        if (isWorkersAiQuotaError(error)) {
           throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
         }
         if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
@@ -981,7 +995,7 @@ export async function POST(request: NextRequest) {
       } catch (fallbackError) {
         const detail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError || '');
         console.error('[program-analysis] Llama synthesis fallback failed', detail.slice(0, 200));
-        if (/HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
+        if (isWorkersAiQuotaError(fallbackError)) {
           throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
         }
         throw new Error('AI_WORKERS_AI_UNAVAILABLE');
