@@ -291,6 +291,9 @@ async function requestModelJson(db: NonNullable<Awaited<ReturnType<typeof getCen
 
 
 export async function POST(request: NextRequest) {
+  // Deprecated: central Smart Assistant used to inspect programme metadata and operational capacity.
+  // All active AI assistance must use the decor-only, empty-field-gated program-analysis route.
+  return NextResponse.json({ error: 'این مسیر قدیمی غیرفعال است؛ دستیار فعلی فقط از مسیر تحلیل دکور استفاده می‌کند.' }, { status: 410 });
   const db = await getCentralDatabase();
   if (!db) {
     return NextResponse.json({ error: 'پایگاه مرکزی در دسترس نیست' }, { status: 503 });
