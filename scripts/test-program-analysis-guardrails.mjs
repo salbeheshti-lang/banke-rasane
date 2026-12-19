@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
+const webResearchRoute = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const aiSettings = readFileSync(new URL('../src/app/api/central/v1/settings/ai/route.ts', import.meta.url), 'utf8');
 const legacyAssistant = readFileSync(new URL('../src/app/api/central/v1/smart-assistant/route.ts', import.meta.url), 'utf8');
@@ -16,6 +17,9 @@ assert.ok(route.includes("visionProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN
 assert.ok(aiSettings.includes('ALLOWED_DECOR_PROVIDERS') && aiSettings.includes('decorProvider') && aiSettings.includes('textProvider = decorProvider') && aiSettings.includes('visionProvider = decorProvider'), 'One manager-selected provider is synchronized across all decor analysis stages');
 assert.ok(route.includes('const hasDecorEvidence = decorImageEvidence || documentaryDecorSources.length > 0;') && route.includes('const sourceCatalog =') && route.includes('hasDocumentaryDecorSupport') && !route.includes('decorTextSources') && !route.includes('decorInspirationSources'), 'Only verified web images and inspected web source pages can support decor proposals');
 assert.ok(route.includes('current.name') && route.includes('webResearchSources') && route.includes('seasonPlan'), 'The AI receives programme identity only as web-search context and season attribution, not as a substitute for visual evidence');
+assert.ok(webResearchRoute.includes('api.tvmaze.com/singlesearch/shows') && webResearchRoute.includes("result.strategy = 'latest_two_seasons'") && webResearchRoute.includes("result.strategy = 'long_running_timeline'"), 'The web research discovers season counts and selects either the latest two seasons or a long-running timeline');
+assert.ok(webResearchRoute.includes("mode === 'decorResearch'") && webResearchRoute.includes('fetchDecorWebResearch') && webResearchRoute.includes('isLowTrustDecorSourceHost'), 'The independent web research mode filters low-trust sources and does not depend on the gallery');
+assert.ok(route.includes('seasonCoverageNote') && route.includes('missingSeasons'), 'The report discloses which target seasons have verifiable web evidence');
 assert.ok(route.includes("selectedTextProvider = decorImageResult.provider") && route.includes("selectedTextProvider === 'moondream-workers-ai'") && route.includes("selectedTextProvider === 'mistral-workers-ai'"), 'The final synthesis uses the same actual provider that inspected the images');
 assert.ok(route.includes("visionProvider === 'moondream-workers-ai'") && route.includes("visionProvider === 'mistral-workers-ai'") && route.includes('fallbackMode'), 'Moondream and Mistral are sequential technical-failure fallbacks, not parallel reviewers');
 assert.ok(route.includes('sharedCloudflareQuotaExhausted') && route.includes('daily limit'), 'Fallback attempts stop when the shared Cloudflare daily quota is exhausted');
