@@ -103,17 +103,31 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
   return 'data:' + responseType + ';base64,' + btoa(binary);
 }
 
+function mergeAIUsage(total: any, next: any): any {
+  if (!next || typeof next !== 'object') return total;
+  const prompt = Number(next.prompt_tokens ?? next.promptTokenCount ?? next.promptTokens ?? 0);
+  const completion = Number(next.completion_tokens ?? next.candidatesTokenCount ?? next.completionTokens ?? 0);
+  const totalTokens = Number(next.total_tokens ?? next.totalTokenCount ?? next.totalTokens ?? (prompt + completion));
+  const result = total || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
+  result.prompt_tokens += Number.isFinite(prompt) ? prompt : 0;
+  result.completion_tokens += Number.isFinite(completion) ? completion : 0;
+  result.total_tokens += Number.isFinite(totalTokens) ? totalTokens : 0;
+  return result;
+}
+
 async function analyzeDecorImages(
   db: DecorAnalysisDatabase,
   imageRefs: string[],
   programName: string,
   referenceSources: Array<{ type?: string; topic?: string; title?: string; url?: string; text?: string; sourceClass?: string; evidenceNote?: string }>,
   providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai',
-): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' | 'externally-documented' }>; warnings: string[]; provider: string }> {
+): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' | 'externally-documented' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
   const analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' | 'externally-documented' }> = [];
   const warnings: string[] = [];
-  if (!refs.length) return { analyses, warnings, provider: 'none' };
+  let usage: any = null;
+  let modelCalls = 0;
+  if (!refs.length) return { analyses, warnings, provider: 'none', usage, modelCalls };
 
   let visionProvider: 'deepseek' | 'workers-ai' | 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' = 'qwen-workers-ai';
   let savedVisionSettings: Record<string, any> = {};
