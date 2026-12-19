@@ -11454,7 +11454,7 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
           <div className="rounded-xl p-3 mt-3 flex flex-wrap items-center justify-between gap-2" style={{ background: 'rgba(56,169,177,0.10)', border: '1px solid rgba(56,169,177,0.20)' }}>
             <div>
               <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>تعداد تحلیل کامل باقی‌مانده (تخمینی)</div>
-              <div className="text-[11px] mt-1" style={{ color: 'rgba(240,253,244,0.65)' }}>بر اساس میانگین مصرف ثبت‌شده؛ با فرض ۳ بررسی تصویر و یک جمع‌بندی متنی</div>
+              <div className="text-[11px] mt-1" style={{ color: 'rgba(240,253,244,0.65)' }}>بر اساس میانگین مصرف ثبت‌شده برای اجزای Workers AI که واقعاً استفاده شده‌اند</div>
             </div>
             <div className="text-2xl font-bold" style={{ color: '#6ee7b7' }}>
               {analysisEstimate?.estimatedRemainingFullAnalyses == null ? (Number(app.unmeteredCalls || 0) > 0 ? 'نامشخص؛ توکن ثبت نشده' : 'پس از اولین تحلیل کامل') : fmt(analysisEstimate.estimatedRemainingFullAnalyses)}
@@ -11471,7 +11471,7 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
         </> : null}
       </div>
       <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.09)', border: '1px solid rgba(56,169,177,0.18)', color: 'rgba(240,253,244,0.78)' }}>
-        این عدد، مصرف Workers AI ثبت‌شده توسط خود بانک رسانه است؛ نه گزارش کل حساب Cloudflare. فعالیت سایر Workerها یا برنامه‌های همان حساب در این جمع نیست و می‌تواند سهمیه واقعی حساب را زودتر مصرف کند. نورون از تعداد توکن‌های گزارش‌شده برای هر مدل و نرخ رسمی همان مدل محاسبه می‌شود؛ اگر Cloudflare برای فراخوانی‌ای آمار توکن ندهد، آن مورد جداگانه مشخص می‌شود. تعداد تحلیل باقی‌مانده تخمینی است و با فرض سه بررسی تصویر و یک جمع‌بندی محاسبه می‌شود. سهمیه رایگان Cloudflare برابر ۱۰٬۰۰۰ نورون در روز است و در ۰۰:۰۰ UTC بازنشانی می‌شود. این پنل فقط پایش می‌کند و به‌تنهایی درخواست‌ها را در سقف ۱۰٬۰۰۰ متوقف نمی‌کند؛ در پلن پولی، مصرف بالاتر از سهمیه رایگان هزینه دارد.
+        این عدد، مصرف Workers AI ثبت‌شده توسط خود بانک رسانه است؛ نه گزارش کل حساب Cloudflare. فعالیت سایر Workerها یا برنامه‌های همان حساب در این جمع نیست و می‌تواند سهمیه واقعی حساب را زودتر مصرف کند. نورون از تعداد توکن‌های گزارش‌شده برای هر مدل و نرخ رسمی همان مدل محاسبه می‌شود؛ اگر Cloudflare برای فراخوانی‌ای آمار توکن ندهد، آن مورد جداگانه مشخص می‌شود. تعداد تحلیل باقی‌مانده تخمینی است؛ نوع اجزای محاسبه‌شده در دادهٔ سهمیه مشخص شده است. سهمیه رایگان Cloudflare برابر ۱۰٬۰۰۰ نورون در روز است و در ۰۰:۰۰ UTC بازنشانی می‌شود. این پنل فقط پایش می‌کند و به‌تنهایی درخواست‌ها را در سقف ۱۰٬۰۰۰ متوقف نمی‌کند؛ در پلن پولی، مصرف بالاتر از سهمیه رایگان هزینه دارد.
       </div>
     </div>
   );
