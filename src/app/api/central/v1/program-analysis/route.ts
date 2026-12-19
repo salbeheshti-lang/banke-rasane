@@ -735,37 +735,6 @@ export async function POST(request: NextRequest) {
           .slice(0, 14),
       },
     };
-    // The central genre catalogue is authoritative. Never trust a client-supplied
-    // category list when generating or validating a category proposal.
-    const genreRows = await db.prepare(
-      'SELECT name_fa, aliases FROM custom_genres WHERE is_active = 1 ORDER BY created_at, name_fa',
-    ).all<{ name_fa: string; aliases: string }>();
-    const databaseCategoryOptions = (genreRows.results || []).map((row) => {
-      let aliases: string[] = [];
-      try {
-        const parsed = JSON.parse(String(row.aliases || '[]'));
-        if (Array.isArray(parsed)) aliases = parsed.filter((item): item is string => typeof item === 'string').slice(0, 20);
-      } catch {}
-      return { value: safeText(row.name_fa, 120), aliases };
-    }).filter((option) => option.value);
-    const categoryOptionMap = new Map<string, { value: string; aliases: string[] }>();
-    const builtInOptions = BUILTIN_CATEGORY_LABELS.map((value) => ({
-      value,
-      aliases: value === 'رئالیتی‌شو'
-        ? ['Reality TV', 'Reality Television', 'Reality Show', 'Reality Series', 'ریلیتی شو', 'رئالیتی شو', 'رئالیتی', 'واقع‌نما']
-        : value === 'مسابقه'
-          ? ['Competition', 'Game Show', 'Contest', 'Competition Show', 'مسابقه تلویزیونی']
-          : [],
-    }));
-    const legacyCombinedCategoryKey = normalizeCategoryLabel('ریلیتی شو / مسابقه');
-    for (const option of [...builtInOptions, ...databaseCategoryOptions]) {
-      const key = normalizeCategoryLabel(option.value);
-      if (!key || key === legacyCombinedCategoryKey) continue;
-      const existing = categoryOptionMap.get(key);
-      if (existing) existing.aliases = [...new Set([...existing.aliases, ...option.aliases])].slice(0, 20);
-      else categoryOptionMap.set(key, { value: option.value, aliases: [...new Set(option.aliases)].slice(0, 20) });
-    }
-    const categoryOptions = [...categoryOptionMap.values()].slice(0, 100);
     const decorImageRefs = Array.isArray(current.decorImageRefs)
       ? current.decorImageRefs.filter((value: unknown): value is string => typeof value === 'string' && !!value.trim()).slice(0, MAX_DECOR_ANALYSIS_IMAGES)
       : [];
@@ -827,7 +796,6 @@ export async function POST(request: NextRequest) {
       elements: /\b(?:furniture|desk|chair|sofa|table|counter|shelving|lighting rig|backdrop|display unit)\b|مبلمان|میز|صندلی|مبل|پیشخوان|قفسه|نورپردازی|پس‌زمینه|ویترین/i,
       materials: /\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
       colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی/i,
-      operationalCapacity: /\b(?:capacity|seating capacity|maximum occupancy|number of seats|audience seats)\b|تعداد صندلی|ظرفیت سالن|گنجایش/i,
     };
     const decorImageResult = await analyzeDecorImages(db, decorImageRefs, safeText(current.name, 240), researchSources);
     const decorImageAssessments = decorImageResult.analyses;
@@ -1049,11 +1017,6 @@ export async function POST(request: NextRequest) {
         const isDecorProposal = DECOR_FIELDS.includes(proposal.field);
         let inspirationBacked = false;
         if (!proposedValue || !evidence || !rationale || (!sourceUrls.length && !(isDecorProposal && imageNumbers.length))) return [];
-        if (proposal.field === 'category') {
-          const canonicalCategory = resolveCanonicalCategoryProposal(proposedValue, categoryOptions);
-          if (!canonicalCategory) return [];
-          proposedValue = canonicalCategory;
-        }
         if (isDecorProposal) {
           // A populated archive value is never replaced by an AI proposal.
           if (safeText(current[proposal.field], 1600)) return [];
