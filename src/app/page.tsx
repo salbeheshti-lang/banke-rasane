@@ -568,7 +568,7 @@ function detectCountries(show: TalkShow): string[] {
   for (const c of ISLAMIC_COUNTRIES) {
     // Word-boundary-style match: country must not be part of a longer Persian word.
     const escaped = c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(`(^|[^\\u0600-\\u06FFa-zA-Z])${escaped}([^\\u0600-\\u06FFa-zA-Z]|$)`);
+    const re = new RegExp(`(^|[^\u0600-\u06FFa-zA-Z])${escaped}([^\u0600-\u06FFa-zA-Z]|$)`);
     if (re.test(text)) found.push(c);
   }
   return Array.from(new Set(found));
@@ -6053,7 +6053,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
         typeof item?.excerpt === 'string' && item.excerpt.trim()
       ).slice(0, 4);
-      const persianSuggestionCount = textSuggestions.filter((item: any) => /[\\u0600-\\u06FF]/.test(item.excerpt)).length;
+      const persianSuggestionCount = textSuggestions.filter((item: any) => /[\u0600-\u06FF]/.test(item.excerpt)).length;
       setDecorTextSuggestions(textSuggestions);
       const imageCandidates = Array.isArray(payload.info?.decorImages)
         ? payload.info.decorImages.filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url)).slice(0, 20).map((item: any) => ({
