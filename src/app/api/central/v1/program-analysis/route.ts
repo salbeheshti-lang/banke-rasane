@@ -642,21 +642,10 @@ export async function POST(request: NextRequest) {
       if (!imageReference) return NextResponse.json({ error: 'تصویر برای بررسی ارسال نشده است.' }, { status: 400 });
       const image = await resolveDecorImageInput(imageReference, db);
       if (!image) return NextResponse.json({ error: 'تصویر معتبر یا قابل دریافت از فضای رسانه پیدا نشد.' }, { status: 422 });
-      const vision = getWorkersAI();
-      if (!vision) return NextResponse.json({ error: 'مدل بینایی Cloudflare در دسترس نیست؛ تصویر در وضعیت نیازمند تأیید باقی ماند.' }, { status: 503 });
-      const visionResult = await vision.binding.run(VISION_MODEL, {
-        task: 'query',
-        image,
-        question: 'این تصویر را فقط از روی محتوای بصری خودش ارزیابی کن. نام برنامه برای تشخیص ارتباط داده شده: «' + showName + '». در خط اول دقیقاً یکی از این برچسب‌ها را بنویس: «رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه»، «رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی»، «رده‌بندی تصویر: چهره یا شرکت‌کننده»، «رده‌بندی تصویر: صحنه مأموریت یا رویداد»، یا «رده‌بندی تصویر: نامشخص». در خط دوم دقیقاً بنویس «اطمینان: بالا»، «اطمینان: متوسط» یا «اطمینان: پایین». اطمینان بالا فقط وقتی مجاز است که تصویر به‌وضوح محیط فیزیکی اصلی یا تکرارشوندهٔ همین برنامه را نشان دهد و نشانه‌های بصری قوی برای تعلق آن به همین برنامه وجود داشته باشد؛ در غیر این صورت متوسط یا پایین را انتخاب کن. عکس بازیگر، پوستر، عکس تبلیغاتی، عکس عمومی قلعه یا محل داستان، صحنهٔ مأموریت یا یک رویداد، به‌تنهایی دکور اصلی برنامه نیست. اگر ارتباط تصویر با همین برنامه یا ماهیت محیط روشن نیست، نامشخص را انتخاب کن. پس از دو خط اول فقط شواهد قابل مشاهده و محدودیت تشخیص را کوتاه بنویس؛ درباره اطلاعات IMDb، Wikipedia یا شرح داستان حدس نزن.',
-        reasoning: false,
-        temperature: 0.1,
-        max_tokens: 500,
-        stream: false,
-      });
-      const description = safeText(
-        visionResult?.answer ?? visionResult?.result?.answer ?? visionResult?.data?.answer ??
-        visionResult?.response ?? visionResult?.result?.response ?? visionResult?.data?.response, 1800,
-      );
+      const classificationPrompt = 'این تصویر را فقط از روی محتوای بصری خودش ارزیابی کن. نام برنامه فقط برای شناسایی پرونده است: «' + showName + '». در خط اول دقیقاً یکی از این برچسب‌ها را بنویس: «رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه»، «رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی»، «رده‌بندی تصویر: چهره یا شرکت‌کننده»، «رده‌بندی تصویر: صحنه مأموریت یا رویداد»، یا «رده‌بندی تصویر: نامشخص». در خط دوم دقیقاً بنویس «اطمینان: بالا»، «اطمینان: متوسط» یا «اطمینان: پایین». اطمینان بالا فقط وقتی مجاز است که تصویر به‌وضوح یک فضای فیزیکی قابل استفاده به‌عنوان دکور را نشان دهد؛ تعلق رسمی تصویر به برنامه را از روی نام یا داستان حدس نزن. عکس بازیگر، پوستر، تبلیغ، رویداد یا صحنه مأموریت به‌تنهایی دکور نیست. پس از دو خط اول فقط شواهد قابل مشاهده و محدودیت تشخیص را کوتاه بنویس؛ درباره IMDb، Wikipedia یا شرح داستان حدس نزن.';
+      let description = '';
+      try { description = safeText(await requestDecorClassificationText(db, image, classificationPrompt), 1800); }
+      catch { return NextResponse.json({ error: 'مدل اصلی و جایگزین‌های مجاز نتوانستند تصویر را بررسی کنند؛ تصویر برای تأیید دستی باقی ماند.' }, { status: 503 }); }
       const firstLine = description.split('\n', 1)[0].replace(/\r/g, '').trim().replace('：', ':').replace(/^[*#]+|[*#]+$/g, '').replace(/[.!؟]+$/g, '');
       const normalizedVisionLabel = normalizeCategoryLabel(firstLine);
       const decorLabel = normalizeCategoryLabel('رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه');
