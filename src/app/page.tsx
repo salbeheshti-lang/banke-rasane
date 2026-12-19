@@ -6954,7 +6954,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           title="تصاویر معرفی و پوستر برنامه"
           imageKind="program"
           discoveredCandidates={discoveredProgramCandidates?.scope === String(editingShow?.num ?? 'new') + ':' + String(form.name || '') ? discoveredProgramCandidates.items : []}
-          images={form.programImages || []>
+          images={form.programImages || []}
           onChange={(imgs) => setForm((prev) => ({ ...prev, programImages: imgs }))}
           programLogo=""
           onProgramLogoChange={() => {}}
@@ -7360,42 +7360,6 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       : [...decorSearchTerms, term].slice(0, 8);
     setDecorSearchTerms(next);
     setDecorSearchQuery([showName, ...next].filter(Boolean).join(' '));
-  };
-
-  const searchProgramPosters = async () => {
-    if (imageKind !== 'program' || searchingDecor || !showName.trim()) return;
-    setSearchingDecor(true);
-    try {
-      const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
-        method: 'POST', cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ mode: 'posterResearch', showName, imdbUrl }),
-      });
-      if (await confirmSessionExpiry(response)) return;
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok || payload.error) throw new Error(payload.error || 'جست‌وجوی پیشنهادهای کاور ناموفق بود');
-      const candidates = Array.isArray(payload?.info?.posterCandidates) ? payload.info.posterCandidates : [];
-      const valid = candidates.filter((item: any) => item?.candidateType === 'poster' && typeof item.url === 'string' && /^https:\/\//i.test(item.url))
-        .slice(0, 20).map((item: any) => ({
-          url: item.url, sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
-          sourceDescription: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
-          description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
-          candidateType: 'poster' as const, discovered: true, status: 'pending', label: 'پیشنهاد کاور',
-          licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
-          license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
-        }));
-      if (!valid.length) {
-        showToast('برای این برنامه پیشنهاد کاور قابل تطبیق پیدا نشد؛ عنوان یا شناسه IMDb را بررسی کنید.');
-        return;
-      }
-      setPendingCandidates((previous) => {
-        const known = new Set(previous.map((item) => item.url));
-        return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 20);
-      });
-      showToast(valid.length.toLocaleString('fa-IR') + ' پیشنهاد کاور پیدا شد؛ کاور فعلی تغییر نکرده است.');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'جست‌وجوی پیشنهادهای کاور ناموفق بود.');
-    } finally { setSearchingDecor(false); }
   };
 
   const addPosterCandidate = async (candidate: PendingDecorCandidate) => {
