@@ -286,6 +286,42 @@ async function analyzeDecorImages(
 }
 
 
+function getDeepSeekApiKey(): string {
+  let cloudflareEnv: Record<string, any> = {};
+  try { cloudflareEnv = getCloudflareContext().env as Record<string, any>; } catch { /* Node/preview runtime */ }
+  const candidates = [cloudflareEnv.DEEPSEEK_TEXT_API_KEY, cloudflareEnv.DEEPSEEK_API_KEY, cloudflareEnv.DEEPSEEK_KEY, process.env.DEEPSEEK_TEXT_API_KEY, process.env.DEEPSEEK_API_KEY, process.env.DEEPSEEK_KEY];
+  const value = candidates.find((candidate) => typeof candidate === 'string' && candidate.trim());
+  return typeof value === 'string' ? value.trim() : '';
+}
+function getDeepSeekVisionApiKey(): string {
+  let cloudflareEnv: Record<string, any> = {};
+  try { cloudflareEnv = getCloudflareContext().env as Record<string, any>; } catch { /* Node/preview runtime */ }
+  const candidates = [cloudflareEnv.DEEPSEEK_VISION_API_KEY, cloudflareEnv.DEEPSEEK_API_KEY, cloudflareEnv.DEEPSEEK_KEY, process.env.DEEPSEEK_VISION_API_KEY, process.env.DEEPSEEK_API_KEY, process.env.DEEPSEEK_KEY];
+  const value = candidates.find((candidate) => typeof candidate === 'string' && candidate.trim());
+  return typeof value === 'string' ? value.trim() : '';
+}
+function getWorkersAI() {
+  try {
+    const env = getCloudflareContext().env as Record<string, any>;
+    return env.AI && typeof env.AI.run === 'function' ? { kind: 'workers-ai' as const, binding: env.AI } : null;
+  } catch { return null; }
+}
+function safeText(value: unknown, limit = 1800) {
+  return typeof value === 'string' ? value.trim().slice(0, limit) : '';
+}
+function parseResponse(result: any) {
+  const raw = typeof result === 'string' ? result
+    : typeof result?.response === 'string' ? result.response
+    : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content
+    : '';
+  if (!raw) throw new Error('AI_EMPTY_RESPONSE');
+  const cleaned = raw.trim().replace(/^\x60\x60\x60(?:json)?\s*/i, '').replace(/\s*\x60\x60\x60$/, '');
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('AI_INVALID_JSON');
+  return JSON.parse(cleaned.slice(start, end + 1));
+}
+
 const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'] as const;
 
 function normalizedAnalysisText(value: unknown): string {
