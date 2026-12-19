@@ -5857,8 +5857,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           ...(sourceInfoBase.research && typeof sourceInfoBase.research === 'object' ? sourceInfoBase.research : {}),
           sources: [
             ...(Array.isArray(sourceInfoBase.research?.sources) ? sourceInfoBase.research.sources : []),
-            ...selectedDecorSources.map((source) => ({
-              type: 'tavily-decor', title: source.title, url: source.url, text: source.excerpt,
+            ...selectedDecorSources.slice(0, 8).map((source) => ({
+              type: 'tavily-decor', title: source.title, url: source.url, text: String(source.excerpt || '').slice(0, 1000),
             })),
           ],
         },
