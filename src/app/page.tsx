@@ -5867,15 +5867,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           }
         } catch { canUseAnalysisCache = false; }
       }
-      const expectedResultProvider = selectedAnalysisProvider === 'qwen-workers-ai'
-        ? 'cloudflare-workers-ai-qwen'
-        : selectedAnalysisProvider;
+      const expectedResultProviders = selectedAnalysisProvider === 'qwen-workers-ai'
+        ? ['cloudflare-workers-ai-qwen', 'cloudflare-workers-ai-moondream', 'cloudflare-workers-ai-mistral']
+        : [selectedAnalysisProvider, 'cloudflare-workers-ai-qwen', 'cloudflare-workers-ai-moondream', 'cloudflare-workers-ai-mistral'];
+      const expectedResultModels = [selectedAnalysisModel, '@cf/qwen/qwen3.8-27b', '@cf/moondream/moondream3.1-9B-A2B', '@cf/mistralai/mistral-small-3.1-24b-instruct'];
       const decorSourceInfo = sourceInfo && typeof sourceInfo === 'object'
         ? { research: { sources: Array.isArray((sourceInfo as any)?.research?.sources)
           ? (sourceInfo as any).research.sources.filter((source: any) => source?.topic === 'decor').slice(0, 12)
           : [] } }
         : undefined;
-      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-qwen-v13', selectedAnalysisProvider, selectedAnalysisModel, current: analysisCurrent, sourceInfo: decorSourceInfo || null });
+      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-single-provider-v14', selectedAnalysisProvider, selectedAnalysisModel, current: analysisCurrent, sourceInfo: decorSourceInfo || null });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -5891,7 +5892,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
         if (canUseAnalysisCache && cached?.fingerprint === (cacheHash >>> 0).toString(36) &&
             Number.isFinite(cached?.savedAt) && Date.now() - cached.savedAt < 24 * 60 * 60 * 1000 &&
-            cached?.result && cached.result.provider === expectedResultProvider && cached.result.model === selectedAnalysisModel) {
+            cached?.result && expectedResultProviders.includes(cached.result.provider) && expectedResultModels.includes(cached.result.model)) {
           result = cached.result;
           showToast('تحلیل قبلی همین اطلاعات بازیابی شد؛ درخواست هوش مصنوعی جدیدی ارسال نشد.');
         }
