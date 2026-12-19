@@ -607,10 +607,7 @@ export async function POST(request: NextRequest) {
     const decorImageWarnings = decorImageResult.warnings;
     const decorImageEvidence = decorImageAssessments.length > 0;
     const hasDecorInput = DECOR_FIELDS.some(key => !!safeText(current[key], 1600)); // Used only to explain why an unverified stored value was not assessed.
-    // Text may substantiate documented design facts only when it comes from
-    // a production-design interview, a specialist technical case study or the
-    // broadcaster. Lifestyle "get the look" articles remain inspiration only.
-    // Textual programme research is never evidence for decor fields; only inspected gallery pixels count.
+    // Only inspected gallery pixels can support decor fields; programme text and external research are not inputs.
     const hasDecorEvidence = decorImageEvidence;
     if (!decorImageEvidence) {
       return NextResponse.json({
@@ -644,8 +641,6 @@ export async function POST(request: NextRequest) {
       return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.25;
     };
     const sourceValues: string[] = [];
-    // Narrative claims may use only title-matched catalogue/primary-source text.
-    // Search snippets and AI-generated discovery summaries are leads, not proof.
     const sanitizeNarrative = (value: unknown, limit: number) => {
       const text = safeText(value, limit);
       if (!text) return '';
@@ -684,10 +679,10 @@ export async function POST(request: NextRequest) {
       'ابعاد دقیق، مساحت، تعداد صندلی، ظرفیت بهره‌برداری، هزینه، جنس دقیق نامطمئن، تجهیزات خارج از قاب و مشخصات فنی پنهان را حدس نزن. اگر مقدار دقیق از عکس قابل استخراج نیست، آن فیلد را پیشنهاد نکن.',
       'مواد و مصالح را فقط در حدی نام ببر که از ظاهر تصویر با اطمینان قابل تشخیص است؛ اگر فقط ظاهر شبیه چوب یا سنگ است، آن را به‌عنوان جنس قطعی ثبت نکن.',
       'اگر تصویرها متعلق به دوره‌ها یا دکورهای متفاوت‌اند، تفاوت را در تحلیل توضیح بده و آن‌ها را یک دکور واحد فرض نکن.',
-      'منابع متنی فقط وقتی مجازند که مستقیماً درباره طراحی صحنه، تولید، استودیو یا ظرفیت واقعی همین برنامه باشند. منبع الهام را فقط به‌عنوان الهام و با اطمینان پایین معرفی کن؛ هرگز آن را واقعیت تولید جا نزن.',
-      'برای هر پیشنهاد، evidence باید دقیقاً بگوید کدام تصویر یا کدام منبع آن را پشتیبانی می‌کند. imageNumbers فقط شماره تصاویر تحلیل‌شده و sourceUrls فقط URL دقیق منابع دکور ورودی باشند.',
-      'اگر هیچ تصویر یا منبع قابل اتکایی وجود ندارد، تحلیل تصویری نساز و فیلدها را خالی بگذار. اگر فقط بخشی از دکور دیده می‌شود، فقط همان بخش را توصیف کن.',
-      'خروجی فقط JSON معتبر و فارسی روان باشد؛ متن خارج از JSON ننویس. ساختار: {"productionAssessment":"تحلیل تخصصی دکور","proposedFields":[{"field":"style","proposedValue":"...","rationale":"...","evidence":"...","sourceUrls":[],"imageNumbers":[1],"confidence":"high"}],"recommendations":["اقدام مشخص مرتبط با دکور"],"warnings":["محدودیت یا عدم قطعیت"]}. اگر شاهد کافی نیست آرایه‌ها و رشته‌های مربوط را خالی برگردان.',
+      'هیچ منبع متنی، اطلاعات برنامه، شرح داستان یا برداشت بیرونی را برای استنباط دکور به کار نبر؛ فقط آنچه مستقیماً در پیکسل‌های تصاویر گالری دیده می‌شود قابل استفاده است.',
+      'برای هر پیشنهاد، evidence باید دقیقاً بگوید کدام تصویر آن را پشتیبانی می‌کند. imageNumbers فقط شماره تصاویر تحلیل‌شده را شامل شود.',
+      'اگر هیچ تصویر قابل اتکایی وجود ندارد، تحلیل تصویری نساز و فیلدها را خالی بگذار. اگر فقط بخشی از دکور دیده می‌شود، فقط همان بخش را توصیف کن.',
+      'خروجی فقط JSON معتبر و فارسی روان باشد؛ متن خارج از JSON ننویس. ساختار: {"productionAssessment":"تحلیل تخصصی دکور","proposedFields":[{"field":"style","proposedValue":"...","rationale":"...","evidence":"...","imageNumbers":[1],"confidence":"high"}],"recommendations":["اقدام مشخص مرتبط با دکور"],"warnings":["محدودیت یا عدم قطعیت"]}. اگر شاهد کافی نیست آرایه‌ها و رشته‌های مربوط را خالی برگردان.',
     ].join('\\n');
 
     const input = {
@@ -770,7 +765,6 @@ export async function POST(request: NextRequest) {
     // of spending quota on a second repair request.
     const nonPersianOutputRecovered = containsCjkText(parsed);
     if (nonPersianOutputRecovered) parsed = stripCjkText(parsed);
-    const allowedSourceUrls = new Set<string>();
     const acceptedImageNumbers = new Set<number>(decorImageAssessments.map((item: any) => Number(item.imageNumber)));
     const proposedFields = (Array.isArray(parsed?.proposedFields) ? parsed.proposedFields : [])
       .flatMap((proposal: any) => {
@@ -778,9 +772,7 @@ export async function POST(request: NextRequest) {
         let proposedValue = safeText(proposal.proposedValue, 1800);
         const evidence = safeText(proposal.evidence, 700);
         const rationale = safeText(proposal.rationale, 900);
-        const sourceUrls: string[] = Array.isArray(proposal.sourceUrls)
-          ? Array.from(new Set<string>(proposal.sourceUrls.map((url: unknown) => safeText(url, 500)).filter((url: string) => allowedSourceUrls.has(url)))).slice(0, 4)
-          : [];
+        const sourceUrls: string[] = [];
         const imageNumbers: number[] = Array.isArray(proposal.imageNumbers)
           ? [...new Set<number>(proposal.imageNumbers.map((value: unknown) => Number(value)).filter((value: number) => Number.isSafeInteger(value) && acceptedImageNumbers.has(value)))].slice(0, 8)
           : [];
@@ -809,13 +801,13 @@ export async function POST(request: NextRequest) {
       const text = sanitizeNarrative(value, limit);
       if (!text || copiesSourceText(text, sourceValues)) return '';
       if (options.requireDecor && !hasDecorEvidence) return '';
-      if (hasUnsupportedDecorClaim(text) && !hasVisualDecorSupport(text) && !false) return '';
+      if (hasUnsupportedDecorClaim(text) && !hasVisualDecorSupport(text)) return '';
       return text;
     };
     const sanitizeVisualDecorNarrative = (value: string) => value
       .split(/(?<=[.!؟؛])\\s+|\\n+/)
       .map((sentence) => sentence.trim())
-      .filter((sentence) => sentence && (hasVisualDecorSupport(sentence) || false))
+      .filter((sentence) => sentence && hasVisualDecorSupport(sentence))
       .join(' ')
       .trim();
     const overview = '';
