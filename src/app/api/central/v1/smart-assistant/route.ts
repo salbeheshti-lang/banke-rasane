@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 
 const ALLOWED_FIELDS = [
   'name', 'descriptionFa', 'summary', 'category', 'source', 'country', 'format',
-  'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity',
+  'style', 'layout', 'elements', 'materials', 'colors', 'operationalCapacity', 'decorSummary',
 ] as const;
 type FieldKey = typeof ALLOWED_FIELDS[number];
 type ReviewStatus = 'adequate' | 'needs_update' | 'unverified' | 'missing';
@@ -49,6 +49,7 @@ const FIELD_LABELS: Record<FieldKey, string> = {
   materials: 'مواد و مصالح',
   colors: 'رنگ‌ها',
   operationalCapacity: 'ظرفیت بهره‌برداری',
+  decorSummary: 'خلاصه دکور',
 };
 
 const cleanText = (value: unknown, maxLength = 2000) =>
@@ -67,6 +68,7 @@ const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
   materials: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
   colors: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
   operationalCapacity: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor'],
+  decorSummary: ['tavily-decor'],
 };
 
 type FallbackEvidence = { field: FieldKey; source: string; note: string; quote: string };
@@ -347,7 +349,7 @@ export async function POST(request: NextRequest) {
     const systemPrompt = [
       'تو دستیار پژوهشی و ارزیاب کیفیت آرشیو تخصصی برنامه‌های تلویزیونی «بانک رسانه» هستی.',
       'وظیفه تو فقط کنترل وجود یا خالی بودن فیلدها نیست؛ باید کیفیت، دقت، جزئیات، سازگاری و کفایت هر فیلد را جداگانه بررسی کنی.',
-      'تمام ۱۳ فیلد زیر باید در fieldReviews ارزیابی شوند: name, descriptionFa, summary, category, source, country, format, style, layout, elements, materials, colors, operationalCapacity.',
+      'تمام ۱۴ فیلد زیر باید در fieldReviews ارزیابی شوند: name, descriptionFa, summary, category, source, country, format, style, layout, elements, materials, colors, operationalCapacity, decorSummary.',
       categoryRule,
       'وجود متن در یک فیلد به‌تنهایی به معنی کافی یا درست بودن آن نیست. توضیحات را از نظر معرفی دقیق ماهیت برنامه، موضوع، قالب، شیوه اجرا و تمایز آن از برنامه‌های مشابه ارزیابی کن؛ اگر متن کلی، تبلیغاتی، تکراری، مبهم، بسیار کوتاه یا ناسازگار است، با شواهد کافی پیشنهاد اصلاح بده.',
       'برای سبک، چیدمان، عناصر دکور، مواد، رنگ‌ها و ظرفیت بهره‌برداری نیز وجود مقدار را کافی تلقی نکن؛ میزان مشخص‌بودن و سازگاری آن با شواهد را بررسی کن. مقدارهای تک‌واژه‌ای مانند «مدرن»، «باز»، «چوبی» یا یک نام رنگ، شرح کامل محسوب نمی‌شوند و نباید adequate شوند.',
@@ -359,6 +361,7 @@ export async function POST(request: NextRequest) {
       'برای descriptionFa و summary اگر منبع انگلیسی است، quote باید متن انگلیسی مبنای ترجمه را نشان دهد؛ صریحاً آن را «مبنای محتوایی ترجمه» بنام، نه متن فارسی استخراج‌شده از IMDb. اگر توضیح فارسی فعلی جزئیاتی فراتر از quote دارد، آن جزئیات را تأییدشده اعلام نکن.',
       'برای فیلدهای خالی که مدرک کافی ندارند، به‌جای ساختن متن پیشنهادی، در reason دقیقاً نوع منبع/مدرک موردنیاز را مشخص کن؛ مثلاً مشخصات رسمی تولید برای شبکه، صفحه اطلاعات تولید برای کشور، تصویر پشت‌صحنه یا توضیح رسمی استودیو برای دکور. هرگز وضعیت missing را با حدس به needs_update تبدیل نکن.',
       'بسته پژوهش خارجی ممکن است شامل رکورد ساختاریافته OMDb و TVmaze، ویکی‌پدیا، ویکی‌داده، فرادادهٔ صفحه‌های عمومی و نتایج جست‌وجوی بین‌المللی باشد؛ منابع صداوسیما و رسانه‌ها یا پخش‌کننده‌های داخلی خارج از دامنه پژوهش‌اند. خلاصه جست‌وجو را متن کامل صفحه یا تأیید مستقل معرفی نکن و فقط منابع واقعاً موجود در ورودی را ذکر کن.',
+      'برای decorSummary فقط از منابع انتخاب‌شدهٔ کاربر با نوع tavily-decor استفاده کن؛ اگر چند منبع مرتبط وجود دارد، یک خلاصهٔ کوتاه و منسجم فارسی از شواهد مشترک بساز، اختلاف‌ها را قطعی جلوه نده و هیچ جزئیاتی را که در متن منابع نیست اضافه نکن. اگر منبع انتخاب‌شده وجود ندارد یا شواهد کافی نیست، پیشنهاد خلاصه نساز.',
       'نتیجهٔ جست‌وجو فقط سرنخ است و به‌تنهایی برای تأیید جزئیات فنی دکور، مصالح، رنگ یا ظرفیت کافی نیست. برای این فیلدها فقط از متن صفحهٔ خوانده‌شده، رکورد ساختاریافته یا شرح/فرادادهٔ مستقیم تصویر استفاده کن؛ اگر چنین مدرکی نیست، دقیقاً بگو چه مدرکی لازم است و وضعیت را unverified یا missing بگذار.',
       'برای هر فیلد جداگانه جست‌وجو و استدلال کن؛ اطلاعات یک فیلد را به فیلد دیگر تعمیم نده. ژانر یا قالب برنامه، شبکهٔ پخش، کشور تولید و ویژگی‌های استودیو مفاهیم جداگانه‌اند.',
       'اگر یک فیلد ناقص است اما منبع موجود فقط بخشی از آن را ثابت می‌کند، فقط همان بخش محدود را پیشنهاد بده و بقیه را صریحاً نامعلوم نگه دار. پیشنهادها باید قابل انتقال مستقیم به فرم باشند، نه توصیه‌های کلی مانند «اطلاعات بیشتر اضافه شود».',
@@ -366,7 +369,7 @@ export async function POST(request: NextRequest) {
       'توضیحات فعلی را فقط وقتی keep کن که واقعاً دقیق، کافی و بدون تناقض باشند. لینک عکس یا پوستر به‌تنهایی دلیل بازنویسی توضیحات نیست، اما مانع ارزیابی سایر فیلدها هم نیست.',
       'پیشنهادها باید فارسی روان، بی‌طرف، دقیق و با نیم‌فاصله درست باشند. نام اصلی برنامه را بی‌دلیل ترجمه نکن.',
       'فقط JSON معتبر و بدون markdown برگردان. ساختار: {"fieldReviews":[{"field":"descriptionFa","status":"adequate|needs_update|unverified|missing","reason":"توضیح فارسی","suggestion":"متن پیشنهادی اختیاری"}],"descriptionDecision":"keep|revise|insufficient_evidence","descriptionReason":"توضیح فارسی","suggestions":{"descriptionFa":"..."},"warnings":[],"missing":[],"evidence":[{"field":"","source":"","note":"","quote":""}]}.',
-      'fieldReviews باید دقیقاً برای هر ۱۳ فیلد یک مورد داشته باشد. در suggestions فقط فیلدهای قابل اصلاح را بیاور. اگر برای فیلدی suggestion می‌دهی، status آن باید needs_update باشد و همان پیشنهاد در suggestions نیز قرار گیرد.',
+      'fieldReviews باید دقیقاً برای هر ۱۴ فیلد یک مورد داشته باشد. در suggestions فقط فیلدهای قابل اصلاح را بیاور. اگر برای فیلدی suggestion می‌دهی، status آن باید needs_update باشد و همان پیشنهاد در suggestions نیز قرار گیرد.',
       'descriptionDecision فقط بر اساس ارزیابی descriptionFa تعیین شود: adequate یعنی keep، needs_update همراه پیشنهاد مستند یعنی revise، و unverified یا missing یعنی insufficient_evidence.',
     ].join('\n');
 
