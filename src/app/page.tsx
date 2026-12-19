@@ -6049,11 +6049,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload.error) throw new Error(payload.error || 'دریافت توضیحات دکور ناموفق بود.');
       const sources = Array.isArray(payload.info?.decorTextSuggestions) ? payload.info.decorTextSuggestions : [];
-      const persianSuggestions = sources.filter((item: any) =>
+      const textSuggestions = sources.filter((item: any) =>
         typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
-        typeof item?.excerpt === 'string' && /[\u0600-\u06FF]/.test(item.excerpt)
+        typeof item?.excerpt === 'string' && item.excerpt.trim()
       ).slice(0, 4);
-      setDecorTextSuggestions(persianSuggestions);
+      const persianSuggestionCount = textSuggestions.filter((item: any) => /[\\u0600-\\u06FF]/.test(item.excerpt)).length;
+      setDecorTextSuggestions(textSuggestions);
       const imageCandidates = Array.isArray(payload.info?.decorImages)
         ? payload.info.decorImages.filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url)).slice(0, 20).map((item: any) => ({
             url: item.url,
@@ -6070,10 +6071,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         : [];
       const discoveryScope = String(editingShow?.num ?? 'new') + ':' + String(form.name || showName);
       setDiscoveredDecorCandidates(imageCandidates.length ? { scope: discoveryScope, items: imageCandidates } : null);
-      showToast(
-        (persianSuggestions.length ? persianSuggestions.length.toLocaleString('fa-IR') + ' پیشنهاد فارسی متن' : 'پیشنهاد متنی فارسی پیدا نشد') +
-        '؛ ' + imageCandidates.length.toLocaleString('fa-IR') + ' تصویر مرتبط هم از وب و Tavily پیدا شد.'
-      );
+      const textStatus = textSuggestions.length
+        ? (persianSuggestionCount === textSuggestions.length
+          ? persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی متن'
+          : persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی و ' + (textSuggestions.length - persianSuggestionCount).toLocaleString('fa-IR') + ' متن اصلیِ ترجمه‌نشده')
+        : 'در منابع متنی پیشنهاد دکور پیدا نشد';
+      showToast(textStatus + '؛ ' + imageCandidates.length.toLocaleString('fa-IR') + ' تصویر مرتبط هم از وب و Tavily پیدا شد.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'دریافت توضیحات دکور ناموفق بود.');
     } finally {
@@ -6949,16 +6952,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             {decorTextLoading ? '⏳ در حال دریافت و ترجمه پیشنهادها از Tavily…' : '✦ دریافت پیشنهادهای توضیحات دکور از Tavily'}
           </button>
           {decorTextSuggestions.length ? <div className="mt-3 space-y-3">
-            <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>حداکثر ۴ پیشنهاد فارسی؛ فقط مواردی را که تأیید می‌کنید به توضیحات اضافه کنید.</div>
+            <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>حداکثر ۴ منبع متنی؛ موارد ترجمه‌نشده با متن اصلی مشخص‌اند و فقط موارد تأییدشده را اضافه کنید.</div>
             {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
               <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{item.title || ('منبع دکور ' + (index + 1).toLocaleString('fa-IR'))}</div>
+              {item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمه در دسترس نبود؛ متن اصلی منبع نمایش داده شده است.</div> : null}
               <p className="text-xs leading-7 whitespace-pre-wrap" style={{ color: 'rgba(240,253,244,0.82)' }}>{item.excerpt}</p>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
                 <button type="button" onClick={() => {
                   const block = [item.title, item.excerpt, 'منبع: ' + item.url].filter(Boolean).join('\n');
                   setForm((current) => ({ ...current, decorDescription: [String(current.decorDescription || '').trim(), block].filter(Boolean).join('\n\n') }));
-                  showToast('پیشنهاد فارسی به توضیحات دکور اضافه شد؛ برای ذخیره دائمی برنامه را ذخیره کنید.');
+                  showToast(item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' ? 'متن اصلی منبع به توضیحات دکور اضافه شد؛ برای ذخیره دائمی برنامه را ذخیره کنید.' : 'پیشنهاد فارسی به توضیحات دکور اضافه شد؛ برای ذخیره دائمی برنامه را ذخیره کنید.');
                 }} className="rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>افزودن به توضیحات دکور</button>
               </div>
             </div>)}
