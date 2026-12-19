@@ -2737,7 +2737,7 @@ export async function POST(request: NextRequest) {
         let excerpt = originalExcerpt;
         let translationStatus = 'unavailable';
         const textToTranslate = [title, originalExcerpt].filter(Boolean).join('\n');
-        if (textToTranslate && !/[\u0600-\u06FF]/.test(textToTranslate)) {
+        if (originalExcerpt && !/[\u0600-\u06FF]/.test(originalExcerpt)) {
           try {
             const translated = await translateWithGoogle(textToTranslate);
             if (translated && /[\u0600-\u06FF]/.test(translated) && !containsCjkText(translated)) {
