@@ -76,6 +76,7 @@ interface TalkShow {
   lighting: string;
   summary: string;
   decorSummary?: string;
+  decorDescription?: string;
   descriptionFa: string;
   format?: string;
   operationalCapacity?: string;
@@ -5049,6 +5050,12 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
               <p dir="rtl" style={{ color: 'rgba(255,255,255,0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap' }}>{normalizePersianDisplay(show.decorSummary)}</p>
             </div>
           )}
+          {show.decorDescription?.trim() && (
+            <div className="mt-4 p-4 rounded-xl" style={{ background: `${thumb.accent}06`, border: `1px solid ${thumb.accent}18` }}>
+              <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</h4>
+              <p dir="rtl" style={{ color: 'rgba(255,255,255,0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap' }}>{normalizePersianDisplay(show.decorDescription)}</p>
+            </div>
+          )}
 
           {/* Tags section — user-defined tags + detected Islamic countries */}
           {((show.tags && show.tags.length > 0) || countries.length > 0 || show.country) && (
@@ -5178,6 +5185,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       colors: '',
       lighting: '',
       summary: '',
+      decorSummary: '',
+      decorDescription: '',
       descriptionFa: '',
       operationalCapacity: '',
       releaseYear: '',
@@ -5251,14 +5260,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     name: 'نام برنامه', category: 'دسته‌بندی', source: 'شبکه پخش', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
     topicTags: 'موضوع‌ها',
     style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
-    colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
-    descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
+    colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه محتوایی برنامه', decorSummary: 'خلاصه دکور', decorDescription: 'توضیحات تفصیلی دکور',
+    descriptionFa: 'درباره برنامه', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
     imdb: 'IMDb', wikipedia: 'ویکی‌پدیا', socialPost: 'متن انتشار', images: 'تصاویر',
     programImages: 'تصاویر برنامه', videos: 'ویدئوها', tags: 'برچسب‌ها', isFilm: 'نوع اثر',
     country: 'کشور', decorIncluded: 'دارای دکور',
   };
   const completenessFields: Array<[keyof TalkShow, string]> = [
-    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه محتوایی برنامه'], ['decorSummary', 'خلاصه دکور'], ['descriptionFa', 'درباره برنامه'],
+    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه محتوایی برنامه'], ['decorSummary', 'خلاصه دکور'], ['decorDescription', 'توضیحات دکور'], ['descriptionFa', 'درباره برنامه'],
     ['style', 'سبک'], ['colors', 'رنگ‌آمیزی'], ['layout', 'چیدمان'], ['source', 'منبع اطلاعات'],
   ];
   const missingCompletenessFields = completenessFields.filter(([key]) => !String(form[key] ?? '').trim());
@@ -5621,7 +5630,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const researchFacts = (info.research as any)?.facts || {};
       if (!updated.source && researchFacts.tvmazeNetwork) updated.source = normalizePersianDisplay(String(researchFacts.tvmazeNetwork));
       if (!updated.country && (researchFacts.tvmazeCountry || researchFacts.wikidataCountry)) updated.country = normalizePersianDisplay(String(researchFacts.tvmazeCountry || researchFacts.wikidataCountry));
-      if (!updated.summary && (researchFacts.wikipediaExtract || researchFacts.wikidataDescription)) updated.summary = normalizePersianDisplay(String(researchFacts.wikipediaExtract || researchFacts.wikidataDescription));
+      if (!updated.summary && researchFacts.wikipediaExtract && String(researchFacts.wikipediaExtract).trim().length > 120 && normalizeComparableText(researchFacts.wikipediaExtract) !== normalizeComparableText(updated.descriptionFa || '')) updated.summary = normalizePersianDisplay(String(researchFacts.wikipediaExtract));
       if (!updated.runtime && researchFacts.tvmazeRuntime) updated.runtime = String(researchFacts.tvmazeRuntime).trim();
       if (!updated.broadcastStatus && researchFacts.tvmazeStatus) updated.broadcastStatus = String(researchFacts.tvmazeStatus).trim();
       if (!updated.releaseYear && researchFacts.tvmazeYearRange) updated.releaseYear = String(researchFacts.tvmazeYearRange).trim();
@@ -5924,6 +5933,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         lighting: form.lighting || '',
         colors: form.colors || '',
         decorSummary: form.decorSummary || '',
+        decorDescription: form.decorDescription || '',
       };
       const decorSearchContext = {
         titleAliases: [String(form.name || '').trim()].filter(Boolean),
@@ -6291,7 +6301,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const approveProgramAnalysis = () => {
     if (!programAnalysisPreview?.fullText.trim()) return;
-    setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }));
+    const decorDetailText = [programAnalysisPreview.productionAssessment || '', ...(programAnalysisPreview.sources || []).length ? ['منابع بررسی‌شده:', ...programAnalysisPreview.sources.map((item: any) => (item.title || 'منبع') + (item.url ? '\n' + item.url : ''))] : []].filter(Boolean).join('\n\n');
+    setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText, decorDescription: String(current.decorDescription || '').trim() ? current.decorDescription : decorDetailText }));
     setProgramAnalysisPreview(null);
     showToast('گزارش تحلیل دکور ثبت شد؛ هیچ‌کدام از اطلاعات محتوایی برنامه تغییر نکرد. برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
   };
@@ -6747,7 +6758,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         <div>
-          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصه دکور</label>
+          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصه دکور</label>          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</label>
+          <textarea value={form.decorDescription || ''} onChange={(e) => setForm({ ...form, decorDescription: e.target.value })} placeholder="گزارش مستند طراحی صحنه، ویژگی‌های دکور، روند تغییرات و جزئیات منابع..." rows={7} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.96)', color: '#17352c', direction: 'rtl', lineHeight: 1.9 }} />
+
           <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} placeholder="توصیف مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
         </div>
         <FormField label="عناصر دکور" value={form.elements || ''} onChange={v => setForm({ ...form, elements: v })} placeholder="مثلاً: plants, screens/monitors" />
@@ -6835,8 +6848,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           onMoveToProgramGallery={(imageReference) => {
             const current = form.programImages || [];
             if (current.includes(imageReference)) return true;
-            if (current.length >= 8) {
-              showToast('گالری تصاویر برنامه پر است؛ ابتدا یک تصویر را حذف کنید.');
+            if (current.length >= 9) {
+              showToast('گالری تصاویر برنامه پر است؛ کاور فعلی و حداکثر ۸ تصویر افزوده‌شده نگهداری می‌شوند.');
               return false;
             }
             setForm((prev) => ({ ...prev, programImages: [...(prev.programImages || []), imageReference] }));
@@ -6847,7 +6860,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             name: prev.name || info.title || '',
             format: prev.format || info.format || '',
             descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
-            summary: prev.summary || normalizePersianDisplay(info.summary || (info.description || '').slice(0, 200)),
+            summary: prev.summary || normalizePersianDisplay(info.summary || ''),
             country: prev.country || info.country || '',
             releaseYear: prev.releaseYear || info.year || '',
             runtime: prev.runtime || info.duration || '',
@@ -11014,7 +11027,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
                           ['کشور', show.country || ''], ['ساختار برنامه', show.format || ''], ['منبع', show.source || ''], ['اندازه', show.size || ''],
                           ['تماشاگر', show.viewers || ''], ['سبک', show.style || ''], ['جلوه‌ها', show.effects || ''], ['چیدمان', show.layout || ''],
                           ['عناصر', show.elements || ''], ['مصالح', show.materials || ''], ['رنگ‌ها', show.colors || ''], ['نورپردازی', show.lighting || ''],
-                          ['ظرفیت بهره‌برداری', show.operationalCapacity || ''], ['خلاصه / توضیحات دکور', show.summary || ''], ['توضیحات فارسی', show.descriptionFa || ''],
+                          ['ظرفیت بهره‌برداری', show.operationalCapacity || ''], ['خلاصه محتوایی برنامه', show.summary || ''], ['خلاصه دکور', show.decorSummary || ''], ['توضیحات دکور', show.decorDescription || ''], ['درباره برنامه', show.descriptionFa || ''],
                           ['برچسب‌ها', (show.tags || []).join('، ')], ['لینک یوتیوب', show.youtube || ''], ['IMDb', show.imdb || ''], ['ویکی‌پدیا', show.wikipedia || ''],
                           ['متن انتشار', show.socialPost || ''],
                           ['ویدئوها', (show.videos || []).join(' | ')], ['فیلم', show.isFilm ? 'بله' : 'خیر'], ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
