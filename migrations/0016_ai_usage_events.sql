@@ -19,3 +19,11 @@ CREATE INDEX IF NOT EXISTS idx_ai_usage_events_day
 
 CREATE INDEX IF NOT EXISTS idx_ai_usage_events_actor_day
   ON ai_usage_events(user_id, day_utc);
+
+CREATE TABLE IF NOT EXISTS ai_usage_meta (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  tracking_started_at INTEGER NOT NULL
+);
+
+INSERT OR IGNORE INTO ai_usage_meta (id, tracking_started_at)
+VALUES (1, CAST(strftime('%s', 'now') AS INTEGER));
