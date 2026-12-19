@@ -120,7 +120,7 @@ async function analyzeDecorImages(
   try {
     const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
     savedVisionSettings = row?.setting_json ? JSON.parse(row.setting_json) : {};
-    const configuredProvider = savedVisionSettings?.decorProvider || savedVisionSettings?.visionProvider || 'qwen-workers-ai';
+    const configuredProvider = savedVisionSettings?.decorProvider || (['gemini', 'openai', 'qwen-workers-ai'].includes(savedVisionSettings?.visionProvider) ? savedVisionSettings.visionProvider : 'qwen-workers-ai');
     if (['deepseek', 'workers-ai', 'gemini', 'openai', 'qwen', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(configuredProvider)) visionProvider = configuredProvider;
     if (providerOverride) visionProvider = providerOverride;
   } catch { /* DeepSeek Vision remains the safe default */ }
