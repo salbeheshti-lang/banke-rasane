@@ -881,7 +881,7 @@ export async function POST(request: NextRequest) {
         const evidence = safeText(proposal.evidence, 700);
         const rationale = safeText(proposal.rationale, 900);
         const sourceIds: number[] = Array.isArray(proposal.sourceIds)
-          ? [...new Set<number>(proposal.sourceIds.map((value: unknown) => Number(value)).filter((value: number) => Number.isSafeInteger(value) && value >= 1 && value <= sourceCatalog.length))].slice(0, 5)
+          ? [...new Set<number>(proposal.sourceIds.map((value: unknown) => Number(value)).filter((value: number) => Number.isSafeInteger(value) && value >= 1 && value <= webResearchSources.length))].slice(0, 5)
           : [];
         const imageNumbers: number[] = Array.isArray(proposal.imageNumbers)
           ? [...new Set<number>(proposal.imageNumbers.map((value: unknown) => Number(value)).filter((value: number) => Number.isSafeInteger(value) && acceptedImageNumbers.has(value)))].slice(0, 4)
