@@ -132,6 +132,12 @@ async function analyzeDecorImages(
   const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey() : ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) ? '' : await getAiProviderKey(db, visionProvider);
   if (!['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) && !apiKey) {
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
+    if (savedVisionSettings.fallbackMode !== 'manual') {
+      const nextProvider = visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai' : 'moondream-workers-ai';
+      const fallback = await analyzeDecorImages(db, imageRefs, programName, referenceSources, nextProvider);
+      fallback.warnings = [...fallback.warnings, 'کلید مدل اصلی در تنظیمات موجود نبود؛ از مدل جایگزین استفاده شد.'];
+      return fallback;
+    }
     return { analyses, warnings: ['کلید API موتور تصویری ' + providerName + ' در تنظیمات ذخیره نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider };
   }
   if (visionProvider === 'qwen' && !String(savedVisionSettings.qwenEndpoint || '').trim()) {
@@ -269,7 +275,7 @@ async function analyzeDecorImages(
           imageNumber: item.imageNumber,
           imageReference: item.imageReference,
           evidenceOrigin,
-          description: 'تحلیل بصری ' + (evidenceOrigin === 'externally-documented' ? 'دارای تطبیق منبع' : 'تصویر گالری با انتساب بیرونی تأییدنشده') + ' برای «' + safeText(programName, 200) + '» با موتور ' + (visionProvider === 'workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + '؛ ' + provenanceNote + ': ' + description,
+          description: 'تحلیل بصری ' + (evidenceOrigin === 'externally-documented' ? 'دارای تطبیق منبع' : 'تصویر گالری با انتساب بیرونی تأییدنشده') + ' برای «' + safeText(programName, 200) + '» با موتور ' + (visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + '؛ ' + provenanceNote + ': ' + description,
         });
       }
     } catch (error) {
