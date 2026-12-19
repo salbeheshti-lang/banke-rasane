@@ -15,7 +15,7 @@ const handler = page.slice(handlerStart, handlerEnd);
 assert.doesNotMatch(page, /handleSmartAssistant|smartAssistantPreview|smartAssistantLoading|applySmartAssistantSuggestions/, 'the Add/Edit UI exposes one explicit analysis action');
 assert.ok(page.includes('onClick={handleProgramAnalysis}'), 'the decor analysis button invokes the unified analysis handler');
 assert.ok(page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور'), 'the action and preview are clearly labelled as decor-only');
-assert.ok(handler.includes('decor-only-qwen-v13'), 'the cache version invalidates all older programme-wide analysis results');
+assert.ok(handler.includes('decor-only-single-provider-v14'), 'the cache version invalidates all older programme-wide analysis results');
 assert.ok(handler.includes('sourceInfo: decorSourceInfo'), 'only filtered decor research sources are sent to the analysis endpoint');
 assert.ok(handler.includes("source?.topic === 'decor'"), 'the source bundle is restricted to direct decor-topic research');
 assert.ok(handler.includes('decorImageRefs: canAnalyzeDecor(form)'), 'the request includes actual decor-gallery image references');
