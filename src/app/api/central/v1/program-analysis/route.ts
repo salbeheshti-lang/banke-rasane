@@ -354,64 +354,6 @@ function normalizeCategoryLabel(value: unknown): string {
     .replace(/\s+/g, ' ').trim();
 }
 
-function resolveCanonicalCategoryProposal(
-  proposedValue: string,
-  options: Array<{ value: string; aliases: string[] }>,
-): string | null {
-  const proposed = normalizeCategoryLabel(proposedValue);
-  if (!proposed || !options.length) return null;
-  const exactMatchesByCanonical = new Map<string, (typeof options)[number]>();
-  for (const option of options) {
-    if ([option.value, ...option.aliases].some((candidate) => normalizeCategoryLabel(candidate) === proposed)) {
-      const canonical = normalizeCategoryLabel(option.value);
-      if (canonical) exactMatchesByCanonical.set(canonical, option);
-    }
-  }
-  const exactMatches = [...exactMatchesByCanonical.values()];
-  if (exactMatches.length === 1) return exactMatches[0].value;
-  if (exactMatches.length > 1) return null;
-
-  const hasRealitySignal = /\b(?:reality tv|reality television|reality show|reality series|reality competition)\b|ریلیتی|رئالیتی|واقع نما/.test(proposed);
-  const hasCompetitionSignal = /\b(?:competition|competitive|game show|contest|competition show)\b|مسابقه|رقابتی/.test(proposed);
-  // A hybrid reality-competition format is stored under the archive's more
-  // specific competition category; the legacy combined label is not a new
-  // selectable category.
-  if (hasRealitySignal && hasCompetitionSignal) {
-    const competition = options.filter((option) => normalizeCategoryLabel(option.value) === normalizeCategoryLabel('مسابقه'));
-    if (competition.length === 1) return competition[0].value;
-  }
-  const realityAliases = new Set([
-    'reality tv', 'reality television', 'reality show', 'reality series',
-    'ریلیتی شو', 'رئالیتی شو', 'برنامه رئالیتی', 'برنامه واقع نما',
-    'واقع نما',
-  ]);
-  if (realityAliases.has(proposed)) {
-    const target = normalizeCategoryLabel('رئالیتی‌شو');
-    const matches = options.filter((option) => normalizeCategoryLabel(option.value) === target);
-    return matches.length === 1 ? matches[0].value : null;
-  }
-  const competitionAliases = new Set(['competition', 'game show', 'contest', 'competition show', 'مسابقه تلویزیونی']);
-  if (competitionAliases.has(proposed)) {
-    const target = normalizeCategoryLabel('مسابقه');
-    const matches = options.filter((option) => normalizeCategoryLabel(option.value) === target);
-    return matches.length === 1 ? matches[0].value : null;
-  }
-  return null;
-}
-
-const DECOR_FIELD_LABELS: Record<(typeof DECOR_FIELDS)[number], string> = {
-  size: 'اندازهٔ استودیو',
-  viewers: 'وضعیت حضور تماشاگر',
-  style: 'سبک دکور',
-  effects: 'جلوه‌های صحنه',
-  lighting: 'نورپردازی',
-  materials: 'مواد و مصالح',
-  layout: 'چیدمان',
-  elements: 'عناصر دکور',
-  colors: 'رنگ‌ها',
-  decorSummary: 'خلاصه دکور',
-};
-
 function removeContradictedDecorAbsenceClaims(value: string, current: Record<string, unknown>): string {
   const presentFields = DECOR_FIELDS.filter((field) => safeText(current[field], 1600));
   if (!presentFields.length || !value) return value;
