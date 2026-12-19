@@ -952,6 +952,11 @@ export async function POST(request: NextRequest) {
           throw new Error('AI_WORKERS_AI_UNAVAILABLE');
         }
       }
+      if (result?.success === false) {
+        const resultErrors = JSON.stringify(result?.errors || []);
+        if (isWorkersAiQuotaError({ message: resultErrors })) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+        if (isWorkersAiRateLimitedError({ message: resultErrors })) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
+      }
       await recordCentralWorkersAiUsage(db, usageActor, actualWorkersModel, result?.usage, 'decor-report-synthesis');
       let content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if ((typeof content !== 'string' || !content.trim()) && fallbackMode === 'workers-ai' && actualWorkersModel !== WORKERS_AI_TEXT_MODEL) {
@@ -1004,6 +1009,11 @@ export async function POST(request: NextRequest) {
         });
         actualModel = WORKERS_AI_TEXT_MODEL;
         providerWarning = 'مدل تصویری Moondream پاسخ نداد؛ جمع‌بندی با Llama 3.3 70B انجام شد.';
+      }
+      if (result?.success === false) {
+        const resultErrors = JSON.stringify(result?.errors || []);
+        if (isWorkersAiQuotaError({ message: resultErrors })) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+        if (isWorkersAiRateLimitedError({ message: resultErrors })) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
       }
       await recordCentralWorkersAiUsage(db, usageActor, actualModel, result?.usage, 'decor-report-synthesis');
       let content = actualModel === VISION_MODEL
