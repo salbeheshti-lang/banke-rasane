@@ -2747,21 +2747,21 @@ export async function POST(request: NextRequest) {
         let title = String(item.title || 'منبع دکور').slice(0, 300);
         let excerpt = originalExcerpt;
         let translationStatus = 'unavailable';
-        const textToTranslate = [title, originalExcerpt].filter(Boolean).join('\\n');
-        if (originalExcerpt && !/[\\u0600-\\u06FF]/.test(originalExcerpt)) {
+        const textToTranslate = [title, originalExcerpt].filter(Boolean).join('\n');
+        if (originalExcerpt && !/[\u0600-\u06FF]/.test(originalExcerpt)) {
           try {
             const translated = await translateWithGoogle(textToTranslate);
-            if (translated && /[\\u0600-\\u06FF]/.test(translated) && !containsCjkText(translated)) {
-              const translatedParts = translated.split(/\\n+/).map((part: string) => part.trim()).filter(Boolean);
+            if (translated && /[\u0600-\u06FF]/.test(translated) && !containsCjkText(translated)) {
+              const translatedParts = translated.split(/\n+/).map((part: string) => part.trim()).filter(Boolean);
               if (translatedParts.length) {
                 title = translatedParts[0].slice(0, 300);
-                excerpt = translatedParts.slice(1).join('\\n').slice(0, 1800) || translatedParts[0].slice(0, 1800);
+                excerpt = translatedParts.slice(1).join('\n').slice(0, 1800) || translatedParts[0].slice(0, 1800);
                 translationStatus = 'translated';
               }
             }
           } catch { /* keep source excerpt; never fabricate a translation */ }
         } else if (originalExcerpt) translationStatus = 'already_persian';
-        if (!/[\\u0600-\\u06FF]/.test(excerpt)) continue;
+        if (!/[\u0600-\u06FF]/.test(excerpt)) continue;
         translatedSources.push({ title, url: item.url, excerpt, originalExcerpt, translationStatus, sourceType: 'tavily-decor-text', seasonLabel: '' });
       }
       const tavilyPreloaded = (tavilyImageSearch.items || []).map((item: any) => ({
