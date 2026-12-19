@@ -899,6 +899,8 @@ export async function POST(request: NextRequest) {
       if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
       let result: any;
       const selectedWorkersModel = selectedTextProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
+      let actualWorkersModel = selectedWorkersModel;
+      let providerWarning = '';
       try {
         result = await workersAI.binding.run(selectedWorkersModel, {
           messages: input.messages,
@@ -909,20 +911,37 @@ export async function POST(request: NextRequest) {
         });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
-        console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
-        if (isWorkersAiQuotaError(error)) {
-          throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+        console.error('[program-analysis] Cloudflare Workers AI primary text model failed', detail.slice(0, 240));
+        if (isWorkersAiQuotaError(error)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+        if (fallbackMode !== 'workers-ai') {
+          if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
+          throw new Error('AI_WORKERS_AI_UNAVAILABLE');
         }
-        if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
-        throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        // A technical/model-specific failure is not proof that the shared daily
+        // quota is exhausted. Try the designated text-capable fallback once.
+        try {
+          result = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, {
+            messages: input.messages, max_tokens: 4500, temperature: 0.1,
+            response_format: { type: 'json_object' },
+          });
+          actualWorkersModel = WORKERS_AI_TEXT_MODEL;
+          providerWarning = 'مدل اصلی Cloudflare پاسخ نداد؛ جمع‌بندی با مدل جایگزین Llama 3.3 70B انجام شد.';
+        } catch (fallbackError) {
+          const fallbackDetail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError || '');
+          console.error('[program-analysis] Cloudflare Llama text fallback failed', fallbackDetail.slice(0, 240));
+          if (isWorkersAiQuotaError(fallbackError)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+          if (/timeout|timed out|abort/i.test(fallbackDetail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
+          throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        }
       }
-      await recordCentralWorkersAiUsage(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
+      await recordCentralWorkersAiUsage(db, usageActor, actualWorkersModel, result?.usage, 'decor-report-synthesis');
       const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       modelExecution = {
-        result: { choices: [{ message: { content } }], model: selectedWorkersModel, usage: result?.usage || null },
-        provider: selectedTextProvider === 'qwen-workers-ai' ? 'cloudflare-workers-ai-qwen' : 'cloudflare-workers-ai-mistral',
-        model: selectedWorkersModel,
+        result: { choices: [{ message: { content } }], model: actualWorkersModel, usage: result?.usage || null },
+        provider: actualWorkersModel === WORKERS_AI_TEXT_MODEL ? 'cloudflare-workers-ai-fallback' : selectedTextProvider === 'qwen-workers-ai' ? 'cloudflare-workers-ai-qwen' : 'cloudflare-workers-ai-mistral',
+        model: actualWorkersModel,
+        ...(providerWarning ? { providerWarning } : {}),
       };
     } else if (selectedTextProvider === 'moondream-workers-ai') {
       const workersAI = getWorkersAI();
