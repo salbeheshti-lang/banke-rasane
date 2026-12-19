@@ -44,7 +44,8 @@ export async function recordCentralWorkersAiUsage(
     : null;
   const now = Math.floor(Date.now() / 1000);
   const dayUtc = new Date(now * 1000).toISOString().slice(0, 10);
-  await db.prepare(`INSERT INTO ai_usage_events
+  try {
+    await db.prepare(`INSERT INTO ai_usage_events
     (day_utc, user_id, username, role, operation, model, prompt_tokens, completion_tokens,
      total_tokens, estimated_neurons, usage_available, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -52,4 +53,7 @@ export async function recordCentralWorkersAiUsage(
       usageAvailable ? promptTokens : null, usageAvailable ? completionTokens : null,
       usageAvailable ? totalTokens : null, neurons, usageAvailable && rate ? 1 : 0, now)
     .run();
+  } catch (error) {
+    console.warn('[ai-usage] could not persist Workers AI usage', error instanceof Error ? error.message : 'unknown');
+  }
 }
