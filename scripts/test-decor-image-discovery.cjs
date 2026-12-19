@@ -17,6 +17,7 @@ assert.match(decorProvider, /include_domains: includeDomains/, 'decor Tavily mus
 assert.ok(decorProvider.includes("['instagram.com', 'facebook.com']"), 'the dedicated decor search must query Instagram and Facebook domains');
 assert.ok(route.includes('searchDecorResearchSources(db, manualQuery, socialQuery)'), 'manual decor search must call the dedicated Tavily provider');
 assert.ok(route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'public Instagram/Facebook pages may be inspected as decor sources');
+assert.ok(route.includes('isLowTrustDecorSourceHost(pageUrl.hostname) && !isPublicSocialPage'), 'decor research must allow public Instagram/Facebook publisher pages while retaining other low-trust filters');
 assert.match(page, /defaultDecorTerms = \['دکور',/, 'the standalone Persian word decor must be a default search term');
 
 

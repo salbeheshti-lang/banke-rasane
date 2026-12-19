@@ -1116,7 +1116,9 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
     result.diagnostics.publisherPagesInspected += 1;
     try {
       const pageUrl = new URL(candidate.url);
-      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) || isLowTrustDecorSourceHost(pageUrl.hostname)) {
+      const isPublicSocialPage = /(^|\.)instagram\.com$|(^|\.)facebook\.com$/.test(pageUrl.hostname.toLowerCase());
+      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) ||
+          (isLowTrustDecorSourceHost(pageUrl.hostname) && !isPublicSocialPage)) {
         result.diagnostics.rejectedLowTrust += 1;
         return null;
       }
