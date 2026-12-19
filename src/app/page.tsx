@@ -5807,25 +5807,43 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast('برای پژوهش وب‌محور، ابتدا نام برنامه را وارد کنید.');
         return;
       }
-      showToast('در حال جست‌وجوی منابع وب، فصل‌ها و تصاویر دکور…');
-      const discoveryResponse = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
-        method: 'POST',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({
-          showName: analysisCurrent.name,
-          mode: 'decorResearch',
-          isDecor: true,
-          decorSearchContext: { titleAliases: [analysisCurrent.name] },
-        }),
-      });
-      if (await confirmSessionExpiry(discoveryResponse)) return;
-      const discoveryData = await discoveryResponse.json().catch(() => ({}));
-      if (!discoveryResponse.ok || discoveryData.error) {
-        showToast(discoveryData.error || 'جست‌وجوی منابع وب برای دکور ناموفق بود.');
-        return;
+      let discoveryInfo: Record<string, any> | null = null;
+      let discoveryHash = 2166136261;
+      const discoveryFingerprint = 'decor-web-research-v1|' + analysisCurrent.name.normalize('NFKC').toLocaleLowerCase().trim();
+      for (let index = 0; index < discoveryFingerprint.length; index += 1) {
+        discoveryHash = Math.imul(discoveryHash ^ discoveryFingerprint.charCodeAt(index), 16777619);
       }
-      const discoveryInfo = discoveryData.info && typeof discoveryData.info === 'object' ? discoveryData.info : {};
+      const discoveryCacheKey = 'bankresaneh_decor_web_research_' + (discoveryHash >>> 0).toString(36);
+      try {
+        const cachedDiscovery = JSON.parse(localStorage.getItem(discoveryCacheKey) || 'null');
+        if (cachedDiscovery?.info && Number.isFinite(cachedDiscovery.savedAt) && Date.now() - cachedDiscovery.savedAt < 12 * 60 * 60 * 1000) {
+          discoveryInfo = cachedDiscovery.info;
+          showToast('منابع وبِ ذخیره‌شده بازیابی شدند؛ جست‌وجوی تکراری انجام نشد.');
+        }
+      } catch { /* Continue with a live web search when the local cache is unavailable. */ }
+      if (!discoveryInfo) {
+        showToast('در حال جست‌وجوی منابع وب، فصل‌ها و تصاویر دکور…');
+        const discoveryResponse = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({
+            showName: analysisCurrent.name,
+            mode: 'decorResearch',
+            isDecor: true,
+            decorSearchContext: { titleAliases: [analysisCurrent.name] },
+          }),
+        });
+        if (await confirmSessionExpiry(discoveryResponse)) return;
+        const discoveryData = await discoveryResponse.json().catch(() => ({}));
+        if (!discoveryResponse.ok || discoveryData.error) {
+          showToast(discoveryData.error || 'جست‌وجوی منابع وب برای دکور ناموفق بود.');
+          return;
+        }
+        discoveryInfo = discoveryData.info && typeof discoveryData.info === 'object' ? discoveryData.info : {};
+        try { localStorage.setItem(discoveryCacheKey, JSON.stringify({ savedAt: Date.now(), info: discoveryInfo })); }
+        catch { /* A full or disabled localStorage must not block analysis. */ }
+      }
       const webImages = Array.isArray(discoveryInfo.decorImages) ? discoveryInfo.decorImages.slice(0, 4) : [];
       const webResearch = discoveryInfo.decorResearch && typeof discoveryInfo.decorResearch === 'object'
         ? discoveryInfo.decorResearch : { sources: [] };
