@@ -35,6 +35,12 @@ assert.equal(writes.length, 2);
 assert.equal(writes[1].args[9], null);
 assert.equal(writes[1].args[10], 0);
 
+await recordCentralWorkersAiUsage(db, actor, '@cf/qwen/qwen3.8-27b', {
+  prompt_tokens: 1000, total_tokens: 1000,
+}, 'partial-token-usage');
+assert.equal(writes[2].args[9], null, 'a total-token-only response must not be presented as a zero-neuron inference');
+assert.equal(writes[2].args[10], 0);
+
 assert.match(route, /recordCentralWorkersAiUsage/);
 assert.match(route, /'decor-image-review'/);
 assert.match(route, /'decor-image-classification'/);
