@@ -30,6 +30,7 @@ function isWorkersAiQuotaError(error: unknown): boolean {
   const { status, detail } = getWorkersAiErrorDetail(error);
   return status === 402 || /\bHTTP(?:\/\d(?:\.\d)?)?\s*402\b|\bstatus(?:\s+code)?\s*[:=]?\s*402\b|\b402\b|(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)\s+(?:exceeded|reached)|(?:exceeded|exhausted|reached)\s+(?:the\s+)?(?:daily|monthly)?\s*(?:neuron|credit|usage)?\s*(?:quota|limit)|(?:quota|credit|neuron).{0,40}(?:exceeded|exhausted|insufficient)/i.test(detail);
 }
+// Stop sequential Cloudflare fallbacks only for an explicit shared daily limit; HTTP 429 is handled separately as request-rate limiting.
 function isWorkersAiRateLimitedError(error: unknown): boolean {
   const { status, detail } = getWorkersAiErrorDetail(error);
   return status === 429 || /\bHTTP(?:\/\d(?:\.\d)?)?\s*429\b|\bstatus(?:\s+code)?\s*[:=]?\s*429\b|\b429\b|rate[- ]limit(?:ed|ing)?|too many requests/i.test(detail);
