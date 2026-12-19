@@ -299,7 +299,7 @@ async function analyzeDecorImages(
           continue;
         }
         const evidenceOrigin = 'web-visual' as const;
-        warnings.push('تعلق تصویر به این برنامه از منبع بیرونی مستقل تأیید نشده است؛ پیشنهادها فقط توصیف ویژگی‌های قابل مشاهده تصویر هستند.');
+        warnings.push(item.seasonLabel ? 'تصویر وب از صفحه‌ای مرتبط با عنوان برنامه و با برچسب ' + item.seasonLabel + ' انتخاب شده است؛ ویژگی‌های بصری فقط از خود تصویر استخراج شده‌اند.' : 'تصویر وب از صفحه‌ای مرتبط با عنوان برنامه انتخاب شده است؛ انتساب آن به فصل مشخص مستقلاً تأیید نشد. ویژگی‌های بصری فقط از خود تصویر استخراج شده‌اند.');
         analyses.push({
           imageNumber: item.imageNumber,
           imageReference: item.imageReference,
