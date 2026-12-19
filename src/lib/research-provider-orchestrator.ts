@@ -187,7 +187,7 @@ export type TavilyUsageScope = {
  * Read-only Tavily usage endpoint. This endpoint reports the current billing
  * cycle without consuming search credits. Never returns or logs API keys.
  */
-export async function getTavilyUsageSnapshot(): Promise<{ general: TavilyUsageScope; decor: TavilyUsageScope; checkedAt: string }> {
+export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ general: TavilyUsageScope; decor: TavilyUsageScope; localDaily: { general: { used: number; limit: number; remaining: number }; decor: { used: number; limit: number; remaining: number } }; checkedAt: string }> {
   const env = getResearchEnv();
   const generalKey = readKey(env, ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
   const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
@@ -227,7 +227,29 @@ export async function getTavilyUsageSnapshot(): Promise<{ general: TavilyUsageSc
     }
   };
   const [general, decor] = await Promise.all([readOne(generalKey), readOne(decorKey)]);
-  return { general, decor, checkedAt: new Date().toISOString() };
+  let dailyGeneralUsed = 0;
+  let dailyDecorUsed = 0;
+  if (db) {
+    try {
+      await ensureResearchTables(db);
+      const today = new Date().toISOString().slice(0, 10);
+      const result = await db.prepare("SELECT provider, request_count FROM research_provider_usage WHERE usage_day = ? AND provider IN ('tavily', 'tavily_decor')").bind(today).all<{ provider: string; request_count: number }>();
+      for (const row of result.results || []) {
+        if (row.provider === 'tavily') dailyGeneralUsed = Number(row.request_count || 0);
+        if (row.provider === 'tavily_decor') dailyDecorUsed = Number(row.request_count || 0);
+      }
+    } catch { /* monthly provider usage remains available even if local daily stats cannot be read */ }
+  }
+  const generalLimit = PROVIDER_LIMITS.tavily;
+  const decorLimit = PROVIDER_LIMITS.tavily_decor;
+  return {
+    general, decor,
+    localDaily: {
+      general: { used: dailyGeneralUsed, limit: generalLimit, remaining: Math.max(0, generalLimit - dailyGeneralUsed) },
+      decor: { used: dailyDecorUsed, limit: decorLimit, remaining: Math.max(0, decorLimit - dailyDecorUsed) },
+    },
+    checkedAt: new Date().toISOString(),
+  };
 }
 
 export async function searchDecorResearchSources(
