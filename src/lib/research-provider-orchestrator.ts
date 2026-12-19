@@ -233,7 +233,7 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
     try {
       await ensureResearchTables(db);
       const today = new Date().toISOString().slice(0, 10);
-      const result = await db.prepare("SELECT provider, request_count FROM research_provider_usage WHERE usage_day = ? AND provider IN ('tavily', 'tavily_decor')").bind(today).all<{ provider: string; request_count: number }>();
+      const result = await db.prepare("SELECT provider, request_count FROM research_provider_usage WHERE usage_day = ? AND provider IN ('tavily', 'tavily_decor')").bind(today).all() as { results?: Array<{ provider: string; request_count: number }> };
       for (const row of result.results || []) {
         if (row.provider === 'tavily') dailyGeneralUsed = Number(row.request_count || 0);
         if (row.provider === 'tavily_decor') dailyDecorUsed = Number(row.request_count || 0);
