@@ -51,6 +51,7 @@ assert.match(providerTestRoute, /'ai-provider-connection-test'/);
 assert.match(quotaRoute, /user\.role !== 'manager' && user\.role !== 'admin'/);
 assert.match(quotaRoute, /FROM ai_usage_events WHERE day_utc = \?/);
 assert.match(quotaRoute, /remainingIsUpperBound/);
+assert.match(quotaRoute, /bankresaneh-workers-ai-only/, 'the endpoint must disclose its app-only measurement scope');
 assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_events/);
 assert.match(migration, /idx_ai_usage_events_day/);
 assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_meta/);
