@@ -235,7 +235,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
     const payload = await response.json() as { result?: unknown; success?: boolean; errors?: unknown[] };
     if (payload.success === false) {
       const details = JSON.stringify(payload.errors || []);
-      if (isWorkersAiQuotaError(error)) throw new Error('AI_QUOTA_EXCEEDED');
+      if (isWorkersAiQuotaError({ message: details })) throw new Error('AI_QUOTA_EXCEEDED');
       throw new Error('AI_PROVIDER_REQUEST_FAILED');
     }
     result = payload.result;
