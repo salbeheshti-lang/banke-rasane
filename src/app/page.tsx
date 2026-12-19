@@ -7159,7 +7159,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ action: 'classify-image', imageReference, showName, category, sourceContext }),
+        body: JSON.stringify({ action: 'classify-image', imageReference, showName }),
         cache: 'no-store',
       });
       if (await confirmSessionExpiry(response)) return;
