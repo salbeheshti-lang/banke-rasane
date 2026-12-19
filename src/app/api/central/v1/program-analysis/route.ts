@@ -74,9 +74,9 @@ async function analyzeDecorImages(
   imageRefs: string[],
   programName: string,
   providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai',
-): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' | 'externally-documented' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
+): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
-  const analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' | 'externally-documented' }> = [];
+  const analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' }> = [];
   const warnings: string[] = [];
   let usage: any = null;
   let modelCalls = 0;
@@ -147,7 +147,7 @@ async function analyzeDecorImages(
       'تصویر را فقط از روی پیکسل‌های قابل مشاهده تحلیل کن؛ هیچ متن، خلاصه، ژانر، توضیح برنامه یا منبع بیرونی را برای استنباط ویژگی‌های دکور به کار نبر.',
       'تصاویر بعد از این متن به ترتیب شماره‌گذاری شده‌اند. برای هر تصویر دقیقاً یک رکورد در آرایه images بساز و imageNumber را مطابق شماره اعلام‌شده نگه دار.',
       'اگر تصویر به‌وضوح فضای فیزیکی دکور، استودیو، صحنه یا لوکیشن داخلی را نشان می‌دهد، classification=decor و confidence=high انتخاب کن. گالری بودن تصویر فقط اجازه توصیف ویژگی‌های بصری قابل مشاهده را می‌دهد؛ درباره هویت، محتوا یا تعلق تاریخی تصویر به برنامه هیچ استنباطی نکن.',
-      'اگر تصویر صرفاً بازیگر/شرکت‌کننده، صحنه مأموریت یا رویداد، پوستر، لوگو یا عکس قسمت را نشان می‌دهد و فضای دکور قابل مشاهده‌ای ندارد، آن را decor تأیید نکن؛ classification را به‌ترتیب event/person/poster/unknown قرار بده. یک اتاق یا فضای عمومی را فقط به‌دلیل نداشتن منبع بیرونی رد نکن؛ ویژگی‌های بصری آن را توصیف کن و تعلقش به برنامه را تأییدنشده نگه دار.',
+      'اگر تصویر صرفاً بازیگر/شرکت‌کننده، صحنه مأموریت یا رویداد، پوستر، لوگو یا عکس قسمت را نشان می‌دهد و فضای دکور قابل مشاهده‌ای ندارد، آن را decor تأیید نکن؛ classification را به‌ترتیب event/person/poster/unknown قرار بده. یک اتاق یا فضای عمومی را فقط وقتی دکور تشخیص بده که نشانه‌های بصری کافی از فضای صحنه داشته باشد.',
       'در description فقط واقعیت‌های قابل مشاهده را شرح بده: نوع فضا، چیدمان، مبلمان، عناصر، رنگ، نور و بافت. جنس دقیق، ابعاد، تعداد صندلی، ظرفیت، هزینه، تجهیزات خارج از قاب و جزئیات نامرئی را حدس نزن. مشاهده مستقیم و برداشت احتمالی را جدا کن.',
       'خروجی فقط JSON معتبر با این ساختار باشد: {"images":[{"imageNumber":1,"classification":"decor|event|person|poster|unknown","confidence":"high|medium|low","description":"Persian visual analysis"}]}. هیچ متن بیرون JSON ننویس.',
     ].join('\n\n');
@@ -821,7 +821,7 @@ export async function POST(request: NextRequest) {
     ));
     const registeredDecorSummary = '';
     const visualEvidenceNote = decorImageAssessments.length
-      ? 'تصاویر شاهد برای ارزیابی دکور: ' + decorImageAssessments.map((item: any) => 'شماره ' + item.imageNumber + (item.evidenceOrigin === 'externally-documented' ? ' (دارای تطبیق منبع مستند)' : ' (تصویر گالری؛ ویژگی‌های بصری تحلیل شده‌اند اما تعلق به برنامه مستقلاً تأیید نشده است)')).join('، ') + '.'
+      ? 'تصاویر شاهد برای ارزیابی دکور: ' + decorImageAssessments.map((item: any) => 'شماره ' + item.imageNumber + ' (تصویر گالری؛ ویژگی‌های بصری تحلیل شده‌اند اما تعلق به برنامه مستقلاً تأیید نشده است)').join('، ') + '.'
       : '';
     const productionAssessment = [registeredDecorSummary, visualEvidenceNote, modelProductionAssessment].filter(Boolean).join('\n\n');
     // The assistant is a field-completion tool only; free-form programme recommendations are intentionally disabled.
