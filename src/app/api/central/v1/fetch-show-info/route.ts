@@ -778,6 +778,15 @@ function cleanDuckDuckGoText(value: string): string {
   return decodeHtml(value.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 1200);
 }
 
+function isLowTrustDecorSourceHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^www\./, '');
+  return [
+    'pinterest.com', 'instagram.com', 'facebook.com', 'tiktok.com', 'twitter.com', 'x.com',
+    'reddit.com', 'tumblr.com', 'imgur.com', 'fandom.com', 'youtube.com',
+    'gettyimages.com', 'shutterstock.com', 'alamy.com', 'istockphoto.com', 'adobestock.com',
+  ].some(domain => host === domain || host.endsWith('.' + domain));
+}
+
 async function fetchDecorImage(title: string, expectedImdbId = '', searchContext: Record<string, any> = {}): Promise<(DecorImageCandidate & { images: DecorImageCandidate[] }) | null> {
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
@@ -824,6 +833,9 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   let inspectedImageSourcePages = 0;
   const addCandidate = (candidate: DecorImageCandidate | null) => {
     if (!candidate || candidates.length >= maxCandidates || seen.has(candidate.url)) return;
+    if (fastMode) {
+      try { if (isLowTrustDecorSourceHost(new URL(candidate.sourceUrl).hostname)) return; } catch { return; }
+    }
     seen.add(candidate.url);
     candidates.push(candidate);
   };
@@ -1329,7 +1341,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
   const pages = await Promise.all(rssItems.slice(0, 8).map(async candidate => {
     try {
       const pageUrl = new URL(candidate.url);
-      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return null;
+      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) || isLowTrustDecorSourceHost(pageUrl.hostname)) return null;
       const response = await fetch(pageUrl.href, {
         headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
         signal: AbortSignal.timeout(6000),
