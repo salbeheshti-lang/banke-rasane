@@ -5845,9 +5845,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         try { localStorage.setItem(discoveryCacheKey, JSON.stringify({ savedAt: Date.now(), info: discoveryInfo })); }
         catch { /* A full or disabled localStorage must not block analysis. */ }
       }
-      const webImages = Array.isArray(discoveryInfo.decorImages) ? discoveryInfo.decorImages.slice(0, 3) : [];
-      const webResearch = discoveryInfo.decorResearch && typeof discoveryInfo.decorResearch === 'object'
-        ? discoveryInfo.decorResearch : { sources: [] };
+      const resolvedDiscoveryInfo = discoveryInfo || {};
+      const webImages = Array.isArray(resolvedDiscoveryInfo.decorImages) ? resolvedDiscoveryInfo.decorImages.slice(0, 3) : [];
+      const webResearch = resolvedDiscoveryInfo.decorResearch && typeof resolvedDiscoveryInfo.decorResearch === 'object'
+        ? resolvedDiscoveryInfo.decorResearch : { sources: [] };
       if (!webImages.length && !(Array.isArray(webResearch.sources) && webResearch.sources.length)) {
         showToast('منبع معتبر یا تصویر مرتبطی از وب پیدا نشد؛ اطلاعات برنامه بدون تغییر ماند.');
         return;
