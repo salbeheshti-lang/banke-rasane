@@ -57,7 +57,7 @@ export async function GET(request: Request) {
       estimatedUsedNeurons: Number(used.toFixed(3)),
       estimatedRemainingNeurons: Number(Math.max(0, DAILY_APP_BUDGET_NEURONS - used).toFixed(3)),
       unmeteredCalls,
-      remainingIsUpperBound: unmeteredCalls > 0,
+      remainingIsUpperBound: true,
       models: (modelRows.results || []).map(row => ({
         model: row.model,
         inferenceCount: Number(row.inference_count || 0),
