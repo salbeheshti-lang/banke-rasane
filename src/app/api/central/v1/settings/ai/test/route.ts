@@ -17,6 +17,25 @@ export async function POST(request: Request) {
   let body: any;
   try { body = await request.json(); } catch { return NextResponse.json({ error: 'درخواست نامعتبر است' }, { status: 400 }); }
   const provider = body?.provider;
+  if (provider === 'moondream-workers-ai' || provider === 'mistral-workers-ai') {
+    try {
+      const env = getCloudflareContext().env as Record<string, any>;
+      if (!env.AI || typeof env.AI.run !== 'function') return NextResponse.json({ ok: false, error: 'اتصال Cloudflare Workers AI در این Worker فعال نیست.' }, { status: 503 });
+      const testImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=';
+      const model = provider === 'moondream-workers-ai' ? '@cf/moondream/moondream3.1-9B-A2B' : '@cf/mistralai/mistral-small-3.1-24b-instruct';
+      const result = provider === 'moondream-workers-ai'
+        ? await env.AI.run(model, { task: 'query', image: testImage, question: 'فقط JSON معتبر با کلید ok و مقدار true برگردان.', reasoning: false, max_tokens: 128, temperature: 0 })
+        : await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: 'فقط JSON معتبر با کلید ok و مقدار true برگردان.' }, { type: 'image_url', image_url: { url: testImage } }] }], max_tokens: 128, temperature: 0 });
+      const responseText = typeof result?.answer === 'string' ? result.answer : typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
+      let parsed: any = null;
+      try { parsed = JSON.parse(String(responseText || '').replace(/^\s*\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}\s*$/, '')); } catch {}
+      if (parsed?.ok !== true) throw new Error('DECOR_FALLBACK_TEST_INVALID');
+      return NextResponse.json({ ok: true, provider, model, vision: true }, { headers: { 'Cache-Control': 'no-store, private' } });
+    } catch (error) {
+      console.error('[ai-settings] decor fallback test failed', provider, error instanceof Error ? error.message.slice(0, 160) : 'unknown');
+      return NextResponse.json({ ok: false, error: 'آزمون مدل جایگزین ناموفق بود؛ سهمیه روزانه Cloudflare یا دسترسی مدل را بررسی کنید.' }, { status: 502 });
+    }
+  }
   if (provider === 'qwen-workers-ai') {
     try {
       const env = getCloudflareContext().env as Record<string, any>;
