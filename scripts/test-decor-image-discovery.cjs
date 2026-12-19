@@ -37,7 +37,7 @@ assert.ok(route.includes(String.raw`match(/\btt\d+\b/i)`), 'IMDb URLs must be pa
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
 assert.match(discovery, /matchesProgrammeTitle\(titleText \+ ' ' \+ description\)/, 'Commons matching must tolerate edition and region suffixes');
 assert.match(discovery, /const titleMatched = matchesProgrammeTitle\(evidenceText\)/, 'publisher-page evidence uses the shared tolerant title matcher');
-assert.match(discovery, /candidateType: posterLike \\? 'poster' : 'decor'/, 'poster artwork is retained as a separately labelled review candidate');
+assert.match(discovery, /candidateType: posterLike \? 'poster' : 'decor'/, 'poster artwork is retained as a separately labelled review candidate');
 assert.match(discovery, /logoLike/, 'logo-only results must still be rejected');
 assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as evidence when available');
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
@@ -199,7 +199,7 @@ assert.match(page, /imageKind === 'decor'/, 'manual decor import must remain sep
 
 
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
-assert.match(discovery, /candidateType: posterLike \\? 'poster' : 'decor'/, 'poster artwork is retained as a separately labelled review candidate');
+assert.match(discovery, /candidateType: posterLike \? 'poster' : 'decor'/, 'poster artwork is retained as a separately labelled review candidate');
 assert.match(discovery, /logoLike/, 'logo-only results must still be rejected');
 assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as evidence when available');
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
