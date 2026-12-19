@@ -11485,7 +11485,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) throw new Error(data.error || 'آزمون اتصال ناموفق بود');
-      showToast('آزمون تصویری ' + (provider === 'gemini' ? 'Gemini' : provider === 'openai' ? 'OpenAI' : provider === 'qwen-workers-ai' ? 'Qwen روی Cloudflare' : 'Qwen') + ' موفق بود؛ مدل ' + data.model + ' تصویر را دریافت و پاسخ داد.');
+      showToast('آزمون تصویری ' + (provider === 'gemini' ? 'Gemini' : provider === 'openai' ? 'OpenAI' : provider === 'moondream-workers-ai' ? 'Moondream' : provider === 'mistral-workers-ai' ? 'Mistral' : provider === 'qwen-workers-ai' ? 'Qwen روی Cloudflare' : 'Qwen') + ' موفق بود؛ مدل ' + data.model + ' تصویر را دریافت و پاسخ داد.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'آزمون اتصال ناموفق بود');
     } finally { setSaving(false); }
