@@ -6757,12 +6757,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           />
         </div>
 
-        <div>
-          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصه دکور</label>
-          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</label>
+        <div className="space-y-2">
+          <label className="text-sm font-bold block" style={{ color: '#f0fdf4' }}>خلاصه دکور</label>
+          <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} placeholder="خلاصهٔ مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
+          <label className="text-sm font-bold block pt-2" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</label>
           <textarea value={form.decorDescription || ''} onChange={(e) => setForm({ ...form, decorDescription: e.target.value })} placeholder="گزارش مستند طراحی صحنه، ویژگی‌های دکور، روند تغییرات و جزئیات منابع..." rows={7} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.96)', color: '#17352c', direction: 'rtl', lineHeight: 1.9 }} />
-
-          <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} placeholder="توصیف مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
         </div>
         <FormField label="عناصر دکور" value={form.elements || ''} onChange={v => setForm({ ...form, elements: v })} placeholder="مثلاً: plants, screens/monitors" />
         <FormField label="مواد و مصالح دکور" value={form.materials || ''} onChange={v => setForm({ ...form, materials: v })} placeholder="مثلاً: چوب، سنگ، فلز، مخمل" />
