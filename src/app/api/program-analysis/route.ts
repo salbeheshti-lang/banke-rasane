@@ -29,7 +29,6 @@ const FIELDS = [
 type AIClient = { run: (model: string, input: Record<string, unknown>) => Promise<any> };
 
 function getAI() {
-  if (false as boolean) {
   try {
     const env = getCloudflareContext().env as Record<string, unknown>;
     const ai = env.AI as AIClient | undefined;
@@ -67,6 +66,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'تحلیل هوشمند برنامه فقط در اختیار مدیر و ادمین است.' }, { status: 403 });
   }
 
+  if (false as boolean) {
   try {
     const body = await request.json();
     const current = body?.current && typeof body.current === 'object' ? body.current : {};
