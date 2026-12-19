@@ -47,9 +47,17 @@ export async function GET(request: Request) {
 
   const avgSynthesis = analysisCosts?.avg_synthesis_neurons == null ? null : Number(analysisCosts.avg_synthesis_neurons);
   const avgImageReview = analysisCosts?.avg_image_review_neurons == null ? null : Number(analysisCosts.avg_image_review_neurons);
-  const estimatedNeuronsPerFullAnalysis = avgSynthesis !== null && avgImageReview !== null
-    ? Number((avgSynthesis + avgImageReview * 3).toFixed(3))
+  const synthesisSamples = Number(analysisCosts?.synthesis_samples || 0);
+  const imageReviewSamples = Number(analysisCosts?.image_review_samples || 0);
+  const hasAnalysisCostSamples = synthesisSamples > 0 || imageReviewSamples > 0;
+  const estimatedNeuronsPerFullAnalysis = hasAnalysisCostSamples
+    ? Number(((avgSynthesis ?? 0) + (avgImageReview ?? 0) * 3).toFixed(3))
     : null;
+  const analysisAssumption = synthesisSamples > 0 && imageReviewSamples > 0
+    ? 'three image reviews plus one Workers AI text synthesis'
+    : imageReviewSamples > 0
+      ? 'three image reviews; text synthesis is not metered by Workers AI'
+      : 'one Workers AI text synthesis; no image review sample';
 
   const modelRows = await db.prepare(`SELECT model, COUNT(*) AS inference_count,
       COALESCE(SUM(total_tokens), 0) AS total_tokens,
@@ -79,9 +87,9 @@ export async function GET(request: Request) {
       unmeteredCalls,
       remainingIsUpperBound: true,
       analysisEstimate: {
-        assumption: 'three image reviews plus one text synthesis',
-        synthesisSamples: Number(analysisCosts?.synthesis_samples || 0),
-        imageReviewSamples: Number(analysisCosts?.image_review_samples || 0),
+        assumption: analysisAssumption,
+        synthesisSamples,
+        imageReviewSamples,
         estimatedNeuronsPerFullAnalysis,
         estimatedRemainingFullAnalyses: unmeteredCalls === 0 && estimatedNeuronsPerFullAnalysis && estimatedNeuronsPerFullAnalysis > 0
           ? Math.floor(Math.max(0, DAILY_APP_BUDGET_NEURONS - used) / estimatedNeuronsPerFullAnalysis)
