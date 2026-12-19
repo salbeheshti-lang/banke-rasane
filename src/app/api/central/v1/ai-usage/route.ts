@@ -33,6 +33,24 @@ export async function GET(request: Request) {
       total_tokens: number; estimated_neurons: number; unmetered_calls: number;
     }>();
 
+  const analysisCosts = await db.prepare(`SELECT
+      COUNT(CASE WHEN operation IN ('decor-report-synthesis', 'decor-report-synthesis-fallback') AND usage_available = 1 THEN 1 END) AS synthesis_samples,
+      AVG(CASE WHEN operation IN ('decor-report-synthesis', 'decor-report-synthesis-fallback') AND usage_available = 1 THEN estimated_neurons END) AS avg_synthesis_neurons,
+      COUNT(CASE WHEN operation = 'decor-image-review' AND usage_available = 1 THEN 1 END) AS image_review_samples,
+      AVG(CASE WHEN operation = 'decor-image-review' AND usage_available = 1 THEN estimated_neurons END) AS avg_image_review_neurons
+    FROM ai_usage_events WHERE day_utc = ?`)
+    .bind(dayUtc)
+    .first<{
+      synthesis_samples: number; avg_synthesis_neurons: number | null;
+      image_review_samples: number; avg_image_review_neurons: number | null;
+    }>();
+
+  const avgSynthesis = analysisCosts?.avg_synthesis_neurons == null ? null : Number(analysisCosts.avg_synthesis_neurons);
+  const avgImageReview = analysisCosts?.avg_image_review_neurons == null ? null : Number(analysisCosts.avg_image_review_neurons);
+  const estimatedNeuronsPerFullAnalysis = avgSynthesis !== null && avgImageReview !== null
+    ? Number((avgSynthesis + avgImageReview * 3).toFixed(3))
+    : null;
+
   const modelRows = await db.prepare(`SELECT model, COUNT(*) AS inference_count,
       COALESCE(SUM(total_tokens), 0) AS total_tokens,
       COALESCE(SUM(estimated_neurons), 0) AS estimated_neurons,
@@ -60,6 +78,15 @@ export async function GET(request: Request) {
       estimatedRemainingNeurons: Number(Math.max(0, DAILY_APP_BUDGET_NEURONS - used).toFixed(3)),
       unmeteredCalls,
       remainingIsUpperBound: true,
+      analysisEstimate: {
+        assumption: 'three image reviews plus one text synthesis',
+        synthesisSamples: Number(analysisCosts?.synthesis_samples || 0),
+        imageReviewSamples: Number(analysisCosts?.image_review_samples || 0),
+        estimatedNeuronsPerFullAnalysis,
+        estimatedRemainingFullAnalyses: estimatedNeuronsPerFullAnalysis && estimatedNeuronsPerFullAnalysis > 0
+          ? Math.floor(Math.max(0, DAILY_APP_BUDGET_NEURONS - used) / estimatedNeuronsPerFullAnalysis)
+          : null,
+      },
       models: (modelRows.results || []).map(row => ({
         model: row.model,
         inferenceCount: Number(row.inference_count || 0),
