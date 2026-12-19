@@ -135,6 +135,7 @@ const REVISION_FIELD_COLUMNS: Record<string, string> = {
   broadcastStatus: 'broadcast_status',
   keyCredits: 'key_credits',
   decorSummary: 'decor_summary',
+  decorDescription: 'decor_description',
 };
 
 export function centralShowRevisionColumn(field: string): string | null {
