@@ -6,7 +6,7 @@ const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/r
 const quotaRoute = readFileSync(new URL('../src/app/api/central/v1/ai-usage/route.ts', import.meta.url), 'utf8');
 const providerTestRoute = readFileSync(new URL('../src/app/api/central/v1/settings/ai/test/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
-const migration = readFileSync(new URL('../migrations/0015_ai_usage_events.sql', import.meta.url), 'utf8');
+const migration = readFileSync(new URL('../migrations/0016_ai_usage_events.sql', import.meta.url), 'utf8');
 
 const writes = [];
 const db = {
