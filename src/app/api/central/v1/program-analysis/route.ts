@@ -1058,8 +1058,8 @@ export async function POST(request: NextRequest) {
       const workersAI = getWorkersAI();
       if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
       let result: any;
+      const selectedWorkersModel = selectedTextProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
       try {
-        const selectedWorkersModel = selectedTextProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
         result = await workersAI.binding.run(selectedWorkersModel, {
           messages: input.messages,
           max_tokens: 4500,
