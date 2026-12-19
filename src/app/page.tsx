@@ -5833,6 +5833,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             isDecor: true,
             decorSearchContext: { titleAliases: [analysisCurrent.name] },
           }),
+          signal: AbortSignal.timeout(45000),
         });
         if (await confirmSessionExpiry(discoveryResponse)) return;
         const discoveryData = await discoveryResponse.json().catch(() => ({}));
@@ -5911,11 +5912,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       } catch { /* Ignore unavailable or malformed local cache. */ }
 
       if (!result) {
+        showToast('منابع وب آماده شدند؛ در حال تحلیل تصاویر و تدوین گزارش دکور…');
         const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
           method: 'POST',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ current: analysisCurrent }),
+          signal: AbortSignal.timeout(90000),
         });
         if (await confirmSessionExpiry(response)) return;
         result = await response.json().catch(() => ({}));
@@ -5992,7 +5995,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       });
     } catch (error) {
       console.error('[program-analysis] request failed', error);
-      showToast('تحلیل دکور ناموفق بود؛ اطلاعات برنامه تغییر نکردند.');
+      const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+      showToast(timedOut
+        ? 'زمان مجاز جست‌وجو یا تحلیل تمام شد؛ هیچ فیلدی تغییر نکرد. دوباره تلاش کن؛ منابع وب تا ۱۲ ساعت ذخیره می‌شوند.'
+        : 'تحلیل دکور ناموفق بود؛ اطلاعات برنامه تغییر نکردند.');
     } finally {
       setProgramAnalysisLoading(false);
     }
