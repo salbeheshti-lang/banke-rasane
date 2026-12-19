@@ -419,7 +419,7 @@ async function fetchImdbPoster(imdbId: string): Promise<string | null> {
   for (const pattern of candidates) {
     const match = html.match(pattern);
     if (!match?.[1]) continue;
-    const imageUrl = decodeHtml(match[1].replace(/\\u0026/g, '&'));
+    const imageUrl = decodeHtml(match[1].replace(/\u0026/g, '&'));
     try {
       const image = new URL(imageUrl);
       if (image.protocol === 'https:' && (image.hostname === 'm.media-amazon.com' || image.hostname.endsWith('.media-amazon.com'))) {
@@ -2594,7 +2594,7 @@ async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; descri
     if (description) out.description = description.slice(0, 2000);
   }
   if (rawImage) {
-    const raw = decode(rawImage).replace(/\\u0026/g, '&');
+    const raw = decode(rawImage).replace(/\u0026/g, '&');
     try {
       const resolved = new URL(raw, pageUrl);
       if (resolved.protocol === 'https:' && !isPrivateOrReservedHost(resolved.hostname)) {
@@ -2764,7 +2764,7 @@ export async function POST(request: NextRequest) {
         // Keep valid source evidence even when Google translation is unavailable.
         // The UI labels this as original-language text instead of falsely claiming
         // that Tavily found no text at all.
-        if (excerpt.trim() && !/[\\u0600-\\u06FF]/.test(excerpt)) translationStatus = 'original_language';
+        if (excerpt.trim() && !/[\u0600-\u06FF]/.test(excerpt)) translationStatus = 'original_language';
         if (!excerpt.trim()) continue;
         translatedSources.push({ title, url: item.url, excerpt, originalExcerpt, translationStatus, sourceType: 'tavily-decor-text', seasonLabel: '' });
       }
