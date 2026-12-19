@@ -3,12 +3,21 @@ import { readFileSync } from 'node:fs';
 
 const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+const aiSettings = readFileSync(new URL('../src/app/api/central/v1/settings/ai/route.ts', import.meta.url), 'utf8');
+const legacyAssistant = readFileSync(new URL('../src/app/api/central/v1/smart-assistant/route.ts', import.meta.url), 'utf8');
 const decorFields = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'];
 
 assert.ok(route.includes('authenticateCentralRequest') && route.includes("user.role !== 'manager'") && route.includes('program_analysis_rate_limits'), 'Central decor analysis remains authenticated, permission-gated and rate-limited');
 assert.ok(route.includes("const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']"), 'Only the approved decor fields are editable by the analysis');
 assert.ok(route.includes('analyzeDecorImages(db, decorImageRefs') && route.includes('decorImageAssessments'), 'The real decor gallery images are inspected before any field proposal');
 assert.ok(route.includes("visionProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL") && route.includes("WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b'"), 'The configured Qwen vision model is used for decor images');
+assert.ok(aiSettings.includes('ALLOWED_DECOR_PROVIDERS') && aiSettings.includes('decorProvider') && aiSettings.includes('textProvider = decorProvider') && aiSettings.includes('visionProvider = decorProvider'), 'One manager-selected provider is synchronized across all decor analysis stages');
+assert.ok(route.includes("selectedTextProvider = decorImageResult.provider") && route.includes("selectedTextProvider === 'moondream-workers-ai'") && route.includes("selectedTextProvider === 'mistral-workers-ai'"), 'The final synthesis uses the same actual provider that inspected the images');
+assert.ok(route.includes("visionProvider === 'moondream-workers-ai'") && route.includes("visionProvider === 'mistral-workers-ai'") && route.includes('fallbackMode'), 'Moondream and Mistral are sequential technical-failure fallbacks, not parallel reviewers');
+assert.ok(route.includes('sharedCloudflareQuotaExhausted') && route.includes('daily limit'), 'Fallback attempts stop when the shared Cloudflare daily quota is exhausted');
+assert.ok(route.includes('requestDecorClassificationText(db, image, classificationPrompt)'), 'The separate gallery-image classification action uses the same selected provider and fallback order');
+assert.ok(legacyAssistant.includes("status: 410") && legacyAssistant.includes('این مسیر قدیمی غیرفعال است'), 'The legacy content-and-capacity Smart Assistant endpoint is disabled');
+assert.ok(page.includes('مدل اصلی تحلیل دکور (تمام مراحل با همین مدل)') && page.includes('setTextProvider(provider); setVisionProvider(provider)'), 'The settings UI exposes one model selector for the full decor workflow');
 assert.ok(route.includes('max_tokens: 1800') && route.includes("reasoning_effort: 'low'"), 'Each Qwen image batch has a bounded output budget and low reasoning effort');
 assert.ok(route.includes("if (!decorImageEvidence && decorTextSources.length === 0)") && route.includes('برای تحلیل واقعی دکور، ابتدا دست‌کم یک عکس معتبر'), 'No photo and no approved documentary evidence means no model-generated decor analysis');
 assert.ok(route.includes('تو تحلیلگر تخصصی دکور') && route.includes('فقط دکور را بررسی کن') && route.includes('ابعاد دقیق، مساحت، تعداد صندلی'), 'The model prompt is explicitly decor-only and forbids unsupported exact specifications');
@@ -25,4 +34,4 @@ assert.ok(manualAnalysisStart >= 0 && manualAnalysisEnd > manualAnalysisStart &&
 assert.ok(!page.includes('structured_research_enrichment_failed'), 'IMDb/Wikipedia metadata import no longer launches a hidden duplicate AI analysis request');
 assert.ok(page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور'), 'The user-facing action and preview clearly identify decor-only analysis');
 assert.ok(page.includes("setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }))") && !page.includes('const evaluation = String(programAnalysisPreview.overview'), 'Approving the report does not rewrite the programme description');
-console.log('PASS decor-only analysis guardrails: Qwen image inspection, evidence-bound empty-field proposals, no unsupported guesses, and no background duplicate analysis.');
+console.log('PASS decor-only analysis guardrails: one selected provider per run, sequential fallbacks, empty-field-only proposals, and no programme-content analysis.');
