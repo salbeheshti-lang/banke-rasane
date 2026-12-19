@@ -989,76 +989,15 @@ export async function POST(request: NextRequest) {
     const originCountry = originCountryTranslations[rawOriginCountry.toLocaleLowerCase()] || rawOriginCountry;
     const guestFocusEvidence = /guest[- ](?:focused|driven|led|dependent)|reliance on guests|مهمان‌محور|وابسته به مهمان|متکی به مهمان/i.test(researchText);
     const sanitizeNarrative = (value: unknown, limit: number) => {
-      let text = safeText(value, limit);
+      const text = safeText(value, limit);
       if (!text) return '';
-      const hasSourceTerm = (terms: RegExp) => terms.test(trustedProgrammeText);
-      text = text.split(/(?<=[.!؟؛])\s+|\n+/).map((sentence) => {
-        const quotedClaims = [...sentence.matchAll(/[«“"]([^»”"]{3,90})[»”"]/g)].map(match => match[1].trim());
-        const currentText = Object.values(currentFields).map((field: any) => field.value).join(' ');
-        if (quotedClaims.some(claim => !normalizedAnalysisText(researchText).includes(normalizedAnalysisText(claim)) &&
-          !normalizedAnalysisText(currentText).includes(normalizedAnalysisText(claim)))) return '';
-        const durations = [...sentence.matchAll(/([0-9۰-۹]{1,3})\s*(?:تا|[-–])\s*([0-9۰-۹]{1,3})\s*(?:دقیقه|ثانیه|ساعت)/g)];
-        const normalizedRange = (value: string) => value.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/\s+/g, '');
-        if (durations.some(match => {
-          const range = normalizedRange(match[0]);
-          return !researchText.split(/\r?\n/).some((line: string) => normalizedRange(line).includes(range));
-        })) return '';
-        const structuralClaim = /بخش(?:‌های)?|آیتم(?:‌های)?|segment|round|opening section|opening segment|ترتیب اجرا|ترتیب بخش|ساختار قسمت|episode structure/i.test(sentence);
-        const explicitMissingStructure = /(?:بخش|آیتم|ساختار|ترتیب|segment|structure).{0,55}(?:مشخص نیست|ثبت نشده|در دسترس نیست|شواهد کافی نیست|قابل ارزیابی نیست|نامعلوم است)|(?:مشخص نیست|ثبت نشده|در دسترس نیست).{0,35}(?:بخش|آیتم|ساختار|ترتیب|segment|structure)/i.test(sentence);
-        if (structuralClaim && !hasEpisodeStructureEvidence && !explicitMissingStructure) return '';
-        if (/اخبار جاری|رویدادهای خبری|موضوعات روز|current affairs|current events|topical issues/i.test(sentence) &&
-          !hasSourceTerm(/current affairs|current events|topical issues|hot topics|اخبار جاری|رویدادهای خبری|موضوعات روز/i)) return '';
-        if (/داستان(?:‌های)? انسان‌محور|human[- ]interest stor(?:y|ies)/i.test(sentence) &&
-          !hasSourceTerm(/human[- ]interest stor(?:y|ies)|human interest|داستان(?:‌های)? انسان‌محور/i)) return '';
-        if (/پنل|پنلیست|شخصیت‌های سرگرمی|چهره‌های سرگرمی|celebrity panel|entertainment personalities|panelists?/i.test(sentence) &&
-          !hasSourceTerm(/panel|panelists?|entertainment personalities|celebrity panel|پنل|پنلیست|شخصیت‌های سرگرمی|چهره‌های سرگرمی/i)) return '';
-        if (/فرهنگ عامه|فرهنگ پاپ|popular culture|pop culture/i.test(sentence) &&
-          !hasSourceTerm(/popular culture|pop culture|فرهنگ عامه|فرهنگ پاپ/i)) return '';
-        if (/بحث آزاد|گفتگوی آزاد|گفت‌وگوی آزاد|open discussion|free discussion/i.test(sentence) &&
-          !hasSourceTerm(/open discussion|free discussion|بحث آزاد|گفتگوی آزاد|گفت‌وگوی آزاد/i)) return '';
-        if (/وابستگی برنامه به مهمان|متکی به مهمان|وابسته به مهمان|guest[- ]dependent|reliance on guests/i.test(sentence) && !guestFocusEvidence) return '';
-        if (/مهمان(?:ان)?(?: مختلف| متنوع)?/.test(sentence) && !hasSourceTerm(/guest|guests|مهمان/i)) return '';
-        if (/رویکردی? زنانه|دیدگاه زنانه|زن\s*محور|women.?s perspective|female perspective|women.?s issues/i.test(sentence)) {
-          if (!hasSourceTerm(/women.?s perspectives?|female perspective|women.?s issues|issues affecting women|دیدگاه زنان|مسائل زنان|رویکرد زنانه/i)) return '';
-          return 'منبع، زاویهٔ ارائهٔ اخبار روز را دارای دیدگاه زنانه توصیف می‌کند؛ این عبارت به‌تنهایی ترکیب مجریان یا محور موضوعات برنامه را مشخص نمی‌کند.';
-        }
-        if (/مادری|مادران|مادر\s+محور|motherhood|parenting/i.test(sentence) &&
-          !hasSourceTerm(/motherhood|parenting|mothers.? issues|مسائل مادران|محوریت مادری/i)) return '';
-        if (/شباهت|مشابه|همانند|مانند|similar|compared/i.test(sentence) && /The View/i.test(sentence) &&
-          !/similar to The View|compared (?:with|to) The View|in the style of The View|مانند برنامه The View|مشابه برنامه The View/i.test(researchText)) return '';
-        if (/(?:Everybody Talks|Top Talker)/i.test(sentence) && !/(?:Everybody Talks|Top Talker)/i.test(trustedProgrammeText)) return '';
-        if (/داستان(?:‌های)? (?:مختلف|گوناگون)|various stories|different stories/i.test(sentence) && !hasSourceTerm(/various stories|different stories|داستان(?:‌های)? (?:مختلف|گوناگون)/i)) return '';
-        if (/مصاحبه با مهمان|مصاحبه مهمان|guest interviews?|guest interview segments?/i.test(sentence) && !hasSourceTerm(/guest interviews?|guest interview segments?|مصاحبه با مهمان|مصاحبه مهمان/i)) return '';
-        if (/آشپزی|آشپزخانه|پخت و پذیرایی|cooking|cookery/i.test(sentence) && !hasSourceTerm(/آشپزی|آشپزخانه|پخت و پذیرایی|cooking|cookery/i)) return '';
-        if (/شبکه(?:‌| )های اجتماعی|social media/i.test(sentence) && !hasSourceTerm(/شبکه(?:‌| )های اجتماعی|social media/i)) return '';
-        if (/بخش(?: آغازین| ابتدایی)? برنامه.{0,50}(?:۱۲|۲۵|12|25)|(?:۱۲|۲۵|12|25).{0,30}دقیقه/i.test(sentence) &&
-          !/Everybody Talks/i.test(researchText)) return '';
-        if (/فرمت مشابه|قالب مشابه|ساختار مشابه|similar format|similar structure/i.test(sentence) && !hasFormatEvidence) return '';
-        if (/برای افزایش تنوع موضوعی برنامه/.test(sentence) && /مهمان/.test(sentence)) return '';
-        if (/(?:می‌توان(?:ید)?\s+)?از مهمان(?:‌| )های مختلف استفاده (?:کرد|کنید)/.test(sentence)) return '';
-        const hasDailyClaim = /روزانه/.test(sentence);
-        const hasBroadcastLocationClaim = /(?:در\s+)?(?:کشور\s+)?(?:ایالات متحده(?: آمریکا)?|آمریکا|United States|بریتانیا|کانادا|استرالیا)\s+پخش می‌شود/i.test(sentence);
-        if (!hasDailyClaim && !hasBroadcastLocationClaim) {
-          if (!guestFocusEvidence && /مهمان‌محور/.test(sentence)) return '';
-          return sentence;
-        }
-        const replacements: string[] = [];
-        if (hasDailyClaim) {
-          if (weekdayEvidence && !dailyEvidence) replacements.push('منبع پژوهشی، برنامه را برنامه‌ای برای روزهای کاری هفته توصیف می‌کند.');
-          else if (!dailyEvidence) replacements.push('تناوب پخش برنامه در منابع ارائه‌شده مشخص نشده است.');
-          else replacements.push(sentence);
-        }
-        if (hasBroadcastLocationClaim) {
-          replacements.push(originCountry
-            ? 'کشور مبدأ در منبع پژوهشی «' + originCountry + '» ثبت شده است؛ این داده به‌تنهایی محل پخش را مشخص نمی‌کند.'
-            : 'محل پخش برنامه در منابع ارائه‌شده تأیید نشده است.');
-        }
-        return replacements.join(' ');
-      }).filter(Boolean).join(' ');
-      text = text.replace(/\s+و\s+(?:جذاب(?:یت)?|شیک|دلنشین|زیبا|چشم‌نواز|خیره‌کننده)/g, '')
-        .replace(/(?:جذاب(?:یت)?|شیک|دلنشین|زیبا|چشم‌نواز|خیره‌کننده)/g, '')
-        .replace(/\s+،/g, '،').replace(/،\s*،/g, '،').replace(/\s{2,}/g, ' ').trim();
-      return text;
+      const forbidden = /(?:ظرفیت بهره‌برداری|ظرفیت سالن|تعداد صندلی|مساحت دقیق|ابعاد دقیق|فرمت برنامه|ژانر برنامه|ساختار قسمت|ترتیب آیتم‌ها|episode structure|programme format|program format|genre|rundown|episode sequence)/i;
+      return text.split(/(?<=[.!؟؛])\\s+|\\n+/)
+        .map((sentence) => sentence.trim())
+        .filter((sentence) => sentence && !forbidden.test(sentence) && (hasVisualDecorSupport(sentence) || hasDecorTextSupport(sentence)))
+        .join(' ')
+        .replace(/\\s{2,}/g, ' ')
+        .trim();
     };
     const deepSeekApiKey = getDeepSeekApiKey();
     const aiModelRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
