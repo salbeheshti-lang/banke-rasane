@@ -89,7 +89,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
   const cacheKey = await hashQuery('tavily-only::' + cleanQuery);
-  const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
+  const cached = db ? await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null : null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
     try { const value = JSON.parse(cached.response_json) as ResearchSearchResult; return { ...value, cached: true, configuredProviders: Array.isArray(value.configuredProviders) ? value.configuredProviders : (value.provider === 'tavily' ? ['tavily'] : []), providerErrors: Array.isArray(value.providerErrors) ? value.providerErrors : [] }; }
     catch { /* discard malformed cache row */ }
@@ -222,21 +222,21 @@ async function callTavilyDecorImages(apiKey: string, query: string): Promise<Dec
 }
 
 /** Dedicated image-search key and cache/quota namespace; never consumes the text-research key. */
-export async function searchDecorImagesWithTavily(db: ResearchDatabase, query: string): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string }> {
+export async function searchDecorImagesWithTavily(db: ResearchDatabase | undefined, query: string): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string }> {
   const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 420);
   if (!clean) return { items: [], configured: false, cached: false };
-  await ensureResearchTables(db);
+  if (db) await ensureResearchTables(db);
   const apiKey = readKey(getResearchEnv(), ['TAVILY_DECOR_IMAGE_API_KEY']);
   if (!apiKey) return { items: [], configured: false, cached: false, error: 'TAVILY_DECOR_IMAGE_NOT_CONFIGURED' };
   const now = Math.floor(Date.now() / 1000);
   const cacheKey = await hashQuery('decor-images-tavily::' + clean);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) { try { return { ...(JSON.parse(cached.response_json) as any), cached: true }; } catch { /* refresh malformed cache */ } }
-  if (!await reserveDailyCall(db, 'tavily_decor_images', now)) return { items: [], configured: true, cached: false, error: 'TAVILY_DECOR_IMAGE_DAILY_LIMIT' };
+  if (db && !await reserveDailyCall(db, 'tavily_decor_images', now)) return { items: [], configured: true, cached: false, error: 'TAVILY_DECOR_IMAGE_DAILY_LIMIT' };
   try {
     const items = (await callTavilyDecorImages(apiKey, clean)).slice(0, 20);
     const result = { items, configured: true, cached: false };
-    await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at').bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
+    if (db) await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at').bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
     return result;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
