@@ -413,7 +413,7 @@ async function enrichAssistantResearch(
       if (!page) return null;
       return {
         type, topic, title: page.title || item.title,
-        url: item.url, text: page.text.slice(0, 1500),
+        url: item.url, text: page.text.slice(0, 900),
       };
     }));
     return pages.filter((item): item is NonNullable<typeof item> => !!item);
@@ -423,21 +423,25 @@ async function enrichAssistantResearch(
     readItems(decor?.items || [], 'tavily-decor', 'decor'),
   ]);
   const existing = Array.isArray(input?.research?.sources) ? input.research.sources : [];
-  const compactExisting = existing.slice(0, 6).map((source: any) => ({
+  const compactExisting = existing.slice(0, 5).map((source: any) => ({
     type: String(source?.type || 'unknown').slice(0, 80),
     topic: String(source?.topic || '').slice(0, 40),
-    title: cleanText(source?.title, 180),
-    url: String(source?.url || '').slice(0, 1000),
-    text: cleanText(source?.text, 450),
+    title: cleanText(source?.title, 120),
+    url: String(source?.url || '').slice(0, 600),
+    text: cleanText(source?.text, 350),
   }));
   const merged = [...compactExisting, ...generalPages, ...decorPages];
-  const deduped = [...new Map(merged.filter(source => source.url).map(source => [source.url, source])).values()].slice(0, 10);
+  const deduped = [...new Map(merged.filter(source => source.url).map(source => [source.url, source])).values()].slice(0, 9);
   const facts = input?.facts && typeof input.facts === 'object'
-    ? Object.fromEntries(Object.entries(input.facts).slice(0, 8).map(([key, value]) => [String(key).slice(0, 80), cleanText(value, 120)]))
+    ? Object.fromEntries(Object.entries(input.facts).slice(0, 6).map(([key, value]) => [String(key).slice(0, 80), cleanText(value, 100)]))
     : {};
   const sourceInfo: Record<string, any> = {
     ...input,
-    title: cleanText(input.title || title, 220),
+    title: cleanText(input.title || title, 180),
+    imdbUrl: String(input.imdbUrl || '').slice(0, 700),
+    wikipediaUrl: String(input.wikipediaUrl || '').slice(0, 700),
+    url: String(input.url || '').slice(0, 700),
+    sourceUrl: String(input.sourceUrl || '').slice(0, 700),
     facts,
     research: {
       ...(input.research && typeof input.research === 'object' ? input.research : {}),
@@ -498,10 +502,10 @@ export async function POST(request: NextRequest) {
     const rawCurrent = body?.current && typeof body.current === 'object' ? body.current : {};
     const current = Object.fromEntries(ALLOWED_FIELDS.map((field) => [
       field,
-      cleanText(rawCurrent[field], field === 'descriptionFa' ? 2200 : field === 'summary' ? 900 : 350),
+      cleanText(rawCurrent[field], field === 'descriptionFa' ? 1800 : field === 'summary' ? 700 : 280),
     ]));
     const rawSourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
-    const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.slice(0, 1500) : '';
+    const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.slice(0, 800) : '';
     const enriched = await enrichAssistantResearch(db, current, rawSourceInfo);
     const sourceInfo = enriched.sourceInfo;
     fallbackInput = { current, sourceInfo, sourceUrl };
