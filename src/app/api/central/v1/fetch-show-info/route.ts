@@ -1068,7 +1068,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
           ...queryVariants.flatMap((variant) => searchHints.slice(0, 3).map((hint) => '"' + variant + '" ' + hint)),
           ...specialistImageQueries,
           ...queryVariants.map((variant) => '"' + variant + '" television studio set design interior'),
-        ].slice(0, 4)
+        ].slice(0, maxCandidates)
       : imageQueries;
     for (let batchOffset = 0; batchOffset < boundedImageQueries.length && candidates.length < maxCandidates; batchOffset += 4) {
       const imageQueryBatch = boundedImageQueries.slice(batchOffset, batchOffset + 4);
@@ -2312,7 +2312,7 @@ export async function POST(request: NextRequest) {
       const decor = await fetchDecorImage(decorTitle, imdbId, {
         ...decorSearchContext,
         fastMode: mode === 'decorResearch',
-        maxCandidates: mode === 'decorResearch' ? 4 : 8,
+        maxCandidates: mode === 'decorResearch' ? (decorResearch?.strategy === 'long_running_timeline' ? 3 : 2) : 8,
         searchTerms,
         titleAliases: [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])])].slice(0, 5),
       });
