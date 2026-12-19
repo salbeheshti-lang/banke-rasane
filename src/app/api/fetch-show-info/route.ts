@@ -889,7 +889,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               combinedEvidence + ' ' + String(page.imageAlt || '') + ' ' + imagePath
             );
             const logoLike = /logo|لوگو/i.test([page.title, page.description, page.imageAlt, imagePath].join(' '));
-            if (!titleMatched || !decorContext || logoLike) continue;
+            if (!titleMatched || (!decorContext && !posterLike) || logoLike) continue;
             addCandidate({
               url: imageUrl.href,
               candidateType: posterLike ? 'poster' : 'decor',
@@ -1004,7 +1004,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               evidenceText + ' ' + String(page.imageAlt || '') + ' ' + imagePath
             );
             const logoLike = /logo|لوگو/i.test([page.title, page.description, page.imageAlt, imagePath].join(' '));
-            if (!titleMatched || !decorContext || logoLike) continue;
+            if (!titleMatched || (!decorContext && !posterLike) || logoLike) continue;
             const rawLicense = String(result?.license || '').toLowerCase();
             const license = ({ cc0: 'CC0', pdm: 'Public domain', by: 'CC BY', 'by-sa': 'CC BY-SA' } as Record<string, string>)[rawLicense] || rawLicense.toUpperCase();
             const licenseUrl = String(result?.license_url || '');
@@ -1181,7 +1181,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               metadataText + ' ' + String(page.imageAlt || '') + ' ' + String(page.title || '') + ' ' + String(page.description || '') + ' ' + imagePath
             );
             const logoLike = /logo|لوگو/i.test([page.title, page.description, page.imageAlt, imagePath].join(' '));
-            if (!titleMatched || !decorContext || logoLike) continue;
+            if (!titleMatched || (!decorContext && !posterLike) || logoLike) continue;
             addCandidate({
               url: imageUrl.href,
               candidateType: posterLike ? 'poster' : 'decor',

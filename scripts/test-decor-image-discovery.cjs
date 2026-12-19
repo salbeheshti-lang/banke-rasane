@@ -39,6 +39,7 @@ assert.match(discovery, /matchesProgrammeTitle\(titleText \+ ' ' \+ description\
 assert.match(discovery, /const titleMatched = matchesProgrammeTitle\(evidenceText\)/, 'publisher-page evidence uses the shared tolerant title matcher');
 assert.match(discovery, /candidateType: posterLike \? 'poster' : 'decor'/, 'poster artwork is retained as a separately labelled review candidate');
 assert.match(discovery, /logoLike/, 'logo-only results must still be rejected');
+assert.match(discovery, /!decorContext && !posterLike/, 'poster candidates may be surfaced when the exact programme title matches even without studio keywords');
 assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as evidence when available');
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
 assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
@@ -201,6 +202,7 @@ assert.match(page, /imageKind === 'decor'/, 'manual decor import must remain sep
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
 assert.match(discovery, /candidateType: posterLike \? 'poster' : 'decor'/, 'poster artwork is retained as a separately labelled review candidate');
 assert.match(discovery, /logoLike/, 'logo-only results must still be rejected');
+assert.match(discovery, /!decorContext && !posterLike/, 'poster candidates may be surfaced when the exact programme title matches even without studio keywords');
 assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as evidence when available');
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
 assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
