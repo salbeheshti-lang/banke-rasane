@@ -5857,12 +5857,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const webImages = Array.isArray(resolvedDiscoveryInfo.decorImages) ? resolvedDiscoveryInfo.decorImages.slice(0, 3) : [];
       const webResearch = resolvedDiscoveryInfo.decorResearch && typeof resolvedDiscoveryInfo.decorResearch === 'object'
         ? resolvedDiscoveryInfo.decorResearch : { sources: [] };
-      if (!webImages.length && !(Array.isArray(webResearch.sources) && webResearch.sources.length)) {
-        const notice = 'جست‌وجوی وب برای این برنامه هنوز تصویر یا منبع مستند قابل استفاده‌ای پیدا نکرده است. اطلاعات برنامه تغییر نکرده؛ می‌توانید بعداً دوباره تلاش کنید.';
-        setProgramAnalysisNotice(notice);
-        showToast(notice);
-        return;
-      }
+      // Always ask the central analysis endpoint to classify the discovery result.
+      // It either runs documentary-only synthesis when valid text exists, or returns
+      // precise search diagnostics when neither text nor verified decor images exist.
       analysisCurrent.webImages = webImages;
       analysisCurrent.webResearch = webResearch;
       let selectedAnalysisModel = 'deepseek-v4-pro';
@@ -5940,11 +5937,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           return;
         }
         if (result.analysisAvailable === false) {
-          const notice = Array.isArray(result.warnings) && result.warnings[0]
-            ? result.warnings[0]
-            : 'برای تحلیل وب‌محور، منبع معتبر کافی از وب پیدا نشد.';
+          const diagnosticLines = Array.isArray(result.warnings)
+            ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim())
+            : [];
+          const notice = diagnosticLines.length
+            ? diagnosticLines.join('\n')
+            : 'برای تحلیل وب‌محور، منبع معتبر کافی از وب پیدا نشد؛ هیچ فیلدی تغییر نکرد.';
           setProgramAnalysisNotice(notice);
-          showToast(notice);
+          showToast(diagnosticLines[0] || notice);
           return;
         }
         if (canUseAnalysisCache && expectedResultProviders.includes(result.provider) && expectedResultModels.includes(result.model)) {
@@ -6306,7 +6306,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل فقط بر پایه منابع معتبر و تصاویر پیدا‌شده در وب انجام می‌شود؛ گالری داخلی در تحلیل دخالت ندارد.</span>
           </div>
           {programAnalysisNotice && (
-            <div role="status" aria-live="polite" className="mt-3 rounded-xl px-4 py-3 text-sm leading-7" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: '#fde68a' }}>
+            <div role="status" aria-live="polite" className="mt-3 rounded-xl px-4 py-3 text-sm leading-7 whitespace-pre-line" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: '#fde68a' }}>
               {programAnalysisNotice}
             </div>
           )}

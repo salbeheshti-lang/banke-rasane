@@ -135,6 +135,17 @@ assert.match(visionTestRoute, /requestExternalAiVisionJson/, 'provider connectio
 
 const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
 assert.ok(analysis.includes('const hasDecorEvidence = decorImageEvidence || documentaryDecorSources.length > 0;'), 'web images or title-matched web pages provide the evidence base for decor analysis');
+const webResearchRoute = readFileSync('src/app/api/central/v1/fetch-show-info/route.ts', 'utf8');
+assert.ok(webResearchRoute.includes('publisherPagesInspected') && webResearchRoute.includes('publisherPagesAccepted') && webResearchRoute.includes('rejectedTitleMismatch') && webResearchRoute.includes('rejectedNoDecorContext'), 'web discovery records why candidate publisher pages were rejected');
+assert.ok(webResearchRoute.includes('diagnostics.imageCandidates = decor?.images.length || 0') && webResearchRoute.includes('imageSearchStatus'), 'web discovery reports whether any image candidates were found');
+assert.ok(analysis.includes('نبود تصویر دکور نباید مانع تحلیل منابع متنی معتبر شود'), 'text-only documentary evidence must still reach the synthesis model');
+assert.ok(analysis.includes('if (decorImageEvidence && decorImageResult.provider && decorImageResult.provider !== \'none\') selectedTextProvider = decorImageResult.provider;'), 'a failed or rejected image pass must not route text-only synthesis through an image-required provider');
+assert.ok(analysis.includes('اگر تصویر تأییدشده‌ای وجود ندارد، همچنان گزارش محدود و مستند') && analysis.includes('خود منبع معتبر همان ویژگی را به‌طور روشن و مستقیم مستند کرده باشد'), 'text-only analysis must be limited to explicitly documented facts and must not infer visual features');
+assert.ok(analysis.includes('acceptedDocumentarySources') && analysis.includes('verifiedDecorImages') && analysis.includes('publisherPagesInspected'), 'no-evidence responses include structured discovery diagnostics');
+assert.ok(analysis.includes('red|blue|green|black|white|gold|silver') && analysis.includes('قرمز|آبی|سبز'), 'explicitly documented colour names can support a text-only colour field proposal');
+assert.doesNotMatch(analysis, /webImageRefs\.length === 0 && webResearchSources\.length === 0/, 'an empty discovery result must reach the diagnostics response rather than returning a generic early error');
+assert.ok(page.includes('diagnosticLines.join') && page.includes('whitespace-pre-line'), 'the editor displays all discovery failure reasons persistently with readable line breaks');
+assert.doesNotMatch(page, /if \(!webImages\.length && !\(Array\.isArray\(webResearch\.sources\)/, 'the editor must not stop before the analysis API can produce detailed no-evidence diagnostics');
 assert.ok(analysis.includes('Web evidence is the sole source'));
 assert.ok(!/trustedDecorSourceDomains|decorTextSources|decorInspirationSources|hasDecorTextSupport/.test(analysis), 'unverified lifestyle inspiration cannot substantiate decor-field values');
 assert.ok(!/hasEpisodeSampleEvidence|episodeSampleCount|operationalCapacity|descriptionFa|current[.]format/.test(analysis), 'the decor route must not analyze programme content, episode structure or operating capacity');

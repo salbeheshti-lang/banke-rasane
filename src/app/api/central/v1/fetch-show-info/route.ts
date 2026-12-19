@@ -799,6 +799,13 @@ async function fetchDecorWebResearch(title: string): Promise<{
   trendSeasons: string[];
   sources: Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>;
   searchTerms: string[];
+  diagnostics: {
+    seasonCatalogueFound: boolean; bingResponses: number; googleNewsResponses: number;
+    bingCandidates: number; googleNewsCandidates: number; publisherPagesInspected: number;
+    publisherPagesAccepted: number; rejectedLowTrust: number; rejectedFetch: number;
+    rejectedTitleMismatch: number; rejectedNoDecorContext: number;
+    imageCandidates?: number; imageSearchStatus?: string;
+  };
 }> {
   const cleanTitle = cleanQuery(title);
   const result = {
@@ -809,6 +816,12 @@ async function fetchDecorWebResearch(title: string): Promise<{
     trendSeasons: [] as string[],
     sources: [] as Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>,
     searchTerms: [] as string[],
+    diagnostics: {
+      seasonCatalogueFound: false, bingResponses: 0, googleNewsResponses: 0,
+      bingCandidates: 0, googleNewsCandidates: 0, publisherPagesInspected: 0,
+      publisherPagesAccepted: 0, rejectedLowTrust: 0, rejectedFetch: 0,
+      rejectedTitleMismatch: 0, rejectedNoDecorContext: 0,
+    },
   };
   if (!cleanTitle) return result;
 
@@ -833,6 +846,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
           return [{ number, premiereDate, endDate, label: 'فصل ' + number + yearLabel }];
         }).sort((a: any, b: any) => a.number - b.number).slice(0, 40);
         if (result.seasons.length) {
+          result.diagnostics.seasonCatalogueFound = true;
           result.seasonCount = result.seasons.length;
           const firstYear = Number(result.seasons[0].premiereDate.match(/\b(?:19|20)\d{2}\b/)?.[0] || 0);
           const lastSeason = result.seasons[result.seasons.length - 1];
@@ -901,6 +915,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
         signal: AbortSignal.timeout(5500),
       });
       if (!response.ok) return;
+      result.diagnostics.bingResponses += 1;
       const xml = (await response.text()).slice(0, 120000);
       for (const match of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
         const field = (name: string) => {
@@ -910,7 +925,10 @@ async function fetchDecorWebResearch(title: string): Promise<{
         const item = { title: field('title'), url: field('link'), snippet: field('description') };
         if (!item.url || !matchesTitle(item.title + ' ' + item.snippet)) continue;
         if (!/^https:\/\//i.test(item.url)) continue;
-        if (!rssItems.some(existing => existing.url === item.url)) rssItems.push(item);
+        if (!rssItems.some(existing => existing.url === item.url)) {
+          rssItems.push(item);
+          result.diagnostics.bingCandidates += 1;
+        }
       }
     } catch {
       // A search engine failure is isolated; other queries may still succeed.
@@ -930,6 +948,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
           signal: AbortSignal.timeout(6500),
         }, 0);
         if (!response?.ok) return;
+        result.diagnostics.googleNewsResponses += 1;
         const xml = (await response.text()).slice(0, 140000);
         for (const match of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
           const field = (name: string) => {
@@ -941,6 +960,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
           if (!rssItems.some(existing => existing.url === item.url)) {
             rssItems.push(item);
             googleNewsResultCount += 1;
+            result.diagnostics.googleNewsCandidates += 1;
           }
         }
       } catch {
@@ -955,15 +975,19 @@ async function fetchDecorWebResearch(title: string): Promise<{
   });
 
   const pages = await Promise.all(rssItems.slice(0, 8).map(async candidate => {
+    result.diagnostics.publisherPagesInspected += 1;
     try {
       const pageUrl = new URL(candidate.url);
-      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) || isLowTrustDecorSourceHost(pageUrl.hostname)) return null;
+      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) || isLowTrustDecorSourceHost(pageUrl.hostname)) {
+        result.diagnostics.rejectedLowTrust += 1;
+        return null;
+      }
       const response = await fetch(pageUrl.href, {
         headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
         signal: AbortSignal.timeout(6000),
         redirect: 'follow',
       });
-      if (!response.ok) return null;
+      if (!response.ok) { result.diagnostics.rejectedFetch += 1; return null; }
       const finalUrl = new URL(response.url || pageUrl.href);
       if (finalUrl.protocol !== 'https:' || isPrivateOrReservedHost(finalUrl.hostname)) return null;
       const html = (await response.text()).slice(0, 1_200_000);
@@ -980,7 +1004,8 @@ async function fetchDecorWebResearch(title: string): Promise<{
         .replace(/[\t\r\n]+/g, ' ')
       ).replace(/\s+/g, ' ').trim().slice(0, 5000);
       const evidence = [title, description, candidate.snippet, visible].filter(Boolean).join(' ');
-      if (!matchesTitle(evidence) || !decorContext.test(evidence)) return null;
+      if (!matchesTitle(evidence)) { result.diagnostics.rejectedTitleMismatch += 1; return null; }
+      if (!decorContext.test(evidence)) { result.diagnostics.rejectedNoDecorContext += 1; return null; }
       const seasonMatch = evidence.match(/\b(?:season|series)\s*(\d{1,2})\b/i);
       const seasonLabel = seasonMatch ? 'فصل ' + seasonMatch[1] : '';
       const year = evidence.match(/\b(?:19|20)\d{2}\b/)?.[0] || '';
@@ -995,12 +1020,14 @@ async function fetchDecorWebResearch(title: string): Promise<{
         seasonLabel,
       };
     } catch {
+      result.diagnostics.rejectedFetch += 1;
       return null;
     }
   }));
   for (const source of pages) {
     if (!source || result.sources.some(existing => existing.url === source.url)) continue;
     result.sources.push(source);
+    result.diagnostics.publisherPagesAccepted += 1;
     if (result.sources.length >= 7) break;
   }
   return result;
@@ -2417,6 +2444,8 @@ export async function POST(request: NextRequest) {
         info.decorImages = [];
       }
       if (decorResearch) {
+        decorResearch.diagnostics.imageCandidates = decor?.images.length || 0;
+        decorResearch.diagnostics.imageSearchStatus = decor ? 'candidates_found' : 'no_candidates';
         info.decorResearch = decorResearch;
         info.decorResearchMode = 'web-only';
       }

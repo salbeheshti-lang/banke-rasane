@@ -37,7 +37,7 @@ assert.ok(programAnalysis.includes('max_tokens: 4500') && programAnalysis.includ
 assert.ok(programAnalysis.includes('فقط دکور را بررسی کن'), 'the model is prohibited from analysing programme identity, content, genre or format');
 assert.ok(programAnalysis.includes('if (safeText(current[proposal.field], 1600)) return []'), 'populated decor fields are never overwritten by model proposals');
 assert.ok(programAnalysis.includes('!DECOR_FIELDS.includes(proposal.field)'), 'the server rejects proposals outside the decor field allowlist');
-assert.ok(programAnalysis.includes('webImageRefs.length === 0 && webResearchSources.length === 0') && programAnalysis.includes('hasDocumentaryDecorSupport') && !programAnalysis.includes('گالری دکور لازم است'), 'web research is the analysis basis; gallery references are not required or consumed');
+assert.ok(programAnalysis.includes('hasDocumentaryDecorSupport') && programAnalysis.includes('acceptedDocumentarySources') && programAnalysis.includes('گالری داخلی بانک رسانه'), 'documentary web sources can support text-only analysis; gallery references are not required or consumed');
 assert.ok(programAnalysis.includes("const formatAssessment = '';") && programAnalysis.includes("const coherenceAssessment = '';"), 'legacy format and content-coherence narratives are suppressed');
 assert.ok(!programAnalysis.includes('structuredMetadataProposals') && programAnalysis.includes('Decor-only endpoint: programme metadata proposals are intentionally excluded'), 'programme metadata and category proposals are not added to decor analysis');
 assert.ok(aiSettings.includes("'qwen-workers-ai'"), 'Qwen remains an available centrally configured provider');
