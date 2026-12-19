@@ -92,7 +92,7 @@ assert.ok(route.includes("topic: programmeFormatSection || programmeFormat ? 'fo
 assert.ok(route.includes("maxCandidates: mode === 'decorResearch' ? (decorResearch?.strategy === 'long_running_timeline' ? 3 : 2) : 12"), 'manual decor discovery must expose a bounded twelve-candidate review gallery');
 assert.ok(discovery.includes(String.raw`/<a\b[^>]*class=["'][^"']*\biusc\b`), 'Bing image cards must be matched with real word-boundary regexes');
 assert.ok(discovery.includes(String.raw`tag.match(/\bm=["']`), 'Bing image metadata attributes must be parsed with a real word-boundary regex');
-assert.ok(discovery.includes(String.raw`let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|castle|library|hall|round table|production design|lighting)\b`), 'studio/set context must be checked using working word boundaries');
+assert.ok(discovery.includes(String.raw`let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|library|hall|round table|production design|production designer|interior design|set supplier|lighting)\b`), 'studio, location and venue context must be checked using working word boundaries');
 assert.ok(discovery.includes(String.raw`const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b`), 'poster rejection must use working word boundaries');
 assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.raw`tag.match(/\\bm=`), 'image-search regular expressions must not contain accidentally double-escaped boundaries');
 
@@ -207,7 +207,7 @@ assert.match(discovery, /page\.title \|\| ''\).*page\.description/, 'poster dete
 assert.ok(route.includes("topic: programmeFormatSection || programmeFormat ? 'format' : 'general'"), 'Wikipedia format-section evidence must survive source prioritization');
 assert.ok(discovery.includes(String.raw`/<a\b[^>]*class=["'][^"']*\biusc\b`), 'Bing image cards must be matched with real word-boundary regexes');
 assert.ok(discovery.includes(String.raw`tag.match(/\bm=["']`), 'Bing image metadata attributes must be parsed with a real word-boundary regex');
-assert.ok(discovery.includes(String.raw`let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|castle|library|hall|round table|production design|lighting)\b`), 'studio/set context must be checked using working word boundaries');
+assert.ok(discovery.includes(String.raw`let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|library|hall|round table|production design|production designer|interior design|set supplier|lighting)\b`), 'studio, location and venue context must be checked using working word boundaries');
 assert.ok(discovery.includes(String.raw`const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b`), 'poster rejection must use working word boundaries');
 assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.raw`tag.match(/\\bm=`), 'image-search regular expressions must not contain accidentally double-escaped boundaries');
 
