@@ -380,7 +380,7 @@ export async function searchDecorImagesWithSerper(db: ResearchDatabase, query: s
   if (cached?.response_json && Number(cached.expires_at || 0) > now) { try { return { ...(JSON.parse(cached.response_json) as any), cached: true }; } catch { /* refresh malformed cache */ } }
   if (!await reserveDailyCall(db, 'decor_image_sources', now)) return { items: [], configured: true, cached: false, error: 'DECOR_IMAGE_SOURCES_DAILY_LIMIT' };
   try {
-    const response = await fetch('https://google.serper.dev/images', { method: 'POST', headers: { 'X-API-KEY': apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ q: clean, num: 20, gl: 'us', hl: 'en' }), signal: AbortSignal.timeout(12000), cache: 'no-store' });
+    const response = await fetch('https://google.serper.dev/images', { method: 'POST', headers: { 'X-API-KEY': apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ q: clean + ' (site:newscaststudio.com OR site:ddgtv.com OR site:tvs.com.tr OR site:setheasterdesign.com OR site:michaelgilldesigns.com OR site:jackmorton.com OR site:fenhagendesign.com OR site:studiozier.com OR site:mediastyles.de OR site:scottfleary.com OR site:behance.net OR site:pinterest.com OR site:instagram.com OR site:facebook.com)', num: 20, gl: 'us', hl: 'en' }), signal: AbortSignal.timeout(12000), cache: 'no-store' });
     if (!response.ok) throw new Error('SERPER_IMAGES_HTTP_' + response.status);
     const payload = await response.json() as any;
     const items = (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
