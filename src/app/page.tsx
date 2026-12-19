@@ -6301,8 +6301,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const approveProgramAnalysis = () => {
     if (!programAnalysisPreview?.fullText.trim()) return;
-    const decorDetailText = [programAnalysisPreview.productionAssessment || '', ...(programAnalysisPreview.sources || []).length ? ['منابع بررسی‌شده:', ...programAnalysisPreview.sources.map((item: any) => (item.title || 'منبع') + (item.url ? '\n' + item.url : ''))] : []].filter(Boolean).join('\n\n');
-    setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText, decorDescription: String(current.decorDescription || '').trim() ? current.decorDescription : decorDetailText }));
+    const productionAssessment = String(programAnalysisPreview.productionAssessment || '').trim();
+    const summaryCandidate = productionAssessment.split(/(?<=[.!؟])\s+|\n+/).map((part) => part.trim()).filter(Boolean).slice(0, 2).join(' ').slice(0, 650);
+    const decorDetailText = [productionAssessment, ...(programAnalysisPreview.sources || []).length ? ['منابع بررسی‌شده:', ...programAnalysisPreview.sources.map((item: any) => (item.title || 'منبع') + (item.url ? '\n' + item.url : ''))] : []].filter(Boolean).join('\n\n');
+    setForm(current => ({
+      ...current,
+      programAnalysis: programAnalysisPreview.fullText,
+      decorDescription: String(current.decorDescription || '').trim() ? current.decorDescription : decorDetailText,
+      decorSummary: String(current.decorSummary || '').trim() ? current.decorSummary : summaryCandidate,
+    }));
     setProgramAnalysisPreview(null);
     showToast('گزارش تحلیل دکور ثبت شد؛ هیچ‌کدام از اطلاعات محتوایی برنامه تغییر نکرد. برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
   };
