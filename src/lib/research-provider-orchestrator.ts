@@ -230,7 +230,7 @@ export async function searchDecorImagesWithTavily(db: ResearchDatabase | undefin
   if (!apiKey) return { items: [], configured: false, cached: false, error: 'TAVILY_DECOR_IMAGE_NOT_CONFIGURED' };
   const now = Math.floor(Date.now() / 1000);
   const cacheKey = await hashQuery('decor-images-tavily::' + clean);
-  const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
+  const cached = db ? await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null : null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) { try { return { ...(JSON.parse(cached.response_json) as any), cached: true }; } catch { /* refresh malformed cache */ } }
   if (db && !await reserveDailyCall(db, 'tavily_decor_images', now)) return { items: [], configured: true, cached: false, error: 'TAVILY_DECOR_IMAGE_DAILY_LIMIT' };
   try {
