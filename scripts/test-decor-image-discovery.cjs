@@ -142,8 +142,8 @@ assert.match(analysis, /classification را به‌ترتیب event\/person\/pos
 assert.match(analysis, /acceptedImageNumbers\.has\(value\)/, 'proposed image references must use accepted image numbers even when earlier images were rejected');
 assert.match(analysis, /تصویر گالری؛ ویژگی‌های بصری تحلیل شده‌اند اما تعلق به برنامه مستقلاً تأیید نشده است/, 'the final report displays the provenance limitation beside gallery-only image evidence');
 
-assert.match(analysis, /source\.topic === 'format'/, 'analysis must prioritize independently researched format sources');
-assert.match(analysis, /source\.topic === 'format' \|\| \['catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'/, 'inspected format pages must survive structural-claim evidence validation');
+assert.match(analysis, /\.filter\(\(source: any\) => source\?\.topic === 'decor'\)/, 'only decor-topic documentary sources may enter the analysis context');
+assert.doesNotMatch(analysis, /source\.topic === 'format'|episodeSample|operationalCapacity|descriptionFa/, 'programme format, episode structure, content description and capacity must not be analyzed');
 
 assert.match(page, /info\.decorImages/, 'verified decor candidates must be passed to the decor gallery');
 assert.match(page, /const searchDecorImages = async \(\) =>/, 'decor discovery must start only from the explicit search control');
