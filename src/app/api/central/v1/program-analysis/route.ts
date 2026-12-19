@@ -11,7 +11,7 @@ const VISION_MODEL = '@cf/moondream/moondream3.1-9B-A2B';
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b';
 const WORKERS_AI_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
-const MAX_DECOR_ANALYSIS_IMAGES = 4;
+const MAX_DECOR_ANALYSIS_IMAGES = 3;
 
 type DecorAnalysisDatabase = NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>;
 
