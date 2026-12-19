@@ -149,6 +149,7 @@ export function centralRowToShow(row: Record<string, unknown>) {
     summary: fa(row.summary),
     decorSummary: fa(row.decor_summary || ''),
     decorDescription: fa(row.decor_description || ''),
+    decorSources: parseJsonArray(row.decor_sources),
     descriptionFa: fa(row.descriptionFa),
     format: fa(row.format || ''),
     releaseYear: fa(row.release_year || ''),
