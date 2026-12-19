@@ -114,9 +114,10 @@ async function analyzeDecorImages(
   db: DecorAnalysisDatabase,
   imageRefs: string[],
   providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai',
-): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
+  imageMetadata: Array<{ sourceUrl?: string; description?: string; seasonLabel?: string }> = [],
+): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'web-visual' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
-  const analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' }> = [];
+  const analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'web-visual' }> = [];
   const warnings: string[] = [];
   let usage: any = null;
   let modelCalls = 0;
@@ -147,7 +148,7 @@ async function analyzeDecorImages(
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
     if (savedVisionSettings.fallbackMode !== 'manual') {
       const nextProvider = visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai' : 'moondream-workers-ai';
-      const fallback = await analyzeDecorImages(db, imageRefs, nextProvider);
+      const fallback = await analyzeDecorImages(db, imageRefs, nextProvider, imageMetadata);
       fallback.warnings = [...fallback.warnings, 'کلید مدل اصلی در تنظیمات موجود نبود؛ از مدل جایگزین استفاده شد.'];
       return fallback;
     }
@@ -164,11 +165,11 @@ async function analyzeDecorImages(
         ? String(savedVisionSettings.qwenVisionModel || 'qwen3-vl-plus')
         : '';
 
-  const resolved: Array<{ imageNumber: number; imageReference: string; dataUrl: string }> = [];
+  const resolved: Array<{ imageNumber: number; imageReference: string; dataUrl: string; sourceUrl: string; sourceDescription: string; seasonLabel: string }> = [];
   for (let index = 0; index < refs.length; index += 1) {
     try {
       const dataUrl = await resolveDecorImageInput(refs[index], db);
-      if (dataUrl) resolved.push({ imageNumber: index + 1, imageReference: refs[index], dataUrl });
+      if (dataUrl) resolved.push({ imageNumber: index + 1, imageReference: refs[index], dataUrl, sourceUrl: imageMetadata[index]?.sourceUrl || '', sourceDescription: imageMetadata[index]?.description || '', seasonLabel: imageMetadata[index]?.seasonLabel || '' });
       else warnings.push('تصویر وب شماره ' + (index + 1) + ' از منبع معتبر دریافت نشد و از تحلیل کنار گذاشته شد.');
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
@@ -193,7 +194,7 @@ async function analyzeDecorImages(
     ].join('\n\n');
     const content: any[] = [{ type: 'text', text: prompt }];
     for (const item of batch) {
-      content.push({ type: 'text', text: 'تصویر شماره ' + item.imageNumber });
+      content.push({ type: 'text', text: 'تصویر وب شماره ' + item.imageNumber + '؛ صفحه ناشر: ' + item.sourceUrl + '؛ توضیح منبع: ' + item.sourceDescription + '؛ فصل منسوب‌شده: ' + (item.seasonLabel || 'نامشخص') + '. اطلاعات متنی فقط برای بررسی انتساب و فصل است، نه استنباط ویژگی بصری.' });
       content.push({ type: 'image_url', image_url: { url: item.dataUrl, detail: 'high' } });
     }
     try {
@@ -287,7 +288,7 @@ async function analyzeDecorImages(
           : visionProvider === 'qwen-workers-ai' ? 'moondream-workers-ai'
             : visionProvider === 'moondream-workers-ai' ? 'mistral-workers-ai' : null;
         if (nextProvider) {
-          const fallback = await analyzeDecorImages(db, imageRefs, nextProvider);
+          const fallback = await analyzeDecorImages(db, imageRefs, nextProvider, imageMetadata);
           fallback.usage = mergeAIUsage(fallback.usage, usage);
           fallback.modelCalls = (fallback.modelCalls || 0) + modelCalls;
           fallback.warnings = [...fallback.warnings, 'مدل اصلی با خطای فنی روبه‌رو شد؛ تلاش بعدی با ' + nextProvider + ' انجام شد.'];
@@ -674,7 +675,7 @@ export async function POST(request: NextRequest) {
       materials: /\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
       colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی/i,
     };
-    const decorImageResult = await analyzeDecorImages(db, decorImageRefs);
+    const decorImageResult = await analyzeDecorImages(db, decorImageRefs, undefined, webImages);
     const decorImageAssessments = decorImageResult.analyses;
     const decorImageWarnings = decorImageResult.warnings;
     const decorImageEvidence = decorImageAssessments.length > 0;
