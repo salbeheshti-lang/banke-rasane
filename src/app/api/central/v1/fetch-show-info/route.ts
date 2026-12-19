@@ -561,7 +561,7 @@ function buildDecorSearchHints(context: Record<string, any> = {}): string[] {
   const decorDetails = cleanQuery(String(context.decorDetails || '')).slice(0, 160);
   if (decorDetails) hints.push(decorDetails + ' television set decor interior design');
   if (!hints.length) hints.push('دکور', 'television programme studio set design', 'broadcast studio interior production design');
-  else if (!hints.some((hint) => /(?:^|\\s)دکور(?:$|\\s)/.test(hint))) hints.unshift('دکور');
+  else if (!hints.some((hint) => /(?:^|\s)دکور(?:$|\s)/.test(hint))) hints.unshift('دکور');
   return [...new Set(hints)].slice(0, 4);
 }
 
@@ -1227,7 +1227,11 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     }
     if (candidates.length >= maxCandidates) return;
     if (fastMode) {
-      try { if (isLowTrustDecorSourceHost(new URL(candidate.sourceUrl).hostname)) return; } catch { return; }
+      try {
+        const candidateHost = new URL(candidate.sourceUrl).hostname.toLowerCase();
+        const isPublicSocialPage = /(^|\.)instagram\.com$|(^|\.)facebook\.com$/.test(candidateHost);
+        if (isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage)) return;
+      } catch { return; }
     }
     seen.set(candidate.url, candidates.length);
     candidates.push({ ...candidate, searchSection: candidate.searchSection || inferDecorImageSection(candidate.description) });
@@ -1238,7 +1242,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // prevents generic Commons hits from crowding out the
   // user's exact query. Each result must identify both the programme and decor.
   const manualSearchQueryBase = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 300);
-  const manualSearchQuery = manualSearchQueryBase && /(?:^|\\s)دکور(?:$|\\s)/.test(manualSearchQueryBase)
+  const manualSearchQuery = manualSearchQueryBase && /(?:^|\s)دکور(?:$|\s)/.test(manualSearchQueryBase)
     ? manualSearchQueryBase
     : (manualSearchQueryBase ? manualSearchQueryBase + ' دکور' : 'دکور ' + queryVariants[0]).slice(0, 320);
   const automaticSearchQuery = manualSearchQuery || cleanQuery([
@@ -1316,7 +1320,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const researchPageCandidates = await Promise.all(researchPageSources.map(async (source: any) => {
     try {
       const pageUrl = new URL(source.url);
-      const isPublicSocialPage = /(^|\\.)instagram\\.com$|(^|\\.)facebook\\.com$/.test(pageUrl.hostname.toLowerCase());
+      const isPublicSocialPage = /(^|\.)instagram\.com$|(^|\.)facebook\.com$/.test(pageUrl.hostname.toLowerCase());
       if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) ||
           (isLowTrustDecorSourceHost(pageUrl.hostname) && !(searchContext.allowSocialSources === true && isPublicSocialPage))) return null;
       const page = await scrapeGenericPage(pageUrl);

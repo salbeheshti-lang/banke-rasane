@@ -179,8 +179,8 @@ export async function searchDecorResearchSources(
   generalQuery: string,
   socialQuery = generalQuery,
 ): Promise<ResearchSearchResult> {
-  const cleanGeneral = String(generalQuery || '').replace(/\\s+/g, ' ').trim().slice(0, 420);
-  const cleanSocial = String(socialQuery || '').replace(/\\s+/g, ' ').trim().slice(0, 420);
+  const cleanGeneral = String(generalQuery || '').replace(/\s+/g, ' ').trim().slice(0, 420);
+  const cleanSocial = String(socialQuery || '').replace(/\s+/g, ' ').trim().slice(0, 420);
   if (!cleanGeneral && !cleanSocial) {
     return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
   }
@@ -225,7 +225,7 @@ export async function searchDecorResearchSources(
     if (outcome.status === 'rejected') {
       const error = outcome.reason;
       const message = error instanceof Error ? error.message : String(error);
-      providerErrors.push(message.match(/TAVILY_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
+      providerErrors.push(message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
       continue;
     }
     for (const item of outcome.value) if (!items.some(existing => existing.url === item.url)) items.push(item);
