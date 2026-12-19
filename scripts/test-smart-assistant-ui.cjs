@@ -30,14 +30,14 @@ assert.ok(page.includes('setForm(current => ({ ...current, programAnalysis: prog
 assert.ok(!page.includes('const evaluation = String(programAnalysisPreview.overview'), 'approving decor analysis never appends text to the programme description');
 assert.ok(!page.includes('structured_research_enrichment_failed'), 'metadata import does not launch a hidden duplicate AI request');
 assert.ok(programAnalysis.includes("const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']"), 'the server enforces the decor field allowlist');
-assert.ok(programAnalysis.includes('analyzeDecorImages(db, decorImageRefs') && programAnalysis.includes('web-visual') && programAnalysis.includes('Web-discovered images'), 'the server analyses web-discovered images temporarily without storing them in the gallery');
+assert.ok(programAnalysis.includes('analyzeDecorImages(db, webImageRefs') && programAnalysis.includes('web-visual') && programAnalysis.includes('Web-discovered images'), 'the server analyses web-discovered images temporarily without storing them in the gallery');
 assert.ok(programAnalysis.includes("WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b'"), 'the selected Cloudflare Qwen model performs visual decor analysis');
 assert.ok(programAnalysis.includes('max_tokens: 1800') && programAnalysis.includes("reasoning_effort: 'low'"), 'Qwen image analysis has a small output budget and low reasoning effort');
 assert.ok(programAnalysis.includes('max_tokens: 4500') && programAnalysis.includes("reasoning_effort: 'medium'"), 'Qwen text synthesis has a bounded output budget and medium reasoning effort');
 assert.ok(programAnalysis.includes('فقط دکور را بررسی کن'), 'the model is prohibited from analysing programme identity, content, genre or format');
 assert.ok(programAnalysis.includes('if (safeText(current[proposal.field], 1600)) return []'), 'populated decor fields are never overwritten by model proposals');
 assert.ok(programAnalysis.includes('!DECOR_FIELDS.includes(proposal.field)'), 'the server rejects proposals outside the decor field allowlist');
-assert.ok(programAnalysis.includes('decorImageRefs.length === 0 && webResearchSources.length === 0') && programAnalysis.includes('hasDocumentaryDecorSupport') && !programAnalysis.includes('گالری دکور لازم است'), 'web research is the analysis basis; gallery references are not required or consumed');
+assert.ok(programAnalysis.includes('webImageRefs.length === 0 && webResearchSources.length === 0') && programAnalysis.includes('hasDocumentaryDecorSupport') && !programAnalysis.includes('گالری دکور لازم است'), 'web research is the analysis basis; gallery references are not required or consumed');
 assert.ok(programAnalysis.includes("const formatAssessment = '';") && programAnalysis.includes("const coherenceAssessment = '';"), 'legacy format and content-coherence narratives are suppressed');
 assert.ok(!programAnalysis.includes('structuredMetadataProposals') && programAnalysis.includes('Decor-only endpoint: programme metadata proposals are intentionally excluded'), 'programme metadata and category proposals are not added to decor analysis');
 assert.ok(aiSettings.includes("'qwen-workers-ai'"), 'Qwen remains an available centrally configured provider');
