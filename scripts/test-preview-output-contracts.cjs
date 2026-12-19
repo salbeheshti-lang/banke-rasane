@@ -206,7 +206,7 @@ assert.ok(centralProgramAnalysisRoute.includes('Object.fromEntries(DECOR_FIELDS.
 assert.ok(!centralProgramAnalysisRoute.includes('operationalCapacity') && !centralProgramAnalysisRoute.includes('descriptionFa') && !centralProgramAnalysisRoute.includes('episodeSample') && !centralProgramAnalysisRoute.includes('formatSource'), 'The decor analysis route contains no operating-capacity, programme-description, format or episode-structure analysis');
 
 
-assert.ok(page.includes('onClick={handleProgramAnalysis}') && page.includes('setProgramAnalysisPreview') && page.includes('approveProgramAnalysis') && page.includes('ثبت گزارش کامل در فیلد «تحلیل برنامه»') && page.includes('نتیجه فقط با تأیید شما ثبت می‌شود'), 'Sectioned programme analysis shows a full review preview and requires explicit approval before saving to the permanent analysis field');
+assert.ok(page.includes('onClick={handleProgramAnalysis}') && page.includes('setProgramAnalysisPreview') && page.includes('approveProgramAnalysis') && page.includes('ثبت گزارش تحلیل دکور') && page.includes('فقط فیلدهای خالی دکور پیشنهاد می‌شوند') && page.includes('const alreadyFilled ='), 'Decor-only analysis shows an evidence preview and requires approval while rechecking blank fields before applying');
 
 
 
