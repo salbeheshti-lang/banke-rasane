@@ -20,8 +20,6 @@ import type { JalaliDate } from '@/lib/jalali-date';
 import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
 import { cleanReportCategory } from '@/lib/report-category';
 import { normalizeArchiveSearchText } from '@/lib/search-normalization';
-import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
-import { translateWithGoogleFromBrowser } from '@/lib/translation-fallback';
 
 // Stored media references are relative to the selected API, not the current frontend host.
 const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
@@ -5333,9 +5331,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // data URLs (often several megabytes), which must never be posted to the
       // 100 KB translation endpoint.
       const translationKeys = [
-        'summary', 'descriptionFa', 'elements', 'materials', 'colors',
-        'lighting', 'layout', 'style', 'effects', 'viewers', 'size',
-        'operationalCapacity',
+        'summary', 'descriptionFa', 'decorSummary', 'decorDescription',
+        'elements', 'materials', 'colors', 'lighting', 'layout', 'style',
+        'effects', 'viewers', 'size', 'operationalCapacity',
       ] as const;
       const translationFields: Record<string, string> = {};
       for (const key of translationKeys) {
@@ -5358,33 +5356,22 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
         return;
       }
-      // Keep authentication, edit permission and the persistent per-user quota
-      // on our own server, but make the actual free Google GTX request from the
-      // user's browser to avoid Cloudflare's shared egress-IP 429 limit.
-      const authRoute = usesCentralApi() ? '/api/central/v1/translate' : '/api/translate';
-      const authorization = await fetchWithSessionRecovery(authRoute, {
+      // Run translation through the authenticated server route. This avoids
+      // browser-side Google CORS failures and lets Cloudflare Workers AI provide
+      // a second free-runtime fallback when Google GTX is rate-limited.
+      const translationRoute = usesCentralApi() ? '/api/central/v1/translate' : '/api/translate';
+      const translationResponse = await fetchWithSessionRecovery(translationRoute, {
         method: 'POST',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ authorizeOnly: true }),
+        body: JSON.stringify({ fields: translationFields }),
       });
-      if (await confirmSessionExpiry(authorization)) return;
-      const authorizationData = await authorization.json().catch(() => ({}));
-      if (!authorization.ok || !authorizationData.authorized) {
-        showToast(`خطای دسترسی به ترجمه: ${authorizationData.error || `کد ${authorization.status}`}`);
+      if (await confirmSessionExpiry(translationResponse)) return;
+      const data = await translationResponse.json().catch(() => ({}));
+      if (!translationResponse.ok) {
+        showToast(data.error || `ترجمه انجام نشد (کد ${translationResponse.status})؛ متن اصلی حفظ شد.`);
         return;
       }
-
-      const pipeline = await translateFieldsWithFallback(
-        translationFields,
-        async () => null,
-        async () => null,
-        translateWithGoogleFromBrowser,
-      );
-      const data = {
-        translations: pipeline.translations,
-        warnings: pipeline.warnings,
-        serviceError: pipeline.serviceError,
-      };
       if (data.translations) {
         // Only show fields that actually changed (different from original).
         const changed: Record<string, string> = {};
