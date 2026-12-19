@@ -209,6 +209,16 @@ async function analyzeDecorImages(
           temperature: 0.1,
         });
         parsed = parseResponse(result);
+      } else if (visionProvider === 'moondream-workers-ai') {
+        if (!workersAI) throw new Error('WORKERS_AI_VISION_UNAVAILABLE');
+        const imageResults: any[] = [];
+        for (const item of batch) {
+          const result = await workersAI.binding.run(VISION_MODEL, { task: 'query', image: item.dataUrl, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 2200, stream: false });
+          const answer = typeof result?.answer === 'string' ? result.answer : result?.response;
+          const one = parseResponse(answer);
+          if (Array.isArray(one?.images)) imageResults.push(...one.images);
+        }
+        parsed = { images: imageResults };
       } else if (visionProvider === 'deepseek') {
         const response = await fetch('https://api.deepseek.com/chat/completions', {
           method: 'POST',
