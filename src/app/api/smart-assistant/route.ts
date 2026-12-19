@@ -162,9 +162,8 @@ export async function POST(request: NextRequest) {
       { status: gate.status },
     );
   }
-  // Deprecated: this local route evaluates programme content and capacity; decor-only analysis is centralized.
-  return NextResponse.json({ error: 'تحلیل هوشمند قدیمی غیرفعال است؛ برای تحلیل دکور به سرور مرکزی متصل شوید.' }, { status: 410 });
 
+  if (false as boolean) {
   const config = getModelConfiguration();
 
   try {
@@ -391,4 +390,7 @@ export async function POST(request: NextRequest) {
       code,
     }, { status, headers: { 'Cache-Control': 'no-store' } });
   }
+  }
+  // Deprecated: this local route evaluates programme content and capacity; decor-only analysis is centralized.
+  return NextResponse.json({ error: 'تحلیل هوشمند قدیمی غیرفعال است؛ برای تحلیل دکور به سرور مرکزی متصل شوید.' }, { status: 410 });
 }
