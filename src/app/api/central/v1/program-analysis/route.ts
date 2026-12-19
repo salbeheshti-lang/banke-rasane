@@ -195,7 +195,6 @@ async function analyzeDecorImages(
       }
       return { imageNumber: index + 1, imageReference: reference, dataUrl,
         sourceUrl: imageMetadata[index]?.sourceUrl || '',
-        sourceDescription: imageMetadata[index]?.description || '',
         seasonLabel: imageMetadata[index]?.seasonLabel || '' };
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
@@ -222,7 +221,7 @@ async function analyzeDecorImages(
     ].join('\n\n');
     const content: any[] = [{ type: 'text', text: prompt }];
     for (const item of batch) {
-      content.push({ type: 'text', text: 'تصویر وب شماره ' + item.imageNumber + '؛ صفحه ناشر: ' + item.sourceUrl + '؛ توضیح منبع: ' + item.sourceDescription + '؛ فصل منسوب‌شده: ' + (item.seasonLabel || 'نامشخص') + '. اطلاعات متنی فقط برای بررسی انتساب و فصل است، نه استنباط ویژگی بصری.' });
+      content.push({ type: 'text', text: 'تصویر وب شماره ' + item.imageNumber + '؛ صفحه ناشر: ' + item.sourceUrl + '؛ فصل منسوب‌شده: ' + (item.seasonLabel || 'نامشخص') + '. اطلاعات متنی فقط برای بررسی انتساب و فصل است، نه استنباط ویژگی بصری.' });
       content.push({ type: 'image_url', image_url: { url: item.dataUrl, detail: 'high' } });
     }
     try {
