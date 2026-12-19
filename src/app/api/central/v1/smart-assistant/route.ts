@@ -19,12 +19,20 @@ type ReviewStatus = 'adequate' | 'needs_update' | 'unverified' | 'missing';
  * quota failure. Generic words such as "neurons", "billing" or "quota" in
  * arbitrary runtime/model error messages are not sufficient evidence.
  */
-function isWorkersAiQuotaError(error: unknown): boolean {
+function getWorkersAiErrorDetail(error: unknown): { status: number; detail: string } {
   const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
-  const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
-  if (status === 402 || status === 429) return true;
-  const detail = error instanceof Error ? error.message : typeof value.message === 'string' ? value.message : String(error ?? '');
-  return /\bHTTP(?:\/\d(?:\.\d)?)?\s*(?:402|429)\b|\bstatus(?:\s+code)?\s*[:=]?\s*(?:402|429)\b|\b(?:402|429)\b|(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)\s+(?:exceeded|reached)|(?:exceeded|reached)\s+(?:the\s+)?(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)|insufficient\s+(?:neurons|credits)/i.test(detail);
+  return {
+    status: Number(value.status ?? value.statusCode ?? value.httpStatus),
+    detail: error instanceof Error ? error.message : typeof value.message === 'string' ? value.message : String(error ?? ''),
+  };
+}
+function isWorkersAiQuotaError(error: unknown): boolean {
+  const { status, detail } = getWorkersAiErrorDetail(error);
+  return status === 402 || /\bHTTP(?:\/\d(?:\.\d)?)?\s*402\b|\bstatus(?:\s+code)?\s*[:=]?\s*402\b|\b402\b|(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)\s+(?:exceeded|reached)|(?:exceeded|exhausted|reached)\s+(?:the\s+)?(?:daily|monthly)?\s*(?:neuron|credit|usage)?\s*(?:quota|limit)|(?:quota|credit|neuron).{0,40}(?:exceeded|exhausted|insufficient)/i.test(detail);
+}
+function isWorkersAiRateLimitedError(error: unknown): boolean {
+  const { status, detail } = getWorkersAiErrorDetail(error);
+  return status === 429 || /\bHTTP(?:\/\d(?:\.\d)?)?\s*429\b|\bstatus(?:\s+code)?\s*[:=]?\s*429\b|\b429\b|rate[- ]limit(?:ed|ing)?|too many requests/i.test(detail);
 }
 
 const FIELD_LABELS: Record<FieldKey, string> = {
@@ -122,7 +130,7 @@ async function buildEvidenceFallback(
       label: FIELD_LABELS[field],
       status,
       reason: suggestion
-        ? 'سهمیهٔ مدل هوش مصنوعی در دسترس نبود؛ این پیشنهاد فقط از متن صریح منبع استخراج شده و پیش از ثبت باید بررسی شود.'
+        ? 'مدل هوش مصنوعی در این درخواست اجرا نشد؛ این پیشنهاد فقط از متن صریح منبع استخراج شده و پیش از ثبت باید بررسی شود.'
         : value
           ? 'مقدار فعلی حفظ شد؛ در حالت جایگزینِ بدون مدل، مدرک مستقیم کافی برای تأیید کفایت این فیلد پیدا نشد.'
           : 'در منابع فعلی مدرک مستقیم کافی برای تکمیل این فیلد پیدا نشد؛ از حدس‌زدن خودداری شد.',
@@ -142,7 +150,7 @@ async function buildEvidenceFallback(
     descriptionReason: suggestions.descriptionFa
       ? 'پیشنهاد توضیحات فقط ترجمهٔ متن صریح منبع است و باید پیش از اعمال بازبینی شود.'
       : 'مدل هوش مصنوعی در دسترس نبود و شواهد کافی برای تصمیم قطعی دربارهٔ توضیحات فراهم نشد.',
-    warnings: ['سهمیه یا دسترسی مدل هوش مصنوعی در دسترس نبود؛ نتیجه با استخراج قطعی منابع و بدون حدس تولید شد.'],
+    warnings: ['مدل هوش مصنوعی در این درخواست خروجی نداد؛ نتیجه با استخراج قطعی منابع و بدون حدس تولید شد.'],
     missing,
     evidence,
     sourceUrl,
@@ -199,48 +207,42 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
     max_tokens: 4500,
     response_format: { type: 'json_object' },
   };
-
-  let result: any;
-  if (config.kind === 'binding') {
-    try {
-      result = await config.ai.run(config.model, requestBody);
-    } catch (error) {
-      if (isWorkersAiQuotaError(error)) throw new Error('AI_QUOTA_EXCEEDED');
-      throw error;
+  const runModel = async (model: string): Promise<any> => {
+    if (config.kind === 'binding') {
+      try { return await config.ai.run(model, requestBody); }
+      catch (error) {
+        if (isWorkersAiQuotaError(error)) throw new Error('AI_QUOTA_EXCEEDED');
+        if (isWorkersAiRateLimitedError(error)) throw new Error('AI_RATE_LIMITED');
+        throw error;
+      }
     }
-  } else {
     const response = await fetch(
-      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(config.accountId)}/ai/run/${config.model.split('/').map((part) => encodeURIComponent(part)).join('/')}`,
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(config.accountId)}/ai/run/${model.split('/').map((part) => encodeURIComponent(part)).join('/')}`,
       {
         method: 'POST',
-        headers: {
-          Authorization: 'Bearer ' + config.apiToken,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
+        headers: { Authorization: 'Bearer ' + config.apiToken, 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(requestBody),
         signal: AbortSignal.timeout(60_000),
         cache: 'no-store',
       },
     );
+    const details = response.ok ? '' : await response.text().catch(() => '');
     if (!response.ok) {
-      const details = await response.text().catch(() => '');
       console.error('[smart-assistant] Workers AI REST returned HTTP', response.status);
-      if (response.status === 402 || response.status === 429 || isWorkersAiQuotaError({ message: details })) {
-        throw new Error('AI_QUOTA_EXCEEDED');
-      }
+      if (response.status === 402 || isWorkersAiQuotaError({ status: response.status, message: details })) throw new Error('AI_QUOTA_EXCEEDED');
+      if (response.status === 429 || isWorkersAiRateLimitedError({ status: response.status, message: details })) throw new Error('AI_RATE_LIMITED');
       throw new Error('AI_PROVIDER_HTTP_' + response.status);
     }
     const payload = await response.json() as { result?: unknown; success?: boolean; errors?: unknown[] };
     if (payload.success === false) {
-      const details = JSON.stringify(payload.errors || []);
-      if (isWorkersAiQuotaError({ message: details })) throw new Error('AI_QUOTA_EXCEEDED');
+      const errorDetails = JSON.stringify(payload.errors || []);
+      if (isWorkersAiQuotaError({ message: errorDetails })) throw new Error('AI_QUOTA_EXCEEDED');
+      if (isWorkersAiRateLimitedError({ message: errorDetails })) throw new Error('AI_RATE_LIMITED');
       throw new Error('AI_PROVIDER_REQUEST_FAILED');
     }
-    result = payload.result;
-  }
-
-  const responseText = typeof result === 'string'
+    return payload.result;
+  };
+  const readResponseText = (result: any) => typeof result === 'string'
     ? result
     : typeof result?.choices?.[0]?.message?.content === 'string'
       ? result.choices[0].message.content
@@ -249,11 +251,25 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
         : typeof result?.result?.response === 'string'
           ? result.result.response
           : '';
-  return {
-    parsed: parseModelJsonContent(responseText),
-    provider: 'cloudflare-workers-ai',
-    model: config.model,
-  };
+
+  let result: any;
+  let actualModel = config.model;
+  let parsed: any;
+  try {
+    result = await runModel(actualModel);
+    parsed = parseModelJsonContent(readResponseText(result));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'AI_QUOTA_EXCEEDED' || message === 'AI_RATE_LIMITED') throw error;
+    const fallbackModel = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+    console.warn('[smart-assistant] Primary Workers AI model failed; trying text-capable fallback', {
+      model: actualModel, detail: message.slice(0, 180),
+    });
+    result = await runModel(fallbackModel);
+    actualModel = fallbackModel;
+    parsed = parseModelJsonContent(readResponseText(result));
+  }
+  return { parsed, provider: 'cloudflare-workers-ai', model: actualModel };
 }
 
 export async function POST(request: NextRequest) {
@@ -503,13 +519,15 @@ export async function POST(request: NextRequest) {
       ? 'AI_PROVIDER_NOT_CONFIGURED'
       : errorMessage === 'AI_QUOTA_EXCEEDED'
         ? 'AI_QUOTA_EXCEEDED'
+        : errorMessage === 'AI_RATE_LIMITED'
+          ? 'AI_RATE_LIMITED'
         : errorMessage === 'AI_PROVIDER_EMPTY_RESPONSE'
           ? 'AI_EMPTY_RESPONSE'
           : errorMessage === 'AI_PROVIDER_REQUEST_FAILED'
             ? 'AI_REQUEST_FAILED'
             : error instanceof SyntaxError ? 'AI_INVALID_JSON' : 'AI_ANALYSIS_FAILED';
-    const status = code === 'AI_PROVIDER_NOT_CONFIGURED' ? 503 : code === 'AI_QUOTA_EXCEEDED' ? 429 : 502;
-    if (fallbackInput && ['AI_PROVIDER_NOT_CONFIGURED', 'AI_QUOTA_EXCEEDED', 'AI_INVALID_JSON', 'AI_EMPTY_RESPONSE', 'AI_REQUEST_FAILED'].includes(code)) {
+    const status = code === 'AI_PROVIDER_NOT_CONFIGURED' ? 503 : (code === 'AI_QUOTA_EXCEEDED' || code === 'AI_RATE_LIMITED') ? 429 : 502;
+    if (fallbackInput && ['AI_PROVIDER_NOT_CONFIGURED', 'AI_QUOTA_EXCEEDED', 'AI_RATE_LIMITED', 'AI_INVALID_JSON', 'AI_EMPTY_RESPONSE', 'AI_REQUEST_FAILED'].includes(code)) {
       const fallback = await buildEvidenceFallback(fallbackInput.current, fallbackInput.sourceInfo, fallbackInput.sourceUrl);
       return NextResponse.json(fallback, { headers: { 'Cache-Control': 'no-store' } });
     }
@@ -517,7 +535,9 @@ export async function POST(request: NextRequest) {
       error: code === 'AI_PROVIDER_NOT_CONFIGURED'
         ? 'اتصال رایگان Cloudflare Workers AI در این محیط تنظیم نشده است.'
         : code === 'AI_QUOTA_EXCEEDED'
-          ? 'سهمیه رایگان روزانه هوش مصنوعی به پایان رسیده است؛ پس از بازنشانی سهمیه دوباره تلاش کنید.'
+          ? 'سهمیه یا اعتبار روزانه Cloudflare Workers AI واقعاً به سقف رسیده است؛ پس از بازنشانی سهمیه دوباره تلاش کنید.'
+          : code === 'AI_RATE_LIMITED'
+            ? 'تعداد درخواست‌های Cloudflare Workers AI در بازه کوتاه زیاد شده است؛ این خطا به معنی اتمام سهمیه ماهانه یا روزانه نیست. کمی بعد دوباره تلاش کنید.'
           : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
       code,
     }, { status, headers: { 'Cache-Control': 'no-store' } });
