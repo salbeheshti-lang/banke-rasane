@@ -23,7 +23,7 @@ function isWorkersAiQuotaError(error: unknown): boolean {
   const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
   const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
   if (status === 402 || status === 429) return true;
-  const detail = error instanceof Error ? error.message : String(error ?? '');
+  const detail = error instanceof Error ? error.message : typeof value.message === 'string' ? value.message : String(error ?? '');
   return /\bHTTP(?:\/\d(?:\.\d)?)?\s*(?:402|429)\b|\bstatus(?:\s+code)?\s*[:=]?\s*(?:402|429)\b|\b(?:402|429)\b|(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)\s+(?:exceeded|reached)|(?:exceeded|reached)\s+(?:the\s+)?(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)|insufficient\s+(?:neurons|credits)/i.test(detail);
 }
 
