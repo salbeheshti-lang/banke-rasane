@@ -5315,6 +5315,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     sourceUrl: string;
   } | null>(null);
   const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; searchSection?: string; candidateType?: 'poster' | 'decor' }> } | null>(null);
+  const [discoveredProgramCandidates, setDiscoveredProgramCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; candidateType?: 'poster' }> } | null>(null);
   const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
 
 
@@ -5537,6 +5538,26 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }));
     try {
       const metadataStartedAt = Date.now();
+      // Start public poster discovery at the same time as IMDb/Wikipedia metadata retrieval.
+      // The existing image-search path is reused; no additional API key is needed.
+      const posterResearchPromise = (async () => {
+        try {
+          const posterResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
+            method: 'POST', cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({ mode: 'posterResearch', showName: lookupName || form.name, imdbUrl: form.imdb || '' }),
+          });
+          if (await confirmSessionExpiry(posterResponse)) return [];
+          const posterPayload = await posterResponse.json().catch(() => ({}));
+          if (!posterResponse.ok || posterPayload.error) return [];
+          return Array.isArray(posterPayload?.info?.posterCandidates)
+            ? posterPayload.info.posterCandidates.filter((item: any) => item?.candidateType === 'poster' && typeof item.url === 'string' && /^https:\\/\\//i.test(item.url)).slice(0, 20)
+            : [];
+        } catch (error) {
+          console.warn('[show-import] automatic poster discovery unavailable', error instanceof Error ? error.message : String(error));
+          return [];
+        }
+      })();
       const res = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
         method: 'POST',
         cache: 'no-store',
@@ -5579,6 +5600,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
+      void posterResearchPromise.then((candidates) => {
+        if (!candidates.length) return;
+        const scope = String(editingShow?.num ?? 'new') + ':' + String(info.title || lookupName || form.name || '');
+        setDiscoveredProgramCandidates({ scope, items: candidates.map((item: any) => ({
+          url: item.url, sourceUrl: item.sourceUrl, description: item.description,
+          licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' : 'unknown',
+          license: item.license, candidateType: 'poster' as const,
+        })) });
+        showToast(candidates.length.toLocaleString('fa-IR') + ' پیشنهاد تصویر کاور هنگام دریافت خودکار پیدا شد؛ کاور اصلی حفظ شده است.');
+      });
       setAssistantSourceInfo(buildAssistantSourceInfo(info, sourceUrl || lookupName));
       // Restore the established import behavior: fill missing descriptive fields
       // from IMDb/Wikipedia without overwriting existing curated programme data.
@@ -6922,7 +6953,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         <ImageGalleryEditor
           title="تصاویر معرفی و پوستر برنامه"
           imageKind="program"
-          images={form.programImages || []}
+          discoveredCandidates={discoveredProgramCandidates?.scope === String(editingShow?.num ?? 'new') + ':' + String(form.name || '') ? discoveredProgramCandidates.items : []}
+          images={form.programImages || []>
           onChange={(imgs) => setForm((prev) => ({ ...prev, programImages: imgs }))}
           programLogo=""
           onProgramLogoChange={() => {}}
@@ -7201,7 +7233,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   allowInternalArchiveApproval?: boolean;
 }) {
   const [urlInput, setUrlInput] = useState('');
-  const defaultDecorTerms = ['دکور', 'television studio', 'television set decor', 'set design', 'production design'];
+  const defaultDecorTerms = ['television studio', 'television set', 'set design', 'production design', 'studio interior'];
   const [decorSearchTerms, setDecorSearchTerms] = useState<string[]>(imageKind === 'decor' ? defaultDecorTerms : []);
   const [decorSearchQuery, setDecorSearchQuery] = useState(() => imageKind === 'decor' ? [showName, ...defaultDecorTerms].filter(Boolean).join(' ') : '');
   const [searchingDecor, setSearchingDecor] = useState(false);
@@ -7956,13 +7988,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       )}
 
       {imageKind === 'program' && (
-        <div className="mb-3 rounded-xl p-3 space-y-2" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
-          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>پیشنهاد خودکار کاور و پوستر</div>
-          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>کاور فعلی حفظ می‌شود. تا ۲۰ گزینهٔ دیگر جست‌وجو می‌شود و شما می‌توانید حداکثر ۸ تصویر را جداگانه به گالری اضافه کنید؛ هیچ پیشنهادی خودکار ذخیره یا جایگزین کاور نمی‌شود.</p>
-          <button type="button" onClick={searchProgramPosters} disabled={searchingDecor || !showName.trim()} className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>
-            {searchingDecor ? 'در حال جست‌وجوی حداکثر ۲۰ گزینه…' : '🔎 جست‌وجوی ۲۰ پیشنهاد کاور'}
-          </button>
-        </div>
+        <p className="text-xs mb-3" style={{ color: 'rgba(244,255,255,0.72)' }}>تصاویر پیشنهادی کاور به‌صورت خودکار هم‌زمان با دریافت اطلاعات برنامه جست‌وجو می‌شوند. کاور اصلی حفظ می‌شود و می‌توانید حداکثر ۸ تصویر دیگر را به گالری اضافه کنید.</p>
       )}
       {/* URL input + file upload */}
       <div className="flex gap-2 mb-3">
