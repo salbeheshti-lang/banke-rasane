@@ -769,28 +769,6 @@ export async function POST(request: NextRequest) {
     const decorImageRefs = Array.isArray(current.decorImageRefs)
       ? current.decorImageRefs.filter((value: unknown): value is string => typeof value === 'string' && !!value.trim()).slice(0, MAX_DECOR_ANALYSIS_IMAGES)
       : [];
-    const currentFieldValue = (key: string) => {
-      if (key.startsWith('keyCredits.')) {
-        const role = key.slice('keyCredits.'.length);
-        const value = current.keyCredits && typeof current.keyCredits === 'object' ? current.keyCredits[role] : null;
-        return Array.isArray(value) ? value.map((name: unknown) => safeText(name, 120)).filter(Boolean).join('، ') : safeText(value, 1600);
-      }
-      const value = current[key];
-      if (Array.isArray(value)) return value.map((item: unknown) => safeText(item, 120)).filter(Boolean).join('، ');
-      return safeText(value, 1600);
-    };
-    const availableFields = FIELDS.filter(([key]) => {
-      if (!currentFieldValue(key)) return false;
-      // Existing decor values are never evidence for themselves. Keep them in
-      // submittedDecorFields for a secondary audit, not in the model's trusted
-      // current-field context; only independently retrieved sources can justify
-      // a decor assessment or a proposed replacement.
-      if (DECOR_FIELDS.includes(key as typeof DECOR_FIELDS[number])) return false;
-      return true;
-    });
-    const currentFields = Object.fromEntries(availableFields.map(([key, label]) => [
-      key, { label, value: currentFieldValue(key) },
-    ]));
     // Preserve every populated decor text field for review, even when the
     // rule-based plausibility filter keeps it out of the trusted field set.
     const submittedDecorFields = Object.fromEntries(DECOR_FIELDS
@@ -823,16 +801,9 @@ export async function POST(request: NextRequest) {
         evidenceNote: safeText(source?.evidenceNote, 500),
       }))
       .filter((source: any) => !isImageSourceUrl(source.url) && source.text.length > 40);
-    const researchFacts: Record<string, string> = {};
-    for (const [key, value] of Object.entries(sourceInfo?.facts && typeof sourceInfo.facts === 'object' ? sourceInfo.facts : {}).slice(0, 16)) {
-      const cleanKey = safeText(key, 100);
-      const cleanValue = safeText(value, 600);
-      if (cleanKey && cleanValue) researchFacts[cleanKey] = cleanValue;
+    if (researchSources.length === 0 && decorImageRefs.length === 0) {
+      return NextResponse.json({ error: 'برای تحلیل دکور، تصویر گالری یا منبع مستند مرتبط با دکور لازم است.' }, { status: 422 });
     }
-    if (availableFields.length === 0 && researchSources.length === 0 && Object.keys(researchFacts).length === 0 && decorImageRefs.length === 0) {
-      return NextResponse.json({ error: 'برای تحلیل، اطلاعات متنی برنامه یا منبع پژوهشی معتبر لازم است؛ لینک عکس یا کاور به‌تنهایی ساختار برنامه را ثابت نمی‌کند.' }, { status: 422 });
-    }
-    const researchFactText = Object.values(researchFacts).join('\n');
     // A decor claim needs an inspected, title-matched page from a decor-focused
     // research query AND explicit studio/set-design language. Search snippets,
     // episode descriptions, posters and generic uses of the word "set" are leads,
@@ -930,12 +901,7 @@ export async function POST(request: NextRequest) {
         return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.25;
       });
     };
-    const sourceValues = [
-      ...Object.values(currentFields).map((field: any) => String(field.value || '')),
-      ...researchSources.map((source: any) => source.text),
-      ...Object.values(researchFacts),
-    ];
-    const researchText = [...researchSources.map((source: any) => source.text), ...Object.values(researchFacts)].join('\n');
+    const sourceValues = researchSources.map((source: any) => source.text);
     // Narrative claims may use only title-matched catalogue/primary-source text.
     // Search snippets and AI-generated discovery summaries are leads, not proof.
     const trustedProgrammeText = researchSources
