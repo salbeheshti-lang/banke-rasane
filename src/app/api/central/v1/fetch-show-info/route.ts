@@ -5,7 +5,7 @@ import { fixZwnj } from '@/lib/persian-text';
 import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
-import { searchResearchSources, searchDecorResearchSources, searchDecorImagesWithSerper, searchDecorImagesWithTavily } from '@/lib/research-provider-orchestrator';
+import { searchResearchSources, searchDecorResearchSources, searchDecorImagesWithTavily } from '@/lib/research-provider-orchestrator';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -609,7 +609,7 @@ async function fetchDirectSpecialistDecorSources(
     { name: 'NewscastStudio', url: 'https://www.newscaststudio.com/?s=' + q },
     // EIW publishes a dedicated Beast Games trap-door/scaffold project gallery.
     // Keep this source in the direct portfolio crawl so it remains available
-    // even when the optional Serper API key is not configured.
+    // without requiring an optional paid image-search provider.
     { name: 'EIW Beast Games', url: 'https://www.eiw.ca/beast-games' },
     { name: 'Devlin Design Group', url: 'https://ddgtv.com/our-work/' },
     { name: 'TVS WorkHouse', url: 'https://tvs.com.tr/en' },
@@ -936,7 +936,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
 
   const rssItems: Array<{ title: string; url: string; snippet: string }> = [];
   // Paid search is quota-aware and shared through D1: one Tavily request is
-  // preferred; Serper is reserved for failed/weak Tavily results. Public
+  // Tavily supplies text evidence; public
   // no-key sources below are only contacted when paid results are insufficient.
   if (db) {
     try {
@@ -1237,7 +1237,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       try {
         const candidateHost = new URL(candidate.sourceUrl).hostname.toLowerCase();
         const isPublicSocialPage = /(^|\.)instagram\.com$|(^|\.)facebook\.com$/.test(candidateHost);
-        const providerImageCandidate = /^(?:tavily-images|serper-images)$/.test(String((candidate as any).provider || ''));
+        const providerImageCandidate = /^tavily-images$/.test(String((candidate as any).provider || ''));
         if (isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage) && !providerImageCandidate) return;
       } catch { return; }
     }
@@ -2727,12 +2727,19 @@ export async function POST(request: NextRequest) {
       failureStage = 'decor_text_research';
       const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) ||
         [decorTitle, decorSearchContext.format, decorSearchContext.category, 'television studio set design production design'].filter(Boolean).join(' ');
-      const providerSearch = db
-        ? await searchDecorResearchSources(db, manualQuery).catch((error) => {
-            console.warn('[fetch-show-info] decor Tavily text search unavailable', String(error).slice(0, 160));
-            return null;
-          })
-        : null;
+      const [providerSearch, webDecor, tavilyImageSearch] = await Promise.all([
+        db ? searchDecorResearchSources(db, manualQuery).catch((error) => {
+          console.warn('[fetch-show-info] decor Tavily text search unavailable', String(error).slice(0, 160));
+          return null;
+        }) : Promise.resolve(null),
+        fetchDecorImage(decorTitle, '', {
+          ...decorSearchContext, fastMode: true, maxCandidates: 20,
+          searchTerms: [manualQuery], allowSocialSources: true,
+        }).catch(() => null),
+        db ? searchDecorImagesWithTavily(db, manualQuery).catch((error) => ({
+          items: [], configured: false, cached: false, error: String(error).slice(0, 120),
+        })) : Promise.resolve({ items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE' }),
+      ]);
       const translatedSources: any[] = [];
       for (const item of (providerSearch?.items || []).slice(0, 4)) {
         if (!/^https:\/\//i.test(String(item.url || ''))) continue;
@@ -2740,29 +2747,40 @@ export async function POST(request: NextRequest) {
         let title = String(item.title || 'منبع دکور').slice(0, 300);
         let excerpt = originalExcerpt;
         let translationStatus = 'unavailable';
-        const textToTranslate = [title, originalExcerpt].filter(Boolean).join('\n');
-        if (originalExcerpt && !/[\u0600-\u06FF]/.test(originalExcerpt)) {
+        const textToTranslate = [title, originalExcerpt].filter(Boolean).join('\\n');
+        if (originalExcerpt && !/[\\u0600-\\u06FF]/.test(originalExcerpt)) {
           try {
             const translated = await translateWithGoogle(textToTranslate);
-            if (translated && /[\u0600-\u06FF]/.test(translated) && !containsCjkText(translated)) {
-              const translatedParts = translated.split(/\n+/).map((part: string) => part.trim()).filter(Boolean);
+            if (translated && /[\\u0600-\\u06FF]/.test(translated) && !containsCjkText(translated)) {
+              const translatedParts = translated.split(/\\n+/).map((part: string) => part.trim()).filter(Boolean);
               if (translatedParts.length) {
                 title = translatedParts[0].slice(0, 300);
-                excerpt = translatedParts.slice(1).join('\n').slice(0, 1800) || translatedParts[0].slice(0, 1800);
+                excerpt = translatedParts.slice(1).join('\\n').slice(0, 1800) || translatedParts[0].slice(0, 1800);
                 translationStatus = 'translated';
               }
             }
           } catch { /* keep source excerpt; never fabricate a translation */ }
         } else if (originalExcerpt) translationStatus = 'already_persian';
-        if (!/[\u0600-\u06FF]/.test(excerpt)) continue;
-        translatedSources.push({
-          title, url: item.url, excerpt,
-          originalExcerpt,
-          translationStatus,
-          sourceType: 'tavily-decor-text',
-          seasonLabel: '',
-        });
+        if (!/[\\u0600-\\u06FF]/.test(excerpt)) continue;
+        translatedSources.push({ title, url: item.url, excerpt, originalExcerpt, translationStatus, sourceType: 'tavily-decor-text', seasonLabel: '' });
       }
+      const tavilyPreloaded = (tavilyImageSearch.items || []).map((item: any) => ({
+        url: item.url, sourceUrl: item.sourceUrl || item.url, description: item.description || '', provider: item.provider || 'tavily-images',
+      }));
+      const filteredTavily = tavilyPreloaded.length ? await fetchDecorImage(decorTitle, '', {
+        ...decorSearchContext, fastMode: true, maxCandidates: 20, skipLegacySearch: true,
+        allowSocialSources: true, preloadedImageCandidates: tavilyPreloaded,
+      }).catch(() => null) : null;
+      const mergedImages = [...(webDecor?.images || []), ...(filteredTavily?.images || [])];
+      const uniqueImages = [...new Map(mergedImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
+      info.decorImages = uniqueImages;
+      info.decorImage = uniqueImages[0]?.url || '';
+      info.decorImageSource = uniqueImages[0]?.sourceUrl || '';
+      info.decorImageDescription = uniqueImages[0]?.description || '';
+      info.decorSearchDiagnostics = {
+        routeOne: { provider: 'web-bing-specialist-sources', configured: true, cached: false, error: null, candidates: webDecor?.images?.length || 0 },
+        routeTwo: { provider: 'tavily-images', configured: tavilyImageSearch.configured, cached: tavilyImageSearch.cached, error: tavilyImageSearch.error || null, candidates: tavilyImageSearch.items?.length || 0 },
+      };
       info.decorResearch = {
         sources: translatedSources.slice(0, 4),
         diagnostics: {
@@ -2771,6 +2789,7 @@ export async function POST(request: NextRequest) {
           errors: providerSearch?.providerErrors || ['TAVILY_DECOR_NOT_CONFIGURED_OR_UNAVAILABLE'],
           candidates: translatedSources.length,
           cached: !!providerSearch?.cached,
+          imageCandidates: uniqueImages.length,
         },
       };
       info.decorTextSuggestions = info.decorResearch.sources;
@@ -2825,44 +2844,37 @@ export async function POST(request: NextRequest) {
           if (uniqueImages.length) decor = { ...uniqueImages[0], images: uniqueImages };
         }
       } else {
-        // Image discovery is independent from Tavily text research.
-        // Route one uses the existing publisher/social image-search key; route two uses a dedicated Tavily image key.
+        // Image discovery combines the free web/Bing + specialist-source route with Tavily Images.
         const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) ||
           [decorTitle, decorSearchContext.format, decorSearchContext.category, 'television studio set design stage interior'].filter(Boolean).join(' ');
         const imageQuery = [manualQuery, ...requestSearchTerms].filter(Boolean).join(' ').slice(0, 420);
-        const [routeOne, routeTwo] = await Promise.all([
-          db ? searchDecorImagesWithSerper(db, imageQuery).catch((error) => ({
-            items: [], configured: false, cached: false, error: String(error).slice(0, 120),
-          })) : Promise.resolve({ items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE' }),
+        const [webDecor, routeTwo] = await Promise.all([
+          fetchDecorImage(decorTitle, imdbId, {
+            ...decorSearchContext, fastMode: true, maxCandidates: 20,
+            searchTerms: requestSearchTerms, titleAliases, allowSocialSources: true,
+          }).catch(() => null),
           db ? searchDecorImagesWithTavily(db, imageQuery).catch((error) => ({
             items: [], configured: false, cached: false, error: String(error).slice(0, 120),
           })) : Promise.resolve({ items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE' }),
         ]);
-        const preloadedImageCandidates = [...routeOne.items, ...routeTwo.items].map((item: any) => ({
-          url: item.url,
-          sourceUrl: item.sourceUrl || item.url,
-          description: item.description || '',
-          provider: item.provider || 'decor-image-search',
+        const tavilyPreloaded = (routeTwo.items || []).map((item: any) => ({
+          url: item.url, sourceUrl: item.sourceUrl || item.url, description: item.description || '', provider: item.provider || 'tavily-images',
         }));
-        decor = await fetchDecorImage(decorTitle, imdbId, {
-          ...decorSearchContext,
-          fastMode: true,
-          maxCandidates: 20,
-          searchTerms: requestSearchTerms,
-          titleAliases,
-          allowSocialSources: true,
-          skipLegacySearch: true,
-          preloadedImageCandidates,
-        });
+        const filteredTavily = tavilyPreloaded.length ? await fetchDecorImage(decorTitle, imdbId, {
+          ...decorSearchContext, fastMode: true, maxCandidates: 20, titleAliases,
+          allowSocialSources: true, skipLegacySearch: true, preloadedImageCandidates: tavilyPreloaded,
+        }).catch(() => null) : null;
+        const mergedImages = [...(webDecor?.images || []), ...(filteredTavily?.images || [])];
+        const uniqueImages = [...new Map(mergedImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
+        decor = uniqueImages.length ? { ...uniqueImages[0], images: uniqueImages } : null;
         info.decorSearchDiagnostics = {
-          routeOne: { provider: 'serper-images-and-publisher-social-sources', configured: routeOne.configured, cached: routeOne.cached, error: routeOne.error || null, candidates: routeOne.items.length },
+          routeOne: { provider: 'web-bing-specialist-sources', configured: true, cached: false, error: null, candidates: webDecor?.images?.length || 0 },
           routeTwo: { provider: 'tavily-images', configured: routeTwo.configured, cached: routeTwo.cached, error: routeTwo.error || null, candidates: routeTwo.items.length },
         };
         decorResearch = {
-          sources: [],
-          searchTerms: requestSearchTerms,
+          sources: [], searchTerms: requestSearchTerms,
           diagnostics: {
-            imageRouteOneCandidates: routeOne.items.length,
+            imageRouteOneCandidates: webDecor?.images?.length || 0,
             imageRouteTwoCandidates: routeTwo.items.length,
             imageSearchStatus: decor?.images.length ? 'candidates_found' : 'no_candidates',
           },
