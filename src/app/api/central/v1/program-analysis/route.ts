@@ -73,7 +73,6 @@ async function analyzeDecorImages(
   db: DecorAnalysisDatabase,
   imageRefs: string[],
   programName: string,
-  referenceSources: Array<{ type?: string; topic?: string; title?: string; url?: string; text?: string; sourceClass?: string; evidenceNote?: string }>,
   providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai',
 ): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' | 'externally-documented' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
@@ -108,7 +107,7 @@ async function analyzeDecorImages(
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
     if (savedVisionSettings.fallbackMode !== 'manual') {
       const nextProvider = visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai' : 'moondream-workers-ai';
-      const fallback = await analyzeDecorImages(db, imageRefs, programName, referenceSources, nextProvider);
+      const fallback = await analyzeDecorImages(db, imageRefs, programName, nextProvider);
       fallback.warnings = [...fallback.warnings, 'کلید مدل اصلی در تنظیمات موجود نبود؛ از مدل جایگزین استفاده شد.'];
       return fallback;
     }
@@ -147,10 +146,10 @@ async function analyzeDecorImages(
       'نام دقیق برنامه: ' + safeText(programName, 240),
       'تصویر را فقط از روی پیکسل‌های قابل مشاهده تحلیل کن؛ هیچ متن، خلاصه، ژانر، توضیح برنامه یا منبع بیرونی را برای استنباط ویژگی‌های دکور به کار نبر.',
       'تصاویر بعد از این متن به ترتیب شماره‌گذاری شده‌اند. برای هر تصویر دقیقاً یک رکورد در آرایه images بساز و imageNumber را مطابق شماره اعلام‌شده نگه دار.',
-      'اگر تصویر به‌وضوح فضای واقعی دکور، استودیو، صحنه یا لوکیشن داخلی را نشان می‌دهد، classification=decor و confidence=high انتخاب کن؛ برای این تشخیص بصری لازم نیست تصویر در وب یا منابع مستند پیدا شود، چون تصویر از گالری دکور همین برنامه ارسال شده است. فقط اگر واقعاً تطبیق مشخصی با یکی از منابع مستند بالا وجود دارد sourceUrl همان URL دقیق باشد؛ در غیر این صورت sourceUrl را خالی بگذار. گالری بودن تصویر اجازه توصیف ویژگی‌های قابل مشاهده را می‌دهد، نه ادعای تأیید مستقل تعلق تاریخی/رسمی آن به برنامه.',
+      'اگر تصویر به‌وضوح فضای فیزیکی دکور، استودیو، صحنه یا لوکیشن داخلی را نشان می‌دهد، classification=decor و confidence=high انتخاب کن. گالری بودن تصویر فقط اجازه توصیف ویژگی‌های بصری قابل مشاهده را می‌دهد؛ درباره هویت، محتوا یا تعلق تاریخی تصویر به برنامه هیچ استنباطی نکن.',
       'اگر تصویر صرفاً بازیگر/شرکت‌کننده، صحنه مأموریت یا رویداد، پوستر، لوگو یا عکس قسمت را نشان می‌دهد و فضای دکور قابل مشاهده‌ای ندارد، آن را decor تأیید نکن؛ classification را به‌ترتیب event/person/poster/unknown قرار بده. یک اتاق یا فضای عمومی را فقط به‌دلیل نداشتن منبع بیرونی رد نکن؛ ویژگی‌های بصری آن را توصیف کن و تعلقش به برنامه را تأییدنشده نگه دار.',
       'در description فقط واقعیت‌های قابل مشاهده را شرح بده: نوع فضا، چیدمان، مبلمان، عناصر، رنگ، نور و بافت. جنس دقیق، ابعاد، تعداد صندلی، ظرفیت، هزینه، تجهیزات خارج از قاب و جزئیات نامرئی را حدس نزن. مشاهده مستقیم و برداشت احتمالی را جدا کن.',
-      'خروجی فقط JSON معتبر با این ساختار باشد: {"images":[{"imageNumber":1,"classification":"decor|event|person|poster|unknown","confidence":"high|medium|low","sourceUrl":"exact source URL or empty","description":"Persian visual analysis"}]}. هیچ متن بیرون JSON ننویس.',
+      'خروجی فقط JSON معتبر با این ساختار باشد: {"images":[{"imageNumber":1,"classification":"decor|event|person|poster|unknown","confidence":"high|medium|low","description":"Persian visual analysis"}]}. هیچ متن بیرون JSON ننویس.',
     ].join('\n\n');
     const content: any[] = [{ type: 'text', text: prompt }];
     for (const item of batch) {
@@ -223,8 +222,6 @@ async function analyzeDecorImages(
       const records = Array.isArray(parsed?.images) ? parsed.images : [];
       for (const item of batch) {
         const result = records.find((record: any) => Number(record?.imageNumber) === item.imageNumber);
-        const sourceUrl = safeText(result?.sourceUrl, 500);
-        const matchedSource = documentarySources.find(source => source.url === sourceUrl);
         const description = safeText(result?.description, 2200);
         const accepted = result?.classification === 'decor' && result?.confidence === 'high' && description.length >= 45;
         if (!accepted) {
@@ -232,16 +229,12 @@ async function analyzeDecorImages(
           warnings.push('تصویر ' + item.imageNumber + ' به‌عنوان دکور قابل اتکا پذیرفته نشد (تشخیص: ' + classification + '، اطمینان: ' + safeText(result?.confidence, 20) + ')؛ تصاویر افراد، پوسترها و صحنه‌های رویداد وارد شواهد دکور نمی‌شوند.');
           continue;
         }
-        const evidenceOrigin = matchedSource ? 'externally-documented' as const : 'gallery-visual' as const;
-        const provenanceNote = matchedSource
-          ? 'تطبیق با منبع مستند «' + safeText(matchedSource.title, 200) + '» (' + sourceUrl + ')'
-          : 'تصویر موجود در گالری دکور؛ ویژگی‌های بصری آن تحلیل شده‌اند، اما تعلق تصویر به این برنامه از منبع بیرونی مستقل تأیید نشده است';
-        if (!matchedSource) warnings.push('تصویر ' + item.imageNumber + ' از گالری دکور برای توصیف ویژگی‌های قابل مشاهده تحلیل شد؛ تعلق آن به برنامه از منبع بیرونی مستقل تأیید نشده است.');
+        const evidenceOrigin = 'gallery-visual' as const;
         analyses.push({
           imageNumber: item.imageNumber,
           imageReference: item.imageReference,
           evidenceOrigin,
-          description: 'تحلیل بصری ' + (evidenceOrigin === 'externally-documented' ? 'دارای تطبیق منبع' : 'تصویر گالری با انتساب بیرونی تأییدنشده') + ' برای «' + safeText(programName, 200) + '» با موتور ' + (visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + '؛ ' + provenanceNote + ': ' + description,
+          description: 'تحلیل بصری مستقیم تصویر شماره ' + item.imageNumber + ' از گالری دکور برای پرونده «' + safeText(programName, 200) + '» با موتور ' + (visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + ': ' + description,
         });
       }
     } catch (error) {
@@ -253,7 +246,7 @@ async function analyzeDecorImages(
           : visionProvider === 'qwen-workers-ai' ? 'moondream-workers-ai'
             : visionProvider === 'moondream-workers-ai' ? 'mistral-workers-ai' : null;
         if (nextProvider) {
-          const fallback = await analyzeDecorImages(db, imageRefs, programName, referenceSources, nextProvider);
+          const fallback = await analyzeDecorImages(db, imageRefs, programName, nextProvider);
           fallback.usage = mergeAIUsage(fallback.usage, usage);
           fallback.modelCalls = (fallback.modelCalls || 0) + modelCalls;
           fallback.warnings = [...fallback.warnings, 'مدل اصلی با خطای فنی روبه‌رو شد؛ تلاش بعدی با ' + nextProvider + ' انجام شد.'];
@@ -540,9 +533,6 @@ export async function POST(request: NextRequest) {
         { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store, private' } });
       const imageReference = safeText(body?.imageReference, 2_000_000);
       const showName = safeText(body?.showName, 300);
-      const sourceContext = body?.sourceContext && typeof body.sourceContext === 'object' ? body.sourceContext : {};
-      const sourceUrl = safeText(sourceContext.sourceUrl, 500);
-      const sourceDescription = safeText(sourceContext.description, 1600);
       if (!imageReference) return NextResponse.json({ error: 'تصویر برای بررسی ارسال نشده است.' }, { status: 400 });
       const image = await resolveDecorImageInput(imageReference, db);
       if (!image) return NextResponse.json({ error: 'تصویر معتبر یا قابل دریافت از فضای رسانه پیدا نشد.' }, { status: 422 });
@@ -561,26 +551,13 @@ export async function POST(request: NextRequest) {
       const confidenceMatch = confidenceLine.match(/^(?:اطمینان|confidence)\s*[:：]\s*(بالا|متوسط|پایین|high|medium|low)/i);
       const confidenceValue = String(confidenceMatch?.[1] || '').toLowerCase();
       const highConfidence = confidenceValue === 'بالا' || confidenceValue === 'high';
-      const sourceContextSupplied = !!(body?.sourceContext && typeof body.sourceContext === 'object');
-      const sourceContextProvided = sourceContextSupplied || !!(sourceUrl || sourceDescription);
-      const titleTokens = normalizeCategoryLabel(showName).split(' ')
-        .filter((token) => token.length > 2 && !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us'].includes(token));
-      const normalizedSourceContext = normalizeCategoryLabel(sourceUrl + ' ' + sourceDescription);
-      const sourceTitleMatch = !sourceContextProvided || (titleTokens.length > 0 &&
-        titleTokens.filter((token) => normalizedSourceContext.includes(token)).length >= Math.min(2, titleTokens.length));
-      const sourceDecorContext = !sourceContextProvided ||
-        /\b(?:studio|stage|set|decor|interior|filming|production design|set design|location)\b|استودیو|دکور|طراحی صحنه|لوکیشن|محل ضبط/i.test(sourceDescription + ' ' + sourceUrl);
-      const verifiedEpisodeStill = sourceTitleMatch && /tvmaze\.com/i.test(sourceUrl) && /تصویر ثابت از قسمت/.test(sourceDescription);
-      const sourceContextVerified = sourceTitleMatch && (sourceDecorContext || verifiedEpisodeStill);
-      const classification = normalizedVisionLabel === decorLabel && sourceContextVerified && highConfidence ? 'decor'
+      const classification = normalizedVisionLabel === decorLabel && highConfidence ? 'decor'
         : [posterLabel, participantLabel, eventLabel].includes(normalizedVisionLabel) ? 'program' : 'needs_review';
       const label = classification === 'decor' ? 'دکور تأیید شد'
         : classification === 'program' ? 'تصویر برنامه' : 'نیازمند تأیید';
-      const sourceWarning = sourceContextProvided && !sourceContextVerified
-        ? 'منبع تصویر تطبیق کافی با عنوان برنامه و زمینه دکور ندارد؛ تصویر خودکار به گالری دکور وارد نمی‌شود.'
-        : normalizedVisionLabel === decorLabel && !highConfidence
-          ? 'مدل تصویر را احتمالاً دکور تشخیص داده، اما اطمینان بالا ثبت نشده است؛ تصویر برای بررسی بیشتر باقی می‌ماند.'
-          : '';
+      const sourceWarning = normalizedVisionLabel === decorLabel && !highConfidence
+        ? 'مدل تصویر را احتمالاً دکور تشخیص داده، اما اطمینان بالا ثبت نشده است؛ تصویر برای بررسی بیشتر باقی می‌ماند.'
+        : '';
       return NextResponse.json({ success: true, classification, label, visionLabel: firstLine || unknownLabel, confidence: highConfidence ? 'high' : confidenceValue === 'متوسط' || confidenceValue === 'medium' ? 'medium' : 'low', description: [description, sourceWarning].filter(Boolean).join('\n') },
         { headers: { 'Cache-Control': 'no-store, private' } });
     }
@@ -590,15 +567,6 @@ export async function POST(request: NextRequest) {
       decorImageRefs: Array.isArray(rawCurrent.decorImageRefs) ? rawCurrent.decorImageRefs.filter((value: unknown) => typeof value === 'string').slice(0, MAX_DECOR_ANALYSIS_IMAGES) : [],
       ...Object.fromEntries(DECOR_FIELDS.map((field) => [field, safeText(rawCurrent[field], 1600)])),
     };
-    const rawSourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
-    const sourceInfo = {
-      researchVersion: safeText(rawSourceInfo.researchVersion, 100),
-      research: {
-        sources: (Array.isArray(rawSourceInfo.research?.sources) ? rawSourceInfo.research.sources : [])
-          .filter((source: any) => source?.topic === 'decor')
-          .slice(0, 14),
-      },
-    };
     const decorImageRefs = Array.isArray(current.decorImageRefs)
       ? current.decorImageRefs.filter((value: unknown): value is string => typeof value === 'string' && !!value.trim()).slice(0, MAX_DECOR_ANALYSIS_IMAGES)
       : [];
@@ -607,35 +575,8 @@ export async function POST(request: NextRequest) {
     const submittedDecorFields = Object.fromEntries(DECOR_FIELDS
       .filter(key => safeText(current[key], 1600))
       .map(key => [key, safeText(current[key], 1600)]));
-    const isImageSourceUrl = (value: unknown) => {
-      try {
-        const pathname = new URL(String(value || '')).pathname;
-        return /\.(?:jpe?g|png|webp|gif|avif|bmp|svg)$/i.test(pathname) ||
-          /\/(?:image|images|poster|posters|cover|covers)\//i.test(pathname);
-      } catch { return false; }
-    };
-    const researchSources = (Array.isArray(sourceInfo?.research?.sources) ? sourceInfo.research.sources : [])
-      .slice()
-      .sort((a: any, b: any) => {
-        const rank = (source: any) => source?.topic === 'decor' ? 0
-          : source?.topic === 'format' ? 1
-            : source?.type === 'official_programme_page' || source?.type === 'official_broadcaster_page' ? 2
-              : source?.type === 'tvmaze_episode_sample' ? 3 : 4;
-        return rank(a) - rank(b);
-      })
-      .slice(0, 14)
-      .map((source: any) => ({
-        type: safeText(source?.type, 80),
-        topic: safeText(source?.topic, 40),
-        title: safeText(source?.title, 220),
-        url: safeText(source?.url, 500),
-        text: safeText(source?.text, source?.type === 'tvmaze_episode_sample' ? 7000 : 3000),
-        sourceClass: safeText(source?.sourceClass, 60),
-        evidenceNote: safeText(source?.evidenceNote, 500),
-      }))
-      .filter((source: any) => !isImageSourceUrl(source.url) && source.text.length > 40);
-    if (researchSources.length === 0 && decorImageRefs.length === 0) {
-      return NextResponse.json({ error: 'برای تحلیل دکور، تصویر گالری یا منبع مستند مرتبط با دکور لازم است.' }, { status: 422 });
+    if (decorImageRefs.length === 0) {
+      return NextResponse.json({ error: 'برای تحلیل دکور، دست‌کم یک تصویر معتبر از گالری دکور لازم است.' }, { status: 422 });
     }
     // A decor claim needs an inspected, title-matched page from a decor-focused
     // research query AND explicit studio/set-design language. Search snippets,
@@ -661,7 +602,7 @@ export async function POST(request: NextRequest) {
       materials: /\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
       colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی/i,
     };
-    const decorImageResult = await analyzeDecorImages(db, decorImageRefs, safeText(current.name, 240), researchSources);
+    const decorImageResult = await analyzeDecorImages(db, decorImageRefs, safeText(current.name, 240));
     const decorImageAssessments = decorImageResult.analyses;
     const decorImageWarnings = decorImageResult.warnings;
     const decorImageEvidence = decorImageAssessments.length > 0;
@@ -702,7 +643,7 @@ export async function POST(request: NextRequest) {
       const shared = tokens.filter((token) => visualDecorEvidenceTokens.has(token));
       return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.25;
     };
-    const sourceValues = researchSources.map((source: any) => source.text);
+    const sourceValues: string[] = [];
     // Narrative claims may use only title-matched catalogue/primary-source text.
     // Search snippets and AI-generated discovery summaries are leads, not proof.
     const sanitizeNarrative = (value: unknown, limit: number) => {
