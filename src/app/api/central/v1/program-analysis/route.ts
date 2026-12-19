@@ -141,7 +141,7 @@ async function analyzeDecorImages(
 
   const workersAI = ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) ? getWorkersAI() : null;
   if (['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) && !workersAI) {
-    return { analyses, warnings: ['اتصال Cloudflare Workers AI برای تحلیل تصویری در دسترس نیست؛ Binding با نام AI باید فعال باشد.'], provider: visionProvider };
+    return { analyses, warnings: ['اتصال Cloudflare Workers AI برای تحلیل تصویری در دسترس نیست؛ Binding با نام AI باید فعال باشد.'], provider: visionProvider, usage, modelCalls };
   }
   const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey()
     : visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai' || visionProvider === 'moondream-workers-ai' || visionProvider === 'mistral-workers-ai' ? ''
@@ -154,10 +154,10 @@ async function analyzeDecorImages(
       fallback.warnings = [...fallback.warnings, 'کلید مدل اصلی در تنظیمات موجود نبود؛ از مدل جایگزین استفاده شد.'];
       return fallback;
     }
-    return { analyses, warnings: ['کلید API موتور تصویری ' + providerName + ' در تنظیمات ذخیره نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider };
+    return { analyses, warnings: ['کلید API موتور تصویری ' + providerName + ' در تنظیمات ذخیره نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider, usage, modelCalls };
   }
   if (visionProvider === 'qwen' && !String(savedVisionSettings.qwenEndpoint || '').trim()) {
-    return { analyses, warnings: ['نشانی اختصاصی Workspace در Qwen Model Studio تنظیم نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider };
+    return { analyses, warnings: ['نشانی اختصاصی Workspace در Qwen Model Studio تنظیم نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider, usage, modelCalls };
   }
   const visionModel = visionProvider === 'gemini'
     ? String(savedVisionSettings.geminiVisionModel || savedVisionSettings.geminiModel || 'gemini-2.5-flash')
@@ -194,7 +194,7 @@ async function analyzeDecorImages(
         : 'دریافت تصویر ' + (index + 1) + ' از فضای ذخیره‌سازی ناموفق بود.');
     }
   }
-  if (!resolved.length) return { analyses, warnings: [...new Set(warnings)], provider: visionProvider };
+  if (!resolved.length) return { analyses, warnings: [...new Set(warnings)], provider: visionProvider, usage, modelCalls };
 
   for (let offset = 0; offset < resolved.length; offset += 3) {
     const batch = resolved.slice(offset, offset + 3);
@@ -230,12 +230,16 @@ async function analyzeDecorImages(
           reasoning_effort: 'low',
           temperature: 0.1,
         });
+        modelCalls += 1;
+        usage = mergeAIUsage(usage, result?.usage);
         parsed = parseResponse(result);
       } else if (visionProvider === 'moondream-workers-ai') {
         if (!workersAI) throw new Error('WORKERS_AI_VISION_UNAVAILABLE');
         const imageResults: any[] = [];
         for (const item of batch) {
           const result = await workersAI.binding.run(VISION_MODEL, { task: 'query', image: item.dataUrl, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 2200, stream: false });
+          modelCalls += 1;
+          usage = mergeAIUsage(usage, result?.usage);
           const answer = typeof result?.answer === 'string' ? result.answer : result?.response;
           const one = parseResponse(answer);
           if (Array.isArray(one?.images)) imageResults.push(...one.images);
@@ -265,9 +269,14 @@ async function analyzeDecorImages(
           console.error('[program-analysis] DeepSeek vision request failed', ('HTTP ' + response.status + ' ' + detail).slice(0, 240));
           break;
         }
-        parsed = parseResponse(await response.json());
+        const payload = await response.json();
+        modelCalls += 1;
+        usage = mergeAIUsage(usage, payload?.usage);
+        parsed = parseResponse(payload);
       } else if (visionProvider === 'gemini' || visionProvider === 'openai' || visionProvider === 'qwen') {
         const external = await requestExternalAiVisionJson(visionProvider, apiKey, visionModel, prompt, batch.map(item => item.dataUrl), 4200, String(savedVisionSettings.qwenEndpoint || ''));
+        modelCalls += 1;
+        usage = mergeAIUsage(usage, external.usage);
         parsed = parseResponse(external.content);
       }
       const records = Array.isArray(parsed?.images) ? parsed.images : [];
@@ -304,6 +313,8 @@ async function analyzeDecorImages(
             : visionProvider === 'moondream-workers-ai' ? 'mistral-workers-ai' : null;
         if (nextProvider) {
           const fallback = await analyzeDecorImages(db, imageRefs, programName, referenceSources, nextProvider);
+          fallback.usage = mergeAIUsage(fallback.usage, usage);
+          fallback.modelCalls = (fallback.modelCalls || 0) + modelCalls;
           fallback.warnings = [...fallback.warnings, 'مدل اصلی با خطای فنی روبه‌رو شد؛ تلاش بعدی با ' + nextProvider + ' انجام شد.'];
           return fallback;
         }
@@ -313,7 +324,7 @@ async function analyzeDecorImages(
       break;
     }
   }
-  return { analyses, warnings: [...new Set(warnings)], provider: visionProvider };
+  return { analyses, warnings: [...new Set(warnings)], provider: visionProvider, usage, modelCalls };
 }
 
 
