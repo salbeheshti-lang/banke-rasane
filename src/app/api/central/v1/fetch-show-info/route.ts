@@ -2730,48 +2730,79 @@ export async function POST(request: NextRequest) {
           if (uniqueImages.length) decor = { ...uniqueImages[0], images: uniqueImages };
         }
       } else {
-        let manualProviderSources: Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }> = [];
-        let manualProviderDiagnostics: any = null;
-        if (db) {
-          try {
-            const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) || (decorTitle + ' دکور');
-            const socialQuery = cleanQuery([decorTitle, manualQuery, 'دکور استودیو طراحی صحنه پشت صحنه television studio set decor behind the scenes'].join(' ')).slice(0, 420);
-            const providerSearch = await searchDecorResearchSources(db, manualQuery, socialQuery);
-            manualProviderDiagnostics = {
-              provider: providerSearch.provider,
-              cached: providerSearch.cached,
-              configured: providerSearch.configuredProviders,
-              quotaBlocked: providerSearch.quotaBlocked,
-              errors: providerSearch.providerErrors,
-              candidates: providerSearch.items.length,
-            };
-            manualProviderSources = providerSearch.items
-              .filter((item) => /^https:\/\//i.test(item.url))
-              .map((item) => ({
-                title: item.title,
-                url: item.url,
-                excerpt: item.snippet,
-                sourceType: 'tavily-decor',
-                seasonLabel: '',
-              }));
-          } catch (error) {
-            console.warn('[fetch-show-info] decor Tavily search unavailable', String(error).slice(0, 160));
-          }
-        }
-        decor = await fetchDecorImage(decorTitle, imdbId, {
-          ...decorSearchContext,
-          fastMode: false,
-          maxCandidates: 20,
-          searchTerms: requestSearchTerms,
-          titleAliases,
-          webResearchSources: manualProviderSources,
-          allowSocialSources: true,
-        });
-        info.decorSearchDiagnostics = manualProviderDiagnostics || {
+        // Text discovery and the first image pass are independent: run them together.
+        const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) || (decorTitle + ' دکور');
+        const socialQuery = cleanQuery([decorTitle, manualQuery, 'دکور استودیو طراحی صحنه پشت صحنه television studio set decor behind the scenes'].join(' ')).slice(0, 420);
+        const [providerSearch, initialDecor] = await Promise.all([
+          db
+            ? searchDecorResearchSources(db, manualQuery, socialQuery).catch((error) => {
+                console.warn('[fetch-show-info] decor Tavily search unavailable', String(error).slice(0, 160));
+                return null;
+              })
+            : Promise.resolve(null),
+          fetchDecorImage(decorTitle, imdbId, {
+            ...decorSearchContext,
+            fastMode: true,
+            maxCandidates: 20,
+            searchTerms: requestSearchTerms,
+            titleAliases,
+            allowSocialSources: true,
+          }),
+        ]);
+        const manualProviderSources = (providerSearch?.items || [])
+          .filter((item) => /^https:\/\//i.test(item.url))
+          .slice(0, 12)
+          .map((item) => ({
+            title: String(item.title || '').slice(0, 300),
+            url: item.url,
+            excerpt: String(item.snippet || '').slice(0, 1800),
+            sourceType: 'tavily-decor',
+            seasonLabel: '',
+          }));
+        const manualProviderDiagnostics = providerSearch ? {
+          provider: providerSearch.provider,
+          cached: providerSearch.cached,
+          configured: providerSearch.configuredProviders,
+          quotaBlocked: providerSearch.quotaBlocked,
+          errors: providerSearch.providerErrors,
+          candidates: providerSearch.items.length,
+        } : {
           provider: 'none',
           configured: [],
-          errors: ['TAVILY_DECOR_NOT_CONFIGURED'],
+          errors: ['TAVILY_DECOR_NOT_CONFIGURED_OR_UNAVAILABLE'],
           candidates: 0,
+        };
+        decor = initialDecor;
+        // Once both independent searches finish, use the textual source pages
+        // as a secondary image-discovery pass only when image slots remain.
+        const remainingImageSlots = Math.max(0, 20 - (decor?.images.length || 0));
+        if (remainingImageSlots > 0 && manualProviderSources.length) {
+          const pageImages = await fetchDecorImage(decorTitle, imdbId, {
+            ...decorSearchContext,
+            fastMode: true,
+            pageOnly: true,
+            maxCandidates: remainingImageSlots,
+            searchTerms: requestSearchTerms,
+            titleAliases,
+            webResearchSources: manualProviderSources,
+            allowSocialSources: true,
+          });
+          const mergedImages = [...(decor?.images || []), ...(pageImages?.images || [])];
+          const uniqueImages = [...new Map(mergedImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
+          if (uniqueImages.length) decor = { ...uniqueImages[0], images: uniqueImages };
+        }
+        info.decorSearchDiagnostics = manualProviderDiagnostics;
+        decorResearch = {
+          sources: manualProviderSources,
+          searchTerms: requestSearchTerms,
+          diagnostics: {
+            researchProvider: manualProviderDiagnostics.provider,
+            researchProviderConfigured: manualProviderDiagnostics.configured || [],
+            researchProviderErrors: manualProviderDiagnostics.errors || [],
+            researchProviderCandidates: manualProviderDiagnostics.candidates || 0,
+            researchCacheHit: !!manualProviderDiagnostics.cached,
+            researchQuotaBlocked: manualProviderDiagnostics.quotaBlocked || [],
+          },
         };
       }
       if (decor) {
