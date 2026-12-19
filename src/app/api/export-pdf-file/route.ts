@@ -4,8 +4,10 @@ import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { gateAuthenticated, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
+import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
 import { resolveReportDate, formatJalaliFull } from '@/lib/jalali-date';
 import { faDigits, faNum, fixZwnj, normalizePersianDisplay } from '@/lib/persian-text';
+import { cleanReportCategory } from '@/lib/report-category';
 import { applyRtlDigitFixToDoc } from '@/lib/pdf-rtl-digits';
 
 export const runtime = 'nodejs';
@@ -114,14 +116,26 @@ const text = (value: unknown, fallback = '—') =>
 export async function POST(request: NextRequest) {
   // Any authenticated user may download a ready-made archive report.
   // Only report-template customization remains restricted to managers/admins.
-  const gate = await gateAuthenticated(request);
-  if (!gate.ok) {
-    return NextResponse.json(
-      { error: gate.status === 401 ? 'لطفاً وارد برنامه شوید' : 'سرویس احراز هویت موقتاً در دسترس نیست؛ دوباره تلاش کنید' },
-      { status: gate.status, headers: { 'Cache-Control': 'no-store' } },
-    );
+  let user: any;
+  let isCloudflareWorker = false;
+  try { getCloudflareContext(); isCloudflareWorker = true; } catch {}
+  const selectedApiBase = (request.headers.get('x-bankresaneh-api-base') || '').trim();
+  const useCentralAuth = isCloudflareWorker && (!selectedApiBase || selectedApiBase === new URL(request.url).origin);
+  if (useCentralAuth) {
+    const db = await getCentralDatabase();
+    if (!db) return NextResponse.json({ error: 'پایگاه مرکزی در دسترس نیست' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    user = await authenticateCentralRequest(request);
+    if (!user) return NextResponse.json({ error: 'لطفاً وارد برنامه شوید' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
+  } else {
+    const gate = await gateAuthenticated(request);
+    if (!gate.ok) {
+      return NextResponse.json(
+        { error: gate.status === 401 ? 'لطفاً وارد برنامه شوید' : 'سرویس احراز هویت موقتاً در دسترس نیست؛ دوباره تلاش کنید' },
+        { status: gate.status, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+    user = gate.user;
   }
-  const user = gate.user;
 
   try {
     const body = await request.json();
@@ -212,7 +226,7 @@ export async function POST(request: NextRequest) {
     const appLogoDataUrl = await getAppLogoDataUrl(request);
     const categories = new Map<string, number>();
     for (const show of shows) {
-      const category = text(show.category, 'سایر').replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '');
+      const category = cleanReportCategory(text(show.category, 'سایر'), 'سایر');
       categories.set(category, (categories.get(category) || 0) + 1);
     }
     const categoryRows = [...categories.entries()]
@@ -256,7 +270,7 @@ export async function POST(request: NextRequest) {
 
     // ── Running header on EVERY page: fixed BankResaneh + organization logos.
     const headerColumns: any[] = [];
-    if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 26, alignment: 'right', margin: [0, 0, 0, 0] });
+    if (appLogoDataUrl) headerColumns.push({ width: 32, stack: [{ image: appLogoDataUrl, height: 18, alignment: 'center' }], alignment: 'center', margin: [0, 0, 0, 0] });
     headerColumns.push({
       width: '*',
       stack: [
@@ -265,7 +279,7 @@ export async function POST(request: NextRequest) {
       ],
       margin: [0, 1, 0, 0],
     });
-    if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, width: 26, alignment: 'left', margin: [0, 0, 0, 0] });
+    if (organizationLogoDataUrl) headerColumns.push({ width: 32, stack: [{ image: organizationLogoDataUrl, height: 18, alignment: 'center' }], alignment: 'center', margin: [0, 0, 0, 0] });
 
     const docDefinition: any = {
       pageSize: 'A4',
@@ -292,7 +306,7 @@ export async function POST(request: NextRequest) {
       header: () => ({
         margin: [32, 8, 32, 4],
         columns: headerColumns,
-        columnGap: 8,
+        columnGap: 10,
       }),
       footer: (page: number, pages: number) => {
         if (page === 1) return null;
@@ -372,10 +386,10 @@ export async function POST(request: NextRequest) {
         // The two fixed report marks only: BankResaneh app logo + organization logo.
         ...((appLogoDataUrl || organizationLogoDataUrl) ? [{
           columns: [
-            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [72, 72], alignment: 'right' }] : []),
-            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [72, 72], alignment: 'left' }] : []),
+            ...(appLogoDataUrl ? [{ width: '*', stack: [{ image: appLogoDataUrl, height: 44, alignment: 'center' }], alignment: 'center' }] : []),
+            ...(organizationLogoDataUrl ? [{ width: '*', stack: [{ image: organizationLogoDataUrl, height: 44, alignment: 'center' }], alignment: 'center' }] : []),
           ],
-          columnGap: 18,
+          columnGap: 24,
           alignment: 'center',
           margin: [0, 8, 0, 12],
         }] : []),
@@ -458,8 +472,6 @@ export async function POST(request: NextRequest) {
             ['یوتیوب', text(show.youtube, '')],
             ['IMDb', text(show.imdb, '')],
             ['ویکی‌پدیا', text(show.wikipedia, '')],
-            ['فیلم', show.isFilm ? 'بله' : 'خیر'],
-            ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
           ] as Array<[string, string]>).filter(([, value]) => value.trim() !== '');
           const summary = normalizePersianDisplay(show.summary || '').trim();
           const description = normalizePersianDisplay(show.descriptionFa || '').trim();
@@ -474,7 +486,7 @@ export async function POST(request: NextRequest) {
               margin: [0, 12, 0, 2],
               keepWithNext: true,
             },
-            { text: fixZwnj(text(show.category, 'سایر').replace(/^\\s*[0-9۰-۹٠-٩]+[.．٫]\\s*/u, '')), fontSize: 8, color: '#64748B', margin: [0, 0, 0, 6], keepWithNext: metadata.length > 0 || !!summary || !!description },
+            { text: fixZwnj(cleanReportCategory(text(show.category, 'سایر'), 'سایر')), fontSize: 8, color: '#64748B', margin: [0, 0, 0, 6], keepWithNext: metadata.length > 0 || !!summary || !!description },
             ...(metadata.length ? [{
               table: {
                 widths: [88, '*'],

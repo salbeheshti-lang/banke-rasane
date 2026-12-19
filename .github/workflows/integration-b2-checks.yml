@@ -1,0 +1,43 @@
+name: Integration B2 Storage Checks
+
+on:
+  push:
+    branches:
+      - integration/unified-clients-central-data-2026-12-09
+  pull_request:
+    branches:
+      - integration/unified-clients-central-data-2026-12-09
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bankresaneh-integration-b2-checks
+  cancel-in-progress: false
+
+jobs:
+  storage-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --no-save
+
+      - name: Verify B2 adapter syntax and Docker packaging
+        run: |
+          node --check mini-services/api-service/backblaze-b2-storage.mjs
+          grep -Fq 'COPY mini-services/api-service/backblaze-b2-storage.mjs ./backblaze-b2-storage.mjs' mini-services/api-service/Dockerfile
+
+      - name: Test Backblaze B2 adapter (mock S3 API)
+        run: bun run test:b2-storage
+
+      - name: Test local media-storage regression suite
+        run: bun run test:media-storage

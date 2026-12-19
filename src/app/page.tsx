@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { api, setApiBase, getApiBase, getApiUrl, User, authHeaders, confirmSessionExpiry, fetchWithSessionRecovery, isAuthError, getCachedCurrentUser } from '@/lib/api';
+import { api, setApiBase, getApiBase, getApiUrl, getApiFeatureUrl, getShowImageUrl, usesCentralApi, User, authHeaders, confirmSessionExpiry, fetchWithSessionRecovery, isAuthError, getCachedCurrentUser } from '@/lib/api';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -18,7 +18,10 @@ import {
 import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from '@/lib/jalali-date';
 import type { JalaliDate } from '@/lib/jalali-date';
 import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
+import { cleanReportCategory } from '@/lib/report-category';
 import { normalizeArchiveSearchText } from '@/lib/search-normalization';
+import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
+import { translateWithGoogleFromBrowser } from '@/lib/translation-fallback';
 
 // Stored media references are relative to the selected API, not the current frontend host.
 const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
@@ -38,7 +41,7 @@ if (typeof window !== 'undefined') {
 // preview. It exercises the exact same canvas composer as the social modal.
 if (typeof window !== 'undefined') {
   (window as unknown as { __bankresanehComposeSocialCover?: unknown }).__bankresanehComposeSocialCover =
-    async (input: { coverDataUrl: string; organizationLogoUrl?: string }) => {
+    async (input: { coverDataUrl?: string; organizationLogoUrl?: string; programName?: string }) => {
       const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
         const image = new window.Image();
         image.onload = () => resolve(image);
@@ -46,11 +49,11 @@ if (typeof window !== 'undefined') {
         image.src = src;
       });
       const [cover, organizationLogo] = await Promise.all([
-        loadImage(input.coverDataUrl),
+        input.coverDataUrl ? loadImage(input.coverDataUrl) : Promise.resolve(null),
         loadImage(input.organizationLogoUrl || CLIENT_BRANDING.logoWhitePath).catch(() =>
           loadImage(CLIENT_BRANDING.logoColorPath)),
       ]);
-      return composeSocialCoverDataUrl({ cover, organizationLogo });
+      return composeSocialCoverDataUrl({ cover, organizationLogo, programName: input.programName });
     };
 }
 
@@ -72,8 +75,15 @@ interface TalkShow {
   colors: string;
   lighting: string;
   summary: string;
+  decorSummary?: string;
   descriptionFa: string;
+  format?: string;
   operationalCapacity?: string;
+  releaseYear?: string;
+  runtime?: string;
+  broadcastStatus?: string;
+  keyCredits?: { cast: string[]; directors: string[]; hosts: string[] };
+  programAnalysis?: string;
   youtube: string;
   imdb: string;
   wikipedia: string;
@@ -81,6 +91,7 @@ interface TalkShow {
   country?: string;
   isFilm?: boolean;
   tags?: string[];
+  topicTags?: string[];
   images?: string[]; // Decor / studio photos (legacy field retained).
   programImages?: string[]; // Programme posters and promotional artwork.
   programLogo?: string;
@@ -117,6 +128,7 @@ interface Genre {
   // True for user-created genres (stored in localStorage)
   isCustom?: boolean;
   isActive?: boolean;
+  legacyOnly?: boolean;
 }
 
 // Reusable tag specifications — each Genre picks a subset for its `tags` array.
@@ -127,7 +139,6 @@ const TAG_LIBRARY: Record<string, TagSpec> = {
   layout: { id: 'layout', label: s => s.layout || null },
   effects: { id: 'effects', label: s => s.effects || null },
   elements: { id: 'elements', label: s => s.elements || null },
-  materials: { id: 'materials', label: s => s.materials || null },
   colors: { id: 'colors', label: s => s.colors || null },
   lighting: { id: 'lighting', label: s => s.lighting || null },
 };
@@ -144,18 +155,15 @@ const NO_DECOR_CATEGORIES: string[] = [
   'سفرنامه و ماجراجویی', // travel/adventure formats do not imply a studio set
   'سفر جاده‌ای',          // legacy alias for travel/adventure
 ];
-// Shows whose category starts with one of these prefixes are also excluded from Decor
-const NO_DECOR_PREFIXES: string[] = [
-  'خارج از ژانر تاک‌شو:',  // competition/reality/documentary — not analyzable as decor
-];
+
+function normalizeComparableText(value: unknown): string {
+  return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
 
 function canAnalyzeDecor(show: Partial<TalkShow>): boolean {
   if (show.isFilm) return false;
   const categories = String(show.category || '').split('|').map(value => value.trim()).filter(Boolean);
-  if (categories.some(category =>
-    NO_DECOR_CATEGORIES.includes(category) ||
-    NO_DECOR_PREFIXES.some(prefix => category.startsWith(prefix))
-  )) return false;
+  if (categories.some(category => NO_DECOR_CATEGORIES.includes(category))) return false;
   return true;
 }
 
@@ -188,7 +196,7 @@ const GENRES: Genre[] = [
     color: '#10E98B', description: 'برنامه‌های قابل تحلیل از نظر دکور و صحنه', filterFn: hasDecor,
     tags: DEFAULT_GENRE_TAGS,
     presetTags: ['مدرن', 'مینیمال', 'چوب', 'تکنولوژی', 'گرم', 'لوکس', 'تاریک', 'روشن'],
-    searchFields: ['name', 'summary', 'materials', 'colors'],
+    searchFields: ['name', 'summary', 'decorSummary', 'colors'],
   },
   {
     id: 'interview', key: 'interview', nameFa: 'تاک‌شوی مصاحبه‌محور', name: 'Interview',
@@ -255,11 +263,30 @@ const GENRES: Genre[] = [
     searchFields: ['name', 'summary', 'category', 'viewers'],
   },
   {
-    id: 'reality', key: 'reality', nameFa: 'ریلیتی شو / مسابقه', name: 'Reality/Competition',
-    aliases: ["مسابقه","رئالیتی"],
-    color: '#ea580c', description: '۱۹ برنامه', filterFn: s => s.category.includes('مسابقه') || s.category.includes('رئالیتی'),
+    id: 'reality', key: 'reality', nameFa: 'ریلیتی شو / مسابقه', name: 'Legacy Reality/Competition',
+    legacyOnly: true,
+    color: '#94a3b8', description: 'سوابق قدیمی؛ برای برنامه‌های جدید از «رئالیتی‌شو» یا «مسابقه» استفاده کنید.',
+    filterFn: s => cleanReportCategory(s.category) === 'ریلیتی شو / مسابقه',
     tags: [TAG_LIBRARY.effects, TAG_LIBRARY.style],
-    presetTags: ['مسابقه', 'رئالیتی', 'داورمحور', 'پیروز', 'تعاملی'],
+    presetTags: ['رئالیتی‌شو', 'مسابقه'],
+    searchFields: ['name', 'summary', 'style', 'effects'],
+  },
+  {
+    id: 'reality-show', key: 'reality-show', nameFa: 'رئالیتی‌شو', name: 'Reality TV',
+    aliases: ['Reality TV', 'Reality Show', 'Reality Television', 'Reality Series', 'رئالیتی شو', 'ریلیتی شو'],
+    color: '#ea580c', description: 'برنامه‌های واقع‌نما درباره زندگی، کار یا تعاملات واقعی افراد',
+    filterFn: s => ['رئالیتی‌شو', 'رئالیتی شو', 'ریلیتی شو'].includes(cleanReportCategory(s.category)),
+    tags: [TAG_LIBRARY.effects, TAG_LIBRARY.style],
+    presetTags: ['واقع‌نما', 'مستندگونه', 'شخصیت‌محور', 'محیط واقعی'],
+    searchFields: ['name', 'summary', 'style', 'effects'],
+  },
+  {
+    id: 'competition', key: 'competition', nameFa: 'مسابقه', name: 'Competition / Game Show',
+    aliases: ['Competition', 'Game Show', 'Contest', 'Competition Show', 'مسابقه تلویزیونی'],
+    color: '#c2410c', description: 'برنامه‌های مبتنی بر رقابت، چالش، امتیازگیری یا انتخاب برنده',
+    filterFn: s => ['مسابقه', 'مسابقه تلویزیونی'].includes(cleanReportCategory(s.category)),
+    tags: [TAG_LIBRARY.effects, TAG_LIBRARY.style],
+    presetTags: ['رقابت', 'چالش', 'داوری', 'امتیازگیری', 'برنده'],
     searchFields: ['name', 'summary', 'style', 'effects'],
   },
   {
@@ -694,9 +721,8 @@ function adjustColor(hex: string, amount: number): string {
 // Gallery images (URL, data URL, or uploaded /program-images path) take priority,
 // then dedicated programme artwork, then the database-backed image endpoint.
 // Decor classification and login state must never suppress an existing image.
-function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; accent: string; image: string | null } {
+function getShowThumbnail(show: TalkShow, preferDecor = false): { gradient: string; pattern: string; accent: string; image: string | null } {
   const thumb = generateThumbnailColors(show);
-
   const isRenderableImage = (value: unknown): value is string =>
     typeof value === 'string' && (
       /^https?:\/\//i.test(value) ||
@@ -704,11 +730,21 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
       /^\/api\/media\/[0-9a-f-]{36}$/i.test(value) ||
       /^\/program-images\/[a-zA-Z0-9._/-]+\.(?:png|jpe?g|webp|gif)$/i.test(value)
     );
+  const decorImages = Array.isArray(show.images) ? show.images : [];
+  const programmeImages = Array.isArray(show.programImages) ? show.programImages : [];
 
-  // Explicit programme posters/imports always win on programme cards.
-  // Choose the newest item so a new IMDb/Wikipedia image replaces older artwork.
-  const cardImages = Array.isArray(show.programImages) ? show.programImages : [];
-  const latestProgramImage = [...cardImages].reverse().find(isRenderableImage);
+  // In the Decor genre, show the selected decor/studio image first.
+  if (preferDecor) {
+    const selectedDecorImage = decorImages.find(isRenderableImage);
+    if (selectedDecorImage) return { ...thumb, image: resolveMediaReference(selectedDecorImage) };
+    // If no decor photo exists, use the selected programme poster instead.
+    const posterFallback = programmeImages.find(isRenderableImage);
+    if (posterFallback) return { ...thumb, image: resolveMediaReference(posterFallback) };
+    return { ...thumb, image: null };
+  }
+
+  // Other genres retain programme-artwork-first behavior.
+  const latestProgramImage = [...programmeImages].reverse().find(isRenderableImage);
   if (latestProgramImage) {
     const revision = Number(show.imageUpdatedAt || 0);
     const image = revision && !/^data:image\//i.test(latestProgramImage)
@@ -716,24 +752,12 @@ function getShowThumbnail(show: TalkShow): { gradient: string; pattern: string; 
       : latestProgramImage;
     return { ...thumb, image: resolveMediaReference(image) };
   }
-
-  // The database-backed programme image is also programme artwork.
-  // Login controls editing, not whether visitors can see catalogue covers.
   if (show.decorIncluded !== true && (show.hasImage === true || (show.hasImage === undefined && !!show.imageSource))) {
     const cacheBuster = encodeURIComponent(String(show.imageUpdatedAt || show.imageSource || '0'));
-    // NOTE: the query string must be part of the path passed to getApiUrl —
-    // appending '?v=' after the call produced URLs like
-    //   /api/image/3?XTransformPort=3002?v=0
-    // behind preview gateways (a second '?' instead of '&'), which the
-    // gateway refused with 502, breaking every BLOB-backed card image.
-    return { ...thumb, image: getApiUrl('api/image/' + show.num + '?v=' + cacheBuster) };
+    return { ...thumb, image: getShowImageUrl(show.num, cacheBuster) };
   }
-
-  // Decor/studio gallery images are fallback only when no programme artwork exists.
-  const galleryImages = show.decorIncluded !== true && Array.isArray(show.images) ? show.images : [];
-  const latestGalleryImage = [...galleryImages].reverse().find(isRenderableImage);
+  const latestGalleryImage = [...decorImages].reverse().find(isRenderableImage);
   if (latestGalleryImage) return { ...thumb, image: resolveMediaReference(latestGalleryImage) };
-
   return { ...thumb, image: null };
 }
 
@@ -973,7 +997,7 @@ function HomeInner() {
   // The toggle button calls toggleLang() which switches fa ↔ en and updates
   // <html lang/dir> + persists to localStorage.
   const { lang, toggleLang, t } = useLang();
-  const [currentView, setCurrentView] = useState<'dashboard' | 'programs' | 'genre' | 'reports' | 'add' | 'suggestions'>('dashboard');
+  const [currentView, setCurrentView] = useState<'dashboard' | 'programs' | 'genre' | 'reports' | 'add' | 'suggestions' | 'favorites'>('dashboard');
   const [selectedGenre, setSelectedGenre] = useState<Genre | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
@@ -986,6 +1010,8 @@ function HomeInner() {
     return () => window.removeEventListener('resize', check);
   }, []);
   const [talkShows, setTalkShows] = useState<TalkShow[]>([]);
+  const [favoriteNums, setFavoriteNums] = useState<number[]>([]);
+  const favoriteShows = useMemo(() => talkShows.filter(show => favoriteNums.includes(show.num)), [talkShows, favoriteNums]);
   const [archiveLoading, setArchiveLoading] = useState(false);
   const [archiveError, setArchiveError] = useState('');
   const [archiveReloadKey, setArchiveReloadKey] = useState(0);
@@ -1029,6 +1055,19 @@ function HomeInner() {
   const [viewStack, setViewStack] = useState<Array<{ view: typeof currentView; genre: Genre | null }>>([]);
   // Real authenticated user (null = logged out → show login screen)
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+
+  // Load the signed-in user's private saved-programme list from QA D1.
+  useEffect(() => {
+    if (!currentUser) return;
+    let cancelled = false;
+    api.getFavorites().then((items) => {
+      if (!cancelled) setFavoriteNums(items.map(Number).filter((num) => Number.isSafeInteger(num) && num > 0));
+    }).catch((error: any) => {
+      if (!cancelled) showToast(error?.message || 'دریافت برنامه‌های ذخیره‌شده ناموفق بود');
+    });
+    return () => { cancelled = true; };
+  }, [currentUser?.id, showToast]);
+
   // Settings modal (admin only)
   const [showSettings, setShowSettings] = useState(false);
   const [showUserProfile, setShowUserProfile] = useState(false);
@@ -1069,9 +1108,9 @@ function HomeInner() {
   const role = currentUser?.role || null;
   const hasPermission = (permission: string) =>
     currentUser?.isSuperAdmin === true ||
+    role === 'manager' ||
     (role === 'admin' && Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission)) ||
-    (role === 'manager' && Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission)) ||
-    (role === 'viewer' && Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission));
+    (role === 'viewer' && permission === 'export_reports');
   const canEdit = hasPermission('add_shows') || hasPermission('edit_shows');
   const isAdmin = role === 'admin' || role === 'manager';
 
@@ -1248,7 +1287,24 @@ function HomeInner() {
 
   const canGoBack = viewStack.length > 0;
 
-  const handleNavigate = (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions') => {
+  const handleToggleFavorite = async (show: TalkShow) => {
+    const alreadySaved = favoriteNums.includes(show.num);
+    try {
+      if (alreadySaved) {
+        await api.removeFavorite(show.num);
+        setFavoriteNums((items) => items.filter((num) => num !== show.num));
+        showToast(`«${show.name}» از برنامه‌های ذخیره‌شده حذف شد`);
+      } else {
+        await api.addFavorite(show.num);
+        setFavoriteNums((items) => items.includes(show.num) ? items : [...items, show.num]);
+        showToast(`«${show.name}» به برنامه‌های ذخیره‌شده اضافه شد`);
+      }
+    } catch (error: any) {
+      showToast(error?.message || 'ذخیره‌سازی برنامه ناموفق بود');
+    }
+  };
+
+  const handleNavigate = (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'favorites') => {
     navigate(v, null);
   };
 
@@ -1412,6 +1468,7 @@ function HomeInner() {
         currentUser={currentUser}
         isAdmin={currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin === true}
         talkShows={talkShows}
+        favoriteCount={favoriteNums.length}
         genres={genres}
       />
 
@@ -1419,11 +1476,29 @@ function HomeInner() {
         {archiveLoading && talkShows.length === 0 && <div role="status" className="max-w-3xl mx-auto mb-5 rounded-xl p-4 text-center" style={{ color: '#f0fdf4', background: 'rgba(0,65,48,.78)', border: '1px solid rgba(167,243,208,.35)' }}>در حال اتصال به سرور و دریافت آرشیو برنامه‌ها…</div>}
         {!!archiveError && <div role="alert" className="max-w-3xl mx-auto mb-5 rounded-xl p-4" style={{ color: '#fff', background: 'rgba(127,29,29,.78)', border: '1px solid rgba(252,165,165,.55)' }}><p className="font-bold mb-2">بارگذاری آرشیو با مشکل روبه‌رو شد</p><p className="text-sm mb-3" dir="auto">{archiveError}</p><button type="button" disabled={archiveLoading} onClick={() => setArchiveReloadKey(value => value + 1)} className="rounded-lg px-5 py-2 font-bold" style={{ color: '#052e24', background: '#a7f3d0', minHeight: 48 }}>{archiveLoading ? 'در حال تلاش…' : 'تلاش مجدد برای دریافت برنامه‌ها'}</button></div>}
         {currentView === 'dashboard' && <Dashboard onGenreClick={(g) => navigate('genre', g)} talkShows={talkShows} uploadedCount={uploadedShows.length} onAdd={() => { setPresetCategory(undefined); setPresetGenre(null); setEditingShow(null); navigate('add'); }} canEdit={canEdit} isAdmin={isAdmin} genres={genres} onAddGenre={handleAddGenre} onEditGenre={handleEditGenre} onDeleteGenre={handleDeleteGenre} onShowClick={setSelectedShow} />}
-        {currentView === 'programs' && <ProgramsView talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
-        {currentView === 'genre' && selectedGenre && <ProgramsView genre={selectedGenre} talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} onAdd={() => handleAddFromGenre(selectedGenre)} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
+        {currentView === 'programs' && <ProgramsView talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} favoriteNums={favoriteNums} onToggleFavorite={handleToggleFavorite} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
+        {currentView === 'favorites' && (
+          <section className="max-w-7xl mx-auto w-full">
+            <div className="mb-5 rounded-2xl p-4" style={{ background: 'rgba(16,185,129,0.10)', border: '1px solid rgba(110,231,183,0.24)' }}>
+              <h2 className="text-xl font-bold" style={{ color: '#f0fdf4' }}>★ برنامه‌های ذخیره‌شده</h2>
+              <p className="text-sm mt-1" style={{ color: 'rgba(244,255,255,0.75)' }}>برنامه‌هایی که برای حساب کاربری خودت نشان کرده‌ای؛ این فهرست با ورود به دستگاه‌های دیگر هم همراهت می‌ماند.</p>
+            </div>
+            {favoriteShows.length > 0 ? (
+              <ProgramsView talkShows={favoriteShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} favoriteNums={favoriteNums} onToggleFavorite={handleToggleFavorite} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />
+            ) : (
+              <div className="rounded-2xl p-8 text-center" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
+                <div className="text-4xl mb-3">☆</div>
+                <h3 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>هنوز برنامه‌ای ذخیره نکرده‌ای</h3>
+                <p className="text-sm mb-4" style={{ color: 'rgba(244,255,255,0.7)' }}>روی دکمهٔ «ذخیره برای من» در کارت هر برنامه یا در صفحهٔ جزئیات آن بزن تا به این فهرست اضافه شود.</p>
+                <button type="button" onClick={() => navigate('programs')} className="rounded-xl px-5 py-2.5 font-bold" style={{ background: 'rgba(16,185,129,0.18)', border: '1px solid rgba(110,231,183,0.35)', color: '#a7f3d0' }}>رفتن به آرشیو برنامه‌ها</button>
+              </div>
+            )}
+          </section>
+        )}
+        {currentView === 'genre' && selectedGenre && <ProgramsView genre={selectedGenre} talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} favoriteNums={favoriteNums} onToggleFavorite={handleToggleFavorite} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} onAdd={() => handleAddFromGenre(selectedGenre)} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
         {currentView === 'reports' && <ReportsView talkShows={talkShows} uploadedShows={uploadedShows} showToast={showToast} canManageSettings={hasPermission('manage_settings') || isAdmin} onExport={(shows, format, meta) => setExportPreview({ shows, format, ...meta })} />}
         {currentView === 'suggestions' && currentUser && <SuggestionsView currentUser={currentUser} showToast={showToast} />}
-        {currentView === 'add' && canEdit && <AddEditView key={editingShow?.num ?? 'new'} talkShows={talkShows} onSave={handleSaveShow} editingShow={editingShow} setEditingShow={setEditingShow} onDone={() => { setEditingShow(null); setSelectedGenre(null); setPresetCategory(undefined); setPresetGenre(null); setCurrentView('programs'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} showToast={showToast} presetCategory={presetCategory} presetGenre={presetGenre} genres={genres} canManageCapacity={isAdmin} />}
+        {currentView === 'add' && canEdit && <AddEditView key={editingShow?.num ?? 'new'} talkShows={talkShows} onSave={handleSaveShow} editingShow={editingShow} setEditingShow={setEditingShow} onDone={() => { setEditingShow(null); setSelectedGenre(null); setPresetCategory(undefined); setPresetGenre(null); setCurrentView('programs'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} showToast={showToast} presetCategory={presetCategory} presetGenre={presetGenre} genres={genres} canManageCapacity={isAdmin} canApproveInternalDecor={currentUser?.role === 'manager'} />}
         {currentView === 'add' && !canEdit && (
           <div className="premium-glass p-8 text-center">
             <h2 className="text-2xl font-bold mb-2" style={{ color: '#dc2626' }}>دسترسی غیرمجاز</h2>
@@ -1441,6 +1516,7 @@ function HomeInner() {
           onOpenDrawer={() => setDrawerOpen(true)}
           talkShows={talkShows}
           genres={genres}
+          canEdit={canEdit}
         />
       )}
 
@@ -1463,6 +1539,8 @@ function HomeInner() {
           isUploaded={uploadedShows.includes(selectedShow.num)}
           canEdit={canEdit}
           onSwapShow={(s) => setSelectedShow(s)}
+          isFavorite={favoriteNums.includes(selectedShow.num)}
+          onToggleFavorite={handleToggleFavorite}
         />
       )}
 
@@ -2089,12 +2167,13 @@ function DrawerMenu({
   currentUser,
   isAdmin,
   talkShows,
+  favoriteCount,
   genres = GENRES,
 }: {
   open: boolean;
   onClose: () => void;
   currentView: string;
-  onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions') => void;
+  onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'favorites') => void;
   onGenreSelect: (g: Genre) => void;
   onLogout: () => void;
   onOpenSettings: () => void;
@@ -2102,17 +2181,25 @@ function DrawerMenu({
   currentUser: User | null;
   isAdmin: boolean;
   talkShows: TalkShow[];
+  favoriteCount: number;
   genres?: Genre[];
 }) {
   const { t, lang } = useLang();
   const [genresExpanded, setGenresExpanded] = useState(true);
 
+  const canEditShows = !!currentUser && (
+    currentUser.isSuperAdmin === true ||
+    currentUser.role === 'manager' ||
+    (currentUser.role === 'admin' && Array.isArray(currentUser.permissions) &&
+      (currentUser.permissions.includes('add_shows') || currentUser.permissions.includes('edit_shows')))
+  );
   const navItems = [
     { key: 'dashboard', label: t('view.dashboard'), icon: 'home', desc: t('view.dashboard.desc') },
     { key: 'programs', label: t('view.programs'), icon: 'grid', desc: t('view.programs.desc') + ' — ' + (talkShows.length).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US') + ' ' + t('dashboard.programs') },
-    { key: 'add', label: t('view.add'), icon: 'plus', desc: t('view.add.desc') },
+    { key: 'favorites', label: 'برنامه‌های ذخیره‌شده', icon: 'bookmark', desc: favoriteCount ? `${favoriteCount.toLocaleString('fa-IR')} برنامه انتخاب‌شده` : 'فهرست شخصی برنامه‌ها' },
+    ...(canEditShows ? [{ key: 'add', label: t('view.add'), icon: 'plus', desc: t('view.add.desc') }] : []),
     { key: 'reports', label: t('view.reports'), icon: 'reports', desc: t('view.reports.desc') },
-    { key: 'suggestions', label: 'پیام به مدیر', icon: 'mail', desc: isAdmin ? 'مشاهده و پیگیری پیشنهادهای کاربران' : 'ارسال پیشنهاد و پیام به مدیر یا ادمین' },
+    { key: 'suggestions', label: 'پیام به مدیر', icon: 'mail', desc: isAdmin ? 'صندوق پیام‌ها و پیگیری کاربران' : 'ارسال مستقیم پیام، پیشنهاد یا گزارش مشکل' },
   ] as const;
 
   // Don't render anything if not open — keeps DOM clean
@@ -2186,33 +2273,45 @@ function DrawerMenu({
                 <button
                   key={item.key}
                   onClick={() => onNavigate(item.key as any)}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all w-full text-right"
-                  style={isActive ? {
-                    background: 'rgba(13, 124, 74, 0.1)',
-                    border: '1px solid rgba(13, 124, 74, 0.25)',
-                    color: '#54D9C0',
-                    boxShadow: '0 2px 8px rgba(13, 124, 74, 0.08), inset 0 1px 0 rgba(255,255,255,0.5)',
+                  className="flex items-center gap-3 px-3 py-3 rounded-xl transition-all w-full text-right"
+                  style={item.key === 'suggestions' ? {
+                    minHeight: 68,
+                    background: isActive ? 'linear-gradient(110deg, rgba(180,83,9,.48), rgba(217,119,6,.22))' : 'rgba(217,119,6,.16)',
+                    border: '1px solid rgba(251,191,36,.62)',
+                    color: '#fff7ed',
+                    boxShadow: '0 4px 18px rgba(217,119,6,.16), inset 0 1px 0 rgba(255,255,255,.12)',
+                  } : isActive ? {
+                    minHeight: 64,
+                    background: 'rgba(13, 124, 74, 0.25)',
+                    border: '1px solid rgba(110,231,183,0.48)',
+                    color: '#a7f3d0',
+                    boxShadow: '0 2px 10px rgba(13, 124, 74, 0.18), inset 0 1px 0 rgba(255,255,255,0.12)',
                   } : {
-                    border: '1px solid transparent',
+                    minHeight: 64,
+                    border: '1px solid rgba(255,255,255,.10)',
+                    background: 'rgba(255,255,255,.035)',
                     color: '#f0fdf4',
                   }}
                   onMouseEnter={(e) => {
                     if (!isActive) {
-                      e.currentTarget.style.background = 'rgba(13, 124, 74, 0.06)';
-                      e.currentTarget.style.color = '#54D9C0';
+                      e.currentTarget.style.background = item.key === 'suggestions' ? 'rgba(217,119,6,.28)' : 'rgba(13, 124, 74, 0.16)';
+                      e.currentTarget.style.color = item.key === 'suggestions' ? '#fff7ed' : '#a7f3d0';
                     }
                   }}
                   onMouseLeave={(e) => {
                     if (!isActive) {
-                      e.currentTarget.style.background = 'transparent';
+                      e.currentTarget.style.background = item.key === 'suggestions' ? 'rgba(217,119,6,.16)' : 'rgba(255,255,255,.035)';
                       e.currentTarget.style.color = '#f0fdf4';
                     }
                   }}
                 >
                   <NavIcon name={item.icon} />
                   <div className="flex-1 min-w-0">
-                    <div className="font-medium text-sm">{item.label}</div>
-                    <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)', marginTop: '2px' }}>{item.desc}</div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div className="font-bold text-sm">{item.label}</div>
+                      {item.key === 'suggestions' && <span className="text-[10px] rounded-full px-2 py-0.5 font-bold" style={{ background: 'rgba(251,191,36,.22)', color: '#fde68a', border: '1px solid rgba(251,191,36,.45)' }}>ارتباط مستقیم</span>}
+                    </div>
+                    <div className="text-xs" style={{ color: item.key === 'suggestions' ? '#fde7b0' : 'rgba(244, 255, 255, 0.82)', marginTop: '3px' }}>{item.desc}</div>
                   </div>
                 </button>
               );
@@ -2390,6 +2489,7 @@ function DrawerMenu({
 
 function NavIcon({ name }: { name: string }) {
   const icons: Record<string, import('react').ReactElement> = {
+    bookmark: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 4.75A1.75 1.75 0 017.75 3h8.5A1.75 1.75 0 0118 4.75V21l-6-3.5L6 21V4.75z" />,
     home: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />,
     grid: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />,
     plus: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />,
@@ -2416,6 +2516,7 @@ function MobileBottomNav({
   onOpenDrawer,
   talkShows,
   genres = GENRES,
+  canEdit,
 }: {
   currentView: string;
   onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions') => void;
@@ -2424,6 +2525,7 @@ function MobileBottomNav({
   onOpenDrawer: () => void;
   talkShows: TalkShow[];
   genres?: Genre[];
+  canEdit: boolean;
 }) {
   const { t, lang } = useLang();
   const [showGenres, setShowGenres] = useState(false);
@@ -2523,7 +2625,7 @@ function MobileBottomNav({
           <MobileNavBtn label="آرشیو" icon="home" active={currentView === 'dashboard'} onClick={() => onNavigate('dashboard')} />
           <MobileNavBtn label="برنامه‌ها" icon="grid" active={currentView === 'programs'} onClick={() => onNavigate('programs')} />
           <MobileNavBtn label={t('drawer.genres')} icon="genre" active={showGenres} onClick={() => setShowGenres(!showGenres)} highlight />
-          <MobileNavBtn label="افزودن" icon="plus" active={currentView === 'add'} onClick={() => onNavigate('add')} />
+          {canEdit && <MobileNavBtn label="افزودن" icon="plus" active={currentView === 'add'} onClick={() => onNavigate('add')} />}
           <MobileNavBtn label="خروج" icon="exit" active={false} onClick={onLogout} />
         </div>
       </nav>
@@ -2690,7 +2792,7 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
                   onClick={() => { if (isCenter) onShowClick(show); else scrollToCard(idx); }}>
                   {isAdmin && <button className="featured-card-remove" onClick={(e) => { e.stopPropagation(); removeShow(show.num); }} title="حذف">×</button>}
                   {thumb.image ? <img className="featured-card-thumb" src={thumb.image} alt={show.name} /> : <div className="featured-card-thumb-placeholder" style={{ background: thumb.gradient }}>{show.name.charAt(0).toUpperCase()}</div>}
-                  <div className="featured-card-info"><div className="featured-card-name">{show.name}</div><div className="featured-card-cat">{show.category}</div></div>
+                  <div className="featured-card-info"><div className="featured-card-name">{show.name}</div><div className="featured-card-cat">{cleanReportCategory(show.category)}</div></div>
                 </div>
               );
             })}
@@ -3660,6 +3762,8 @@ function ProgramsView({
   onGenreSelect,
   onNavigate,
   genres,
+  favoriteNums = [],
+  onToggleFavorite,
 }: {
   genre?: Genre;
   talkShows: TalkShow[];
@@ -3675,6 +3779,8 @@ function ProgramsView({
   onGenreSelect?: (g: Genre) => void;
   onNavigate?: (v: 'dashboard' | 'programs' | 'reports' | 'add') => void;
   genres?: Genre[];
+  favoriteNums?: number[];
+  onToggleFavorite?: (show: TalkShow) => void;
 }) {
   const { t, lang } = useLang();
   const [search, setSearch] = useState('');
@@ -4134,6 +4240,8 @@ function ProgramsView({
               selectionMode={selectionMode}
               selected={selectedIds.includes(s.num)}
               isUploaded={uploadedShows.includes(s.num)}
+              isFavorite={favoriteNums.includes(s.num)}
+              onToggleFavorite={() => onToggleFavorite?.(s)}
               onToggle={() => {
                 if (selectedIds.includes(s.num)) setSelectedIds(selectedIds.filter(x => x !== s.num));
                 else setSelectedIds([...selectedIds, s.num]);
@@ -4152,6 +4260,8 @@ function ProgramsView({
               selectionMode={selectionMode}
               selected={selectedIds.includes(s.num)}
               isUploaded={uploadedShows.includes(s.num)}
+              isFavorite={favoriteNums.includes(s.num)}
+              onToggleFavorite={() => onToggleFavorite?.(s)}
               onToggle={() => {
                 if (selectedIds.includes(s.num)) setSelectedIds(selectedIds.filter(x => x !== s.num));
                 else setSelectedIds([...selectedIds, s.num]);
@@ -4192,16 +4302,18 @@ function ProgramsView({
   );
 }
 
-function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onClick, genre }: {
+function ProgramCard({ show, selectionMode, selected, isUploaded, isFavorite, onToggleFavorite, onToggle, onClick, genre }: {
   show: TalkShow;
   selectionMode: boolean;
   selected: boolean;
   isUploaded: boolean;
+  isFavorite: boolean;
+  onToggleFavorite: () => void;
   onToggle: () => void;
   onClick: () => void;
   genre?: Genre | null;
 }) {
-  const thumb = getShowThumbnail(show);
+  const thumb = getShowThumbnail(show, genre?.id === 'decor');
   // Section-specific tags derived from the genre (fallback to decor's style/size/viewers).
   const genreTags = renderGenreTags(show, genre);
   // User-defined tags on the show itself (purple badges).
@@ -4381,7 +4493,7 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
         </h3>
 
         <p className="text-xs line-clamp-2 mb-3" style={{ color: '#99f6e4' }}>
-          {show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : show.category}
+          {show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : cleanReportCategory(show.category)}
         </p>
 
         {/* Section-specific genre tags (emerald badges) */}
@@ -4414,27 +4526,30 @@ function ProgramCard({ show, selectionMode, selected, isUploaded, onToggle, onCl
           </div>
         )}
 
-        <div className="flex items-center justify-between text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          <span className="truncate" title={show.category}>
-            {show.category.replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '').substring(0, 18)}
+        <div className="flex items-center justify-between gap-2 text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
+          <span className="truncate" title={cleanReportCategory(show.category)}>
+            {cleanReportCategory(show.category).substring(0, 18)}
           </span>
           <span className="font-bold" style={{ color: '#54D9C0' }}>#{show.num.toLocaleString('fa-IR')}</span>
         </div>
+        {!selectionMode && <button type="button" onClick={(event) => { event.stopPropagation(); onToggleFavorite(); }} className="mt-3 w-full rounded-xl px-3 py-2 text-sm font-bold transition-all" style={{ background: isFavorite ? 'rgba(245,158,11,.2)' : 'rgba(16,185,129,.18)', color: isFavorite ? '#fde68a' : '#a7f3d0', border: `1px solid ${isFavorite ? 'rgba(251,191,36,.55)' : 'rgba(110,231,183,.5)'}`, minHeight: 42 }}>{isFavorite ? '★ ذخیره‌شده — حذف از فهرست' : '☆ ذخیره برای من'}</button>}
       </div>
     </div>
   );
 }
 
-function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, onClick, genre }: {
+function ProgramListRow({ show, selectionMode, selected, isUploaded, isFavorite, onToggleFavorite, onToggle, onClick, genre }: {
   show: TalkShow;
   selectionMode: boolean;
   selected: boolean;
   isUploaded: boolean;
+  isFavorite: boolean;
+  onToggleFavorite: () => void;
   onToggle: () => void;
   onClick: () => void;
   genre?: Genre | null;
 }) {
-  const thumb = getShowThumbnail(show);
+  const thumb = getShowThumbnail(show, genre?.id === 'decor');
   const genreTags = renderGenreTags(show, genre);
   const userTags = show.tags && show.tags.length > 0 ? show.tags : [];
   return (
@@ -4516,7 +4631,7 @@ function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, o
           )}
         </div>
         <h3 className="font-bold text-sm mb-1 truncate" style={{ direction: 'rtl', textAlign: 'right', color: '#f0fdf4' }}>{show.name}</h3>
-        <p className="text-xs truncate" style={{ color: '#99f6e4' }}>{show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : show.category}</p>
+        <p className="text-xs truncate" style={{ color: '#99f6e4' }}>{show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : cleanReportCategory(show.category)}</p>
         {(genreTags.length > 0 || userTags.length > 0) && (
           <div className="flex items-center gap-1 flex-wrap mt-1.5">
             {genreTags.map(t => (
@@ -4542,6 +4657,7 @@ function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, o
       </div>
 
       <div className="text-center flex-shrink-0">
+        {!selectionMode && <button type="button" onClick={(event) => { event.stopPropagation(); onToggleFavorite(); }} className="rounded-lg px-2.5 py-2 text-xs font-bold mb-2" style={{ background: isFavorite ? 'rgba(245,158,11,.2)' : 'rgba(16,185,129,.18)', color: isFavorite ? '#fde68a' : '#a7f3d0', border: `1px solid ${isFavorite ? 'rgba(251,191,36,.55)' : 'rgba(110,231,183,.5)'}` }}>{isFavorite ? '★ ذخیره' : '☆ ذخیره'}</button>}
         <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>شماره</div>
         <div className="font-bold text-sm" style={{ color: '#54D9C0' }}>#{show.num.toLocaleString('fa-IR')}</div>
       </div>
@@ -4552,7 +4668,7 @@ function ProgramListRow({ show, selectionMode, selected, isUploaded, onToggle, o
 // ============================================
 // SHOW DETAILS MODAL — with Persian description, links, publish, export
 // ============================================
-function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport, isUploaded, canEdit, allShows = [], onSwapShow }: {
+function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport, isUploaded, canEdit, allShows = [], onSwapShow, isFavorite, onToggleFavorite }: {
   show: TalkShow;
   onClose: () => void;
   onEdit: (s: TalkShow) => void;
@@ -4563,6 +4679,8 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
   canEdit: boolean;
   allShows?: TalkShow[];
   onSwapShow?: (s: TalkShow) => void;
+  isFavorite: boolean;
+  onToggleFavorite: (show: TalkShow) => void;
 }) {
   const { t } = useLang();
   const thumb = getShowThumbnail(show);
@@ -4651,7 +4769,13 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
             <ShowImageGallery images={show.images} showName={show.name} title="تصاویر دکور و استودیو" />
           )}
 
-          {/* Persian description */}
+          {((show.keyCredits?.cast?.length || 0) + (show.keyCredits?.hosts?.length || 0) > 0) && (
+            <section className="mb-6 p-4 rounded-xl" style={{ background: 'rgba(16,185,129,0.07)', border: '1px solid rgba(16,185,129,0.2)' }}>
+              <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>چهره‌های اصلی برنامه</h4>
+              {show.keyCredits?.hosts?.length ? <DetailField label="مجری یا مجریان" value={show.keyCredits.hosts.join('، ')} /> : null}
+              {show.keyCredits?.cast?.length ? <DetailField label="بازیگران و شرکت‌کنندگان اصلی" value={show.keyCredits.cast.join('، ')} /> : null}
+            </section>
+          )}
           <div className="mb-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
             <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه</h4>
             <p dir="rtl" style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap', textAlign: 'right', overflowWrap: 'anywhere' }}>{normalizePersianDisplay(show.descriptionFa || '')}</p>
@@ -4707,7 +4831,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
                           controls
                           playsInline
                           preload="metadata"
-                          style={{ width: '100%', maxHeight: 360, borderRadius: 10, background: '#000', objectFit: 'contain' }}
+                          style={{ width: '100%', height: 'auto', maxHeight: 360, aspectRatio: '16/9', borderRadius: 10, background: '#000', objectFit: 'cover', display: 'block' }}
                           onError={(event) => {
                             const video = event.currentTarget;
                             console.error('[show-video] playback failed', {
@@ -4813,6 +4937,14 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           {/* Action buttons */}
           <div className="flex flex-wrap gap-2 mb-6">
             <button
+              type="button"
+              onClick={() => onToggleFavorite(show)}
+              className="px-4 py-2 rounded-xl text-sm font-bold"
+              style={{ background: isFavorite ? 'rgba(245,158,11,0.16)' : 'rgba(16,185,129,0.14)', color: isFavorite ? '#fcd34d' : '#a7f3d0', border: `1px solid ${isFavorite ? 'rgba(245,158,11,0.35)' : 'rgba(110,231,183,0.3)'}` }}
+            >
+              {isFavorite ? '★ حذف از ذخیره‌شده‌ها' : '☆ ذخیره برای من'}
+            </button>
+            <button
               onClick={() => onPublish(show)}
               className="px-4 py-2 rounded-xl text-sm font-medium"
               style={{ background: 'linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)', color: 'white' }}
@@ -4885,7 +5017,9 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           <div>
             <h4 className="font-bold mb-3" style={{ color: '#f0fdf4' }}>مشخصات دکور و صحنه</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <DetailField label="دسته‌بندی" value={show.category} />
+              <DetailField label="ساختار برنامه" value={show.format || ''} />
+              <DetailField label="موضوع‌ها" value={(show.topicTags || []).join('، ')} />
+              <DetailField label="دسته‌بندی" value={cleanReportCategory(show.category)} />
               <DetailField label="سبک دکور" value={show.style} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
               <DetailField label="تماشاگر" value={show.viewers} />
@@ -4894,7 +5028,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
               <DetailField label="چیدمان" value={show.layout} />
               <DetailField label="نورپردازی" value={show.lighting} />
               <DetailField label="عناصر دکور" value={show.elements} />
-              <DetailField label="مواد" value={show.materials} />
+              
               <div className="sm:col-span-2">
                 <DetailField label="رنگ‌آمیزی" value={show.colors} />
               </div>
@@ -4904,8 +5038,15 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
           {/* Decor summary */}
           {show.summary && show.summary !== '—' && (
             <div className="mt-6 p-4 rounded-xl" style={{ background: `${thumb.accent}10`, border: `1px solid ${thumb.accent}25` }}>
-              <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصهٔ دکور</h4>
-              <p style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.7 }}>{normalizePersianDisplay(show.summary || '')}</p>
+              <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصه محتوایی برنامه</h4>
+              <p dir="rtl" style={{ color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textAlign: 'right' }}>{normalizePersianDisplay(show.summary || '')}</p>
+            </div>
+          )}
+
+          {show.decorSummary?.trim() && (
+            <div className="mt-4 p-4 rounded-xl" style={{ background: `${thumb.accent}08`, border: `1px solid ${thumb.accent}20` }}>
+              <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصه دکور</h4>
+              <p dir="rtl" style={{ color: 'rgba(255,255,255,0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap' }}>{normalizePersianDisplay(show.decorSummary)}</p>
             </div>
           )}
 
@@ -4979,7 +5120,7 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
                       </div>
                       <div className="p-2">
                         <div className="text-xs font-bold text-white truncate" style={{ direction: 'ltr', textAlign: 'right', textShadow: '0 1px 3px rgba(0,0,0,0.3)' }}>{r.name}</div>
-                        <div className="text-[10px] mt-1" style={{ color: 'rgba(255,255,255,0.75)' }}>{r.category.replace(/^\d+\.\s*/, '').substring(0, 18)}</div>
+                        <div className="text-[10px] mt-1" style={{ color: 'rgba(255,255,255,0.75)' }}>{cleanReportCategory(r.category).substring(0, 18)}</div>
                       </div>
                     </button>
                   );
@@ -5005,7 +5146,7 @@ function DetailField({ label, value }: { label: string; value: string }) {
 // ============================================
 // ADD/EDIT VIEW
 // ============================================
-function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, showToast, presetCategory, presetGenre, genres = GENRES, canManageCapacity = false }: {
+function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, showToast, presetCategory, presetGenre, genres = GENRES, canManageCapacity = false, canApproveInternalDecor = false }: {
   talkShows: TalkShow[];
   onSave: (show: TalkShow, isEdit: boolean) => Promise<void> | void;
   editingShow: TalkShow | null;
@@ -5016,6 +5157,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   presetGenre?: Genre | null;
   genres?: Genre[];
   canManageCapacity?: boolean;
+  canApproveInternalDecor?: boolean;
 }) {
   const { t } = useLang();
   const [form, setForm] = useState<Partial<TalkShow>>(
@@ -5026,24 +5168,31 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       name: '',
       category: presetCategory || '',
       source: '',
-      size: 'متوسط/استاندارد',
-      viewers: 'بدون تماشاگر',
-      style: 'مدرن',
+      size: '',
+      viewers: '',
+      style: '',
       effects: 'ترکیبی',
-      layout: 'پنل/میزگرد',
+      layout: '',
       elements: '',
       materials: '',
       colors: '',
-      lighting: 'خنثی',
+      lighting: '',
       summary: '',
       descriptionFa: '',
       operationalCapacity: '',
+      releaseYear: '',
+      runtime: '',
+      broadcastStatus: '',
+      keyCredits: { cast: [], directors: [], hosts: [] },
+      programAnalysis: '',
       youtube: '',
       imdb: '',
       wikipedia: '',
       country: '',
+      format: '',
       decorIncluded: presetGenre?.id === 'decor',
       tags: [],
+      topicTags: [],
     }
   );
 
@@ -5077,6 +5226,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load revisions when the edited record changes.
     if (editingShow?.num) void loadShowRevisions();
     else setShowRevisions([]);
   }, [editingShow?.num]);
@@ -5098,17 +5248,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const historyFieldLabels: Record<string, string> = {
-    name: 'نام برنامه', category: 'دسته‌بندی', source: 'منبع', size: 'ابعاد', viewers: 'تماشاگر',
+    name: 'نام برنامه', category: 'دسته‌بندی', source: 'شبکه پخش', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
+    topicTags: 'موضوع‌ها',
     style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
-    materials: 'مواد', colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
+    colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
     descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
     imdb: 'IMDb', wikipedia: 'ویکی‌پدیا', socialPost: 'متن انتشار', images: 'تصاویر',
     programImages: 'تصاویر برنامه', videos: 'ویدئوها', tags: 'برچسب‌ها', isFilm: 'نوع اثر',
     country: 'کشور', decorIncluded: 'دارای دکور',
   };
   const completenessFields: Array<[keyof TalkShow, string]> = [
-    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه'], ['descriptionFa', 'توضیحات فارسی'],
-    ['style', 'سبک'], ['materials', 'مواد'], ['colors', 'رنگ‌آمیزی'], ['layout', 'چیدمان'], ['source', 'منبع اطلاعات'],
+    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه محتوایی برنامه'], ['decorSummary', 'خلاصه دکور'], ['descriptionFa', 'درباره برنامه'],
+    ['style', 'سبک'], ['colors', 'رنگ‌آمیزی'], ['layout', 'چیدمان'], ['source', 'منبع اطلاعات'],
   ];
   const missingCompletenessFields = completenessFields.filter(([key]) => !String(form[key] ?? '').trim());
   const completenessPercent = Math.round(((completenessFields.length - missingCompletenessFields.length) / completenessFields.length) * 100);
@@ -5117,6 +5268,31 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetching, setFetching] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [translatePreview, setTranslatePreview] = useState<Record<string, string> | null>(null);
+  const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
+  const [programAnalysisPreview, setProgramAnalysisPreview] = useState<{
+    providerLabel: string;
+    modelLabel: string;
+    usageLabel: string;
+    overview: string;
+    identityAssessment: string;
+    formatAssessment: string;
+    coherenceAssessment: string;
+    productionAssessment: string;
+    recommendations: string[];
+    fieldReviews: Array<{ field: string; label: string; analysis: string; strengths: string[]; issues: string[]; confidence: string; suggestion: string }>;
+    proposedFields: Array<{ field: string; label: string; proposedValue: string; rationale: string; evidence: string; sourceUrls: string[]; imageNumbers?: number[]; confidence: string }>;
+    suggestions: Record<string, string>;
+    warnings: string[];
+    note: string;
+    sources: Array<{ title: string; url: string; sourceType?: string; seasonLabel?: string }>;
+    fullText: string;
+  } | null>(null);
+  const [programAnalysisNotice, setProgramAnalysisNotice] = useState('');
+
+  const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
+  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string }> } | null>(null);
+  const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
+
 
   // Translate text fields to Persian via the /api/translate endpoint.
   // The endpoint is server-side only (the SDK key never reaches the client).
@@ -5132,7 +5308,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const translationKeys = [
         'summary', 'descriptionFa', 'elements', 'materials', 'colors',
         'lighting', 'layout', 'style', 'effects', 'viewers', 'size',
-        'category', 'country', 'operationalCapacity',
+        'operationalCapacity',
       ] as const;
       const translationFields: Record<string, string> = {};
       for (const key of translationKeys) {
@@ -5145,26 +5321,44 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast('متن قابل ترجمه‌ای وارد نشده است.');
         return;
       }
+      const oversizedField = Object.entries(translationFields).find(([, value]) => value.length > 5000);
+      if (oversizedField) {
+        showToast('یکی از فیلدها بیش از ۵۰۰۰ نویسه است؛ لطفاً متن را کوتاه‌تر کنید.');
+        return;
+      }
       const payloadBytes = new TextEncoder().encode(JSON.stringify({ fields: translationFields })).length;
       if (payloadBytes > 90 * 1024) {
         showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
         return;
       }
-      const res = await fetchWithSessionRecovery('/api/translate', {
+      // Keep authentication, edit permission and the persistent per-user quota
+      // on our own server, but make the actual free Google GTX request from the
+      // user's browser to avoid Cloudflare's shared egress-IP 429 limit.
+      const authRoute = usesCentralApi() ? '/api/central/v1/translate' : '/api/translate';
+      const authorization = await fetchWithSessionRecovery(authRoute, {
         method: 'POST',
-        // Permission-guarded route (add_shows/edit_shows).
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ fields: translationFields }),
+        body: JSON.stringify({ authorizeOnly: true }),
       });
-      if (await confirmSessionExpiry(res)) return;
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok && !data.error) {
-        showToast(`خطای ترجمه: درخواست با کد ${res.status} ناموفق بود؛ متن اصلی حفظ شد.`);
+      if (await confirmSessionExpiry(authorization)) return;
+      const authorizationData = await authorization.json().catch(() => ({}));
+      if (!authorization.ok || !authorizationData.authorized) {
+        showToast(`خطای دسترسی به ترجمه: ${authorizationData.error || `کد ${authorization.status}`}`);
         return;
       }
-      if (data.error) {
-        showToast(`خطای ترجمه: ${data.error}`);
-      } else if (data.translations) {
+
+      const pipeline = await translateFieldsWithFallback(
+        translationFields,
+        async () => null,
+        async () => null,
+        translateWithGoogleFromBrowser,
+      );
+      const data = {
+        translations: pipeline.translations,
+        warnings: pipeline.warnings,
+        serviceError: pipeline.serviceError,
+      };
+      if (data.translations) {
         // Only show fields that actually changed (different from original).
         const changed: Record<string, string> = {};
         for (const [k, v] of Object.entries(data.translations as Record<string,string>)) {
@@ -5211,26 +5405,136 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     showToast('ترجمه لغو شد — هیچ تغییری اعمال نشد.');
   };
 
+  const buildAssistantSourceInfo = (info: any, sourceUrl: string) => {
+    // Prioritize structured records so search snippets cannot crowd them out.
+    const sourcePriority: Record<string, number> = {
+      international_decor_image_candidate: 0, wikimedia_commons_decor: 1,
+      international_page_metadata: 2, tv_catalogue: 3, imdb_title_metadata: 4,
+      omdb_title_metadata: 5, wikipedia: 6, wikidata: 7,
+      international_page_reader: 8, tvmaze_episode_sample: 9,
+      ai_web_search: 10, international_web_search: 11,
+    };
+    const sourceRank = (source: any) =>
+      source?.topic === 'decor' ? 20 :
+      source?.topic === 'format' ? 6 :
+      (sourcePriority[String(source?.type || '')] ?? 10);
+    const rankedSources = Array.isArray(info?.research?.sources)
+      ? [...info.research.sources].sort((a: any, b: any) => sourceRank(a) - sourceRank(b))
+      : [];
+    const sources = rankedSources.slice(0, 18).map((source: any) => ({
+      type: String(source?.type || 'unknown').slice(0, 80),
+      topic: String(source?.topic || '').slice(0, 40),
+      url: String(source?.url || '').slice(0, 1500),
+      title: String(source?.title || '').slice(0, 300),
+      text: String(source?.text || '').slice(0, 3000),
+    }));
+    const rawFacts = info?.research?.facts && typeof info.research.facts === 'object'
+      ? Object.entries(info.research.facts).slice(0, 16)
+      : [];
+    const facts = Object.fromEntries(rawFacts.map(([key, value]) => [
+      String(key).slice(0, 100),
+      String(value ?? '').slice(0, 250),
+    ]));
+    const addStructuredEvidence = (type: string, urlValue: unknown, title: string, textValue: unknown) => {
+      const url = typeof urlValue === 'string' ? urlValue.trim().slice(0, 1500) : '';
+      const text = typeof textValue === 'string' ? textValue.trim() : '';
+      if (!url || !text) return;
+      const existing = sources.find((source: any) => source.type === type && source.url === url);
+      if (existing) {
+        existing.text = [text, existing.text].filter(Boolean).join('\n\n').slice(0, 2200);
+      } else if (sources.length < 18) {
+        sources.push({ type, topic: type === 'wikipedia' ? 'format' : 'general', url, title: title.slice(0, 300), text: text.slice(0, 2200) });
+      }
+    };
+    const researchFacts = info?.research?.facts || {};
+    addStructuredEvidence(
+      'wikipedia', researchFacts.wikipediaUrl, 'اطلاعات ساختاریافته ویکی‌پدیا',
+      [researchFacts.wikipediaFormatSection, researchFacts.wikipediaFormat, researchFacts.wikipediaExtract].filter(Boolean).join('\n\n'),
+    );
+    addStructuredEvidence('wikidata', researchFacts.wikidataUrl, 'توضیح ساختاریافته ویکی‌داده', researchFacts.wikidataDescription);
+    sources.sort((a: any, b: any) => sourceRank(a) - sourceRank(b));
+    const selectedUrl = String(sourceUrl || info?.imdbUrl || info?.wikiUrl || '').slice(0, 1000);
+    const result = {
+      researchVersion: 'documentary-decor-v4-production-design-sources',
+      title: String(info?.title || '').slice(0, 300),
+      imdbUrl: String(info?.imdbUrl || '').slice(0, 1000),
+      wikipediaUrl: String(info?.wikiUrl || info?.wikipediaUrl || '').slice(0, 1000),
+      url: selectedUrl,
+      sourceUrl: selectedUrl,
+      facts,
+      decorSearchRequested: info?.decorSearchRequested === true,
+      research: { sources },
+    };
+    // Retain a genuinely multi-source research packet for automatic field extraction.
+    // Trim long page excerpts before discarding independent sources.
+    const sourceInfoSize = () => new TextEncoder().encode(JSON.stringify(result)).byteLength;
+    if (sourceInfoSize() > 20_000) {
+      for (const source of result.research.sources) source.text = String(source.text || '').slice(0, 1200);
+    }
+    while (sourceInfoSize() > 20_000 && result.research.sources.length > 8) result.research.sources.pop();
+    return result;
+  };
   const handleAutoFetch = async () => {
     const nameQuery = String(form.name || '').trim();
-    if (!String(fetchUrl || '').trim() && !nameQuery) {
+    const autoFetchInput = String(fetchUrl || '').trim();
+    // The input accepts either a programme name or a source URL. Plain text
+    // must go through the name-search branch, never into new URL(url).
+    let sourceUrl = '';
+    let lookupName = nameQuery;
+    if (autoFetchInput) {
+      try {
+        const parsed = new URL(autoFetchInput);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          sourceUrl = autoFetchInput;
+          const imageOnlyLink = /\.(?:jpe?g|png|webp|gif|avif|bmp|svg)$/i.test(parsed.pathname) ||
+            /\/(?:image|images|poster|posters|cover|covers)\//i.test(parsed.pathname);
+          if (imageOnlyLink) {
+            showToast('لینک کاور یا پوستر را در بخش تصویر برنامه وارد کنید؛ برای دریافت اطلاعات و ساختار، لینک IMDb یا ویکی‌پدیا را بدهید.');
+            return;
+          }
+        } else {
+          lookupName = autoFetchInput;
+        }
+      } catch {
+        // A non-URL value is a title search, not an invalid-link error.
+        lookupName = autoFetchInput;
+      }
+    }
+    if (!sourceUrl && !lookupName) {
       showToast('برای دریافت خودکار، نام برنامه یا لینک IMDb/ویکی‌پدیا را وارد کنید.');
       return;
     }
     setFetching(true);
     let imageFailure = '';
     console.info('[show-import] auto-fetch clicked ' + JSON.stringify({
-      sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
+      sourceHost: (() => { try { return new URL(sourceUrl).hostname; } catch { return 'name-search'; } })(),
       isDecor: hasDecor(form),
       existingImageCount: (hasDecor(form) ? form.images : form.programImages)?.length || 0,
     }));
     try {
       const metadataStartedAt = Date.now();
-      const res = await fetchWithSessionRecovery('/api/fetch-show-info', {
+      const res = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ url: fetchUrl, category: form.category, showName: form.name, isDecor: hasDecor(form) }),
+        // Fetch decor candidates independently of stale form state. The fetched
+        // programme type below decides whether they may be added to its decor gallery.
+        body: JSON.stringify({
+          url: sourceUrl,
+          category: form.category,
+          showName: lookupName,
+          isDecor: true,
+          skipDecorSearch: true,
+          // Search context is derived from existing form data; no manual decor tags are required.
+          decorSearchContext: {
+            format: form.format || '',
+            category: form.category || '',
+            genres: form.summary || '',
+            description: form.descriptionFa || '',
+            topics: [...(form.topicTags || []), ...(form.tags || [])].slice(0, 16),
+            decorDetails: [form.style, form.layout, form.elements, form.materials, form.colors, form.lighting].filter(Boolean).join(' '),
+          },
+        }),
       });
       const metadataDurationMs = Date.now() - metadataStartedAt;
       const data = await res.json().catch(() => ({}));
@@ -5239,7 +5543,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ok: res.ok,
         durationMs: metadataDurationMs,
         responseBytes: new TextEncoder().encode(JSON.stringify(data)).byteLength,
-        sourceHost: (() => { try { return new URL(fetchUrl).hostname; } catch { return 'name-search'; } })(),
+        sourceHost: (() => { try { return new URL(sourceUrl).hostname; } catch { return 'name-search'; } })(),
       }));
       if (await confirmSessionExpiry(res)) return;
       if (!res.ok || data.error) {
@@ -5251,27 +5555,81 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
-      // Apply text metadata first. A later image-host failure must never discard
-      // already received information or replace the existing curated artwork.
+      setAssistantSourceInfo(buildAssistantSourceInfo(info, sourceUrl || lookupName));
+      // Restore the established import behavior: fill missing descriptive fields
+      // from IMDb/Wikipedia without overwriting existing curated programme data.
       const updated = { ...form };
       if (info.title && !updated.name) updated.name = info.title;
       if (info.description && !updated.descriptionFa) {
-        // Machine-translated descriptions arrive with the نیم‌فاصله stripped
-        // ("تختهسیاه… میشود") — normalise once, at the entry point, so the
-        // stored text and every export start clean.
         const cleanDescription = normalizePersianDisplay(info.description);
         updated.descriptionFa = cleanDescription;
-        if (!updated.summary) updated.summary = cleanDescription.substring(0, 200);
       }
       if (info.country && !updated.country) updated.country = info.country;
+      if (info.source && !String(updated.source || '').trim()) updated.source = normalizePersianDisplay(String(info.source));
+      if (info.summary && !String(updated.summary || '').trim()) updated.summary = normalizePersianDisplay(String(info.summary));
+      const splitImportedTags = (value: unknown): string[] => {
+        const values = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,،;؛|\n]+/) : [];
+        return [...new Set(values.map(item => normalizePersianDisplay(String(item || '').trim())).filter(Boolean))].slice(0, 24);
+      };
+      const incomingTopics = splitImportedTags(info.topicTags || info.imdbGenres || info.genres ||
+        (info.research as any)?.facts?.tvmazeGenres || (info.research as any)?.facts?.wikidataGenres);
+      if ((!Array.isArray(updated.topicTags) || updated.topicTags.length === 0) && incomingTopics.length) updated.topicTags = incomingTopics;
+      if (info.country && updated.summary && normalizeComparableText(updated.summary) === normalizeComparableText(info.country)) updated.summary = '';
+      // Import complete date spans (e.g. 2010–2018 or 2010–اکنون), not just
+      // the first year. Keep curated values untouched.
+      const rawYearSpan = Array.isArray(info.years) ? info.years.join('، ') : String(info.year || info.releaseYear || '').trim();
+      if (rawYearSpan && !updated.releaseYear) {
+        const cleanedYearSpan = rawYearSpan.replace(/[–—]/g, '-').replace(/\s*[-/]\s*/g, '–').replace(/\b(present|current|ongoing|now)\b/ig, 'اکنون');
+        const yearMatch = cleanedYearSpan.match(/\b(19|20)\d{2}\b(?:–(?:\b(19|20)\d{2}\b|اکنون))?/);
+        if (yearMatch) {
+          const ongoing = /\b(?:running|returning series|in production|ongoing)\b/i.test(String(info.status || info.broadcastStatus || ''));
+          const openEnded = /[-–—]\s*$/.test(rawYearSpan) || /\b(?:present|current|ongoing|now)\b/i.test(rawYearSpan);
+          updated.releaseYear = openEnded && /^\d{4}$/.test(yearMatch[0])
+            ? yearMatch[0] + '–اکنون'
+            : (ongoing && /^\d{4}$/.test(yearMatch[0]) ? yearMatch[0] + '–اکنون' : yearMatch[0]);
+        }
+      }
+      if (info.runtime && !updated.runtime) updated.runtime = String(info.runtime).trim();
+      if (info.broadcastStatus && !updated.broadcastStatus) updated.broadcastStatus = String(info.broadcastStatus).trim();
+      if (info.status && !updated.broadcastStatus) updated.broadcastStatus = String(info.status).trim();
+      // The reference URL identifies the programme; independently researched international sources
+      // enrich the remaining fields. Never overwrite user-entered values.
+      const researchFacts = (info.research as any)?.facts || {};
+      if (!updated.source && researchFacts.tvmazeNetwork) updated.source = normalizePersianDisplay(String(researchFacts.tvmazeNetwork));
+      if (!updated.country && (researchFacts.tvmazeCountry || researchFacts.wikidataCountry)) updated.country = normalizePersianDisplay(String(researchFacts.tvmazeCountry || researchFacts.wikidataCountry));
+      if (!updated.summary && (researchFacts.wikipediaExtract || researchFacts.wikidataDescription)) updated.summary = normalizePersianDisplay(String(researchFacts.wikipediaExtract || researchFacts.wikidataDescription));
+      if (!updated.runtime && researchFacts.tvmazeRuntime) updated.runtime = String(researchFacts.tvmazeRuntime).trim();
+      if (!updated.broadcastStatus && researchFacts.tvmazeStatus) updated.broadcastStatus = String(researchFacts.tvmazeStatus).trim();
+      if (!updated.releaseYear && researchFacts.tvmazeYearRange) updated.releaseYear = String(researchFacts.tvmazeYearRange).trim();
+      if ((!updated.topicTags || updated.topicTags.length === 0) && researchFacts.wikidataGenres) {
+        updated.topicTags = splitImportedTags(researchFacts.wikidataGenres);
+      }
+      const splitCredits = (value: unknown): string[] => Array.isArray(value)
+        ? value.map((item) => String(item || '').trim()).filter(Boolean)
+        : typeof value === 'string' ? value.split(/\\s*,\\s*|\\s*;\\s*|\\s*\\|\\s*/).map((item) => item.trim()).filter(Boolean) : [];
+      const currentCredits = updated.keyCredits || { cast: [], directors: [], hosts: [] };
+      const programmeIdentity = String(info.format || researchFacts.tvmazeType || researchFacts.tvmazeGenres || info.imdbGenres || info.genres || '');
+      const presenterLedFormat = /talk|reality|competition|game.?show|contest|تاک.?شو|رئالیتی|مسابقه|مصاحبه|گفت.?وگو/i.test(programmeIdentity);
+      const incomingCast = presenterLedFormat ? [] : splitCredits(info.actors || info.cast);
+      const incomingHosts = splitCredits(info.host || info.hosts || info.presenter || info.presenters || researchFacts.tvmazeHosts);
+      updated.keyCredits = {
+        cast: currentCredits.cast?.length ? currentCredits.cast : incomingCast,
+        directors: currentCredits.directors || [],
+        hosts: currentCredits.hosts?.length ? currentCredits.hosts : incomingHosts,
+      };
+      if (!String(updated.source || '').trim() && String(info.source || researchFacts.tvmazeNetwork || '').trim()) {
+        updated.source = String(info.source || researchFacts.tvmazeNetwork).trim();
+      }
+      if (info.format && !String(updated.format || '').trim()) updated.isFilm = Boolean(info.isFilm);
+      // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format && !String(updated.format || '').trim()) updated.format = normalizePersianDisplay(info.format);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
-      if (info.titleMismatch && updated.imdb && fetchUrl && updated.imdb === fetchUrl) updated.imdb = '';
+      if (info.titleMismatch && updated.imdb && sourceUrl && updated.imdb === sourceUrl) updated.imdb = '';
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
       try {
-        const sourceUrl = new URL(fetchUrl);
-        const sourceHost = sourceUrl.hostname.toLowerCase();
-        if (!updated.imdb && (sourceHost === 'imdb.com' || sourceHost.endsWith('.imdb.com'))) updated.imdb = sourceUrl.href;
-        if (!updated.wikipedia && (sourceHost === 'wikipedia.org' || sourceHost.endsWith('.wikipedia.org'))) updated.wikipedia = sourceUrl.href;
+        const parsedSourceUrl = new URL(sourceUrl);
+        const sourceHost = parsedSourceUrl.hostname.toLowerCase();
+        if (!updated.imdb && (sourceHost === 'imdb.com' || sourceHost.endsWith('.imdb.com'))) updated.imdb = parsedSourceUrl.href;
+        if (!updated.wikipedia && (sourceHost === 'wikipedia.org' || sourceHost.endsWith('.wikipedia.org'))) updated.wikipedia = parsedSourceUrl.href;
       } catch {
         // Name-only lookups have no source URL.
       }
@@ -5281,6 +5639,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (updated.name && !updated.socialPost) {
         updated.socialPost = `🎬 ${updated.name}\n\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\n\n#بانک_رسانه #تاک_شو`;
       }
+      // Render direct metadata immediately; optional decor discovery must never block the first populated form.
+      setForm(updated);
+      // AI analysis is deliberately user-triggered; metadata import must not consume
+      // a second Qwen request in the background. The explicit action below analyses decor only.
       setForm(updated);
 
       // Select artwork by intent: decor imports populate the decor gallery;
@@ -5289,23 +5651,22 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // the show is eligible for decor analysis. Only an explicitly identified
       // decorImage belongs in the decor gallery; otherwise keep it visible on
       // archive cards by storing it in programImages.
-      const isDecorArtwork = !info.programImage && !!info.decorImage && hasDecor(form);
+      const hasDecorGalleryCandidates = Array.isArray(info.decorImages) && info.decorImages.length > 0;
+      const isDecorArtwork = !info.titleMismatch && !info.programImage && !!info.decorImage && canAnalyzeDecor(updated) && !hasDecorGalleryCandidates;
       // If the metadata parser did not expose an image, pass the original page URL
       // to the image resolver. It can extract og:image/twitter:image or use the
       // provider-specific Wikipedia/Commons/IMDb resolver. Never do this for a
       // mismatched IMDb title, to avoid attaching another programme's artwork.
-      const pageImageFallback = !info.titleMismatch && /^https?:\/\//i.test(String(fetchUrl || '').trim())
-        ? String(fetchUrl).trim()
+      const pageImageFallback = !info.titleMismatch && /^https?:\/\//i.test(String(sourceUrl || '').trim())
+        ? String(sourceUrl).trim()
         : undefined;
-      const importedImage = isDecorArtwork
-        ? info.decorImage
-        : (info.programImage || info.image || info.decorImage || pageImageFallback);
+      const importedImage = info.programImage || info.image || (!hasDecorGalleryCandidates ? info.decorImage : undefined) || pageImageFallback;
       if (typeof importedImage === 'string' && importedImage) {
         let optimizedImage: string | undefined;
         if (/^https?:\/\//i.test(importedImage)) {
           const imageStartedAt = Date.now();
           try {
-            const imageResponse = await fetchWithSessionRecovery('/api/import-image', {
+            const imageResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...authHeaders() },
               body: JSON.stringify({ url: importedImage }),
@@ -5335,7 +5696,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               // server-side candidate chain can pick artwork that exists.
               if (pageImageFallback && pageImageFallback !== importedImage) {
                 try {
-                  const retryResponse = await fetchWithSessionRecovery('/api/import-image', {
+                  const retryResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', ...authHeaders() },
                     body: JSON.stringify({ url: pageImageFallback }),
@@ -5384,6 +5745,29 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
       }
 
+      // Automatically discovered decor images are research candidates, not verified
+      // photographs of this programme's actual set. Do not copy them into the
+      // permanent decor gallery until an operator has inspected and selected them.
+      const decorCandidates = Array.isArray(info.decorImages)
+        ? info.decorImages
+        : (info.decorImage ? [{ url: info.decorImage }] : []);
+      const validDecorCandidates = decorCandidates
+        .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+        .map((item: any) => ({
+          url: item.url,
+          sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+          description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+          licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
+          license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
+          licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
+          creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
+          date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
+        }));
+      if (validDecorCandidates.length) setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new') + ':' + String(updated.name || form.name || ''), items: validDecorCandidates });
+      if (validDecorCandidates.length && !imageFailure) {
+        imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ در صف بررسی گالری دکور قرار گرفتند و تا تأیید بینایی یا تأیید دستی وارد گالری نمی‌شوند.';
+      }
+
       if (imageFailure) {
         showToast(imageFailure);
       } else if (info.titleMismatch) {
@@ -5398,6 +5782,370 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setFetching(false);
     }
   };
+
+  const handleProgramAnalysis = async () => {
+    setProgramAnalysisLoading(true);
+    setProgramAnalysisPreview(null);
+    setProgramAnalysisNotice('');
+    try {
+      if (!usesCentralApi()) {
+        const notice = 'برای تحلیل وب‌محور دکور، ابتدا اتصال سرور مرکزی را در تنظیمات سرور فعال کنید.';
+        setProgramAnalysisNotice(notice);
+        showToast(notice);
+        return;
+      }
+      const analysisCurrent: Record<string, any> = {
+        name: String(form.name || '').trim(),
+        size: form.size || '',
+        viewers: form.viewers || '',
+        style: form.style || '',
+        layout: form.layout || '',
+        elements: form.elements || '',
+        materials: form.materials || '',
+        effects: form.effects || '',
+        lighting: form.lighting || '',
+        colors: form.colors || '',
+        decorSummary: form.decorSummary || '',
+      };
+      if (!analysisCurrent.name) {
+        const notice = 'برای پژوهش وب‌محور، ابتدا نام برنامه را وارد کنید.';
+        setProgramAnalysisNotice(notice);
+        showToast(notice);
+        return;
+      }
+      let discoveryInfo: Record<string, any> | null = null;
+      let discoveryHash = 2166136261;
+      const discoveryFingerprint = 'decor-web-research-v1|' + analysisCurrent.name.normalize('NFKC').toLocaleLowerCase().trim();
+      for (let index = 0; index < discoveryFingerprint.length; index += 1) {
+        discoveryHash = Math.imul(discoveryHash ^ discoveryFingerprint.charCodeAt(index), 16777619);
+      }
+      const discoveryCacheKey = 'bankresaneh_decor_web_research_' + (discoveryHash >>> 0).toString(36);
+      try {
+        const cachedDiscovery = JSON.parse(localStorage.getItem(discoveryCacheKey) || 'null');
+        if (cachedDiscovery?.info && Number.isFinite(cachedDiscovery.savedAt) && Date.now() - cachedDiscovery.savedAt < 12 * 60 * 60 * 1000) {
+          discoveryInfo = cachedDiscovery.info;
+          showToast('منابع وبِ ذخیره‌شده بازیابی شدند؛ جست‌وجوی تکراری انجام نشد.');
+        }
+      } catch { /* Continue with a live web search when the local cache is unavailable. */ }
+      if (!discoveryInfo) {
+        showToast('در حال جست‌وجوی منابع وب، فصل‌ها و تصاویر دکور…');
+        const discoveryResponse = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({
+            showName: analysisCurrent.name,
+            mode: 'decorResearch',
+            isDecor: true,
+            decorSearchContext: { titleAliases: [analysisCurrent.name] },
+          }),
+          signal: AbortSignal.timeout(45000),
+        });
+        if (await confirmSessionExpiry(discoveryResponse)) return;
+        const discoveryData = await discoveryResponse.json().catch(() => ({}));
+        if (!discoveryResponse.ok || discoveryData.error) {
+          const notice = discoveryData.error || 'جست‌وجوی منابع وب برای دکور ناموفق بود.';
+          setProgramAnalysisNotice(notice);
+          showToast(notice);
+          return;
+        }
+        discoveryInfo = discoveryData.info && typeof discoveryData.info === 'object' ? discoveryData.info : {};
+        try { localStorage.setItem(discoveryCacheKey, JSON.stringify({ savedAt: Date.now(), info: discoveryInfo })); }
+        catch { /* A full or disabled localStorage must not block analysis. */ }
+      }
+      const resolvedDiscoveryInfo = discoveryInfo || {};
+      const webImages = Array.isArray(resolvedDiscoveryInfo.decorImages) ? resolvedDiscoveryInfo.decorImages.slice(0, 3) : [];
+      const webResearch = resolvedDiscoveryInfo.decorResearch && typeof resolvedDiscoveryInfo.decorResearch === 'object'
+        ? resolvedDiscoveryInfo.decorResearch : { sources: [] };
+      // Always ask the central analysis endpoint to classify the discovery result.
+      // It either runs documentary-only synthesis when valid text exists, or returns
+      // precise search diagnostics when neither text nor verified decor images exist.
+      analysisCurrent.webImages = webImages;
+      analysisCurrent.webResearch = webResearch;
+      let selectedAnalysisModel = 'deepseek-v4-pro';
+      let selectedAnalysisProvider = 'deepseek';
+      let selectedAnalysisFallbackMode: 'manual' | 'workers-ai' = 'workers-ai';
+      let canUseAnalysisCache = true;
+      if (usesCentralApi()) {
+        try {
+          const settingsResponse = await fetchWithSessionRecovery('/api/central/v1/settings/ai', {
+            method: 'GET', cache: 'no-store', headers: authHeaders(),
+          });
+          if (await confirmSessionExpiry(settingsResponse)) return;
+          const settingsData = await settingsResponse.json().catch(() => ({}));
+          if (!settingsResponse.ok || !['deepseek', 'gemini', 'openai', 'qwen-workers-ai'].includes(settingsData.textProvider || 'deepseek')) {
+            canUseAnalysisCache = false;
+          } else {
+            selectedAnalysisProvider = settingsData.decorProvider || settingsData.textProvider || 'qwen-workers-ai';
+            selectedAnalysisFallbackMode = settingsData.fallbackMode === 'manual' ? 'manual' : 'workers-ai';
+            selectedAnalysisModel = selectedAnalysisProvider === 'gemini'
+              ? (settingsData.geminiModel || 'gemini-2.5-flash')
+              : selectedAnalysisProvider === 'openai'
+                ? (settingsData.openaiModel || 'gpt-4.1-mini')
+                : selectedAnalysisProvider === 'qwen-workers-ai'
+                  ? (settingsData.qwenWorkersAiModel || '@cf/qwen/qwen3.8-27b')
+                  : (settingsData.deepSeekModel || 'deepseek-v4-pro');
+            if (selectedAnalysisProvider === 'deepseek' && !['deepseek-v4-pro', 'deepseek-flash'].includes(selectedAnalysisModel)) canUseAnalysisCache = false;
+          }
+        } catch { canUseAnalysisCache = false; }
+      }
+      const primaryResultProvider = selectedAnalysisProvider === 'qwen-workers-ai' ? 'cloudflare-workers-ai-qwen' : selectedAnalysisProvider;
+      const fallbackResultProviders = selectedAnalysisProvider === 'qwen-workers-ai'
+        ? ['cloudflare-workers-ai-moondream', 'cloudflare-workers-ai-mistral']
+        : ['cloudflare-workers-ai-qwen', 'cloudflare-workers-ai-moondream', 'cloudflare-workers-ai-mistral'];
+      const expectedResultProviders = selectedAnalysisFallbackMode === 'manual' ? [primaryResultProvider] : [primaryResultProvider, ...fallbackResultProviders];
+      const expectedResultModels = selectedAnalysisFallbackMode === 'manual'
+        ? [selectedAnalysisModel]
+        : [selectedAnalysisModel, '@cf/qwen/qwen3.8-27b', '@cf/moondream/moondream3.1-9B-A2B', '@cf/mistralai/mistral-small-3.1-24b-instruct'];
+      const cachePayload = JSON.stringify({ promptVersion: 'decor-web-only-season-aware-v1', selectedAnalysisProvider, selectedAnalysisModel, selectedAnalysisFallbackMode, current: analysisCurrent });
+      let cacheHash = 2166136261;
+      for (let index = 0; index < cachePayload.length; index += 1) {
+        cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
+      }
+      let cacheUserKey = 'user';
+      try {
+        const cachedUser = JSON.parse(localStorage.getItem('bankresaneh_user') || 'null');
+        if (cachedUser?.id !== undefined && cachedUser?.id !== null) cacheUserKey = String(cachedUser.id);
+      } catch { /* Keep a browser-local cache key when the user cache is unavailable. */ }
+      const cacheKey = 'bankresaneh_program_analysis_cache_' + cacheUserKey;
+      let result: any = null;
+      try {
+        const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+        if (canUseAnalysisCache && cached?.fingerprint === (cacheHash >>> 0).toString(36) &&
+            Number.isFinite(cached?.savedAt) && Date.now() - cached.savedAt < 24 * 60 * 60 * 1000 &&
+            cached?.result && expectedResultProviders.includes(cached.result.provider) && expectedResultModels.includes(cached.result.model)) {
+          result = cached.result;
+          showToast('تحلیل قبلی همین اطلاعات بازیابی شد؛ درخواست هوش مصنوعی جدیدی ارسال نشد.');
+        }
+      } catch { /* Ignore unavailable or malformed local cache. */ }
+
+      if (!result) {
+        showToast('منابع وب آماده شدند؛ در حال تحلیل تصاویر و تدوین گزارش دکور…');
+        const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ current: analysisCurrent }),
+          signal: AbortSignal.timeout(90000),
+        });
+        if (await confirmSessionExpiry(response)) return;
+        result = await response.json().catch(() => ({}));
+        if (!response.ok || result.error) {
+          const notice = result.error || 'تحلیل دکور انجام نشد؛ اطلاعات فرم بدون تغییر ماند.';
+          setProgramAnalysisNotice(notice);
+          showToast(notice);
+          return;
+        }
+        if (result.analysisAvailable === false) {
+          const diagnosticLines = Array.isArray(result.warnings)
+            ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim())
+            : [];
+          const notice = diagnosticLines.length
+            ? diagnosticLines.join('\n')
+            : 'برای تحلیل وب‌محور، منبع معتبر کافی از وب پیدا نشد؛ هیچ فیلدی تغییر نکرد.';
+          setProgramAnalysisNotice(notice);
+          showToast(diagnosticLines[0] || notice);
+          return;
+        }
+        if (canUseAnalysisCache && expectedResultProviders.includes(result.provider) && expectedResultModels.includes(result.model)) {
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify({
+              fingerprint: (cacheHash >>> 0).toString(36),
+              savedAt: Date.now(),
+              result,
+            }));
+          } catch { /* A full or disabled localStorage must not block analysis. */ }
+        }
+      }
+      setProgramAnalysisNotice('');
+      const overview = typeof result.overview === 'string' ? result.overview.trim() : '';
+      const identityAssessment = typeof result.identityAssessment === 'string' ? result.identityAssessment.trim() : '';
+      const formatAssessment = typeof result.formatAssessment === 'string' ? result.formatAssessment.trim() : '';
+      const coherenceAssessment = typeof result.coherenceAssessment === 'string' ? result.coherenceAssessment.trim() : '';
+      const productionAssessment = typeof result.productionAssessment === 'string' ? result.productionAssessment.trim() : '';
+      const recommendations = Array.isArray(result.recommendations) ? result.recommendations.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
+      const fieldReviews = Array.isArray(result.fieldReviews) ? result.fieldReviews : [];
+      const proposedFields = Array.isArray(result.proposedFields) ? result.proposedFields.filter((item: any) => item && typeof item.field === 'string' && typeof item.proposedValue === 'string' && item.proposedValue.trim() && ((Array.isArray(item.sourceUrls) && item.sourceUrls.length) || (Array.isArray(item.imageNumbers) && item.imageNumbers.length))) : [];
+      setSelectedProgramProposalFields(proposedFields.map((item: any) => item.field));
+      const warnings = Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
+      const sources = Array.isArray(result.sources) ? result.sources.filter((item: any) => item && typeof item.url === 'string' && item.url.startsWith('https://')).slice(0, 12) : [];
+      if (typeof result.providerWarning === 'string' && result.providerWarning.trim()) warnings.unshift(result.providerWarning.trim());
+      const note = typeof result.note === 'string' ? result.note.trim() : '';
+      const providerLabel = result.provider === 'deepseek' ? 'DeepSeek' :
+        result.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI (Llama)' :
+          result.provider === 'cloudflare-workers-ai-qwen' ? 'Qwen روی Cloudflare Workers AI' :
+            result.provider === 'cloudflare-workers-ai-moondream' ? 'Moondream روی Cloudflare Workers AI' :
+              result.provider === 'cloudflare-workers-ai-mistral' ? 'Mistral روی Cloudflare Workers AI' :
+                result.provider === 'gemini' ? 'Google Gemini' :
+                  result.provider === 'openai' ? 'OpenAI' : 'نامشخص';
+      const modelLabel = typeof result.model === 'string' ? result.model : 'مدل اعلام نشده';
+      const usage = result.usage && typeof result.usage === 'object' ? result.usage : null;
+      const totalTokens = Number(usage?.totalTokens || 0);
+      const usageLabel = usage
+        ? (usage.usageAvailable && Number.isFinite(totalTokens) && totalTokens > 0 ? totalTokens.toLocaleString('fa-IR') + ' توکن' : 'مصرف توکن از سرویس گزارش نشد') +
+          ' · ' + Number(usage.totalCalls || 0).toLocaleString('fa-IR') + ' فراخوانی (' + Number(usage.visionCalls || 0).toLocaleString('fa-IR') + ' تصویری + ' + Number(usage.synthesisCalls || 0).toLocaleString('fa-IR') + ' جمع‌بندی)'
+        : '';
+      const fullText = [
+        'تحلیل دکور — موتور: ' + providerLabel + ' — مدل: ' + modelLabel,
+        productionAssessment ? 'خلاصه شواهد دکور\n' + productionAssessment : '',
+        ...proposedFields.map((item: any) => [
+          (item.label || item.field) + ': ' + item.proposedValue,
+          item.rationale ? 'دلیل: ' + item.rationale : '',
+          item.evidence ? 'شاهد: ' + item.evidence : '',
+          item.imageNumbers?.length ? 'تصاویر شاهد: ' + item.imageNumbers.join('، ') : '',
+        ].filter(Boolean).join('\n')),
+        warnings.length ? 'محدودیت شواهد\n' + warnings.join('\n') : '',
+        note,
+        sources.length ? 'منابع وب\n' + sources.map((item: any) => (item.title || 'منبع') + (item.seasonLabel ? ' — ' + item.seasonLabel : '') + '\n' + item.url).join('\n') : '',
+      ].filter(Boolean).join('\n\n');
+      if (!fullText.trim()) {
+        showToast('تحلیل قابل ثبت تولید نشد؛ اطلاعات برنامه بدون تغییر ماند.');
+        return;
+      }
+      setProgramAnalysisPreview({
+        providerLabel, modelLabel, usageLabel,
+        overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
+        recommendations, fieldReviews, proposedFields,
+        suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
+        warnings, note, sources, fullText,
+      });
+    } catch (error) {
+      console.error('[program-analysis] request failed', error);
+      const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+      const notice = timedOut
+        ? 'زمان مجاز جست‌وجو یا تحلیل تمام شد؛ هیچ فیلدی تغییر نکرد. دوباره تلاش کن؛ اگر جست‌وجو کامل شده باشد، منابع وب بازیابی می‌شوند.'
+        : 'تحلیل دکور ناموفق بود؛ اطلاعات برنامه تغییر نکردند.';
+      setProgramAnalysisNotice(notice);
+      showToast(notice);
+    } finally {
+      setProgramAnalysisLoading(false);
+    }
+  };
+
+  const goToProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
+    const targetId = section === 'content' ? 'program-content-fields' : section === 'format' ? 'program-format-fields' : 'program-decor-fields';
+    document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const applyProgramAnalysisSection = (section: 'decor') => {
+    const allowed = new Set(['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']);
+    const selectedItems = (programAnalysisPreview?.proposedFields || [])
+      .filter(item => allowed.has(item.field) && typeof item.proposedValue === 'string' && item.proposedValue.trim());
+    if (selectedItems.length === 0) {
+      showToast('برای این بخش پیشنهاد مستقلِ دارای منبع و مقدار قابل اعمال وجود ندارد؛ هیچ فیلدی تغییر نکرد.');
+      return;
+    }
+    const updates: Record<string, string> = {};
+    const tagUpdates: Partial<Record<'topicTags', string[]>> = {};
+    const keyCreditUpdates: Partial<Record<'cast' | 'directors' | 'hosts', string[]>> = {};
+    let categorySkipped = false;
+    let categoryCloseSuggestion = '';
+    let categoryAmbiguous = false;
+    let existingFieldSkipped = false;
+    for (const item of selectedItems) {
+      const existingValue = (form as any)[item.field];
+      const alreadyFilled = Array.isArray(existingValue) ? existingValue.length > 0 : String(existingValue ?? '').trim().length > 0;
+      if (alreadyFilled) { existingFieldSkipped = true; continue; }
+      let proposedValue = item.proposedValue.trim();
+      if (item.field === 'category') {
+        const normalizeGenreCategory = (value: unknown) => normalizeComparableText(cleanReportCategory(value || ''))
+          .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[ۀة]/g, 'ه').replace(/[‌‍﻿]/g, ' ');
+        const proposedCategory = normalizeGenreCategory(proposedValue);
+        // The form's genre list can be filtered or loaded from a partial remote
+        // response. Resolve against both the active list and the canonical
+        // archive catalogue, then deduplicate aliases by canonical category.
+        const genreCatalog = [...genres, ...GENRES].filter((genre: any) => !genre.legacyOnly);
+        const matchingByCanonical = new Map<string, any>();
+        for (const genre of genreCatalog) {
+          const canonical = normalizeGenreCategory(genre.nameFa || genre.name || '');
+          const candidates = [genre.nameFa, genre.name, ...(Array.isArray(genre.aliases) ? genre.aliases : [])]
+            .map(normalizeGenreCategory).filter(Boolean);
+          if (canonical && candidates.includes(proposedCategory)) matchingByCanonical.set(canonical, genre);
+        }
+        const matchingGenres = [...matchingByCanonical.values()];
+        let matchingGenre = matchingGenres.length === 1 ? matchingGenres[0] : null;
+        if (!matchingGenre && matchingGenres.length > 1) {
+          categoryAmbiguous = true;
+          categorySkipped = true;
+          continue;
+        }
+        if (!matchingGenre) {
+          const canonicalOptions = [...new Map<string, any>(genreCatalog
+            .map((genre: any): [string, any] => [normalizeGenreCategory(genre.nameFa || genre.name || ''), genre])
+            .filter(([key]) => !!key)).values()];
+          const tokenSet = (value: string) => new Set(value.split(' ').filter((token) => token.length > 1));
+          const proposalTokens = tokenSet(proposedCategory);
+          const ranked = canonicalOptions.map((genre: any) => {
+            const canonical = normalizeGenreCategory(genre.nameFa || genre.name || '');
+            const candidates = [canonical, ...(Array.isArray(genre.aliases) ? genre.aliases.map(normalizeGenreCategory) : [])].filter(Boolean);
+            const score = Math.max(0, ...candidates.map((candidate: string) => {
+              const tokens = tokenSet(candidate);
+              const intersection = [...proposalTokens].filter((token) => tokens.has(token)).length;
+              const union = new Set([...proposalTokens, ...tokens]).size || 1;
+              const overlap = intersection / union;
+              const prefix = candidate.startsWith(proposedCategory) || proposedCategory.startsWith(candidate);
+              const lengthRatio = Math.min(candidate.length, proposedCategory.length) / Math.max(candidate.length, proposedCategory.length, 1);
+              return prefix && lengthRatio >= 0.72 ? Math.max(overlap, 0.74) : overlap;
+            }));
+            return { genre, score };
+          }).sort((a: any, b: any) => b.score - a.score);
+          if (ranked[0]?.score >= 0.72 && (!ranked[1] || ranked[0].score - ranked[1].score >= 0.12)) {
+            matchingGenre = ranked[0].genre;
+            categoryCloseSuggestion = matchingGenre.nameFa;
+          } else {
+            categorySkipped = true;
+            categoryAmbiguous = ranked[0]?.score >= 0.55;
+            continue;
+          }
+        }
+        proposedValue = matchingGenre.nameFa;
+      }
+      if (item.field === 'topicTags') {
+        const tagField = 'topicTags' as const;
+        const tags = [...new Set(proposedValue.split(/[,،;؛|\n]+/).map(value => value.trim()).filter(Boolean))].slice(0, 24);
+        if (tags.length) tagUpdates[tagField] = tags;
+      } else if (item.field.startsWith('keyCredits.')) {
+        const role = item.field.slice('keyCredits.'.length) as 'cast' | 'directors' | 'hosts';
+        if (['cast', 'directors', 'hosts'].includes(role)) {
+          const names = proposedValue.split(/[،,;؛\n]+/).map(value => value.trim()).filter(Boolean);
+          if (names.length) keyCreditUpdates[role] = names;
+        }
+      } else {
+        updates[item.field] = proposedValue;
+      }
+    }
+    if (Object.keys(updates).length === 0 && Object.keys(tagUpdates).length === 0 && Object.keys(keyCreditUpdates).length === 0) {
+      showToast(existingFieldSkipped
+        ? 'فیلدهای از قبل تکمیل‌شده دست‌نخورده ماندند؛ هیچ فیلد خالیِ قابل اعمالی باقی نماند.'
+        : 'هیچ پیشنهاد قابل اعمالی باقی نماند؛ فرم بدون تغییر ماند.');
+      return;
+    }
+    setForm(current => ({
+      ...current,
+      ...updates,
+      ...tagUpdates,
+      keyCredits: {
+        ...(current as any).keyCredits || { cast: [], directors: [], hosts: [] },
+        ...keyCreditUpdates,
+      },
+    } as TalkShow));
+    const appliedLabels = selectedItems.filter(item => Object.prototype.hasOwnProperty.call(updates, item.field) ||
+      Object.prototype.hasOwnProperty.call(tagUpdates, item.field) ||
+      (item.field.startsWith('keyCredits.') && Object.prototype.hasOwnProperty.call(keyCreditUpdates, item.field.slice('keyCredits.'.length))))
+      .map(item => item.label || item.field).join('، ');
+    showToast('پیشنهادهای همین بخش به فیلدهای فرم منتقل شدند: ' + appliedLabels +
+      (categoryCloseSuggestion ? '؛ عنوان پیشنهادی دقیقاً منطبق نبود و نزدیک‌ترین دستهٔ آرشیو «' + categoryCloseSuggestion + '» پیشنهاد شد.' : '') +
+      (categorySkipped ? (categoryAmbiguous ? '؛ دسته‌بندی مبهم بود و اعمال نشد.' : '؛ دسته‌بندی مناسبی پیدا نشد و اعمال نشد.') : '') +
+      '. برای ثبت در آرشیو، ذخیره برنامه را بزنید.' + (existingFieldSkipped ? ' فیلدهایی که پس از تحلیل تکمیل شده بودند دست‌نخورده ماندند.' : ''));
+  };
+
+  const approveProgramAnalysis = () => {
+    if (!programAnalysisPreview?.fullText.trim()) return;
+    setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }));
+    setProgramAnalysisPreview(null);
+    showToast('گزارش تحلیل دکور ثبت شد؛ هیچ‌کدام از اطلاعات محتوایی برنامه تغییر نکرد. برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
+  };
+
 
   const handleSubmit = async () => {
     if (!form.name?.trim()) {
@@ -5463,10 +6211,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
 #بانک_رسانه #تاک‌شو`;
     }
+    // Normalize the programme format field for both new and legacy records.
+    if (typeof finalForm.format !== 'string') finalForm.format = '';
     // Ensure images and tags arrays exist
     if (!finalForm.images) finalForm.images = [];
     if (!finalForm.programImages) finalForm.programImages = [];
     if (!finalForm.tags) finalForm.tags = [];
+    if (!Array.isArray(finalForm.topicTags)) finalForm.topicTags = [];
 
     // Update state with the final form
     setForm(finalForm);
@@ -5508,9 +6259,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         <div className="p-4 rounded-xl" style={{ background: 'rgba(13, 124, 74,0.06)', border: '1px solid rgba(13, 124, 74,0.15)' }}>
           <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>⚡ دریافت خودکار اطلاعات</h4>
           <p className="text-xs mb-3" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-{editingShow
-              ? 'نام برنامه را در فیلد نام وارد کنید یا لینک IMDb، ویکی‌پدیا یا ویکی‌مدیا را بدهید تا فقط تصویر دریافت و به تصاویر برنامه اضافه شود؛ سایر اطلاعات تغییر نمی‌کنند.'
-              : 'نام برنامه یا لینک IMDb، ویکی‌پدیا یا ویکی‌مدیا را وارد کنید تا اطلاعات و تصویر قابل‌استخراج برای تکمیل فرم دریافت شود.'}
+لینک IMDb یا ویکی‌پدیا را وارد کنید تا نام برنامه، توضیحات، کشور و تصویر مرتبط دریافت شود. اگر برنامه اطلاعات ساختاری دارد، فیلدهای ساختاری و تصویر دکور آن حفظ می‌شوند. اطلاعات متنی موجود بدون اجازه جایگزین نمی‌شوند.
           </p>
           <div className="flex gap-2 auto-fetch-row">
             <input
@@ -5541,6 +6290,87 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               {fetching ? '⏳ در حال دریافت...' : '⚡ دریافت'}
             </button>
           </div>
+          {canManageCapacity && (
+          <div>
+          <ProgramAIEngineStatus />
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleProgramAnalysis}
+              disabled={programAnalysisLoading || fetching}
+              className="px-4 py-2 rounded-xl text-sm font-bold"
+              style={{ background: 'rgba(16,185,129,0.16)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.42)', opacity: programAnalysisLoading ? 0.6 : 1 }}
+            >
+              {programAnalysisLoading ? '⏳ در حال جست‌وجوی وب و تحلیل دکور…' : '✦ تحلیل تخصصی دکور'}
+            </button>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل فقط بر پایه منابع معتبر و تصاویر پیدا‌شده در وب انجام می‌شود؛ گالری داخلی در تحلیل دخالت ندارد.</span>
+          </div>
+          {programAnalysisNotice && (
+            <div role="status" aria-live="polite" className="mt-3 rounded-xl px-4 py-3 text-sm leading-7 whitespace-pre-line" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: '#fde68a' }}>
+              {programAnalysisNotice}
+            </div>
+          )}
+          {programAnalysisPreview && (
+            <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(16,185,129,0.35)' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش تحلیل تخصصی دکور</h5>
+                  <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.72)' }}>فقط فیلدهای خالی دکور پیشنهاد می‌شوند؛ هیچ مقداری بدون تأیید شما تغییر نمی‌کند.</p>
+                  <p className="text-xs mt-1" style={{ color: '#a7f3d0' }}>موتور تحلیل: {programAnalysisPreview.providerLabel} · مدل: {programAnalysisPreview.modelLabel}{programAnalysisPreview.usageLabel ? ' · مصرف: ' + programAnalysisPreview.usageLabel : ''}</p>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setProgramAnalysisPreview(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>رد تحلیل</button>
+                  <button type="button" onClick={approveProgramAnalysis} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>ثبت گزارش تحلیل دکور</button>
+                </div>
+              </div>
+              {programAnalysisPreview.overview && (
+                <div className="space-y-2">
+                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>خلاصه شواهد دکور</h6>
+                  <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.overview}</p>
+                </div>
+              )}
+              {(programAnalysisPreview.productionAssessment || programAnalysisPreview.proposedFields.some(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field))) && (
+                <div className="space-y-2">
+                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل دکور و روند فصل‌ها</h6>
+                  {programAnalysisPreview.productionAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.productionAssessment}</p>}
+                  <button type="button" onClick={() => goToProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای دکور</button>
+                  {programAnalysisPreview.proposedFields.some(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field)) && (
+                    <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
+                      {programAnalysisPreview.proposedFields.filter(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field)).map(item => (
+                        <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
+                          <strong>{item.label}</strong>: {item.proposedValue}
+                          <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
+                          {item.sourceUrls?.length > 0 && <div className="break-all" style={{ color: '#a7f3d0' }}>{item.sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">{index ? ' · ' : ''}{url}</a>)}</div>}
+                          {(item.imageNumbers?.length || 0) > 0 && <div style={{ color: '#a7f3d0' }}>شواهد تصویری: تصویر شمارهٔ {item.imageNumbers?.join('، ')}</div>}
+                        </div>
+                      ))}
+                      <button type="button" onClick={() => applyProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای دکور به فیلدهای مربوط</button>
+                    </div>
+                  )}
+                </div>
+              )}
+              {programAnalysisPreview.warnings.length > 0 && (
+                <div className="space-y-2">
+                  <h6 className="text-sm font-bold" style={{ color: '#fcd34d' }}>هشدارها</h6>
+                  {programAnalysisPreview.warnings.map((item, index) => <p key={index} className="text-sm leading-7" style={{ color: '#f0fdf4' }}>{item}</p>)}
+                </div>
+              )}
+              {programAnalysisPreview.note && <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.7)' }}>{programAnalysisPreview.note}</p>}
+              {programAnalysisPreview.sources.length > 0 && (
+                <div className="space-y-2">
+                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>منابع وب بررسی‌شده</h6>
+                  {programAnalysisPreview.sources.map((item, index) => (
+                    <p key={item.url} className="text-xs leading-6 break-all" style={{ color: 'rgba(244,255,255,0.82)' }}>
+                      {index + 1}. {item.title || 'منبع وب'}{item.seasonLabel ? ' — ' + item.seasonLabel : ''} · <a href={item.url} target="_blank" rel="noreferrer" className="underline" style={{ color: '#a7f3d0' }}>{item.url}</a>
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          </div>
+          )}
+
         </div>
 
         {/* 🌐 Translate to Persian — server-side LLM translation.
@@ -5596,7 +6426,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   const fieldName = field === 'summary' ? 'خلاصه' :
                                     field === 'descriptionFa' ? 'توضیحات فارسی' :
                                     field === 'elements' ? 'عناصر' :
-                                    field === 'materials' ? 'مواد' :
                                     field === 'colors' ? 'رنگ‌ها' :
                                     field === 'lighting' ? 'نورپردازی' :
                                     field === 'layout' ? 'چیدمان' :
@@ -5621,14 +6450,35 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           )}
         </div>
 
+        <div id="program-format-fields" className="sm:col-span-2">
+          <FormField label="ساختار برنامه (یک ساختار اصلی)" value={form.format || ''} onChange={v => setForm({ ...form, format: v })} placeholder="تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و...؛ همچنین گزارش، مصاحبه، مناظره و ویدئوپادکست" />
+        </div>
         <FormField label="نام برنامه *" value={form.name || ''} onChange={v => setForm({ ...form, name: v })} placeholder="مثلاً: BBC Breakfast" />
+        <MultiTagField label="موضوع‌ها" values={form.topicTags || []} onChange={values => setForm({ ...form, topicTags: values })} placeholder="موضوع را بنویسید و Enter بزنید؛ مثل تاریخی، سیاسی، اجتماعی" />
+        {String(form.programAnalysis || '').trim() && (
+          <div className="sm:col-span-2 rounded-xl p-4" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.28)' }}>
+            <label className="block text-sm font-bold mb-2" style={{ color: '#a7f3d0' }}>گزارش تحلیل دکور</label>
+            <textarea value={form.programAnalysis || ''} readOnly rows={12} className="w-full rounded-lg p-3 text-sm leading-8" style={{ background: 'rgba(0,0,0,0.22)', color: '#f0fdf4', border: '1px solid rgba(255,255,255,0.12)', resize: 'vertical' }} />
+            <p className="text-xs mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>این فیلد فقط پس از تأیید تحلیل پر می‌شود و همراه پرونده برنامه ذخیره خواهد شد.</p>
+          </div>
+        )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <section id="program-identity-fields" className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl p-4" style={{ background: 'rgba(16,185,129,0.06)', border: '1px solid rgba(16,185,129,0.2)' }}>
+          <h3 className="sm:col-span-2 font-bold" style={{ color: '#a7f3d0' }}>اطلاعات هویتی و عوامل اصلی</h3>
+          <FormField label="سال تولید" value={form.releaseYear || ''} onChange={v => setForm({ ...form, releaseYear: v })} placeholder="مثلاً ۲۰۲۵" />
+          <FormField label="مدت زمان هر قسمت" value={form.runtime || ''} onChange={v => setForm({ ...form, runtime: v })} placeholder="مثلاً ۶۰ دقیقه" />
+          <FormField label="وضعیت پخش" value={form.broadcastStatus || ''} onChange={v => setForm({ ...form, broadcastStatus: v })} placeholder="در حال پخش، پایان‌یافته، نامشخص" />
+          <FormField label="شبکه پخش" value={form.source || ''} onChange={v => setForm({ ...form, source: v })} placeholder="نام شبکه یا پلتفرم پخش" />
+          <FormField label="مجری یا مجریان" value={(form.keyCredits?.hosts || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: form.keyCredits?.cast || [], directors: form.keyCredits?.directors || [], hosts: v.split(/[،,]/).map(x => x.trim()).filter(Boolean) } })} placeholder="نام مجری‌ها" />
+          <FormField label="بازیگران و شرکت‌کنندگان اصلی (در صورت اهمیت)" value={(form.keyCredits?.cast || []).join('، ')} onChange={v => setForm({ ...form, keyCredits: { cast: v.split(/[،,]/).map(x => x.trim()).filter(Boolean), directors: form.keyCredits?.directors || [], hosts: form.keyCredits?.hosts || [] } })} placeholder="نام‌ها را با ویرگول جدا کنید" />
+        </section>
+
+        <div id="program-decor-fields" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormSelect
             label="دسته‌بندی"
-            value={form.category || ''}
+            value={cleanReportCategory(form.category || '')}
             onChange={v => setForm({ ...form, category: v })}
-            options={genres.map(g => ({ value: g.nameFa, label: g.nameFa }))}
+            options={genres.filter(g => !g.legacyOnly || cleanReportCategory(form.category || '') === g.nameFa).map(g => ({ value: g.nameFa, label: g.legacyOnly ? g.nameFa + ' (سوابق قدیمی)' : g.nameFa }))}
           />
           <FormField label="کشور مبدا" value={form.country || ''} onChange={v => setForm({ ...form, country: v })} placeholder="مثلاً: ایران، ترکیه" />
           <label className="flex items-center gap-3 rounded-xl p-3 sm:col-span-2" style={{ background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(255,255,255,0.22)', color: '#f0fdf4', cursor: 'pointer' }}>
@@ -5682,8 +6532,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           />
         </div>
 
+        <div>
+          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصه دکور</label>
+          <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} placeholder="توصیف مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
+        </div>
         <FormField label="عناصر دکور" value={form.elements || ''} onChange={v => setForm({ ...form, elements: v })} placeholder="مثلاً: plants, screens/monitors" />
-        <FormField label="مواد" value={form.materials || ''} onChange={v => setForm({ ...form, materials: v })} placeholder="مثلاً: wood, glass, metal" />
+        <FormField label="مواد و مصالح دکور" value={form.materials || ''} onChange={v => setForm({ ...form, materials: v })} placeholder="مثلاً: چوب، سنگ، فلز، مخمل" />
+        <FormField label="جلوه‌های صحنه" value={form.effects || ''} onChange={v => setForm({ ...form, effects: v })} placeholder="مثلاً: مه، نمایشگر، جلوه‌های نوری" />
+        
         <FormField label="رنگ‌آمیزی" value={form.colors || ''} onChange={v => setForm({ ...form, colors: v })} placeholder="مثلاً: red, blue, white" />
 
         {/* Admin-maintained operational capacity — intentionally separate from imported show descriptions. */}
@@ -5696,14 +6552,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             placeholder={canManageCapacity ? 'اطلاعات ظرفیت بهره‌برداری این برنامه را وارد کنید...' : 'تکمیل این بخش فقط توسط مدیر انجام می‌شود'}
             disabled={!canManageCapacity}
             rows={4}
-            maxLength={12000}
             style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.2)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', outline: 'none', resize: 'vertical' }}
           />
         </div>
 
         {/* Persian description */}
-        <div>
-          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه (فارسی)</label>
+        <div id="program-content-fields">
+          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه</label>
           <textarea
             value={normalizePersianDisplay(form.descriptionFa || '')}
             onChange={(e) => setForm({ ...form, descriptionFa: e.target.value })}
@@ -5728,11 +6583,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         </div>
 
         <div>
-          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصهٔ دکور</label>
+          <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصه محتوایی برنامه</label>
           <textarea
             value={form.summary || ''}
             onChange={(e) => setForm({ ...form, summary: e.target.value })}
-            placeholder="توضیحات کامل دکور و صحنهٔ برنامه..."
+            placeholder="خلاصه‌ای از موضوع، محتوای اصلی و شیوه اجرای برنامه..."
             rows={4}
             style={{
               width: '100%',
@@ -5750,8 +6605,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         {/* Multi-image upload section — up to 8 images per show */}
         <ImageGalleryEditor
+          key={String(editingShow?.num ?? 'new') + ':' + String(form.name || '') + ':' + (discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') + ':' + String(form.name || '') ? discoveredDecorCandidates.items.map((item) => item.url).join('|') : '')}
           title="تصاویر دکور و استودیو"
           imageKind="decor"
+          discoveredCandidates={discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') + ':' + String(form.name || '') ? discoveredDecorCandidates.items : []}
+          allowInternalArchiveApproval={canApproveInternalDecor}
           images={form.images || []}
           onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
           programLogo={form.programLogo || ''}
@@ -5759,12 +6617,31 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showToast={showToast}
           showName={form.name || ''}
           category={form.category || ''}
+          imdbUrl={form.imdb || ''}
+          onMoveToProgramGallery={(imageReference) => {
+            const current = form.programImages || [];
+            if (current.includes(imageReference)) return true;
+            if (current.length >= 8) {
+              showToast('گالری تصاویر برنامه پر است؛ ابتدا یک تصویر را حذف کنید.');
+              return false;
+            }
+            setForm((prev) => ({ ...prev, programImages: [...(prev.programImages || []), imageReference] }));
+            return true;
+          }}
           onMetadata={(info) => setForm((prev) => ({
             ...prev,
             name: prev.name || info.title || '',
+            format: prev.format || info.format || '',
             descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
-            summary: prev.summary || normalizePersianDisplay((info.description || '').slice(0, 200)),
+            summary: prev.summary || normalizePersianDisplay(info.summary || (info.description || '').slice(0, 200)),
             country: prev.country || info.country || '',
+            releaseYear: prev.releaseYear || info.year || '',
+            runtime: prev.runtime || info.duration || '',
+            keyCredits: {
+              cast: prev.keyCredits?.cast?.length ? prev.keyCredits.cast : String(info.actors || '').split(',').map((name: string) => name.trim()).filter(Boolean),
+              directors: prev.keyCredits?.directors || [],
+              hosts: prev.keyCredits?.hosts || (Array.isArray(info.hosts) ? info.hosts : []),
+            },
             imdb: prev.imdb || info.imdbUrl || '',
             wikipedia: prev.wikipedia || info.wikiUrl || '',
           }))}
@@ -5783,9 +6660,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           onMetadata={(info) => setForm((prev) => ({
             ...prev,
             name: prev.name || info.title || '',
+            format: prev.format || info.format || '',
             descriptionFa: prev.descriptionFa || normalizePersianDisplay(info.description || ''),
-            summary: prev.summary || normalizePersianDisplay((info.description || '').slice(0, 200)),
+            summary: prev.summary || normalizePersianDisplay(info.summary || (info.description || '').slice(0, 200)),
             country: prev.country || info.country || '',
+            releaseYear: prev.releaseYear || info.year || '',
+            runtime: prev.runtime || info.duration || '',
+            keyCredits: {
+              cast: prev.keyCredits?.cast?.length ? prev.keyCredits.cast : String(info.actors || '').split(',').map((name: string) => name.trim()).filter(Boolean),
+              directors: prev.keyCredits?.directors || [],
+              hosts: prev.keyCredits?.hosts || (Array.isArray(info.hosts) ? info.hosts : []),
+            },
             imdb: prev.imdb || info.imdbUrl || '',
             wikipedia: prev.wikipedia || info.wikiUrl || '',
           }))}
@@ -5804,6 +6689,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           youtube={form.youtube || ''}
           onVideosChange={(vids) => setForm({ ...form, videos: vids })}
           onYoutubeChange={(url) => setForm({ ...form, youtube: url })}
+          showToast={showToast}
         />
 
         {editingShow && (
@@ -5895,6 +6781,56 @@ function FormField({ label, value, onChange, placeholder }: {
   );
 }
 
+function MultiTagField({ label, values, onChange, placeholder }: {
+  label: string;
+  values: string[];
+  onChange: (values: string[]) => void;
+  placeholder?: string;
+}) {
+  const [draft, setDraft] = useState('');
+  const addValues = (raw: string) => {
+    const incoming = raw.split(/[،,;؛]+/).map(value => value.trim()).filter(Boolean);
+    if (!incoming.length) return;
+    const merged = [...values];
+    for (const value of incoming) {
+      if (!merged.some(item => item.localeCompare(value, 'fa', { sensitivity: 'base' }) === 0)) merged.push(value);
+    }
+    onChange(merged);
+    setDraft('');
+  };
+  return (
+    <div>
+      <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>{label} <span className="font-normal opacity-70">(چند انتخاب)</span></label>
+      <div className="rounded-xl p-3" style={{ border: '1px solid rgba(13, 124, 74, 0.25)', background: 'rgba(255,255,255,0.08)' }}>
+        {values.length > 0 && (
+          <div className="flex flex-wrap gap-2 mb-2">
+            {values.map((value, index) => (
+              <span key={value + index} className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs" style={{ background: 'rgba(56,169,177,0.18)', color: '#eaffff', border: '1px solid rgba(56,169,177,0.35)' }}>
+                {value}
+                <button type="button" aria-label={`حذف ${value}`} onClick={() => onChange(values.filter((_, i) => i !== index))} className="font-bold" style={{ color: '#ffd7df' }}>×</button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={draft}
+            onChange={event => setDraft(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addValues(draft); }
+            }}
+            placeholder={placeholder}
+            className="min-w-0 flex-1 bg-transparent outline-none text-sm"
+            style={{ color: '#f0fdf4', fontFamily: 'inherit' }}
+          />
+          <button type="button" onClick={() => addValues(draft)} disabled={!draft.trim()} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(56,169,177,0.2)', color: '#eaffff' }}>افزودن</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function FormSelect({ label, value, onChange, options }: {
   label: string;
   value: string;
@@ -5927,11 +6863,52 @@ function FormSelect({ label, value, onChange, options }: {
   );
 }
 
+
+// Shows the exact shared providers selected by the manager before an analysis starts.
+function ProgramAIEngineStatus() {
+  const [settings, setSettings] = useState<{ deepSeekModel?: string; textProvider?: string; decorProvider?: string; geminiModel?: string; openaiModel?: string; visionProvider?: string; fallbackMode?: string } | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    fetch('/api/central/v1/settings/ai', { headers: authHeaders(), cache: 'no-store' })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'settings unavailable');
+        if (active) setSettings(data);
+      })
+      .catch(() => { if (active) setLoadError(true); });
+    return () => { active = false; };
+  }, []);
+  const selectedDecorProvider = settings?.decorProvider || settings?.visionProvider || settings?.textProvider;
+  const decorModel = selectedDecorProvider === 'qwen-workers-ai'
+    ? 'Cloudflare Qwen 3.8 27B'
+    : selectedDecorProvider === 'gemini'
+      ? (settings?.geminiModel === 'gemini-2.5-pro' ? 'Google Gemini 2.5 Pro' : 'Google Gemini 2.5 Flash')
+      : selectedDecorProvider === 'openai'
+        ? (settings?.openaiModel === 'gpt-4.1' ? 'OpenAI GPT-4.1' : 'OpenAI GPT-4.1 mini')
+        : 'مدل پیش‌فرض Qwen 3.8 27B';
+  return (
+    <div className="mt-3 rounded-xl p-3 space-y-1" style={{ background: 'rgba(0,0,0,0.18)', border: '1px solid rgba(56,169,177,0.28)' }}>
+      <div className="text-xs font-bold" style={{ color: '#99f6e4' }}>موتورهای فعال این تحلیل</div>
+      {loadError || !settings ? (
+        <p className="text-[11px]" style={{ color: '#fcdba5' }}>تنظیمات موتور در دسترس نیست؛ پیش از تحلیل، اتصال تنظیمات هوش مصنوعی را بررسی کنید. نام موتور حدس زده نمی‌شود.</p>
+      ) : (
+        <>
+          <p className="text-[11px]" style={{ color: '#f0fdf4' }}>مدل اصلی تمام مراحل تحلیل دکور: <strong>{decorModel}</strong></p>
+          <p className="text-[11px]" style={{ color: settings.fallbackMode === 'workers-ai' ? '#fcdba5' : 'rgba(240,253,244,0.65)' }}>
+            جایگزینی خودکار در خطای فنی: {settings.fallbackMode === 'workers-ai' ? (selectedDecorProvider === 'qwen-workers-ai' ? 'Moondream 3.1 سپس Mistral Small 3.1' : 'Qwen 3.8 سپس Moondream 3.1 و Mistral Small 3.1') : 'خاموش — فقط پیام خطا نمایش داده می‌شود'}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ============================================
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', onMetadata }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', imdbUrl = '', onMetadata, onMoveToProgramGallery, discoveredCandidates = [], allowInternalArchiveApproval = false }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
@@ -5942,17 +6919,121 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   showLogoPicker?: boolean;
   showName?: string;
   category?: string;
+  imdbUrl?: string;
   onMetadata?: (info: Record<string, string>) => void;
+  onMoveToProgramGallery?: (imageReference: string) => boolean;
+  discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string }>;
+  allowInternalArchiveApproval?: boolean;
 }) {
   const [urlInput, setUrlInput] = useState('');
+  const defaultDecorTerms = ['television studio', 'television set decor', 'set design', 'production design'];
+  const [decorSearchTerms, setDecorSearchTerms] = useState<string[]>(imageKind === 'decor' ? defaultDecorTerms : []);
+  const [decorSearchQuery, setDecorSearchQuery] = useState(() => imageKind === 'decor' ? [showName, ...defaultDecorTerms].filter(Boolean).join(' ') : '');
+  const [searchingDecor, setSearchingDecor] = useState(false);
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
+  type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string };
+  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, 24) : []);
+  const [checkingCandidate, setCheckingCandidate] = useState('');
+  const autoReviewedCandidates = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Keep a ref to the latest images array so async FileReader callbacks always see current state
   const imagesRef = useRef<string[]>(images);
   // eslint-disable-next-line react-hooks/refs -- Async FileReader callbacks need the latest render's image list.
   imagesRef.current = images;
   const MAX_IMAGES = 8;
+
+  useEffect(() => {
+    if (imageKind !== 'decor' || !discoveredCandidates.length) return;
+    setPendingCandidates((previous) => {
+      const known = new Set(previous.map((item) => item.url));
+      const incoming = discoveredCandidates
+        .filter((item) => !known.has(item.url))
+        .map((item) => ({
+          ...item,
+          sourceDescription: item.description,
+          discovered: true,
+          licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
+          status: 'pending',
+          label: 'نیازمند بررسی',
+        }));
+      return [...previous, ...incoming].slice(0, 24);
+    });
+  }, [discoveredCandidates, imageKind]);
+
+  const searchDecorImages = async () => {
+    if (imageKind !== 'decor' || searchingDecor) return;
+    if (!showName.trim()) {
+      showToast('ابتدا نام برنامه را از بخش اطلاعات برنامه وارد کنید.');
+      return;
+    }
+    const query = decorSearchQuery.trim();
+    if (!query) {
+      showToast('عبارت جست‌وجوی تصاویر دکور را وارد کنید.');
+      return;
+    }
+    setSearchingDecor(true);
+    try {
+      const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          mode: 'decorOnly',
+          isDecor: true,
+          showName,
+          imdbUrl,
+          decorSearchContext: {
+            manualSearchQuery: query,
+            searchTerms: decorSearchTerms,
+            category,
+          },
+        }),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload.error) throw new Error(payload.error || 'جست‌وجوی تصاویر دکور ناموفق بود');
+      const info = payload.info || {};
+      const candidates = Array.isArray(info.decorImages) ? info.decorImages : [];
+      const valid = candidates
+        .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+        .map((item: any) => ({
+          url: item.url,
+          sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+          sourceDescription: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+          description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+          licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
+          license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
+          licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
+          creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
+          date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
+          discovered: true,
+          status: 'pending',
+          label: 'نیازمند بررسی',
+        }));
+      if (!valid.length) {
+        showToast('برای این عبارت، تصویر دکور قابل تطبیق با نام برنامه پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
+        return;
+      }
+      setPendingCandidates((previous) => {
+        const known = new Set(previous.map((item) => item.url));
+        return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 24);
+      });
+      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر پیدا شد؛ پس از بررسی و تأیید وارد گالری می‌شوند.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'جست‌وجوی تصاویر دکور ناموفق بود.');
+    } finally {
+      setSearchingDecor(false);
+    }
+  };
+
+  const toggleDecorSearchTerm = (term: string) => {
+    const next = decorSearchTerms.includes(term)
+      ? decorSearchTerms.filter((item) => item !== term)
+      : [...decorSearchTerms, term].slice(0, 8);
+    setDecorSearchTerms(next);
+    setDecorSearchQuery([showName, ...next].filter(Boolean).join(' '));
+  };
 
   const addUrl = async () => {
     const trimmed = urlInput.trim();
@@ -5966,20 +7047,26 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       return;
     }
     if (trimmed.startsWith('data:image/')) {
-      onChange([...images, trimmed]);
+      if (imageKind === 'decor') {
+        await classifyDecorImage(trimmed, trimmed);
+      } else {
+        onChange([...images, trimmed]);
+        showToast(`✓ تصویر اضافه شد (${(images.length + 1).toLocaleString('fa-IR')} از ${MAX_IMAGES.toLocaleString('fa-IR')})`);
+      }
       setUrlInput('');
-      showToast(`✓ تصویر اضافه شد (${(images.length + 1).toLocaleString('fa-IR')} از ${MAX_IMAGES.toLocaleString('fa-IR')})`);
       return;
     }
 
     setImportingUrl(true);
     try {
       let sourceUrl = trimmed;
+      let gallerySourceUrls: string[] = [];
+      let gallerySourceMetadata: Array<{ url: string; sourceUrl: string; description: string; licenseStatus: 'reusable' | 'unknown'; license: string; licenseUrl: string; creator: string; date: string }> = [];
       // Page URLs can also enrich programme metadata. Merge only empty fields,
-      // then import artwork into the gallery selected by the user.
+      // then import all verified decor candidates into the selected gallery.
       if (!trimmed.startsWith('data:image/')) {
         try {
-          const infoResponse = await fetchWithSessionRecovery('/api/fetch-show-info', {
+          const infoResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
             method: 'POST',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -5988,15 +7075,36 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           if (await confirmSessionExpiry(infoResponse)) return;
           const infoPayload = await infoResponse.json().catch(() => ({}));
           if (infoResponse.ok && infoPayload.info) {
-            const info = infoPayload.info as Record<string, string>;
-            onMetadata?.(info);
+            const info = infoPayload.info as Record<string, any>;
+            onMetadata?.(info as Record<string, string>);
+            if (imageKind === 'decor' && Array.isArray(info.decorImages)) {
+              gallerySourceMetadata = info.decorImages
+                .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+                .map((item: any) => ({
+                  url: item.url,
+                  sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+                  description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+                  licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
+                  license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
+                  licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
+                  creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
+                  date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
+                }));
+              gallerySourceUrls = gallerySourceMetadata.map((item) => item.url);
+            }
+            // Decor mode must never fall back to IMDb/Wikipedia page artwork.
+            // Only explicitly resolved decor candidates are eligible for this gallery.
             const preferredImage = imageKind === 'decor'
-              ? (info.decorImage || info.image)
+              ? info.decorImage
               : (info.programImage || info.image || info.decorImage);
-            if (typeof preferredImage === 'string' && /^https:\/\//i.test(preferredImage)) {
+            if (gallerySourceUrls.length) {
+              sourceUrl = gallerySourceUrls[0];
+            } else if (typeof preferredImage === 'string' && /^https:\/\//i.test(preferredImage)) {
               sourceUrl = preferredImage;
             } else {
-              showToast('اطلاعات برنامه خوانده شد، اما تصویر مناسب برای این بخش پیدا نشد.');
+              showToast(imageKind === 'decor'
+                ? 'برای این برنامه تصویر مستقل دکور پیدا نشد؛ پوستر برنامه به گالری دکور اضافه نمی‌شود.'
+                : 'اطلاعات برنامه خوانده شد، اما تصویر مناسب برای این بخش پیدا نشد.');
               return;
             }
           } else {
@@ -6019,7 +7127,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         }
       }
       const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; imageReference?: undefined; error?: undefined } | { stopped?: false; imageReference?: string; error?: string }> => {
-        const attemptResponse = await fetchWithSessionRecovery('/api/import-image', {
+        const attemptResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ url: candidateUrl }),
@@ -6034,6 +7142,26 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         }
         return { imageReference: mediaUrl || dataUrl };
       };
+      if (gallerySourceUrls.length) {
+        // Search results are only candidates. Never persist them in the decor
+        // gallery until the vision classifier confirms the image or an operator
+        // explicitly approves an uncertain result.
+        setPendingCandidates((previous) => {
+          const known = new Set(previous.map((item) => item.url));
+          return [...previous, ...gallerySourceUrls.filter((url) => !known.has(url)).map((url) => {
+            const metadata = gallerySourceMetadata.find((item) => item.url === url);
+            return {
+              url, sourceUrl: metadata?.sourceUrl, sourceDescription: metadata?.description,
+              licenseStatus: metadata?.licenseStatus || 'unknown', license: metadata?.license,
+              licenseUrl: metadata?.licenseUrl, creator: metadata?.creator, date: metadata?.date,
+              discovered: true, status: 'pending', label: 'نیازمند بررسی',
+            };
+          })].slice(0, 24);
+        });
+        setUrlInput('');
+        showToast('تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ هنوز وارد گالری دکور نشده‌اند. برای هر تصویر بررسی نوع را اجرا کنید.');
+        return;
+      }
       let importOutcome = await importViaUrl(sourceUrl);
       // Metadata resolvers regularly hand out artwork URLs that were later
       // deleted from the CDN (an OMDb poster URL 404s on m.media-amazon.com
@@ -6042,7 +7170,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       // retry once with the page URL so the server-side candidate chain
       // (OMDb poster → IMDb suggestion → og:image → Wikidata) can pick
       // artwork that actually exists.
-      if (!importOutcome.stopped && !importOutcome.imageReference && sourceUrl !== trimmed) {
+      if (!importOutcome.stopped && !importOutcome.imageReference && sourceUrl !== trimmed && imageKind !== 'decor') {
         importOutcome = await importViaUrl(trimmed);
       }
       if (importOutcome.stopped) return;
@@ -6051,6 +7179,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         return;
       }
       const result = { imageReference: importOutcome.imageReference };
+      if (imageKind === 'decor') {
+        await classifyDecorImage(result.imageReference, trimmed);
+        setUrlInput('');
+        return;
+      }
       if (images.length >= MAX_IMAGES) {
         showToast(`حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')} تصویر مجاز است`);
         return;
@@ -6069,23 +7202,265 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     }
   };
 
+  const classifyDecorImage = async (imageReference: string, sourceUrl: string, sourceContext?: { sourceUrl?: string; description?: string }) => {
+    try {
+      const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ action: 'classify-image', imageReference }),
+        cache: 'no-store',
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'بررسی نوع تصویر ناموفق بود');
+      if (payload.classification === 'decor') {
+        const current = imagesRef.current;
+        if (current.length >= MAX_IMAGES) {
+          setPendingCandidates((previous) => previous.map((item) => item.url === sourceUrl
+            ? { ...item, mediaRef: imageReference, status: 'approved', label: 'دکور تأیید شد', details: payload.description || '' } : item));
+          showToast('تصویر دکور تأیید شد، اما ظرفیت گالری پر است.');
+          return;
+        }
+        if (!current.includes(imageReference)) {
+          const nextImages = [...current, imageReference];
+          imagesRef.current = nextImages;
+          onChange(nextImages);
+        }
+        setPendingCandidates((previous) => previous.filter((item) => item.url !== sourceUrl));
+        showToast('تصویر با شواهد بصری به‌عنوان دکور همین برنامه تأیید و به گالری دکور اضافه شد.');
+        return;
+      }
+      const label = payload.label || (payload.classification === 'program' ? 'تصویر برنامه' : 'نیازمند تأیید');
+      setPendingCandidates((previous) => {
+        const exists = previous.some((item) => item.url === sourceUrl);
+        const next = exists
+          ? previous.map((item) => item.url === sourceUrl ? { ...item, mediaRef: imageReference, status: payload.classification || 'needs_review', label, details: payload.description || '' } : item)
+          : [...previous, { url: sourceUrl, mediaRef: imageReference, discovered: !!sourceContext, sourceUrl: sourceContext?.sourceUrl, sourceDescription: sourceContext?.description, status: payload.classification || 'needs_review', label, details: payload.description || '' }];
+        return next.slice(0, 24);
+      });
+      showToast(payload.classification === 'program'
+        ? 'این تصویر پوستر یا تصویر معرفی برنامه تشخیص داده شد؛ به گالری دکور اضافه نشد.'
+        : 'نوع تصویر قطعی نیست؛ در وضعیت نیازمند تأیید باقی ماند.');
+    } catch (error) {
+      setPendingCandidates((previous) => {
+        const exists = previous.some((item) => item.url === sourceUrl);
+        const next = exists
+          ? previous.map((item) => item.url === sourceUrl ? { ...item, mediaRef: imageReference, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' } : item)
+          : [...previous, { url: sourceUrl, mediaRef: imageReference, discovered: !!sourceContext, sourceUrl: sourceContext?.sourceUrl, sourceDescription: sourceContext?.description, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' }];
+        return next.slice(0, 24);
+      });
+      showToast('بررسی خودکار تصویر کامل نشد؛ تصویر به گالری دکور اضافه نشد و برای تأیید دستی باقی ماند.');
+    }
+  };
+
+  const approveInternalArchiveCandidate = async (candidate: PendingDecorCandidate) => {
+    if (!allowInternalArchiveApproval || checkingCandidate) return;
+    if (imagesRef.current.length >= MAX_IMAGES && !imagesRef.current.includes(candidate.mediaRef || candidate.url)) {
+      showToast('گالری دکور پر است؛ ابتدا یک تصویر را حذف کنید.');
+      return;
+    }
+    const sourceUrl = candidate.sourceUrl || candidate.url;
+    if (!/^https:\/\//i.test(sourceUrl)) {
+      showToast('صفحهٔ منبع معتبر برای ثبت داخلی این تصویر موجود نیست.');
+      return;
+    }
+    setCheckingCandidate(candidate.url);
+    try {
+      const response = await fetchWithSessionRecovery('/api/central/v1/media/import-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          url: candidate.url,
+          attribution: {
+            sourceUrl,
+            license: 'UNKNOWN — internal archive only; not licensed for redistribution',
+            licenseUrl: candidate.licenseUrl || '',
+            creator: candidate.creator || '',
+            date: candidate.date || '',
+          },
+        }),
+        cache: 'no-store',
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      const mediaReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
+        ? payload.mediaUrl : '';
+      if (!response.ok || !mediaReference) throw new Error(payload.error || 'ثبت داخلی تصویر در فضای مرکزی ناموفق بود');
+      const current = imagesRef.current;
+      if (!current.includes(mediaReference)) {
+        const nextImages = [...current, mediaReference];
+        imagesRef.current = nextImages;
+        onChange(nextImages);
+      }
+      setPendingCandidates((previous) => previous.map((item) => item.url === candidate.url
+        ? { ...item, mediaRef: mediaReference, status: 'approved_internal', label: 'تأیید مدیر؛ فقط آرشیو داخلی' }
+        : item));
+      showToast('تصویر با تأیید مدیر در گالری دکور ذخیره شد؛ مجوز بازنشر عمومی ندارد و برای انتشار اجتماعی استفاده نخواهد شد.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'ثبت داخلی تصویر ناموفق بود.');
+    } finally {
+      setCheckingCandidate('');
+    }
+  };
+
+  const reviewPendingCandidate = async (candidate: PendingDecorCandidate) => {
+    if (checkingCandidate) return;
+    if (candidate.discovered && candidate.licenseStatus !== 'reusable') {
+      showToast('برای ذخیرهٔ این تصویر، مدیر باید گزینهٔ «تأیید مدیر و ثبت داخلی» را انتخاب کند؛ این تأیید مجوز بازنشر عمومی ایجاد نمی‌کند.');
+      return;
+    }
+    setCheckingCandidate(candidate.url);
+    try {
+      let imageReference = candidate.mediaRef || '';
+      if (!imageReference) {
+        const response = await fetchWithSessionRecovery('/api/central/v1/media/import-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({
+            url: candidate.url,
+            attribution: candidate.discovered && candidate.licenseStatus === 'reusable' ? {
+              sourceUrl: candidate.sourceUrl,
+              license: candidate.license,
+              licenseUrl: candidate.licenseUrl,
+              creator: candidate.creator,
+              date: candidate.date,
+            } : undefined,
+          }),
+          cache: 'no-store',
+        });
+        if (await confirmSessionExpiry(response)) return;
+        const payload = await response.json().catch(() => ({}));
+        imageReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
+          ? payload.mediaUrl : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
+        if (!response.ok || !imageReference) throw new Error(payload.error || 'دریافت تصویر ناموفق بود');
+      }
+      await classifyDecorImage(imageReference, candidate.url, candidate.discovered ? { sourceUrl: candidate.sourceUrl, description: candidate.sourceDescription } : undefined);
+    } catch (error) {
+      setPendingCandidates((previous) => previous.map((item) => item.url === candidate.url
+        ? { ...item, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' } : item));
+      showToast('تصویر در وضعیت نیازمند تأیید باقی ماند؛ به گالری دکور اضافه نشد.');
+    } finally {
+      setCheckingCandidate('');
+    }
+  };
+
+  useEffect(() => {
+    if (checkingCandidate) return;
+    const nextLicensedCandidate = pendingCandidates.find((candidate) =>
+      candidate.discovered &&
+      candidate.licenseStatus === 'reusable' &&
+      candidate.status === 'pending' &&
+      !candidate.mediaRef &&
+      !autoReviewedCandidates.current.has(candidate.url)
+    );
+    if (!nextLicensedCandidate) return;
+    autoReviewedCandidates.current.add(nextLicensedCandidate.url);
+    void reviewPendingCandidate(nextLicensedCandidate);
+  }, [pendingCandidates, checkingCandidate, reviewPendingCandidate]);
+
+  const moveCandidateToProgramGallery = (candidate: { url: string; mediaRef?: string; status?: string }) => {
+    if (!candidate.mediaRef || candidate.status !== 'program' || !onMoveToProgramGallery) return;
+    const moved = onMoveToProgramGallery(candidate.mediaRef);
+    if (moved === false) return;
+    setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
+    showToast('تصویر پوستر/معرفی از صف دکور به گالری تصاویر برنامه منتقل شد.');
+  };
+
+  const approveUncertainDecorCandidate = (candidate: PendingDecorCandidate) => {
+    if (!candidate.mediaRef || candidate.status === 'program') return;
+    if (candidate.discovered && candidate.licenseStatus !== 'reusable') {
+      showToast('این تصویر مجوز بازنشر تأییدشده ندارد و فقط برای پیش‌نمایش باقی می‌ماند.');
+      return;
+    }
+    const current = imagesRef.current;
+    if (current.length >= MAX_IMAGES) {
+      showToast('ظرفیت گالری دکور تکمیل است.');
+      return;
+    }
+    if (!current.includes(candidate.mediaRef)) {
+      const nextImages = [...current, candidate.mediaRef];
+      imagesRef.current = nextImages;
+      onChange(nextImages);
+    }
+    setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
+    showToast('تصویر با تأیید دستی به گالری دکور اضافه شد.');
+  };
+
+  // A human reviewer may approve a relevant, explicitly reusable discovery
+  // directly into the decor gallery without waiting for the visual classifier.
+  // This is a relevance approval only; source licence and attribution stay intact.
+  const approveDiscoveredDecorCandidate = async (candidate: PendingDecorCandidate) => {
+    if (checkingCandidate) return;
+    if (!candidate.discovered || !candidate.sourceUrl?.startsWith('https://')) {
+      showToast('منبع معتبر تصویر ثبت نشده است؛ امکان ذخیرهٔ این نامزد وجود ندارد.');
+      return;
+    }
+    if (imagesRef.current.length >= MAX_IMAGES) {
+      showToast('ظرفیت گالری دکور تکمیل است.');
+      return;
+    }
+    setCheckingCandidate(candidate.url);
+    try {
+      let imageReference = candidate.mediaRef || '';
+      if (!imageReference) {
+        const response = await fetchWithSessionRecovery('/api/central/v1/media/import-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({
+            url: candidate.url,
+            attribution: {
+              sourceUrl: candidate.sourceUrl,
+              license: candidate.licenseStatus === 'reusable' ? candidate.license : 'UNKNOWN — internal archive only; not licensed for redistribution',
+              licenseUrl: candidate.licenseStatus === 'reusable' ? candidate.licenseUrl : '',
+              creator: candidate.creator,
+              date: candidate.date,
+            },
+          }),
+          cache: 'no-store',
+        });
+        if (await confirmSessionExpiry(response)) return;
+        const payload = await response.json().catch(() => ({}));
+        imageReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
+          ? payload.mediaUrl : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
+        if (!response.ok || !imageReference) throw new Error(payload.error || 'دریافت تصویر ناموفق بود');
+      }
+      const current = imagesRef.current;
+      if (!current.includes(imageReference)) {
+        const nextImages = [...current, imageReference];
+        imagesRef.current = nextImages;
+        onChange(nextImages);
+      }
+      setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
+      showToast(candidate.licenseStatus === 'reusable'
+        ? 'تصویر با تأیید شما به گالری دکور اضافه شد؛ منبع و مجوز بازنشر آن حفظ شد.'
+        : 'تصویر با تأیید داخلی به گالری دکور اضافه شد؛ مجوز بازنشر عمومی همچنان نامشخص است.');
+    } catch (error) {
+      setPendingCandidates((previous) => previous.map((item) => item.url === candidate.url
+        ? { ...item, status: 'needs_review', label: 'آمادهٔ تأیید دستی', details: error instanceof Error ? error.message : '' } : item));
+      showToast('افزودن تصویر تأییدشده ناموفق بود؛ نامزد در صف بررسی باقی ماند.');
+    } finally {
+      setCheckingCandidate('');
+    }
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
     const fileArr = Array.from(files);
     const remaining = Math.max(0, MAX_IMAGES - imagesRef.current.length);
     const toAdd = fileArr.slice(0, remaining);
+    const failures: string[] = [];
+    let successCount = 0;
     if (toAdd.length < fileArr.length) {
       showToast(`فقط ${toAdd.length.toLocaleString('fa-IR')} تصویر اضافه می‌شود (حداکثر ${MAX_IMAGES.toLocaleString('fa-IR')})`);
     }
 
-    // Process sequentially so the selected API backend optimizes each source
-    // format safely without relying on the browser's image decoder.
+    // Upload through the selected server; never send image bytes directly to B2 from the browser.
     for (const file of toAdd) {
       try {
         const formData = new FormData();
         formData.set('file', file, file.name);
-        const response = await fetchWithSessionRecovery('/api/import-image', {
+        const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
           method: 'POST',
           headers: authHeaders(),
           body: formData,
@@ -6097,18 +7472,37 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           ? result.mediaUrl : '';
         const imageReference = mediaUrl || dataUrl;
         if (!response.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
-          throw new Error(result.error || `پردازش تصویر ${file.name} ناموفق بود`);
+          const diagnostic = [result.stage, result.code].filter((value: unknown) => typeof value === 'string' && value).join('/');
+          throw new Error((result.error || `پردازش تصویر ${file.name} ناموفق بود`) + (diagnostic ? ` [${diagnostic}]` : ''));
         }
-        const current = imagesRef.current;
-        if (current.length < MAX_IMAGES && !current.includes(imageReference)) {
-          onChange([...current, imageReference]);
+        if (imageKind === 'decor') {
+          await classifyDecorImage(imageReference, file.name);
+          successCount++;
+        } else {
+          const current = imagesRef.current;
+          if (current.length < MAX_IMAGES && !current.includes(imageReference)) {
+            onChange([...current, imageReference]);
+            successCount++;
+          }
         }
       } catch (error) {
-        showToast(error instanceof Error ? error.message : `خطا در پردازش تصویر: ${file.name}`);
+        failures.push(error instanceof Error ? error.message : `خطا در پردازش تصویر: ${file.name}`);
       }
     }
-    showToast('تصاویر در سرور انتخاب‌شده به WebP بهینه شدند؛ نسبت تصویر حفظ شده است.');
+    if (successCount > 0) {
+      showToast(`${successCount.toLocaleString('fa-IR')} تصویر با موفقیت در فضای رسانه مرکزی ذخیره شد.`);
+    }
+    if (failures.length > 0) {
+      showToast(failures.slice(0, 2).join('؛ '));
+    }
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const selectAsCover = (idx: number) => {
+    if (idx <= 0 || idx >= images.length) return;
+    const selected = images[idx];
+    onChange([selected, ...images.filter((_, imageIndex) => imageIndex !== idx)]);
+    showToast('کاور انتشار برنامه تغییر کرد.');
   };
 
   const removeImage = (idx: number) => {
@@ -6131,7 +7525,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         <h4 className="font-bold" style={{ color: '#f0fdf4' }}>
           🖼 {title}
           <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-            ({images.length.toLocaleString('fa-IR')} از {MAX_IMAGES.toLocaleString('fa-IR')})
+            ({images.length.toLocaleString('fa-IR')} از ۸ تصویر تأییدشده · {pendingCandidates.length.toLocaleString('fa-IR')} نامزد در صف بررسی)
           </span>
         </h4>
         {showLogoPicker && images.length > 0 && (
@@ -6140,6 +7534,35 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           </span>
         )}
       </div>
+
+      {imageKind === 'decor' && (
+        <div className="mb-3 rounded-xl p-3 space-y-3" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
+          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>جست‌وجوی وب برای دکور همین برنامه</div>
+          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>نام برنامه خودکار به عبارت جست‌وجو اضافه شده است. کلمات تخصصی را انتخاب یا عبارت را ویرایش کنید؛ جست‌وجو فقط با زدن دکمه انجام می‌شود.</p>
+          <div className="flex flex-wrap gap-2">
+            {['television studio', 'set design', 'studio interior', 'production design', 'stage design', 'filming location', 'talk show set', 'behind the scenes studio', 'studio decor', 'television set decor', 'set interior', 'broadcast studio'].map((term) => (
+              <label key={term} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] cursor-pointer" style={{ background: decorSearchTerms.includes(term) ? 'rgba(16,185,129,0.22)' : 'rgba(255,255,255,0.08)', color: '#eafff6', border: '1px solid rgba(56,169,177,0.25)' }}>
+                <input type="checkbox" checked={decorSearchTerms.includes(term)} onChange={() => toggleDecorSearchTerm(term)} />
+                {term}
+              </label>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={decorSearchQuery}
+              onChange={(e) => setDecorSearchQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), searchDecorImages())}
+              placeholder="Program name + studio / set design / interior"
+              disabled={searchingDecor}
+              style={{ flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: '10px', background: '#fff', color: '#0d2818', border: '1px solid rgba(13,124,74,0.25)', direction: 'ltr', textAlign: 'left', fontSize: '13px', fontFamily: 'inherit' }}
+            />
+            <button type="button" onClick={searchDecorImages} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white', whiteSpace: 'nowrap' }}>
+              {searchingDecor ? 'در حال جست‌وجو…' : '🔎 جست‌وجو'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* URL input + file upload */}
       <div className="flex gap-2 mb-3">
@@ -6208,6 +7631,57 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         />
       </div>
 
+
+      {imageKind === 'decor' && pendingCandidates.length > 0 && (
+        <div className="mb-4 rounded-xl p-3 space-y-3" style={{ background: 'rgba(211,142,175,0.10)', border: '1px solid rgba(211,142,175,0.35)' }}>
+          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>بررسی تصاویر پیش از ورود به گالری دکور</div>
+          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>هیچ نامزد پژوهشی یا تصویر نامطمئنی بدون بررسی وارد گالری دکور نمی‌شود.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {pendingCandidates.map((candidate) => (
+              <div key={candidate.url} className="rounded-lg p-2 flex gap-3 items-center" style={{ background: 'rgba(0,0,0,0.18)' }}>
+                <img src={resolveMediaReference(candidate.mediaRef || candidate.url)} alt="نامزد تصویر" className="w-20 h-16 rounded-lg object-cover shrink-0" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="text-xs font-bold" style={{ color: candidate.status === 'decor' ? '#6ee7b7' : '#fcdba5' }}>{candidate.label || 'نیازمند بررسی'}</div>
+                  {candidate.sourceDescription && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>شرح منبع: {candidate.sourceDescription}</p>}
+                  {candidate.discovered && <p className="text-[11px]" style={{ color: candidate.licenseStatus === 'reusable' ? '#86efac' : '#fcdba5' }}>مجوز بازنشر: {candidate.licenseStatus === 'reusable' ? (candidate.license || 'مجوز آزاد قابل بازنشر') : 'نامشخص؛ ثبت داخلی مجاز است اما بازنشر عمومی مجاز نیست'}</p>}
+                  {candidate.creator && <p className="text-[10px]" style={{ color: 'rgba(244,255,255,0.68)' }}>پدیدآور: {candidate.creator}{candidate.date ? ' — تاریخ: ' + candidate.date : ''}</p>}
+                  {candidate.sourceUrl && <a href={candidate.sourceUrl} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#a7f3d0' }}>مشاهده صفحهٔ منبع تصویر</a>}
+                  {candidate.licenseUrl && <a href={candidate.licenseUrl} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#a7f3d0' }}>مشاهده متن مجوز</a>}
+                  {candidate.details && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>{candidate.details}</p>}
+                  <div className="flex flex-wrap gap-2">
+                    {candidate.discovered && candidate.licenseStatus !== 'reusable' ? (
+                      <>
+                        <span className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#fcdba5' }}>مجوز نامشخص؛ بازنشر عمومی ممنوع</span>
+                        {allowInternalArchiveApproval && candidate.status !== 'approved_internal' && (
+                          <button type="button" onClick={() => approveInternalArchiveCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.22)', color: '#ffe4f1' }}>
+                            {checkingCandidate === candidate.url ? 'در حال ثبت…' : 'تأیید مدیر و ثبت داخلی'}
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button type="button" onClick={() => reviewPendingCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.2)', color: '#d8ffff' }}>
+                        {checkingCandidate === candidate.url ? 'در حال بررسی…' : candidate.mediaRef ? 'بررسی دوباره' : 'بررسی نوع تصویر'}
+                      </button>
+                    )}
+                    {candidate.mediaRef && candidate.status === 'program' && onMoveToProgramGallery && (
+                      <button type="button" onClick={() => moveCandidateToProgramGallery(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(56,169,177,0.20)', color: '#d8ffff' }}>انتقال به تصاویر برنامه</button>
+                    )}
+                    {candidate.discovered && candidate.status !== 'program' && candidate.status !== 'decor' && (
+                      <button type="button" onClick={() => approveDiscoveredDecorCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>
+                        {checkingCandidate === candidate.url ? 'در حال افزودن…' : candidate.licenseStatus === 'reusable' ? 'تأیید و افزودن به دکور' : 'تأیید داخلی و افزودن به دکور'}
+                      </button>
+                    )}
+                    {candidate.mediaRef && candidate.status !== 'program' && candidate.status !== 'decor' && !candidate.discovered && (
+                      <button type="button" onClick={() => approveUncertainDecorCandidate(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>تأیید دستی به‌عنوان دکور</button>
+                    )}
+                    <button type="button" onClick={() => setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url))} className="rounded-md px-2 py-1 text-[11px]" style={{ color: '#ffd7df' }}>رد نامزد</button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {/* Image grid */}
       {images.length === 0 ? (
         <div
@@ -6232,7 +7706,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               }}
             >
               <img
-                src={img}
+                src={resolveMediaReference(img)}
                 alt={`تصویر ${(idx + 1).toLocaleString('fa-IR')}`}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 onLoad={() => {
@@ -6269,15 +7743,34 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                   </div>
                 </div>
               )}
-              {/* Cover badge */}
+              {/* The first image is the default cover candidate in this gallery. */}
               {idx === 0 && (
                 <span
                   className="absolute top-1 right-1 text-xs px-2 py-0.5 rounded-md font-bold"
                   style={{ background: '#10b981', color: 'white' }}
                 >
-                  کاور
+                  {imageKind === 'program' ? 'کاور انتخاب‌شده' : 'اولویت کاور'}
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => selectAsCover(idx)}
+                disabled={idx === 0}
+                className="absolute bottom-1 right-1 text-[10px] px-2 py-1 rounded-md font-bold"
+                style={{
+                  background: idx === 0 ? '#10b981' : 'rgba(7, 63, 59, 0.94)',
+                  color: 'white',
+                  border: '1px solid rgba(255,255,255,0.65)',
+                  cursor: idx === 0 ? 'default' : 'pointer',
+                }}
+                title={idx === 0
+                  ? (imageKind === 'decor' ? 'این تصویر اولویت کاور ژانر دکور است' : 'این تصویر کاور جایگزین است')
+                  : (imageKind === 'decor' ? 'انتخاب این تصویر به‌عنوان کاور ژانر دکور' : 'انتخاب این تصویر به‌عنوان کاور جایگزین')}
+              >
+                {idx === 0
+                  ? (imageKind === 'decor' ? 'کاور دکور' : 'کاور جایگزین')
+                  : (imageKind === 'decor' ? 'انتخاب کاور دکور' : 'انتخاب کاور')}
+              </button>
               {programLogo === img && (
                 <span
                   className="absolute bottom-1 right-1 text-[10px] px-2 py-1 rounded-md font-bold"
@@ -6588,22 +8081,30 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     setBusy(true);
     setError('');
     try {
-      const form = new FormData();
-      form.set('file', file, file.name);
-      form.set('start', String(start));
-      form.set('end', String(end));
-      const response = await fetch(getApiUrl('api/video/transcode'), {
-        method: 'POST',
-        headers: authHeaders(),
-        body: form,
-      });
-      const result = await response.json().catch(() => ({}));
-      const reference = typeof result.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
-        ? result.mediaUrl
-        : result.dataUrl;
-      if (!response.ok || typeof reference !== 'string' ||
-          (!reference.startsWith('data:video/mp4;base64,') && !/^\/api\/media\/[0-9a-f-]{36}$/i.test(reference))) {
-        throw new Error(result.error || 'تبدیل ویدیو به MP4 ناموفق بود.');
+      let reference: string;
+      if (usesCentralApi()) {
+        const { transcodeAndBrandSocialVideo } = await import('@/lib/video-transcode-client');
+        const brandedFile = await transcodeAndBrandSocialVideo(file, start, end);
+        const uploaded = await api.uploadCentralMedia(brandedFile, 'social-videos');
+        reference = uploaded.mediaUrl;
+      } else {
+        const form = new FormData();
+        form.set('file', file, file.name);
+        form.set('start', String(start));
+        form.set('end', String(end));
+        const response = await fetch(getApiUrl('api/video/transcode'), {
+          method: 'POST',
+          headers: authHeaders(),
+          body: form,
+        });
+        const result = await response.json().catch(() => ({}));
+        reference = typeof result.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(result.mediaUrl)
+          ? result.mediaUrl
+          : result.dataUrl;
+        if (!response.ok || typeof reference !== 'string' ||
+            (!reference.startsWith('data:video/mp4;base64,') && !/^\/api\/media\/[0-9a-f-]{36}$/i.test(reference))) {
+          throw new Error(result.error || 'تبدیل ویدیو به MP4 ناموفق بود.');
+        }
       }
       setExportedReference(reference);
       setExportedUrl(reference.startsWith('/api/media/') ? getApiUrl(reference.slice(1)) : reference);
@@ -6618,7 +8119,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     <div className="p-3 rounded-xl mb-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)' }}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <strong className="text-sm" style={{ color: '#d1fae5' }}>✂️ ویرایش ویدیو از سیستم (حداکثر ۳۰ ثانیه)</strong>
-        <p className="w-full text-[11px]" style={{ color: 'rgba(209,250,229,.78)' }}>برای پیش‌نمایش، ورودی باید MP4 با H.264/AAC یا WebM با VP8/VP9 باشد؛ خروجی نهایی همیشه MP4 با H.264/AAC است.</p>
+        <p className="w-full text-[11px]" style={{ color: 'rgba(209,250,229,.78)' }}>برای پیش‌نمایش، ورودی باید MP4 با H.264/AAC یا WebM با VP8/VP9 باشد؛ خروجی نهایی همیشه MP4 با H.264/AAC، برش مرکزی ۱۶:۹ و صدای حفظ‌شده است. {usesCentralApi() && 'در اولین استفاده، موتور تبدیل فقط هنگام نیاز از CDN دریافت می‌شود و به حجم پایه برنامه اضافه نمی‌شود.'}</p>
         <label className="px-3 py-2 rounded-lg text-xs font-bold cursor-pointer" style={{ background: '#0d7c4a', color: 'white' }}>
           انتخاب فایل ویدیو
           <input ref={inputRef} type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm" onChange={e => chooseFile(e.target.files?.[0] || null)} style={{ display: 'none' }} />
@@ -6645,7 +8146,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             else if (code === 3) setError('کدک ویدیو در این نسخه از مرورگر قابل رمزگشایی نیست. لطفاً فایل را به MP4 با H.264 (نه H.265/HEVC) و صدای AAC یا WebM با VP8/VP9 تبدیل کنید.');
             else if (code === 4) setError('مرورگر این ظرف یا کدک را پشتیبانی نمی‌کند. برای سازگاری مطمئن، MP4 (H.264 + AAC) یا WebM (VP8/VP9) انتخاب کنید؛ تغییر پسوند فایل کافی نیست.');
             else setError('خواندن ویدیو ناموفق بود. سالم بودن فایل و پشتیبانی کدک آن را بررسی کنید.');
-          }} style={{ width: '100%', maxHeight: 260, borderRadius: 10, background: '#000', objectFit: 'contain' }} />
+          }} style={{ width: '100%', aspectRatio: '16/9', maxHeight: 260, borderRadius: 10, background: '#000', objectFit: 'cover', display: 'block' }} />
           <div className="text-xs" style={{ color: '#d1fae5' }}>
             {file.name} · {(file.size / 1024 / 1024).toFixed(1)} MB · مدت اصلی {formatTime(duration)}
           </div>
@@ -6739,7 +8240,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             </button>
             <button type="button" onClick={resetEditor} disabled={busy} className="px-3 py-2 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,.12)', color: '#d1fae5' }}>انصراف</button>
           </div>
-          <p className="text-[11px]" style={{ color: 'rgba(209,250,229,.75)' }}>خروجی عمودی MP4 با نسبت ۹:۱۶، کدک H.264 و صدای AAC ساخته می‌شود؛ تصویر اصلی بدون کشیدگی در مرکز می‌ماند و پس‌زمینهٔ محو از همان ویدئو قاب را پر می‌کند. فایل اصلی تغییر نمی‌کند. حجم ورودی حداکثر ۲۰۰ مگابایت و خروجی حداکثر ۸ مگابایت است.</p>
+          <p className="text-[11px]" style={{ color: 'rgba(209,250,229,.75)' }}>خروجی افقی MP4 با نسبت ۱۶:۹، کدک H.264 و صدای AAC ساخته می‌شود؛ تصویر تا پر شدن کامل قاب بزرگ و از لبه‌ها برش می‌خورد، بنابراین فضای خالی یا حاشیهٔ مشکی اضافه نمی‌شود. در ویدئوی عمودی ممکن است بخشی از بالا و پایین تصویر خارج از قاب بماند. فایل اصلی تغییر نمی‌کند. حجم ورودی حداکثر ۲۰۰ مگابایت و خروجی حداکثر ۸ مگابایت است.</p>
         </div>
       )}
       {exportedUrl && (
@@ -6748,7 +8249,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             <strong className="text-sm" style={{ color: '#d1fae5' }}>پیش‌نمایش خروجی نهایی</strong>
             <span className="text-xs" style={{ color: '#6ee7b7' }}>هنوز به برنامه اضافه نشده</span>
           </div>
-          <video src={exportedUrl} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: 260, borderRadius: 10, background: '#000', objectFit: 'contain' }} />
+          <video src={exportedUrl} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: 260, aspectRatio: '16/9', borderRadius: 10, background: '#000', objectFit: 'cover', display: 'block' }} />
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => { onAdd(exportedReference || exportedUrl); resetEditor(); }} className="px-4 py-2 rounded-lg text-sm font-bold" style={{ background: '#0d7c4a', color: 'white' }}>تأیید و افزودن خروجی به برنامه</button>
             <a href={exportedUrl} download="bankresaneh-edited-clip.mp4" className="px-4 py-2 rounded-lg text-sm" style={{ background: 'rgba(255,255,255,.12)', color: '#d1fae5' }}>دانلود فایل خروجی</a>
@@ -6763,11 +8264,12 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
 
 // VIDEO LINKS EDITOR — multiple video URLs per show
 // ============================================
-function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange }: {
+function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange, showToast }: {
   videos: string[];
   youtube: string;
   onVideosChange: (vids: string[]) => void;
   onYoutubeChange: (url: string) => void;
+  showToast: (message: string) => void;
 }) {
   const [urlInput, setUrlInput] = useState('');
 
@@ -6794,25 +8296,50 @@ function VideoLinksEditor({ videos, youtube, onVideosChange, onYoutubeChange }: 
       {/* Main YouTube search link field (auto-generated) */}
       <div className="mb-3">
         <label className="text-xs font-bold mb-1 block" style={{ color: '#99f6e4' }}>لینک جستجوی یوتیوب (خودکار)</label>
-        <input
-          type="text"
-          value={youtube}
-          onChange={(e) => onYoutubeChange(e.target.value)}
-          placeholder="https://www.youtube.com/results?search_query=..."
-          style={{
-            width: '100%',
-            padding: '8px 12px',
-            borderRadius: '10px',
-            border: '1px solid rgba(13, 124, 74,0.15)',
-            background: 'rgba(255, 255, 255, 0.12)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
-            color: '#f0fdf4',
-            fontFamily: 'inherit',
-            outline: 'none',
-            direction: 'ltr',
-            textAlign: 'left',
-            fontSize: '12px',
-          }}
-        />
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={youtube}
+            onChange={(e) => onYoutubeChange(e.target.value)}
+            placeholder="https://www.youtube.com/results?search_query=..."
+            style={{
+              flex: 1,
+              minWidth: '220px',
+              padding: '8px 12px',
+              borderRadius: '10px',
+              border: '1px solid rgba(13, 124, 74,0.15)',
+              background: 'rgba(255, 255, 255, 0.12)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
+              color: '#f0fdf4',
+              fontFamily: 'inherit',
+              outline: 'none',
+              direction: 'ltr',
+              textAlign: 'left',
+              fontSize: '12px',
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const target = String(youtube || '').trim();
+              if (!target) return;
+              try {
+                const parsed = new URL(target);
+                if (parsed.protocol !== 'https:' || !['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(parsed.hostname)) {
+                  showToast('لینک جستجوی یوتیوب معتبر نیست.');
+                  return;
+                }
+                window.open(parsed.href, '_blank', 'noopener,noreferrer');
+              } catch {
+                showToast('لینک جستجوی یوتیوب معتبر نیست.');
+              }
+            }}
+            disabled={!String(youtube || '').trim()}
+            className="px-4 py-2 rounded-lg text-xs font-bold"
+            style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.4)', opacity: String(youtube || '').trim() ? 1 : 0.5 }}
+          >
+            جست‌وجو در یوتیوب
+          </button>
+        </div>
       </div>
 
       <VideoClipEditor onAdd={(dataUrl) => onVideosChange([...videos, dataUrl])} />
@@ -6992,13 +8519,13 @@ function TagsEditor({ tags, onChange, presetTags }: {
   return (
     <div className="p-4 rounded-xl" style={{ background: 'rgba(124, 58, 237, 0.06)', border: '1px solid rgba(124, 58, 237, 0.2)' }}>
       <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>
-        🏷 برچسب‌ها
+        🏷 برچسب‌های اختیاری آرشیو
         <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
           ({tags.length.toLocaleString('fa-IR')} برچسب)
         </span>
       </h4>
       <p className="text-xs mb-3" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-        برچسب‌ها را با کاما (، یا ,) جدا کنید — مثلاً: مدرن، گرم، چوبی
+        این برچسب‌ها فقط برای دسته‌بندی دستی آرشیو هستند؛ برای جست‌وجوی خودکار تصویر دکور لازم نیست چیزی وارد کنید. موتور جست‌وجو از نام برنامه و اطلاعات موجود فرم استفاده می‌کند.
       </p>
 
       {/* Comma-separated input + Add button */}
@@ -7330,17 +8857,21 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const { t, lang } = useLang();
   useEscapeKey(onClose);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
+  const [selectedCoverImageReference, setSelectedCoverImageReference] = useState('');
+  const [coverOrientation, setCoverOrientation] = useState<'landscape' | 'portrait'>('landscape');
   // Preview the complete archive description, including operational capacity
   // and all recorded programme characteristics. Never silently omit sections.
-  const initialPost = useMemo(() => ({
-    text: [...shows].sort((a, b) => a.num - b.num)
-      .map((show) => buildProgramPostText(show, TELEGRAM_MESSAGE_LIMIT).text)
-      .filter(Boolean)
-      .join('\n\n')
-      .trim(),
-  }), [shows]);
+  const initialPost = useMemo(() => {
+    const results = [...shows].sort((a, b) => a.num - b.num)
+      .map((show) => buildProgramPostText(show, 3900));
+    return {
+      text: results.map((result) => result.text).filter(Boolean).join('\n\n').trim(),
+      aboutTruncated: results.some((result) => result.aboutTruncated),
+      droppedSections: results.flatMap((result) => result.droppedSections),
+    };
+  }, [shows]);
   const [postText, setPostText] = useState(initialPost.text);
-  const postNotes = { droppedSections: [] as string[], aboutTruncated: false };
+  const postNotes = { droppedSections: initialPost.droppedSections, aboutTruncated: initialPost.aboutTruncated };
 
   // Server-backed metadata only. Bot tokens never enter browser state.
   const [botConfigs, setBotConfigs] = useState<SocialBotConfig[]>([]);
@@ -7348,15 +8879,22 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const [destination, setDestination] = useState<'personal' | 'official'>('personal');
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [organizationLogoPreviewUrl, setOrganizationLogoPreviewUrl] = useState('');
+  const [organizationLogoPreviewUrl] = useState(CLIENT_BRANDING.logoWhitePath);
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
-  const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (destination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
+  const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
+  const hasPrimaryBot = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
+  const effectiveDestination = !hasPersonalBot && hasPrimaryBot
+    ? 'official'
+    : !hasPrimaryBot && hasPersonalBot
+      ? 'personal'
+      : destination;
+  const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
 
   useEffect(() => {
     let cancelled = false;
     const loadSocialConfig = async () => {
       try {
-        const response = await fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders(), cache: 'no-store' });
+        const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), { headers: authHeaders(), cache: 'no-store' });
         if (!response.ok) return;
         const data = await response.json();
         if (!cancelled) {
@@ -7376,44 +8914,16 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     };
   }, []);
 
-  // Use the same organization logo as the final composed post, not a placeholder.
-  useEffect(() => {
-    let cancelled = false;
-    let objectUrl = '';
-    (async () => {
-      try {
-        const response = await fetch('/api/settings/logo', {
-          headers: authHeaders(),
-          cache: 'no-store',
-        });
-        if (!response.ok) throw new Error('Organization logo is unavailable');
-        const blob = await response.blob();
-        objectUrl = URL.createObjectURL(blob);
-        if (cancelled) {
-          URL.revokeObjectURL(objectUrl);
-          return;
-        }
-        setOrganizationLogoPreviewUrl(objectUrl);
-      } catch {
-        // The banner's glass is dark — the white organisation mark is the
-        // right static fallback there (the uploaded logo is used when set).
-        if (!cancelled) setOrganizationLogoPreviewUrl(CLIENT_BRANDING.logoWhitePath);
-      }
-    })();
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, []);
+  // Social covers always use the official organization identity, never the report-export logo.
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageReference = shows.length === 1
-    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
+    ? ((shows[0].programImages || []).slice().reverse().find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
         || (shows[0].decorIncluded !== true
-          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
+          ? (shows[0].images || []).slice().reverse().find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
           : undefined)
         || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
-          ? getApiUrl(`api/image/${shows[0].num}?v=${encodeURIComponent(shows[0].imageSource || '0')}`)
+          ? getShowImageUrl(shows[0].num, shows[0].imageSource || '0')
           : undefined))
     : undefined;
   const directImageUrl = directImageReference ? resolveMediaReference(directImageReference) : undefined;
@@ -7430,23 +8940,54 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       })
     : undefined;
   const directVideoUrl = directVideoReference ? resolveMediaReference(directVideoReference) : undefined;
+  const programCoverOptions = useMemo(() => {
+    if (shows.length !== 1) return [];
+    const show = shows[0] as any;
+    const parse = (value: unknown): string[] => {
+      if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string');
+      if (typeof value !== 'string' || !value.trim()) return [];
+      try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [value]; }
+      catch { return [value]; }
+    };
+    const valid = (value: string) => /^data:image\//i.test(value) || /^https:\/\//i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value);
+    const options = [
+      ...parse(show.images).filter(valid).map((reference, index) => ({ reference, label: 'تصویر دکور ' + (index + 1).toLocaleString('fa-IR') })),
+      ...parse(show.programImages ?? show.program_images ?? show.programImage ?? show.program_image).filter(valid).map((reference, index) => ({ reference, label: 'تصویر برنامه ' + (index + 1).toLocaleString('fa-IR') })),
+    ];
+    return options.filter((item, index) => options.findIndex(candidate => candidate.reference === item.reference) === index);
+  }, [shows]);
+  const defaultProgramCoverReference = programCoverOptions.find(item => item.label.startsWith('تصویر برنامه'))?.reference || '';
+  const effectiveCoverImageReference = programCoverOptions.some(item => item.reference === selectedCoverImageReference)
+    ? selectedCoverImageReference
+    : defaultProgramCoverReference;
   const directProgramImageReference = shows.length === 1
-    ? ((shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
-        || (shows[0].decorIncluded !== true
-          ? (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
-          : undefined)
-        || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
-          ? getApiUrl('api/image/' + shows[0].num + '?v=' + encodeURIComponent(shows[0].imageSource || '0'))
-          : undefined))
+    ? (() => {
+        const show = shows[0] as any;
+        const rawProgramImages = show.programImages ?? show.program_images ?? show.programImage ?? show.program_image;
+        let programImages: unknown[] = Array.isArray(rawProgramImages) ? rawProgramImages : [];
+        if (!programImages.length && typeof rawProgramImages === 'string') {
+          try { const parsed = JSON.parse(rawProgramImages); programImages = Array.isArray(parsed) ? parsed : [rawProgramImages]; }
+          catch { programImages = [rawProgramImages]; }
+        }
+        const isImageReference = (image: unknown): image is string => typeof image === 'string'
+          && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image));
+        return (effectiveCoverImageReference && isImageReference(effectiveCoverImageReference) ? effectiveCoverImageReference : undefined)
+          || programImages.find(isImageReference)
+          || ((show.hasImage === true || show.has_image === 1 || (show.hasImage === undefined && (show.imageSource || show.image_source)))
+            ? getShowImageUrl(show.num, show.imageUpdatedAt || show.imageSource || show.image_source || '0') : undefined);
+      })()
     : undefined;
   const directProgramImageUrl = directProgramImageReference ? resolveMediaReference(directProgramImageReference) : undefined;
+
+  const directProgramName = shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب';
   const directProgramLogoUrl = shows.length === 1 && typeof shows[0].programLogo === 'string'
     && (/^data:image\//i.test(shows[0].programLogo) || /^https:\/\//i.test(shows[0].programLogo) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(shows[0].programLogo))
     ? resolveMediaReference(shows[0].programLogo)
     : undefined;
 
-  // Live-composed 16:9 cover preview — full-bleed artwork, approved floating
-  // emerald/gold frame and exactly two official logos. No banner or programme title.
+  // Live-composed 16:9 cover preview — original artwork stays title-free;
+  // only image-less programmes receive the branded fallback with their name.
+  // Both variants retain the gold frame and exactly two official logos.
   const [coverPreviewUrl, setCoverPreviewUrl] = useState('');
   const [coverPreviewError, setCoverPreviewError] = useState('');
   useEffect(() => {
@@ -7463,26 +9004,24 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
           image.onerror = () => reject(new Error('image load failed'));
           image.src = src;
         });
-        // Remote images are normalized through the backend so the canvas
-        // stays untainted and the preview matches the published slide.
+        // Load saved references directly first. Do not POST an external URL to
+        // media/import-image here: that endpoint creates a new B2 object, and
+        // its response is a mediaUrl (not dataUrl). Importing on every preview
+        // open both duplicated media and still left cross-origin images blank.
         const resolveImageSource = async (src?: string): Promise<HTMLImageElement | null> => {
           if (!src) return null;
-          if (/^https:\/\//i.test(src)) {
-            try {
-              const normalizedResponse = await fetchWithSessionRecovery('/api/import-image', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...authHeaders() },
-                body: JSON.stringify({ url: src }),
-              });
-              const normalized = await normalizedResponse.json().catch(() => ({}));
-              if (normalizedResponse.ok && typeof normalized.dataUrl === 'string') {
-                return loadImage(normalized.dataUrl).catch(() => null);
-              }
-            } catch {
-              /* fall through to a direct attempt */
-            }
-          }
           return loadImage(src).catch(() => null);
+        };
+        const resolveCoverArtwork = async (): Promise<HTMLImageElement | null> => {
+          const preferred = await resolveImageSource(directProgramImageUrl);
+          if (preferred) return preferred;
+          // The central image route reads the saved programme artwork from D1/B2
+          // and proxies remote sources server-side, avoiding browser CORS failures.
+          // Try it for every selected programme, not only rows with legacy image_data.
+          if (shows.length === 1) {
+            return resolveImageSource(getShowImageUrl(shows[0].num, shows[0].imageUpdatedAt || shows[0].imageSource || '0'));
+          }
+          return null;
         };
         const resolveOrganizationLogo = async (): Promise<HTMLImageElement | null> => {
           if (organizationLogoPreviewUrl) {
@@ -7493,17 +9032,20 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
             loadImage(CLIENT_BRANDING.logoColorPath).catch(() => null));
         };
         const [cover, programLogo, organizationLogo] = await Promise.all([
-          resolveImageSource(directProgramImageUrl),
+          resolveCoverArtwork(),
           resolveImageSource(directProgramLogoUrl),
           resolveOrganizationLogo(),
         ]);
-        if (!cover) throw new Error('تصویر اصلی برنامه بارگذاری نشد؛ کاور بدون تصویر ساخته نمی‌شود.');
         if (!organizationLogo) throw new Error('لوگوی سازمان بارگذاری نشد؛ کاور بدون نشان رسمی ساخته نمی‌شود.');
+        // Missing programme artwork is valid: the composer creates the
+        // approved branded fallback background with the gold frame and logos.
         const canvas = await composeSocialCover16x9({
           cover,
-          programName: shows.length === 1 ? String(shows[0]?.name || 'برنامه منتخب') : 'برنامه‌های منتخب',
+          programName: directProgramName,
           programLogo,
           organizationLogo,
+          width: coverOrientation === 'portrait' ? 1080 : 1920,
+          height: coverOrientation === 'portrait' ? 1920 : 1080,
         });
         const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
         if (!blob) throw new Error('cover compose failed');
@@ -7520,7 +9062,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [directProgramImageUrl, directProgramLogoUrl, organizationLogoPreviewUrl]);
+  }, [directProgramImageUrl, directProgramLogoUrl, directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, shows[0]?.imageUpdatedAt, organizationLogoPreviewUrl, effectiveCoverImageReference, coverOrientation]);
 
   // One post = one caption. The counter warns the operator when an edited
   // caption exceeds the platform limit: at send time the route shortens it
@@ -7535,6 +9077,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // the read-only caption/media from the database.
   const handleDirectSend = async () => {
     if (!selectedPlatformId) return;
+    if (shows.length === 1 && !directProgramImageUrl && !window.confirm(
+      'این برنامه عکس ندارد؛ بهتر است قبل از انتشار عکس برنامه را ویرایش کنید. آیا با کاور جایگزین و درج نام برنامه ادامه می‌دهید؟'
+    )) return;
     if (!botConfig) {
       setSendResult({ ok: false, msg: 'برای این مقصد ابتدا ربات را در تنظیمات ذخیره کنید' });
       return;
@@ -7542,10 +9087,10 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     setSending(true);
     setSendResult(null);
     try {
-      const res = await fetch('/api/publish-social', {
+      const res = await fetch(usesCentralApi() ? '/api/central/v1/social-bot/publish' : '/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform: selectedPlatformId, destination, showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num) }),
+        body: JSON.stringify({ platform: selectedPlatformId, destination: effectiveDestination, ...(usesCentralApi() ? { coverOrientation } : {}), showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num), ...(effectiveCoverImageReference ? { coverImageReference: effectiveCoverImageReference } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.ok) {
@@ -7569,7 +9114,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     // Re-check the current server-side role/designation at click time so a
     // stale open modal cannot retain manual official-sharing access.
     try {
-      const permissionResponse = await fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders() });
+      const permissionResponse = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), { headers: authHeaders() });
       const permissionData = await permissionResponse.json().catch(() => ({}));
       if (!permissionResponse.ok || permissionData.canPublishOfficial !== true) {
         setCanPublishOfficial(false);
@@ -7581,6 +9126,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       return;
     }
     if (!selectedPlatform) return;
+    if (shows.length === 1 && !directProgramImageUrl && !window.confirm(
+      'این برنامه عکس ندارد؛ بهتر است قبل از انتشار عکس برنامه را ویرایش کنید. آیا با کاور جایگزین و درج نام برنامه ادامه می‌دهید؟'
+    )) return;
 
     const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const image = document.createElement('img');
@@ -7593,43 +9141,28 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     // ── Gather the cover artwork: program image, else first video frame. ──
     let cover: CanvasImageSource | null = null;
     const firstShow = shows[0] as any;
-    const imageList = Array.isArray(firstShow?.programImages) ? firstShow.programImages : [];
-    const legacyImageList = firstShow?.decorIncluded !== true && Array.isArray(firstShow?.images) ? firstShow.images : [];
-    const coverSource = imageList.find((value: unknown) => typeof value === 'string' && value.length > 0)
-      || legacyImageList.find((value: unknown) => typeof value === 'string' && (/^data:image\//i.test(value as string) || /^https:\/\//i.test(value as string)))
-      || undefined;
+    const rawProgramImages = firstShow?.programImages ?? firstShow?.program_images ?? firstShow?.programImage ?? firstShow?.program_image;
+    let imageList: unknown[] = Array.isArray(rawProgramImages) ? rawProgramImages : [];
+    if (!imageList.length && typeof rawProgramImages === 'string') {
+      try { const parsed = JSON.parse(rawProgramImages); imageList = Array.isArray(parsed) ? parsed : [rawProgramImages]; }
+      catch { imageList = [rawProgramImages]; }
+    }
+    const legacyImageList = firstShow?.decorIncluded !== true && firstShow?.decor_included !== 1 && Array.isArray(firstShow?.images) ? firstShow.images : [];
+    const isCoverImageReference = (value: unknown): value is string => typeof value === 'string'
+      && (/^data:image\//i.test(value) || /^https:\/\//i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value));
+    const coverSource = imageList.find(isCoverImageReference)
+      || (effectiveCoverImageReference && isCoverImageReference(effectiveCoverImageReference) ? effectiveCoverImageReference : undefined)
+      || legacyImageList.find(isCoverImageReference) || undefined;
     if (typeof coverSource === 'string') {
       try {
-        cover = await loadImage(coverSource);
+        cover = await loadImage(resolveMediaReference(coverSource));
       } catch {
         cover = null;
       }
     }
-    if (!cover && typeof directVideoUrl === 'string' && directVideoUrl) {
-      const video = document.createElement('video');
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = 'auto';
-      video.crossOrigin = 'anonymous';
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const timer = window.setTimeout(() => reject(new Error('video preview timeout')), 9000);
-          video.onloadeddata = () => { window.clearTimeout(timer); resolve(); };
-          video.onerror = () => { window.clearTimeout(timer); reject(new Error('video preview decode failed')); };
-          video.src = directVideoUrl;
-          video.load();
-        });
-        if (video.videoWidth > 0 && video.videoHeight > 0) cover = video;
-      } catch {
-        cover = null;
-      } finally {
-        if (cover !== video) {
-          video.removeAttribute('src');
-          video.load();
-        }
-      }
-    }
-
+    // Do not substitute a video frame for missing programme artwork:
+    // an image-less programme must receive the branded fallback with its name.
+    
     // ── Gather the two logos. ──
     let programLogoImage: HTMLImageElement | null = null;
     if (directProgramLogoUrl) {
@@ -7640,11 +9173,11 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       }
     }
     let organizationLogoImage: HTMLImageElement | null = null;
-    const organizationLogoCandidates = [
+    const organizationLogoCandidates: string[] = [
       organizationLogoPreviewUrl,
       CLIENT_BRANDING.logoWhitePath,
       CLIENT_BRANDING.logoColorPath,
-    ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
+    ].filter((value, index, values) => Boolean(value) && values.indexOf(value) === index);
     for (const logoSource of organizationLogoCandidates) {
       try {
         organizationLogoImage = await loadImage(logoSource);
@@ -7660,7 +9193,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     // ── Compose the cinematic 16:9 cover (1920×1080). ──
     let canvas: HTMLCanvasElement;
     try {
-      if (!cover) throw new Error('تصویر اصلی برنامه بارگذاری نشد.');
+      // A missing programme image/video uses the branded fallback background.
       if (!organizationLogoImage) throw new Error('لوگوی سازمان بارگذاری نشد.');
       canvas = await composeSocialCover16x9({
         cover,
@@ -7766,28 +9299,70 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                 <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
                   <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۱ — ویدئوی برنامه</div>
                   <video data-testid="social-post-preview-video" src={directVideoUrl} controls playsInline muted preload="metadata"
-                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '9/16', objectFit: 'contain', background: '#000' }} />
+                    style={{ width: '100%', maxHeight: '420px', aspectRatio: '16/9', objectFit: 'cover', display: 'block', background: '#000' }} />
                 </div>
               )}
-              {/* Slide 2 — the designed 16:9 cover (always the second slide) */}
-              <div className="rounded-xl overflow-hidden" style={{ background: '#071b14' }}>
-                <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>اسلاید ۲ — تصویر برنامه از آرشیو</div>
-                {coverPreviewUrl ? (
-                  <img
-                    data-testid="social-post-preview-cover"
-                    src={coverPreviewUrl}
-                    alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه با قاب و نشان رسمی') : 'پوستر برنامه‌های منتخب'}
-                    style={{ width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover', background: '#000' }}
-                  />
-                ) : (
-                  <div
-                    data-testid="social-post-preview-cover-pending"
-                    className="flex items-center justify-center"
-                    style={{ width: '100%', aspectRatio: '16/9', color: 'rgba(244,255,255,0.65)', fontSize: 13, background: 'linear-gradient(135deg, #0b3d2e 0%, #14532d 55%, #061a17 100%)' }}
-                  >
-                    {coverPreviewError || (directProgramImageUrl ? 'در حال آماده‌سازی تصویر با قاب و لوگوهای رسمی…' : 'تصویر برنامه در آرشیو ثبت نشده است')}
+              {shows.length === 1 && programCoverOptions.length > 1 && (
+                <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(153,246,228,0.18)' }}>
+                  <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>انتخاب تصویر پوستر از تصاویر همین برنامه</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {programCoverOptions.map((item) => (
+                      <button key={item.reference} type="button" onClick={() => setSelectedCoverImageReference(item.reference)}
+                        aria-pressed={effectiveCoverImageReference === item.reference}
+                        className="rounded-lg overflow-hidden text-right"
+                        style={{ border: selectedCoverImageReference === item.reference ? '2px solid #D6AE52' : '1px solid rgba(255,255,255,0.18)', background: 'rgba(0,0,0,0.22)', padding: 3 }}>
+                        <img src={resolveMediaReference(item.reference)} alt={item.label}
+                          style={{ width: '100%', aspectRatio: '16/9', objectFit: 'cover', display: 'block' }} />
+                        <span className="block text-[10px] p-1" style={{ color: '#f0fdf4' }}>{selectedCoverImageReference === item.reference ? '✓ انتخاب‌شده' : item.label}</span>
+                      </button>
+                    ))}
                   </div>
-                )}
+                  <div className="text-[11px] mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>تصویر انتخابی با همان قاب طلایی و دو نشان رسمی روی پوستر قرار می‌گیرد.</div>
+                </div>
+              )}
+              {usesCentralApi() && (
+              <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(153,246,228,0.18)' }}>
+                <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>قالب تصویر انتشار</div>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setCoverOrientation('landscape')} aria-pressed={coverOrientation === 'landscape'}
+                    className="flex-1 rounded-lg px-3 py-2 text-sm font-bold"
+                    style={{ border: coverOrientation === 'landscape' ? '2px solid #D6AE52' : '1px solid rgba(255,255,255,0.18)', background: coverOrientation === 'landscape' ? 'rgba(214,174,82,0.14)' : 'rgba(0,0,0,0.18)', color: '#f0fdf4' }}>
+                    افقی ۱۶:۹
+                  </button>
+                  <button type="button" onClick={() => setCoverOrientation('portrait')} aria-pressed={coverOrientation === 'portrait'}
+                    className="flex-1 rounded-lg px-3 py-2 text-sm font-bold"
+                    style={{ border: coverOrientation === 'portrait' ? '2px solid #D6AE52' : '1px solid rgba(255,255,255,0.18)', background: coverOrientation === 'portrait' ? 'rgba(214,174,82,0.14)' : 'rgba(0,0,0,0.18)', color: '#f0fdf4' }}>
+                    عمودی ۹:۱۶
+                  </button>
+                </div>
+                <div className="text-[11px] mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>در هر دو قالب، عکس کامل برنامه، کادر طلایی ظریف و دقیقاً دو لوگوی رسمی حفظ می‌شوند؛ نام برنامه فقط روی کاورِ برنامهٔ بدون عکس می‌آید.</div>
+              </div>
+              )}
+              {/* Cover preview uses the same selected aspect ratio as the server publisher. */}
+              <div className="rounded-xl overflow-hidden flex justify-center" style={{ background: '#071b14' }}>
+                <div className="w-full">
+                  <div className="px-3 py-2 text-xs font-bold" style={{ color: '#99f6e4' }}>
+                    پیش‌نمایش کاور {coverOrientation === 'portrait' ? 'عمودی ۹:۱۶' : 'افقی ۱۶:۹'}
+                  </div>
+                  {coverPreviewUrl ? (
+                    <img
+                      data-testid="social-post-preview-cover"
+                      src={coverPreviewUrl}
+                      alt={shows.length === 1 ? (shows[0].name || 'پوستر برنامه با قاب و نشان رسمی') : 'پوستر برنامه‌های منتخب'}
+                      style={coverOrientation === 'portrait'
+                        ? { width: 'auto', height: '420px', maxWidth: '100%', aspectRatio: '9/16', objectFit: 'cover', display: 'block', margin: '0 auto', background: '#000' }
+                        : { width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover', background: '#000' }}
+                    />
+                  ) : (
+                    <div
+                      data-testid="social-post-preview-cover-pending"
+                      className="flex items-center justify-center"
+                      style={{ width: coverOrientation === 'portrait' ? 'min(100%, 236px)' : '100%', aspectRatio: coverOrientation === 'portrait' ? '9/16' : '16/9', maxHeight: coverOrientation === 'portrait' ? '420px' : 'none', margin: '0 auto', color: 'rgba(244,255,255,0.65)', fontSize: 13, background: 'linear-gradient(135deg, #0b3d2e 0%, #14532d 55%, #061a17 100%)' }}
+                    >
+                      {coverPreviewError || (directProgramImageUrl ? 'در حال آماده‌سازی تصویر با قاب و لوگوهای رسمی…' : 'تصویر برنامه در آرشیو ثبت نشده است')}
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="px-2">
                 <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>متن همراه پست</div>
@@ -7817,7 +9392,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                     <div>برای جا شدن متن کامل در یک پست، این بخش‌ها حذف شدند: {postNotes.droppedSections.join('، ')}.</div>
                   )}
                   {postNotes.aboutTruncated && (
-                    <div>متن توضیحات در دادهٔ منبع ناقص ذخیره شده است؛ جملهٔ ناتمامِ انتهایی حذف یا با «…» علامت‌گذاری شد تا پست با جملهٔ کامل بسته شود — متن کامل در آرشیو بانک رسانه موجود است.</div>
+                    <div>برای رعایت سقف یک پست، بخشی از توضیحات بلند با حفظ مرز جمله کوتاه شده است؛ متن کامل در آرشیو بانک رسانه موجود است.</div>
                   )}
                 </div>
               )}
@@ -7841,7 +9416,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>📡 ارسال مستقیم به {selectedPlatform}</div>
                     <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-                      {destination === 'official'
+                      {effectiveDestination === 'official'
                         ? (botConfig ? 'ربات اصلی سازمان — مقصد: ' + botConfig.chatId : 'توکن اصلی سازمان تنظیم نشده است')
                         : (botConfig ? 'ربات شخصی شما — مقصد: ' + botConfig.chatId : 'برای ارسال شخصی، ربات و کانال خود را تنظیم کنید')}
                     </div>
@@ -7856,8 +9431,8 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                 </div>
                 {canPublishOfficial && (
                   <div className="flex gap-2 mt-3">
-                    <button onClick={() => setDestination('personal')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: destination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>
-                    <button onClick={() => setDestination('official')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: destination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
+                    <button onClick={() => setDestination('personal')} disabled={!hasPersonalBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>
+                    <button onClick={() => setDestination('official')} disabled={!hasPrimaryBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
                   </div>
                 )}
                 <button
@@ -7936,7 +9511,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
 
   useEffect(() => {
     let cancelled = false;
-    fetch(getApiUrl('api/social-bot/config'), { headers: authHeaders(), cache: 'no-store' })
+    fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), { headers: authHeaders(), cache: 'no-store' })
       .then((response) => response.ok ? response.json() : null)
       .then((data) => {
         if (cancelled || !data) return;
@@ -7957,7 +9532,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
     setTestResult(null);
     setFoundChats([]);
     try {
-      const response = await fetch(getApiUrl('api/social-bot/discover'), {
+      const response = await fetch(getApiFeatureUrl('api/social-bot/discover', 'api/central/v1/social-bot/discover'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ platform, token }),
@@ -7977,7 +9552,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const handleSavePublishers = async () => {
     setTesting(true);
     try {
-      const response = await fetch(getApiUrl('api/social-bot/official-publishers'), {
+      const response = await fetch(getApiFeatureUrl('api/social-bot/official-publishers', 'api/central/v1/social-bot/official-publishers'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ userIds: publisherIds }),
@@ -7998,7 +9573,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
     setTesting(true);
     setTestResult(null);
     try {
-      const response = await fetch(getApiUrl('api/social-bot/config'), {
+      const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ platform, token, chatId, isPrimary: currentUser.role === 'manager' && isPrimary }),
@@ -8020,7 +9595,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const handleClear = async () => {
     setTesting(true);
     try {
-      const response = await fetch(getApiUrl('api/social-bot/config?platform=' + platform), { method: 'DELETE', headers: authHeaders() });
+      const response = await fetch(getApiFeatureUrl('api/social-bot/config?platform=' + platform, 'api/central/v1/social-bot/config?platform=' + platform), { method: 'DELETE', headers: authHeaders() });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'حذف تنظیمات ناموفق بود');
       setToken('');
@@ -8242,6 +9817,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
   const pdfObjectUrlRef = useRef<string | null>(null);
   const [savedReportSettings, setSavedReportSettings] = useState<{ title?: string; subtitle?: string; organization?: string; reportText?: string } | null>(null);
   const [excelPage, setExcelPage] = useState(0);
+  const [excelSheet, setExcelSheet] = useState<'archive' | 'details'>('archive');
   // Editable report fields — the admin/manager can tweak title, subtitle,
   // organization and the default report text right in the export modal, then
   // refresh the preview or save them as the new defaults.
@@ -8346,9 +9922,12 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     let cancelled = false;
     (async () => {
       try {
-        const settingsResponse = await fetch('/api/settings/report', {
+        const settingsResponse = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
           headers: authHeaders(),
           cache: 'no-store',
+          // Report preferences are optional. A stalled settings endpoint must
+          // never block the actual PDF preview from being generated.
+          signal: AbortSignal.timeout(10_000),
         });
         let saved: { title?: string; subtitle?: string; organization?: string; reportText?: string } = {};
         if (settingsResponse.ok) saved = await settingsResponse.json();
@@ -8450,7 +10029,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         };
         const fetchSettingsLogoDataUrl = async (): Promise<string> => {
           try {
-            const logoResponse = await fetchWithSessionRecovery('/api/settings/logo', {
+            const logoResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo', {
               headers: authHeaders(),
               cache: 'no-store',
               signal: controller.signal,
@@ -8537,7 +10116,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     setSavingDefaults(true);
     setDefaultsStatus(null);
     try {
-      const res = await fetch('/api/settings/report', {
+      const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
@@ -8561,40 +10140,17 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     if (pdfObjectUrlRef.current) URL.revokeObjectURL(pdfObjectUrlRef.current);
   }, []);
 
+  // The overview sheet is intentionally limited to essential fields so it stays readable
+  // on screen and when printed. All remaining fields are preserved in the detail sheet.
   const excelHeaders = [
-    'ردیف', 'شماره برنامه', 'نام برنامه', 'ژانر', 'کشور', 'منبع', 'اندازه', 'تماشاگر',
-    'سبک', 'جلوه‌ها', 'چیدمان', 'عناصر', 'مصالح', 'رنگ‌ها', 'نورپردازی',
-    'ظرفیت بهره‌برداری', 'خلاصه', 'توضیحات فارسی', 'برچسب‌ها', 'لینک یوتیوب',
-    'IMDb', 'ویکی‌پدیا', 'متن انتشار', 'تصاویر', 'ویدئوها', 'فیلم', 'در ژانر دکور',
+    'اسم برنامه', 'دسته‌بندی', 'دربارهٔ برنامه', 'ظرفیت بهره‌برداری', 'خلاصهٔ دکور',
   ];
-  const excelRows = shows.map((s, index) => [
-    index + 1,
-    s.num ?? '',
+  const excelRows = shows.map((s) => [
     s.name || '',
-    (s.category || '').replace(/^\d+\.\s*/, ''),
-    s.country || '',
-    s.source || '',
-    s.size || '',
-    s.viewers || '',
-    s.style || '',
-    s.effects || '',
-    s.layout || '',
-    s.elements || '',
-    s.materials || '',
-    s.colors || '',
-    s.lighting || '',
+    cleanReportCategory(s.category || ''),
+    normalizePersianDisplay(s.descriptionFa || ''),
     normalizePersianDisplay(s.operationalCapacity || ''),
     normalizePersianDisplay(s.summary || ''),
-    normalizePersianDisplay(s.descriptionFa || ''),
-    (s.tags || []).join('، '),
-    s.youtube || '',
-    s.imdb || '',
-    s.wikipedia || '',
-    normalizePersianDisplay(s.socialPost || ''),
-    (s.images || []).map((image) => image.startsWith('data:') ? 'تصویر ذخیره‌شده' : image).join(' | ') || (s.imageSource ? 'تصویر ذخیره‌شده (' + s.imageSource + ')' : ''),
-    (s.videos || []).join(' | '),
-    s.isFilm ? 'بله' : 'خیر',
-    s.decorIncluded === undefined ? 'نامشخص' : s.decorIncluded ? 'بله' : 'خیر',
   ]);
   const excelPageSize = 20;
   const excelPageCount = Math.max(1, Math.ceil(excelRows.length / excelPageSize));
@@ -8608,6 +10164,18 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
       value = Math.floor((value - 1) / 26);
     }
     return name;
+  };
+  const excelPreviewWidths = [180, 130, 360, 190, 300];
+  const excelPreviewColumnLetters = excelHeaders.map((_, index) => excelColumnName(index + 1));
+  const renderExcelLinks = (rawValue: string) => {
+    const parts = rawValue.split(/\s*\|\s*/).filter(Boolean);
+    if (!parts.length) return '—';
+    if (parts.every((part) => /^https?:\/\//i.test(part))) {
+      return <div className="flex flex-col gap-1">{parts.map((url, linkIndex) => (
+        <a key={linkIndex} href={url} target="_blank" rel="noreferrer" style={{ color: '#0563C1', textDecoration: 'underline', wordBreak: 'break-all' }}>{url}</a>
+      ))}</div>;
+    }
+    return rawValue;
   };
 
   const handleDownload = async () => {
@@ -8634,77 +10202,223 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         });
         sheet.columns = excelHeaders.map((header, index) => ({
           key: 'column' + index,
-          width: Math.min(54, Math.max(14, header.length + 4)),
+          width: [30, 24, 64, 32, 54][index] || 18,
         }));
-        // Branded report masthead: official BankResaneh + organization logos,
-        // report title and generated date. The data table starts on row 5.
-        const [appLogoResponse, orgLogoResponse] = await Promise.all([
-          fetch('/banke-rasane-logo.png', { cache: 'force-cache' }),
-          fetch('/client-logo.png', { cache: 'force-cache' }),
-        ]);
-        if (!appLogoResponse.ok || !orgLogoResponse.ok) {
-          throw new Error('لوگوی رسمی بانک رسانه یا سازمان برای سربرگ اکسل در دسترس نیست.');
+        // The workbook contains exactly five requested data columns.
+        // Keep the masthead entirely inside A:E so no logo is anchored off-sheet.
+        sheet.getColumn(1).width = 18;
+        sheet.getColumn(5).width = 30;
+        // Load official logos as optional assets. Missing or invalid logos
+        // must never prevent the report itself from being exported.
+        let appLogoId: number | null = null;
+        let orgLogoId: number | null = null;
+        try {
+          const [appLogoResponse, orgLogoResponse] = await Promise.all([
+            fetch('/banke-rasane-logo.png', { cache: 'no-store' }),
+            fetch(CLIENT_BRANDING.logoColorPath, { cache: 'no-store' }),
+          ]);
+          if (!appLogoResponse.ok || !orgLogoResponse.ok) throw new Error('Official logo request failed');
+          const readLogoDataUrl = async (response: Response): Promise<string> => {
+            const blob = await response.blob();
+            if (!blob.type.toLowerCase().startsWith('image/') || blob.size < 100) throw new Error('Invalid official logo asset');
+            return await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Logo read failed'));
+              reader.onerror = () => reject(new Error('Logo read failed'));
+              reader.readAsDataURL(blob);
+            });
+          };
+          const [appLogoBase64, orgLogoBase64] = await Promise.all([
+            readLogoDataUrl(appLogoResponse), readLogoDataUrl(orgLogoResponse),
+          ]);
+          appLogoId = workbook.addImage({ base64: appLogoBase64, extension: 'png' });
+          orgLogoId = workbook.addImage({ base64: orgLogoBase64, extension: 'png' });
+        } catch (logoLoadError) {
+          console.warn('[excel-export] official logos unavailable; continue without logos:', logoLoadError);
         }
-        const readLogoDataUrl = async (response: Response): Promise<string> => {
-          const blob = await response.blob();
-          if (!blob.type.toLowerCase().startsWith('image/') || blob.size < 100) {
-            throw new Error('فایل لوگوی رسمی معتبر نیست.');
-          }
-          return await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('خواندن لوگو ناموفق بود'));
-            reader.onerror = () => reject(new Error('خواندن لوگو ناموفق بود'));
-            reader.readAsDataURL(blob);
-          });
-        };
-        const [appLogoBase64, orgLogoBase64] = await Promise.all([
-          readLogoDataUrl(appLogoResponse),
-          readLogoDataUrl(orgLogoResponse),
-        ]);
-        const appLogoId = workbook.addImage({ base64: appLogoBase64, extension: 'png' });
-        const orgLogoId = workbook.addImage({ base64: orgLogoBase64, extension: 'png' });
-        sheet.mergeCells('A1:D3');
-        sheet.mergeCells('E1:W1');
-        sheet.mergeCells('E2:W2');
-        sheet.mergeCells('E3:W3');
-        sheet.mergeCells('X1:AA3');
-        sheet.getCell('E1').value = 'بانک رسانه';
-        sheet.getCell('E1').font = { name: 'Vazirmatn', bold: true, size: 20, color: { argb: 'FF075B3B' } };
-        sheet.getCell('E1').alignment = { horizontal: 'center', vertical: 'middle' };
-        sheet.getCell('E2').value = 'آرشیو تخصصی برنامه‌های تلویزیونی';
-        sheet.getCell('E2').font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF476456' } };
-        sheet.getCell('E2').alignment = { horizontal: 'center', vertical: 'middle' };
-        sheet.getCell('E3').value = 'گزارش تهیه‌شده در ' + new Date().toLocaleDateString('fa-IR') + '  |  تعداد برنامه‌ها: ' + shows.length.toLocaleString('fa-IR');
-        sheet.getCell('E3').font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF64748B' } };
-        sheet.getCell('E3').alignment = { horizontal: 'center', vertical: 'middle' };
-        sheet.addImage(appLogoId, 'A1:D3');
-        sheet.addImage(orgLogoId, 'X1:AA3');
+        // A is reserved for the app logo; B:D hold the title; E holds the organization logo.
+        sheet.mergeCells('A1:A3');
+        sheet.mergeCells('B1:D1');
+        sheet.mergeCells('B2:D2');
+        sheet.mergeCells('B3:D3');
+        sheet.mergeCells('E1:E3');
+        sheet.getCell('C1').value = 'بانک رسانه';
+        sheet.getCell('C1').font = { name: 'Vazirmatn', bold: true, size: 20, color: { argb: 'FF075B3B' } };
+        sheet.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
+        sheet.getCell('C2').value = 'آرشیو تخصصی برنامه‌های تلویزیونی';
+        sheet.getCell('C2').font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF476456' } };
+        sheet.getCell('C2').alignment = { horizontal: 'center', vertical: 'middle' };
+        sheet.getCell('C3').value = 'گزارش تهیه‌شده در ' + new Date().toLocaleDateString('fa-IR') + '  |  تعداد برنامه‌ها: ' + shows.length.toLocaleString('fa-IR');
+        sheet.getCell('C3').font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF64748B' } };
+        sheet.getCell('C3').alignment = { horizontal: 'center', vertical: 'middle' };
+        // Reserve a stable masthead before adding any images. Drawings are
+        // attached only after all rows/cells are finalized below.
         sheet.getRow(1).height = 30;
         sheet.getRow(2).height = 25;
         sheet.getRow(3).height = 25;
         sheet.getRow(4).height = 10;
         sheet.addRow(excelHeaders);
         sheet.addRows(excelRows);
+        // The overview intentionally contains no raw long URLs; clickable links are kept in the detail sheet.
+        [].forEach((columnIndex) => {
+          excelRows.forEach((row, rowIndex) => {
+            const value = String(row[columnIndex] || '');
+            if (/^https?:\/\//i.test(value)) {
+              const cell = sheet.getRow(rowIndex + 6).getCell(columnIndex + 1);
+              cell.value = { text: value, hyperlink: value, tooltip: value } as any;
+              cell.font = { ...(cell.font || {}), color: { argb: 'FF0563C1' }, underline: true };
+            }
+          });
+        });
         sheet.autoFilter = { from: 'A5', to: excelColumnName(excelHeaders.length) + Math.max(5, excelRows.length + 5) };
-        sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+        sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9, margins: { left: 0.25, right: 0.25, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } };
         const headerRow = sheet.getRow(5);
         headerRow.height = 38;
         headerRow.eachCell((cell) => {
-          cell.font = { name: 'Vazirmatn', bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+          cell.font = { name: 'Vazirmatn', bold: true, color: { argb: 'FFFFFFFF' }, size: 12 };
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF075B3B' } };
           cell.alignment = { horizontal: 'right', vertical: 'middle', wrapText: true };
           cell.border = { bottom: { style: 'medium', color: { argb: 'FF10B981' } } };
         });
         sheet.eachRow((row, rowNumber) => {
           if (rowNumber <= 5) return;
-          row.height = 42;
+          const longestCellLength = Math.max(...excelHeaders.map((_, index) => String(row.getCell(index + 1).value ?? '').length));
+          row.height = Math.min(240, Math.max(42, Math.ceil(longestCellLength / 58) * 18 + 16));
           row.eachCell((cell) => {
-            cell.font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF172B22' } };
+            cell.font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF172B22' } };
             cell.alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
             cell.border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
           });
         });
-        const buffer = await workbook.xlsx.writeBuffer();
+        // Add a second, readable sheet with every field shown vertically.
+        // This keeps long Persian descriptions intact without forcing the overview
+        // sheet to use extremely tall rows or unreadably narrow columns.
+        const detailSheet = workbook.addWorksheet('جزئیات کامل برنامه‌ها', {
+          views: [{ state: 'frozen', ySplit: 5, rightToLeft: true }],
+        });
+        detailSheet.columns = [
+          { width: 18 }, { width: 18 }, { width: 27 }, { width: 27 },
+        ];
+        detailSheet.mergeCells('A1:B3');
+        detailSheet.mergeCells('C1:D1');
+        detailSheet.mergeCells('C2:D2');
+        detailSheet.mergeCells('C3:D3');
+        detailSheet.getCell('C1').value = 'بانک رسانه';
+        detailSheet.getCell('C1').font = { name: 'Vazirmatn', bold: true, size: 20, color: { argb: 'FF075B3B' } };
+        detailSheet.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
+        detailSheet.getCell('C2').value = 'جزئیات کامل آرشیو برنامه‌های تلویزیونی';
+        detailSheet.getCell('C2').font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF476456' } };
+        detailSheet.getCell('C2').alignment = { horizontal: 'center', vertical: 'middle' };
+        detailSheet.getCell('C3').value = 'تعداد برنامه‌ها: ' + shows.length.toLocaleString('fa-IR');
+        detailSheet.getCell('C3').font = { name: 'Vazirmatn', size: 10, color: { argb: 'FF64748B' } };
+        detailSheet.getCell('C3').alignment = { horizontal: 'center', vertical: 'middle' };
+        detailSheet.getRow(1).height = 30;
+        detailSheet.getRow(2).height = 25;
+        detailSheet.getRow(3).height = 25;
+        detailSheet.getRow(4).height = 10;
+        detailSheet.addRow(['عنوان بخش', '', 'اطلاعات کامل', '']);
+        detailSheet.mergeCells('A5:B5');
+        detailSheet.mergeCells('C5:D5');
+        [['A5', 'عنوان بخش'], ['C5', 'اطلاعات کامل']].forEach(([cell, value]) => {
+          detailSheet.getCell(cell).value = value;
+        });
+        // One field per row, with the value spanning the full readable width.
+        // Excel's row-height limit is respected while preserving all source text.
+        shows.forEach((show, showIndex) => {
+          const sectionRow = detailSheet.addRow([show.name || '', 'شماره ' + String(show.num ?? ''), '', '']);
+          const sectionNumber = sectionRow.number;
+          detailSheet.mergeCells(sectionNumber, 1, sectionNumber, 4);
+          detailSheet.getCell(sectionNumber, 1).value = (showIndex + 1).toLocaleString('fa-IR') + ' ـ ' + (show.name || 'بدون نام');
+          detailSheet.getRow(sectionNumber).height = 28;
+          detailSheet.getCell(sectionNumber, 1).font = { name: 'Vazirmatn', bold: true, size: 12, color: { argb: 'FFFFFFFF' } };
+          detailSheet.getCell(sectionNumber, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF075B3B' } };
+          detailSheet.getCell(sectionNumber, 1).alignment = { horizontal: 'right', vertical: 'middle' };
+          const detailFields: Array<[string, string]> = [
+            ['اسم برنامه', show.name || ''],
+            ['دسته‌بندی', cleanReportCategory(show.category || '')],
+            ['کشور', show.country || ''],
+            ['فرمت برنامه', normalizePersianDisplay(show.format || '')],
+            ['منبع', show.source || ''],
+            ['اندازه', show.size || ''],
+            ['تماشاگر', show.viewers || ''],
+            ['سبک', show.style || ''],
+            ['جلوه‌ها', show.effects || ''],
+            ['چیدمان', show.layout || ''],
+            ['عناصر', show.elements || ''],
+            ['رنگ‌ها', show.colors || ''],
+            ['نورپردازی', show.lighting || ''],
+            ['ظرفیت بهره‌برداری', normalizePersianDisplay(show.operationalCapacity || '')],
+            ['خلاصه محتوایی برنامه', normalizePersianDisplay(show.summary || '')],
+            ['خلاصه دکور', normalizePersianDisplay(show.decorSummary || '')],
+            ['دربارهٔ برنامه', normalizePersianDisplay(show.descriptionFa || '')],
+            ['برچسب‌ها', (show.tags || []).join('، ')],
+            ['لینک یوتیوب', show.youtube || ''],
+            ['IMDb', show.imdb || ''],
+            ['ویکی‌پدیا', show.wikipedia || ''],
+            ['متن انتشار', show.socialPost || ''],
+            ['ویدئوها', (show.videos || []).join(' | ')],
+            ['فیلم', show.isFilm ? 'بله' : 'خیر'],
+            ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
+          ];
+          detailFields.forEach(([label, rawValue]) => {
+            const value = String(rawValue || '');
+            const splitValues = value.split(/\s*\|\s*/).filter(Boolean);
+            const valuesToWrite = splitValues.length > 1 && splitValues.every((part) => /^https?:\/\//i.test(part)) ? splitValues : [value];
+            valuesToWrite.forEach((displayValue) => {
+              const row = detailSheet.addRow([label, displayValue]);
+              const rowNumber = row.number;
+              detailSheet.mergeCells(rowNumber, 1, rowNumber, 2);
+              detailSheet.mergeCells(rowNumber, 3, rowNumber, 4);
+              detailSheet.getCell(rowNumber, 1).value = label;
+              detailSheet.getCell(rowNumber, 3).value = displayValue;
+              const estimatedLines = Math.max(1, Math.ceil(displayValue.length / 72));
+              detailSheet.getRow(rowNumber).height = Math.min(300, Math.max(28, estimatedLines * 20 + 10));
+              detailSheet.getCell(rowNumber, 1).font = { name: 'Vazirmatn', bold: true, size: 12, color: { argb: 'FF075B3B' } };
+              detailSheet.getCell(rowNumber, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F5F2' } };
+              detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF172B22' } };
+              detailSheet.getCell(rowNumber, 1).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
+              detailSheet.getCell(rowNumber, 3).alignment = { horizontal: 'right', vertical: 'top', wrapText: true };
+              detailSheet.getCell(rowNumber, 1).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
+              detailSheet.getCell(rowNumber, 3).border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
+              if (/^https?:\/\//i.test(displayValue)) {
+                detailSheet.getCell(rowNumber, 3).value = { text: displayValue, hyperlink: displayValue, tooltip: displayValue } as any;
+                detailSheet.getCell(rowNumber, 3).font = { name: 'Vazirmatn', size: 12, color: { argb: 'FF0563C1' }, underline: true };
+              }
+            });
+          });
+          detailSheet.addRow([]);
+        });
+        detailSheet.pageSetup = { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9, margins: { left: 0.35, right: 0.35, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } };
+        detailSheet.pageSetup.printArea = 'A1:D' + detailSheet.rowCount;
+        if (appLogoId !== null && orgLogoId !== null) {
+          detailSheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 112, height: 80 } });
+          detailSheet.addImage(orgLogoId, { tl: { col: 2, row: 0 }, ext: { width: 112, height: 80 } });
+        }
+        // Logos are best-effort only. The archive report must remain downloadable
+        // even if an official logo asset or ExcelJS drawing relationship fails.
+        let buffer: any;
+        try {
+          if (appLogoId !== null && orgLogoId !== null) {
+            sheet.addImage(appLogoId, { tl: { col: 0, row: 0 }, ext: { width: 96, height: 72 } });
+            sheet.addImage(orgLogoId, { tl: { col: 4, row: 0 }, ext: { width: 96, height: 72 } });
+            buffer = await workbook.xlsx.writeBuffer();
+            const verificationWorkbook = new ExcelJS.Workbook();
+            await verificationWorkbook.xlsx.load(buffer);
+            const verificationSheet = verificationWorkbook.getWorksheet('آرشیو برنامه‌ها');
+            const logosEmbedded = !!verificationSheet && verificationSheet.getImages().length === 2;
+            if (!logosEmbedded) throw new Error('Logo verification failed');
+          }
+        } catch (logoError) {
+          console.warn('[excel-export] exporting without logos:', logoError);
+          try {
+            sheet.getImages().forEach((drawing: any) => (sheet as any).removeImage(drawing.imageId));
+          } catch { /* no drawing objects remain to remove */ }
+          buffer = undefined;
+        }
+        if (!buffer) {
+          buffer = await workbook.xlsx.writeBuffer();
+          setDownloadError('گزارش اکسل بدون لوگو ساخته شد؛ دانلود گزارش متوقف نشد.');
+        }
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
@@ -8909,52 +10623,94 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
             </div>
           )}
 
+
           {format === 'excel' && (
-            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid rgba(13,124,74,0.25)' }}>
-              <div className="p-3 flex items-center justify-between gap-3 flex-wrap" style={{ background: '#075B3B', color: '#fff' }}>
-                <div className="font-bold">پیش‌نمایش واقعی داده‌های فایل Excel</div>
-                <div className="text-xs">{excelRows.length.toLocaleString('fa-IR')} ردیف · {excelHeaders.length.toLocaleString('fa-IR')} ستون</div>
+            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid #AAB7B0', background: '#F3F5F4', color: '#202124' }}>
+              <div className="flex items-center justify-between px-4 py-2" style={{ background: '#217346', color: '#fff' }}>
+                <strong>▦ Excel · آرشیو برنامه‌ها</strong>
+                <span className="text-xs">{excelRows.length.toLocaleString('fa-IR')} ردیف · {excelHeaders.length.toLocaleString('fa-IR')} ستون</span>
               </div>
-              <div style={{ maxHeight: '55vh', overflow: 'auto', background: '#fff' }}>
-                <table style={{ minWidth: '1900px', width: '100%', borderCollapse: 'collapse', fontSize: '11px', color: '#172B22' }}>
-                  <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#E8F5EE' }}>
-                    <tr>
-                      {excelHeaders.map((header, index) => (
-                        <th key={index} className="p-2 text-right font-bold" style={{ border: '1px solid #DCE5DF', whiteSpace: 'nowrap' }}>{header}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleExcelRows.map((row, rowIndex) => (
-                      <tr key={excelPage * excelPageSize + rowIndex} style={{ background: rowIndex % 2 ? '#F8FAFC' : '#fff' }}>
-                        {row.map((value, columnIndex) => (
-                          <td key={columnIndex} className="p-2 align-top" style={{ border: '1px solid #E2E8F0', maxWidth: 280, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                            {String(value ?? '—')}
-                          </td>
-                        ))}
+              <div className="flex gap-4 px-4 py-2 text-xs" style={{ background: '#F8F9FA', borderBottom: '1px solid #D7DCE0' }}>
+                <b style={{ color: '#217346' }}>صفحه اصلی</b><span>درج</span><span>طرح صفحه</span><span>داده‌ها</span><span>بازبینی</span>
+              </div>
+              <div className="flex items-center gap-3 px-3 py-2 text-xs" style={{ background: '#fff', borderBottom: '1px solid #D7DCE0' }}>
+                <span className="px-2 py-1" style={{ border: '1px solid #C9D2CC' }}>A1</span><span style={{ color: '#64748B' }}>fx</span>
+                <span className="px-2 py-1 flex-1" style={{ border: '1px solid #DCE2DE' }}>بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی</span>
+              </div>
+              <div className="flex items-center gap-1 px-3 pt-2" style={{ background: '#F8F9FA', borderBottom: '1px solid #D7DCE0' }}>
+                <button type="button" onClick={() => setExcelSheet('archive')} className="px-3 py-2 text-xs font-bold" style={{ background: excelSheet === 'archive' ? '#fff' : 'transparent', color: '#217346', borderBottom: excelSheet === 'archive' ? '2px solid #217346' : '2px solid transparent' }}>آرشیو برنامه‌ها</button>
+                <button type="button" onClick={() => setExcelSheet('details')} className="px-3 py-2 text-xs font-bold" style={{ background: excelSheet === 'details' ? '#fff' : 'transparent', color: '#217346', borderBottom: excelSheet === 'details' ? '2px solid #217346' : '2px solid transparent' }}>جزئیات کامل برنامه‌ها</button>
+              </div>
+              <div style={{ maxHeight: '58vh', overflow: 'auto', background: '#fff' }}>
+                <div style={{ minWidth: 'max-content' }}>
+                  <div className="grid items-center" style={{ gridTemplateColumns: '42px 1fr', background: '#fff', borderBottom: '1px solid #DCE5DF' }}>
+                    <div style={{ height: 92, background: '#E8ECE9', borderRight: '1px solid #CBD5CE' }} />
+                    <div className="grid items-center px-4" style={{ gridTemplateColumns: '110px minmax(400px, 1fr) 110px', minWidth: 1000, height: 92 }}>
+                      <div className="flex items-center justify-center"><img src="/banke-rasane-logo.png" alt="لوگوی بانک رسانه" style={{ maxWidth: 96, maxHeight: 72, objectFit: 'contain' }} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /></div>
+                      <div className="text-center"><div className="font-bold text-xl" style={{ color: '#075B3B' }}>بانک رسانه</div><div className="text-sm mt-1" style={{ color: '#476456' }}>آرشیو تخصصی برنامه‌های تلویزیونی</div><div className="text-xs mt-2" style={{ color: '#64748B' }}>گزارش تهیه‌شده در {new Date().toLocaleDateString('fa-IR')} · تعداد برنامه‌ها: {shows.length.toLocaleString('fa-IR')}</div></div>
+                      <div className="flex items-center justify-center"><img src={CLIENT_BRANDING.logoColorPath} alt="لوگوی سازمان" style={{ maxWidth: 96, maxHeight: 72, objectFit: 'contain' }} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /></div>
+                    </div>
+                  </div>
+                  <div style={{ height: 12, background: '#fff', borderBottom: '1px solid #E5E7EB' }} />
+                  {excelSheet === 'archive' ? (
+                  <table style={{ width: excelPreviewWidths.reduce((sum, width) => sum + width, 42), tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 11, color: '#172B22', direction: 'rtl' }}>
+                    <colgroup><col style={{ width: 42 }} />{excelPreviewWidths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>
+                    <thead>
+                      <tr style={{ position: 'sticky', top: 0, zIndex: 3 }}>
+                        <th style={{ background: '#E8ECE9', border: '1px solid #D4DAD6', height: 24 }} />
+                        {excelPreviewColumnLetters.map((letter) => <th key={letter} style={{ background: '#E8ECE9', color: '#59645D', border: '1px solid #D4DAD6', height: 24, fontWeight: 500, textAlign: 'center' }}>{letter}</th>)}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                      <tr><th style={{ background: '#E8ECE9', border: '1px solid #D4DAD6', height: 38 }}>۵</th>
+                        {excelHeaders.map((header, index) => <th key={index} className="p-2 text-right font-bold" style={{ background: '#075B3B', color: '#fff', border: '1px solid #DCE5DF', whiteSpace: 'normal', minWidth: excelPreviewWidths[index], height: 38 }}>{header}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleExcelRows.map((row, rowIndex) => {
+                        const show = shows[excelPage * excelPageSize + rowIndex];
+                        return <tr key={excelPage * excelPageSize + rowIndex} style={{ background: rowIndex % 2 ? '#F8FAFC' : '#fff' }}>
+                          <th style={{ background: '#EEF1EF', color: '#59645D', border: '1px solid #DCE2DE', fontWeight: 400 }}>{(excelPage * excelPageSize + rowIndex + 6).toLocaleString('fa-IR')}</th>
+                          {row.map((value, columnIndex) => {
+                            const raw = String(value ?? '');
+                            const parts = raw.split(/\s*\|\s*/).filter(Boolean);
+                            return <td key={columnIndex} className="p-2 align-top" style={{ border: '1px solid #E2E8F0', maxWidth: excelPreviewWidths[columnIndex], whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', verticalAlign: 'top', lineHeight: 1.6, height: 58 }}>
+                              {raw ? renderExcelLinks(raw) : '—'}
+                            </td>;
+                          })}
+                        </tr>;
+                      })}
+                    </tbody>
+                  </table>
+                  ) : (
+                    <table style={{ width: 900, tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 13, color: '#172B22', direction: 'rtl' }}>
+                      <colgroup><col style={{ width: 270 }} /><col style={{ width: 630 }} /></colgroup>
+                      <thead><tr><th style={{ background: '#075B3B', color: '#fff', padding: 10, textAlign: 'right' }}>عنوان بخش</th><th style={{ background: '#075B3B', color: '#fff', padding: 10, textAlign: 'right' }}>اطلاعات کامل برنامه‌ها</th></tr></thead>
+                      <tbody>{shows.flatMap((show, showIndex) => {
+                        const fields: Array<[string, string]> = [
+                          ['نام برنامه', show.name || ''], ['شماره برنامه', String(show.num ?? '')], ['ژانر', cleanReportCategory(show.category || '')],
+                          ['کشور', show.country || ''], ['ساختار برنامه', show.format || ''], ['منبع', show.source || ''], ['اندازه', show.size || ''],
+                          ['تماشاگر', show.viewers || ''], ['سبک', show.style || ''], ['جلوه‌ها', show.effects || ''], ['چیدمان', show.layout || ''],
+                          ['عناصر', show.elements || ''], ['مصالح', show.materials || ''], ['رنگ‌ها', show.colors || ''], ['نورپردازی', show.lighting || ''],
+                          ['ظرفیت بهره‌برداری', show.operationalCapacity || ''], ['خلاصه / توضیحات دکور', show.summary || ''], ['توضیحات فارسی', show.descriptionFa || ''],
+                          ['برچسب‌ها', (show.tags || []).join('، ')], ['لینک یوتیوب', show.youtube || ''], ['IMDb', show.imdb || ''], ['ویکی‌پدیا', show.wikipedia || ''],
+                          ['متن انتشار', show.socialPost || ''],
+                          ['ویدئوها', (show.videos || []).join(' | ')], ['فیلم', show.isFilm ? 'بله' : 'خیر'], ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
+                        ];
+                        return [<tr key={'title-' + showIndex}><td colSpan={2} style={{ background: '#E8F1EC', fontWeight: 800, padding: 10, border: '1px solid #DCE5DF' }}>{(showIndex + 1).toLocaleString('fa-IR')} ـ {show.name || 'بدون نام'}</td></tr>, ...fields.map(([label, value], fieldIndex) => <tr key={showIndex + '-' + fieldIndex}><td style={{ background: '#F0F5F2', fontWeight: 700, padding: 9, border: '1px solid #E2E8F0', verticalAlign: 'top' }}>{label}</td><td style={{ padding: 9, border: '1px solid #E2E8F0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.8, verticalAlign: 'top' }}>{value ? renderExcelLinks(value) : '—'}</td></tr>)];
+                      })}</tbody>
+                    </table>
+                  )}
+                </div>
               </div>
-              <div className="p-3 flex items-center justify-between gap-3" style={{ background: '#F8FAFC', color: '#334155' }}>
-                <button
-                  onClick={() => setExcelPage((page) => Math.max(0, page - 1))}
-                  disabled={excelPage === 0}
-                  className="px-3 py-2 rounded-lg text-xs font-bold"
-                  style={{ background: excelPage === 0 ? '#E2E8F0' : '#D1FAE5', color: '#075B3B', opacity: excelPage === 0 ? 0.5 : 1 }}
-                >صفحه قبل</button>
-                <div className="text-xs">{'صفحه ' + (excelPage + 1).toLocaleString('fa-IR') + ' از ' + excelPageCount.toLocaleString('fa-IR') + ' — همهٔ ردیف‌ها در فایل خروجی هستند'}</div>
-                <button
-                  onClick={() => setExcelPage((page) => Math.min(excelPageCount - 1, page + 1))}
-                  disabled={excelPage >= excelPageCount - 1}
-                  className="px-3 py-2 rounded-lg text-xs font-bold"
-                  style={{ background: excelPage >= excelPageCount - 1 ? '#E2E8F0' : '#D1FAE5', color: '#075B3B', opacity: excelPage >= excelPageCount - 1 ? 0.5 : 1 }}
-                >صفحه بعد</button>
+              <div className="p-2 flex items-center justify-between gap-3 text-xs" style={{ background: '#F8F9FA', color: '#334155', borderTop: '1px solid #D7DCE0' }}>
+                <span className="px-3 py-1" style={{ background: '#fff', borderBottom: '2px solid #217346' }}>{excelSheet === 'archive' ? 'آرشیو برنامه‌ها' : 'جزئیات کامل برنامه‌ها'}</span>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => setExcelPage((page) => Math.max(0, page - 1))} disabled={excelPage === 0} className="px-3 py-2 rounded-lg text-xs font-bold" style={{ background: excelPage === 0 ? '#E2E8F0' : '#D1FAE5', color: '#075B3B', opacity: excelPage === 0 ? 0.5 : 1 }}>صفحه قبل</button>
+                  <span>{'صفحه ' + (excelPage + 1).toLocaleString('fa-IR') + ' از ' + excelPageCount.toLocaleString('fa-IR') + ' — همهٔ ردیف‌ها در فایل نهایی هستند'}</span>
+                  <button onClick={() => setExcelPage((page) => Math.min(excelPageCount - 1, page + 1))} disabled={excelPage >= excelPageCount - 1} className="px-3 py-2 rounded-lg text-xs font-bold" style={{ background: excelPage >= excelPageCount - 1 ? '#E2E8F0' : '#D1FAE5', color: '#075B3B', opacity: excelPage >= excelPageCount - 1 ? 0.5 : 1 }}>صفحه بعد</button>
+                </div>
               </div>
             </div>
           )}
-
           {downloadError && (
             <p role="alert" className="mt-3 text-sm" style={{ color: '#fca5a5' }}>{downloadError}</p>
           )}
@@ -8997,7 +10753,9 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   const [savingSettings, setSavingSettings] = useState(false);
   const [canViewInbox, setCanViewInbox] = useState(false);
   const [message, setMessage] = useState('');
+  const [submitFeedback, setSubmitFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [category, setCategory] = useState('پیشنهاد');
+  const [categoryOpen, setCategoryOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<Array<{ id: number; username: string; message: string; category: string; status: string; adminNote: string; createdAt: number }>>([]);
@@ -9010,15 +10768,15 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   const loadSettings = useCallback(async () => {
     try {
       const result = await api.getSuggestionsSettings();
-      const next = { enabled: result.enabled, adminViewAllowed: isSuperAdmin && result.adminViewAllowed !== false };
+      const next = { enabled: result.enabled, adminViewAllowed: isManager && result.adminViewAllowed !== false };
       setSettings(next);
-      setCanViewInbox(isSuperAdmin || result.canViewInbox === true);
+      setCanViewInbox(isManager || result.canViewInbox === true);
     } catch (error) {
       // Defaults if the endpoint is unreachable (e.g. older API service).
       setSettings({ enabled: true, adminViewAllowed: true });
-      setCanViewInbox(isSuperAdmin);
+      setCanViewInbox(isManager);
     }
-  }, [isSuperAdmin, currentUser.permissions]);
+  }, [isManager, currentUser.permissions]);
   useEffect(() => { Promise.resolve().then(() => { void loadSettings(); }); }, [loadSettings]);
 
   const load = useCallback(async () => {
@@ -9038,7 +10796,7 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
     try {
       const result = await api.updateSuggestionsSettings({ [key]: value });
       setSettings(result.settings);
-      if (key === 'adminViewAllowed') setCanViewInbox(isSuperAdmin || (result.settings.adminViewAllowed && (currentUser.permissions || []).includes('manage_users')));
+      if (key === 'adminViewAllowed') setCanViewInbox(isManager || (result.settings.adminViewAllowed && (currentUser.permissions || []).includes('manage_users')));
       showToast('تنظیمات ذخیره شد');
     } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'ذخیره تنظیمات ناموفق بود'); }
     finally { setSavingSettings(false); }
@@ -9047,13 +10805,19 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   const submit = async () => {
     if (message.trim().length < 8) { showToast('متن پیام را کامل‌تر بنویسید (حداقل ۸ نویسه)'); return; }
     setSending(true);
+    setSubmitFeedback(null);
     try {
       const result = await api.submitSuggestion({ message: message.trim(), category });
+      if (!(result as any)?.success) throw new Error((result as any)?.error || 'سرور ثبت پیام را تأیید نکرد؛ دوباره تلاش کنید.');
       setMessage('');
-      showToast(result.message || 'پیام برای مدیر ثبت شد');
+      setSubmitFeedback({ type: 'success', text: 'پیام با موفقیت در صندوق مدیر ثبت شد. پاسخ یا پیگیری از همین سامانه انجام می‌شود.' });
+      showToast((result as any).message || 'پیام برای مدیر ثبت شد');
       if (canViewInbox) await load();
-    } catch (error) { if (!isAuthError(error)) showToast(error instanceof Error ? error.message : 'ثبت پیام ناموفق بود'); }
-    finally { setSending(false); }
+    } catch (error) {
+      const feedback = isAuthError(error) ? 'نشست ورود معتبر نیست یا منقضی شده است؛ خارج شوید و دوباره وارد شوید.' : (error instanceof Error ? error.message : 'ثبت پیام ناموفق بود');
+      setSubmitFeedback({ type: 'error', text: feedback });
+      showToast(feedback);
+    } finally { setSending(false); }
   };
   const update = async (item: typeof items[number], status: string) => {
     setSavingId(item.id);
@@ -9087,17 +10851,24 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
       {/* Submission form — only if suggestions are enabled */}
       {suggestionsEnabled && (
         <section className="premium-glass rounded-2xl p-5 sm:p-7">
-          <div className="flex items-center gap-3 mb-2"><span className="text-2xl">✉️</span><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>پیام و پیشنهاد به مدیر</h2></div>
-          <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیشنهاد، گزارش مشکل یا درخواست خود را مستقیم برای مدیر یا ادمین بفرستید. پیام در سامانه ثبت می‌شود تا قابل پیگیری باشد.</p>
-          <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-3 mb-3">
-            <select value={category} onChange={e => setCategory(e.target.value)} className="rounded-xl px-3 py-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 48 }}>
-              <option value="پیشنهاد">پیشنهاد قابلیت</option><option value="گزارش مشکل">گزارش مشکل</option><option value="درخواست">درخواست</option><option value="سایر">سایر</option>
-            </select>
+          <div className="flex items-center gap-3 mb-2"><span className="text-2xl">✉️</span><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>ارسال پیام مستقیم به مدیر</h2></div>
+          <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیام، پیشنهاد یا گزارش مشکل شما پس از ثبت، مستقیماً در صندوق مدیر سیستم قرار می‌گیرد. متن پیام فقط برای مدیران مجاز قابل مشاهده است.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-3 mb-3" style={{ overflow: 'visible', alignItems: 'start' }}>
+            <div style={{ position: 'relative', zIndex: categoryOpen ? 100 : 1, overflow: 'visible', alignSelf: 'start' }}>
+              <button type="button" aria-label="موضوع درخواست" aria-haspopup="listbox" aria-expanded={categoryOpen} onClick={() => setCategoryOpen(open => !open)} className="w-full rounded-xl px-3 py-3 font-semibold flex items-center justify-between gap-3 text-right" style={{ color: '#ffffff', background: '#073f3b', border: '1px solid rgba(110,231,183,.75)', minHeight: 48, boxShadow: '0 4px 14px rgba(0,0,0,.16)', position: 'relative', zIndex: 2 }}>
+                <span className="truncate">{category === 'پیشنهاد' ? 'پیشنهاد قابلیت' : category}</span>
+                <span aria-hidden="true" style={{ color: '#a7f3d0', fontSize: 13 }}>{categoryOpen ? '▲' : '▼'}</span>
+              </button>
+              {categoryOpen && <div role="listbox" aria-label="انتخاب موضوع درخواست" className="overflow-hidden rounded-xl" style={{ position: 'absolute', top: 'calc(100% + 6px)', right: 0, left: 0, zIndex: 110, background: '#052e2b', border: '1px solid rgba(110,231,183,.8)', boxShadow: '0 14px 32px rgba(0,0,0,.42)' }}>
+                {([{ value: 'پیشنهاد', label: 'پیشنهاد قابلیت' }, { value: 'گزارش مشکل', label: 'گزارش مشکل' }, { value: 'درخواست', label: 'درخواست' }, { value: 'سایر', label: 'سایر' }] as const).map(option => <button key={option.value} type="button" role="option" aria-selected={category === option.value} onClick={() => { setCategory(option.value); setCategoryOpen(false); }} className="w-full px-4 py-3 text-right font-semibold transition-colors" style={{ display: 'block', minHeight: 48, color: '#f0fdf4', background: category === option.value ? 'rgba(16,185,129,.28)' : '#052e2b', borderBottom: '1px solid rgba(255,255,255,.1)' }}>{option.label}{category === option.value ? '  ✓' : ''}</button>)}
+              </div>}
+            </div>
             <textarea value={message} onChange={e => setMessage(e.target.value)} rows={4} maxLength={5000} placeholder="پیام خود را اینجا بنویسید…" className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,45,37,.55)', border: '1px solid rgba(255,255,255,.25)', minHeight: 112 }} />
           </div>
+          {submitFeedback && <div role="status" className="mb-3 rounded-xl px-4 py-3 text-sm font-semibold" style={{ background: submitFeedback.type === 'success' ? 'rgba(16,185,129,.18)' : 'rgba(239,68,68,.16)', color: submitFeedback.type === 'success' ? '#a7f3d0' : '#fecaca', border: `1px solid ${submitFeedback.type === 'success' ? 'rgba(110,231,183,.45)' : 'rgba(252,165,165,.45)'}` }}>{submitFeedback.text}</div>}
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <span className="text-xs" style={{ color: '#b6e8d7' }}>{message.length.toLocaleString('fa-IR')} / ۵۰۰۰</span>
-            <button type="button" disabled={sending || message.trim().length < 8} onClick={() => void submit()} className="rounded-xl px-6 py-3 font-bold disabled:opacity-50" style={{ color: '#052e24', background: '#6ee7b7', minHeight: 48 }}>{sending ? 'در حال ارسال…' : 'ارسال پیام به مدیر'}</button>
+            <button type="button" disabled={sending} onClick={() => void submit()} className="rounded-xl px-6 py-3 font-bold disabled:opacity-60" style={{ color: '#052e24', background: sending ? '#9ca3af' : '#6ee7b7', minHeight: 48, cursor: sending ? 'wait' : 'pointer' }}>{sending ? 'در حال ارسال…' : 'ارسال پیام به مدیر'}</button>
           </div>
         </section>
       )}
@@ -9160,7 +10931,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch('/api/settings/report', { headers: { ...authHeaders() } });
+        const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', { headers: { ...authHeaders() } });
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled) return;
@@ -9180,7 +10951,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
     let objectUrl = '';
     (async () => {
       try {
-        const res = await fetch('/api/settings/logo', { headers: { ...authHeaders() } });
+        const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo', { headers: { ...authHeaders() } });
         if (!res.ok) throw new Error('Custom logo is unavailable');
         const blob = await res.blob();
         if (cancelled) return;
@@ -9199,7 +10970,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
   const handleSaveSettings = async () => {
     setSavingSettings(true);
     try {
-      const res = await fetch('/api/settings/report', {
+      const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ title: rTitle, subtitle: rSubtitle, organization: rOrg, reportText: rText }),
@@ -9223,7 +10994,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
       fd.append('file', file);
       // NOTE: no Content-Type here — the browser must set the multipart
       // boundary; we only attach the Bearer token.
-      const res = await fetch('/api/settings/logo', { method: 'POST', headers: { ...authHeaders() }, body: fd });
+      const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo', { method: 'POST', headers: { ...authHeaders() }, body: fd });
       if (res.ok) {
         setLogoVersion(v => v + 1);    // force <img> to reload from new file
         showToast(t('reports.logoUpdated'));
@@ -9286,7 +11057,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
             </svg>
-            {t('reports.reportSettings')}
+            تنظیمات قالب PDF
           </button>}
         </div>
 
@@ -9296,7 +11067,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               {/* Logo upload — left column */}
               <div className="flex flex-col items-center justify-start gap-3 p-4 rounded-xl" style={{ background: 'rgba(0,0,0,0.15)', border: '1px solid rgba(13, 124, 74, 0.2)' }}>
-                <div className="text-xs font-bold w-full text-right" style={{ color: '#54D9C0' }}>{t('reports.reportLogo')}</div>
+                <div className="text-xs font-bold w-full text-right" style={{ color: '#54D9C0' }}>لوگوی سربرگ گزارش PDF</div>
                 <div
                   className="w-24 h-24 rounded-xl flex items-center justify-center overflow-hidden"
                   style={{ background: 'rgba(255,255,255,0.05)', border: '2px dashed rgba(16, 185, 129, 0.35)' }}
@@ -9315,7 +11086,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
                     border: '1px solid rgba(16, 185, 129, 0.35)',
                   }}
                 >
-                  {uploadingLogo ? t('reports.uploading') : t('reports.uploadLogo')}
+                  {uploadingLogo ? 'در حال بارگذاری لوگو…' : 'بارگذاری لوگوی PDF'}
                   <input
                     type="file"
                     accept="image/png,image/jpeg"
@@ -9329,8 +11100,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
                   />
                 </label>
                 <p className="text-[10px] leading-relaxed text-center" style={{ color: 'rgba(244, 255, 255, 0.5)' }}>
-                  PNG/JPG — حداکثر ۵ مگابایت<br />
-                  {t('reports.logoHint')}
+                  فقط برای جایگزینی لوگوی سربرگ PDF — PNG/JPG، حداکثر ۵ مگابایت.
                 </p>
               </div>
 
@@ -9501,11 +11271,13 @@ function SettingsModal({
   onPasswordChanged?: (user: User) => void;
 }) {
   const { t } = useLang();
-  const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity'>('profile');
+  const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity' | 'ai' | 'quota'>('profile');
 
   const tabs = [
     { key: 'profile' as const,  label: t('settings.profile.edit'), icon: '👤' },
-    { key: 'users' as const,    label: t('settings.users.title'),  icon: '👥' },
+    { key: 'users' as const,    label: currentUser.role === 'manager' ? 'کاربران و دسترسی‌ها' : t('settings.users.title'),  icon: '👥' },
+    ...(currentUser.role === 'manager' || currentUser.role === 'admin' ? [{ key: 'quota' as const, label: 'سهمیه هوش مصنوعی', icon: '📊' }] : []),
+    ...(currentUser.role === 'manager' || currentUser.permissions?.includes('manage_ai_models') ? [{ key: 'ai' as const, label: 'تنظیم مدل هوش مصنوعی', icon: '🧠' }] : []),
     { key: 'report' as const,   label: t('view.reports'),           icon: '📄' },
     { key: 'activity' as const, label: t('settings.activity.title'),icon: '📋' },
     { key: 'server' as const,   label: t('settings.server.title'),  icon: '🖥' },
@@ -9596,6 +11368,8 @@ function SettingsModal({
           {tab === 'users' && <SettingsUsersTab currentUser={currentUser} showToast={showToast} />}
           {tab === 'server' && <SettingsServerTab showToast={showToast} />}
           {tab === 'report' && <SettingsReportTab showToast={showToast} />}
+          {tab === 'quota' && <SettingsAiQuotaTab showToast={showToast} />}
+          {tab === 'ai' && <SettingsAiTab showToast={showToast} />}
           {tab === 'activity' && <SettingsActivityTab showToast={showToast} />}
           {tab === 'password' && <SettingsPasswordTab currentUser={currentUser} showToast={showToast} onPasswordChanged={onPasswordChanged} onLogout={onLogout} />}
         </div>
@@ -9604,6 +11378,313 @@ function SettingsModal({
   );
 }
 
+
+// --- Tab: Shared daily Workers AI quota (manager + admin) ---
+function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void }) {
+  const [quota, setQuota] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const refresh = useCallback(async (notify = false) => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/central/v1/ai-usage', { headers: authHeaders(), cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'دریافت سهمیه هوش مصنوعی ناموفق بود');
+      setQuota(data);
+      if (notify) showToast('آمار سهمیه مشترک هوش مصنوعی به‌روزرسانی شد.');
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'دریافت سهمیه هوش مصنوعی ناموفق بود';
+      setError(message);
+      if (notify) showToast(message);
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+  useEffect(() => {
+    let active = true;
+    const loadQuota = async () => {
+      try {
+        const response = await fetch('/api/central/v1/ai-usage', { headers: authHeaders(), cache: 'no-store' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'دریافت سهمیه هوش مصنوعی ناموفق بود');
+        if (active) setQuota(data);
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : 'دریافت سهمیه هوش مصنوعی ناموفق بود');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void loadQuota();
+    return () => { active = false; };
+  }, []);
+
+  const app = quota?.app;
+  const budget = Number(quota?.dailyBudgetNeurons || 10000);
+  const used = Number(app?.estimatedUsedNeurons || 0);
+  const remaining = Number(app?.estimatedRemainingNeurons ?? budget);
+  const percent = budget > 0 ? Math.min(100, Math.max(0, used / budget * 100)) : 0;
+  const fmt = (value: number) => Number(value || 0).toLocaleString('fa-IR', { maximumFractionDigits: 2 });
+  const models = Array.isArray(app?.models) ? app.models : [];
+  const analysisEstimate = app?.analysisEstimate;
+  const analysisAssumptionLabel = analysisEstimate?.imageReviewSamples > 0 && analysisEstimate?.synthesisSamples > 0
+    ? 'فرض محاسبه: ۳ بررسی تصویر + ۱ جمع‌بندی Workers AI'
+    : analysisEstimate?.imageReviewSamples > 0
+      ? 'فرض محاسبه: ۳ بررسی تصویر؛ جمع‌بندی متنی با Workers AI ثبت نشده'
+      : analysisEstimate?.synthesisSamples > 0
+        ? 'فرض محاسبه: ۱ جمع‌بندی متنی؛ نمونه بررسی تصویر ثبت نشده'
+        : 'پس از ثبت نخستین تحلیل قابل محاسبه می‌شود';
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl p-4 sm:p-5" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <div>
+            <div className="text-lg font-bold" style={{ color: '#f0fdf4' }}>سهمیه روزانه مشترک هوش مصنوعی</div>
+            <p className="text-xs mt-1" style={{ color: 'rgba(240,253,244,0.68)' }}>یک سهمیه برای کل بانک رسانه؛ مصرف مدیر و همه ادمین‌ها با هم محاسبه می‌شود. بیننده سهمیه مصرف نمی‌کند.</p>
+          </div>
+          <button type="button" onClick={() => void refresh(true)} disabled={loading} className="rounded-lg px-3 py-2 text-xs font-bold" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)', opacity: loading ? 0.55 : 1 }}>به‌روزرسانی</button>
+        </div>
+        {error ? <div className="rounded-xl p-3 text-sm" style={{ background: 'rgba(248,113,113,0.12)', color: '#fecaca' }}>{error}</div> : null}
+        {loading && !quota ? <div className="text-sm" style={{ color: '#d1fae5' }}>در حال دریافت آمار…</div> : null}
+        {app ? <>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.18)' }}>
+              <div className="text-[11px]" style={{ color: 'rgba(240,253,244,0.65)' }}>سقف مرجع روزانه</div>
+              <div className="text-xl font-bold mt-1" style={{ color: '#f0fdf4' }}>{fmt(budget)}</div>
+              <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.55)' }}>نورون</div>
+            </div>
+            <div className="rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.18)' }}>
+              <div className="text-[11px]" style={{ color: 'rgba(240,253,244,0.65)' }}>مصرف ثبت‌شده</div>
+              <div className="text-xl font-bold mt-1" style={{ color: '#fcd34d' }}>{fmt(used)}</div>
+              <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.55)' }}>نورون برآوردی</div>
+            </div>
+            <div className="rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.18)' }}>
+              <div className="text-[11px]" style={{ color: 'rgba(240,253,244,0.65)' }}>{app.remainingIsUpperBound ? 'حداکثر مانده قابل محاسبه' : 'مانده محاسبه‌شده'}</div>
+              <div className="text-xl font-bold mt-1" style={{ color: '#6ee7b7' }}>{fmt(remaining)}</div>
+              <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.55)' }}>نورون</div>
+            </div>
+          </div>
+          <div className="h-2 rounded-full overflow-hidden mt-4" style={{ background: 'rgba(255,255,255,0.12)' }}>
+            <div className="h-full rounded-full" style={{ width: percent + '%', background: 'linear-gradient(90deg, #38A9B1, #D38EAF)' }} />
+          </div>
+          <div className="flex flex-wrap justify-between gap-2 mt-2 text-xs" style={{ color: 'rgba(240,253,244,0.72)' }}>
+            <span>{fmt(percent)}٪ مصرف بودجه داخلی</span>
+            <span>{fmt(app.inferenceCount)} فراخوانی موفق ثبت‌شده</span>
+            <span>بازنشانی: {quota.resetAt ? new Date(quota.resetAt).toLocaleString('fa-IR', { timeZone: 'UTC' }) + ' UTC' : '۰۰:۰۰ UTC'}</span>
+            <span>شروع ثبت: {quota.trackingStartedAt ? new Date(quota.trackingStartedAt).toLocaleString('fa-IR', { timeZone: 'UTC' }) + ' UTC' : 'پس از اجرای مهاجرت'}</span>
+          </div>
+          <div className="rounded-xl p-3 mt-3 flex flex-wrap items-center justify-between gap-2" style={{ background: 'rgba(56,169,177,0.10)', border: '1px solid rgba(56,169,177,0.20)' }}>
+            <div>
+              <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>تعداد تحلیل کامل باقی‌مانده (تخمینی)</div>
+              <div className="text-[11px] mt-1" style={{ color: 'rgba(240,253,244,0.65)' }}>{analysisAssumptionLabel}</div>
+            </div>
+            <div className="text-2xl font-bold" style={{ color: '#6ee7b7' }}>
+              {analysisEstimate?.estimatedRemainingFullAnalyses == null ? (Number(app.unmeteredCalls || 0) > 0 ? 'نامشخص؛ توکن ثبت نشده' : 'پس از اولین تحلیل کامل') : fmt(analysisEstimate.estimatedRemainingFullAnalyses)}
+            </div>
+          </div>
+          {Number(app.unmeteredCalls || 0) > 0 ? <div className="rounded-xl p-3 mt-3 text-xs" style={{ background: 'rgba(251,191,36,0.12)', color: '#fde68a' }}>{fmt(app.unmeteredCalls)} فراخوانی موفق، توکن مصرفی قابل خواندن نداشتند؛ بنابراین مصرف محاسبه‌شده کمتر از مقدار واقعی است و مانده فقط سقف بالای قابل محاسبه است.</div> : null}
+          {models.length ? <div className="mt-4 space-y-2">
+            <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>تفکیک مصرف بر اساس مدل</div>
+            {models.map((item: any) => <div key={item.model} className="flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(0,0,0,0.14)', color: '#d1fae5' }}>
+              <span className="break-all">{item.model}</span>
+              <span className="whitespace-nowrap">{fmt(item.estimatedNeurons)} نورون · {fmt(item.inferenceCount)} درخواست</span>
+            </div>)}
+          </div> : null}
+        </> : null}
+      </div>
+      <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.09)', border: '1px solid rgba(56,169,177,0.18)', color: 'rgba(240,253,244,0.78)' }}>
+        این عدد، مصرف Workers AI ثبت‌شده توسط خود بانک رسانه است؛ نه گزارش کل حساب Cloudflare. فعالیت سایر Workerها یا برنامه‌های همان حساب در این جمع نیست و می‌تواند سهمیه واقعی حساب را زودتر مصرف کند. نورون از تعداد توکن‌های گزارش‌شده برای هر مدل و نرخ رسمی همان مدل محاسبه می‌شود؛ اگر Cloudflare برای فراخوانی‌ای آمار توکن ندهد، آن مورد جداگانه مشخص می‌شود. تعداد تحلیل باقی‌مانده تخمینی است؛ نوع اجزای محاسبه‌شده در دادهٔ سهمیه مشخص شده است. سهمیه رایگان Cloudflare برابر ۱۰٬۰۰۰ نورون در روز است و در ۰۰:۰۰ UTC بازنشانی می‌شود. مصرف مدل‌های بیرونی مانند DeepSeek، Gemini یا OpenAI در این پنل و سهمیه نورونی Cloudflare محاسبه نمی‌شود و حساب جداگانه دارد. این پنل فقط پایش می‌کند و به‌تنهایی درخواست‌ها را در سقف ۱۰٬۰۰۰ متوقف نمی‌کند؛ در پلن پولی، مصرف بالاتر از سهمیه رایگان هزینه دارد.
+      </div>
+    </div>
+  );
+}
+
+// --- Tab: Shared AI configuration ---
+function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
+  const [model, setModel] = useState('deepseek-v4-pro');
+  const [textProvider, setTextProvider] = useState<'gemini' | 'openai' | 'qwen-workers-ai'>('qwen-workers-ai');
+  const [geminiModel, setGeminiModel] = useState('gemini-2.5-flash');
+  const [openaiModel, setOpenaiModel] = useState('gpt-4.1-mini');
+  const [geminiApiKey, setGeminiApiKey] = useState('');
+  const [openaiApiKey, setOpenaiApiKey] = useState('');
+  const [fallbackMode, setFallbackMode] = useState<'manual' | 'workers-ai'>('manual');
+  const [visionProvider, setVisionProvider] = useState<'gemini' | 'openai' | 'qwen-workers-ai'>('qwen-workers-ai');
+  const [qwenApiKey, setQwenApiKey] = useState('');
+  const [qwenEndpoint, setQwenEndpoint] = useState('');
+  const [providers, setProviders] = useState<{ deepseekText: boolean; deepseekVision: boolean; workersAi: boolean; gemini: boolean; openai: boolean; qwen: boolean }>({ deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false, qwen: false });
+  const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false);
+  const [balance, setBalance] = useState<{ configured?: boolean; isAvailable?: boolean; balances?: Array<{ currency: string; totalBalance: string; grantedBalance: string; toppedUpBalance: string }>; checkedAt?: string; error?: string } | null>(null);
+  const [balanceLoading, setBalanceLoading] = useState(false);
+  const refreshBalance = useCallback(async (notify = false) => {
+    setBalanceLoading(true);
+    try {
+      const response = await fetch('/api/central/v1/settings/ai/balance', { headers: authHeaders(), cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'دریافت موجودی DeepSeek ناموفق بود');
+      setBalance(data);
+      if (notify) showToast(data.error || 'موجودی DeepSeek به‌روزرسانی شد.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'دریافت موجودی DeepSeek ناموفق بود';
+      setBalance({ configured: true, error: message });
+      if (notify) showToast(message);
+    } finally { setBalanceLoading(false); }
+  }, [showToast]);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await fetch('/api/central/v1/settings/ai', { headers: authHeaders(), cache: 'no-store' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'دریافت تنظیمات هوش مصنوعی ناموفق بود');
+        if (cancelled) return;
+        if (data.deepSeekModel === 'deepseek-flash' || data.deepSeekModel === 'deepseek-v4-pro') setModel(data.deepSeekModel);
+        const configuredDecorProvider = ['gemini', 'openai', 'qwen-workers-ai'].includes(data.decorProvider) ? data.decorProvider
+          : ['gemini', 'openai', 'qwen-workers-ai'].includes(data.visionProvider) ? data.visionProvider : 'qwen-workers-ai';
+        setTextProvider(configuredDecorProvider);
+        setVisionProvider(configuredDecorProvider);
+        if (data.geminiModel === 'gemini-2.5-pro' || data.geminiModel === 'gemini-2.5-flash') setGeminiModel(data.geminiModel);
+        if (data.openaiModel === 'gpt-4.1' || data.openaiModel === 'gpt-4.1-mini') setOpenaiModel(data.openaiModel);
+        setFallbackMode(data.fallbackMode === 'workers-ai' ? 'workers-ai' : 'manual');
+        
+        setQwenEndpoint(typeof data.qwenEndpoint === 'string' ? data.qwenEndpoint : '');
+        setProviders(data.providers || { deepseekText: false, deepseekVision: false, workersAi: false, gemini: false, openai: false, qwen: false });
+        void refreshBalance(false);
+      } catch (error) { if (!cancelled) showToast(error instanceof Error ? error.message : 'دریافت تنظیمات هوش مصنوعی ناموفق بود'); }
+      finally { if (!cancelled) setLoading(false); }
+    })();
+    return () => { cancelled = true; };
+  }, [showToast, refreshBalance]);
+  const save = async () => {
+    setSaving(true);
+    try {
+      const payload = {
+        deepSeekModel: model, textProvider: visionProvider, decorProvider: visionProvider, geminiModel, openaiModel, fallbackMode, visionProvider, qwenEndpoint,
+        ...(geminiApiKey.trim() ? { geminiApiKey: geminiApiKey.trim() } : {}),
+        ...(openaiApiKey.trim() ? { openaiApiKey: openaiApiKey.trim() } : {}),
+        ...(qwenApiKey.trim() ? { qwenApiKey: qwenApiKey.trim() } : {}),
+      };
+      const response = await fetch('/api/central/v1/settings/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(payload) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات مدل ناموفق بود');
+      setGeminiApiKey('');
+      setOpenaiApiKey('');
+      setQwenApiKey('');
+      setProviders(data.providers || providers);
+      showToast('اتصال‌ها و تنظیمات موتورهای هوش مصنوعی برای همه کاربران ذخیره شد.');
+    } catch (error) { showToast(error instanceof Error ? error.message : 'ذخیره تنظیمات ناموفق بود'); }
+    finally { setSaving(false); }
+  };
+  const testProvider = async (provider: 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai') => {
+    setSaving(true);
+    try {
+      const response = await fetch('/api/central/v1/settings/ai/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ provider }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || 'آزمون اتصال ناموفق بود');
+      showToast('آزمون تصویری ' + (provider === 'gemini' ? 'Gemini' : provider === 'openai' ? 'OpenAI' : provider === 'moondream-workers-ai' ? 'Moondream' : provider === 'mistral-workers-ai' ? 'Mistral' : provider === 'qwen-workers-ai' ? 'Qwen روی Cloudflare' : 'Qwen') + ' موفق بود؛ مدل ' + data.model + ' تصویر را دریافت و پاسخ داد.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'آزمون اتصال ناموفق بود');
+    } finally { setSaving(false); }
+  };
+  return (
+    <div className="space-y-5">
+      <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
+        <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مدل اصلی تحلیل دکور</div>
+        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>مدل انتخاب‌شده فقط برای بررسی تصاویر دکور و پیشنهاد مقادیر مستند برای فیلدهای خالی دکور استفاده می‌شود؛ اطلاعات محتوایی برنامه و ظرفیت بهره‌برداری در این مسیر تحلیل یا پیشنهاد نمی‌شوند. Qwen 3.8 روی Cloudflare کلید جداگانه نمی‌خواهد و سهمیه روزانه Workers AI محدود است. کلیدهای Gemini و OpenAI به‌صورت رمزنگاری‌شده در سرور ذخیره می‌شوند. تمام مراحل تحلیل دکور با یک مدل انجام می‌شود.</p>
+        <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>مدل اصلی تحلیل دکور (تمام مراحل با همین مدل)</label>
+        <select value={visionProvider} onChange={(event) => { const provider = event.target.value as 'gemini' | 'openai' | 'qwen-workers-ai'; setVisionProvider(provider); setTextProvider(provider); }} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
+          <option value="qwen-workers-ai">Qwen 3.8 27B — Cloudflare (بدون کلید جداگانه)</option>
+          <option value="gemini">Google Gemini</option>
+          <option value="openai">OpenAI GPT</option>
+        </select>
+        <p className="text-xs mt-2" style={{ color: 'rgba(240,253,244,0.72)' }}>تشخیص تصویر، بررسی دکور و ساخت پیشنهاد فیلدهای خالی همگی با همین مدل انجام می‌شوند؛ مدل‌ها هم‌زمان اجرا نمی‌شوند.</p>
+        {visionProvider === 'qwen-workers-ai' ? <div className="mt-2"><button type="button" onClick={() => void testProvider('qwen-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2 text-xs" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش مدل اصلی Qwen</button></div> : null}
+        {textProvider === 'gemini' || visionProvider === 'gemini' ? (
+          <div className="mt-4 space-y-2">
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API گوگل Gemini</label>
+            <input type="password" autoComplete="new-password" value={geminiApiKey} onChange={(event) => setGeminiApiKey(event.target.value)} placeholder={providers.gemini ? 'کلید قبلی ذخیره شده؛ برای جایگزینی کلید جدید وارد کنید' : 'کلید Gemini را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>مدل Gemini</label>
+            <select value={geminiModel} onChange={(event) => setGeminiModel(event.target.value)} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
+              <option value="gemini-2.5-flash">Gemini 2.5 Flash — سریع‌تر و اقتصادی‌تر</option>
+              <option value="gemini-2.5-pro">Gemini 2.5 Pro — تحلیل عمیق‌تر</option>
+            </select>
+            <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+              <span style={{ color: providers.gemini ? '#6ee7b7' : '#fcd34d' }}>{providers.gemini ? 'کلید Gemini ذخیره شده است' : 'کلید Gemini هنوز ثبت نشده است'}</span>
+              <button type="button" onClick={() => void testProvider('gemini')} disabled={loading || saving || !providers.gemini} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش تحلیل تصویر</button>
+            </div>
+          </div>
+        ) : null}
+        {textProvider === 'openai' || visionProvider === 'openai' ? (
+          <div className="mt-4 space-y-2">
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API اوپن‌ای‌آی (ChatGPT API)</label>
+            <input type="password" autoComplete="new-password" value={openaiApiKey} onChange={(event) => setOpenaiApiKey(event.target.value)} placeholder={providers.openai ? 'کلید قبلی ذخیره شده؛ برای جایگزینی کلید جدید وارد کنید' : 'کلید OpenAI را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>مدل OpenAI</label>
+            <select value={openaiModel} onChange={(event) => setOpenaiModel(event.target.value)} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
+              <option value="gpt-4.1-mini">GPT-4.1 mini — سریع‌تر و اقتصادی‌تر</option>
+              <option value="gpt-4.1">GPT-4.1 — تحلیل عمیق‌تر</option>
+            </select>
+            <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+              <span style={{ color: providers.openai ? '#6ee7b7' : '#fcd34d' }}>{providers.openai ? 'کلید OpenAI ذخیره شده است' : 'کلید OpenAI هنوز ثبت نشده است'}</span>
+              <button type="button" onClick={() => void testProvider('openai')} disabled={loading || saving || !providers.openai} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش تحلیل تصویر</button>
+            </div>
+          </div>
+        ) : null}
+        <div className="mt-4 rounded-xl p-3 text-xs space-y-2" style={{ background: 'rgba(56,169,177,0.10)', color: '#d1fae5' }}><p>جایگزین‌های خودکار در صورت خطای فنی: برای Qwen ابتدا Moondream 3.1 و سپس Mistral Small 3.1؛ برای Gemini یا GPT ابتدا Qwen و سپس Moondream و Mistral. اگر مدل اصلی پاسخ معتبر بدهد، هیچ مدل دیگری اجرا نمی‌شود. اگر سهمیه روزانه Cloudflare تمام شده باشد، مدل‌های Cloudflare جایگزین اجرا نمی‌شوند؛ چون سهمیه‌شان مشترک است.</p><div className="flex flex-wrap gap-2"><button type="button" onClick={() => void testProvider('moondream-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش Moondream</button><button type="button" onClick={() => void testProvider('mistral-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش Mistral</button></div></div>
+        <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>جایگزینی خودکار در صورت خطای فنی مدل اصلی</label>
+        <select value={fallbackMode} onChange={(event) => setFallbackMode(event.target.value as 'manual' | 'workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
+          <option value="manual">فقط اعلام خطا؛ بدون جایگزینی خودکار (پیش‌فرض)</option><option value="workers-ai">جایگزینی خودکار با Moondream 3.1 و سپس Mistral Small 3.1 برای تحلیل دکور</option>
+        </select>
+        <button type="button" onClick={save} disabled={loading || saving} className="btn-enter-premium w-full mt-3" style={{ opacity: loading || saving ? 0.55 : 1 }}>{saving ? 'در حال ذخیره…' : 'ذخیره تنظیمات مشترک برای همه کاربران'}</button>
+      </div>
+      <div className="rounded-2xl p-4 space-y-3" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.28)' }}>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <div className="font-bold" style={{ color: '#f0fdf4' }}>اعتبار حساب DeepSeek</div>
+            <p className="text-xs mt-1" style={{ color: 'rgba(240,253,244,0.68)' }}>موجودی واقعی حساب متصل؛ شامل اعتبار هدیه و مبلغ شارژشده</p>
+          </div>
+          <button type="button" onClick={() => void refreshBalance(true)} disabled={balanceLoading || loading} className="rounded-lg px-3 py-2 text-xs font-bold" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)', border: '1px solid rgba(56,169,177,0.35)', opacity: balanceLoading || loading ? 0.55 : 1 }}>
+            {balanceLoading ? 'در حال دریافت…' : 'به‌روزرسانی موجودی'}
+          </button>
+        </div>
+        {balanceLoading && !balance ? <p className="text-sm" style={{ color: '#fcdba5' }}>در حال خواندن موجودی حساب…</p> : null}
+        {balance?.error ? <p className="text-sm" style={{ color: '#fcdba5' }}>{balance.error}</p> : null}
+        {Array.isArray(balance?.balances) && balance.balances.length ? (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {balance.balances.map((item) => <div key={item.currency} className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.06)' }}>
+              <div className="text-xs" style={{ color: 'rgba(240,253,244,0.68)' }}>موجودی کل · {item.currency}</div>
+              <div className="text-xl font-bold mt-1" dir="ltr" style={{ color: '#6ee7b7' }}>{item.totalBalance} {item.currency}</div>
+              <div className="text-xs mt-2" style={{ color: 'rgba(240,253,244,0.72)' }}>هدیه: <span dir="ltr">{item.grantedBalance} {item.currency}</span></div>
+              <div className="text-xs mt-1" style={{ color: 'rgba(240,253,244,0.72)' }}>شارژشده: <span dir="ltr">{item.toppedUpBalance} {item.currency}</span></div>
+            </div>)}
+          </div>
+        ) : null}
+        {typeof balance?.isAvailable === 'boolean' ? <div className="text-xs font-bold" style={{ color: balance.isAvailable ? '#6ee7b7' : '#fca5a5' }}>{balance.isAvailable ? 'حساب برای درخواست‌های API اعتبار دارد' : 'موجودی برای درخواست‌های API کافی نیست'}</div> : null}
+        {balance?.checkedAt ? <div className="text-[11px]" style={{ color: 'rgba(240,253,244,0.55)' }}>آخرین بررسی: {new Date(balance.checkedAt).toLocaleString('fa-IR')}</div> : null}
+        <p className="text-[11px]" style={{ color: 'rgba(240,253,244,0.55)' }}>این API موجودی فعلی را گزارش می‌کند؛ تاریخچهٔ مصرف و سهمیهٔ روزانه/ماهانه را ارائه نمی‌دهد.</p>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {[
+          { id: 'deepseekText', name: 'DeepSeek متن (قدیمی)', detail: 'در مسیر جدید تحلیل دکور استفاده نمی‌شود' },
+          { id: 'deepseekVision', name: 'DeepSeek Vision (قدیمی)', detail: 'در مسیر جدید تحلیل دکور استفاده نمی‌شود' },
+          { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Qwen 3.8 مدل اصلی؛ Moondream 3.1 و Mistral Small 3.1 جایگزین‌های متوالی در خطای فنی' },
+          { id: 'gemini', name: 'Google Gemini', detail: 'قابل انتخاب به‌عنوان مدل اصلی تمام مراحل تحلیل دکور' },
+          { id: 'openai', name: 'OpenAI API', detail: 'قابل انتخاب به‌عنوان مدل اصلی تمام مراحل تحلیل دکور' },
+        ].map((item) => {
+          const ready = providers[item.id as keyof typeof providers];
+          return <div key={item.id} className="rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(255,255,255,0.12)' }}>
+            <div className="font-bold" style={{ color: '#f0fdf4' }}>{item.name}</div><div className="text-xs mt-1" style={{ color: 'rgba(240,253,244,0.68)' }}>{item.detail}</div>
+            <div className="text-xs mt-2" style={{ color: ready ? '#6ee7b7' : '#fcd34d' }}>{ready ? (item.id === 'workersAi' ? 'Binding با نام AI متصل است' : 'کلید سرور موجود است') : (item.id === 'workersAi' ? 'Binding با نام AI متصل نیست' : 'کلید سرور تنظیم نشده')}</div>
+          </div>;
+        })}
+      </div>
+      <p className="text-xs" style={{ color: 'rgba(240,253,244,0.68)' }}>برای جداسازی واقعی کلیدها، در Secrets مربوط به Worker QA دو کلید مستقل برای تحلیل متنی و تصویری تعریف کنید. اگر کلیدهای اختصاصی هنوز تعریف نشده باشند، سامانه موقتاً از کلید مشترک قبلی استفاده می‌کند. اگر Llama 4 Scout را برای تصویر انتخاب کنید، تحلیل کامل عکس از سهمیه Workers AI استفاده می‌کند و کلید DeepSeek Vision لازم نیست. Workers AI کلید جداگانه ندارد و از Binding با نام AI استفاده می‌کند. کلیدهای Gemini و OpenAI از همین صفحه دریافت، با AES-GCM رمزنگاری و در پایگاه مرکزی نگهداری می‌شوند؛ کلید خام هرگز در پاسخ API یا کد مرورگر ذخیره نمی‌شود.</p>
+    </div>
+  );
+}
 // --- Tab: Profile (iPhone Contacts style) ---
 function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: (msg: string) => void }) {
   const { t } = useLang();
@@ -9713,13 +11794,14 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
       <div className="space-y-3">
         <ProfileField
           icon="🆔"
-          label="نام کاربری"
+          label="نام کاربری ورود"
           value={username}
-          isEditing={editing}
+          isEditing={editing && currentUser.isSuperAdmin === true}
           onChange={setUsername}
-          placeholder="نام کاربری"
+          placeholder="نام کاربری ورود"
           dir="ltr"
         />
+        {currentUser.isSuperAdmin !== true && <p className="text-xs px-2" style={{ color: 'rgba(255,255,255,.62)' }}>نام کاربری ورود فقط توسط مدیر ارشد اصلی قابل تغییر است.</p>}
         <ProfileField
           icon="👤"
           label="نام نمایشی"
@@ -9868,7 +11950,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     let cancelled = false;
     (async () => {
       try {
-        const response = await fetch('/api/settings/report', { headers: { ...authHeaders() } });
+        const response = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', { headers: { ...authHeaders() } });
         if (!response.ok) throw new Error('Unable to load report defaults');
         const settings = await response.json();
         if (!cancelled) {
@@ -9901,7 +11983,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
   const handleSave = async () => {
     setSaving(true);
     try {
-      const response = await fetch('/api/settings/report', {
+      const response = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ title, subtitle }),
@@ -10062,7 +12144,6 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                             {m === 'name' ? 'نام' :
                              m === 'summary' ? 'خلاصه' :
                              m === 'descriptionFa' ? 'توضیح فارسی' :
-                             m === 'materials' ? 'مواد' :
                              m === 'style' ? 'سبک' :
                              m === 'colors' ? 'رنگ‌ها' :
                              m === 'layout' ? 'چیدمان' : m}
@@ -10312,9 +12393,11 @@ const PERMISSION_LABELS: Record<string, { fa: string; en: string }> = {
   delete_shows:    { fa: 'حذف برنامه',           en: 'Delete programs' },
   manage_genres:   { fa: 'مدیریت ژانرها',        en: 'Manage genres' },
   manage_settings: { fa: 'مدیریت تنظیمات',       en: 'Manage settings' },
+  manage_ai_models: { fa: 'مدیریت مدل‌های هوش مصنوعی', en: 'Manage AI models' },
   view_activity:   { fa: 'مشاهده گزارش فعالیت',  en: 'View activity log' },
   export_reports:  { fa: 'خروجی گزارش',          en: 'Export reports' },
   view_user_phone: { fa: 'مشاهده شماره همراه کاربران', en: 'View users’ phone numbers' },
+  view_user_details: { fa: 'مشاهده اطلاعات کامل کاربران', en: 'View full user profiles' },
 };
 
 function PermissionsPanel({ user, currentUser, onSaved }: {
@@ -10348,7 +12431,7 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
   // Managers may explicitly restrict an admin account; manager and super-admin roles stay fixed.
   const isSuper = user.isSuperAdmin;
   const canEditAdminPermissions = currentUser.role === 'manager' && user.role === 'admin' && !isSuper;
-  const isRoleFixed = user.role !== 'viewer' && !canEditAdminPermissions;
+  const isRoleFixed = user.role === 'viewer' || !canEditAdminPermissions;
 
   return (
     <div className="p-3 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)' }}>
@@ -10356,15 +12439,12 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
         {lang === 'fa' ? 'اختیارات دسترسی' : 'Permissions'}
         {isSuper && <span className="mr-2 text-[10px]" style={{ color: '#10b981' }}>({lang === 'fa' ? 'مدیر اصلی — همه اختیارات' : 'Super admin — all permissions'})</span>}
       </div>
-      {isRoleFixed && !isSuper && (
-        <div className="text-xs mb-2" style={{ color: 'rgba(244,255,255,0.65)' }}>
-          {lang === 'fa' ? 'دسترسی این نقش به‌صورت ثابت و بر اساس سطح نقش تعیین می‌شود.' : 'Permissions are fixed by this role.'}
-        </div>
-      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {Object.keys(PERMISSION_LABELS).filter(perm => canEditAdminPermissions || (user.role === 'viewer' && perm === 'export_reports')).map(perm => {
+        {Object.keys(PERMISSION_LABELS).filter(perm => (canEditAdminPermissions && perm !== 'view_user_phone') || (user.role === 'viewer' && perm === 'export_reports')).map(perm => {
           const label = lang === 'fa' ? PERMISSION_LABELS[perm].fa : PERMISSION_LABELS[perm].en;
-          const checked = isSuper || (isRoleFixed ? (user.role === 'admin' || user.role === 'manager') : perms.has(perm));
+          const checked = isSuper || (isRoleFixed
+            ? (user.role === 'admin' || user.role === 'manager' || (user.role === 'viewer' && perm === 'export_reports'))
+            : perms.has(perm));
           return (
             <label
               key={perm}
@@ -10389,7 +12469,7 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
           );
         })}
       </div>
-      {!isSuper && (
+      {!isSuper && !isRoleFixed && (
         <button
           onClick={handleSave}
           disabled={saving}
@@ -10416,6 +12496,11 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
   const [newUser, setNewUser] = useState({ username: '', password: '', role: 'viewer', name: '', jobTitle: '', deputy: '', phone: '' });
   const [creating, setCreating] = useState(false);
   const [showPw, setShowPw] = useState(false);
+  const [resetPasswordResult, setResetPasswordResult] = useState<{ username: string; password: string } | null>(null);
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('all');
+  const [userPage, setUserPage] = useState(0);
+  const userPageSize = 10;
 
   const load = async () => {
     setLoading(true);
@@ -10526,20 +12611,48 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
     if (nextPassword === null) return;
     if (nextPassword.length < 8) { showToast('رمز عبور باید حداقل ۸ نویسه باشد'); return; }
     if (!window.confirm(`رمز عبور کاربر «${u.username}» بازنشانی شود؟ نشست‌های فعال او باطل خواهند شد.`)) return;
-    try { await api.updateUser(u.id, { newPassword: nextPassword }); showToast(`رمز عبور «${u.username}» بازنشانی شد`); }
-    catch (e: any) { showToast(e?.message || 'بازنشانی رمز عبور ناموفق بود'); }
+    try {
+      await api.updateUser(u.id, { newPassword: nextPassword });
+      // Keep the new password in component memory only. Browsers can suppress
+      // prompt() calls made after an awaited request, so render an in-app modal.
+      setResetPasswordResult({ username: u.username, password: nextPassword });
+      showToast(`رمز عبور «${u.username}» با موفقیت بازنشانی شد`);
+    } catch (e: any) { showToast(e?.message || 'بازنشانی رمز عبور ناموفق بود'); }
   };
 
+  // The protected owner is always a manager, even if a stale/raw profile still carries role=admin.
+  const canManagePrivilegedRoles = currentUser.role === 'manager' || currentUser.isSuperAdmin;
   const roleLabel: Record<string, string> = { admin: 'ادمین', manager: 'مدیر', viewer: 'کاربر مشاهده‌گر' };
+  const filteredUsers = useMemo(() => {
+    const query = userSearch.trim().toLocaleLowerCase();
+    return users.filter((u) => {
+      const matchesRole = userRoleFilter === 'all' || u.role === userRoleFilter;
+      const haystack = [u.name, u.username, u.phone, u.jobTitle, u.deputy].filter(Boolean).join(' ').toLocaleLowerCase();
+      return matchesRole && (!query || haystack.includes(query));
+    });
+  }, [users, userSearch, userRoleFilter]);
+  const userPageCount = Math.max(1, Math.ceil(filteredUsers.length / userPageSize));
+  const visibleUsers = filteredUsers.slice(userPage * userPageSize, (userPage + 1) * userPageSize);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div>
-        <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>👥 مدیریت کاربران</h3>
+        <h3 className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>
+          {currentUser.role === 'manager' ? '👑 پنل مدیریت کاربران و اطلاعات حساب‌ها' : '👥 مدیریت کاربران'}
+        </h3>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          افزودن، حذف یا تغییر نقش کاربران سیستم. نقش‌ها: ادمین و مدیر (دسترسی مدیریتی متناسب با نقش)، کاربر مشاهده‌گر (فقط امکانات مجاز مشاهده).
+          افزودن، حذف یا تغییر نقش کاربران سیستم. مدیر می‌تواند اطلاعات کامل پروفایل همه کاربران را ببیند و تعیین کند کدام ادمین اجازه مشاهده این اطلاعات را داشته باشد.
         </p>
       </div>
+      {currentUser.role === 'manager' && (
+        <div className="p-4 rounded-xl" style={{ background: 'rgba(16,185,129,0.10)', border: '1px solid rgba(110,231,183,0.25)' }}>
+          <div className="font-bold text-sm mb-1" style={{ color: '#a7f3d0' }}>🔐 کنترل محرمانگی اطلاعات کاربران</div>
+          <p className="text-xs leading-7" style={{ color: 'rgba(244,255,255,0.82)' }}>
+            مدیر اصلی به همه بخش‌ها، تنظیمات و اطلاعات غیرمحرمانه حساب‌ها دسترسی کامل دارد و اختیارش به مجوزهای ذخیره‌شده وابسته نیست. اطلاعات کامل کاربران به‌صورت پیش‌فرض برای مدیر قابل مشاهده است؛ برای هر ادمین می‌توانی از بخش «اختیارات دسترسی» گزینه «مشاهده اطلاعات کامل کاربران» را جداگانه فعال یا غیرفعال کنی.
+            رمز عبور اصلی کاربران به‌صورت هش‌شده ذخیره می‌شود و قابل مشاهده نیست؛ در صورت نیاز فقط می‌توانی آن را بازنشانی کنی.
+          </p>
+        </div>
+      )}
 
       {/* Add new user form */}
       <div
@@ -10710,7 +12823,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
       <div>
         <div className="flex items-center justify-between gap-3 mb-2">
           <h4 className="font-bold text-sm" style={{ color: '#f0fdf4' }}>
-            کاربران فعلی ({users.length.toLocaleString('fa-IR')})
+            کاربران ({filteredUsers.length.toLocaleString('fa-IR')} از {users.length.toLocaleString('fa-IR')})
           </h4>
           <button
             type="button"
@@ -10723,6 +12836,14 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
             {loading ? 'در حال دریافت…' : '↻ به‌روزرسانی'}
           </button>
         </div>
+        {!loading && !error && (
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_180px] gap-2 mb-3">
+            <input value={userSearch} onChange={(e) => { setUserSearch(e.target.value); setUserPage(0); }} placeholder="جست‌وجو بر اساس نام، نام کاربری، تلفن یا سمت…" aria-label="جست‌وجوی کاربران" className="w-full rounded-lg px-3 py-2 text-sm" style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.18)', color: '#f0fdf4', outline: 'none' }} />
+            <select value={userRoleFilter} onChange={(e) => { setUserRoleFilter(e.target.value); setUserPage(0); }} aria-label="فیلتر نقش کاربران" className="rounded-lg px-3 py-2 text-sm" style={{ background: '#123526', border: '1px solid rgba(255,255,255,0.18)', color: '#f0fdf4' }}>
+              <option value="all">همه نقش‌ها</option><option value="manager">مدیر</option><option value="admin">ادمین</option><option value="viewer">کاربر مشاهده‌گر</option>
+            </select>
+          </div>
+        )}
         {loading && (
           <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>در حال بارگذاری...</div>
         )}
@@ -10733,10 +12854,10 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
         )}
         {!loading && !error && (
           <div className="space-y-2">
-            {users.map((u) => (
+            {visibleUsers.map((u) => (
               <div
                 key={u.id}
-                className="p-3 rounded-xl flex items-center gap-3 flex-wrap"
+                className="p-4 rounded-xl flex items-start gap-4 flex-wrap"
                 style={{ background: u.isActive === false ? 'rgba(107, 143, 122, 0.08)' : 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.15)', opacity: u.isActive === false ? 0.6 : 1 }}
               >
                 <div
@@ -10749,8 +12870,8 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                 >
                   {u.avatar ? <img src={u.avatar} alt={u.name || u.username} className="w-full h-full object-cover" /> : (u.name || u.username).charAt(0).toUpperCase()}
                 </div>
-                <div className="flex-1 min-w-0">
-                  <div className="font-bold text-sm flex items-center gap-2" style={{ color: '#f0fdf4' }} title={u.username}>
+                <div className="flex-1 min-w-[260px]">
+                  <div className="font-bold text-base leading-7 flex flex-wrap items-center gap-2" style={{ color: '#f0fdf4' }} title={u.username}>
                     {u.name || u.username}
                     {u.isSuperAdmin && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold" style={{ background: 'rgba(16, 185, 129, 0.25)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.4)' }}>👑 مدیر اصلی</span>
@@ -10763,8 +12884,16 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     )}
                   </div>
                   <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.7)' }} dir="ltr">@{u.username}</div>
-                  <div className="text-[10px] mt-1" style={{ color: 'rgba(244, 255, 255, 0.48)' }}>
-                    آخرین ورود: {u.lastSeen ? new Date(u.lastSeen * 1000).toLocaleString('fa-IR') : 'ثبت نشده'}
+                  <div className="text-sm mt-2 leading-7 flex flex-wrap gap-x-4 gap-y-2" style={{ color: 'rgba(244, 255, 255, 0.78)' }}>
+                    {u.phone ? <span dir="ltr">📱 {u.phone}</span> : <span style={{ color: 'rgba(255,255,255,0.42)' }}>شماره تماس ثبت نشده</span>}
+                    {u.jobTitle ? <span>💼 {u.jobTitle}</span> : null}
+                    {u.deputy ? <span>🏢 {u.deputy}</span> : null}
+                  </div>
+                  <div className="text-xs mt-2 leading-6 flex flex-wrap gap-x-4 gap-y-1.5" style={{ color: 'rgba(244, 255, 255, 0.62)' }}>
+                    <span>آخرین ورود: {u.lastSeen ? new Date(u.lastSeen * 1000).toLocaleString('fa-IR') : 'ثبت نشده'}</span>
+                    <span>ایجاد حساب: {u.createdAt ? new Date(u.createdAt * 1000).toLocaleDateString('fa-IR') : 'نامشخص'}</span>
+                    <span style={{ color: 'rgba(244,255,255,0.62)' }}>رمز قبلی قابل بازیابی نیست؛ رمز جدید پس از بازنشانی نمایش داده می‌شود</span>
+                    <span style={{ color: u.online ? '#6ee7b7' : 'rgba(244,255,255,0.45)' }}>{u.online ? '● آنلاین' : '○ آفلاین'}</span>
                   </div>
                   {u.permissions && u.permissions.length > 0 && u.role === 'admin' && !u.isSuperAdmin && (
                     <div className="text-[10px] mt-1" style={{ color: 'rgba(244, 255, 255, 0.5)' }}>
@@ -10772,11 +12901,11 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     </div>
                   )}
                 </div>
-                {/* Role selector — disabled for super admin */}
+                {/* Role selector — manager can repeatedly change every non-super-admin account; admins cannot alter admin/manager roles. */}
                 <select
                   value={u.role}
                   onChange={(e) => handleChangeRole(u, e.target.value)}
-                  disabled={u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)}
+                  disabled={u.id === currentUser.id || u.isSuperAdmin || (!canManagePrivilegedRoles && currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))}
                   style={{
                     background: 'rgba(255, 255, 255, 0.1)',
                     border: '1px solid rgba(255, 255, 255, 0.25)',
@@ -10786,13 +12915,13 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     color: '#f0fdf4',
                     outline: 'none',
                     fontFamily: 'inherit',
-                    cursor: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)) ? 'not-allowed' : 'pointer',
-                    opacity: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)) ? 0.6 : 1,
+                    cursor: (u.id === currentUser.id || u.isSuperAdmin || (!canManagePrivilegedRoles && currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))) ? 'not-allowed' : 'pointer',
+                    opacity: (u.id === currentUser.id || u.isSuperAdmin || (!canManagePrivilegedRoles && currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))) ? 0.6 : 1,
                   }}
-                  title={u.isSuperAdmin ? t('settings.users.cannotChangeSuper') : u.id === currentUser.id ? 'نمی‌توانید نقش خودتان را تغییر دهید' : 'تغییر نقش'}
+                  title={u.isSuperAdmin ? t('settings.users.cannotChangeSuper') : u.id === currentUser.id ? 'نمی‌توانید نقش خودتان را تغییر دهید' : (!canManagePrivilegedRoles && currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin')) ? 'تغییر نقش ادمین و مدیر فقط در اختیار مدیر است' : 'تغییر نقش'}
                 >
                   <option value="viewer" style={{ background: '#0a1f14', color: '#f0fdf4' }}>بیننده</option>
-                  {(currentUser.role === 'admin' || currentUser.isSuperAdmin) && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>}
+                  {canManagePrivilegedRoles && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>}
                   <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین</option>
                 </select>
                 {/* Suspend/Activate button — only for admins, not for super admin or self */}
@@ -10819,9 +12948,9 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     )}
                   </button>
                 )}
-                {(currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin) && u.id !== currentUser.id && !u.isSuperAdmin && !(currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) && !(currentUser.role === 'manager' && u.role === 'manager') && (
+                {(currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin) && u.id !== currentUser.id && !u.isSuperAdmin && !(currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) && (
                   <button onClick={() => handleResetPassword(u)} className="px-2.5 py-2 rounded-lg text-xs font-bold flex-shrink-0" style={{ color: '#fcd34d', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)' }}>
-                    🔑 بازنشانی رمز
+                    🔑 تنظیم رمز جدید
                   </button>
                 )}
                 {/* Delete button — disabled for super admin, self, and protected manager accounts */}
@@ -10870,9 +12999,30 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
               )}
               </div>
             ))}
+            {filteredUsers.length === 0 && <div className="p-4 rounded-xl text-center text-sm" style={{ background: 'rgba(255,255,255,0.05)', color: 'rgba(244,255,255,0.7)' }}>کاربری با این مشخصات پیدا نشد.</div>}
+          </div>
+        )}
+        {!loading && !error && filteredUsers.length > userPageSize && (
+          <div className="flex items-center justify-between gap-3 mt-3 text-xs" style={{ color: 'rgba(244,255,255,0.75)' }}>
+            <span>{`نمایش ${(userPage * userPageSize + 1).toLocaleString('fa-IR')} تا ${Math.min((userPage + 1) * userPageSize, filteredUsers.length).toLocaleString('fa-IR')} از ${filteredUsers.length.toLocaleString('fa-IR')}`}</span>
+            <div className="flex items-center gap-2"><button type="button" disabled={userPage === 0} onClick={() => setUserPage((p) => Math.max(0, p - 1))} className="px-3 py-2 rounded-lg" style={{ background: 'rgba(16,185,129,0.14)', color: '#a7f3d0', opacity: userPage === 0 ? 0.4 : 1 }}>قبلی</button><span>{(userPage + 1).toLocaleString('fa-IR')} / {userPageCount.toLocaleString('fa-IR')}</span><button type="button" disabled={userPage >= userPageCount - 1} onClick={() => setUserPage((p) => Math.min(userPageCount - 1, p + 1))} className="px-3 py-2 rounded-lg" style={{ background: 'rgba(16,185,129,0.14)', color: '#a7f3d0', opacity: userPage >= userPageCount - 1 ? 0.4 : 1 }}>بعدی</button></div>
           </div>
         )}
       </div>
+      {resetPasswordResult && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)' }} role="dialog" aria-modal="true" aria-label="رمز جدید کاربر">
+          <div className="w-full max-w-md rounded-2xl p-5" style={{ background: 'linear-gradient(145deg, #073f3b, #064e3b)', border: '1px solid rgba(167,243,208,0.35)', boxShadow: '0 24px 80px rgba(0,0,0,0.4)' }}>
+            <h3 className="text-lg font-bold mb-2" style={{ color: '#f0fdf4' }}>رمز جدید آماده است</h3>
+            <p className="text-sm mb-3" style={{ color: 'rgba(244,255,255,0.78)' }}>رمز حساب «{resetPasswordResult.username}» فقط برای همین نوبت نمایش داده می‌شود. آن را کپی و در اختیار کاربر قرار بده.</p>
+            <input type="text" readOnly value={resetPasswordResult.password} onFocus={(event) => event.currentTarget.select()} dir="ltr" className="w-full rounded-xl px-3 py-3 mb-3 font-mono text-base" style={{ background: 'rgba(0,0,0,0.24)', border: '1px solid rgba(167,243,208,0.28)', color: '#fff', textAlign: 'left', userSelect: 'all' }} aria-label="رمز جدید" />
+            <div className="flex gap-2">
+              <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(resetPasswordResult.password); showToast('رمز جدید کپی شد'); } catch { showToast('رمز را انتخاب کن و با Ctrl+C کپی کن'); } }} className="flex-1 rounded-xl px-4 py-2.5 font-bold" style={{ background: '#a7f3d0', color: '#064e3b' }}>کپی رمز</button>
+              <button type="button" onClick={() => setResetPasswordResult(null)} className="rounded-xl px-4 py-2.5 font-bold" style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.18)', color: '#f0fdf4' }}>بستن</button>
+            </div>
+            <p className="text-xs mt-3" style={{ color: 'rgba(244,255,255,0.62)' }}>این رمز در پایگاه داده یا سابقهٔ برنامه ذخیره نمی‌شود.</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -10882,11 +13032,12 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
   const { t } = useLang();
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activityQuery, setActivityQuery] = useState('');
 
   const load = async () => {
     setLoading(true);
     try {
-      const data = await api.getActivity(100);
+      const data = await api.getActivity(200);
       setLogs(data);
     } catch {
       // Non-admin users may not have access to the activity log.
@@ -10896,6 +13047,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     }
   };
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize the activity panel from the API.
   useEffect(() => { void load(); }, []);
 
   const actionLabels: Record<string, string> = {
@@ -10907,12 +13059,20 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     login: 'ورود موفق',
     logout: 'خروج از سامانه',
     profile_updated: 'به‌روزرسانی پروفایل',
+    change_password: 'تغییر رمز عبور',
+    restore_show_field: 'بازیابی یک فیلد برنامه',
     view_show: 'مشاهده برنامه',
     open_show_details: 'مشاهده جزئیات برنامه',
     export_pdf: 'دریافت گزارش PDF',
     export_excel: 'دریافت گزارش Excel',
     publish_show: 'انتشار برنامه',
   };
+
+  const filteredLogs = logs.filter((log) => {
+    const haystack = [log.user_name, log.username, log.user_role, log.action, log.details, log.target_type, log.target_id]
+      .map(value => String(value ?? '')).join(' ').toLocaleLowerCase();
+    return haystack.includes(activityQuery.trim().toLocaleLowerCase());
+  });
 
   const formatTime = (ts: number) => {
     if (!ts) return '';
@@ -10936,23 +13096,31 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
           </button>
         </div>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          تاریخچه ورود و خروج، مشاهده برنامه‌ها، دریافت گزارش، انتشار و تغییر اطلاعات کاربران.
+          تاریخچه ورود و خروج، مشاهده برنامه‌ها، دریافت گزارش، انتشار و تغییر اطلاعات کاربران؛ حداکثر ۲۰۰ رویداد اخیر.
         </p>
+        <input
+          type="search"
+          value={activityQuery}
+          onChange={(e) => setActivityQuery(e.target.value)}
+          placeholder="جست‌وجو در نام کاربر، عملیات، جزئیات یا شناسه هدف…"
+          className="mt-3 w-full rounded-xl px-3 py-2 text-sm"
+          style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#f0fdf4', outline: 'none' }}
+        />
       </div>
 
       {loading && (
         <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>در حال بارگذاری...</div>
       )}
 
-      {!loading && logs.length === 0 && (
+      {!loading && filteredLogs.length === 0 && (
         <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.5)' }}>
-          هیچ فعالیتی ثبت نشده است.
+          {logs.length === 0 ? 'هیچ فعالیتی ثبت نشده است.' : 'فعالیتی با این عبارت پیدا نشد.'}
         </div>
       )}
 
-      {!loading && logs.length > 0 && (
+      {!loading && filteredLogs.length > 0 && (
         <div className="space-y-2 max-h-96 overflow-y-auto" style={{ scrollbarWidth: 'thin' }}>
-          {logs.map((log) => (
+          {filteredLogs.map((log) => (
             <div
               key={log.id}
               className="p-3 rounded-xl flex items-start gap-3"

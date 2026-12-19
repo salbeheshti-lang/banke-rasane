@@ -417,16 +417,38 @@ export interface EdgeImageResult {
  * Returns the raw image bytes + MIME type. Throws a tagged Error on failure
  * (caller maps to the appropriate HTTP status).
  */
+/**
+ * Normalize common copy/paste forms of public image URLs. Browsers and image
+ * hosts sometimes expose a bare hostname (for example www.example.com/a.jpg)
+ * or a protocol-relative URL (//cdn.example.com/a.jpg). URL() rejects both
+ * unless a scheme is supplied, so add HTTPS only for an unambiguous hostname.
+ */
+function parsePastedWebUrl(raw: string): URL | null {
+  let value = raw.trim();
+  if (!value) return null;
+  // Remove a single pair of angle brackets used by copied Markdown/link text.
+  if (value.startsWith('<') && value.endsWith('>')) value = value.slice(1, -1).trim();
+  if (value.startsWith('//')) value = 'https:' + value;
+  else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+    const bareHost = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i;
+    if (!bareHost.test(value)) return null;
+    value = 'https://' + value;
+  }
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult> {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
     throw Object.assign(new Error('لینک تصویر الزامی است'), { statusCode: 400 });
   }
 
-  let pageUrl: URL;
-  try {
-    pageUrl = new URL(rawUrl.trim());
-  } catch {
-    throw Object.assign(new Error('لینک تصویر یا صفحهٔ وب معتبر نیست'), { statusCode: 400 });
+  const pageUrl = parsePastedWebUrl(rawUrl);
+  if (!pageUrl) {
+    throw Object.assign(new Error('لینک تصویر یا صفحهٔ وب معتبر نیست؛ نشانی کامل تصویر را وارد کنید.'), { statusCode: 400 });
   }
   // Accept pasted HTTP links by upgrading to HTTPS before any network request.
   // We intentionally never fetch plaintext HTTP, preserving the transport guard.

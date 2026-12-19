@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import ZAI from 'z-ai-web-dev-sdk';
 import { gatePermissionAny, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
-import { fixZwnj } from '@/lib/persian-text';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 export const runtime = 'nodejs';
@@ -37,13 +35,14 @@ export const runtime = 'nodejs';
 //      `warnings` + `serviceError`.
 
 interface TranslateRequest {
-  fields: Record<string, string>;
+  fields?: Record<string, string>;
+  authorizeOnly?: boolean;
 }
 
 // Fields that should NEVER be translated (URLs, IDs).
 const PRESERVED_FIELDS = new Set([
   'youtube', 'imdb', 'wikipedia', 'socialPost', 'num', 'source', 'images',
-  'videos', 'tags', 'isFilm', 'imageSource', 'country',
+  'videos', 'tags', 'isFilm', 'imageSource', 'country', 'category', 'format',
 ]);
 
 // The original title is preserved by convention — the user explicitly said
@@ -62,100 +61,6 @@ const MAX_TOTAL_BYTES = 100 * 1024; // 100 KB (in UTF-8 bytes, not chars)
 //   Arabic Supplement: U+0750–U+077F
 //   Arabic Presentation Forms-B: U+FE70–U+FEFF
 const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
-
-/**
- * Single LLM call: send all fields as one JSON object, ask for JSON back.
- * Returns the parsed map, or null when the LLM is unavailable / returned
- * something unparseable. Never throws.
- */
-async function translateWithLlm(toTranslate: Record<string, string>): Promise<Record<string, string> | null> {
-  try {
-    const zai = await ZAI.create();
-    const fieldsJson = JSON.stringify(toTranslate, null, 2);
-    const completion = await zai.chat.completions.create({
-      messages: [
-        {
-          role: 'assistant',
-          content: [
-            'You are a professional translator for a Persian-language TV-program archive (بانک رسانه).',
-            'You will receive a JSON object whose values are text in various languages (English, Japanese, Arabic, Turkish, French, German…).',
-            'Translate each value into fluent, natural Persian (فارسی).',
-            '',
-            'Rules:',
-            '1. Preserve all proper nouns (person names, network names, brand names) in their original form.',
-            '2. Preserve all URLs (http://, https://) exactly as-is.',
-            '3. Preserve numbers (years, episode counts, ratings) as-is.',
-            '4. If a value is already in Persian, return it unchanged.',
-            '5. If a value is empty or whitespace-only, return an empty string.',
-            '6. Use correct Persian orthography with the ZERO WIDTH NON-JOINER (نیم‌فاصله): «می‌شود»، «برنامه‌ای»، «تخته‌سیاه»، «گفت‌وگویی» — never «میشود»، «برنامهای»، «تختهسیاه».',
-            '7. Use Persian digits sparingly — keep source digits as they are.',
-            '',
-            'CRITICAL: Respond with ONLY a valid JSON object — no markdown, no code fences, no commentary.',
-            'The JSON object must have the EXACT same keys as the input, with translated values.',
-            'Example input: {"summary": "Hello world"}',
-            'Example output: {"summary": "سلام دنیا"}',
-          ].join('\n'),
-        },
-        {
-          role: 'user',
-          content: fieldsJson,
-        },
-      ],
-      thinking: { type: 'disabled' },
-    });
-
-    const raw = completion.choices[0]?.message?.content?.trim() || '';
-    if (!raw) return null;
-
-    // Strip markdown code fences wherever they appear (the model sometimes
-    // emits only a trailing ``` or wraps the JSON with ```json … ```).
-    const cleaned = raw
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/```\s*$/,'')
-      .trim();
-    // Some models prepend prose. Fall back to the outermost {...} span.
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    const candidate = start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned;
-
-    const parsed = JSON.parse(candidate) as Record<string, unknown>;
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-    const out: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === 'string') out[key] = value;
-    }
-    return out;
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.warn('[translate] LLM engine unavailable, falling back to MyMemory:', msg);
-    return null;
-  }
-}
-
-/**
- * Free per-field fallback (MyMemory). Its anonymous quota is per-IP and
- * limited — treat every failure as a real failure (the caller reports it).
- */
-async function translateWithMyMemory(key: string, value: string): Promise<string | null> {
-  try {
-    const params = new URLSearchParams({ q: value, langpair: 'autodetect|fa' });
-    const response = await fetch(
-      `https://api.mymemory.translated.net/get?${params.toString()}`,
-      { signal: AbortSignal.timeout(12000), headers: { Accept: 'application/json' } }
-    );
-    if (!response.ok) return null;
-    const payload = await response.json() as {
-      responseStatus?: number;
-      responseData?: { translatedText?: string };
-    };
-    const translated = payload.responseData?.translatedText?.trim() || '';
-    if (payload.responseStatus !== 200 || !translated || !PERSIAN_RE.test(translated)) return null;
-    // MyMemory output frequently mangles نیم‌فاصله — repair before returning.
-    return fixZwnj(translated);
-  } catch {
-    return null;
-  }
-}
 
 export async function POST(request: NextRequest) {
   // --- 1. Authentication + permission ---
@@ -207,6 +112,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'JSON نامعتبر' }, { status: 400 });
     }
 
+    if (body.authorizeOnly === true) {
+      return NextResponse.json({ authorized: true }, { headers: { 'Cache-Control': 'no-store, private' } });
+    }
+
     const fields = body?.fields || {};
     if (typeof fields !== 'object' || Array.isArray(fields)) {
       return NextResponse.json({ error: 'fields باید یک object باشد' }, { status: 400 });
@@ -253,13 +162,8 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // --- 5. Primary engine + per-field provider recovery ---
-    const pipeline = await translateFieldsWithFallback(
-      toTranslate,
-      translateWithLlm,
-      translateWithMyMemory,
-      translateWithGoogle,
-    );
+    // --- 5. Google Translate only; no alternate provider is permitted ---
+    const pipeline = await translateFieldsWithFallback(toTranslate, async () => null, async () => null, translateWithGoogle);
     Object.assign(translations, pipeline.translations);
     warnings.push(...pipeline.warnings);
 

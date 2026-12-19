@@ -30,7 +30,14 @@ assert.equal(doc.content[0].pageBreak, 'after', 'The dedicated cover must end wi
 const coverStack = doc.content[0].stack;
 assert.ok(coverStack.filter((item) => item && item.image).length >= 2, 'The cover must contain both official logos');
 const header = doc.header();
-assert.ok(header.columns.filter((item) => item && item.image).length >= 2, 'Every running page header must contain both official logos');
+const headerLogos = header.columns.filter((item) => item && Array.isArray(item.stack) && item.stack.some((child) => child && child.image));
+assert.equal(headerLogos.length, 2, 'Every running page header must contain both official logos');
+assert.deepEqual(headerLogos.map((item) => item.width), [32, 32], 'Both running-header logos must occupy equal-width, symmetric cells');
+assert.deepEqual(headerLogos.map((item) => item.stack.find((child) => child && child.image).height), [18, 18], 'Both running-header logos must use the same rendered height');
+const infoPageLogoRow = doc.content[2];
+assert.equal(infoPageLogoRow.columns.length, 2, 'The report info page must show exactly two official logos');
+assert.deepEqual(infoPageLogoRow.columns.map((item) => item.width), ['*', '*'], 'The report info page must place logos in equal-width columns');
+assert.deepEqual(infoPageLogoRow.columns.map((item) => item.stack[0].height), [44, 44], 'The report info page logos must have equal height without distortion');
 assert.ok(JSON.stringify(header).includes('مانیتورینگ مرکز طرح و برنامه سیما'), 'Every running page header must identify the organization by its exact official name');
 const serialized = JSON.stringify(doc);
 assert.ok(serialized.includes('تاک‌شوی تخصصی و سبک زندگی'), 'The category must remain readable after number cleanup');

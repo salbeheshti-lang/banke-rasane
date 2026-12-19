@@ -19,6 +19,7 @@
 import type { NextRequest } from 'next/server';
 import { resolveReportDate, formatJalaliFull } from './jalali-date';
 import { faDigits, faNum, fixZwnj, normalizePersianDisplay } from './persian-text';
+import { cleanReportCategory } from './report-category';
 import { applyRtlDigitFixToDoc } from './pdf-rtl-digits';
 
 export interface PdfShowRow {
@@ -70,7 +71,7 @@ const text = (value: unknown, fallback = '—') =>
 
 // Persian, Arabic-Indic and Latin numbering are all used in imported genres.
 function cleanCategory(value: unknown): string {
-  return text(value, 'سایر').replace(/^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u, '');
+  return cleanReportCategory(text(value, 'سایر'), 'سایر');
 }
 
 function base64ToUint8(base64: string): Uint8Array {
@@ -117,7 +118,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
 
   // ── Running header on EVERY page except the dedicated cover.
   const headerColumns: any[] = [];
-  if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 26, alignment: 'right', margin: [0, 0, 0, 0] });
+  if (appLogoDataUrl) headerColumns.push({ width: 32, stack: [{ image: appLogoDataUrl, height: 18, alignment: 'center' }], alignment: 'center', margin: [0, 0, 0, 0] });
   headerColumns.push({
     width: '*',
     stack: [
@@ -126,7 +127,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
     ],
     margin: [0, 1, 0, 0],
   });
-  if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, width: 26, alignment: 'left', margin: [0, 0, 0, 0] });
+  if (organizationLogoDataUrl) headerColumns.push({ width: 32, stack: [{ image: organizationLogoDataUrl, height: 18, alignment: 'center' }], alignment: 'center', margin: [0, 0, 0, 0] });
 
   return {
     pageSize: 'A4',
@@ -141,7 +142,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
     },
     // Keep both official logos in the running header on EVERY page,
     // including the cover; the cover also carries the larger logo lockup.
-    header: () => ({ margin: [32, 8, 32, 4], columns: headerColumns, columnGap: 8 }),
+    header: () => ({ margin: [32, 8, 32, 4], columns: headerColumns, columnGap: 10 }),
     footer: (page: number, pages: number) => {
       if (page === 1) return null;
       return {
@@ -200,10 +201,10 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
       },
       ...((appLogoDataUrl || organizationLogoDataUrl) ? [{
         columns: [
-          ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [72, 72], alignment: 'right' }] : []),
-          ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [72, 72], alignment: 'left' }] : []),
+          ...(appLogoDataUrl ? [{ width: '*', stack: [{ image: appLogoDataUrl, height: 44, alignment: 'center' }], alignment: 'center' }] : []),
+          ...(organizationLogoDataUrl ? [{ width: '*', stack: [{ image: organizationLogoDataUrl, height: 44, alignment: 'center' }], alignment: 'center' }] : []),
         ],
-        columnGap: 18,
+        columnGap: 24,
         alignment: 'center',
         margin: [0, 8, 0, 12],
       }] : []),
@@ -274,8 +275,6 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
           ['یوتیوب', text(show.youtube, '')],
           ['IMDb', text(show.imdb, '')],
           ['ویکی‌پدیا', text(show.wikipedia, '')],
-          ['فیلم', show.isFilm ? 'بله' : 'خیر'],
-          ['در ژانر دکور', show.decorIncluded === undefined ? 'نامشخص' : show.decorIncluded ? 'بله' : 'خیر'],
         ] as Array<[string, string]>).filter(([, value]) => value.trim() !== '');
         const summary = normalizePersianDisplay(show.summary || '').trim();
         const description = normalizePersianDisplay(show.descriptionFa || '').trim();

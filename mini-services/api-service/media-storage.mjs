@@ -1,9 +1,10 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
+import { createBackblazeB2Storage } from './backblaze-b2-storage.mjs';
 
 export const MEDIA_STORAGE_LIMIT_BYTES = 100 * 1024 * 1024 * 1024;
-export const MEDIA_STORAGE_CATEGORIES = Object.freeze(['images', 'videos', 'pdf', 'documents', 'backups', 'temp']);
+export const MEDIA_STORAGE_CATEGORIES = Object.freeze(['images', 'videos', 'social-videos', 'pdf', 'documents', 'backups', 'temp']);
 
 const MIME_EXTENSIONS = new Map([
   ['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/webp', 'webp'], ['image/gif', 'gif'], ['image/avif', 'avif'],
@@ -18,6 +19,7 @@ const MIME_EXTENSIONS = new Map([
 const CATEGORY_MAX_BYTES = Object.freeze({
   images: 50 * 1024 * 1024,
   videos: 200 * 1024 * 1024,
+  'social-videos': 12 * 1024 * 1024,
   pdf: 100 * 1024 * 1024,
   documents: 200 * 1024 * 1024,
   backups: 10 * 1024 * 1024 * 1024,
@@ -148,7 +150,7 @@ export function createMediaStorage(options = {}) {
     return null;
   }
 
-  async function store(category, input, mimeType) {
+  async function store(category, input, mimeType, options = {}) {
     if (!MEDIA_STORAGE_CATEGORIES.includes(category) || category === 'temp') {
       return { ok: false, status: 400, error: 'Invalid media category' };
     }
@@ -175,7 +177,9 @@ export function createMediaStorage(options = {}) {
       } catch {
         // Some supported filesystems do not expose statfs; the hard app quota remains enforced.
       }
-      const id = randomUUID();
+      const requestedId = String(options?.id || '');
+      if (requestedId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedId)) return { ok: false, status: 400, error: 'Invalid media id' };
+      const id = requestedId || randomUUID();
       const tempPath = path.join(canonicalRoot, 'temp', id + '.tmp');
       const targetPath = path.join(canonicalRoot, category, id + '.' + extension);
       if (!isInside(canonicalRoot, tempPath) || !isInside(canonicalRoot, targetPath)) {
@@ -189,7 +193,9 @@ export function createMediaStorage(options = {}) {
         } finally {
           await handle.close();
         }
-        await fs.rename(tempPath, targetPath);
+        // Atomic create-only link: never replace an existing media object.
+        await fs.link(tempPath, targetPath);
+        await fs.unlink(tempPath);
         const sha256 = createHash('sha256').update(buffer).digest('hex');
         const nextUsage = await scanUsage();
         return {
@@ -200,7 +206,9 @@ export function createMediaStorage(options = {}) {
         };
       } catch (error) {
         await fs.unlink(tempPath).catch(() => {});
-        await fs.unlink(targetPath).catch(() => {});
+        if (error?.code === 'EEXIST') {
+          return { ok: false, status: 409, error: 'Media object already exists; overwrite is disabled' };
+        }
         throw error;
       }
     });
@@ -278,4 +286,28 @@ export function createMediaStorage(options = {}) {
   return { root, limitBytes, init, stats: scanUsage, store, get, getInfo, readRange, manifest, remove };
 }
 
-export const mediaStorage = createMediaStorage();
+const B2_REQUIRED_ENV = Object.freeze([
+  'B2_ENDPOINT',
+  'B2_BUCKET',
+  'B2_REGION',
+  'B2_KEY_ID',
+  'B2_APPLICATION_KEY',
+]);
+
+// Local storage remains the explicit default when no B2 setting is supplied.
+// A partial B2 configuration is an error: silently falling back to local disk
+// could split the archive across ephemeral and durable storage without warning.
+export function resolveMediaStorageProvider(env = process.env) {
+  const configured = B2_REQUIRED_ENV.filter(key => String(env[key] || '').trim());
+  if (configured.length === 0) return 'local';
+  const missing = B2_REQUIRED_ENV.filter(key => !String(env[key] || '').trim());
+  if (missing.length) {
+    throw new Error('Incomplete Backblaze B2 configuration. Missing: ' + missing.join(', '));
+  }
+  return 'b2';
+}
+
+export const mediaStorage = resolveMediaStorageProvider() === 'b2'
+  ? createBackblazeB2Storage()
+  : createMediaStorage();
+

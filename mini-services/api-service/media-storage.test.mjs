@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createMediaStorage } from './media-storage.mjs';
+import { createMediaStorage, resolveMediaStorageProvider } from './media-storage.mjs';
 
 test('stores, reads, accounts for, and deletes files inside the 100 GiB category tree', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'bankresaneh-media-'));
@@ -15,20 +15,27 @@ test('stores, reads, accounts for, and deletes files inside the 100 GiB category
     assert.equal(saved.category, 'images');
     assert.equal(saved.size, 6);
     assert.match(saved.url, /^\/api\/media\/[0-9a-f-]{36}$/);
+    const duplicate = await storage.store('images', Buffer.from('replacement'), 'image/jpeg', { id:saved.id });
+    assert.equal(duplicate.ok, false);
+    assert.equal(duplicate.status, 409);
+    assert.equal((await storage.get(saved.id)).bytes.toString(), 'poster');
+    const socialVideo = await storage.store('social-videos', Buffer.from('clip'), 'video/mp4');
+    assert.equal(socialVideo.ok, true);
+    assert.equal(socialVideo.category, 'social-videos');
     const loaded = await storage.get(saved.id);
     assert.equal(loaded.mime, 'image/jpeg');
     assert.equal(loaded.bytes.toString(), 'poster');
     const stats = await storage.stats();
-    assert.equal(stats.usedBytes, 6);
+    assert.equal(stats.usedBytes, 10);
     assert.equal(stats.byCategory.images, 6);
     assert.equal(stats.limitBytes, 32);
     const manifest = await storage.manifest();
-    assert.equal(manifest.length, 1);
+    assert.equal(manifest.length, 2);
     assert.equal(manifest[0].id, saved.id);
     assert.equal(manifest[0].sha256, saved.sha256);
     assert.equal(await storage.remove(saved.id), true);
     assert.equal(await storage.get(saved.id), null);
-    assert.equal((await storage.stats()).usedBytes, 0);
+    assert.equal((await storage.stats()).usedBytes, 4);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -77,4 +84,25 @@ test('rejects symlinked category directories that escape the storage root', asyn
     await rm(root, { recursive: true, force: true });
     await rm(outside, { recursive: true, force: true });
   }
+});
+
+test('uses local storage only when no B2 configuration is supplied', () => {
+  assert.equal(resolveMediaStorageProvider({}), 'local');
+});
+
+test('rejects partial B2 configuration instead of silently falling back to local disk', () => {
+  assert.throws(
+    () => resolveMediaStorageProvider({ B2_ENDPOINT: 'https://s3.example.com' }),
+    /B2_BUCKET, B2_REGION, B2_KEY_ID, B2_APPLICATION_KEY/
+  );
+});
+
+test('selects B2 only when all required credentials are present', () => {
+  assert.equal(resolveMediaStorageProvider({
+    B2_ENDPOINT: 'https://s3.example.com',
+    B2_BUCKET: 'bankresaneh-media',
+    B2_REGION: 'us-east-005',
+    B2_KEY_ID: 'test-key',
+    B2_APPLICATION_KEY: 'test-secret',
+  }), 'b2');
 });

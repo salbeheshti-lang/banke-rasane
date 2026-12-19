@@ -10,59 +10,62 @@ type GoogleProvider = (value: string) => Promise<string | null>;
 export interface TranslationPipelineResult {
   translations: TranslationMap;
   warnings: string[];
-  engine: 'llm' | 'mymemory' | 'google-gtx' | 'none';
+  engine: 'google-gtx' | 'none';
   serviceError: boolean;
   translatedCount: number;
 }
 
 /**
- * Accept only Persian output from the primary model. Recover each missing,
- * partial or non-Persian field independently so one bad model field cannot
- * disable translation for the rest of the form.
+ * Google Translate is the sole translation provider. The legacy callback
+ * parameters remain for compatibility but are never invoked. Pure Persian
+ * fields are preserved; mixed Persian/Latin fields still go through Google.
  */
 export async function translateFieldsWithFallback(
   fields: TranslationMap,
-  primaryProvider: PrimaryProvider,
-  myMemoryProvider: MyMemoryProvider,
+  _primaryProvider: PrimaryProvider,
+  _myMemoryProvider: MyMemoryProvider,
   googleProvider: GoogleProvider,
 ): Promise<TranslationPipelineResult> {
-  const primary = await primaryProvider(fields);
-  const output: TranslationMap = {};
+  const translations: TranslationMap = {};
   const warnings: string[] = [];
-  let usedMyMemory = false;
-  let usedGoogle = false;
   let translatedCount = 0;
+  let failedCount = 0;
+  const entries = Object.entries(fields);
 
-  for (const [key, original] of Object.entries(fields)) {
-    const candidate = typeof primary?.[key] === 'string' ? primary[key].trim() : '';
-    if (candidate && PERSIAN_RE.test(candidate)) {
-      output[key] = fixZwnj(candidate);
-      translatedCount += 1;
-      continue;
+  // Process only two fields concurrently to reduce free Google GTX rate pressure.
+  for (let offset = 0; offset < entries.length; offset += 2) {
+    const batch = entries.slice(offset, offset + 2);
+    const results = await Promise.all(batch.map(async ([key, original]) => {
+      const hasLatinText = /[A-Za-z]/.test(original);
+      const hasPersianText = PERSIAN_RE.test(original);
+      if (!original.trim() || (hasPersianText && !hasLatinText)) {
+        return { key, value: fixZwnj(original), translated: false, failed: false };
+      }
+      try {
+        const candidate = await googleProvider(original);
+        if (candidate && PERSIAN_RE.test(candidate) && candidate.trim() !== original.trim()) {
+          return { key, value: fixZwnj(candidate.trim()), translated: true, failed: false };
+        }
+      } catch {
+        // Google is the only permitted provider; do not silently switch engines.
+      }
+      return { key, value: original, translated: false, failed: true };
+    }));
+    for (const result of results) {
+      translations[result.key] = result.value;
+      if (result.translated) translatedCount += 1;
+      if (result.failed) {
+        failedCount += 1;
+        warnings.push(`field "${result.key}": Google Translate در دسترس نبود یا ترجمهٔ فارسی معتبر برنگرداند؛ متن اصلی حفظ شد.`);
+      }
     }
-
-    usedMyMemory = true;
-    let translated = await myMemoryProvider(key, original);
-    if (!translated || !PERSIAN_RE.test(translated)) {
-      translated = await googleProvider(original);
-      if (translated && PERSIAN_RE.test(translated)) usedGoogle = true;
-    }
-
-    if (!translated || !PERSIAN_RE.test(translated)) {
-      output[key] = original;
-      warnings.push(`field "${key}": هیچ‌یک از سرویس‌های ترجمه خروجی فارسی معتبر ندادند؛ متن اصلی حفظ شد`);
-      continue;
-    }
-
-    output[key] = fixZwnj(translated.trim());
-    translatedCount += 1;
   }
 
   return {
-    translations: output,
+    translations,
     warnings,
-    engine: usedGoogle ? 'google-gtx' : usedMyMemory ? 'mymemory' : translatedCount ? 'llm' : 'none',
-    serviceError: translatedCount === 0 && Object.keys(fields).length > 0,
+    engine: translatedCount > 0 ? 'google-gtx' : 'none',
+    serviceError: failedCount > 0,
     translatedCount,
   };
 }

@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { recordCentralWorkersAiUsage } from '../src/lib/central-ai-usage.ts';
+
+const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
+const quotaRoute = readFileSync(new URL('../src/app/api/central/v1/ai-usage/route.ts', import.meta.url), 'utf8');
+const providerTestRoute = readFileSync(new URL('../src/app/api/central/v1/settings/ai/test/route.ts', import.meta.url), 'utf8');
+const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+const migration = readFileSync(new URL('../migrations/0016_ai_usage_events.sql', import.meta.url), 'utf8');
+
+const writes = [];
+const db = {
+  prepare(sql) {
+    return {
+      bind(...args) {
+        return { run: async () => writes.push({ sql, args }) };
+      },
+    };
+  },
+};
+const actor = { id: 7, username: 'qa-admin', role: 'admin' };
+await recordCentralWorkersAiUsage(db, actor, '@cf/qwen/qwen3.8-27b', {
+  prompt_tokens: 1000, completion_tokens: 1000, total_tokens: 2000,
+}, 'decor-report-synthesis');
+assert.equal(writes.length, 1);
+assert.match(writes[0].sql, /INSERT INTO ai_usage_events/);
+assert.equal(writes[0].args[1], 7);
+assert.equal(writes[0].args[3], 'admin');
+assert.equal(writes[0].args[6], 1000);
+assert.equal(writes[0].args[7], 1000);
+assert.equal(writes[0].args[9], 331.818);
+
+await recordCentralWorkersAiUsage(db, actor, '@cf/qwen/qwen3.8-27b', null, 'unknown-usage');
+assert.equal(writes.length, 2);
+assert.equal(writes[1].args[9], null);
+assert.equal(writes[1].args[10], 0);
+
+await recordCentralWorkersAiUsage(db, actor, '@cf/qwen/qwen3.8-27b', {
+  prompt_tokens: 1000, total_tokens: 1000,
+}, 'partial-token-usage');
+assert.equal(writes[2].args[9], null, 'a total-token-only response must not be presented as a zero-neuron inference');
+assert.equal(writes[2].args[10], 0);
+
+assert.match(route, /recordCentralWorkersAiUsage/);
+assert.match(route, /'decor-image-review'/);
+assert.match(route, /'decor-image-classification'/);
+assert.match(route, /'decor-report-synthesis'/);
+assert.match(route, /'decor-report-synthesis-fallback'/);
+assert.match(providerTestRoute, /recordCentralWorkersAiUsage/);
+assert.match(providerTestRoute, /'ai-provider-connection-test'/);
+assert.match(quotaRoute, /user\.role !== 'manager' && user\.role !== 'admin'/);
+assert.match(quotaRoute, /FROM ai_usage_events WHERE day_utc = \?/);
+assert.match(quotaRoute, /remainingIsUpperBound/);
+assert.match(quotaRoute, /bankresaneh-workers-ai-only/, 'the endpoint must disclose its app-only measurement scope');
+assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_events/);
+assert.match(migration, /idx_ai_usage_events_day/);
+assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_meta/);
+assert.match(quotaRoute, /trackingStartedAt/);
+assert.match(quotaRoute, /estimatedRemainingFullAnalyses/);
+assert.match(quotaRoute, /unmeteredCalls === 0/, 'full-analysis estimates must be hidden when some inference usage is unmetered');
+assert.match(quotaRoute, /analysisAssumption/);
+assert.match(page, /شروع ثبت/);
+assert.match(page, /تعداد تحلیل کامل باقی‌مانده/);
+assert.match(page, /SettingsAiQuotaTab/);
+assert.match(page, /سهمیه روزانه مشترک هوش مصنوعی/);
+assert.match(page, /currentUser\.role === 'manager' \|\| currentUser\.role === 'admin'/);
+
+const failingDb = { prepare() { return { bind() { return { run: async () => { throw new Error('metering database unavailable'); } }; } }; } };
+await assert.rejects(
+  recordCentralWorkersAiUsage(failingDb, actor, '@cf/qwen/qwen3.8-27b', { prompt_tokens: 1, completion_tokens: 1 }, 'db-failure'),
+  /metering database unavailable/,
+  'successful AI results must not be silently returned when usage cannot be persisted',
+);
+
+console.log('Shared AI quota metering tests passed.');

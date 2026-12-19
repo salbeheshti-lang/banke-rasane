@@ -193,6 +193,7 @@ async function main() {
   // Next.js route auth: anonymous callers must be rejected before side effects.
   const guardedRoutes = [
     ['/api/fetch-show-info', 'POST', { url: 'not-a-url' }],
+    ['/api/smart-assistant', 'POST', { current: { name: 'Auth probe' } }],
     ['/api/translate', 'POST', { fields: {} }],
     ['/api/publish-social', 'POST', { platform: 'invalid', token: 'bad' }],
     ['/api/export-pdf', 'POST', { shows: [{ num: 1, name: 'Auth probe' }] }],
@@ -258,14 +259,25 @@ async function main() {
   assert(viewerLogin.status === 200, 'viewer can authenticate');
   const viewerToken = viewerLogin.data.token;
 
-  for (const route of ['/api/fetch-show-info', '/api/translate', '/api/export-pdf', '/api/settings/logo']) {
+  for (const route of ['/api/fetch-show-info', '/api/translate']) {
     const response = await request(nextBase, route, {
-      method: route === '/api/settings/logo' ? 'GET' : 'POST',
+      method: 'POST',
       token: viewerToken,
-      body: route === '/api/settings/logo' ? undefined : {},
+      body: {},
     });
     assert(response.status === 403, route + ' rejects a viewer without the required permission');
   }
+  // A viewer with the default read-only export_reports permission may fetch
+  // the organization logo required to render their PDF. No custom logo is
+  // configured in this isolated test database, so the expected response is 404.
+  const viewerLogoRead = await request(nextBase, '/api/settings/logo', { token: viewerToken });
+  assert(viewerLogoRead.status === 404,
+    'viewer may read the report logo for PDF export; missing optional custom logo returns 404, not 403');
+  const viewerPdfDownload = await request(nextBase, '/api/export-pdf', {
+    method: 'POST', token: viewerToken, body: {},
+  });
+  assert(viewerPdfDownload.status === 400,
+    'viewer is authenticated and allowed to download PDF; empty test payload is rejected only for missing shows');
   const viewerOfficialPublish = await request(nextBase, '/api/publish-social', {
     method: 'POST', token: viewerToken,
     body: { platform: 'bale', destination: 'official', showNums: [1] },
@@ -434,6 +446,31 @@ async function main() {
   const managerReportRead = await request(nextBase, '/api/settings/report', { token: adminToken });
   assert(managerReportRead.status === 200 && managerReportRead.data.title === 'Manager report', 'manager report defaults are shared with admins');
 
+  // Manager must retain the same authenticated access to link metadata,
+  // image import and translation routes as the super-admin. Invalid input
+  // should reach validation (400), never be rejected as unauthenticated
+  // (401) or permission-denied (403).
+  const managerLinkImport = await request(nextBase, '/api/fetch-show-info', {
+    method: 'POST', token: managerToken,
+    body: { url: 'not-a-url', category: 'گفتگو', showName: 'Manager route test', isDecor: false },
+  });
+  assert(managerLinkImport.status === 400,
+    'manager can access the authenticated programme-link import route and reaches URL validation');
+
+  const managerImageImport = await request(nextBase, '/api/import-image', {
+    method: 'POST', token: managerToken,
+    body: { url: 'not-a-url' },
+  });
+  assert(managerImageImport.status === 400,
+    'manager can access the authenticated image-import route and reaches URL validation');
+
+  const managerTranslate = await request(nextBase, '/api/translate', {
+    method: 'POST', token: managerToken,
+    body: { fields: {} },
+  });
+  assert(managerTranslate.status === 400,
+    'manager can access the authenticated translation route and reaches input validation');
+
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p2sAAAAASUVORK5CYII=',
     'base64'
@@ -442,6 +479,19 @@ async function main() {
   managerLogoForm.append('file', new Blob([png], { type: 'image/png' }), 'manager-logo.png');
   const managerLogoSaved = await request(nextBase, '/api/settings/logo', { method: 'POST', token: managerToken, body: managerLogoForm });
   assert(managerLogoSaved.status === 200 && managerLogoSaved.data.ok, 'manager can upload a validated shared report logo');
+
+  const managerPdfDownload = await request(nextBase, '/api/export-pdf-file', {
+    method: 'POST', token: managerToken,
+    body: { shows: [{
+      num: 990002, name: 'گزارش مدیر آزمایشی', category: 'گفتگو', source: 'آزمون دسترسی مدیر',
+      descriptionFa: 'متن فارسی برای آزمون دسترسی مدیر به PDF', summary: 'خلاصه آزمون مدیر',
+      country: 'ایران', operationalCapacity: 'ظرفیت آزمون مدیر',
+      tags: ['مدیر', 'PDF'], videos: [], images: [], isFilm: false, decorIncluded: false,
+    }] },
+  });
+  assert(managerPdfDownload.status === 200 && managerPdfDownload.contentType.includes('application/pdf') &&
+    Buffer.isBuffer(managerPdfDownload.data) && managerPdfDownload.data.subarray(0, 4).toString() === '%PDF',
+    'manager can generate and download a real binary PDF with an authenticated session');
 
   const form = new FormData();
   form.append('file', new Blob([png], { type: 'image/png' }), 'test-logo.png');
