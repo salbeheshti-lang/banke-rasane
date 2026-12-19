@@ -48,4 +48,11 @@ assert.ok(manualAnalysis.includes('name: String(form.name') && manualAnalysis.in
 assert.ok(!page.includes('structured_research_enrichment_failed'), 'IMDb/Wikipedia metadata import no longer launches a hidden duplicate AI analysis request');
 assert.ok(page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور') && page.includes('منابع وب بررسی‌شده'), 'The user-facing action, preview and source list clearly identify web-first decor analysis');
 assert.ok(page.includes("setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }))") && !page.includes('const evaluation = String(programAnalysisPreview.overview'), 'Approving the report does not rewrite the programme description');
+assert.ok(webResearchRoute.includes("https://www.bing.com/search?q=") && webResearchRoute.includes("bingHtmlResponses") && webResearchRoute.includes("bingHtmlCandidates"), 'decor text research must fall back from Bing RSS to bounded Bing HTML search');
+assert.ok(webResearchRoute.includes("https://html.duckduckgo.com/html/?q=") && webResearchRoute.includes("duckDuckGoResponses") && webResearchRoute.includes("duckDuckGoCandidates"), 'decor text research must have an independent DuckDuckGo HTML fallback');
+assert.ok(webResearchRoute.includes("result__a") && webResearchRoute.includes("uddg"), 'DuckDuckGo redirect URLs must be resolved before publisher inspection');
+assert.ok(webResearchRoute.includes("matchesTitle(item.title + ' ' + item.snippet)") && webResearchRoute.includes("isLowTrustDecorSourceHost"), 'HTML search candidates must retain programme-title and low-trust publisher checks');
+assert.ok(route.includes("bingHtmlCandidates: diagnosticNumber('bingHtmlCandidates')") && route.includes("duckDuckGoCandidates: diagnosticNumber('duckDuckGoCandidates')"), 'analysis diagnostics must include all fallback search candidates');
+assert.ok(route.includes('Bing RSS/HTML، Google News و DuckDuckGo'), 'no-result diagnostics must identify the complete set of failed search paths');
+assert.ok(route.includes('if (!hasDecorEvidence)'), 'the synthesis model must still be skipped when no documentary or verified visual evidence exists');
 console.log('PASS web-first decor analysis guardrails: no gallery dependency, season-aware web research, source citations, one selected provider, and empty-field-only proposals.');

@@ -801,7 +801,8 @@ async function fetchDecorWebResearch(title: string): Promise<{
   searchTerms: string[];
   diagnostics: {
     seasonCatalogueFound: boolean; bingResponses: number; googleNewsResponses: number;
-    bingCandidates: number; googleNewsCandidates: number; publisherPagesInspected: number;
+    bingCandidates: number; googleNewsCandidates: number; bingHtmlResponses: number; bingHtmlCandidates: number;
+    duckDuckGoResponses: number; duckDuckGoCandidates: number; publisherPagesInspected: number;
     publisherPagesAccepted: number; rejectedLowTrust: number; rejectedFetch: number;
     rejectedTitleMismatch: number; rejectedNoDecorContext: number;
     imageCandidates?: number; imageSearchStatus?: string;
@@ -818,7 +819,8 @@ async function fetchDecorWebResearch(title: string): Promise<{
     searchTerms: [] as string[],
     diagnostics: {
       seasonCatalogueFound: false, bingResponses: 0, googleNewsResponses: 0,
-      bingCandidates: 0, googleNewsCandidates: 0, publisherPagesInspected: 0,
+      bingCandidates: 0, googleNewsCandidates: 0, bingHtmlResponses: 0, bingHtmlCandidates: 0,
+      duckDuckGoResponses: 0, duckDuckGoCandidates: 0, publisherPagesInspected: 0,
       publisherPagesAccepted: 0, rejectedLowTrust: 0, rejectedFetch: 0,
       rejectedTitleMismatch: 0, rejectedNoDecorContext: 0,
     },
@@ -891,14 +893,14 @@ async function fetchDecorWebResearch(title: string): Promise<{
     '"' + cleanTitle + '" filming location studio interior decor',
   ].slice(0, 5);
 
-  const tokens = normalizeTitle(cleanTitle).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
+  const tokens = normalizeTitle(cleanTitle).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us', 'tv', 'official'].includes(token));
   const matchesTitle = (value: string) => {
     const normalized = normalizeTitle(value);
     if (!tokens.length) return false;
     const matched = tokens.filter(token => normalized.includes(token)).length;
     return matched >= (tokens.length <= 2 ? tokens.length : Math.max(2, Math.ceil(tokens.length * 0.6)));
   };
-  const decorContext = /\b(?:studio|stage|set design|set designer|production design|production designer|interior|filming location|filming studio|set build|scenography|art direction|television set|broadcast set|lighting design|decor)\b|دکور|طراحی صحنه|طراح صحنه|طراحی تولید|استودیو|لوکیشن|نورپردازی/i;
+  const decorContext = /\b(?:studio|stage|set design|set designer|production design|production designer|interior|interior design|filming location|filming studio|set build|scenography|art direction|television set|broadcast set|lighting design|decor|location|villa|castle|house|room|kitchen|ballroom|hall|library|architecture|set supplier)\b|دکور|طراحی صحنه|طراح صحنه|طراحی تولید|استودیو|لوکیشن|نورپردازی|ویلا|قلعه|خانه|اتاق|آشپزخانه|تالار|کتابخانه|معماری/i;
   const queries = [
     '"' + cleanTitle + '" production designer set design',
     '"' + cleanTitle + '" filming location studio interior decor',
@@ -937,8 +939,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
 
   // Bing RSS can return HTTP 200 with an empty feed from Worker egress. Use Google News RSS
   // as a no-key fallback, then inspect the publisher page before accepting any evidence.
-  let googleNewsResultCount = 0;
-  if (rssItems.length < 4) {
+  if (rssItems.length < 8) {
     const googleNewsQueries = queries.slice(0, 3);
     await Promise.all(googleNewsQueries.map(async query => {
       try {
@@ -959,7 +960,6 @@ async function fetchDecorWebResearch(title: string): Promise<{
           if (!item.url || !matchesTitle(item.title + ' ' + item.snippet) || !/^https:\/\//i.test(item.url)) continue;
           if (!rssItems.some(existing => existing.url === item.url)) {
             rssItems.push(item);
-            googleNewsResultCount += 1;
             result.diagnostics.googleNewsCandidates += 1;
           }
         }
@@ -968,9 +968,87 @@ async function fetchDecorWebResearch(title: string): Promise<{
       }
     }));
   }
+  // Search-engine RSS feeds are frequently empty or blocked from Worker egress.
+  // Fall back to public HTML result pages, then inspect publisher pages using the
+  // same title, trust and decor-context checks used for RSS candidates.
+  if (rssItems.length < 8) {
+    const fallbackQueries = queries.slice(0, 3);
+    await Promise.all(fallbackQueries.map(async query => {
+      try {
+        const endpoint = 'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&count=10';
+        const response = await fetchRetry(endpoint, {
+          headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
+          signal: AbortSignal.timeout(7000),
+        }, 0);
+        if (!response?.ok) return;
+        result.diagnostics.bingHtmlResponses += 1;
+        const html = (await response.text()).slice(0, 1_500_000);
+        const blocks = [...html.matchAll(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][\s\S]*?<\/li>/gi)];
+        for (const block of blocks) {
+          const anchor = block[0].match(/<h2[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+          if (!anchor) continue;
+          const item = {
+            title: decodeHtml(anchor[2].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()),
+            url: decodeHtml(anchor[1]).trim(),
+            snippet: decodeHtml((block[0].match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()),
+          };
+          if (!item.url || !matchesTitle(item.title + ' ' + item.snippet) || !/^https:\/\//i.test(item.url)) continue;
+          if (!rssItems.some(existing => existing.url === item.url)) {
+            rssItems.push(item);
+            result.diagnostics.bingHtmlCandidates += 1;
+          }
+        }
+      } catch {
+        // Continue with the independent DuckDuckGo HTML fallback.
+      }
+    }));
+  }
+
+  if (rssItems.length < 8) {
+    const fallbackQueries = queries.slice(0, 3);
+    await Promise.all(fallbackQueries.map(async query => {
+      try {
+        const endpoint = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query);
+        const response = await fetchRetry(endpoint, {
+          headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
+          signal: AbortSignal.timeout(7000),
+        }, 0);
+        if (!response?.ok) return;
+        result.diagnostics.duckDuckGoResponses += 1;
+        const html = (await response.text()).slice(0, 1_500_000);
+        const anchors = [...html.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/gi)];
+        for (const match of anchors) {
+          const tag = match[0].match(/^<a\b[^>]*>/i)?.[0] || '';
+          if (!/result__a/i.test(tag)) continue;
+          const href = tag.match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
+          const title = decodeHtml(match[0].replace(/^<a\b[^>]*>/i, '').replace(/<\/a>$/i, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
+          let url = decodeHtml(href).trim();
+          try {
+            const parsed = new URL(url, 'https://html.duckduckgo.com');
+            const redirect = parsed.searchParams.get('uddg');
+            if (redirect) url = redirect;
+            else url = parsed.href;
+          } catch { continue; }
+          const tail = html.slice((match.index || 0) + match[0].length, (match.index || 0) + match[0].length + 1000);
+          const snippetMatch = tail.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div|span)>/i);
+          const snippet = decodeHtml((snippetMatch?.[1] || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
+          if (!url || !matchesTitle(title + ' ' + snippet) || !/^https:\/\//i.test(url)) continue;
+          if (!rssItems.some(existing => existing.url === url)) {
+            rssItems.push({ title, url, snippet });
+            result.diagnostics.duckDuckGoCandidates += 1;
+          }
+        }
+      } catch {
+        // A blocked HTML endpoint is isolated and does not abort research.
+      }
+    }));
+  }
+
   console.info('[fetch-show-info] decor_web_search_results', {
-    bingRss: rssItems.length - googleNewsResultCount,
-    googleNewsRss: googleNewsResultCount,
+    bingRss: result.diagnostics.bingCandidates,
+    googleNewsRss: result.diagnostics.googleNewsCandidates,
+    bingHtml: result.diagnostics.bingHtmlCandidates,
+    duckDuckGoHtml: result.diagnostics.duckDuckGoCandidates,
     acceptedCandidates: rssItems.length,
   });
 
@@ -1038,7 +1116,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
   const searchHints = buildDecorSearchHints(searchContext);
-  const maxCandidates = Math.min(8, Math.max(1, Number(searchContext.maxCandidates) || 8));
+  const maxCandidates = Math.min(12, Math.max(1, Number(searchContext.maxCandidates) || 12));
   const fastMode = searchContext.fastMode === true;
   // IMDb/Wikipedia title is authoritative; the form title is retained as a
   // secondary alias so localized and broadcaster titles can both be found.
@@ -1117,14 +1195,14 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
             let combinedEvidence = metadataText;
             let titleMatched = matchesProgrammeTitle(combinedEvidence);
-            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(combinedEvidence);
+            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
             if (!titleMatched || !decorContext) {
               if (inspectedImageSourcePages >= 16) continue;
               inspectedImageSourcePages += 1;
               page = await scrapeGenericPage(sourceUrl);
               combinedEvidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
               titleMatched = matchesProgrammeTitle(combinedEvidence);
-              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(combinedEvidence);
+              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
             const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر|لوگو/i.test(
@@ -1227,14 +1305,14 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             const metadataText = [result?.title, tags, result?.source].map(value => String(value || '')).join(' ');
             let evidenceText = metadataText;
             let titleMatched = matchesProgrammeTitle(evidenceText);
-            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting|location)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
+            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(evidenceText);
             let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
             if ((!titleMatched || !decorContext) && inspectedOpenversePages < 4) {
               inspectedOpenversePages += 1;
               page = await scrapeGenericPage(sourceUrl);
               evidenceText += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
               titleMatched = matchesProgrammeTitle(evidenceText);
-              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting|location)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر/i.test(evidenceText);
+              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(evidenceText);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
             const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر|لوگو/i.test(
@@ -1253,7 +1331,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               licenseUrl,
               creator: String(result?.creator || '').slice(0, 400),
             });
-            if (openverseResults.length >= 8) break;
+            if (openverseResults.length >= 12) break;
           } catch { /* ignore malformed Openverse entries */ }
         }
       }
@@ -1336,6 +1414,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         '"' + variant + '" studio set audience',
         '"' + variant + '" television set stage',
         '"' + variant + '" filming location interior architecture',
+        '"' + variant + '" villa castle house kitchen ballroom',
+        '"' + variant + '" production designer set design set supplier',
         '"' + variant + '" behind the scenes production design set designer',
         '"' + variant + '" round table room set interior',
         '"' + variant + '" library hall interior filming location',
@@ -1360,7 +1440,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
           ]),
           ...specialistImageQueries,
         ])].slice(0, 7)
-      : imageQueries;
+      : [...new Set(imageQueries)].slice(0, 16);
     for (let batchOffset = 0; batchOffset < boundedImageQueries.length && candidates.length < maxCandidates; batchOffset += 4) {
       const imageQueryBatch = boundedImageQueries.slice(batchOffset, batchOffset + 4);
       await Promise.all(imageQueryBatch.map(async (imageQuery) => {
@@ -1392,15 +1472,15 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             // title/studio words in the image alt text or filename.
             let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
             let titleMatched = matchesProgrammeTitle(metadataText);
-            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|castle|library|hall|round table|production design|lighting)\b|استودیو|دکور|صحنه|تماشاگر|قلعه|کتابخانه|تالار/i.test(metadataText);
+            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|library|hall|round table|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|کتابخانه|تالار/i.test(metadataText);
             if (!titleMatched || !decorContext) {
-              if (inspectedImageSourcePages >= 10) continue;
+              if (inspectedImageSourcePages >= 12) continue;
               inspectedImageSourcePages += 1;
               page = await scrapeGenericPage(sourceUrl);
               const pageEvidence = [page.title, page.description, page.text].filter(Boolean).join(' ');
               const combinedEvidence = metadataText + ' ' + pageEvidence;
               titleMatched = matchesProgrammeTitle(combinedEvidence);
-              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|castle|library|hall|round table|production design|lighting)\b|استودیو|دکور|صحنه|تماشاگر|قلعه|کتابخانه|تالار/i.test(combinedEvidence);
+              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|library|hall|round table|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|کتابخانه|تالار/i.test(combinedEvidence);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
             const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b|پوستر|لوگو/i.test(
@@ -1437,7 +1517,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         '"' + variant + '" television studio set stage decor',
         '"' + variant + '" studio audience set design',
         '"' + variant + '" filming location interior rooms',
-        '"' + variant + '" production design set designer behind the scenes',
+        '"' + variant + '" villa castle house kitchen ballroom',
+        '"' + variant + '" production design set designer set supplier behind the scenes',
         '"' + variant + '" round table room set interior',
         '"' + variant + '" library hall interior filming location',
         ...(year ? ['"' + variant + '" ' + year + ' studio set filming location'] : []),
@@ -2422,7 +2503,7 @@ export async function POST(request: NextRequest) {
       const decor = await fetchDecorImage(decorTitle, imdbId, {
         ...decorSearchContext,
         fastMode: mode === 'decorResearch',
-        maxCandidates: mode === 'decorResearch' ? (decorResearch?.strategy === 'long_running_timeline' ? 3 : 2) : 8,
+        maxCandidates: mode === 'decorResearch' ? (decorResearch?.strategy === 'long_running_timeline' ? 3 : 2) : 12,
         searchTerms,
         titleAliases: [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])])].slice(0, 5),
         webResearchSources: decorResearch?.sources || [],
