@@ -5303,7 +5303,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     sourceTitle: string;
     sourceUrl: string;
   } | null>(null);
-  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; searchSection?: string }> } | null>(null);
+  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; searchSection?: string; candidateType?: 'poster' | 'decor' }> } | null>(null);
   const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
 
 
@@ -5779,6 +5779,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
         .map((item: any) => ({
           url: item.url,
+          candidateType: item.candidateType === 'poster' ? 'poster' as const : 'decor' as const,
           sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
           description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
           licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
@@ -7135,7 +7136,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   imdbUrl?: string;
   onMetadata?: (info: Record<string, string>) => void;
   onMoveToProgramGallery?: (imageReference: string) => boolean;
-  discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; searchSection?: string }>;
+  discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; searchSection?: string; candidateType?: 'poster' | 'decor' }>;
   allowInternalArchiveApproval?: boolean;
 }) {
   const [urlInput, setUrlInput] = useState('');
@@ -7145,7 +7146,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [searchingDecor, setSearchingDecor] = useState(false);
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
-  type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string; searchSection?: string };
+  type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string; searchSection?: string; candidateType?: 'poster' | 'decor' };
   const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, 20) : []);
   const [checkingCandidate, setCheckingCandidate] = useState('');
   const autoReviewedCandidates = useRef(new Set<string>());
@@ -7174,7 +7175,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           status: 'pending',
           label: 'نیازمند بررسی',
         }));
-      return [...previous, ...incoming].slice(0, 24);
+      return [...previous, ...incoming].slice(0, 20);
     });
   }, [discoveredCandidates, imageKind]);
 
@@ -7217,6 +7218,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         .slice(0, 20)
         .map((item: any) => ({
           url: item.url,
+          candidateType: item.candidateType === 'poster' ? 'poster' as const : 'decor' as const,
           sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
           sourceDescription: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
           description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
@@ -7860,6 +7862,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                 <img src={resolveMediaReference(candidate.mediaRef || candidate.url)} alt="نامزد تصویر" className="w-20 h-16 rounded-lg object-cover shrink-0" />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="text-xs font-bold" style={{ color: candidate.status === 'decor' ? '#6ee7b7' : '#fcdba5' }}>{candidate.label || 'نیازمند بررسی'}</div>
+                  {candidate.candidateType === 'poster' && <p className="text-[11px] font-bold" style={{ color: '#fcdba5' }}>این نتیجه احتمالاً پوستر یا تصویر تبلیغاتی برنامه است؛ در صورت تناسب می‌توانید آن را دستی به گالری دکور اضافه کنید.</p>}
                   {candidate.searchSection && <p className="text-[11px]" style={{ color: 'rgba(244,255,255,0.76)' }}>بخش پیشنهادی تصویر: {decorSectionLabels[candidate.searchSection] || 'نمای کلی دکور'}</p>}
                   {candidate.sourceDescription && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>شرح منبع: {candidate.sourceDescription}</p>}
                   {candidate.discovered && <p className="text-[11px]" style={{ color: candidate.licenseStatus === 'reusable' ? '#86efac' : '#fcdba5' }}>مجوز بازنشر: {candidate.licenseStatus === 'reusable' ? (candidate.license || 'مجوز آزاد قابل بازنشر') : 'نامشخص؛ ثبت داخلی مجاز است اما بازنشر عمومی مجاز نیست'}</p>}

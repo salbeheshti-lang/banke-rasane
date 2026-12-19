@@ -37,7 +37,8 @@ assert.ok(route.includes(String.raw`match(/\btt\d+\b/i)`), 'IMDb URLs must be pa
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
 assert.match(discovery, /matchesProgrammeTitle\(titleText \+ ' ' \+ description\)/, 'Commons matching must tolerate edition and region suffixes');
 assert.match(discovery, /const titleMatched = matchesProgrammeTitle\(evidenceText\)/, 'publisher-page evidence uses the shared tolerant title matcher');
-assert.match(discovery, /posterLike/, 'explicit posters and logos must be rejected');
+assert.match(discovery, /candidateType: posterLike \\? 'poster' : 'decor'/, 'poster artwork is retained as a separately labelled review candidate');
+assert.match(discovery, /logoLike/, 'logo-only results must still be rejected');
 assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as evidence when available');
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
 assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
@@ -105,7 +106,7 @@ assert.ok(route.includes('maxCandidates: 20') && route.includes('maxCandidates =
 assert.ok(discovery.includes(String.raw`/<a\b[^>]*class=["'][^"']*\biusc\b`), 'Bing image cards must be matched with real word-boundary regexes');
 assert.ok(discovery.includes(String.raw`tag.match(/\bm=["']`), 'Bing image metadata attributes must be parsed with a real word-boundary regex');
 assert.ok(discovery.includes(String.raw`let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|library|hall|round table|production design|production designer|interior design|set supplier|lighting)\b`), 'studio, location and venue context must be checked using working word boundaries');
-assert.ok(discovery.includes(String.raw`const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b`), 'poster rejection must use working word boundaries');
+assert.ok(discovery.includes('const posterLike ='), 'poster candidate detection remains enabled');
 assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.raw`tag.match(/\\bm=`), 'image-search regular expressions must not contain accidentally double-escaped boundaries');
 
 const cardLiteral = discovery.match(/const cards = \[\.\.\.html\.matchAll\((\/.*?\/gi)\)\]/s)?.[1];
@@ -131,7 +132,7 @@ const fixtureRaw = fixtureCard.match(toRegExp(attrLiteral))?.[1];
 assert.equal(JSON.parse(fixtureRaw.replace(/&quot;/g, '"').replace(/&amp;/g, '&')).murl, fixtureMetadata.murl, 'Bing image metadata must expose the actual still URL');
 assert.equal(toRegExp(contextLiteral).test(fixtureMetadata.desc), true, 'studio/set fixture must pass the context check');
 assert.equal(toRegExp(posterLiteral).test(fixtureMetadata.desc + ' ' + new URL(fixtureMetadata.murl).pathname), false, 'editorial still must not be mistaken for a poster');
-assert.equal(toRegExp(posterLiteral).test('The Last Leg official poster /poster.jpg'), true, 'poster artwork must be rejected');
+assert.equal(toRegExp(posterLiteral).test('The Last Leg official poster /poster.jpg'), true, 'poster artwork must be identified for manual review');
 
 const aiSecrets = readFileSync('src/lib/ai-provider-secrets.ts', 'utf8');
 const aiSettings = readFileSync('src/app/api/central/v1/settings/ai/route.ts', 'utf8');
@@ -198,7 +199,8 @@ assert.match(page, /imageKind === 'decor'/, 'manual decor import must remain sep
 
 
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
-assert.match(discovery, /posterLike/, 'explicit posters and logos must be rejected');
+assert.match(discovery, /candidateType: posterLike \\? 'poster' : 'decor'/, 'poster artwork is retained as a separately labelled review candidate');
+assert.match(discovery, /logoLike/, 'logo-only results must still be rejected');
 assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as evidence when available');
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
 assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
@@ -221,7 +223,7 @@ assert.ok(route.includes("topic: programmeFormatSection || programmeFormat ? 'fo
 assert.ok(discovery.includes(String.raw`/<a\b[^>]*class=["'][^"']*\biusc\b`), 'Bing image cards must be matched with real word-boundary regexes');
 assert.ok(discovery.includes(String.raw`tag.match(/\bm=["']`), 'Bing image metadata attributes must be parsed with a real word-boundary regex');
 assert.ok(discovery.includes(String.raw`let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|library|hall|round table|production design|production designer|interior design|set supplier|lighting)\b`), 'studio, location and venue context must be checked using working word boundaries');
-assert.ok(discovery.includes(String.raw`const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b`), 'poster rejection must use working word boundaries');
+assert.ok(discovery.includes('const posterLike ='), 'poster candidate detection remains enabled');
 assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.raw`tag.match(/\\bm=`), 'image-search regular expressions must not contain accidentally double-escaped boundaries');
 
 assert.match(discovery, /buildDecorSearchHints\(searchContext\)/, 'decor image discovery derives search phrases from programme metadata and manager-selected terms');

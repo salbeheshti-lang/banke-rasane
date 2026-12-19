@@ -500,6 +500,7 @@ type DecorImageCandidate = {
   creator?: string;
   date?: string;
   searchSection?: string;
+  candidateType?: 'poster' | 'decor';
 };
 
 function isReusableDecorLicense(license: string, licenseUrl: string): boolean {
@@ -1236,7 +1237,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       } catch { return; }
     }
     seen.set(candidate.url, candidates.length);
-    candidates.push({ ...candidate, searchSection: candidate.searchSection || inferDecorImageSection(candidate.description) });
+    candidates.push({ ...candidate, candidateType: candidate.candidateType || 'decor', searchSection: candidate.searchSection || inferDecorImageSection(candidate.description) });
   };
 
   // Manual search is authoritative: query Bing Images with the exact text
@@ -1286,12 +1287,14 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
-            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر|لوگو/i.test(
+            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر/i.test(
               combinedEvidence + ' ' + String(page.imageAlt || '') + ' ' + imagePath
             );
-            if (!titleMatched || !decorContext || posterLike) continue;
+            const logoLike = /logo|لوگو/i.test([page.title, page.description, page.imageAlt, imagePath].join(' '));
+            if (!titleMatched || !decorContext || logoLike) continue;
             addCandidate({
               url: imageUrl.href,
+              candidateType: posterLike ? 'poster' : 'decor',
               sourceUrl: sourceUrl.href,
               description: String([metadataText, page.title, page.description].filter(Boolean).join(' — ')).slice(0, 1200),
               licenseStatus: 'unknown',
@@ -1399,15 +1402,17 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(evidenceText);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
-            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر|لوگو/i.test(
+            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر/i.test(
               evidenceText + ' ' + String(page.imageAlt || '') + ' ' + imagePath
             );
-            if (!titleMatched || !decorContext || posterLike) continue;
+            const logoLike = /logo|لوگو/i.test([page.title, page.description, page.imageAlt, imagePath].join(' '));
+            if (!titleMatched || !decorContext || logoLike) continue;
             const rawLicense = String(result?.license || '').toLowerCase();
             const license = ({ cc0: 'CC0', pdm: 'Public domain', by: 'CC BY', 'by-sa': 'CC BY-SA' } as Record<string, string>)[rawLicense] || rawLicense.toUpperCase();
             const licenseUrl = String(result?.license_url || '');
             openverseResults.push({
               url: imageUrl.href,
+              candidateType: posterLike ? 'poster' : 'decor',
               sourceUrl: sourceUrl.href,
               description: String([metadataText, page.title, page.description].filter(Boolean).join(' — ')).slice(0, 1200),
               licenseStatus: isReusableDecorLicense(license, licenseUrl) ? 'reusable' : 'unknown',
@@ -1574,12 +1579,14 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|library|hall|round table|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|کتابخانه|تالار/i.test(combinedEvidence);
             }
             const imagePath = decodeURIComponent(imageUrl.pathname);
-            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art)\b|پوستر|لوگو/i.test(
+            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|cover[ -]?art)\b|پوستر/i.test(
               metadataText + ' ' + String(page.imageAlt || '') + ' ' + String(page.title || '') + ' ' + String(page.description || '') + ' ' + imagePath
             );
-            if (!titleMatched || !decorContext || posterLike) continue;
+            const logoLike = /logo|لوگو/i.test([page.title, page.description, page.imageAlt, imagePath].join(' '));
+            if (!titleMatched || !decorContext || logoLike) continue;
             addCandidate({
               url: imageUrl.href,
+              candidateType: posterLike ? 'poster' : 'decor',
               sourceUrl: sourceUrl.href,
               description: String([metadataText, page.title, page.description].filter(Boolean).join(' — ')).slice(0, 1200),
               licenseStatus: 'unknown',
