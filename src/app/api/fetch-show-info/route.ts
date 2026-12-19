@@ -827,7 +827,11 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     }
     if (candidates.length >= maxCandidates) return;
     if (fastMode) {
-      try { if (isLowTrustDecorSourceHost(new URL(candidate.sourceUrl).hostname)) return; } catch { return; }
+      try {
+        const candidateHost = new URL(candidate.sourceUrl).hostname.toLowerCase();
+        const isPublicSocialPage = /(^|\.)instagram\.com$|(^|\.)facebook\.com$/.test(candidateHost);
+        if (isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage)) return;
+      } catch { return; }
     }
     seen.set(candidate.url, candidates.length);
     candidates.push({ ...candidate, searchSection: candidate.searchSection || inferDecorImageSection(candidate.description) });
@@ -837,16 +841,19 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // entered by the manager BEFORE broad Commons/title-hint discovery. This
   // prevents generic Commons hits from crowding out the
   // user's exact query. Each result must identify both the programme and decor.
-  const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 320);
-  const automaticSearchQuery = manualSearchQuery || cleanQuery([
+  const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 300);
+  const effectiveManualSearchQuery = manualSearchQuery && /(?:^|\s)دکور(?:$|\s)/.test(manualSearchQuery)
+    ? manualSearchQuery
+    : (manualSearchQuery ? manualSearchQuery + ' دکور' : 'دکور ' + queryVariants[0]).slice(0, 320);
+  const automaticSearchQuery = effectiveManualSearchQuery || cleanQuery([
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
     searchContext.network, searchContext.country, year,
   ].filter(Boolean).join(' ')).slice(0, 320);
   const directSpecialistPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
   const duckDuckGoPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  if (!pageOnly && manualSearchQuery) {
+  if (!pageOnly && effectiveManualSearchQuery) {
     try {
-      const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(manualSearchQuery) + '&form=HDRSC3&first=1';
+      const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(effectiveManualSearchQuery) + '&form=HDRSC3&first=1';
       const response = await fetchRetry(endpoint, {
         headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml' },
         signal: AbortSignal.timeout(8000),
@@ -887,7 +894,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               description: String([metadataText, page.title, page.description].filter(Boolean).join(' — ')).slice(0, 1200),
               licenseStatus: 'unknown',
               license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
-              searchSection: inferDecorImageSection(manualSearchQuery),
+              searchSection: inferDecorImageSection(effectiveManualSearchQuery),
             });
           } catch { /* malformed manual-search result */ }
           if (candidates.length >= maxCandidates) break;
@@ -913,7 +920,9 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const researchPageCandidates = await Promise.all(researchPageSources.map(async (source: any) => {
     try {
       const pageUrl = new URL(source.url);
-      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) || isLowTrustDecorSourceHost(pageUrl.hostname)) return null;
+      const isPublicSocialPage = /(^|\.)instagram\.com$|(^|\.)facebook\.com$/.test(pageUrl.hostname.toLowerCase());
+      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) ||
+          (isLowTrustDecorSourceHost(pageUrl.hostname) && !(searchContext.allowSocialSources === true && isPublicSocialPage))) return null;
       const page = await scrapeGenericPage(pageUrl);
       const evidence = [source.title, source.excerpt, page.title, page.description, page.text].filter(Boolean).join(' ');
       if (page.blocked || !page.image || !matchesProgrammeTitle(evidence) ||
