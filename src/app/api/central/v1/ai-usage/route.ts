@@ -83,7 +83,7 @@ export async function GET(request: Request) {
         synthesisSamples: Number(analysisCosts?.synthesis_samples || 0),
         imageReviewSamples: Number(analysisCosts?.image_review_samples || 0),
         estimatedNeuronsPerFullAnalysis,
-        estimatedRemainingFullAnalyses: estimatedNeuronsPerFullAnalysis && estimatedNeuronsPerFullAnalysis > 0
+        estimatedRemainingFullAnalyses: unmeteredCalls === 0 && estimatedNeuronsPerFullAnalysis && estimatedNeuronsPerFullAnalysis > 0
           ? Math.floor(Math.max(0, DAILY_APP_BUDGET_NEURONS - used) / estimatedNeuronsPerFullAnalysis)
           : null,
       },
