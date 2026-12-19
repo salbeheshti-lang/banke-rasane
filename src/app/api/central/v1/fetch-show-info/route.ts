@@ -939,8 +939,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
 
   // Bing RSS can return HTTP 200 with an empty feed from Worker egress. Use Google News RSS
   // as a no-key fallback, then inspect the publisher page before accepting any evidence.
-  let googleNewsResultCount = 0;
-  if (rssItems.length < 4) {
+  if (rssItems.length < 8) {
     const googleNewsQueries = queries.slice(0, 3);
     await Promise.all(googleNewsQueries.map(async query => {
       try {
@@ -961,7 +960,6 @@ async function fetchDecorWebResearch(title: string): Promise<{
           if (!item.url || !matchesTitle(item.title + ' ' + item.snippet) || !/^https:\/\//i.test(item.url)) continue;
           if (!rssItems.some(existing => existing.url === item.url)) {
             rssItems.push(item);
-            googleNewsResultCount += 1;
             result.diagnostics.googleNewsCandidates += 1;
           }
         }
@@ -1028,7 +1026,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
           try {
             const parsed = new URL(url, 'https://html.duckduckgo.com');
             const redirect = parsed.searchParams.get('uddg');
-            if (redirect) url = decodeURIComponent(redirect);
+            if (redirect) url = redirect;
             else url = parsed.href;
           } catch { continue; }
           const tail = html.slice((match.index || 0) + match[0].length, (match.index || 0) + match[0].length + 1000);
