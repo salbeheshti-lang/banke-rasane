@@ -130,20 +130,19 @@ assert.match(visionTestRoute, /mistral-workers-ai/ , 'the provider test route mu
 assert.match(visionTestRoute, /requestExternalAiVisionJson/, 'provider connection tests must send an actual test image');
 
 const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
-assert.match(analysis, /const hasDecorEvidence = decorImageEvidence \\|\\| documentaryDecorSources\\.length > 0;/, 'web images or title-matched web pages provide the evidence base for decor analysis');
-assert.match(analysis, /Web evidence is the sole source/);
-assert.doesNotMatch(analysis, /trustedDecorSourceDomains|decorTextSources|decorInspirationSources|hasDecorTextSupport/, 'unverified lifestyle inspiration cannot substantiate decor-field values');
-assert.doesNotMatch(analysis, /hasEpisodeSampleEvidence|episodeSampleCount|operationalCapacity|descriptionFa|current\\.format/, 'the decor route must not analyze programme content, episode structure or operating capacity');
-assert.match(analysis, /classification === 'decor' && result\\?\\.confidence === 'high' && description\\.length >= 45/, 'a clear high-confidence decor image from the web is accepted only after visual inspection');
-assert.match(analysis, /evidenceOrigin = 'web-visual' as const/, 'accepted visual evidence is sourced from temporary web-discovered images');
-assert.match(analysis, /sourceCatalog =/);
-assert.match(analysis, /sourceIds/);
-assert.match(analysis, /seasonPlan/);
-assert.match(analysis, /gallery references are intentionally ignored/i, 'the web analysis endpoint explicitly ignores the internal decor gallery');
-assert.match(analysis, /isPrivateOrReservedHost/, 'web image fetching rejects private and reserved hosts');
-assert.match(analysis, /classification را به‌ترتیب event\\/person\\/poster\\/unknown قرار بده/, 'non-decor event, person and poster images remain excluded');
-assert.match(analysis, /acceptedImageNumbers\\.has\\(value\\)/, 'proposed image references must use accepted image numbers even when earlier images were rejected');
-
+assert.ok(analysis.includes('const hasDecorEvidence = decorImageEvidence || documentaryDecorSources.length > 0;'), 'web images or title-matched web pages provide the evidence base for decor analysis');
+assert.ok(analysis.includes('Web evidence is the sole source'));
+assert.ok(!/trustedDecorSourceDomains|decorTextSources|decorInspirationSources|hasDecorTextSupport/.test(analysis), 'unverified lifestyle inspiration cannot substantiate decor-field values');
+assert.ok(!/hasEpisodeSampleEvidence|episodeSampleCount|operationalCapacity|descriptionFa|current[.]format/.test(analysis), 'the decor route must not analyze programme content, episode structure or operating capacity');
+assert.ok(analysis.includes("classification === 'decor' && result?.confidence === 'high' && description.length >= 45"), 'a clear high-confidence decor image from the web is accepted only after visual inspection');
+assert.ok(analysis.includes("evidenceOrigin = 'web-visual' as const"), 'accepted visual evidence is sourced from temporary web-discovered images');
+assert.ok(analysis.includes('sourceCatalog ='));
+assert.ok(analysis.includes('sourceIds'));
+assert.ok(analysis.includes('seasonPlan'));
+assert.ok(analysis.toLowerCase().includes('gallery references are intentionally ignored'), 'the web analysis endpoint explicitly ignores the internal decor gallery');
+assert.ok(analysis.includes('isPrivateOrReservedHost'), 'web image fetching rejects private and reserved hosts');
+assert.ok(analysis.includes('classification را به‌ترتیب event/person/poster/unknown قرار بده'), 'non-decor event, person and poster images remain excluded');
+assert.ok(analysis.includes('acceptedImageNumbers.has(value)'), 'proposed image references must use accepted image numbers even when earlier images were rejected');
 
 assert.doesNotMatch(analysis, /sourceInfo|researchSources|referenceSources|documentarySources|sourceContext/, 'no programme text, source context or documentary research enters the visual decor analysis');
 assert.doesNotMatch(analysis, /source\.topic === 'format'|episodeSample|operationalCapacity|descriptionFa/, 'programme format, episode structure, content description and capacity must not be analyzed');
