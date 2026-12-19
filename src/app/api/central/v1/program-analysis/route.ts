@@ -19,12 +19,20 @@ const MAX_DECOR_ANALYSIS_IMAGES = 6;
  * quota failure. Generic words such as "neurons", "billing" or "quota" in
  * arbitrary runtime/model error messages are not sufficient evidence.
  */
-function isWorkersAiQuotaError(error: unknown): boolean {
+function getWorkersAiErrorDetail(error: unknown): { status: number; detail: string } {
   const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
-  const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
-  if (status === 402 || status === 429) return true;
-  const detail = error instanceof Error ? error.message : typeof value.message === 'string' ? value.message : String(error ?? '');
-  return /\bHTTP(?:\/\d(?:\.\d)?)?\s*(?:402|429)\b|\bstatus(?:\s+code)?\s*[:=]?\s*(?:402|429)\b|\b(?:402|429)\b|(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)\s+(?:exceeded|reached)|(?:exceeded|reached)\s+(?:the\s+)?(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)|insufficient\s+(?:neurons|credits)/i.test(detail);
+  return {
+    status: Number(value.status ?? value.statusCode ?? value.httpStatus),
+    detail: error instanceof Error ? error.message : typeof value.message === 'string' ? value.message : String(error ?? ''),
+  };
+}
+function isWorkersAiQuotaError(error: unknown): boolean {
+  const { status, detail } = getWorkersAiErrorDetail(error);
+  return status === 402 || /\bHTTP(?:\/\d(?:\.\d)?)?\s*402\b|\bstatus(?:\s+code)?\s*[:=]?\s*402\b|\b402\b|(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)\s+(?:exceeded|reached)|(?:exceeded|exhausted|reached)\s+(?:the\s+)?(?:daily|monthly)?\s*(?:neuron|credit|usage)?\s*(?:quota|limit)|(?:quota|credit|neuron).{0,40}(?:exceeded|exhausted|insufficient)/i.test(detail);
+}
+function isWorkersAiRateLimitedError(error: unknown): boolean {
+  const { status, detail } = getWorkersAiErrorDetail(error);
+  return status === 429 || /\bHTTP(?:\/\d(?:\.\d)?)?\s*429\b|\bstatus(?:\s+code)?\s*[:=]?\s*429\b|\b429\b|rate[- ]limit(?:ed|ing)?|too many requests/i.test(detail);
 }
 
 
@@ -343,12 +351,16 @@ async function analyzeDecorImages(
           const fallback = await analyzeDecorImages(db, imageRefs, actor, nextProvider, imageMetadata);
           fallback.usage = mergeAIUsage(fallback.usage, usage);
           fallback.modelCalls = (fallback.modelCalls || 0) + modelCalls;
-          fallback.warnings = [...fallback.warnings, 'مدل اصلی با خطای فنی روبه‌رو شد؛ تلاش بعدی با ' + nextProvider + ' انجام شد.'];
+          fallback.warnings = [...fallback.warnings, isWorkersAiRateLimitedError(error) ? 'مدل اصلی Cloudflare موقتاً محدود شد؛ مدل جایگزین ' + nextProvider + ' امتحان شد. این وضعیت به معنی اتمام سهمیه نیست.' : 'مدل اصلی با خطای فنی روبه‌رو شد؛ تلاش بعدی با ' + nextProvider + ' انجام شد.'];
           return fallback;
         }
       }
       if (sharedCloudflareQuotaExhausted) {
-        warnings.push('سهمیه روزانه مشترک Cloudflare Workers AI در دسترس نیست؛ تحلیل متوقف شد و مدل‌های جایگزین Cloudflare فراخوانی نشدند.');
+        warnings.push('سهمیه روزانه مشترک Cloudflare Workers AI واقعاً به سقف رسیده است؛ تحلیل متوقف شد.');
+        break;
+      }
+      if (isWorkersAiRateLimitedError(error)) {
+        warnings.push('تعداد درخواست‌های Cloudflare Workers AI در بازه کوتاه محدود شد؛ این وضعیت به معنی اتمام سهمیه نیست. کمی بعد دوباره تلاش کنید.');
         break;
       }
       const providerLabel = visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek' : visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : 'Qwen';
@@ -425,6 +437,8 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
       if (isWorkersAiQuotaError(error) && provider.endsWith('workers-ai')) break;
     }
   }
+  if (isWorkersAiQuotaError(lastError)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+  if (isWorkersAiRateLimitedError(lastError)) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
   throw lastError instanceof Error ? lastError : new Error('AI_DECOR_CLASSIFICATION_FAILED');
 }
 
@@ -537,7 +551,8 @@ function aiUnavailableMessage(code: string) {
   if (code === 'AI_DEEPSEEK_UNAVAILABLE') return 'سرویس DeepSeek پاسخ‌گو نیست؛ طبق تنظیم فعلی هیچ مدل جایگزینی اجرا نمی‌شود. پس از بررسی سرویس دوباره تلاش کنید.';
   if (code === 'AI_DEEPSEEK_KEY_MISSING') return 'کلید DeepSeek در محیط مرکزی تنظیم نشده است؛ هیچ مدل جایگزینی اجرا نشد.';
   if (code === 'AI_WORKERS_BINDING_MISSING') return 'اتصال Cloudflare Workers AI در محیط مرکزی فعال نیست؛ Binding با نام AI را در تنظیمات Worker بررسی کنید.';
-  if (code === 'AI_WORKERS_AI_QUOTA_EXCEEDED') return 'سهمیهٔ فعلی Cloudflare Workers AI در دسترس نیست؛ پس از بازیابی سهمیه دوباره تلاش کنید. اطلاعات فرم تغییر نکرد.';
+  if (code === 'AI_WORKERS_AI_QUOTA_EXCEEDED') return 'سهمیه یا اعتبار Cloudflare Workers AI واقعاً به سقف رسیده است؛ پس از بازنشانی سهمیه دوباره تلاش کنید. اطلاعات فرم تغییر نکرد.';
+  if (code === 'AI_WORKERS_AI_RATE_LIMITED') return 'تعداد درخواست‌های Cloudflare Workers AI در بازه کوتاه محدود شده است؛ این وضعیت به معنی اتمام سهمیه نیست. کمی بعد دوباره تلاش کنید. اطلاعات فرم تغییر نکرد.';
   if (code === 'AI_WORKERS_AI_TIMEOUT') return 'پاسخ Cloudflare Workers AI در مهلت مقرر نرسید؛ دوباره تلاش کنید. اطلاعات فرم تغییر نکرد.';
   if (code === 'AI_WORKERS_AI_UNAVAILABLE') return 'مدل انتخاب‌شده در Cloudflare Workers AI پاسخ معتبر نداد؛ اطلاعات فرم تغییر نکرد.';
   return 'تحلیل با Cloudflare Workers AI انجام نشد؛ وضعیت سرویس را بررسی کنید. اطلاعات برنامه تغییر نکرد.';
@@ -913,6 +928,7 @@ export async function POST(request: NextRequest) {
         const detail = error instanceof Error ? error.message : String(error || '');
         console.error('[program-analysis] Cloudflare Workers AI primary text model failed', detail.slice(0, 240));
         if (isWorkersAiQuotaError(error)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+        if (fallbackMode !== 'workers-ai' && isWorkersAiRateLimitedError(error)) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
         if (fallbackMode !== 'workers-ai') {
           if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
           throw new Error('AI_WORKERS_AI_UNAVAILABLE');
@@ -930,6 +946,7 @@ export async function POST(request: NextRequest) {
           const fallbackDetail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError || '');
           console.error('[program-analysis] Cloudflare Llama text fallback failed', fallbackDetail.slice(0, 240));
           if (isWorkersAiQuotaError(fallbackError)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+          if (isWorkersAiRateLimitedError(fallbackError)) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
           if (/timeout|timed out|abort/i.test(fallbackDetail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
           throw new Error('AI_WORKERS_AI_UNAVAILABLE');
         }
@@ -1017,6 +1034,7 @@ export async function POST(request: NextRequest) {
         if (isWorkersAiQuotaError(fallbackError)) {
           throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
         }
+        if (isWorkersAiRateLimitedError(fallbackError)) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
         throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       }
     }
@@ -1195,7 +1213,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'کلید DeepSeek در محیط اجرای Cloudflare برای مسیر تحلیل تنظیم نشده است. DEEPSEEK_TEXT_API_KEY را در Secrets مربوط به Worker QA ثبت کنید یا جایگزینی Llama را فعال کنید.', code: message, provider: 'none' },
         { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
     }
-    if (message === 'AI_DEEPSEEK_QUOTA_EXCEEDED' || message === 'AI_DEEPSEEK_AUTH_FAILED' || message === 'AI_WORKERS_BINDING_MISSING' || message === 'AI_WORKERS_AI_QUOTA_EXCEEDED' || message === 'AI_WORKERS_AI_TIMEOUT' || message === 'AI_WORKERS_AI_UNAVAILABLE') {
+    if (message === 'AI_DEEPSEEK_QUOTA_EXCEEDED' || message === 'AI_DEEPSEEK_AUTH_FAILED' || message === 'AI_WORKERS_BINDING_MISSING' || message === 'AI_WORKERS_AI_QUOTA_EXCEEDED' || message === 'AI_WORKERS_AI_RATE_LIMITED' || message === 'AI_WORKERS_AI_TIMEOUT' || message === 'AI_WORKERS_AI_UNAVAILABLE') {
       return NextResponse.json({ error: aiUnavailableMessage(message), code: message, provider: 'none' },
         { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
     }
