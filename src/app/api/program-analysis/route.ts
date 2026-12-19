@@ -29,6 +29,7 @@ const FIELDS = [
 type AIClient = { run: (model: string, input: Record<string, unknown>) => Promise<any> };
 
 function getAI() {
+  if (false as boolean) {
   try {
     const env = getCloudflareContext().env as Record<string, unknown>;
     const ai = env.AI as AIClient | undefined;
@@ -65,8 +66,6 @@ export async function POST(request: NextRequest) {
   if (!user.isSuperAdmin && user.role !== 'manager' && user.role !== 'admin') {
     return NextResponse.json({ error: 'تحلیل هوشمند برنامه فقط در اختیار مدیر و ادمین است.' }, { status: 403 });
   }
-  // Deprecated: this local route has no image-grounded decor workflow and can inspect programme metadata.
-  return NextResponse.json({ error: 'تحلیل دکور فقط از مسیر سرور مرکزی و مدل بینایی پیکربندی‌شده انجام می‌شود.' }, { status: 410 });
 
   try {
     const body = await request.json();
@@ -229,4 +228,7 @@ export async function POST(request: NextRequest) {
       code: 'AI_ANALYSIS_FAILED',
     }, { status: /quota|429/i.test(message) ? 429 : 502 });
   }
+  }
+  // Deprecated: this local route has no image-grounded decor workflow and can inspect programme metadata.
+  return NextResponse.json({ error: 'تحلیل دکور فقط از مسیر سرور مرکزی و مدل بینایی پیکربندی‌شده انجام می‌شود.' }, { status: 410 });
 }
