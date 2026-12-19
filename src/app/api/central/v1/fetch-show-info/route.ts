@@ -1063,7 +1063,13 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       ...traitorsQueries,
     ];
     // Keep web-first analysis bounded: four image queries at most, four candidates at most.
-    const boundedImageQueries = fastMode ? imageQueries.slice(0, 4) : imageQueries;
+    const boundedImageQueries = fastMode
+      ? [
+          ...queryVariants.flatMap((variant) => searchHints.slice(0, 3).map((hint) => '"' + variant + '" ' + hint)),
+          ...specialistImageQueries,
+          ...queryVariants.map((variant) => '"' + variant + '" television studio set design interior'),
+        ].slice(0, 4)
+      : imageQueries;
     for (let batchOffset = 0; batchOffset < boundedImageQueries.length && candidates.length < maxCandidates; batchOffset += 4) {
       const imageQueryBatch = boundedImageQueries.slice(batchOffset, batchOffset + 4);
       await Promise.all(imageQueryBatch.map(async (imageQuery) => {
