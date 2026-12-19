@@ -11475,7 +11475,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
     } catch (error) { showToast(error instanceof Error ? error.message : 'ذخیره تنظیمات ناموفق بود'); }
     finally { setSaving(false); }
   };
-  const testProvider = async (provider: 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai') => {
+  const testProvider = async (provider: 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai') => {
     setSaving(true);
     try {
       const response = await fetch('/api/central/v1/settings/ai/test', {
@@ -11532,7 +11532,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
             </div>
           </div>
         ) : null}
-        <div className="mt-4 rounded-xl p-3 text-xs" style={{ background: 'rgba(56,169,177,0.10)', color: '#d1fae5' }}>جایگزین‌های خودکار در صورت خطای فنی: ابتدا Moondream 3.1 و سپس Mistral Small 3.1. اگر مدل اصلی پاسخ معتبر بدهد، هیچ مدل دیگری اجرا نمی‌شود.</div>
+        <div className="mt-4 rounded-xl p-3 text-xs space-y-2" style={{ background: 'rgba(56,169,177,0.10)', color: '#d1fae5' }}><p>جایگزین‌های خودکار در صورت خطای فنی: برای Qwen ابتدا Moondream 3.1 و سپس Mistral Small 3.1؛ برای Gemini یا GPT ابتدا Qwen و سپس Moondream و Mistral. اگر مدل اصلی پاسخ معتبر بدهد، هیچ مدل دیگری اجرا نمی‌شود.</p><div className="flex flex-wrap gap-2"><button type="button" onClick={() => void testProvider('moondream-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش Moondream</button><button type="button" onClick={() => void testProvider('mistral-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش Mistral</button></div></div>
         <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>جایگزینی خودکار در صورت خطای فنی مدل اصلی</label>
         <select value={fallbackMode} onChange={(event) => setFallbackMode(event.target.value as 'manual' | 'workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
           <option value="manual">فقط اعلام خطا؛ بدون جایگزینی خودکار (پیش‌فرض)</option><option value="workers-ai">جایگزینی خودکار با Moondream 3.1 و سپس Mistral Small 3.1 برای تحلیل دکور</option>
