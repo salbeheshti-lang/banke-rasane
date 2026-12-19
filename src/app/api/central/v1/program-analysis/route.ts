@@ -362,7 +362,10 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
   const rawProvider = String(settings.decorProvider || settings.visionProvider || 'qwen-workers-ai');
   const primary: 'gemini' | 'openai' | 'qwen-workers-ai' = rawProvider === 'gemini' || rawProvider === 'openai' ? rawProvider : 'qwen-workers-ai';
   const automaticFallback = settings.fallbackMode !== 'manual';
-  const chain: Array<'gemini' | 'openai' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai'> = [primary, ...(automaticFallback ? (primary === 'qwen-workers-ai' ? ['moondream-workers-ai', 'mistral-workers-ai'] : ['qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai']) : [])];
+  const fallbackProviders: Array<'gemini' | 'openai' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai'> = primary === 'qwen-workers-ai'
+    ? ['moondream-workers-ai', 'mistral-workers-ai']
+    : ['qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'];
+  const chain: Array<'gemini' | 'openai' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai'> = [primary, ...(automaticFallback ? fallbackProviders : [])];
   let lastError: unknown = null;
   for (const provider of [...new Set(chain)]) {
     try {
