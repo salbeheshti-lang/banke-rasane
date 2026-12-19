@@ -923,9 +923,8 @@ export async function POST(request: NextRequest) {
         throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       }
     }
-    // Keep analysis to exactly one model request. If the model emits stray
-    // CJK characters, sanitize the returned JSON deterministically instead
-    // of spending quota on a second repair request.
+    // Keep normal analysis to one model request. A malformed structured response
+    // may use one bounded Llama fallback; no repair loop or repeated retries are allowed.
     const nonPersianOutputRecovered = containsCjkText(parsed);
     if (nonPersianOutputRecovered) parsed = stripCjkText(parsed);
     const acceptedImageNumbers = new Set<number>(decorImageAssessments.map((item: any) => Number(item.imageNumber)));
