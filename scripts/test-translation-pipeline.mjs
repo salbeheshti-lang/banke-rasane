@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs';
 import { translateFieldsWithFallback } from '../src/lib/translation-pipeline.ts';
 
 const fields = { summary: 'A new way of living', descriptionFa: 'Satirical newscaster Stephen Colbert', category: 'A talk show', mixed: 'برنامه The Talk airs on weekdays' };
-let forbiddenModelCalls = 0;
+let fallbackCalls = 0;
 let forbiddenMyMemoryCalls = 0;
 let googleCalls = 0;
 const result = await translateFieldsWithFallback(
   fields,
-  async () => { forbiddenModelCalls += 1; return { summary: 'نباید استفاده شود' }; },
+  async () => { fallbackCalls += 1; return { summary: 'نباید استفاده شود' }; },
   async () => { forbiddenMyMemoryCalls += 1; return 'نباید استفاده شود'; },
   async (value) => {
     googleCalls += 1;
@@ -22,43 +22,75 @@ const result = await translateFieldsWithFallback(
 assert.equal(result.translations.summary, 'شیوه‌ای نو برای زندگی');
 assert.equal(result.translations.descriptionFa, 'استیون کولبر، مجری خبر طنزپرداز');
 assert.equal(result.translations.category, 'تاک‌شو');
-assert.equal(result.translations.mixed, 'برنامه The Talk در روز‌های کاری هفته پخش می‌شود');
+assert.equal(result.translations.mixed, 'برنامه The Talk در روزهای کاری هفته پخش می‌شود');
 assert.equal(result.engine, 'google-gtx');
 assert.equal(result.serviceError, false);
 assert.equal(result.translatedCount, 4);
-assert.equal(forbiddenModelCalls, 0, 'non-Google AI providers must never be called');
+assert.equal(fallbackCalls, 0, 'Workers AI is used only when Google fails');
 assert.equal(forbiddenMyMemoryCalls, 0, 'MyMemory must never be called');
 assert.equal(googleCalls, 4);
 
-const alreadyPersian = await translateFieldsWithFallback({ summary: 'این متن از قبل فارسی است' }, async () => null, async () => null, async () => { throw new Error('Google must not be called for Persian-only text'); });
+const alreadyPersian = await translateFieldsWithFallback(
+  { summary: 'این متن از قبل فارسی است' },
+  async () => { throw new Error('Workers AI must not be called for Persian-only text'); },
+  async () => null,
+  async () => { throw new Error('Google must not be called for Persian-only text'); },
+);
 assert.equal(alreadyPersian.translations.summary, 'این متن از قبل فارسی است');
 assert.equal(alreadyPersian.translatedCount, 0);
 assert.equal(alreadyPersian.serviceError, false);
 
+let fallbackInput = null;
+const recovered = await translateFieldsWithFallback(
+  { summary: 'No translation service available', decorSummary: 'A warm wooden studio set' },
+  async (pending) => {
+    fallbackInput = pending;
+    return { summary: 'سرویس ترجمه در دسترس نیست', decorSummary: 'دکور استودیویی گرم با چیدمان چوبی' };
+  },
+  async () => null,
+  async () => null,
+);
+assert.deepEqual(fallbackInput, {
+  summary: 'No translation service available',
+  decorSummary: 'A warm wooden studio set',
+});
+assert.equal(recovered.translations.summary, 'سرویس ترجمه در دسترس نیست');
+assert.equal(recovered.translations.decorSummary, 'دکور استودیویی گرم با چیدمان چوبی');
+assert.equal(recovered.serviceError, false);
+assert.equal(recovered.engine, 'workers-ai');
+assert.equal(recovered.translatedCount, 2);
+assert.equal(recovered.warnings.length, 0);
+
+const partial = await translateFieldsWithFallback(
+  { summary: 'Google succeeds', decorSummary: 'Google fails here' },
+  async (pending) => ({ decorSummary: 'ترجمهٔ فارسی متن دکور' }),
+  async () => null,
+  async (value) => value === 'Google succeeds' ? 'گوگل موفق شد' : null,
+);
+assert.equal(partial.translations.summary, 'گوگل موفق شد');
+assert.equal(partial.translations.decorSummary, 'ترجمهٔ فارسی متن دکور');
+assert.equal(partial.engine, 'google-gtx+workers-ai');
+assert.equal(partial.serviceError, false);
+
 const failed = await translateFieldsWithFallback(
   { summary: 'No translation service available' },
-  async () => { forbiddenModelCalls += 1; return { summary: 'ترجمهٔ غیرگوگلی' }; },
-  async () => { forbiddenMyMemoryCalls += 1; return 'ترجمهٔ غیرگوگلی'; },
+  async () => null,
+  async () => null,
   async () => null,
 );
 assert.equal(failed.translations.summary, 'No translation service available');
 assert.equal(failed.serviceError, true);
 assert.equal(failed.engine, 'none');
 assert.equal(failed.warnings.length, 1);
-assert.equal(forbiddenModelCalls, 0);
-assert.equal(forbiddenMyMemoryCalls, 0);
 
 const centralRoute = readFileSync(new URL('../src/app/api/central/v1/translate/route.ts', import.meta.url), 'utf8');
 const legacyRoute = readFileSync(new URL('../src/app/api/translate/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
-const googleTransport = readFileSync(new URL('../src/lib/translation-fallback.ts', import.meta.url), 'utf8');
 assert.ok(centralRoute.includes('authenticateCentralRequest') && centralRoute.includes("hasCentralPermission(user, 'edit_shows')"));
 assert.ok(centralRoute.includes('translation_rate_buckets') && centralRoute.includes('RETURNING count, reset_at'));
-assert.ok(centralRoute.includes('translateWithGoogle') && centralRoute.includes('authorizeOnly'), 'central route authenticates and rate-limits browser translation preflight');
-assert.ok(legacyRoute.includes('authorizeOnly'), 'legacy route authenticates and rate-limits browser translation preflight');
-assert.ok(page.includes('translateWithGoogleFromBrowser') && page.includes('authorizeOnly: true'), 'show editor uses authenticated preflight then translates in the user browser');
-assert.ok(googleTransport.includes('translateWithGoogleFromBrowser') && googleTransport.includes("mode: 'cors'") && googleTransport.includes("credentials: 'omit'") && googleTransport.includes('translate.googleapis.com'), 'browser transport calls Google GTX directly without server egress or alternate providers');
-assert.ok(!centralRoute.includes('env.AI') && !centralRoute.includes('translateWithCloudflareAI') && !centralRoute.includes('translateWithMyMemory'));
+assert.ok(centralRoute.includes('translateWithGoogle') && centralRoute.includes('translateWithWorkersAi') && centralRoute.includes('getCloudflareContext'), 'central route authenticates, rate-limits and uses Google with a Workers AI fallback');
+assert.ok(legacyRoute.includes('translateFieldsWithFallback') && legacyRoute.includes('translateWithGoogle'), 'legacy route retains its server-side translation path');
+assert.ok(page.includes("'summary', 'descriptionFa', 'decorSummary', 'decorDescription'") && page.includes('translationResponse.json()') && !page.includes('translateWithGoogleFromBrowser'), 'show editor sends decor descriptions and summaries through the authenticated server translation route');
 const centralMetadata = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const legacyMetadata = readFileSync(new URL('../src/app/api/fetch-show-info/route.ts', import.meta.url), 'utf8');
 for (const route of [centralMetadata, legacyMetadata]) {
@@ -66,6 +98,6 @@ for (const route of [centralMetadata, legacyMetadata]) {
   const end = route.indexOf('\n}\n', start);
   const translator = route.slice(start, end);
   assert.ok(translator.includes('translateWithGoogle'));
-  assert.ok(!translator.includes('env.AI') && !translator.includes('ZAI.create()'));
+  assert.ok(!translator.includes('ZAI.create()'));
 }
-console.log('PASS translation pipeline: Google Translate only; failures preserve source text without alternate-provider fallback.');
+console.log('PASS translation pipeline: Google-first translation, batched Workers AI fallback, decor fields included, and original text preserved if both providers fail.');
