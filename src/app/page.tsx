@@ -6842,7 +6842,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           />
         </div>
 
-        {/* Multi-image upload section — up to 8 images per show */}
+        {/* Decor image gallery — kept separate from the programme cover gallery */}
         <ImageGalleryEditor
           key={String(editingShow?.num ?? 'new') + ':' + String(form.name || '') + ':' + (discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') + ':' + String(form.name || '') ? discoveredDecorCandidates.items.map((item) => item.url).join('|') : '')}
           title="تصاویر دکور و استودیو"
@@ -6896,6 +6896,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showLogoPicker={false}
           showName={form.name || ''}
           category={form.category || ''}
+          imdbUrl={form.imdb || ''}
           onMetadata={(info) => setForm((prev) => ({
             ...prev,
             name: prev.name || info.title || '',
