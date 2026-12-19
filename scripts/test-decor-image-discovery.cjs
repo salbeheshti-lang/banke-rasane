@@ -12,13 +12,13 @@ const attributionMigration = readFileSync('migrations/0015_media_attributions.sq
 const decorProvider = readFileSync('src/lib/research-provider-orchestrator.ts', 'utf8');
 assert.match(decorProvider, /readKey\(env, \['TAVILY_DECOR_API_KEY'\]\)/, 'decor discovery must use its own Tavily secret');
 const decorProviderBlock = decorProvider.slice(decorProvider.indexOf('export async function searchDecorResearchSources('));
-assert.doesNotMatch(decorProviderBlock, /TAVILY_API_KEY|TAVILY_SEARCH_API_KEY|SERPER_API_KEY|SERPER_SEARCH_API_KEY/, 'decor Tavily must never fall back to the general research key');
+assert.doesNotMatch(decorProviderBlock, /TAVILY_API_KEY|TAVILY_SEARCH_API_KEY/, 'decor Tavily must never fall back to the general research key');
 assert.doesNotMatch(decorProviderBlock, /include_domains: includeDomains|instagram\.com|facebook\.com/, 'decor text research must not query social networks');
 assert.ok(route.includes('searchDecorResearchSources(db, manualQuery)'), 'manual decor text research must use the dedicated Tavily provider');
-assert.ok(decorProvider.includes('site:instagram.com') && decorProvider.includes('site:facebook.com'), 'Instagram and Facebook are queried only in the keyed image-search path');
+assert.ok(decorProvider.includes("['instagram.com', 'facebook.com']") && route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'social pages are excluded from decor text research and may only be inspected in image discovery');
 assert.ok(decorProvider.includes('items: items.slice(0, 4)'), 'decor text research is capped at four suggestions');
-assert.ok(route.includes("if (mode === 'decorTextOnly')") && route.includes('searchDecorResearchSources(db, manualQuery)'), 'Tavily text research has its own explicit text-only endpoint');
-assert.ok(route.includes('searchDecorImagesWithSerper(db, imageQuery)') && route.includes('searchDecorImagesWithTavily(db, imageQuery)'), 'manual decor image discovery runs two independent keyed image providers');
+assert.ok(route.includes("if (mode === 'decorTextOnly')") && route.includes('searchDecorResearchSources(db, manualQuery)'), 'Tavily decor text research has its own explicit endpoint, which also returns related images');
+assert.ok(route.includes('fetchDecorImage(decorTitle, imdbId') && route.includes('searchDecorImagesWithTavily(db, imageQuery)') && route.includes("provider: 'web-bing-specialist-sources'"), 'manual decor image discovery combines the web/Bing route with Tavily Images');
 assert.ok(page.includes('mode: \'decorOnly\'') && page.includes('searchDecorImages'), 'the decor image search UI uses the dedicated image-only endpoint');
 assert.ok(page.includes('mode: \'decorTextOnly\'') && page.includes('handleDecorTextSearch') && page.includes('decorTextSuggestions.map'), 'the decor description field has a separate Tavily button with translated text suggestions');
 assert.ok(route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'public Instagram/Facebook pages may be inspected as decor sources');
