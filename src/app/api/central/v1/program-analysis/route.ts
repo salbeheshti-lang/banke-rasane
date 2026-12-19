@@ -323,6 +323,18 @@ function parseResponse(result: any) {
 }
 
 const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'] as const;
+const DECOR_FIELD_LABELS: Record<(typeof DECOR_FIELDS)[number], string> = {
+  size: 'اندازهٔ استودیو',
+  viewers: 'وضعیت حضور تماشاگر',
+  style: 'سبک دکور',
+  effects: 'جلوه‌های صحنه',
+  lighting: 'نورپردازی',
+  materials: 'مواد و مصالح',
+  layout: 'چیدمان',
+  elements: 'عناصر دکور',
+  colors: 'رنگ‌ها',
+  decorSummary: 'خلاصه دکور',
+};
 
 function normalizedAnalysisText(value: unknown): string {
   return typeof value === 'string'
