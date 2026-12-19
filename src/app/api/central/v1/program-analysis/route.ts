@@ -294,7 +294,9 @@ async function analyzeDecorImages(
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'unknown';
       console.error('[program-analysis] Vision request failed', visionProvider, detail.slice(0, 240));
-      const sharedCloudflareQuotaExhausted = /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail);
+      const sharedCloudflareQuotaExhausted =
+        ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) &&
+        /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail);
       if (!sharedCloudflareQuotaExhausted && savedVisionSettings.fallbackMode !== 'manual') {
         const nextProvider = !providerOverride && visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai'
           : visionProvider === 'qwen-workers-ai' ? 'moondream-workers-ai'
@@ -306,6 +308,10 @@ async function analyzeDecorImages(
           fallback.warnings = [...fallback.warnings, 'مدل اصلی با خطای فنی روبه‌رو شد؛ تلاش بعدی با ' + nextProvider + ' انجام شد.'];
           return fallback;
         }
+      }
+      if (sharedCloudflareQuotaExhausted) {
+        warnings.push('سهمیه روزانه مشترک Cloudflare Workers AI در دسترس نیست؛ تحلیل متوقف شد و مدل‌های جایگزین Cloudflare فراخوانی نشدند.');
+        break;
       }
       const providerLabel = visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek' : visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : 'Qwen';
       warnings.push('درخواست تحلیل تصویری ' + providerLabel + ' ناموفق بود؛ تصویر بدون تأیید مستند باقی ماند.');
@@ -690,6 +696,10 @@ export async function POST(request: NextRequest) {
     const decorImageResult = await analyzeDecorImages(db, webImageRefs, undefined, webImages);
     const decorImageAssessments = decorImageResult.analyses;
     const decorImageWarnings = decorImageResult.warnings;
+    if (decorImageWarnings.some((warning: string) => warning.includes('سهمیه روزانه مشترک Cloudflare Workers AI'))) {
+      return NextResponse.json({ error: 'سهمیه روزانه Cloudflare Workers AI تمام شده است؛ تحلیل پیش از مرحله جمع‌بندی متوقف شد و هیچ مدل Cloudflare دیگری فراخوانی نشد.', code: 'AI_WORKERS_AI_QUOTA_EXCEEDED' },
+        { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
+    }
     const decorImageEvidence = decorImageAssessments.length > 0;
     const documentaryDecorSources = webResearchSources.filter((item: any) => item.sourceType !== 'season-catalogue');
     // Web pages establish programme/season provenance and explicit facts; image pixels support visual observations.
