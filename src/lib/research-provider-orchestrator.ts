@@ -174,6 +174,62 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
  * uses its own D1 cache namespace and daily counter, and never falls back to
  * the general programme-research key or Serper.
  */
+
+export type TavilyUsageScope = {
+  configured: boolean;
+  ok: boolean;
+  error?: 'TAVILY_AUTH_FAILED' | 'TAVILY_RATE_LIMITED' | 'TAVILY_USAGE_UNAVAILABLE';
+  key?: { usage: number | null; limit: number | null; remaining: number | null };
+  account?: { plan: string; usage: number | null; limit: number | null; remaining: number | null; paygoUsage: number | null; paygoLimit: number | null };
+};
+
+/**
+ * Read-only Tavily usage endpoint. This endpoint reports the current billing
+ * cycle without consuming search credits. Never returns or logs API keys.
+ */
+export async function getTavilyUsageSnapshot(): Promise<{ general: TavilyUsageScope; decor: TavilyUsageScope; checkedAt: string }> {
+  const env = getResearchEnv();
+  const generalKey = readKey(env, ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
+  const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
+  const readOne = async (apiKey: string): Promise<TavilyUsageScope> => {
+    if (!apiKey) return { configured: false, ok: false };
+    try {
+      const response = await fetch('https://api.tavily.com/usage', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
+        signal: AbortSignal.timeout(9000),
+        cache: 'no-store',
+        redirect: 'error',
+      });
+      if (response.status === 401 || response.status === 403) return { configured: true, ok: false, error: 'TAVILY_AUTH_FAILED' };
+      if (response.status === 429) return { configured: true, ok: false, error: 'TAVILY_RATE_LIMITED' };
+      if (!response.ok) return { configured: true, ok: false, error: 'TAVILY_USAGE_UNAVAILABLE' };
+      const payload = await response.json() as any;
+      const keyUsage = Number.isFinite(Number(payload?.key?.usage)) ? Number(payload.key.usage) : null;
+      const keyLimit = payload?.key?.limit == null ? null : Number.isFinite(Number(payload.key.limit)) ? Number(payload.key.limit) : null;
+      const accountUsage = Number.isFinite(Number(payload?.account?.plan_usage)) ? Number(payload.account.plan_usage) : null;
+      const accountLimit = payload?.account?.plan_limit == null ? null : Number.isFinite(Number(payload.account.plan_limit)) ? Number(payload.account.plan_limit) : null;
+      const paygoUsage = payload?.account?.paygo_usage == null ? null : Number.isFinite(Number(payload.account.paygo_usage)) ? Number(payload.account.paygo_usage) : null;
+      const paygoLimit = payload?.account?.paygo_limit == null ? null : Number.isFinite(Number(payload.account.paygo_limit)) ? Number(payload.account.paygo_limit) : null;
+      if (keyUsage === null && accountUsage === null) return { configured: true, ok: false, error: 'TAVILY_USAGE_UNAVAILABLE' };
+      return {
+        configured: true, ok: true,
+        key: { usage: keyUsage, limit: keyLimit, remaining: keyLimit === null || keyUsage === null ? null : Math.max(0, keyLimit - keyUsage) },
+        account: {
+          plan: String(payload?.account?.current_plan || 'نامشخص'),
+          usage: accountUsage, limit: accountLimit,
+          remaining: accountLimit === null || accountUsage === null ? null : Math.max(0, accountLimit - accountUsage),
+          paygoUsage, paygoLimit,
+        },
+      };
+    } catch {
+      return { configured: true, ok: false, error: 'TAVILY_USAGE_UNAVAILABLE' };
+    }
+  };
+  const [general, decor] = await Promise.all([readOne(generalKey), readOne(decorKey)]);
+  return { general, decor, checkedAt: new Date().toISOString() };
+}
+
 export async function searchDecorResearchSources(
   db: ResearchDatabase,
   generalQuery: string,
