@@ -13,6 +13,20 @@ const ALLOWED_FIELDS = [
 type FieldKey = typeof ALLOWED_FIELDS[number];
 type ReviewStatus = 'adequate' | 'needs_update' | 'unverified' | 'missing';
 
+
+/**
+ * Only classify explicit HTTP/rate/quota exhaustion as a shared Workers AI
+ * quota failure. Generic words such as "neurons", "billing" or "quota" in
+ * arbitrary runtime/model error messages are not sufficient evidence.
+ */
+function isWorkersAiQuotaError(error: unknown): boolean {
+  const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
+  const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
+  if (status === 402 || status === 429) return true;
+  const detail = error instanceof Error ? error.message : String(error ?? '');
+  return /\bHTTP(?:\/\d(?:\.\d)?)?\s*(?:402|429)\b|\bstatus(?:\s+code)?\s*[:=]?\s*(?:402|429)\b|\b(?:402|429)\b|(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)\s+(?:exceeded|reached)|(?:exceeded|reached)\s+(?:the\s+)?(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)|insufficient\s+(?:neurons|credits)/i.test(detail);
+}
+
 const FIELD_LABELS: Record<FieldKey, string> = {
   name: 'نام برنامه',
   descriptionFa: 'توضیحات فارسی',
@@ -192,7 +206,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
       result = await config.ai.run(config.model, requestBody);
     } catch (error) {
       const details = error instanceof Error ? error.message : String(error);
-      if (/quota|neurons|429|402|payment|billing|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
+      if (isWorkersAiQuotaError(error)) throw new Error('AI_QUOTA_EXCEEDED');
       throw error;
     }
   } else {
@@ -213,7 +227,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
     if (!response.ok) {
       const details = await response.text().catch(() => '');
       console.error('[smart-assistant] Workers AI REST returned HTTP', response.status);
-      if (response.status === 402 || response.status === 429 || /quota|neurons|payment|billing|daily limit/i.test(details)) {
+      if (response.status === 402 || response.status === 429 || isWorkersAiQuotaError({ message: details })) {
         throw new Error('AI_QUOTA_EXCEEDED');
       }
       throw new Error('AI_PROVIDER_HTTP_' + response.status);
@@ -221,7 +235,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
     const payload = await response.json() as { result?: unknown; success?: boolean; errors?: unknown[] };
     if (payload.success === false) {
       const details = JSON.stringify(payload.errors || []);
-      if (/quota|neurons|402|payment|billing|daily limit/i.test(details)) throw new Error('AI_QUOTA_EXCEEDED');
+      if (isWorkersAiQuotaError(error)) throw new Error('AI_QUOTA_EXCEEDED');
       throw new Error('AI_PROVIDER_REQUEST_FAILED');
     }
     result = payload.result;
