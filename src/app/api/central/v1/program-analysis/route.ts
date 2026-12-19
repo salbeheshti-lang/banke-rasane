@@ -927,15 +927,25 @@ export async function POST(request: NextRequest) {
       current as Record<string, unknown>,
     ));
     const registeredDecorSummary = '';
+    const seasonStrategyNote = current.seasonPlan.strategy === 'long_running_timeline'
+      ? 'برنامه طولانی‌مدت تشخیص داده شد؛ روند تغییرات با دوره‌های نماینده بررسی و دکور آخرین فصل جداگانه تحلیل شده است.'
+      : current.seasonPlan.strategy === 'latest_two_seasons'
+        ? 'برای برنامه چندفصلی، حداکثر دو فصل آخر مبنای بررسی قرار گرفته‌اند.'
+        : current.seasonPlan.strategy === 'single_season'
+          ? 'برنامه در منبع فصل‌شناسی یک فصل ثبت‌شده دارد.'
+          : 'تعداد فصل‌ها از منبع فصل‌شناسی قابل تأیید نبود؛ از نسبت‌دادن فصل یا تاریخ نامطمئن خودداری شد.';
+    const sourceEvidenceNote = webResearchSources.length
+      ? 'منابع متنی وب بررسی‌شده: ' + webResearchSources.map((item: any) => item.title).join('، ') + '.'
+      : 'منبع متنی وب مستقلی برای روند فصل‌ها یا جزئیات طراحی صحنه پیدا نشد.';
     const visualEvidenceNote = decorImageAssessments.length
-      ? 'تصاویر شاهد برای ارزیابی دکور: ' + decorImageAssessments.map((item: any) => 'شماره ' + item.imageNumber + ' (تصویر گالری؛ ویژگی‌های بصری تحلیل شده‌اند اما تعلق به برنامه مستقلاً تأیید نشده است)').join('، ') + '.'
-      : '';
-    const productionAssessment = [registeredDecorSummary, visualEvidenceNote, modelProductionAssessment].filter(Boolean).join('\n\n');
+      ? 'تصاویر وب شاهد برای ارزیابی دکور: ' + decorImageAssessments.map((item: any) => 'شماره ' + item.imageNumber + ' (صفحه ناشر: ' + (webImages[item.imageNumber - 1]?.sourceUrl || 'نامشخص') + ')').join('، ') + '.'
+      : 'تصویر قابل اتکای دکور از وب تأیید نشد؛ ویژگی‌های بصری فقط در صورت تصریح منبع متنی گزارش شده‌اند.';
+    const productionAssessment = [registeredDecorSummary, seasonStrategyNote, sourceEvidenceNote, visualEvidenceNote, modelProductionAssessment].filter(Boolean).join('\n\n');
     // The assistant is a field-completion tool only; free-form programme recommendations are intentionally disabled.
     const recommendations: string[] = [];
     const warnings = [
       ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 400), current as Record<string, unknown>)).filter(Boolean) : []),
-      ...(!hasDecorEvidence ? [hasDecorInput ? 'فقط مقادیر فرم درباره دکور دریافت شد؛ تصویر تأییدشده‌ای برای سنجش مستقل وجود ندارد و این مقادیر شاهد صحت خودشان نیستند.' : 'تصویر تأییدشده‌ای از دکور در دسترس نیست؛ بنابراین تحلیل و پیشنهاد دکور انجام نشد.'] : []),
+      ...(!decorImageEvidence && webResearchSources.length ? ['تصویر قابل اتکای دکور از وب پیدا نشد؛ ویژگی‌های صرفاً بصری بدون شاهد تصویری پیشنهاد نمی‌شوند.'] : []),
       ...decorImageWarnings,
       ...(nonPersianOutputRecovered ? ['بخش‌های غیر فارسی پاسخ مدل حذف شدند؛ برای دریافت نسخه کامل‌تر می‌توانید تحلیل را دوباره اجرا کنید.'] : []),
     ].slice(0, 8);
@@ -954,6 +964,8 @@ export async function POST(request: NextRequest) {
     const totalModelCalls = (decorImageResult.modelCalls || 0) + 1;
     return NextResponse.json({
       analysisAvailable: true,
+      sources: sourceCatalog.map((item: any) => ({ title: item.title, url: item.url, sourceType: item.sourceType, seasonLabel: item.seasonLabel })),
+      seasonPlan: current.seasonPlan,
       provider: modelExecution.provider,
       model: modelExecution.model,
       overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
@@ -971,7 +983,7 @@ export async function POST(request: NextRequest) {
         synthesisCalls: 1,
         totalCalls: totalModelCalls,
       },
-      note: 'پیشنهادها فقط برای فیلدهای خالی دکور و بر پایه شواهد تصویری قابل مشاهده‌اند؛ هیچ فیلدی خودکار تغییر نکرده و اعمال پیشنهادها نیازمند تأیید مدیر یا ادمین است. هیچ فیلدی خودکار تغییر نکرده و اعمال پیشنهادها نیازمند انتخاب و تأیید مدیر یا ادمین است.',
+      note: 'مبنای این تحلیل فقط وب و تصاویر یافت‌شده در وب است؛ گالری داخلی بانک رسانه در تحلیل استفاده نشده است. پیشنهادها فقط برای فیلدهای خالی دکور هستند و اعمال آن‌ها نیازمند تأیید مدیر یا ادمین است.',
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
