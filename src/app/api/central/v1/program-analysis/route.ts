@@ -883,7 +883,7 @@ export async function POST(request: NextRequest) {
     const acceptedImageNumbers = new Set<number>(decorImageAssessments.map((item: any) => Number(item.imageNumber)));
     const proposedFields = (Array.isArray(parsed?.proposedFields) ? parsed.proposedFields : [])
       .flatMap((proposal: any) => {
-        if (!proposal || !DECOR_FIELDS.includes(proposal.field) || !FIELDS.some(([key]) => key === proposal.field)) return [];
+        if (!proposal || !DECOR_FIELDS.includes(proposal.field)) return [];
         let proposedValue = safeText(proposal.proposedValue, 1800);
         const evidence = safeText(proposal.evidence, 700);
         const rationale = safeText(proposal.rationale, 900);
