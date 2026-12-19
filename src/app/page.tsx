@@ -5785,48 +5785,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setProgramAnalysisLoading(true);
     setProgramAnalysisPreview(null);
     try {
-      let sourceInfo = assistantSourceInfo;
-      const existingSources = (sourceInfo as any)?.research?.sources;
-      const lookupCandidate = String(form.imdb || form.wikipedia || fetchUrl || '').trim();
-      const isImageUrl = (value: string) => {
-        try {
-          const parsed = new URL(value);
-          return /\.(?:jpe?g|png|webp|gif|avif|bmp|svg)(?:$|[?#])/i.test(parsed.pathname) ||
-            /\/(?:image|images|poster|posters|cover|covers)\//i.test(parsed.pathname);
-        } catch { return false; }
-      };
-      // A poster/cover URL is never a programme-information source.
-      const lookupUrl = isImageUrl(lookupCandidate) ? '' : lookupCandidate;
-      const cachedUrl = String((sourceInfo as any)?.url || '').trim();
-      const cachedTitle = String((sourceInfo as any)?.title || '').trim();
-      const requestedTitle = String(form.name || '').trim();
-      const requestedImdbId = lookupUrl.match(/\btt\d+\b/i)?.[0] || '';
-      const cachedIdentityVerified = !requestedImdbId ||
-        (Array.isArray(existingSources) && existingSources.some((source: any) => source?.type === 'wikidata' && String(source?.text || '').includes('IMDb ID: ' + requestedImdbId))) ||
-        String((sourceInfo as any)?.research?.facts?.tvmazeMatchBasis || '') === 'IMDb ID exact match';
-      const sourceContextMatches =
-        (!lookupUrl || lookupUrl === cachedUrl ||
-          lookupUrl === String((sourceInfo as any)?.imdbUrl || '') ||
-          lookupUrl === String((sourceInfo as any)?.wikipediaUrl || '')) &&
-        (!requestedTitle || requestedTitle.toLowerCase() === cachedTitle.toLowerCase()) &&
-        cachedIdentityVerified &&
-        (sourceInfo as any)?.researchVersion === 'documentary-decor-v4-production-design-sources' &&
-        (!canAnalyzeDecor(form) || (sourceInfo as any)?.decorSearchRequested === true);
-      if (!Array.isArray(existingSources) || existingSources.length === 0 || !sourceContextMatches) {
-        const lookupResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
-          method: 'POST',
-          cache: 'no-store',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ url: lookupUrl, category: form.category, showName: form.name, isDecor: canAnalyzeDecor(form) }),
-        });
-        if (await confirmSessionExpiry(lookupResponse)) return;
-        const lookupData = await lookupResponse.json().catch(() => ({}));
-        if (!lookupResponse.ok || lookupData.error) {
-          showToast(lookupData.error || 'دریافت منابع پژوهشی برای تحلیل برنامه ناموفق بود.');
-          return;
-        }
-        sourceInfo = buildAssistantSourceInfo(lookupData.info || {}, lookupUrl);
-        setAssistantSourceInfo(sourceInfo);
+      const decorImageRefs = canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [];
+      if (!decorImageRefs.length) {
+        showToast('برای تحلیل دکور ابتدا دست‌کم یک تصویر معتبر به گالری دکور اضافه کنید.');
+        return;
       }
       const analysisCurrent = {
         name: form.name,
@@ -5840,7 +5802,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         lighting: form.lighting || '',
         colors: form.colors || '',
         decorSummary: form.decorSummary || '',
-        decorImageRefs: canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [],
+        decorImageRefs,
       };
       if (!usesCentralApi()) {
         showToast('برای تحلیل مستند دکور، ابتدا اتصال سرور مرکزی را در تنظیمات سرور فعال کنید. مسیر تحلیل محلی قدیمی غیرفعال است.');
