@@ -1232,19 +1232,15 @@ async function fetchDecorWebResearch(title: string): Promise<{
       const payload: any = await response.json();
       if (normalizeTitle(String(payload?.name || '')) === normalizeTitle(cleanTitle)) {
         const rawSeasons = Array.isArray(payload?._embedded?.seasons) ? payload._embedded.seasons : [];
-        result.seasons = rawSeasons
-          .map((season: any) => {
-            const number = Number(season?.number);
-            if (!Number.isSafeInteger(number) || number < 1) return null;
-            const premiereDate = String(season?.premiereDate || '');
-            const endDate = String(season?.endDate || '');
-            const years = [premiereDate, endDate].map(value => value.match(/\b(?:19|20)\d{2}\b/)?.[0]).filter(Boolean);
-            const yearLabel = years.length ? ' (' + [...new Set(years)].join('–') + ')' : '';
-            return { number, premiereDate, endDate, label: 'فصل ' + number + yearLabel };
-          })
-          .filter(Boolean)
-          .sort((a: any, b: any) => a.number - b.number)
-          .slice(0, 40);
+        result.seasons = rawSeasons.flatMap((season: any) => {
+          const number = Number(season?.number);
+          if (!Number.isSafeInteger(number) || number < 1) return [];
+          const premiereDate = String(season?.premiereDate || '');
+          const endDate = String(season?.endDate || '');
+          const years = [premiereDate, endDate].map(value => value.match(/\b(?:19|20)\d{2}\b/)?.[0]).filter(Boolean);
+          const yearLabel = years.length ? ' (' + [...new Set(years)].join('–') + ')' : '';
+          return [{ number, premiereDate, endDate, label: 'فصل ' + number + yearLabel }];
+        }).sort((a: any, b: any) => a.number - b.number).slice(0, 40);
         if (result.seasons.length) {
           result.seasonCount = result.seasons.length;
           const firstYear = Number(result.seasons[0].premiereDate.match(/\b(?:19|20)\d{2}\b/)?.[0] || 0);
