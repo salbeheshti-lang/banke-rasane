@@ -2761,7 +2761,11 @@ export async function POST(request: NextRequest) {
             }
           } catch { /* keep source excerpt; never fabricate a translation */ }
         } else if (originalExcerpt) translationStatus = 'already_persian';
-        if (!/[\u0600-\u06FF]/.test(excerpt)) continue;
+        // Keep valid source evidence even when Google translation is unavailable.
+        // The UI labels this as original-language text instead of falsely claiming
+        // that Tavily found no text at all.
+        if (excerpt.trim() && !/[\\u0600-\\u06FF]/.test(excerpt)) translationStatus = 'original_language';
+        if (!excerpt.trim()) continue;
         translatedSources.push({ title, url: item.url, excerpt, originalExcerpt, translationStatus, sourceType: 'tavily-decor-text', seasonLabel: '' });
       }
       const tavilyPreloaded = (tavilyImageSearch.items || []).map((item: any) => ({
