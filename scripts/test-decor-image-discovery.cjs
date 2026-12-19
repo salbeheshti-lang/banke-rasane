@@ -130,9 +130,9 @@ assert.match(visionTestRoute, /mistral-workers-ai/ , 'the provider test route mu
 assert.match(visionTestRoute, /requestExternalAiVisionJson/, 'provider connection tests must send an actual test image');
 
 const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
-assert.match(analysis, /official_programme_page/);
-assert.match(analysis, /official_broadcaster_page/);
-assert.match(analysis, /trustedDecorSourceDomains/, 'only inspected decor-topic official pages and trusted decor sources can support documentary decor evidence');
+assert.match(analysis, /const hasDecorEvidence = decorImageEvidence;/, 'only inspected gallery-image evidence can support decor proposals');
+assert.match(analysis, /Textual programme research is never evidence for decor fields/);
+assert.doesNotMatch(analysis, /trustedDecorSourceDomains|decorTextSources|decorInspirationSources|hasDecorTextSupport/, 'text sources and lifestyle inspiration cannot substantiate decor-field values');
 assert.doesNotMatch(analysis, /hasEpisodeSampleEvidence|episodeSampleCount|operationalCapacity|descriptionFa|current\.format/, 'the decor route must not analyze programme content, episode structure or operating capacity');
 assert.match(analysis, /source\?\.topic === 'decor'/, 'analysis retains decor-topic research context while keeping it separate from visual decor evidence');
 assert.match(analysis, /classification === 'decor' && result\?\.confidence === 'high' && description\.length >= 45/, 'a clear high-confidence decor image in the programme gallery is accepted without requiring an external source match');
