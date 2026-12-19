@@ -5425,7 +5425,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       international_page_metadata: 2, tv_catalogue: 3, imdb_title_metadata: 4,
       omdb_title_metadata: 5, wikipedia: 6, wikidata: 7,
       international_page_reader: 8, tvmaze_episode_sample: 9,
-      ai_web_search: 10, international_web_search: 11,
+      ai_web_search: 10, international_web_search: 8,
     };
     const sourceRank = (source: any) =>
       source?.topic === 'decor' ? 20 :
@@ -5468,7 +5468,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     sources.sort((a: any, b: any) => sourceRank(a) - sourceRank(b));
     const selectedUrl = String(sourceUrl || info?.imdbUrl || info?.wikiUrl || '').slice(0, 1000);
     const result = {
-      researchVersion: 'documentary-decor-v4-production-design-sources',
+      researchVersion: 'programme-research-v5-tavily-smart-assistant',
       title: String(info?.title || '').slice(0, 300),
       imdbUrl: String(info?.imdbUrl || '').slice(0, 1000),
       wikipediaUrl: String(info?.wikiUrl || info?.wikipediaUrl || '').slice(0, 1000),

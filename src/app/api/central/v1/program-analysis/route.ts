@@ -763,7 +763,7 @@ export async function POST(request: NextRequest) {
       if (researchDiagnostics.rejectedTitleMismatch) discoveryWarnings.push(researchDiagnostics.rejectedTitleMismatch + ' صفحه به‌دلیل تطبیق نداشتن عنوان برنامه رد شد.');
       if (researchDiagnostics.rejectedNoDecorContext) discoveryWarnings.push(researchDiagnostics.rejectedNoDecorContext + ' صفحه به‌دلیل نداشتن شاهد مرتبط با استودیو، صحنه یا طراحی دکور رد شد.');
       if (researchDiagnostics.researchProviderErrors.length) discoveryWarnings.push('وضعیت Tavily: ' + researchDiagnostics.researchProviderErrors.join('، ') + '؛ جست‌وجوی عمومی جایگزین نیز بررسی شد.');
-      if (!candidateCount && !researchDiagnostics.bingResponses && !researchDiagnostics.googleNewsResponses && !researchDiagnostics.bingHtmlResponses && !researchDiagnostics.duckDuckGoResponses) discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ قابل پردازشی ندادند؛ Tavily، Bing RSS/HTML، Google News و DuckDuckGo در دسترس نبودند.');
+      if (!candidateCount && !researchDiagnostics.bingResponses && !researchDiagnostics.googleNewsResponses && !researchDiagnostics.bingHtmlResponses && !researchDiagnostics.duckDuckGoResponses && researchDiagnostics.researchProvider === 'none') discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ قابل پردازشی ندادند؛ Tavily، Bing RSS/HTML، Google News و DuckDuckGo در دسترس نبودند.');
       else if (!candidateCount) discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ دادند، اما نتیجه‌ای با تطبیق کافی عنوان برنامه و زمینه دکور پیدا نشد.');
     }
     if (!decorImageEvidence) discoveryWarnings.push(researchDiagnostics.imageCandidates
