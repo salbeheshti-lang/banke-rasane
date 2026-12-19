@@ -2816,7 +2816,7 @@ export async function POST(request: NextRequest) {
             return {
               title: String(item.title || '').slice(0, 300),
               url: item.url,
-              excerpt: translationStatus === 'translated' ? excerpt + '\\n\\nمتن اصلی: ' + originalExcerpt : excerpt,
+              excerpt: translationStatus === 'translated' ? excerpt + '\n\nمتن اصلی: ' + originalExcerpt : excerpt,
               originalExcerpt,
               translationStatus,
               sourceType: 'tavily-decor',
