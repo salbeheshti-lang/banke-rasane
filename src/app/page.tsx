@@ -11873,7 +11873,7 @@ function SettingsTavilyUsage() {
     if (!scope?.configured) return <div className="rounded-xl p-3 text-xs" style={{ background: 'rgba(0,0,0,0.16)', color: '#fde68a' }}>{title}: کلید در Worker تنظیم نشده است.</div>;
     if (!scope?.ok) {
       const message = scope.error === 'TAVILY_AUTH_FAILED' ? 'کلید پذیرفته نشد؛ Secret و اعتبار کلید را بررسی کنید.'
-        : scope.error === 'TAVILY_RATE_LIMITED' ? 'سرویس موقتاً درخواست سهمیه را محدود کرده؛ کمی بعد به‌روزرسانی کنید.'
+        : scope.error === 'TAVILY_RATE_LIMITED' ? 'سرویس Tavily موقتاً تعداد درخواست‌های گزارش سهمیه را محدود کرده است؛ کمی بعد به‌روزرسانی کنید.'
           : 'سرویس سهمیه Tavily فعلاً پاسخ معتبر نداد.';
       return <div className="rounded-xl p-3 text-xs" style={{ background: 'rgba(251,191,36,0.10)', color: '#fde68a' }}>{title}: {message}</div>;
     }
