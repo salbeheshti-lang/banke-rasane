@@ -306,6 +306,52 @@ function getWorkersAI() {
     return env.AI && typeof env.AI.run === 'function' ? { kind: 'workers-ai' as const, binding: env.AI } : null;
   } catch { return null; }
 }
+async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: string, prompt: string): Promise<string> {
+  const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
+  let settings: any = {};
+  try { settings = row?.setting_json ? JSON.parse(row.setting_json) : {}; } catch {}
+  const rawProvider = String(settings.decorProvider || settings.visionProvider || 'qwen-workers-ai');
+  const primary: 'gemini' | 'openai' | 'qwen-workers-ai' = rawProvider === 'gemini' || rawProvider === 'openai' ? rawProvider : 'qwen-workers-ai';
+  const automaticFallback = settings.fallbackMode !== 'manual';
+  const fallbackProviders: Array<'gemini' | 'openai' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai'> = primary === 'qwen-workers-ai'
+    ? ['moondream-workers-ai', 'mistral-workers-ai']
+    : ['qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'];
+  const chain: Array<'gemini' | 'openai' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai'> = [primary, ...(automaticFallback ? fallbackProviders : [])];
+  let lastError: unknown = null;
+  for (const provider of [...new Set(chain)]) {
+    try {
+      if (provider === 'gemini' || provider === 'openai') {
+        const key = await getAiProviderKey(db, provider);
+        if (!key) throw new Error(provider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
+        const model = provider === 'gemini' ? String(settings.geminiModel || 'gemini-2.5-flash') : String(settings.openaiModel || 'gpt-4.1-mini');
+        const result = await requestExternalAiVisionJson(provider, key, model, prompt, [image], 900);
+        return result.content;
+      }
+      const workers = getWorkersAI();
+      if (!workers) throw new Error('AI_WORKERS_BINDING_MISSING');
+      if (provider === 'moondream-workers-ai') {
+        const result = await workers.binding.run(VISION_MODEL, { task: 'query', image, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 600, stream: false });
+        const answer = typeof result?.answer === 'string' ? result.answer : result?.response;
+        if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        return answer;
+      }
+      const model = provider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
+      const result = await workers.binding.run(model, {
+        messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: image, detail: 'high' } }] }],
+        max_tokens: 900, temperature: 0.1, reasoning_effort: 'low',
+      });
+      const answer = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
+      if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+      return answer;
+    } catch (error) {
+      lastError = error;
+      const detail = error instanceof Error ? error.message : String(error || '');
+      if (/HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail) && provider.endsWith('workers-ai')) break;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('AI_DECOR_CLASSIFICATION_FAILED');
+}
+
 function safeText(value: unknown, limit = 1800) {
   return typeof value === 'string' ? value.trim().slice(0, limit) : '';
 }
