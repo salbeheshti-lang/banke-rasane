@@ -413,7 +413,7 @@ async function enrichAssistantResearch(
       if (!page) return null;
       return {
         type, topic, title: page.title || item.title,
-        url: item.url, text: page.text,
+        url: item.url, text: page.text.slice(0, 1500),
       };
     }));
     return pages.filter((item): item is NonNullable<typeof item> => !!item);
@@ -423,17 +423,17 @@ async function enrichAssistantResearch(
     readItems(decor?.items || [], 'tavily-decor', 'decor'),
   ]);
   const existing = Array.isArray(input?.research?.sources) ? input.research.sources : [];
-  const compactExisting = existing.slice(0, 8).map((source: any) => ({
+  const compactExisting = existing.slice(0, 6).map((source: any) => ({
     type: String(source?.type || 'unknown').slice(0, 80),
     topic: String(source?.topic || '').slice(0, 40),
     title: cleanText(source?.title, 180),
     url: String(source?.url || '').slice(0, 1000),
-    text: cleanText(source?.text, 650),
+    text: cleanText(source?.text, 450),
   }));
   const merged = [...compactExisting, ...generalPages, ...decorPages];
-  const deduped = [...new Map(merged.filter(source => source.url).map(source => [source.url, source])).values()].slice(0, 14);
+  const deduped = [...new Map(merged.filter(source => source.url).map(source => [source.url, source])).values()].slice(0, 10);
   const facts = input?.facts && typeof input.facts === 'object'
-    ? Object.fromEntries(Object.entries(input.facts).slice(0, 12).map(([key, value]) => [String(key).slice(0, 80), cleanText(value, 160)]))
+    ? Object.fromEntries(Object.entries(input.facts).slice(0, 8).map(([key, value]) => [String(key).slice(0, 80), cleanText(value, 120)]))
     : {};
   const sourceInfo: Record<string, any> = {
     ...input,
@@ -498,7 +498,7 @@ export async function POST(request: NextRequest) {
     const rawCurrent = body?.current && typeof body.current === 'object' ? body.current : {};
     const current = Object.fromEntries(ALLOWED_FIELDS.map((field) => [
       field,
-      cleanText(rawCurrent[field], field === 'descriptionFa' ? 3000 : field === 'summary' ? 1200 : 700),
+      cleanText(rawCurrent[field], field === 'descriptionFa' ? 2200 : field === 'summary' ? 900 : 350),
     ]));
     const rawSourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
     const sourceUrl = typeof body?.sourceUrl === 'string' ? body.sourceUrl.slice(0, 1500) : '';
