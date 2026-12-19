@@ -13,7 +13,7 @@ export type ResearchSearchResult = {
 };
 
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
-const PROVIDER_LIMITS: Record<string, number> = { tavily: 30, serper: 40 };
+const PROVIDER_LIMITS: Record<string, number> = { tavily: 30, tavily_decor: 40, serper: 40 };
 
 function getResearchEnv(): Record<string, unknown> {
   let cloudflareEnv: Record<string, unknown> = {};
@@ -61,11 +61,11 @@ async function reserveDailyCall(db: ResearchDatabase, provider: string, now: num
   return !!row;
 }
 
-async function callTavily(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
+async function callTavily(apiKey: string, query: string, includeDomains: string[] = []): Promise<ResearchSearchItem[]> {
   const response = await fetch('https://api.tavily.com/search', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ api_key: apiKey, query, topic: 'general', search_depth: 'basic', max_results: 8, include_answer: false, include_raw_content: false }),
+    body: JSON.stringify({ api_key: apiKey, query, topic: 'general', search_depth: 'basic', max_results: 8, include_answer: false, include_raw_content: false, ...(includeDomains.length ? { include_domains: includeDomains } : {}) }),
     signal: AbortSignal.timeout(9000),
     cache: 'no-store',
   });
@@ -165,5 +165,84 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
         expires_at = excluded.expires_at, created_at = excluded.created_at`)
       .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
   }
+  return result;
+}
+
+
+/**
+ * Decor-only Tavily search. It intentionally reads ONLY TAVILY_DECOR_API_KEY,
+ * uses its own D1 cache namespace and daily counter, and never falls back to
+ * the general programme-research key or Serper.
+ */
+export async function searchDecorResearchSources(
+  db: ResearchDatabase,
+  generalQuery: string,
+  socialQuery = generalQuery,
+): Promise<ResearchSearchResult> {
+  const cleanGeneral = String(generalQuery || '').replace(/\\s+/g, ' ').trim().slice(0, 420);
+  const cleanSocial = String(socialQuery || '').replace(/\\s+/g, ' ').trim().slice(0, 420);
+  if (!cleanGeneral && !cleanSocial) {
+    return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
+  }
+  await ensureResearchTables(db);
+  const now = Math.floor(Date.now() / 1000);
+  const cacheKey = await hashQuery('decor-only::' + cleanGeneral + '::social::' + cleanSocial);
+  const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
+    .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
+  if (cached?.response_json && Number(cached.expires_at || 0) > now) {
+    try {
+      const value = JSON.parse(cached.response_json) as ResearchSearchResult;
+      return { ...value, cached: true };
+    } catch { /* discard malformed cache row */ }
+  }
+
+  const env = getResearchEnv();
+  const apiKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
+  if (!apiKey) {
+    return {
+      items: [], provider: 'none', cached: false, fallbackUsed: false,
+      quotaBlocked: [], configuredProviders: [], providerErrors: ['TAVILY_DECOR_NOT_CONFIGURED'],
+    };
+  }
+
+  const quotaBlocked: string[] = [];
+  const providerErrors: string[] = [];
+  const jobs: Array<Promise<ResearchSearchItem[]>> = [];
+  const generalReserved = !!cleanGeneral && await reserveDailyCall(db, 'tavily_decor', now);
+  if (cleanGeneral && generalReserved) jobs.push(callTavily(apiKey, cleanGeneral));
+  else if (cleanGeneral) quotaBlocked.push('tavily_decor_general');
+
+  const socialReserved = !!cleanSocial && cleanSocial !== cleanGeneral && await reserveDailyCall(db, 'tavily_decor', now);
+  if (cleanSocial && cleanSocial !== cleanGeneral && socialReserved) {
+    jobs.push(callTavily(apiKey, cleanSocial, ['instagram.com', 'facebook.com']));
+  } else if (cleanSocial && cleanSocial !== cleanGeneral) {
+    quotaBlocked.push('tavily_decor_social');
+  }
+
+  const settled = await Promise.allSettled(jobs);
+  const items: ResearchSearchItem[] = [];
+  for (const outcome of settled) {
+    if (outcome.status === 'rejected') {
+      const error = outcome.reason;
+      const message = error instanceof Error ? error.message : String(error);
+      providerErrors.push(message.match(/TAVILY_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
+      continue;
+    }
+    for (const item of outcome.value) if (!items.some(existing => existing.url === item.url)) items.push(item);
+  }
+  const result: ResearchSearchResult = {
+    items: items.slice(0, 16),
+    provider: items.length ? 'tavily-decor' : 'none',
+    cached: false,
+    fallbackUsed: false,
+    quotaBlocked,
+    configuredProviders: ['tavily-decor'],
+    providerErrors,
+  };
+  await db.prepare(`INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json,
+      expires_at = excluded.expires_at, created_at = excluded.created_at`)
+    .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
   return result;
 }

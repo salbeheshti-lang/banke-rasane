@@ -7139,7 +7139,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   allowInternalArchiveApproval?: boolean;
 }) {
   const [urlInput, setUrlInput] = useState('');
-  const defaultDecorTerms = ['television studio', 'television set decor', 'set design', 'production design'];
+  const defaultDecorTerms = ['دکور', 'television studio', 'television set decor', 'set design', 'production design'];
   const [decorSearchTerms, setDecorSearchTerms] = useState<string[]>(imageKind === 'decor' ? defaultDecorTerms : []);
   const [decorSearchQuery, setDecorSearchQuery] = useState(() => imageKind === 'decor' ? [showName, ...defaultDecorTerms].filter(Boolean).join(' ') : '');
   const [searchingDecor, setSearchingDecor] = useState(false);

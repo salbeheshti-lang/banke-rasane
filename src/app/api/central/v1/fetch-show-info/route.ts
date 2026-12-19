@@ -5,7 +5,7 @@ import { fixZwnj } from '@/lib/persian-text';
 import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
-import { searchResearchSources } from '@/lib/research-provider-orchestrator';
+import { searchResearchSources, searchDecorResearchSources } from '@/lib/research-provider-orchestrator';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -560,7 +560,8 @@ function buildDecorSearchHints(context: Record<string, any> = {}): string[] {
   if (topics.length) hints.push(topics.join(' ') + ' television studio set design');
   const decorDetails = cleanQuery(String(context.decorDetails || '')).slice(0, 160);
   if (decorDetails) hints.push(decorDetails + ' television set decor interior design');
-  if (!hints.length) hints.push('television programme studio set design', 'broadcast studio interior production design');
+  if (!hints.length) hints.push('دکور', 'television programme studio set design', 'broadcast studio interior production design');
+  else if (!hints.some((hint) => /(?:^|\\s)دکور(?:$|\\s)/.test(hint))) hints.unshift('دکور');
   return [...new Set(hints)].slice(0, 4);
 }
 
@@ -934,7 +935,8 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   // no-key sources below are only contacted when paid results are insufficient.
   if (db) {
     try {
-      const providerSearch = await searchResearchSources(db, queries[0] || cleanTitle);
+      const socialQuery = '"' + cleanTitle + '" دکور استودیو طراحی صحنه پشت صحنه television studio set decor behind the scenes';
+      const providerSearch = await searchDecorResearchSources(db, queries[0] || (cleanTitle + ' دکور television studio set design'), socialQuery);
       result.diagnostics.researchProvider = providerSearch.provider;
       result.diagnostics.researchCacheHit = providerSearch.cached;
       result.diagnostics.researchFallbackUsed = providerSearch.fallbackUsed;
@@ -1235,7 +1237,10 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // entered by the manager BEFORE broad Commons/title-hint discovery. This
   // prevents generic Commons hits from crowding out the
   // user's exact query. Each result must identify both the programme and decor.
-  const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 320);
+  const manualSearchQueryBase = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 300);
+  const manualSearchQuery = manualSearchQueryBase && /(?:^|\\s)دکور(?:$|\\s)/.test(manualSearchQueryBase)
+    ? manualSearchQueryBase
+    : (manualSearchQueryBase ? manualSearchQueryBase + ' دکور' : 'دکور ' + queryVariants[0]).slice(0, 320);
   const automaticSearchQuery = manualSearchQuery || cleanQuery([
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
     searchContext.network, searchContext.country, year,
@@ -1311,7 +1316,9 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const researchPageCandidates = await Promise.all(researchPageSources.map(async (source: any) => {
     try {
       const pageUrl = new URL(source.url);
-      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) || isLowTrustDecorSourceHost(pageUrl.hostname)) return null;
+      const isPublicSocialPage = /(^|\\.)instagram\\.com$|(^|\\.)facebook\\.com$/.test(pageUrl.hostname.toLowerCase());
+      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) ||
+          (isLowTrustDecorSourceHost(pageUrl.hostname) && !(searchContext.allowSocialSources === true && isPublicSocialPage))) return null;
       const page = await scrapeGenericPage(pageUrl);
       const evidence = [source.title, source.excerpt, page.title, page.description, page.text].filter(Boolean).join(' ');
       if (page.blocked || !page.image || !matchesProgrammeTitle(evidence) ||
@@ -2648,6 +2655,7 @@ export async function POST(request: NextRequest) {
             maxCandidates: 6,
             searchTerms: requestSearchTerms,
             titleAliases,
+            allowSocialSources: true,
           }),
         ]);
         decorResearch = researchResult;
@@ -2662,19 +2670,56 @@ export async function POST(request: NextRequest) {
             searchTerms: [...requestSearchTerms, ...(decorResearch.searchTerms || [])].slice(0, 8),
             titleAliases,
             webResearchSources: decorResearch.sources,
+            allowSocialSources: true,
           });
           const mergedImages = [...(decor?.images || []), ...(pageImages?.images || [])];
           const uniqueImages = [...new Map(mergedImages.map((item: any) => [item.url, item])).values()].slice(0, 6);
           if (uniqueImages.length) decor = { ...uniqueImages[0], images: uniqueImages };
         }
       } else {
+        let manualProviderSources: Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }> = [];
+        let manualProviderDiagnostics: any = null;
+        if (db) {
+          try {
+            const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) || (decorTitle + ' دکور');
+            const socialQuery = '"' + decorTitle + '" دکور استودیو طراحی صحنه پشت صحنه television studio set decor behind the scenes';
+            const providerSearch = await searchDecorResearchSources(db, manualQuery, socialQuery);
+            manualProviderDiagnostics = {
+              provider: providerSearch.provider,
+              cached: providerSearch.cached,
+              configured: providerSearch.configuredProviders,
+              quotaBlocked: providerSearch.quotaBlocked,
+              errors: providerSearch.providerErrors,
+              candidates: providerSearch.items.length,
+            };
+            manualProviderSources = providerSearch.items
+              .filter((item) => /^https:\/\//i.test(item.url))
+              .map((item) => ({
+                title: item.title,
+                url: item.url,
+                excerpt: item.snippet,
+                sourceType: 'tavily-decor',
+                seasonLabel: '',
+              }));
+          } catch (error) {
+            console.warn('[fetch-show-info] decor Tavily search unavailable', String(error).slice(0, 160));
+          }
+        }
         decor = await fetchDecorImage(decorTitle, imdbId, {
           ...decorSearchContext,
           fastMode: false,
           maxCandidates: 12,
           searchTerms: requestSearchTerms,
           titleAliases,
+          webResearchSources: manualProviderSources,
+          allowSocialSources: true,
         });
+        info.decorSearchDiagnostics = manualProviderDiagnostics || {
+          provider: 'none',
+          configured: [],
+          errors: ['TAVILY_DECOR_NOT_CONFIGURED'],
+          candidates: 0,
+        };
       }
       if (decor) {
         info.decorImage = decor.url;
