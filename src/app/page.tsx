@@ -6306,7 +6306,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل فقط بر پایه منابع معتبر و تصاویر پیدا‌شده در وب انجام می‌شود؛ گالری داخلی در تحلیل دخالت ندارد.</span>
           </div>
           {programAnalysisNotice && (
-            <div role="status" aria-live="polite" className="mt-3 rounded-xl px-4 py-3 text-sm leading-7" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: '#fde68a' }}>
+            <div role="status" aria-live="polite" className="mt-3 rounded-xl px-4 py-3 text-sm leading-7 whitespace-pre-line" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: '#fde68a' }}>
               {programAnalysisNotice}
             </div>
           )}
