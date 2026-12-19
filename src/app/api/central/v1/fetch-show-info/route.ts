@@ -1732,11 +1732,10 @@ function applyStructuredResearchMetadata(info: Record<string, any>): void {
     credits.cast = splitImportedMetadataList(String(facts.tvmazeCast));
   }
   info.keyCredits = credits;
-  const summaryCandidate = String(facts.wikipediaExtract || '').trim();
-  if (!info.summary && summaryCandidate.length > 120 &&
-      normalizeTitle(summaryCandidate) !== normalizeTitle(String(info.description || ''))) {
-    info.summary = summaryCandidate.slice(0, 5000);
-  }
+  const summaryCandidates = [facts.tvmazeSummary, facts.wikipediaExtract]
+    .map((value: unknown) => String(value || '').trim())
+    .filter((value: string) => value.length > 120 && normalizeTitle(value) !== normalizeTitle(String(info.description || '')));
+  if (!info.summary && summaryCandidates.length) info.summary = summaryCandidates[0].slice(0, 5000);
   if (!Array.isArray(info.topicTags) || info.topicTags.length === 0) {
     const genres = info.imdbGenres || info.genres || facts.tvmazeGenres || facts.wikidataGenres;
     const tags = splitImportedMetadataList(genres);
@@ -1890,6 +1889,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = '', db?: any
       const show = exact?.show;
       if (show?.url) {
         const summary = String(show.summary || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        if (summary.length > 120) facts.tvmazeSummary = summary.slice(0, 5000);
         const network = show.network?.name || show.webChannel?.name || '';
         if (network) facts.tvmazeNetwork = String(network);
         const tvmazeCountry = show.network?.country?.name || show.webChannel?.country?.name || '';
@@ -3008,15 +3008,16 @@ export async function POST(request: NextRequest) {
         info.decorImageSource = file.sourceUrl;
         info.decorImageDescription = file.description;
         info.decorImages = [{ url: file.image, sourceUrl: file.sourceUrl, description: file.description }];
-        if (file.description) info.description = file.description;
-        await ensurePersianProgrammeText(info);
-        const attribution = [
+        // A Commons file caption describes the image, not the programme.
+        // Keep it attached to the image candidate and never inject it into
+        // the programme description or content-summary fields.
+        info.decorImageDescription = file.description || '';
+        info.decorImageAttribution = [
           file.artist ? 'پدیدآور: ' + file.artist : '',
           file.date ? 'تاریخ ثبت: ' + file.date : '',
           file.license ? 'مجوز استفاده: ' + file.license : '',
           file.sourceUrl ? 'منبع تصویر: ' + file.sourceUrl : '',
         ].filter(Boolean).join('\n');
-        info.summary = [String(info.description || ''), attribution].filter(Boolean).join('\n\n').slice(0, 5000);
       }
       return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store' } });
     }
