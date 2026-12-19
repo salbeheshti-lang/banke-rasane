@@ -17,7 +17,7 @@ assert.ok(route.includes("visionProvider === 'moondream-workers-ai'") && route.i
 assert.ok(route.includes('sharedCloudflareQuotaExhausted') && route.includes('daily limit'), 'Fallback attempts stop when the shared Cloudflare daily quota is exhausted');
 assert.ok(route.includes('requestDecorClassificationText(db, image, classificationPrompt)'), 'The separate gallery-image classification action uses the same selected provider and fallback order');
 assert.ok(legacyAssistant.includes("status: 410") && legacyAssistant.includes('این مسیر قدیمی غیرفعال است'), 'The legacy content-and-capacity Smart Assistant endpoint is disabled');
-assert.ok(page.includes('مدل اصلی تحلیل دکور (تمام مراحل با همین مدل)') && page.includes('setTextProvider(provider); setVisionProvider(provider)'), 'The settings UI exposes one model selector for the full decor workflow');
+assert.ok(page.includes('مدل اصلی تحلیل دکور (تمام مراحل با همین مدل)') && page.includes('setVisionProvider(provider); setTextProvider(provider)'), 'The settings UI exposes one model selector for the full decor workflow');
 assert.ok(route.includes('max_tokens: 1800') && route.includes("reasoning_effort: 'low'"), 'Each Qwen image batch has a bounded output budget and low reasoning effort');
 assert.ok(route.includes("if (!decorImageEvidence && decorTextSources.length === 0)") && route.includes('برای تحلیل واقعی دکور، ابتدا دست‌کم یک عکس معتبر'), 'No photo and no approved documentary evidence means no model-generated decor analysis');
 assert.ok(route.includes('تو تحلیلگر تخصصی دکور') && route.includes('فقط دکور را بررسی کن') && route.includes('ابعاد دقیق، مساحت، تعداد صندلی'), 'The model prompt is explicitly decor-only and forbids unsupported exact specifications');
