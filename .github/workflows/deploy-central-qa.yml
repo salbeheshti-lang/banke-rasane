@@ -5,6 +5,7 @@ on:
     branches:
       - fix/qa-reports-users-activity-2026-12-09
       - fix/bing-search-redirect-resolution-2026-12-19
+      - fix/decor-tavily-two-routes-metadata-2026-12-19
   workflow_dispatch:
 
 permissions:
@@ -16,7 +17,7 @@ concurrency:
 
 jobs:
   deploy-qa:
-    if: github.ref == 'refs/heads/fix/qa-reports-users-activity-2026-12-09' || github.ref == 'refs/heads/fix/bing-search-redirect-resolution-2026-12-19'
+    if: github.ref == 'refs/heads/fix/qa-reports-users-activity-2026-12-09' || github.ref == 'refs/heads/fix/bing-search-redirect-resolution-2026-12-19' || github.ref == 'refs/heads/fix/decor-tavily-two-routes-metadata-2026-12-19'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
@@ -32,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$GITHUB_REF" in
-            refs/heads/fix/qa-reports-users-activity-2026-12-09|refs/heads/fix/bing-search-redirect-resolution-2026-12-19) ;;
+            refs/heads/fix/qa-reports-users-activity-2026-12-09|refs/heads/fix/bing-search-redirect-resolution-2026-12-19|refs/heads/fix/decor-tavily-two-routes-metadata-2026-12-19) ;;
             *) echo "Refusing deployment from an unapproved branch: $GITHUB_REF"; exit 1 ;;
           esac
           test -n "$CLOUDFLARE_API_TOKEN"
