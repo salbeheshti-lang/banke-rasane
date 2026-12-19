@@ -260,7 +260,7 @@ async function analyzeDecorImages(
         const sourceUrl = safeText(result?.sourceUrl, 500);
         const matchedSource = documentarySources.find(source => source.url === sourceUrl);
         const description = safeText(result?.description, 2200);
-        const accepted = result?.classification === 'decor' && result?.confidence === 'high' && description.length >= 80;
+        const accepted = result?.classification === 'decor' && result?.confidence === 'high' && description.length >= 45;
         if (!accepted) {
           const classification = safeText(result?.classification, 40) || 'unknown';
           warnings.push('تصویر ' + item.imageNumber + ' به‌عنوان دکور قابل اتکا پذیرفته نشد (تشخیص: ' + classification + '، اطمینان: ' + safeText(result?.confidence, 20) + ')؛ تصاویر افراد، پوسترها و صحنه‌های رویداد وارد شواهد دکور نمی‌شوند.');
@@ -281,7 +281,8 @@ async function analyzeDecorImages(
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'unknown';
       console.error('[program-analysis] Vision request failed', visionProvider, detail.slice(0, 240));
-      if (savedVisionSettings.fallbackMode !== 'manual') {
+      const sharedCloudflareQuotaExhausted = /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail);
+      if (!sharedCloudflareQuotaExhausted && savedVisionSettings.fallbackMode !== 'manual') {
         const nextProvider = !providerOverride && visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai'
           : visionProvider === 'qwen-workers-ai' ? 'moondream-workers-ai'
             : visionProvider === 'moondream-workers-ai' ? 'mistral-workers-ai' : null;
@@ -1246,20 +1247,13 @@ export async function POST(request: NextRequest) {
     const registeredDecorValues = DECOR_FIELDS
       .map((field) => ({ field, value: safeText(current[field], 1600) }))
       .filter((item) => item.value);
-    const registeredDecorSummary = registeredDecorValues.length
-      ? 'مقادیر دریافتی از فرم در زمان تحلیل: ' + registeredDecorValues
-          .map((item) => DECOR_FIELD_LABELS[item.field] + ' «' + item.value + '»')
-          .join('؛ ') + '. این‌ها snapshot فرم هنگام اجرای تحلیل هستند؛ صحت مستقل آن‌ها تأیید نشده و ممکن است با آخرین نسخه ذخیره‌شده در آرشیو تفاوت داشته باشند.'
-      : '';
+    const registeredDecorSummary = '';
     const visualEvidenceNote = decorImageAssessments.length
       ? 'تصاویر شاهد برای ارزیابی دکور: ' + decorImageAssessments.map((item: any) => 'شماره ' + item.imageNumber + (item.evidenceOrigin === 'externally-documented' ? ' (دارای تطبیق منبع مستند)' : ' (تصویر گالری؛ ویژگی‌های بصری تحلیل شده‌اند اما تعلق به برنامه مستقلاً تأیید نشده است)')).join('، ') + '.'
       : '';
     const productionAssessment = [registeredDecorSummary, visualEvidenceNote, modelProductionAssessment].filter(Boolean).join('\n\n');
-    const recommendations = Array.isArray(parsed?.recommendations)
-      ? parsed.recommendations.map((v: unknown) => sanitizeContentClaims(removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 500), current as Record<string, unknown>)))
-        .filter((value: string) => value && isActionableRecommendation(value) && !copiesSourceText(value, sourceValues) &&
-          !/گسترش موضوعات|افزایش تعامل در شبکه‌های اجتماعی|دعوت از مهمانان بیشتر|ایجاد ساختار تکرارشونده|ایجاد بخش(?:های)? ثابت|استفاده از مهمانان مختلف|اطلاعات بیشتر لازم است/i.test(value) &&
-          (!hasUnsupportedDecorClaim(value) || hasVisualDecorSupport(value) || hasDecorTextSupport(value))).slice(0, 5) : [];
+    // The assistant is a field-completion tool only; free-form programme recommendations are intentionally disabled.
+    const recommendations: string[] = [];
     const warnings = [
       ...(Array.isArray(parsed?.warnings) ? parsed.warnings.map((v: unknown) => removeContradictedDecorAbsenceClaims(sanitizeNarrative(v, 400), current as Record<string, unknown>)).filter(Boolean) : []),
       ...(!hasDecorEvidence ? [hasDecorInput ? 'فقط مقادیر فرم درباره دکور دریافت شد؛ تصویر تأییدشده‌ای برای سنجش مستقل وجود ندارد و این مقادیر شاهد صحت خودشان نیستند.' : 'تصویر تأییدشده‌ای از دکور در دسترس نیست؛ بنابراین تحلیل و پیشنهاد دکور انجام نشد.'] : []),
@@ -1293,7 +1287,7 @@ export async function POST(request: NextRequest) {
         totalTokens: Number(modelExecution.result.usage.total_tokens || 0),
         cachedPromptTokens: Number(modelExecution.result.usage.prompt_tokens_details?.cached_tokens || modelExecution.result.usage.prompt_cache_hit_tokens || 0),
       } : null,
-      note: 'پیشنهادهای تکمیل فیلدها بر پایه منابع پژوهشیِ پیوست‌شده‌اند؛ مقادیر فعلی فرم فقط برای ممیزی ثانویه استفاده شده‌اند. هیچ فیلدی خودکار تغییر نکرده و اعمال پیشنهادها نیازمند انتخاب و تأیید مدیر یا ادمین است.',
+      note: 'پیشنهادها فقط برای فیلدهای خالی دکور و بر پایه شواهد تصویری قابل مشاهده‌اند؛ هیچ فیلدی خودکار تغییر نکرده و اعمال پیشنهادها نیازمند تأیید مدیر یا ادمین است. هیچ فیلدی خودکار تغییر نکرده و اعمال پیشنهادها نیازمند انتخاب و تأیید مدیر یا ادمین است.',
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
