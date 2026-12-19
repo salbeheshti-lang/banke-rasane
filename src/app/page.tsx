@@ -6928,8 +6928,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
                 <button type="button" onClick={() => {
-                  const block = [item.title, item.excerpt, 'منبع: ' + item.url].filter(Boolean).join('\\n');
-                  setForm((current) => ({ ...current, decorDescription: [String(current.decorDescription || '').trim(), block].filter(Boolean).join('\\n\\n') }));
+                  const block = [item.title, item.excerpt, 'منبع: ' + item.url].filter(Boolean).join('\n');
+                  setForm((current) => ({ ...current, decorDescription: [String(current.decorDescription || '').trim(), block].filter(Boolean).join('\n\n') }));
                   showToast('پیشنهاد فارسی به توضیحات دکور اضافه شد؛ برای ذخیره دائمی برنامه را ذخیره کنید.');
                 }} className="rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>افزودن به توضیحات دکور</button>
               </div>
