@@ -962,8 +962,9 @@ export async function POST(request: NextRequest) {
         await recordCentralWorkersAiUsage(db, usageActor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-empty-response-fallback');
         const fallbackContent = typeof fallbackResult?.response === 'string' ? fallbackResult.response : fallbackResult?.choices?.[0]?.message?.content;
         if (typeof fallbackContent !== 'string' || !fallbackContent.trim()) {
-          if (isWorkersAiQuotaError(fallbackResult)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
-          if (isWorkersAiRateLimitedError(fallbackResult)) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
+          const fallbackErrorDetail = JSON.stringify(fallbackResult?.errors || fallbackResult || {});
+          if (isWorkersAiQuotaError({ message: fallbackErrorDetail })) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+          if (isWorkersAiRateLimitedError({ message: fallbackErrorDetail })) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
           throw new Error('AI_WORKERS_AI_UNAVAILABLE');
         }
         result = fallbackResult;
@@ -984,14 +985,54 @@ export async function POST(request: NextRequest) {
       const synthesisImage = await resolveDecorImageInput(webImageRefs[0], db);
       if (!synthesisImage) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       const question = input.messages.map((message: any) => message.content).join('\n\n');
-      const result = await workersAI.binding.run(VISION_MODEL, {
-        task: 'query', image: synthesisImage, question, reasoning: false,
-        temperature: 0.1, max_tokens: 4500, stream: false,
-      });
-      await recordCentralWorkersAiUsage(db, usageActor, VISION_MODEL, result?.usage, 'decor-report-synthesis');
-      const content = typeof result?.answer === 'string' ? result.answer : result?.response;
+      let result: any;
+      let actualModel = VISION_MODEL;
+      let providerWarning = '';
+      try {
+        result = await workersAI.binding.run(VISION_MODEL, {
+          task: 'query', image: synthesisImage, question, reasoning: false,
+          temperature: 0.1, max_tokens: 4500, stream: false,
+        });
+      } catch (error) {
+        if (isWorkersAiQuotaError(error)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+        if (fallbackMode !== 'workers-ai' && isWorkersAiRateLimitedError(error)) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
+        if (fallbackMode !== 'workers-ai') throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        result = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, {
+          messages: input.messages, max_tokens: 4500, temperature: 0.1,
+          response_format: { type: 'json_object' },
+        });
+        actualModel = WORKERS_AI_TEXT_MODEL;
+        providerWarning = 'مدل تصویری Moondream پاسخ نداد؛ جمع‌بندی با Llama 3.3 70B انجام شد.';
+      }
+      await recordCentralWorkersAiUsage(db, usageActor, actualModel, result?.usage, 'decor-report-synthesis');
+      let content = actualModel === VISION_MODEL
+        ? (typeof result?.answer === 'string' ? result.answer : result?.response)
+        : (typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content);
+      if ((typeof content !== 'string' || !content.trim()) && fallbackMode === 'workers-ai' && actualModel !== WORKERS_AI_TEXT_MODEL) {
+        const fallbackResult = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, {
+          messages: input.messages, max_tokens: 4500, temperature: 0.1,
+          response_format: { type: 'json_object' },
+        });
+        await recordCentralWorkersAiUsage(db, usageActor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-empty-response-fallback');
+        const fallbackContent = typeof fallbackResult?.response === 'string' ? fallbackResult.response : fallbackResult?.choices?.[0]?.message?.content;
+        if (typeof fallbackContent !== 'string' || !fallbackContent.trim()) {
+          const detail = JSON.stringify(fallbackResult?.errors || fallbackResult || {});
+          if (isWorkersAiQuotaError({ message: detail })) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+          if (isWorkersAiRateLimitedError({ message: detail })) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
+          throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        }
+        result = fallbackResult;
+        content = fallbackContent;
+        actualModel = WORKERS_AI_TEXT_MODEL;
+        providerWarning = 'مدل تصویری Moondream پاسخ خالی داد؛ گزارش با Llama 3.3 70B تولید شد.';
+      }
       if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
-      modelExecution = { result: { choices: [{ message: { content } }], model: VISION_MODEL, usage: result?.usage || null }, provider: 'cloudflare-workers-ai-moondream', model: VISION_MODEL };
+      modelExecution = {
+        result: { choices: [{ message: { content } }], model: actualModel, usage: result?.usage || null },
+        provider: actualModel === WORKERS_AI_TEXT_MODEL ? 'cloudflare-workers-ai-fallback' : 'cloudflare-workers-ai-moondream',
+        model: actualModel,
+        ...(providerWarning ? { providerWarning } : {}),
+      };
     } else if (selectedTextProvider === 'gemini' || selectedTextProvider === 'openai') {
       const providerKey = await getAiProviderKey(db, selectedTextProvider);
       if (!providerKey) throw new Error(selectedTextProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
