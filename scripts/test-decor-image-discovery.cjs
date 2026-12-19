@@ -232,7 +232,14 @@ assert.match(route, /tvmazeHosts|Host: /, 'host/presenter credits must be repres
 assert.match(page, /presenterLedFormat/, 'talk, reality and competition imports must prioritize presenters over cast');
 assert.match(page, /label="شبکه پخش"/, 'the programme form must expose the broadcast network field');
 
-console.log('PASS: decor discovery accepts title-verified set/location candidates for review, rejects explicit poster/logo artwork, and keeps decor separate from programme posters.');
+assert.match(route, /studio layout host desk guest seating arrangement/, 'automatic discovery must search distinct layout imagery');
+assert.match(route, /studio lighting LED wall backdrop design/, 'automatic discovery must search lighting and screen details');
+assert.match(route, /const searchSection = inferDecorImageSection\(imageQuery\)/, 'image queries must retain their target decor section');
+assert.match(route, /rssItems\.length < 3/, 'secondary text engines must be staged and skipped once the primary engine returns enough candidates');
+assert.match(page, /decorSearchContext,/, 'automatic decor research must receive programme genre, format, description and network context');
+assert.match(page, /slice\(0, 6\)/, 'six section-targeted images may be sent to visual analysis');
+assert.match(page, /setDiscoveredDecorCandidates\(discoveredImages\.length \?/, 'automatic research images must appear in the existing review-first decor gallery');
+console.log('PASS: decor discovery remains review-first and now searches genre-specific decor sections.');
 
 assert.match(route, /LicenseShortName\?\.value/, 'Wikimedia Commons license labels must be captured with each decor candidate');
 assert.match(route, /LicenseUrl\?\.value/, 'Wikimedia Commons license URLs must be retained for attribution');

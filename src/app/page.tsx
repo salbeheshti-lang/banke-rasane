@@ -5290,7 +5290,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [programAnalysisNotice, setProgramAnalysisNotice] = useState('');
 
   const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
-  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string }> } | null>(null);
+  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; searchSection?: string }> } | null>(null);
   const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
 
 
@@ -5574,6 +5574,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const incomingTopics = splitImportedTags(info.topicTags || info.imdbGenres || info.genres ||
         (info.research as any)?.facts?.tvmazeGenres || (info.research as any)?.facts?.wikidataGenres);
       if ((!Array.isArray(updated.topicTags) || updated.topicTags.length === 0) && incomingTopics.length) updated.topicTags = incomingTopics;
+      if (!String(updated.category || '').trim() && incomingTopics.length) {
+        const normalizeCategoryEvidence = (value: unknown) => normalizeComparableText(String(value || ''))
+          .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
+        const sourceGenreTerms = new Set(incomingTopics.map(normalizeCategoryEvidence).filter(Boolean));
+        const matchingArchiveCategories = genres.filter((genre: any) => {
+          if (genre?.legacyOnly || genre?.id === 'decor') return false;
+          const aliases = [genre?.nameFa, genre?.name, ...(Array.isArray(genre?.aliases) ? genre.aliases : [])];
+          return aliases.some((alias: unknown) => sourceGenreTerms.has(normalizeCategoryEvidence(alias)));
+        });
+        if (matchingArchiveCategories.length === 1) updated.category = String(matchingArchiveCategories[0].nameFa || matchingArchiveCategories[0].name || '').trim();
+      }
       if (info.country && updated.summary && normalizeComparableText(updated.summary) === normalizeComparableText(info.country)) updated.summary = '';
       // Import complete date spans (e.g. 2010–2018 or 2010–اکنون), not just
       // the first year. Keep curated values untouched.
@@ -5807,6 +5818,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         colors: form.colors || '',
         decorSummary: form.decorSummary || '',
       };
+      const decorSearchContext = {
+        titleAliases: [String(form.name || '').trim()].filter(Boolean),
+        category: String(form.category || ''),
+        format: String(form.format || ''),
+        genres: [...(Array.isArray(form.topicTags) ? form.topicTags : []), ...(Array.isArray(form.tags) ? form.tags : [])].join(', '),
+        description: String(form.descriptionFa || form.summary || '').slice(0, 700),
+        topics: [...new Set([...(Array.isArray(form.topicTags) ? form.topicTags : []), ...(Array.isArray(form.tags) ? form.tags : [])])].slice(0, 16),
+        decorDetails: [form.style, form.layout, form.elements, form.materials, form.lighting, form.colors].filter(Boolean).join(' ').slice(0, 400),
+        network: String(form.source || ''),
+        country: String(form.country || ''),
+        year: String(form.releaseYear || ''),
+      };
       if (!analysisCurrent.name) {
         const notice = 'برای پژوهش وب‌محور، ابتدا نام برنامه را وارد کنید.';
         setProgramAnalysisNotice(notice);
@@ -5815,7 +5838,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       let discoveryInfo: Record<string, any> | null = null;
       let discoveryHash = 2166136261;
-      const discoveryFingerprint = 'decor-web-research-v1|' + analysisCurrent.name.normalize('NFKC').toLocaleLowerCase().trim();
+      const discoveryFingerprint = 'decor-web-research-v2|' + JSON.stringify({
+        name: analysisCurrent.name.normalize('NFKC').toLocaleLowerCase().trim(),
+        category: decorSearchContext.category, format: decorSearchContext.format, genres: decorSearchContext.genres,
+        topics: decorSearchContext.topics, description: decorSearchContext.description, decorDetails: decorSearchContext.decorDetails,
+        network: decorSearchContext.network, country: decorSearchContext.country, year: decorSearchContext.year,
+      });
       for (let index = 0; index < discoveryFingerprint.length; index += 1) {
         discoveryHash = Math.imul(discoveryHash ^ discoveryFingerprint.charCodeAt(index), 16777619);
       }
@@ -5837,7 +5865,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             showName: analysisCurrent.name,
             mode: 'decorResearch',
             isDecor: true,
-            decorSearchContext: { titleAliases: [analysisCurrent.name] },
+            decorSearchContext,
           }),
           signal: AbortSignal.timeout(45000),
         });
@@ -5854,7 +5882,22 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         catch { /* A full or disabled localStorage must not block analysis. */ }
       }
       const resolvedDiscoveryInfo = discoveryInfo || {};
-      const webImages = Array.isArray(resolvedDiscoveryInfo.decorImages) ? resolvedDiscoveryInfo.decorImages.slice(0, 3) : [];
+      const discoveredImages = Array.isArray(resolvedDiscoveryInfo.decorImages)
+        ? resolvedDiscoveryInfo.decorImages.slice(0, 8).filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+          .map((item: any) => ({
+            url: item.url, sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+            description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
+            licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
+            license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
+            licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
+            creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
+            date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
+            searchSection: typeof item.searchSection === 'string' ? item.searchSection : 'overview',
+          }))
+        : [];
+      const discoveryScope = String(editingShow?.num ?? 'new') + ':' + String(form.name || '');
+      setDiscoveredDecorCandidates(discoveredImages.length ? { scope: discoveryScope, items: discoveredImages } : null);
+      const webImages = discoveredImages.slice(0, 6);
       const webResearch = resolvedDiscoveryInfo.decorResearch && typeof resolvedDiscoveryInfo.decorResearch === 'object'
         ? resolvedDiscoveryInfo.decorResearch : { sources: [] };
       // Always ask the central analysis endpoint to classify the discovery result.
@@ -6922,7 +6965,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   imdbUrl?: string;
   onMetadata?: (info: Record<string, string>) => void;
   onMoveToProgramGallery?: (imageReference: string) => boolean;
-  discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string }>;
+  discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; searchSection?: string }>;
   allowInternalArchiveApproval?: boolean;
 }) {
   const [urlInput, setUrlInput] = useState('');
@@ -6932,7 +6975,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [searchingDecor, setSearchingDecor] = useState(false);
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
-  type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string };
+  type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string; searchSection?: string };
   const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, 24) : []);
   const [checkingCandidate, setCheckingCandidate] = useState('');
   const autoReviewedCandidates = useRef(new Set<string>());
@@ -6942,6 +6985,10 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   // eslint-disable-next-line react-hooks/refs -- Async FileReader callbacks need the latest render's image list.
   imagesRef.current = images;
   const MAX_IMAGES = 8;
+  const decorSectionLabels: Record<string, string> = {
+    overview: 'نمای کلی دکور', layout: 'چیدمان و جانمایی', furniture: 'مبلمان و عناصر',
+    lighting: 'نورپردازی و نمایشگرها', stage: 'صحنه و سکوی اجرا', audience: 'جایگاه تماشاگران', other: 'سایر جزئیات',
+  };
 
   useEffect(() => {
     if (imageKind !== 'decor' || !discoveredCandidates.length) return;
@@ -7642,6 +7689,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                 <img src={resolveMediaReference(candidate.mediaRef || candidate.url)} alt="نامزد تصویر" className="w-20 h-16 rounded-lg object-cover shrink-0" />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="text-xs font-bold" style={{ color: candidate.status === 'decor' ? '#6ee7b7' : '#fcdba5' }}>{candidate.label || 'نیازمند بررسی'}</div>
+                  {candidate.searchSection && <p className="text-[11px]" style={{ color: 'rgba(244,255,255,0.76)' }}>بخش پیشنهادی تصویر: {decorSectionLabels[candidate.searchSection] || 'نمای کلی دکور'}</p>}
                   {candidate.sourceDescription && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>شرح منبع: {candidate.sourceDescription}</p>}
                   {candidate.discovered && <p className="text-[11px]" style={{ color: candidate.licenseStatus === 'reusable' ? '#86efac' : '#fcdba5' }}>مجوز بازنشر: {candidate.licenseStatus === 'reusable' ? (candidate.license || 'مجوز آزاد قابل بازنشر') : 'نامشخص؛ ثبت داخلی مجاز است اما بازنشر عمومی مجاز نیست'}</p>}
                   {candidate.creator && <p className="text-[10px]" style={{ color: 'rgba(244,255,255,0.68)' }}>پدیدآور: {candidate.creator}{candidate.date ? ' — تاریخ: ' + candidate.date : ''}</p>}
@@ -11271,12 +11319,13 @@ function SettingsModal({
   onPasswordChanged?: (user: User) => void;
 }) {
   const { t } = useLang();
-  const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity' | 'ai'>('profile');
+  const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity' | 'ai' | 'quota'>('profile');
 
   const tabs = [
     { key: 'profile' as const,  label: t('settings.profile.edit'), icon: '👤' },
     { key: 'users' as const,    label: currentUser.role === 'manager' ? 'کاربران و دسترسی‌ها' : t('settings.users.title'),  icon: '👥' },
-    ...(currentUser.role === 'manager' || currentUser.permissions?.includes('manage_ai_models') ? [{ key: 'ai' as const, label: 'هوش مصنوعی', icon: '🧠' }] : []),
+    ...(currentUser.role === 'manager' || currentUser.role === 'admin' ? [{ key: 'quota' as const, label: 'سهمیه هوش مصنوعی', icon: '📊' }] : []),
+    ...(currentUser.role === 'manager' || currentUser.permissions?.includes('manage_ai_models') ? [{ key: 'ai' as const, label: 'تنظیم مدل هوش مصنوعی', icon: '🧠' }] : []),
     { key: 'report' as const,   label: t('view.reports'),           icon: '📄' },
     { key: 'activity' as const, label: t('settings.activity.title'),icon: '📋' },
     { key: 'server' as const,   label: t('settings.server.title'),  icon: '🖥' },
@@ -11367,6 +11416,7 @@ function SettingsModal({
           {tab === 'users' && <SettingsUsersTab currentUser={currentUser} showToast={showToast} />}
           {tab === 'server' && <SettingsServerTab showToast={showToast} />}
           {tab === 'report' && <SettingsReportTab showToast={showToast} />}
+          {tab === 'quota' && <SettingsAiQuotaTab showToast={showToast} />}
           {tab === 'ai' && <SettingsAiTab showToast={showToast} />}
           {tab === 'activity' && <SettingsActivityTab showToast={showToast} />}
           {tab === 'password' && <SettingsPasswordTab currentUser={currentUser} showToast={showToast} onPasswordChanged={onPasswordChanged} onLogout={onLogout} />}
@@ -11376,6 +11426,127 @@ function SettingsModal({
   );
 }
 
+
+// --- Tab: Shared daily Workers AI quota (manager + admin) ---
+function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void }) {
+  const [quota, setQuota] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const refresh = useCallback(async (notify = false) => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/central/v1/ai-usage', { headers: authHeaders(), cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'دریافت سهمیه هوش مصنوعی ناموفق بود');
+      setQuota(data);
+      if (notify) showToast('آمار سهمیه مشترک هوش مصنوعی به‌روزرسانی شد.');
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'دریافت سهمیه هوش مصنوعی ناموفق بود';
+      setError(message);
+      if (notify) showToast(message);
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+  useEffect(() => {
+    let active = true;
+    const loadQuota = async () => {
+      try {
+        const response = await fetch('/api/central/v1/ai-usage', { headers: authHeaders(), cache: 'no-store' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'دریافت سهمیه هوش مصنوعی ناموفق بود');
+        if (active) setQuota(data);
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : 'دریافت سهمیه هوش مصنوعی ناموفق بود');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void loadQuota();
+    return () => { active = false; };
+  }, []);
+
+  const app = quota?.app;
+  const budget = Number(quota?.dailyBudgetNeurons || 10000);
+  const used = Number(app?.estimatedUsedNeurons || 0);
+  const remaining = Number(app?.estimatedRemainingNeurons ?? budget);
+  const percent = budget > 0 ? Math.min(100, Math.max(0, used / budget * 100)) : 0;
+  const fmt = (value: number) => Number(value || 0).toLocaleString('fa-IR', { maximumFractionDigits: 2 });
+  const models = Array.isArray(app?.models) ? app.models : [];
+  const analysisEstimate = app?.analysisEstimate;
+  const analysisAssumptionLabel = analysisEstimate?.imageReviewSamples > 0 && analysisEstimate?.synthesisSamples > 0
+    ? 'فرض محاسبه: ۳ بررسی تصویر + ۱ جمع‌بندی Workers AI'
+    : analysisEstimate?.imageReviewSamples > 0
+      ? 'فرض محاسبه: ۳ بررسی تصویر؛ جمع‌بندی متنی با Workers AI ثبت نشده'
+      : analysisEstimate?.synthesisSamples > 0
+        ? 'فرض محاسبه: ۱ جمع‌بندی متنی؛ نمونه بررسی تصویر ثبت نشده'
+        : 'پس از ثبت نخستین تحلیل قابل محاسبه می‌شود';
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl p-4 sm:p-5" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <div>
+            <div className="text-lg font-bold" style={{ color: '#f0fdf4' }}>سهمیه روزانه مشترک هوش مصنوعی</div>
+            <p className="text-xs mt-1" style={{ color: 'rgba(240,253,244,0.68)' }}>یک سهمیه برای کل بانک رسانه؛ مصرف مدیر و همه ادمین‌ها با هم محاسبه می‌شود. بیننده سهمیه مصرف نمی‌کند.</p>
+          </div>
+          <button type="button" onClick={() => void refresh(true)} disabled={loading} className="rounded-lg px-3 py-2 text-xs font-bold" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)', opacity: loading ? 0.55 : 1 }}>به‌روزرسانی</button>
+        </div>
+        {error ? <div className="rounded-xl p-3 text-sm" style={{ background: 'rgba(248,113,113,0.12)', color: '#fecaca' }}>{error}</div> : null}
+        {loading && !quota ? <div className="text-sm" style={{ color: '#d1fae5' }}>در حال دریافت آمار…</div> : null}
+        {app ? <>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.18)' }}>
+              <div className="text-[11px]" style={{ color: 'rgba(240,253,244,0.65)' }}>سقف مرجع روزانه</div>
+              <div className="text-xl font-bold mt-1" style={{ color: '#f0fdf4' }}>{fmt(budget)}</div>
+              <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.55)' }}>نورون</div>
+            </div>
+            <div className="rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.18)' }}>
+              <div className="text-[11px]" style={{ color: 'rgba(240,253,244,0.65)' }}>مصرف ثبت‌شده</div>
+              <div className="text-xl font-bold mt-1" style={{ color: '#fcd34d' }}>{fmt(used)}</div>
+              <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.55)' }}>نورون برآوردی</div>
+            </div>
+            <div className="rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.18)' }}>
+              <div className="text-[11px]" style={{ color: 'rgba(240,253,244,0.65)' }}>{app.remainingIsUpperBound ? 'حداکثر مانده قابل محاسبه' : 'مانده محاسبه‌شده'}</div>
+              <div className="text-xl font-bold mt-1" style={{ color: '#6ee7b7' }}>{fmt(remaining)}</div>
+              <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.55)' }}>نورون</div>
+            </div>
+          </div>
+          <div className="h-2 rounded-full overflow-hidden mt-4" style={{ background: 'rgba(255,255,255,0.12)' }}>
+            <div className="h-full rounded-full" style={{ width: percent + '%', background: 'linear-gradient(90deg, #38A9B1, #D38EAF)' }} />
+          </div>
+          <div className="flex flex-wrap justify-between gap-2 mt-2 text-xs" style={{ color: 'rgba(240,253,244,0.72)' }}>
+            <span>{fmt(percent)}٪ مصرف بودجه داخلی</span>
+            <span>{fmt(app.inferenceCount)} فراخوانی موفق ثبت‌شده</span>
+            <span>بازنشانی: {quota.resetAt ? new Date(quota.resetAt).toLocaleString('fa-IR', { timeZone: 'UTC' }) + ' UTC' : '۰۰:۰۰ UTC'}</span>
+            <span>شروع ثبت: {quota.trackingStartedAt ? new Date(quota.trackingStartedAt).toLocaleString('fa-IR', { timeZone: 'UTC' }) + ' UTC' : 'پس از اجرای مهاجرت'}</span>
+          </div>
+          <div className="rounded-xl p-3 mt-3 flex flex-wrap items-center justify-between gap-2" style={{ background: 'rgba(56,169,177,0.10)', border: '1px solid rgba(56,169,177,0.20)' }}>
+            <div>
+              <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>تعداد تحلیل کامل باقی‌مانده (تخمینی)</div>
+              <div className="text-[11px] mt-1" style={{ color: 'rgba(240,253,244,0.65)' }}>{analysisAssumptionLabel}</div>
+            </div>
+            <div className="text-2xl font-bold" style={{ color: '#6ee7b7' }}>
+              {analysisEstimate?.estimatedRemainingFullAnalyses == null ? (Number(app.unmeteredCalls || 0) > 0 ? 'نامشخص؛ توکن ثبت نشده' : 'پس از اولین تحلیل کامل') : fmt(analysisEstimate.estimatedRemainingFullAnalyses)}
+            </div>
+          </div>
+          {Number(app.unmeteredCalls || 0) > 0 ? <div className="rounded-xl p-3 mt-3 text-xs" style={{ background: 'rgba(251,191,36,0.12)', color: '#fde68a' }}>{fmt(app.unmeteredCalls)} فراخوانی موفق، توکن مصرفی قابل خواندن نداشتند؛ بنابراین مصرف محاسبه‌شده کمتر از مقدار واقعی است و مانده فقط سقف بالای قابل محاسبه است.</div> : null}
+          {models.length ? <div className="mt-4 space-y-2">
+            <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>تفکیک مصرف بر اساس مدل</div>
+            {models.map((item: any) => <div key={item.model} className="flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(0,0,0,0.14)', color: '#d1fae5' }}>
+              <span className="break-all">{item.model}</span>
+              <span className="whitespace-nowrap">{fmt(item.estimatedNeurons)} نورون · {fmt(item.inferenceCount)} درخواست</span>
+            </div>)}
+          </div> : null}
+        </> : null}
+      </div>
+      <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.09)', border: '1px solid rgba(56,169,177,0.18)', color: 'rgba(240,253,244,0.78)' }}>
+        این عدد، مصرف Workers AI ثبت‌شده توسط خود بانک رسانه است؛ نه گزارش کل حساب Cloudflare. فعالیت سایر Workerها یا برنامه‌های همان حساب در این جمع نیست و می‌تواند سهمیه واقعی حساب را زودتر مصرف کند. نورون از تعداد توکن‌های گزارش‌شده برای هر مدل و نرخ رسمی همان مدل محاسبه می‌شود؛ اگر Cloudflare برای فراخوانی‌ای آمار توکن ندهد، آن مورد جداگانه مشخص می‌شود. تعداد تحلیل باقی‌مانده تخمینی است؛ نوع اجزای محاسبه‌شده در دادهٔ سهمیه مشخص شده است. سهمیه رایگان Cloudflare برابر ۱۰٬۰۰۰ نورون در روز است و در ۰۰:۰۰ UTC بازنشانی می‌شود. مصرف مدل‌های بیرونی مانند DeepSeek، Gemini یا OpenAI در این پنل و سهمیه نورونی Cloudflare محاسبه نمی‌شود و حساب جداگانه دارد. این پنل فقط پایش می‌کند و به‌تنهایی درخواست‌ها را در سقف ۱۰٬۰۰۰ متوقف نمی‌کند؛ در پلن پولی، مصرف بالاتر از سهمیه رایگان هزینه دارد.
+      </div>
+    </div>
+  );
+}
 
 // --- Tab: Shared AI configuration ---
 function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {

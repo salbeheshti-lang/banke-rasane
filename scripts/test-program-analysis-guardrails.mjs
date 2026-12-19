@@ -24,7 +24,7 @@ assert.ok(route.includes("selectedTextProvider = decorImageResult.provider") && 
 assert.ok(route.includes("visionProvider === 'moondream-workers-ai'") && route.includes("visionProvider === 'mistral-workers-ai'") && route.includes('fallbackMode'), 'Moondream and Mistral are sequential technical-failure fallbacks, not parallel reviewers');
 assert.ok(route.includes('sharedCloudflareQuotaExhausted') && route.includes('daily limit'), 'Fallback attempts stop when the shared Cloudflare daily quota is exhausted');
 assert.ok(route.includes('mergeAIUsage') && route.includes('visionCalls') && route.includes('synthesisCalls') && route.includes('totalCalls'), 'Per-analysis usage includes vision and synthesis calls rather than undercounting the final stage');
-assert.ok(route.includes('requestDecorClassificationText(db, image, classificationPrompt)'), 'The separate gallery-image classification action uses the same selected provider and fallback order');
+assert.ok(route.includes('requestDecorClassificationText(db, image, classificationPrompt, usageActor)'), 'The separate gallery-image classification action uses the same selected provider and fallback order');
 assert.ok(legacyAssistant.includes('status: 410') && legacyAssistant.includes('این مسیر قدیمی غیرفعال است') && legacyLocalAssistant.includes('status: 410') && legacyLocalAnalysis.includes('status: 410'), 'All legacy programme-wide and text-only AI routes are disabled');
 assert.ok(!legacyAssistant.includes('operationalCapacity') && !legacyAssistant.includes('descriptionFa') && !legacyLocalAssistant.includes('operationalCapacity') && !legacyLocalAssistant.includes('descriptionFa') && !legacyLocalAnalysis.includes('operationalCapacity') && !legacyLocalAnalysis.includes('descriptionFa'), 'Legacy AI endpoints contain no executable programme-wide or capacity analysis');
 assert.ok(page.includes('مدل اصلی تحلیل دکور (تمام مراحل با همین مدل)') && page.includes('setVisionProvider(provider); setTextProvider(provider)'), 'The settings UI exposes one model selector for the full decor workflow');
@@ -57,3 +57,7 @@ assert.ok(route.includes("bingHtmlCandidates: diagnosticNumber('bingHtmlCandidat
 assert.ok(route.includes('Bing RSS/HTML، Google News و DuckDuckGo'), 'no-result diagnostics must identify the complete set of failed search paths');
 assert.ok(route.includes('if (!hasDecorEvidence)'), 'the synthesis model must still be skipped when no documentary or verified visual evidence exists');
 console.log('PASS web-first decor analysis guardrails: no gallery dependency, season-aware web research, source citations, one selected provider, and empty-field-only proposals.');
+
+assert.match(route, /MAX_DECOR_ANALYSIS_IMAGES = 6/, 'visual analysis must cover up to six distinct decor images');
+assert.match(route, /searchSection: safeText\(item.searchSection, 40\)/, 'image section hints must be retained for visual analysis');
+assert.match(route, /overview\|layout\|furniture\|lighting\|stage\|audience\|other/, 'vision analysis must classify each image by its visible decor section');

@@ -473,6 +473,7 @@ type DecorImageCandidate = {
   licenseUrl?: string;
   creator?: string;
   date?: string;
+  searchSection?: string;
 };
 
 function isReusableDecorLicense(license: string, licenseUrl: string): boolean {
@@ -534,6 +535,16 @@ function buildDecorSearchHints(context: Record<string, any> = {}): string[] {
   return [...new Set(hints)].slice(0, 4);
 }
 
+
+function inferDecorImageSection(value: unknown): string {
+  const text = String(value || '').normalize('NFKC').toLocaleLowerCase();
+  if (/lighting|light design|led wall|نورپردازی|نور صحنه/.test(text)) return 'lighting';
+  if (/audience|spectator|تماشاگر|تماشاچی|جایگاه تماشاگر/.test(text)) return 'audience';
+  if (/layout|floor plan|seating arrangement|spatial arrangement|چیدمان|پلان|آرایش فضا/.test(text)) return 'layout';
+  if (/furniture|sofa|desk|table|chair|counter|مبلمان|میز|صندلی|مبل|پیشخوان/.test(text)) return 'furniture';
+  if (/stage|performance|concert|backdrop|platform|صحنه|سکوی اجرا|اجرای زنده/.test(text)) return 'stage';
+  return 'overview';
+}
 
 function buildDecorSearchContext(info: Record<string, any>, base: Record<string, any>, formTitle = ''): Record<string, any> {
   const facts = info?.research?.facts || {};
@@ -803,15 +814,22 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // Search results are only candidates: programme title and studio/set context
   // must both be present in file metadata or inspected page metadata.
   const candidates: DecorImageCandidate[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   let inspectedImageSourcePages = 0;
   const addCandidate = (candidate: DecorImageCandidate | null) => {
-    if (!candidate || candidates.length >= maxCandidates || seen.has(candidate.url)) return;
+    if (!candidate) return;
+    const existingIndex = seen.get(candidate.url);
+    if (existingIndex !== undefined) {
+      const existing = candidates[existingIndex];
+      if (existing && existing.searchSection === 'overview' && candidate.searchSection && candidate.searchSection !== 'overview') existing.searchSection = candidate.searchSection;
+      return;
+    }
+    if (candidates.length >= maxCandidates) return;
     if (fastMode) {
       try { if (isLowTrustDecorSourceHost(new URL(candidate.sourceUrl).hostname)) return; } catch { return; }
     }
-    seen.add(candidate.url);
-    candidates.push(candidate);
+    seen.set(candidate.url, candidates.length);
+    candidates.push({ ...candidate, searchSection: candidate.searchSection || inferDecorImageSection(candidate.description) });
   };
 
   // Manual search is authoritative: query Bing Images with the exact text
@@ -819,8 +837,12 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // prevents generic Commons hits from crowding out the
   // user's exact query. Each result must identify both the programme and decor.
   const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 320);
-  const directSpecialistPromise = fetchDirectSpecialistDecorSources(queryVariants, manualSearchQuery, matchesProgrammeTitle);
-  const duckDuckGoPromise = fetchDuckDuckGoDecorSources(queryVariants, manualSearchQuery, matchesProgrammeTitle);
+  const automaticSearchQuery = manualSearchQuery || cleanQuery([
+    queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
+    searchContext.network, searchContext.country, year,
+  ].filter(Boolean).join(' ')).slice(0, 320);
+  const directSpecialistPromise = fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  const duckDuckGoPromise = fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
   if (manualSearchQuery) {
     try {
       const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(manualSearchQuery) + '&form=HDRSC3&first=1';
@@ -864,6 +886,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               description: String([metadataText, page.title, page.description].filter(Boolean).join(' — ')).slice(0, 1200),
               licenseStatus: 'unknown',
               license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
+              searchSection: inferDecorImageSection(manualSearchQuery),
             });
           } catch { /* malformed manual-search result */ }
           if (candidates.length >= maxCandidates) break;
@@ -926,7 +949,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // It is optional and isolated: API outages/rate limits never block Commons,
   // Bing, or the programme metadata workflow. Only title + decor evidence pass.
   if (candidates.length < maxCandidates) {
-    const openverseQuery = manualSearchQuery || (queryVariants[0] + ' studio set decor');
+    const openverseQuery = automaticSearchQuery || (queryVariants[0] + ' studio set decor');
     try {
       const params = new URLSearchParams({
         q: openverseQuery.slice(0, 240),
@@ -1077,23 +1100,28 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       ...(country ? queryVariants.map((variant) => '"' + variant + '" ' + country + ' studio location set design') : []),
       ...traitorsQueries,
     ];
-    // Keep web-first analysis bounded: four image queries at most, four candidates at most.
+    // Six targeted image searches cover the main visual areas without running every source.
+    const fastTitle = queryVariants[0] || cleanTitle;
+    const genreAnchor = cleanQuery([
+      searchContext.format, searchContext.category, searchContext.genres,
+      searchContext.network, searchContext.country, year,
+    ].filter(Boolean).join(' ')).slice(0, 140);
+    const sectionImageQueries = fastTitle ? [
+      '"' + fastTitle + '" ' + genreAnchor + ' television studio set wide shot',
+      '"' + fastTitle + '" ' + genreAnchor + ' studio layout host desk guest seating arrangement',
+      '"' + fastTitle + '" ' + genreAnchor + ' set furniture sofa desk table chairs',
+      '"' + fastTitle + '" ' + genreAnchor + ' studio lighting LED wall backdrop design',
+      '"' + fastTitle + '" ' + genreAnchor + ' stage design performance set pieces',
+      '"' + fastTitle + '" ' + genreAnchor + ' studio audience seating',
+    ] : [];
     const boundedImageQueries = fastMode
-      ? [...new Set([
-          ...queryVariants.flatMap((variant) => [
-            '"' + variant + '" television studio set',
-            '"' + variant + '" production design set',
-            '"' + variant + '" filming location interior',
-            '"' + variant + '" behind the scenes studio',
-            ...searchHints.slice(0, 2).map((hint) => '"' + variant + '" ' + hint),
-          ]),
-          ...specialistImageQueries,
-        ])].slice(0, 7)
+      ? [...new Set([...sectionImageQueries, ...specialistImageQueries])].slice(0, 7)
       : [...new Set(imageQueries)].slice(0, 16);
     for (let batchOffset = 0; batchOffset < boundedImageQueries.length && candidates.length < maxCandidates; batchOffset += 4) {
       const imageQueryBatch = boundedImageQueries.slice(batchOffset, batchOffset + 4);
       await Promise.all(imageQueryBatch.map(async (imageQuery) => {
         if (candidates.length >= maxCandidates) return;
+        const searchSection = inferDecorImageSection(imageQuery);
       try {
         const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(imageQuery) + '&form=HDRSC3';
         const response = await fetchRetry(endpoint, {
@@ -1142,6 +1170,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               description: String([metadataText, page.title, page.description].filter(Boolean).join(' — ')).slice(0, 1200),
               licenseStatus: 'unknown',
               license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
+              searchSection,
             });
             if (candidates.length >= maxCandidates) break;
           } catch { /* malformed image metadata is ignored */ }
@@ -1231,7 +1260,16 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const openverseResults = await openverseSearchPromise;
   for (const candidate of openverseResults) addCandidate(candidate);
 
-  console.info('[fetch-show-info] decor_image_candidates', { total: candidates.length, maxCandidates, fastMode });
+  const sectionOrder = ['overview', 'layout', 'furniture', 'lighting', 'stage', 'audience'];
+  const diverseCandidates: DecorImageCandidate[] = [];
+  const selectedUrls = new Set<string>();
+  for (const section of sectionOrder) {
+    const match = candidates.find((item) => item.searchSection === section && !selectedUrls.has(item.url));
+    if (match) { diverseCandidates.push(match); selectedUrls.add(match.url); }
+  }
+  for (const item of candidates) if (!selectedUrls.has(item.url)) { diverseCandidates.push(item); selectedUrls.add(item.url); }
+  candidates.splice(0, candidates.length, ...diverseCandidates.slice(0, maxCandidates));
+  console.info('[fetch-show-info] decor_image_candidates', { total: candidates.length, maxCandidates, fastMode, sections: [...new Set(candidates.map(item => item.searchSection))] });
   if (!candidates.length) return null;
   return { ...candidates[0], images: candidates };
 }
@@ -1695,6 +1733,9 @@ export async function POST(request: NextRequest) {
       category: String(rawDecorSearchContext.category || category || '').slice(0, 160),
       genres: String(rawDecorSearchContext.genres || '').slice(0, 240),
       description: String(rawDecorSearchContext.description || '').slice(0, 700),
+      network: String(rawDecorSearchContext.network || '').slice(0, 160),
+      country: String(rawDecorSearchContext.country || '').slice(0, 100),
+      year: String(rawDecorSearchContext.year || '').slice(0, 40),
       topics: Array.isArray(rawDecorSearchContext.topics)
         ? rawDecorSearchContext.topics.slice(0, 16).map((value: unknown) => String(value || '').slice(0, 80)).filter(Boolean)
         : [],

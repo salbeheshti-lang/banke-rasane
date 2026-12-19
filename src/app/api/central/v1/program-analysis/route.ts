@@ -4,6 +4,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 import { getAiProviderKey, requestExternalAiJson, requestExternalAiVisionJson } from '@/lib/ai-provider-secrets';
 import { presignB2 } from '@/lib/central-b2';
+import { recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
 
 export const runtime = 'nodejs';
 
@@ -11,7 +12,7 @@ const VISION_MODEL = '@cf/moondream/moondream3.1-9B-A2B';
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b';
 const WORKERS_AI_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
-const MAX_DECOR_ANALYSIS_IMAGES = 3;
+const MAX_DECOR_ANALYSIS_IMAGES = 6;
 
 type DecorAnalysisDatabase = NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>;
 
@@ -133,11 +134,12 @@ function mergeAIUsage(total: any, next: any): any {
 async function analyzeDecorImages(
   db: DecorAnalysisDatabase,
   imageRefs: string[],
+  actor: { id: number; username: string; role: 'manager' | 'admin' },
   providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai',
-  imageMetadata: Array<{ sourceUrl?: string; description?: string; seasonLabel?: string }> = [],
-): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'web-visual' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
+  imageMetadata: Array<{ sourceUrl?: string; description?: string; seasonLabel?: string; searchSection?: string }> = [],
+): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; section: string; description: string; evidenceOrigin: 'web-visual' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
-  const analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'web-visual' }> = [];
+  const analyses: Array<{ imageNumber: number; imageReference: string; section: string; description: string; evidenceOrigin: 'web-visual' }> = [];
   const warnings: string[] = [];
   let usage: any = null;
   let modelCalls = 0;
@@ -168,7 +170,7 @@ async function analyzeDecorImages(
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
     if (savedVisionSettings.fallbackMode !== 'manual') {
       const nextProvider = visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai' : 'moondream-workers-ai';
-      const fallback = await analyzeDecorImages(db, imageRefs, nextProvider, imageMetadata);
+      const fallback = await analyzeDecorImages(db, imageRefs, actor, nextProvider, imageMetadata);
       fallback.warnings = [...fallback.warnings, 'کلید مدل اصلی در تنظیمات موجود نبود؛ از مدل جایگزین استفاده شد.'];
       return fallback;
     }
@@ -195,7 +197,8 @@ async function analyzeDecorImages(
       }
       return { imageNumber: index + 1, imageReference: reference, dataUrl,
         sourceUrl: imageMetadata[index]?.sourceUrl || '',
-        seasonLabel: imageMetadata[index]?.seasonLabel || '' };
+        seasonLabel: imageMetadata[index]?.seasonLabel || '',
+        searchSection: imageMetadata[index]?.searchSection || 'overview' };
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       warnings.push(/timeout|abort/i.test(message)
@@ -214,14 +217,15 @@ async function analyzeDecorImages(
       'این تصاویر از جست‌وجوی وب برای برنامه‌ای با عنوان مشخص پیدا شده‌اند؛ عنوان صفحه ناشر فقط برای بررسی ارتباط تصویر و فصل آن استفاده می‌شود.',
       'ویژگی‌های بصری را فقط از پیکسل‌های تصویر استخراج کن؛ متن صفحه یا توضیح برنامه را برای استنباط رنگ، نور، چیدمان، مبلمان یا متریال به کار نبر.',
       'تصاویر بعد از این متن به ترتیب شماره‌گذاری شده‌اند. برای هر تصویر دقیقاً یک رکورد در آرایه images بساز و imageNumber را مطابق شماره اعلام‌شده نگه دار.',
+      'برای هر تصویر علاوه بر توصیف، بخش بصری غالب را از روی خود تصویر تعیین کن: overview, layout, furniture, lighting, stage, audience یا other. برچسب بخش جست‌وجو فقط سرنخ است و اگر با تصویر سازگار نیست آن را نادیده بگیر.',
       'اگر تصویر به‌وضوح فضای فیزیکی دکور، استودیو، صحنه یا لوکیشن داخلی را نشان می‌دهد، classification=decor انتخاب کن. اگر صفحه ناشر با برنامه هدف تطبیق ندارد، classification=unknown انتخاب کن. تعلق تاریخی را فقط با شاهد صریح منبع بیان کن.',
       'اگر تصویر صرفاً بازیگر/شرکت‌کننده، صحنه مأموریت یا رویداد، پوستر، لوگو یا عکس قسمت را نشان می‌دهد و فضای دکور قابل مشاهده‌ای ندارد، آن را decor تأیید نکن؛ classification را به‌ترتیب event/person/poster/unknown قرار بده. یک اتاق یا فضای عمومی را فقط وقتی دکور تشخیص بده که نشانه‌های بصری کافی از فضای صحنه داشته باشد.',
       'در description فقط واقعیت‌های قابل مشاهده را شرح بده: نوع فضا، چیدمان، مبلمان، عناصر، رنگ، نور و بافت. جنس دقیق، ابعاد، تعداد صندلی، ظرفیت، هزینه، تجهیزات خارج از قاب و جزئیات نامرئی را حدس نزن. مشاهده مستقیم و برداشت احتمالی را جدا کن.',
-      'خروجی فقط JSON معتبر با این ساختار باشد: {"images":[{"imageNumber":1,"classification":"decor|event|person|poster|unknown","confidence":"high|medium|low","description":"Persian visual analysis"}]}. هیچ متن بیرون JSON ننویس.',
+      'خروجی فقط JSON معتبر با این ساختار باشد: {"images":[{"imageNumber":1,"classification":"decor|event|person|poster|unknown","section":"overview|layout|furniture|lighting|stage|audience|other","confidence":"high|medium|low","description":"Persian visual analysis"}]}. هیچ متن بیرون JSON ننویس.',
     ].join('\n\n');
     const content: any[] = [{ type: 'text', text: prompt }];
     for (const item of batch) {
-      content.push({ type: 'text', text: 'تصویر وب شماره ' + item.imageNumber + '؛ صفحه ناشر: ' + item.sourceUrl + '؛ فصل منسوب‌شده: ' + (item.seasonLabel || 'نامشخص') + '. اطلاعات متنی فقط برای بررسی انتساب و فصل است، نه استنباط ویژگی بصری.' });
+      content.push({ type: 'text', text: 'تصویر وب شماره ' + item.imageNumber + '؛ بخش هدف جست‌وجو: ' + item.searchSection + '؛ صفحه ناشر: ' + item.sourceUrl + '؛ فصل منسوب‌شده: ' + (item.seasonLabel || 'نامشخص') + '. اطلاعات متنی فقط برای بررسی انتساب و فصل است، نه استنباط ویژگی بصری.' });
       content.push({ type: 'image_url', image_url: { url: item.dataUrl, detail: 'high' } });
     }
     try {
@@ -239,6 +243,7 @@ async function analyzeDecorImages(
           temperature: 0.1,
         });
         modelCalls += 1;
+        await recordCentralWorkersAiUsage(db, actor, selectedVisionModel, result?.usage, 'decor-image-review');
         usage = mergeAIUsage(usage, result?.usage);
         parsed = parseResponse(result);
       } else if (visionProvider === 'moondream-workers-ai') {
@@ -247,6 +252,7 @@ async function analyzeDecorImages(
         for (const item of batch) {
           const result = await workersAI.binding.run(VISION_MODEL, { task: 'query', image: item.dataUrl, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 2200, stream: false });
           modelCalls += 1;
+          await recordCentralWorkersAiUsage(db, actor, VISION_MODEL, result?.usage, 'decor-image-review');
           usage = mergeAIUsage(usage, result?.usage);
           const answer = typeof result?.answer === 'string' ? result.answer : result?.response;
           const one = parseResponse(answer);
@@ -299,11 +305,14 @@ async function analyzeDecorImages(
         }
         const evidenceOrigin = 'web-visual' as const;
         warnings.push(item.seasonLabel ? 'تصویر وب از صفحه‌ای مرتبط با عنوان برنامه و با برچسب ' + item.seasonLabel + ' انتخاب شده است؛ ویژگی‌های بصری فقط از خود تصویر استخراج شده‌اند.' : 'تصویر وب از صفحه‌ای مرتبط با عنوان برنامه انتخاب شده است؛ انتساب آن به فصل مشخص مستقلاً تأیید نشد. ویژگی‌های بصری فقط از خود تصویر استخراج شده‌اند.');
+        const allowedSections = ['overview', 'layout', 'furniture', 'lighting', 'stage', 'audience', 'other'];
+        const section = allowedSections.includes(String(result?.section || '')) ? String(result.section) : item.searchSection || 'overview';
         analyses.push({
           imageNumber: item.imageNumber,
           imageReference: item.imageReference,
+          section,
           evidenceOrigin,
-          description: 'تحلیل بصری مستقیم تصویر وب شماره ' + item.imageNumber + ' با موتور ' + (visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + ': ' + description,
+          description: 'تحلیل بصری مستقیم تصویر وب شماره ' + (visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + ': ' + description,
         });
       }
     } catch (error) {
@@ -317,7 +326,7 @@ async function analyzeDecorImages(
           : visionProvider === 'qwen-workers-ai' ? 'moondream-workers-ai'
             : visionProvider === 'moondream-workers-ai' ? 'mistral-workers-ai' : null;
         if (nextProvider) {
-          const fallback = await analyzeDecorImages(db, imageRefs, nextProvider, imageMetadata);
+          const fallback = await analyzeDecorImages(db, imageRefs, actor, nextProvider, imageMetadata);
           fallback.usage = mergeAIUsage(fallback.usage, usage);
           fallback.modelCalls = (fallback.modelCalls || 0) + modelCalls;
           fallback.warnings = [...fallback.warnings, 'مدل اصلی با خطای فنی روبه‌رو شد؛ تلاش بعدی با ' + nextProvider + ' انجام شد.'];
@@ -357,7 +366,7 @@ function getWorkersAI() {
     return env.AI && typeof env.AI.run === 'function' ? { kind: 'workers-ai' as const, binding: env.AI } : null;
   } catch { return null; }
 }
-async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: string, prompt: string): Promise<string> {
+async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: string, prompt: string, actor: { id: number; username: string; role: 'manager' | 'admin' }): Promise<string> {
   const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
   let settings: any = {};
   try { settings = row?.setting_json ? JSON.parse(row.setting_json) : {}; } catch {}
@@ -382,6 +391,7 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
       if (!workers) throw new Error('AI_WORKERS_BINDING_MISSING');
       if (provider === 'moondream-workers-ai') {
         const result = await workers.binding.run(VISION_MODEL, { task: 'query', image, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 600, stream: false });
+        await recordCentralWorkersAiUsage(db, actor, VISION_MODEL, result?.usage, 'decor-image-classification');
         const answer = typeof result?.answer === 'string' ? result.answer : result?.response;
         if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
         return answer;
@@ -391,6 +401,7 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
         messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: image, detail: 'high' } }] }],
         max_tokens: 900, temperature: 0.1, reasoning_effort: 'low',
       });
+      await recordCentralWorkersAiUsage(db, actor, model, result?.usage, 'decor-image-classification');
       const answer = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       return answer;
@@ -518,7 +529,7 @@ function aiUnavailableMessage(code: string) {
   return 'تحلیل با Cloudflare Workers AI انجام نشد؛ وضعیت سرویس را بررسی کنید. اطلاعات برنامه تغییر نکرد.';
 }
 
-async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string, userId: string, selectedModel = 'deepseek-v4-pro', fallbackMode = 'manual'): Promise<{ result: any; provider: string; model: string; providerWarning?: string }> {
+async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string, userId: string, db: DecorAnalysisDatabase, actor: { id: number; username: string; role: 'manager' | 'admin' }, selectedModel = 'deepseek-v4-pro', fallbackMode = 'manual'): Promise<{ result: any; provider: string; model: string; providerWarning?: string }> {
   let primaryFailure = 'AI_DEEPSEEK_UNAVAILABLE';
   try {
     if (!deepSeekApiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
@@ -550,6 +561,7 @@ async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string,
     const fallbackResult = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, {
       messages: input.messages, max_tokens: 10000, temperature: 0.15, response_format: { type: 'json_object' },
     });
+    await recordCentralWorkersAiUsage(db, actor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
     const content = typeof fallbackResult?.response === 'string' ? fallbackResult.response : fallbackResult?.choices?.[0]?.message?.content;
     if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
     return { result: { choices: [{ message: { content } }], model: WORKERS_AI_TEXT_MODEL, usage: fallbackResult?.usage || null },
@@ -569,6 +581,7 @@ export async function POST(request: NextRequest) {
   if (user.role !== 'manager' && !(user.role === 'admin' && hasCentralPermission(user, 'edit_shows'))) {
     return NextResponse.json({ error: 'تحلیل هوشمند برنامه فقط در اختیار مدیر و ادمین مجاز است.' }, { status: 403 });
   }
+  const usageActor = { id: user.id, username: user.username, role: user.role === 'manager' ? 'manager' as const : 'admin' as const };
   let body: any;
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'درخواست نامعتبر است.' }, { status: 400 });
@@ -612,7 +625,7 @@ export async function POST(request: NextRequest) {
       if (!image) return NextResponse.json({ error: 'تصویر معتبر یا قابل دریافت از فضای رسانه پیدا نشد.' }, { status: 422 });
       const classificationPrompt = 'این تصویر را فقط از روی محتوای بصری خودش ارزیابی کن و هیچ نام، عنوان یا اطلاعاتی درباره برنامه در اختیار نداری. در خط اول دقیقاً یکی از این برچسب‌ها را بنویس: «رده‌بندی تصویر: دکور یا لوکیشن اصلی همین برنامه»، «رده‌بندی تصویر: پوستر یا تصویر تبلیغاتی»، «رده‌بندی تصویر: چهره یا شرکت‌کننده»، «رده‌بندی تصویر: صحنه مأموریت یا رویداد»، یا «رده‌بندی تصویر: نامشخص». در خط دوم دقیقاً بنویس «اطمینان: بالا»، «اطمینان: متوسط» یا «اطمینان: پایین». اطمینان بالا فقط وقتی مجاز است که تصویر به‌وضوح یک فضای فیزیکی قابل استفاده به‌عنوان دکور را نشان دهد؛ تعلق رسمی تصویر به برنامه را از روی نام یا داستان حدس نزن. عکس بازیگر، پوستر، تبلیغ، رویداد یا صحنه مأموریت به‌تنهایی دکور نیست. پس از دو خط اول فقط شواهد قابل مشاهده و محدودیت تشخیص را کوتاه بنویس؛ درباره IMDb، Wikipedia یا شرح داستان حدس نزن.';
       let description = '';
-      try { description = safeText(await requestDecorClassificationText(db, image, classificationPrompt), 1800); }
+      try { description = safeText(await requestDecorClassificationText(db, image, classificationPrompt, usageActor), 1800); }
       catch { return NextResponse.json({ error: 'مدل اصلی و جایگزین‌های مجاز نتوانستند تصویر را بررسی کنند؛ تصویر برای تأیید دستی باقی ماند.' }, { status: 503 }); }
       const firstLine = description.split('\n', 1)[0].replace(/\r/g, '').trim().replace('：', ':').replace(/^[*#]+|[*#]+$/g, '').replace(/[.!؟]+$/g, '');
       const normalizedVisionLabel = normalizeCategoryLabel(firstLine);
@@ -647,7 +660,7 @@ export async function POST(request: NextRequest) {
             if (imageUrl.protocol !== 'https:' || pageUrl.protocol !== 'https:' ||
                 isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(pageUrl.hostname)) return [];
           } catch { return []; }
-          return [{ url, sourceUrl, description: safeText(item.description, 1200), seasonLabel: safeText(item.seasonLabel, 80) }];
+          return [{ url, sourceUrl, description: safeText(item.description, 1200), seasonLabel: safeText(item.seasonLabel, 80), searchSection: safeText(item.searchSection, 40) || 'overview' }];
         })
       : [];
     const rawResearch = rawCurrent.webResearch && typeof rawCurrent.webResearch === 'object' ? rawCurrent.webResearch : {};
@@ -726,7 +739,7 @@ export async function POST(request: NextRequest) {
       materials: /\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
       colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?|red|blue|green|black|white|gold|silver|grey|gray|brown|purple|pink|orange|yellow|beige|teal)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی|قرمز|آبی|سبز|مشکی|سیاه|سفید|طلایی|نقره‌ای|خاکستری|قهوه‌ای|بنفش|صورتی|نارنجی|زرد/i,
     };
-    const decorImageResult = await analyzeDecorImages(db, webImageRefs, undefined, webImages);
+    const decorImageResult = await analyzeDecorImages(db, webImageRefs, usageActor, undefined, webImages);
     const decorImageAssessments = decorImageResult.analyses;
     const decorImageWarnings = decorImageResult.warnings;
     if (decorImageWarnings.some((warning: string) => warning.includes('سهمیه روزانه مشترک Cloudflare Workers AI'))) {
@@ -882,6 +895,7 @@ export async function POST(request: NextRequest) {
         if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
         throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       }
+      await recordCentralWorkersAiUsage(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
       const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       modelExecution = {
@@ -899,6 +913,7 @@ export async function POST(request: NextRequest) {
         task: 'query', image: synthesisImage, question, reasoning: false,
         temperature: 0.1, max_tokens: 4500, stream: false,
       });
+      await recordCentralWorkersAiUsage(db, usageActor, VISION_MODEL, result?.usage, 'decor-report-synthesis');
       const content = typeof result?.answer === 'string' ? result.answer : result?.response;
       if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       modelExecution = { result: { choices: [{ message: { content } }], model: VISION_MODEL, usage: result?.usage || null }, provider: 'cloudflare-workers-ai-moondream', model: VISION_MODEL };
@@ -914,7 +929,7 @@ export async function POST(request: NextRequest) {
         model: external.model,
       };
     } else {
-      modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), selectedDeepSeekModel, fallbackMode);
+      modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, selectedDeepSeekModel, fallbackMode);
     }
     let parsed: any;
     try {
@@ -940,6 +955,7 @@ export async function POST(request: NextRequest) {
           temperature: 0.1,
           response_format: { type: 'json_object' },
         });
+        await recordCentralWorkersAiUsage(db, usageActor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
         const fallbackContent = typeof fallbackResult?.response === 'string'
           ? fallbackResult.response
           : fallbackResult?.choices?.[0]?.message?.content;

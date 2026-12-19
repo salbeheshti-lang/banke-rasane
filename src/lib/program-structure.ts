@@ -41,7 +41,15 @@ export function inferProgramStructure(evidence: ProgramStructureEvidence): Progr
   if (/movie|film|فیلم سینمایی/.test(schemaType) || /(^| )movie( |$)|(^| )film( |$)/.test(wikipediaType)) {
     return { label: /documentary|مستند/.test(genres) ? 'فیلم مستند' : 'فیلم سینمایی', isFilm: true };
   }
-  if (/talk show|talkshow|gabfest|chat show|panel show|discussion programme|discussion program|تاک شو|گفتگو محور/.test(all) || /^(?:interview|interview show|interview programme|interview program|گفتگو|مصاحبه)$/.test(wikipediaFormat)) return { label: 'تاک‌شو', isFilm: false };
+  if (/video podcast|video podcast programme|ویدئو پادکست|ویدئوپادکست/.test(wikipediaFormat)) return { label: 'ویدئوپادکست', isFilm: false };
+  if (/podcast|پادکست/.test(wikipediaFormat)) return { label: 'پادکست', isFilm: false };
+  if (/^(?:debate|debate show|political debate|مناظره)$/.test(wikipediaFormat)) return { label: 'مناظره', isFilm: false };
+  if (/^(?:report|news report|reportage|field report|گزارش)$/.test(wikipediaFormat)) return { label: 'گزارش', isFilm: false };
+  if (/^(?:interview|interview show|interview programme|interview program|گفتگو|مصاحبه)$/.test(wikipediaFormat)) return { label: 'مصاحبه', isFilm: false };
+  if (/^(?:cooking show|cookery show|food programme|food program|برنامه آشپزی)$/.test(wikipediaFormat)) return { label: 'برنامه آشپزی', isFilm: false };
+  if (/^(?:travel show|travel programme|travel program|برنامه سفر)$/.test(wikipediaFormat)) return { label: 'برنامه سفر', isFilm: false };
+  if (/^(?:educational programme|educational program|education show|برنامه آموزشی)$/.test(wikipediaFormat)) return { label: 'برنامه آموزشی', isFilm: false };
+  if (/talk show|talkshow|gabfest|chat show|panel show|discussion programme|discussion program|تاک شو|گفتگو محور/.test(all)) return { label: 'تاک‌شو', isFilm: false };
   if (/documentary|documentaries|مستند/.test(all)) return { label: seriesEvidence ? 'مستند سریالی' : 'مستند', isFilm: false };
   if (/reality|game show|quiz show|مسابقه|رئالیتی/.test(all)) return { label: 'مسابقه / رئالیتی‌شو', isFilm: false };
   if (/animation|animated|انیمیشن/.test(all)) return { label: seriesEvidence ? 'سریال انیمیشنی' : 'انیمیشن', isFilm: false };

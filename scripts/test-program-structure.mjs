@@ -15,7 +15,12 @@ const cases = [
   [{ tvmazeType: 'Reality', tvmazeGenres: 'Game Show' }, 'مسابقه / رئالیتی‌شو', false],
   [{ imdbContentType: 'TVSeries', imdbGenres: 'Animation' }, 'سریال انیمیشنی', false],
   [{ tvmazeType: 'Talk Show' }, 'تاک‌شو', false],
-  [{ wikipediaFormat: 'Interview' }, 'تاک‌شو', false],
+  [{ wikipediaFormat: 'Interview' }, 'مصاحبه', false],
+  [{ wikipediaFormat: 'Debate' }, 'مناظره', false],
+  [{ wikipediaFormat: 'Reportage' }, 'گزارش', false],
+  [{ wikipediaFormat: 'Video podcast' }, 'ویدئوپادکست', false],
+  [{ wikipediaFormat: 'Cooking show' }, 'برنامه آشپزی', false],
+  [{ wikipediaFormat: 'Travel programme' }, 'برنامه سفر', false],
   [{ wikipediaFormat: 'News magazine' }, 'برنامه خبری', false],
   [{ wikipediaFormat: 'Quiz show' }, 'مسابقه / رئالیتی‌شو', false],
   [{ wikipediaFormat: 'Morning show' }, 'برنامه صبحگاهی', false],
@@ -60,4 +65,6 @@ const posterGallery = page.slice(page.indexOf('title="تصاویر معرفی و
 assert.ok(posterGallery.includes("format: prev.format || info.format || ''"), 'IMDb programme structure must also merge when a link is imported from the programme poster gallery');
 assert.ok(page.includes('تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و...'), 'the form must describe broad content structure');
 assert.ok(!page.includes("'category', 'country', 'operationalCapacity', 'format'"), 'archive category and detected structure must not be translated');
+assert.match(page, /matchingArchiveCategories\.length === 1/, 'only a unique exact source-genre match may fill an empty archive category');
+assert.match(page, /!String\(updated\.category \|\| ''\)\.trim\(\)/, 'an existing archive category must never be overwritten by automatic inference');
 console.log('PASS programme structure inference: IMDb, TVmaze, Wikipedia evidence; category taxonomy remains separate.');
