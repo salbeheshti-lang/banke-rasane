@@ -732,8 +732,13 @@ export async function POST(request: NextRequest) {
     } else if (selectedTextProvider === 'moondream-workers-ai') {
       const workersAI = getWorkersAI();
       if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+      const synthesisImage = await resolveDecorImageInput(decorImageRefs[0], db);
+      if (!synthesisImage) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       const question = input.messages.map((message: any) => message.content).join('\n\n');
-      const result = await workersAI.binding.run(VISION_MODEL, { task: 'query', question, reasoning: false, temperature: 0.1, max_tokens: 4500, stream: false });
+      const result = await workersAI.binding.run(VISION_MODEL, {
+        task: 'query', image: synthesisImage, question, reasoning: false,
+        temperature: 0.1, max_tokens: 4500, stream: false,
+      });
       const content = typeof result?.answer === 'string' ? result.answer : result?.response;
       if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       modelExecution = { result: { choices: [{ message: { content } }], model: VISION_MODEL, usage: result?.usage || null }, provider: 'cloudflare-workers-ai-moondream', model: VISION_MODEL };
