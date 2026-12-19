@@ -975,7 +975,7 @@ export async function POST(request: NextRequest) {
     const expectedSeasonLabels = current.seasonPlan.strategy === 'long_running_timeline'
       ? current.seasonPlan.trendSeasons : current.seasonPlan.analyzedSeasons;
     const observedSeasonLabels = [...webImages.map((item: any) => item.seasonLabel), ...webResearchSources.map((item: any) => item.seasonLabel)].filter(Boolean);
-    const seasonNumber = (label: string) => Number(String(label).match(/\\d{1,2}/)?.[0] || 0);
+    const seasonNumber = (label: string) => Number(String(label).match(/\d{1,2}/)?.[0] || 0);
     const observedSeasonNumbers = new Set(observedSeasonLabels.map((label: string) => seasonNumber(label)).filter((value: number) => value > 0));
     const coveredSeasons = expectedSeasonLabels.filter((label: string) => observedSeasonNumbers.has(seasonNumber(label)));
     const missingSeasons = expectedSeasonLabels.filter((label: string) => !observedSeasonNumbers.has(seasonNumber(label)));
