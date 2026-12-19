@@ -26,7 +26,7 @@ assert.ok(route.includes('!DECOR_FIELDS.includes(proposal.field)'), 'The server 
 assert.ok(route.includes("const formatAssessment = '';") && route.includes("const overview = '';") && route.includes("const identityAssessment = '';") && route.includes("const coherenceAssessment = '';"), 'Content, identity, format and coherence reports are suppressed');
 assert.ok(route.includes("selectedTextProvider === 'qwen-workers-ai'") && route.includes('max_tokens: 4500') && route.includes("reasoning_effort: 'medium'"), 'The Qwen text synthesis call uses a bounded output budget and medium reasoning');
 assert.ok(!route.includes('buildRuleBasedAnalysis(fallbackCurrent)'), 'Quota or provider failure is never disguised as a successful AI report');
-assert.ok(page.includes('decor-only-qwen-v13') && page.includes('decorImageRefs: canAnalyzeDecor(form)'), 'The UI cache and request fingerprint include the decor image references');
+assert.ok(page.includes('decor-only-single-provider-v14') && page.includes('decorImageRefs: canAnalyzeDecor(form)'), 'The UI cache and request fingerprint include the decor image references');
 const manualAnalysisStart = page.indexOf('const handleProgramAnalysis = async () => {');
 const manualAnalysisEnd = page.indexOf('const goToProgramAnalysisSection', manualAnalysisStart);
 const manualAnalysis = page.slice(manualAnalysisStart, manualAnalysisEnd);
