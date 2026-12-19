@@ -20,13 +20,14 @@ assert.ok(decorProvider.includes('items: items.slice(0, 4)'), 'decor text resear
 assert.ok(route.includes('const [providerSearch, initialDecor] = await Promise.all([') && route.includes('sources: manualProviderSources'), 'the decor image search returns Tavily text sources from the same request while running both searches concurrently');
 assert.ok(page.includes('mode: \'decorOnly\'') && page.includes('decorTextSources') && page.includes('selectedDecorSourceUrls'), 'the decor image search UI displays and lets the user select returned text sources');
 assert.ok(route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'public Instagram/Facebook pages may be inspected as decor sources');
-assert.ok(route.includes('isLowTrustDecorSourceHost(pageUrl.hostname) && !isPublicSocialPage'), 'decor research must allow public Instagram/Facebook publisher pages while retaining other low-trust filters');
+assert.ok(route.includes('isLowTrustDecorSourceHost(pageUrl.hostname) && !(searchContext.allowSocialSources === true && isPublicSocialPage)'), 'only public Instagram/Facebook pages are exempted from the low-trust source filter in image discovery');
 assert.match(page, /defaultDecorTerms = \['television studio'/, 'decor image queries must use English set-design terms without the forced Persian word');
 assert.ok(route.includes("'television studio set design'") && !route.includes("manualSearchQuery + ' دکور'"), 'decor image queries must not append a Persian keyword');
 assert.ok(route.includes('api.openverse.org/v1/images'), 'image discovery has an independent no-key image-index fallback');
+assert.ok(route.includes('translationStatus') && route.includes('originalExcerpt'), 'decor text suggestions retain the source excerpt and expose translation status');
 assert.ok(page.includes('posterResearchPromise') && page.includes('discoveredProgramCandidates'), 'poster candidates are fetched automatically alongside metadata import');
 assert.ok(page.includes('discoveredCandidates={discoveredProgramCandidates?'), 'automatic poster candidates reach the programme image gallery');
-assert.ok(page.includes('categoryRules') && page.includes('inferProgramStructure') === false, 'archive category suggestions use high-confidence metadata mappings while structure comes from the API');
+assert.ok(page.includes('categoryRules') && route.includes('applyProgramStructure(info)'), 'archive category suggestions use high-confidence metadata mappings and programme structure is inferred from catalogue evidence');
 
 
 const start = route.indexOf('async function fetchDecorImage(');
