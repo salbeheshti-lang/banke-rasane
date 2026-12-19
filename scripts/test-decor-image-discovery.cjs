@@ -239,7 +239,11 @@ assert.match(route, /rssItems\.length < 3/, 'secondary text engines must be stag
 assert.match(page, /decorSearchContext,/, 'automatic decor research must receive programme genre, format, description and network context');
 assert.match(page, /slice\(0, 6\)/, 'six section-targeted images may be sent to visual analysis');
 assert.match(page, /setDiscoveredDecorCandidates\(discoveredImages\.length \?/, 'automatic research images must appear in the existing review-first decor gallery');
-console.log('PASS: decor discovery remains review-first and now searches genre-specific decor sections.');
+assert.match(route, /Promise\.all\(\[\s*fetchDecorWebResearch/,'web research and broad image discovery should start concurrently');
+assert.match(route, /pageOnly: true/,'publisher-page image extraction should run as a lightweight follow-up only when image slots remain');
+assert.match(route, /const pageOnly = searchContext\.pageOnly === true/,'page-only extraction must not invoke other search providers');
+assert.match(route, /pageOnly \? Promise\.resolve\(\[\] as DecorImageCandidate\[\]\)/,'page-only extraction must bypass direct and supplementary search services');
+console.log('PASS: decor discovery is genre-aware, section-aware, parallelized, and keeps publisher-page image extraction as a conditional follow-up.');
 
 assert.match(route, /LicenseShortName\?\.value/, 'Wikimedia Commons license labels must be captured with each decor candidate');
 assert.match(route, /LicenseUrl\?\.value/, 'Wikimedia Commons license URLs must be retained for attribution');

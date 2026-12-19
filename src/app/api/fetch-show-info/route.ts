@@ -778,6 +778,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const searchHints = buildDecorSearchHints(searchContext);
   const maxCandidates = Math.min(12, Math.max(1, Number(searchContext.maxCandidates) || 12));
   const fastMode = searchContext.fastMode === true;
+  const pageOnly = searchContext.pageOnly === true;
   // IMDb/Wikipedia title is authoritative; the form title is retained as a
   // secondary alias so localized and broadcaster titles can both be found.
   const queryVariants = [...new Set([query, ...(Array.isArray(searchContext.titleAliases) ? searchContext.titleAliases : [])]
@@ -841,9 +842,9 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
     searchContext.network, searchContext.country, year,
   ].filter(Boolean).join(' ')).slice(0, 320);
-  const directSpecialistPromise = fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  const duckDuckGoPromise = fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  if (manualSearchQuery) {
+  const directSpecialistPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  const duckDuckGoPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  if (!pageOnly && manualSearchQuery) {
     try {
       const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(manualSearchQuery) + '&form=HDRSC3&first=1';
       const response = await fetchRetry(endpoint, {
@@ -943,7 +944,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     bingConfiguredAsSupplement: true,
     documentaryPageImages: researchPageImageCount,
   });
-  const openverseSearchPromise = (async () => {
+  const openverseSearchPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : (async () => {
     const openverseResults: DecorImageCandidate[] = [];
     // Openverse is a public, supplementary index for openly licensed images.
   // It is optional and isolated: API outages/rate limits never block Commons,
@@ -1016,6 +1017,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // establishes the programme and a visible set/location context. Final
   // gallery insertion still requires visual classification or human approval.
 
+  if (!pageOnly) {
   const titleVariantsToSearch = fastMode ? queryVariants.slice(0, 1) : queryVariants;
   const suffixesToSearch = fastMode
     ? [...new Set([...searchHints.slice(0, 1), 'television studio set'])].slice(0, 2)
@@ -1060,11 +1062,12 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     }
     if (candidates.length >= maxCandidates) break;
   }
+  }
 
   // Search image indexes directly as well as ordinary web pages. Broadcaster
   // articles often expose a poster as og:image; image search provides the
   // actual editorial still and its publisher page separately.
-  if (candidates.length < maxCandidates) {
+  if (!pageOnly && candidates.length < maxCandidates) {
     const traitorsQueries = queryVariants.some(value => /\btraitors?\b/i.test(value))
       ? [
           '"The Traitors" Ardross Castle interiors library hall',
@@ -1182,7 +1185,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
 
   // Broaden discovery when Commons alone does not provide a full gallery.
   // Each page must independently identify the programme and studio/set context.
-  if (candidates.length < maxCandidates) {
+  if (!pageOnly && candidates.length < maxCandidates) {
     const specialistWebQueries = queryVariants.length ? [
       '"' + queryVariants[0] + '" studio set decor site:newscaststudio.com OR site:ddgtv.com OR site:tvs.com.tr',
       '"' + queryVariants[0] + '" production design set site:setheasterdesign.com OR site:michaelgilldesigns.com OR site:jackmorton.com OR site:fenhagendesign.com',

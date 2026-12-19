@@ -1146,6 +1146,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const searchHints = buildDecorSearchHints(searchContext);
   const maxCandidates = Math.min(12, Math.max(1, Number(searchContext.maxCandidates) || 12));
   const fastMode = searchContext.fastMode === true;
+  const pageOnly = searchContext.pageOnly === true;
   // IMDb/Wikipedia title is authoritative; the form title is retained as a
   // secondary alias so localized and broadcaster titles can both be found.
   const queryVariants = [...new Set([query, ...(Array.isArray(searchContext.titleAliases) ? searchContext.titleAliases : [])]
@@ -1209,9 +1210,9 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
     searchContext.network, searchContext.country, year,
   ].filter(Boolean).join(' ')).slice(0, 320);
-  const directSpecialistPromise = fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  const duckDuckGoPromise = fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  if (manualSearchQuery) {
+  const directSpecialistPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  const duckDuckGoPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  if (!pageOnly && manualSearchQuery) {
     try {
       const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(manualSearchQuery) + '&form=HDRSC3&first=1';
       const response = await fetchRetry(endpoint, {
@@ -1311,7 +1312,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     bingConfiguredAsSupplement: true,
     documentaryPageImages: researchPageImageCount,
   });
-  const openverseSearchPromise = (async () => {
+  const openverseSearchPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : (async () => {
     const openverseResults: DecorImageCandidate[] = [];
     // Openverse is a public, supplementary index for openly licensed images.
   // It is optional and isolated: API outages/rate limits never block Commons,
@@ -1384,6 +1385,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // establishes the programme and a visible set/location context. Final
   // gallery insertion still requires visual classification or human approval.
 
+  if (!pageOnly) {
   const titleVariantsToSearch = fastMode ? queryVariants.slice(0, 1) : queryVariants;
   const suffixesToSearch = fastMode
     ? [...new Set([...searchHints.slice(0, 1), 'television studio set'])].slice(0, 2)
@@ -1428,11 +1430,12 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     }
     if (candidates.length >= maxCandidates) break;
   }
+  }
 
   // Search image indexes directly as well as ordinary web pages. Broadcaster
   // articles often expose a poster as og:image; image search provides the
   // actual editorial still and its publisher page separately.
-  if (candidates.length < maxCandidates) {
+  if (!pageOnly && candidates.length < maxCandidates) {
     const traitorsQueries = queryVariants.some(value => /\btraitors?\b/i.test(value))
       ? [
           '"The Traitors" Ardross Castle interiors library hall',
@@ -1550,7 +1553,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
 
   // Broaden discovery when Commons alone does not provide a full gallery.
   // Each page must independently identify the programme and studio/set context.
-  if (candidates.length < maxCandidates) {
+  if (!pageOnly && candidates.length < maxCandidates) {
     const specialistWebQueries = queryVariants.length ? [
       '"' + queryVariants[0] + '" studio set decor site:newscaststudio.com OR site:ddgtv.com OR site:tvs.com.tr',
       '"' + queryVariants[0] + '" production design set site:setheasterdesign.com OR site:michaelgilldesigns.com OR site:jackmorton.com OR site:fenhagendesign.com',
@@ -2553,19 +2556,55 @@ export async function POST(request: NextRequest) {
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
       failureStage = 'decor_web_research';
       const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
-      const decorResearch = mode === 'decorResearch' ? await fetchDecorWebResearch(decorTitle, decorSearchContext) : null;
-      const searchTerms = [...new Set([
-        ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
-        ...(decorResearch?.searchTerms || []),
-      ])].slice(0, 8);
-      const decor = await fetchDecorImage(decorTitle, imdbId, {
-        ...decorSearchContext,
-        fastMode: mode === 'decorResearch',
-        maxCandidates: mode === 'decorResearch' ? 6 : 12,
-        searchTerms,
-        titleAliases: [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])])].slice(0, 5),
-        webResearchSources: decorResearch?.sources || [],
-      });
+      const requestSearchTerms = [...new Set(
+        Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []
+      )].slice(0, 8);
+      const titleAliases = [...new Set([
+        decorTitle,
+        ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : []),
+      ])].slice(0, 5);
+      let decorResearch: any = null;
+      let decor: (DecorImageCandidate & { images: DecorImageCandidate[] }) | null = null;
+      if (mode === 'decorResearch') {
+        // Run web-text research and broad image discovery together. Once the
+        // text sources arrive, inspect their pages for original studio images
+        // only if the first image pass did not fill the six-image target.
+        const [researchResult, initialDecor] = await Promise.all([
+          fetchDecorWebResearch(decorTitle, decorSearchContext),
+          fetchDecorImage(decorTitle, imdbId, {
+            ...decorSearchContext,
+            fastMode: true,
+            maxCandidates: 6,
+            searchTerms: requestSearchTerms,
+            titleAliases,
+          }),
+        ]);
+        decorResearch = researchResult;
+        decor = initialDecor;
+        const remainingImageSlots = Math.max(0, 6 - (decor?.images.length || 0));
+        if (remainingImageSlots > 0 && Array.isArray(decorResearch?.sources) && decorResearch.sources.length) {
+          const pageImages = await fetchDecorImage(decorTitle, imdbId, {
+            ...decorSearchContext,
+            fastMode: true,
+            pageOnly: true,
+            maxCandidates: remainingImageSlots,
+            searchTerms: [...requestSearchTerms, ...(decorResearch.searchTerms || [])].slice(0, 8),
+            titleAliases,
+            webResearchSources: decorResearch.sources,
+          });
+          const mergedImages = [...(decor?.images || []), ...(pageImages?.images || [])];
+          const uniqueImages = [...new Map(mergedImages.map((item: any) => [item.url, item])).values()].slice(0, 6);
+          if (uniqueImages.length) decor = { ...uniqueImages[0], images: uniqueImages };
+        }
+      } else {
+        decor = await fetchDecorImage(decorTitle, imdbId, {
+          ...decorSearchContext,
+          fastMode: false,
+          maxCandidates: 12,
+          searchTerms: requestSearchTerms,
+          titleAliases,
+        });
+      }
       if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
@@ -2588,7 +2627,7 @@ export async function POST(request: NextRequest) {
         info.decorResearch = decorResearch;
         info.decorResearchMode = 'web-only';
       }
-      return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private', 'x-bankresaneh-info-resolver': 'web-decor-research-v1', 'x-request-id': requestId } });
+      return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private', 'x-bankresaneh-info-resolver': 'web-decor-research-v2', 'x-request-id': requestId } });
     }
     let imdbEvidenceText = '';
     let omdbEvidenceText = '';
