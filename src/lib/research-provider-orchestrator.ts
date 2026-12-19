@@ -372,7 +372,7 @@ export async function searchDecorImagesWithSerper(db: ResearchDatabase, query: s
   const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 420);
   if (!clean) return { items: [], configured: false, cached: false };
   await ensureResearchTables(db);
-  const apiKey = readKey(getResearchEnv(), ['DECOR_IMAGE_SOURCES_API_KEY', 'SERPER_API_KEY']);
+  const apiKey = readKey(getResearchEnv(), ['DECOR_IMAGE_SOURCES_API_KEY']);
   if (!apiKey) return { items: [], configured: false, cached: false, error: 'DECOR_IMAGE_SOURCES_NOT_CONFIGURED' };
   const now = Math.floor(Date.now() / 1000);
   const cacheKey = await hashQuery('decor-images-serper::' + clean);
