@@ -255,16 +255,16 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
 export async function searchDecorResearchSources(
   db: ResearchDatabase,
   generalQuery: string,
-  socialQuery = generalQuery,
+  _socialQuery = generalQuery,
 ): Promise<ResearchSearchResult> {
   const cleanGeneral = String(generalQuery || '').replace(/\s+/g, ' ').trim().slice(0, 420);
-  const cleanSocial = String(socialQuery || '').replace(/\s+/g, ' ').trim().slice(0, 420);
-  if (!cleanGeneral && !cleanSocial) {
+  // Text research excludes social networks; Instagram/Facebook belong only to image discovery.
+  if (!cleanGeneral) {
     return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
   }
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
-  const cacheKey = await hashQuery('decor-only::' + cleanGeneral + '::social::' + cleanSocial);
+  const cacheKey = await hashQuery('decor-text-only::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
@@ -290,12 +290,7 @@ export async function searchDecorResearchSources(
   if (cleanGeneral && generalReserved) jobs.push(callTavily(apiKey, cleanGeneral));
   else if (cleanGeneral) quotaBlocked.push('tavily_decor_general');
 
-  const socialReserved = !!cleanSocial && cleanSocial !== cleanGeneral && await reserveDailyCall(db, 'tavily_decor', now);
-  if (cleanSocial && cleanSocial !== cleanGeneral && socialReserved) {
-    jobs.push(callTavily(apiKey, cleanSocial, ['instagram.com', 'facebook.com']));
-  } else if (cleanSocial && cleanSocial !== cleanGeneral) {
-    quotaBlocked.push('tavily_decor_social');
-  }
+  // Social platforms are not queried as text sources.
 
   const settled = await Promise.allSettled(jobs);
   const items: ResearchSearchItem[] = [];
@@ -309,7 +304,7 @@ export async function searchDecorResearchSources(
     for (const item of outcome.value) if (!items.some(existing => existing.url === item.url)) items.push(item);
   }
   const result: ResearchSearchResult = {
-    items: items.slice(0, 16),
+    items: items.slice(0, 4),
     provider: items.length ? 'tavily-decor' : 'none',
     cached: false,
     fallbackUsed: false,
