@@ -55,6 +55,10 @@ assert.ok(directAdapters.includes('AbortSignal.timeout(4800)') && directAdapters
 assert.ok(route.includes('const directSpecialistPromise = fetchDirectSpecialistDecorSources(') && route.includes('const duckDuckGoPromise = fetchDuckDuckGoDecorSources('), 'independent sources must start for every explicit decor search');
 assert.ok(route.includes('for (const candidate of directSpecialistResults) addCandidate(candidate)') && route.includes('for (const candidate of duckDuckGoResults) addCandidate(candidate)'), 'direct source results must enter the same reviewed candidate gallery');
 assert.ok(route.includes("console.info('[fetch-show-info] decor_source_results'"), 'source-level result counts must be observable in Worker logs');
+assert.ok(route.includes('news.google.com/rss/search'), 'Google News RSS must provide a no-key documentary-source fallback when Bing RSS is empty');
+assert.ok(discovery.includes('searchContext.webResearchSources') && discovery.includes('researchPageCandidates'), 'inspected documentary pages must also be used to discover their published studio stills');
+assert.ok(discovery.includes(".slice(0, 7)"), 'fast-mode web image search must run multiple independent title-specific queries rather than only one query per candidate slot');
+assert.ok(discovery.includes("'television studio set'") && discovery.includes('behind the scenes studio'), 'fast-mode image search must include independent studio, production-design and behind-the-scenes query variants');
 
 assert.ok(discovery.includes('await Promise.all(imageQueryBatch.map(async (imageQuery) =>'), 'image searches run concurrently in bounded batches');
 assert.ok(discovery.includes('const openverseSearchPromise = (async () => {') && discovery.includes('const openverseResults = await openverseSearchPromise;') && discovery.includes('openverseResults.push({'), 'Openverse runs concurrently but is appended after higher-priority specialist and Bing candidates');
@@ -143,6 +147,7 @@ assert.ok(analysis.toLowerCase().includes('gallery references are intentionally 
 assert.ok(analysis.includes('isPrivateOrReservedHost'), 'web image fetching rejects private and reserved hosts');
 assert.ok(analysis.includes('classification را به‌ترتیب event/person/poster/unknown قرار بده'), 'non-decor event, person and poster images remain excluded');
 assert.ok(analysis.includes('acceptedImageNumbers.has(value)'), 'proposed image references must use accepted image numbers even when earlier images were rejected');
+assert.ok(analysis.includes('Decor synthesis returned invalid JSON; retrying once with Llama 3.3 70B') && analysis.includes('WORKERS_AI_TEXT_MODEL'), 'malformed Qwen/Mistral structured output must receive one bounded Llama synthesis fallback when enabled');
 
 assert.doesNotMatch(analysis, /sourceInfo|researchSources|referenceSources|documentarySources|sourceContext/, 'no programme text, source context or documentary research enters the visual decor analysis');
 assert.doesNotMatch(analysis, /source\.topic === 'format'|episodeSample|operationalCapacity|descriptionFa/, 'programme format, episode structure, content description and capacity must not be analyzed');

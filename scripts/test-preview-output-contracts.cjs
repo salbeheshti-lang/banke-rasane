@@ -152,6 +152,7 @@ assert.ok(centralAssistantRoute.includes('status: 410') && centralAssistantRoute
 assert.ok(centralAssistantRoute.includes('authenticateCentralRequest') && centralAssistantRoute.includes('add_shows') && centralAssistantRoute.includes('edit_shows'), 'The disabled central legacy endpoint still requires authentication and edit permission before returning its deprecation response');
 
 assert.ok(page.includes('پیش‌نمایش تحلیل تخصصی دکور') && page.includes('فقط فیلدهای خالی دکور پیشنهاد می‌شوند') && page.includes('ثبت گزارش تحلیل دکور') && !page.includes('تحلیل محتوایی و هویت برنامه') && !page.includes('تحلیل ساختار و فرمت برنامه'), 'The analysis preview is decor-only and requires explicit approval');
+assert.ok(page.includes('programAnalysisNotice') && page.includes('aria-live="polite"'), 'Failed or incomplete web research remains visibly explained in the analysis form instead of disappearing with a transient toast');
 assert.ok(page.includes('تحلیل دکور — موتور: ') && page.includes('خلاصه شواهد دکور') && !page.includes('تحلیل محتوایی و هویت برنامه\\n') && !page.includes('تحلیل ساختار و فرمت برنامه\\n'), 'The saved analysis report contains only decor evidence and blank-field proposals');
 const analysisCurrentStart = page.indexOf('const analysisCurrent: Record<string, any> = {');
 const analysisCurrentEnd = page.indexOf('};', analysisCurrentStart);

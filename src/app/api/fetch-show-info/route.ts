@@ -878,10 +878,47 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   for (const candidate of directSpecialistResults) addCandidate(candidate);
   const duckDuckGoResults = await duckDuckGoPromise;
   for (const candidate of duckDuckGoResults) addCandidate(candidate);
+
+  // Reuse title-matched documentary pages as image discovery sources. Many
+  // broadcasters publish the studio still as og:image even when image search
+  // itself is blocked or rate-limited.
+  const researchPageSources = Array.isArray(searchContext.webResearchSources)
+    ? searchContext.webResearchSources.filter((source: any) => source && source.sourceType !== 'season-catalogue' && typeof source.url === 'string').slice(0, 5)
+    : [];
+  let researchPageImageCount = 0;
+  const researchPageCandidates = await Promise.all(researchPageSources.map(async (source: any) => {
+    try {
+      const pageUrl = new URL(source.url);
+      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) || isLowTrustDecorSourceHost(pageUrl.hostname)) return null;
+      const page = await scrapeGenericPage(pageUrl);
+      const evidence = [source.title, source.excerpt, page.title, page.description, page.text].filter(Boolean).join(' ');
+      if (page.blocked || !page.image || !matchesProgrammeTitle(evidence) ||
+          !/\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting|location|castle|library|hall)\b|استودیو|دکور|صحنه|تماشاگر|لوکیشن|قلعه|کتابخانه|تالار/i.test(evidence)) return null;
+      const imageUrl = new URL(page.image);
+      const imageEvidence = [page.imageAlt, page.title, page.description, decodeURIComponent(imageUrl.pathname)].filter(Boolean).join(' ');
+      if (imageUrl.protocol !== 'https:' || isPrivateOrReservedHost(imageUrl.hostname) ||
+          isLowTrustDecorSourceHost(imageUrl.hostname) ||
+          /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|thumbnail|avatar)\b|پوستر|لوگو/i.test(imageEvidence)) return null;
+      return {
+        url: imageUrl.href,
+        sourceUrl: pageUrl.href,
+        description: [source.title, page.title, page.description, source.excerpt].filter(Boolean).join(' — ').slice(0, 1200),
+        licenseStatus: 'unknown' as const,
+        license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است',
+      };
+    } catch { return null; }
+  }));
+  for (const candidate of researchPageCandidates) {
+    if (candidate) {
+      addCandidate(candidate);
+      researchPageImageCount += 1;
+    }
+  }
   console.info('[fetch-show-info] decor_source_results', {
     directSpecialist: directSpecialistResults.length,
     duckDuckGo: duckDuckGoResults.length,
     bingConfiguredAsSupplement: true,
+    documentaryPageImages: researchPageImageCount,
   });
   const openverseSearchPromise = (async () => {
     const openverseResults: DecorImageCandidate[] = [];
@@ -957,7 +994,9 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // gallery insertion still requires visual classification or human approval.
 
   const titleVariantsToSearch = fastMode ? queryVariants.slice(0, 1) : queryVariants;
-  const suffixesToSearch = fastMode ? searchHints.slice(0, 1) : [...searchHints.slice(0, 3), 'studio interior'];
+  const suffixesToSearch = fastMode
+    ? [...new Set([...searchHints.slice(0, 1), 'television studio set'])].slice(0, 2)
+    : [...searchHints.slice(0, 3), 'studio interior'];
   for (const titleVariant of titleVariantsToSearch) {
     for (const suffix of suffixesToSearch) {
     try {
@@ -1038,11 +1077,16 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     ];
     // Keep web-first analysis bounded: four image queries at most, four candidates at most.
     const boundedImageQueries = fastMode
-      ? [
-          ...queryVariants.flatMap((variant) => searchHints.slice(0, 3).map((hint) => '"' + variant + '" ' + hint)),
+      ? [...new Set([
+          ...queryVariants.flatMap((variant) => [
+            '"' + variant + '" television studio set',
+            '"' + variant + '" production design set',
+            '"' + variant + '" filming location interior',
+            '"' + variant + '" behind the scenes studio',
+            ...searchHints.slice(0, 2).map((hint) => '"' + variant + '" ' + hint),
+          ]),
           ...specialistImageQueries,
-          ...queryVariants.map((variant) => '"' + variant + '" television studio set design interior'),
-        ].slice(0, maxCandidates)
+        ])].slice(0, 7)
       : imageQueries;
     for (let batchOffset = 0; batchOffset < boundedImageQueries.length && candidates.length < maxCandidates; batchOffset += 4) {
       const imageQueryBatch = boundedImageQueries.slice(batchOffset, batchOffset + 4);
@@ -1184,6 +1228,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const openverseResults = await openverseSearchPromise;
   for (const candidate of openverseResults) addCandidate(candidate);
 
+  console.info('[fetch-show-info] decor_image_candidates', { total: candidates.length, maxCandidates, fastMode });
   if (!candidates.length) return null;
   return { ...candidates[0], images: candidates };
 }
