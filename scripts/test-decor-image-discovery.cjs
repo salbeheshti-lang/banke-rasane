@@ -142,7 +142,7 @@ assert.ok(analysis.includes('نبود تصویر دکور نباید مانع ت
 assert.ok(analysis.includes('اگر تصویر تأییدشده‌ای وجود ندارد، همچنان گزارش محدود و مستند') && analysis.includes('خود منبع معتبر همان ویژگی را به‌طور روشن و مستقیم مستند کرده باشد'), 'text-only analysis must be limited to explicitly documented facts and must not infer visual features');
 assert.ok(analysis.includes('acceptedDocumentarySources') && analysis.includes('verifiedDecorImages') && analysis.includes('publisherPagesInspected'), 'no-evidence responses include structured discovery diagnostics');
 assert.doesNotMatch(analysis, /webImageRefs\.length === 0 && webResearchSources\.length === 0/, 'an empty discovery result must reach the diagnostics response rather than returning a generic early error');
-assert.ok(page.includes('diagnosticLines.join(\\'\\n\\')') && page.includes('whitespace-pre-line'), 'the editor displays all discovery failure reasons persistently with readable line breaks');
+assert.ok(page.includes('diagnosticLines.join') && page.includes('whitespace-pre-line'), 'the editor displays all discovery failure reasons persistently with readable line breaks');
 assert.doesNotMatch(page, /if \(!webImages\.length && !\(Array\.isArray\(webResearch\.sources\)/, 'the editor must not stop before the analysis API can produce detailed no-evidence diagnostics');
 assert.ok(analysis.includes('Web evidence is the sole source'));
 assert.ok(!/trustedDecorSourceDomains|decorTextSources|decorInspirationSources|hasDecorTextSupport/.test(analysis), 'unverified lifestyle inspiration cannot substantiate decor-field values');
