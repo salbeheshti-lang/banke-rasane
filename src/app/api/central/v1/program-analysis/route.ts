@@ -1021,6 +1021,8 @@ export async function POST(request: NextRequest) {
       if (['gpt-4.1-mini', 'gpt-4.1'].includes(saved?.openaiModel)) selectedOpenAiModel = saved.openaiModel;
       if (saved?.fallbackMode === 'workers-ai' || saved?.fallbackMode === 'manual') fallbackMode = saved.fallbackMode;
     } catch { /* stable defaults */ }
+    // The provider that actually completed visual inspection is also responsible for the final decor proposal stage.
+    if (decorImageResult.provider && decorImageResult.provider !== 'none') selectedTextProvider = decorImageResult.provider;
     if (selectedTextProvider === 'deepseek' && !deepSeekApiKey && fallbackMode !== 'workers-ai') throw new Error('AI_DEEPSEEK_KEY_MISSING');
 
     const system = [
@@ -1052,12 +1054,13 @@ export async function POST(request: NextRequest) {
       max_tokens: 3500,
     };
     let modelExecution: { result: any; provider: string; model: string; providerWarning?: string };
-    if (selectedTextProvider === 'qwen-workers-ai') {
+    if (selectedTextProvider === 'qwen-workers-ai' || selectedTextProvider === 'workers-ai' || selectedTextProvider === 'mistral-workers-ai') {
       const workersAI = getWorkersAI();
       if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
       let result: any;
       try {
-        result = await workersAI.binding.run(WORKERS_AI_QWEN_MODEL, {
+        const selectedWorkersModel = selectedTextProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
+        result = await workersAI.binding.run(selectedWorkersModel, {
           messages: input.messages,
           max_tokens: 4500,
           reasoning_effort: 'medium',
@@ -1076,10 +1079,18 @@ export async function POST(request: NextRequest) {
       const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       modelExecution = {
-        result: { choices: [{ message: { content } }], model: WORKERS_AI_QWEN_MODEL, usage: result?.usage || null },
-        provider: 'cloudflare-workers-ai-qwen',
-        model: WORKERS_AI_QWEN_MODEL,
+        result: { choices: [{ message: { content } }], model: selectedWorkersModel, usage: result?.usage || null },
+        provider: selectedTextProvider === 'qwen-workers-ai' ? 'cloudflare-workers-ai-qwen' : 'cloudflare-workers-ai-mistral',
+        model: selectedWorkersModel,
       };
+    } else if (selectedTextProvider === 'moondream-workers-ai') {
+      const workersAI = getWorkersAI();
+      if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+      const question = input.messages.map((message: any) => message.content).join('\n\n');
+      const result = await workersAI.binding.run(VISION_MODEL, { task: 'query', question, reasoning: false, temperature: 0.1, max_tokens: 4500, stream: false });
+      const content = typeof result?.answer === 'string' ? result.answer : result?.response;
+      if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+      modelExecution = { result: { choices: [{ message: { content } }], model: VISION_MODEL, usage: result?.usage || null }, provider: 'cloudflare-workers-ai-moondream', model: VISION_MODEL };
     } else if (selectedTextProvider === 'gemini' || selectedTextProvider === 'openai') {
       const providerKey = await getAiProviderKey(db, selectedTextProvider);
       if (!providerKey) throw new Error(selectedTextProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
