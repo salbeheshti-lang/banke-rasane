@@ -778,10 +778,204 @@ function cleanDuckDuckGoText(value: string): string {
   return decodeHtml(value.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 1200);
 }
 
+function isLowTrustDecorSourceHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^www\./, '');
+  return [
+    'pinterest.com', 'instagram.com', 'facebook.com', 'tiktok.com', 'twitter.com', 'x.com',
+    'reddit.com', 'tumblr.com', 'imgur.com', 'fandom.com', 'youtube.com',
+    'gettyimages.com', 'shutterstock.com', 'alamy.com', 'istockphoto.com', 'adobestock.com',
+  ].some(domain => host === domain || host.endsWith('.' + domain));
+}
+
+/**
+ * Independent web-first decor research. This is a temporary analysis payload:
+ * it never writes to the programme record or the user's decor gallery.
+ */
+async function fetchDecorWebResearch(title: string): Promise<{
+  seasonCount: number | null;
+  seasons: Array<{ number: number; premiereDate: string; endDate: string; label: string }>;
+  strategy: 'latest_two_seasons' | 'long_running_timeline' | 'single_season' | 'season_count_unverified';
+  analyzedSeasons: string[];
+  trendSeasons: string[];
+  sources: Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>;
+  searchTerms: string[];
+}> {
+  const cleanTitle = cleanQuery(title);
+  const result = {
+    seasonCount: null as number | null,
+    seasons: [] as Array<{ number: number; premiereDate: string; endDate: string; label: string }>,
+    strategy: 'season_count_unverified' as 'latest_two_seasons' | 'long_running_timeline' | 'single_season' | 'season_count_unverified',
+    analyzedSeasons: [] as string[],
+    trendSeasons: [] as string[],
+    sources: [] as Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>,
+    searchTerms: [] as string[],
+  };
+  if (!cleanTitle) return result;
+
+  // TVmaze is used only as a season catalogue. A fuzzy title result is rejected.
+  try {
+    const endpoint = 'https://api.tvmaze.com/singlesearch/shows?q=' + encodeURIComponent(cleanTitle) + '&embed=seasons';
+    const response = await fetch(endpoint, {
+      headers: { 'User-Agent': UA, 'Accept': 'application/json' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.ok) {
+      const payload: any = await response.json();
+      if (normalizeTitle(String(payload?.name || '')) === normalizeTitle(cleanTitle)) {
+        const rawSeasons = Array.isArray(payload?._embedded?.seasons) ? payload._embedded.seasons : [];
+        result.seasons = rawSeasons.flatMap((season: any) => {
+          const number = Number(season?.number);
+          if (!Number.isSafeInteger(number) || number < 1) return [];
+          const premiereDate = String(season?.premiereDate || '');
+          const endDate = String(season?.endDate || '');
+          const years = [premiereDate, endDate].map(value => value.match(/\b(?:19|20)\d{2}\b/)?.[0]).filter(Boolean);
+          const yearLabel = years.length ? ' (' + [...new Set(years)].join('–') + ')' : '';
+          return [{ number, premiereDate, endDate, label: 'فصل ' + number + yearLabel }];
+        }).sort((a: any, b: any) => a.number - b.number).slice(0, 40);
+        if (result.seasons.length) {
+          result.seasonCount = result.seasons.length;
+          const firstYear = Number(result.seasons[0].premiereDate.match(/\b(?:19|20)\d{2}\b/)?.[0] || 0);
+          const lastSeason = result.seasons[result.seasons.length - 1];
+          const lastYear = Number((lastSeason.endDate || lastSeason.premiereDate).match(/\b(?:19|20)\d{2}\b/)?.[0] || 0);
+          const longRunning = result.seasons.length >= 8 || (firstYear > 0 && lastYear > 0 && lastYear - firstYear >= 10);
+          if (longRunning) {
+            result.strategy = 'long_running_timeline';
+            const middle = result.seasons[Math.floor((result.seasons.length - 1) / 2)];
+            result.trendSeasons = [...new Set([result.seasons[0].label, middle.label, lastSeason.label])];
+            result.analyzedSeasons = [lastSeason.label];
+          } else if (result.seasons.length === 1) {
+            result.strategy = 'single_season';
+            result.analyzedSeasons = [lastSeason.label];
+            result.trendSeasons = [lastSeason.label];
+          } else {
+            result.strategy = 'latest_two_seasons';
+            result.analyzedSeasons = result.seasons.slice(-2).map(season => season.label);
+            result.trendSeasons = [...result.analyzedSeasons];
+          }
+          const seasonSummary = result.seasons.map(season => season.label).join('، ');
+          const tvmazeUrl = String(payload?.url || ('https://www.tvmaze.com/shows/' + payload.id));
+          result.sources.push({
+            title: 'TVmaze — فهرست فصل‌ها',
+            url: tvmazeUrl,
+            excerpt: 'فهرست فصل‌های ثبت‌شده برای «' + cleanTitle + '»: ' + seasonSummary + '. تعداد فصل‌های ثبت‌شده: ' + result.seasonCount + '.',
+            sourceType: 'season-catalogue',
+            seasonLabel: '',
+          });
+        }
+      }
+    }
+  } catch {
+    // Season catalogue is optional; never substitute an unverified fuzzy match.
+  }
+
+  const seasonSearchTerms = result.strategy === 'long_running_timeline'
+    ? result.trendSeasons.map(label => '"' + cleanTitle + '" "' + label.replace(/[()]/g, '') + '" set design decor filming location')
+    : result.analyzedSeasons.map(label => '"' + cleanTitle + '" "' + label.replace(/[()]/g, '') + '" set design studio interior');
+  result.searchTerms = [
+    ...seasonSearchTerms,
+    '"' + cleanTitle + '" production designer set design television',
+    '"' + cleanTitle + '" filming location studio interior decor',
+  ].slice(0, 5);
+
+  const tokens = normalizeTitle(cleanTitle).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
+  const matchesTitle = (value: string) => {
+    const normalized = normalizeTitle(value);
+    if (!tokens.length) return false;
+    const matched = tokens.filter(token => normalized.includes(token)).length;
+    return matched >= (tokens.length <= 2 ? tokens.length : Math.max(2, Math.ceil(tokens.length * 0.6)));
+  };
+  const decorContext = /\b(?:studio|stage|set design|set designer|production design|production designer|interior|filming location|filming studio|set build|scenography|art direction|television set|broadcast set|lighting design|decor)\b|دکور|طراحی صحنه|طراح صحنه|طراحی تولید|استودیو|لوکیشن|نورپردازی/i;
+  const queries = [
+    '"' + cleanTitle + '" production designer set design',
+    '"' + cleanTitle + '" filming location studio interior decor',
+    '"' + cleanTitle + '" television set stage design behind the scenes',
+    ...seasonSearchTerms,
+  ].slice(0, 5);
+
+  const rssItems: Array<{ title: string; url: string; snippet: string }> = [];
+  await Promise.all(queries.map(async query => {
+    try {
+      const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(query);
+      const response = await fetch(endpoint, {
+        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/rss+xml, application/xml, text/xml' },
+        signal: AbortSignal.timeout(5500),
+      });
+      if (!response.ok) return;
+      const xml = (await response.text()).slice(0, 120000);
+      for (const match of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+        const field = (name: string) => {
+          const raw = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
+          return decodeHtml(raw.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+        };
+        const item = { title: field('title'), url: field('link'), snippet: field('description') };
+        if (!item.url || !matchesTitle(item.title + ' ' + item.snippet)) continue;
+        if (!/^https:\/\//i.test(item.url)) continue;
+        if (!rssItems.some(existing => existing.url === item.url)) rssItems.push(item);
+      }
+    } catch {
+      // A search engine failure is isolated; other queries may still succeed.
+    }
+  }));
+
+  const pages = await Promise.all(rssItems.slice(0, 8).map(async candidate => {
+    try {
+      const pageUrl = new URL(candidate.url);
+      if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) || isLowTrustDecorSourceHost(pageUrl.hostname)) return null;
+      const response = await fetch(pageUrl.href, {
+        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
+        signal: AbortSignal.timeout(6000),
+        redirect: 'follow',
+      });
+      if (!response.ok) return null;
+      const finalUrl = new URL(response.url || pageUrl.href);
+      if (finalUrl.protocol !== 'https:' || isPrivateOrReservedHost(finalUrl.hostname)) return null;
+      const html = (await response.text()).slice(0, 1_200_000);
+      const title = decodeHtml((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || candidate.title).replace(/<[^>]*>/g, ' ')).slice(0, 260);
+      const description = decodeHtml(
+        html.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']*)["']/i)?.[1] ||
+        html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["'](?:description|og:description)["']/i)?.[1] || '',
+      ).slice(0, 1000);
+      const visible = decodeHtml(html
+        .replace(/<!--[\s\S]*?-->/g, ' ')
+        .replace(/<(script|style|noscript|svg|iframe)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/[\t\r\n]+/g, ' ')
+      ).replace(/\s+/g, ' ').trim().slice(0, 5000);
+      const evidence = [title, description, candidate.snippet, visible].filter(Boolean).join(' ');
+      if (!matchesTitle(evidence) || !decorContext.test(evidence)) return null;
+      const seasonMatch = evidence.match(/\b(?:season|series)\s*(\d{1,2})\b/i);
+      const seasonLabel = seasonMatch ? 'فصل ' + seasonMatch[1] : '';
+      const year = evidence.match(/\b(?:19|20)\d{2}\b/)?.[0] || '';
+      const decorMatch = decorContext.exec(visible);
+      const relevantExcerpt = decorMatch ? visible.slice(Math.max(0, decorMatch.index - 350), decorMatch.index + 1250) : visible.slice(0, 1250);
+      const excerpt = [description, candidate.snippet, relevantExcerpt].filter(Boolean).join(' ').slice(0, 1600);
+      return {
+        title: title || candidate.title,
+        url: finalUrl.href,
+        excerpt: (year ? 'سال/دورهٔ اشاره‌شده: ' + year + '. ' : '') + excerpt,
+        sourceType: 'web-article',
+        seasonLabel,
+      };
+    } catch {
+      return null;
+    }
+  }));
+  for (const source of pages) {
+    if (!source || result.sources.some(existing => existing.url === source.url)) continue;
+    result.sources.push(source);
+    if (result.sources.length >= 7) break;
+  }
+  return result;
+}
+
+
 async function fetchDecorImage(title: string, expectedImdbId = '', searchContext: Record<string, any> = {}): Promise<(DecorImageCandidate & { images: DecorImageCandidate[] }) | null> {
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
   const searchHints = buildDecorSearchHints(searchContext);
+  const maxCandidates = Math.min(8, Math.max(1, Number(searchContext.maxCandidates) || 8));
+  const fastMode = searchContext.fastMode === true;
   // IMDb/Wikipedia title is authoritative; the form title is retained as a
   // secondary alias so localized and broadcaster titles can both be found.
   const queryVariants = [...new Set([query, ...(Array.isArray(searchContext.titleAliases) ? searchContext.titleAliases : [])]
@@ -814,21 +1008,24 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const year = String(searchContext.year || '').match(/\b(?:19|20)\d{2}\b/)?.[0] || '';
   const country = cleanQuery(String(searchContext.country || '')).slice(0, 50);
 
-  // Collect a gallery of verified candidates instead of returning the first hit.
+  // Collect a bounded set of verified web image candidates instead of returning the first hit.
   // Search results are only candidates: programme title and studio/set context
   // must both be present in file metadata or inspected page metadata.
   const candidates: DecorImageCandidate[] = [];
   const seen = new Set<string>();
   let inspectedImageSourcePages = 0;
   const addCandidate = (candidate: DecorImageCandidate | null) => {
-    if (!candidate || candidates.length >= 8 || seen.has(candidate.url)) return;
+    if (!candidate || candidates.length >= maxCandidates || seen.has(candidate.url)) return;
+    if (fastMode) {
+      try { if (isLowTrustDecorSourceHost(new URL(candidate.sourceUrl).hostname)) return; } catch { return; }
+    }
     seen.add(candidate.url);
     candidates.push(candidate);
   };
 
   // Manual search is authoritative: query Bing Images with the exact text
   // entered by the manager BEFORE broad Commons/title-hint discovery. This
-  // prevents generic Commons hits from filling the gallery and suppressing the
+  // prevents generic Commons hits from crowding out the
   // user's exact query. Each result must identify both the programme and decor.
   const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 320);
   const directSpecialistPromise = fetchDirectSpecialistDecorSources(queryVariants, manualSearchQuery, matchesProgrammeTitle);
@@ -878,7 +1075,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
             });
           } catch { /* malformed manual-search result */ }
-          if (candidates.length >= 8) break;
+          if (candidates.length >= maxCandidates) break;
         }
       }
     } catch { /* continue with the secondary discovery sources */ }
@@ -900,7 +1097,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     // Openverse is a public, supplementary index for openly licensed images.
   // It is optional and isolated: API outages/rate limits never block Commons,
   // Bing, or the programme metadata workflow. Only title + decor evidence pass.
-  if (candidates.length < 8) {
+  if (candidates.length < maxCandidates) {
     const openverseQuery = manualSearchQuery || (queryVariants[0] + ' studio set decor');
     try {
       const params = new URLSearchParams({
@@ -968,8 +1165,10 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // establishes the programme and a visible set/location context. Final
   // gallery insertion still requires visual classification or human approval.
 
-  for (const titleVariant of queryVariants) {
-    for (const suffix of [...searchHints.slice(0, 3), 'studio interior']) {
+  const titleVariantsToSearch = fastMode ? queryVariants.slice(0, 1) : queryVariants;
+  const suffixesToSearch = fastMode ? searchHints.slice(0, 1) : [...searchHints.slice(0, 3), 'studio interior'];
+  for (const titleVariant of titleVariantsToSearch) {
+    for (const suffix of suffixesToSearch) {
     try {
       const endpoint = 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=30&gsrsearch=' +
         encodeURIComponent(titleVariant + ' ' + suffix + (year ? ' ' + year : '')) +
@@ -1001,18 +1200,18 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             licenseStatus, license, licenseUrl, creator, date,
           });
         } catch { /* skip malformed candidates */ }
-        if (candidates.length >= 8) break;
+        if (candidates.length >= maxCandidates) break;
       }
     } catch { /* continue with the next Commons query */ }
-    if (candidates.length >= 8) break;
+    if (candidates.length >= maxCandidates) break;
     }
-    if (candidates.length >= 8) break;
+    if (candidates.length >= maxCandidates) break;
   }
 
   // Search image indexes directly as well as ordinary web pages. Broadcaster
   // articles often expose a poster as og:image; image search provides the
   // actual editorial still and its publisher page separately.
-  if (candidates.length < 8) {
+  if (candidates.length < maxCandidates) {
     const traitorsQueries = queryVariants.some(value => /\btraitors?\b/i.test(value))
       ? [
           '"The Traitors" Ardross Castle interiors library hall',
@@ -1046,12 +1245,18 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       ...(country ? queryVariants.map((variant) => '"' + variant + '" ' + country + ' studio location set design') : []),
       ...traitorsQueries,
     ];
-    // Query four image searches at a time: specialist domains and the broad
-    // image index are contacted concurrently, while fan-out remains bounded.
-    for (let batchOffset = 0; batchOffset < imageQueries.length && candidates.length < 8; batchOffset += 4) {
-      const imageQueryBatch = imageQueries.slice(batchOffset, batchOffset + 4);
+    // Keep web-first analysis bounded: four image queries at most, four candidates at most.
+    const boundedImageQueries = fastMode
+      ? [
+          ...queryVariants.flatMap((variant) => searchHints.slice(0, 3).map((hint) => '"' + variant + '" ' + hint)),
+          ...specialistImageQueries,
+          ...queryVariants.map((variant) => '"' + variant + '" television studio set design interior'),
+        ].slice(0, maxCandidates)
+      : imageQueries;
+    for (let batchOffset = 0; batchOffset < boundedImageQueries.length && candidates.length < maxCandidates; batchOffset += 4) {
+      const imageQueryBatch = boundedImageQueries.slice(batchOffset, batchOffset + 4);
       await Promise.all(imageQueryBatch.map(async (imageQuery) => {
-        if (candidates.length >= 8) return;
+        if (candidates.length >= maxCandidates) return;
       try {
         const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(imageQuery) + '&form=HDRSC3';
         const response = await fetchRetry(endpoint, {
@@ -1101,7 +1306,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               licenseStatus: 'unknown',
               license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
             });
-            if (candidates.length >= 8) break;
+            if (candidates.length >= maxCandidates) break;
           } catch { /* malformed image metadata is ignored */ }
         }
         } catch { /* image search is optional; retain other discovery sources */ }
@@ -1111,13 +1316,13 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
 
   // Broaden discovery when Commons alone does not provide a full gallery.
   // Each page must independently identify the programme and studio/set context.
-  if (candidates.length < 8) {
+  if (candidates.length < maxCandidates) {
     const specialistWebQueries = queryVariants.length ? [
       '"' + queryVariants[0] + '" studio set decor site:newscaststudio.com OR site:ddgtv.com OR site:tvs.com.tr',
       '"' + queryVariants[0] + '" production design set site:setheasterdesign.com OR site:michaelgilldesigns.com OR site:jackmorton.com OR site:fenhagendesign.com',
       '"' + queryVariants[0] + '" television studio set site:studiozier.com OR site:mediastyles.de OR site:scottfleary.com OR site:behance.net OR site:pinterest.com',
     ] : [];
-    const webQueries = [
+    const webQueries = fastMode ? specialistWebQueries.slice(0, 2) : [
       ...specialistWebQueries,
       ...queryVariants.flatMap((variant) => [
         ...(imdbId ? ['"' + imdbId + '" "' + variant + '" filming location interior set'] : []),
@@ -1134,7 +1339,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         : []),
     ];
     for (const searchQuery of webQueries) {
-      if (candidates.length >= 8) break;
+      if (candidates.length >= maxCandidates) break;
       try {
         const endpoint = 'https://www.bing.com/search?format=rss&count=10&q=' + encodeURIComponent(searchQuery);
         const response = await fetchRetry(endpoint, {
@@ -1191,6 +1396,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   if (!candidates.length) return null;
   return { ...candidates[0], images: candidates };
 }
+
 /**
  * Collect independent, title-matched reference evidence for the smart reviewer.
  * Broad/ambiguous search hits are excluded to avoid facts from similarly named shows.
@@ -2094,21 +2300,44 @@ export async function POST(request: NextRequest) {
       ? explicitIsDecor
       : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
     const info: Record<string, any> = { decorSearchRequested: isDecor };
-    if (mode === 'decorOnly') {
+    if (mode === 'decorOnly' || mode === 'decorResearch') {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
+      failureStage = 'decor_web_research';
       const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
+      const decorResearch = mode === 'decorResearch' ? await fetchDecorWebResearch(decorTitle) : null;
+      const searchTerms = [...new Set([
+        ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
+        ...(decorResearch?.searchTerms || []),
+      ])].slice(0, 8);
       const decor = await fetchDecorImage(decorTitle, imdbId, {
         ...decorSearchContext,
+        fastMode: mode === 'decorResearch',
+        maxCandidates: mode === 'decorResearch' ? (decorResearch?.strategy === 'long_running_timeline' ? 3 : 2) : 8,
+        searchTerms,
         titleAliases: [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])])].slice(0, 5),
       });
       if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
         info.decorImageDescription = decor.description;
-        info.decorImages = decor.images;
+        info.decorImages = decor.images.map((item: any) => {
+          const evidence = String(item.description || '') + ' ' + String(item.sourceUrl || '');
+          const season = (decorResearch?.seasons || []).find((entry: any) => {
+            const numberMatch = evidence.match(new RegExp('\\b(?:season|series)\\s*' + entry.number + '\\b', 'i'));
+            const year = [entry.premiereDate, entry.endDate].map((date: string) => date.match(/\\b(?:19|20)\\d{2}\\b/)?.[0]).filter(Boolean);
+            return !!numberMatch || year.some((value) => !!value && evidence.includes(value));
+          });
+          return { ...item, seasonLabel: season?.label || '' };
+        });
+      } else {
+        info.decorImages = [];
       }
-      return NextResponse.json({ info }, { headers: { 'x-bankresaneh-info-resolver': 'next-route-v3', 'x-request-id': requestId } });
+      if (decorResearch) {
+        info.decorResearch = decorResearch;
+        info.decorResearchMode = 'web-only';
+      }
+      return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private', 'x-bankresaneh-info-resolver': 'web-decor-research-v1', 'x-request-id': requestId } });
     }
     let imdbEvidenceText = '';
     let omdbEvidenceText = '';

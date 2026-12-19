@@ -30,7 +30,7 @@ assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as 
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
 assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
-assert.ok(discovery.indexOf('const manualSearchQuery =') < discovery.indexOf('for (const titleVariant of queryVariants)'), 'the exact manager query must run before broad Commons discovery');
+assert.ok(discovery.indexOf('const manualSearchQuery =') < discovery.indexOf('for (const titleVariant of titleVariantsToSearch)'), 'the exact manager query must run before broad Commons discovery');
 assert.ok(discovery.includes('&first=1'), 'the exact manual query must target the first Bing Images result page');
 assert.ok(discovery.includes('Math.ceil(aliasTokens.length * 0.6)') && discovery.includes('aliasTokens.length <= 3'), 'programme matching must require all short title aliases or a strong majority of longer titles');
 assert.ok(discovery.includes('/images/search'), 'decor discovery must query image search, not only page-share posters');
@@ -130,17 +130,19 @@ assert.match(visionTestRoute, /mistral-workers-ai/ , 'the provider test route mu
 assert.match(visionTestRoute, /requestExternalAiVisionJson/, 'provider connection tests must send an actual test image');
 
 const analysis = readFileSync('src/app/api/central/v1/program-analysis/route.ts', 'utf8');
-assert.match(analysis, /const hasDecorEvidence = decorImageEvidence;/, 'only inspected gallery-image evidence can support decor proposals');
-assert.match(analysis, /Only inspected gallery pixels can support decor fields/);
-assert.doesNotMatch(analysis, /trustedDecorSourceDomains|decorTextSources|decorInspirationSources|hasDecorTextSupport/, 'text sources and lifestyle inspiration cannot substantiate decor-field values');
-assert.doesNotMatch(analysis, /hasEpisodeSampleEvidence|episodeSampleCount|operationalCapacity|descriptionFa|current\.format/, 'the decor route must not analyze programme content, episode structure or operating capacity');
-assert.doesNotMatch(analysis, /source\?\.topic === 'decor'|research\.sources|sourceInfo\.facts/, 'no programme text or research-source context enters the visual decor analysis model');
-assert.match(analysis, /classification === 'decor' && result\?\.confidence === 'high' && description\.length >= 45/, 'a clear high-confidence decor image in the programme gallery is accepted without requiring an external source match');
-assert.match(analysis, /evidenceOrigin = 'gallery-visual' as const/, 'all accepted decor evidence comes directly from inspected gallery pixels');
-assert.match(analysis, /تعلق به برنامه مستقلاً تأیید نشده است/, 'gallery-only visual evidence is explicitly labelled as not independently attributed');
-assert.match(analysis, /classification را به‌ترتیب event\/person\/poster\/unknown قرار بده/, 'non-decor event, person and poster images remain excluded');
-assert.match(analysis, /acceptedImageNumbers\.has\(value\)/, 'proposed image references must use accepted image numbers even when earlier images were rejected');
-assert.match(analysis, /تصویر گالری؛ ویژگی‌های بصری تحلیل شده‌اند اما تعلق به برنامه مستقلاً تأیید نشده است/, 'the final report displays the provenance limitation beside gallery-only image evidence');
+assert.ok(analysis.includes('const hasDecorEvidence = decorImageEvidence || documentaryDecorSources.length > 0;'), 'web images or title-matched web pages provide the evidence base for decor analysis');
+assert.ok(analysis.includes('Web evidence is the sole source'));
+assert.ok(!/trustedDecorSourceDomains|decorTextSources|decorInspirationSources|hasDecorTextSupport/.test(analysis), 'unverified lifestyle inspiration cannot substantiate decor-field values');
+assert.ok(!/hasEpisodeSampleEvidence|episodeSampleCount|operationalCapacity|descriptionFa|current[.]format/.test(analysis), 'the decor route must not analyze programme content, episode structure or operating capacity');
+assert.ok(analysis.includes("classification === 'decor' && result?.confidence === 'high' && description.length >= 45"), 'a clear high-confidence decor image from the web is accepted only after visual inspection');
+assert.ok(analysis.includes("evidenceOrigin = 'web-visual' as const"), 'accepted visual evidence is sourced from temporary web-discovered images');
+assert.ok(analysis.includes('sourceCatalog ='));
+assert.ok(analysis.includes('sourceIds'));
+assert.ok(analysis.includes('seasonPlan'));
+assert.ok(analysis.toLowerCase().includes('gallery references are intentionally ignored'), 'the web analysis endpoint explicitly ignores the internal decor gallery');
+assert.ok(analysis.includes('isPrivateOrReservedHost'), 'web image fetching rejects private and reserved hosts');
+assert.ok(analysis.includes('classification را به‌ترتیب event/person/poster/unknown قرار بده'), 'non-decor event, person and poster images remain excluded');
+assert.ok(analysis.includes('acceptedImageNumbers.has(value)'), 'proposed image references must use accepted image numbers even when earlier images were rejected');
 
 assert.doesNotMatch(analysis, /sourceInfo|researchSources|referenceSources|documentarySources|sourceContext/, 'no programme text, source context or documentary research enters the visual decor analysis');
 assert.doesNotMatch(analysis, /source\.topic === 'format'|episodeSample|operationalCapacity|descriptionFa/, 'programme format, episode structure, content description and capacity must not be analyzed');
