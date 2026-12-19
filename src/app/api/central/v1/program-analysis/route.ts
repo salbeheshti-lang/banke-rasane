@@ -129,7 +129,9 @@ async function analyzeDecorImages(
   if (['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) && !workersAI) {
     return { analyses, warnings: ['اتصال Cloudflare Workers AI برای تحلیل تصویری در دسترس نیست؛ Binding با نام AI باید فعال باشد.'], provider: visionProvider };
   }
-  const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey() : ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) ? '' : await getAiProviderKey(db, visionProvider);
+  const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey()
+    : visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai' || visionProvider === 'moondream-workers-ai' || visionProvider === 'mistral-workers-ai' ? ''
+      : await getAiProviderKey(db, visionProvider);
   if (!['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) && !apiKey) {
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
     if (savedVisionSettings.fallbackMode !== 'manual') {
@@ -360,7 +362,7 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
   const rawProvider = String(settings.decorProvider || settings.visionProvider || 'qwen-workers-ai');
   const primary = rawProvider === 'gemini' || rawProvider === 'openai' ? rawProvider : 'qwen-workers-ai';
   const automaticFallback = settings.fallbackMode !== 'manual';
-  const chain = [primary, ...(automaticFallback ? (primary === 'qwen-workers-ai' ? ['moondream-workers-ai', 'mistral-workers-ai'] : ['qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai']) : [])];
+  const chain: Array<'gemini' | 'openai' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai'> = [primary, ...(automaticFallback ? (primary === 'qwen-workers-ai' ? ['moondream-workers-ai', 'mistral-workers-ai'] : ['qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai']) : [])];
   let lastError: unknown = null;
   for (const provider of [...new Set(chain)]) {
     try {
