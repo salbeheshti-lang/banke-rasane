@@ -832,7 +832,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       try {
         const candidateHost = new URL(candidate.sourceUrl).hostname.toLowerCase();
         const isPublicSocialPage = /(^|\.)instagram\.com$|(^|\.)facebook\.com$/.test(candidateHost);
-        const providerImageCandidate = /^(?:tavily-images|serper-images)$/.test(String((candidate as any).provider || ''));
+        const providerImageCandidate = /^tavily-images$/.test(String((candidate as any).provider || ''));
         if (isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage) && !providerImageCandidate) return;
       } catch { return; }
     }
