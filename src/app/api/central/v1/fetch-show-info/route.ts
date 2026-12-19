@@ -825,7 +825,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const year = String(searchContext.year || '').match(/\b(?:19|20)\d{2}\b/)?.[0] || '';
   const country = cleanQuery(String(searchContext.country || '')).slice(0, 50);
 
-  // Collect a gallery of verified candidates instead of returning the first hit.
+  // Collect a bounded set of verified web image candidates instead of returning the first hit.
   // Search results are only candidates: programme title and studio/set context
   // must both be present in file metadata or inspected page metadata.
   const candidates: DecorImageCandidate[] = [];
@@ -842,7 +842,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
 
   // Manual search is authoritative: query Bing Images with the exact text
   // entered by the manager BEFORE broad Commons/title-hint discovery. This
-  // prevents generic Commons hits from filling the gallery and suppressing the
+  // prevents generic Commons hits from crowding out the
   // user's exact query. Each result must identify both the programme and decor.
   const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 320);
   const directSpecialistPromise = fetchDirectSpecialistDecorSources(queryVariants, manualSearchQuery, matchesProgrammeTitle);
