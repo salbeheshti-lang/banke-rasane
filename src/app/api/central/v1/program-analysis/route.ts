@@ -11,9 +11,25 @@ const VISION_MODEL = '@cf/moondream/moondream3.1-9B-A2B';
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b';
 const WORKERS_AI_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
-const MAX_DECOR_ANALYSIS_IMAGES = 8;
+const MAX_DECOR_ANALYSIS_IMAGES = 4;
 
 type DecorAnalysisDatabase = NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>;
+
+function isPrivateOrReservedHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host === 'metadata' || host === 'metadata.google.internal') return true;
+  const ipv4 = host.match(/^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = ipv4.slice(1).map(Number);
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  if (host === '::' || host === '::1' || host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) return true;
+  return false;
+}
 
 async function resolveDecorImageInput(reference: string, db: DecorAnalysisDatabase): Promise<string | null> {
   const value = reference.trim();
@@ -25,6 +41,31 @@ async function resolveDecorImageInput(reference: string, db: DecorAnalysisDataba
       if (atob(payload).length > 9 * 1024 * 1024) return null;
     } catch { return null; }
     return 'data:' + dataUrl[1].toLowerCase() + ';base64,' + payload;
+  }
+  // Web-discovered images are fetched for this request only; never persist them to the gallery.
+  if (/^https:\/\//i.test(value)) {
+    let imageUrl: URL;
+    try { imageUrl = new URL(value); } catch { return null; }
+    if (imageUrl.protocol !== 'https:' || imageUrl.username || imageUrl.password ||
+        (imageUrl.port && imageUrl.port !== '443') || isPrivateOrReservedHost(imageUrl.hostname)) return null;
+    const response = await fetch(imageUrl.href, {
+      method: 'GET', cache: 'no-store', redirect: 'follow',
+      headers: { 'Accept': 'image/avif,image/webp,image/png,image/jpeg,image/gif,*/*;q=0.5' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return null;
+    let finalUrl: URL;
+    try { finalUrl = new URL(response.url || imageUrl.href); } catch { return null; }
+    if (finalUrl.protocol !== 'https:' || isPrivateOrReservedHost(finalUrl.hostname)) return null;
+    const responseType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!/^image\/(?:jpeg|png|webp|gif)$/.test(responseType)) return null;
+    const declaredLength = Number(response.headers.get('content-length') || 0);
+    if (declaredLength > 7 * 1024 * 1024) return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (!bytes.length || bytes.length > 7 * 1024 * 1024) return null;
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+    return 'data:' + responseType + ';base64,' + btoa(binary);
   }
   const mediaId = value.match(/\/api\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:[/?#]|$)/i)?.[1];
   if (!mediaId) return null;
@@ -128,12 +169,12 @@ async function analyzeDecorImages(
     try {
       const dataUrl = await resolveDecorImageInput(refs[index], db);
       if (dataUrl) resolved.push({ imageNumber: index + 1, imageReference: refs[index], dataUrl });
-      else warnings.push('تصویر ' + (index + 1) + ' به فایل تصویری معتبر در فضای مرکزی متصل نبود؛ شناسه رسانه و دسترسی B2 باید بررسی شود.');
+      else warnings.push('تصویر وب شماره ' + (index + 1) + ' از منبع معتبر دریافت نشد و از تحلیل کنار گذاشته شد.');
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       warnings.push(/timeout|abort/i.test(message)
-        ? 'دریافت تصویر ' + (index + 1) + ' از فضای ذخیره‌سازی در زمان مقرر کامل نشد.'
-        : 'دریافت تصویر ' + (index + 1) + ' از فضای ذخیره‌سازی ناموفق بود.');
+        ? 'دریافت تصویر وب شماره ' + (index + 1) + ' در مهلت مقرر کامل نشد.'
+        : 'دریافت تصویر وب شماره ' + (index + 1) + ' ناموفق بود.');
     }
   }
   if (!resolved.length) return { analyses, warnings: [...new Set(warnings)], provider: visionProvider, usage, modelCalls };
@@ -142,10 +183,10 @@ async function analyzeDecorImages(
     const batch = resolved.slice(offset, offset + 3);
     const prompt = [
       'تو کارشناس تحلیل بصری دکور و لوکیشن برنامه‌های تلویزیونی هستی.',
-      'فقط تصویر را ارزیابی کن؛ نام یا اطلاعات برنامه ارائه نشده است.',
-      'تصویر را فقط از روی پیکسل‌های قابل مشاهده تحلیل کن؛ هیچ متن، خلاصه، ژانر، توضیح برنامه یا منبع بیرونی را برای استنباط ویژگی‌های دکور به کار نبر.',
+      'این تصاویر از جست‌وجوی وب برای برنامه‌ای با عنوان مشخص پیدا شده‌اند؛ عنوان صفحه ناشر فقط برای بررسی ارتباط تصویر و فصل آن استفاده می‌شود.',
+      'ویژگی‌های بصری را فقط از پیکسل‌های تصویر استخراج کن؛ متن صفحه یا توضیح برنامه را برای استنباط رنگ، نور، چیدمان، مبلمان یا متریال به کار نبر.',
       'تصاویر بعد از این متن به ترتیب شماره‌گذاری شده‌اند. برای هر تصویر دقیقاً یک رکورد در آرایه images بساز و imageNumber را مطابق شماره اعلام‌شده نگه دار.',
-      'اگر تصویر به‌وضوح فضای فیزیکی دکور، استودیو، صحنه یا لوکیشن داخلی را نشان می‌دهد، classification=decor و confidence=high انتخاب کن. گالری بودن تصویر فقط اجازه توصیف ویژگی‌های بصری قابل مشاهده را می‌دهد؛ درباره هویت، محتوا یا تعلق تاریخی تصویر به برنامه هیچ استنباطی نکن.',
+      'اگر تصویر به‌وضوح فضای فیزیکی دکور، استودیو، صحنه یا لوکیشن داخلی را نشان می‌دهد، classification=decor انتخاب کن. اگر صفحه ناشر با برنامه هدف تطبیق ندارد، classification=unknown انتخاب کن. تعلق تاریخی را فقط با شاهد صریح منبع بیان کن.',
       'اگر تصویر صرفاً بازیگر/شرکت‌کننده، صحنه مأموریت یا رویداد، پوستر، لوگو یا عکس قسمت را نشان می‌دهد و فضای دکور قابل مشاهده‌ای ندارد، آن را decor تأیید نکن؛ classification را به‌ترتیب event/person/poster/unknown قرار بده. یک اتاق یا فضای عمومی را فقط وقتی دکور تشخیص بده که نشانه‌های بصری کافی از فضای صحنه داشته باشد.',
       'در description فقط واقعیت‌های قابل مشاهده را شرح بده: نوع فضا، چیدمان، مبلمان، عناصر، رنگ، نور و بافت. جنس دقیق، ابعاد، تعداد صندلی، ظرفیت، هزینه، تجهیزات خارج از قاب و جزئیات نامرئی را حدس نزن. مشاهده مستقیم و برداشت احتمالی را جدا کن.',
       'خروجی فقط JSON معتبر با این ساختار باشد: {"images":[{"imageNumber":1,"classification":"decor|event|person|poster|unknown","confidence":"high|medium|low","description":"Persian visual analysis"}]}. هیچ متن بیرون JSON ننویس.',
@@ -228,13 +269,13 @@ async function analyzeDecorImages(
           warnings.push('تصویر ' + item.imageNumber + ' به‌عنوان دکور قابل اتکا پذیرفته نشد (تشخیص: ' + classification + '، اطمینان: ' + safeText(result?.confidence, 20) + ')؛ تصاویر افراد، پوسترها و صحنه‌های رویداد وارد شواهد دکور نمی‌شوند.');
           continue;
         }
-        const evidenceOrigin = 'gallery-visual' as const;
+        const evidenceOrigin = 'web-visual' as const;
         warnings.push('تعلق تصویر به این برنامه از منبع بیرونی مستقل تأیید نشده است؛ پیشنهادها فقط توصیف ویژگی‌های قابل مشاهده تصویر هستند.');
         analyses.push({
           imageNumber: item.imageNumber,
           imageReference: item.imageReference,
           evidenceOrigin,
-          description: 'تحلیل بصری مستقیم تصویر شماره ' + item.imageNumber + ' از گالری دکور با موتور ' + (visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + ': ' + description,
+          description: 'تحلیل بصری مستقیم تصویر وب شماره ' + item.imageNumber + ' با موتور ' + (visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek Flash Vision' : visionProvider === 'gemini' ? 'Gemini ' + visionModel : visionProvider === 'openai' ? 'OpenAI ' + visionModel : 'Qwen ' + visionModel) + ': ' + description,
         });
       }
     } catch (error) {
