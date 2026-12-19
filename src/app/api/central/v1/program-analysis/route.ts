@@ -879,11 +879,49 @@ export async function POST(request: NextRequest) {
     try {
       parsed = parseResponse(modelExecution.result);
     } catch (error) {
-      if (selectedTextProvider === 'qwen-workers-ai') {
-        console.error('[program-analysis] Qwen Workers AI returned invalid JSON', error instanceof Error ? error.message.slice(0, 160) : 'unknown');
+      const canFallbackToLlama = fallbackMode === 'workers-ai' &&
+        ['qwen-workers-ai', 'mistral-workers-ai', 'moondream-workers-ai'].includes(selectedTextProvider);
+      if (!canFallbackToLlama) throw error;
+
+      // A malformed structured response is a model-output failure, not a reason
+      // to discard the entire analysis. Retry synthesis once with Llama 3.3 70B.
+      // This fallback is deliberately not used after quota/billing failures.
+      console.warn('[program-analysis] Decor synthesis returned invalid JSON; retrying once with Llama 3.3 70B', {
+        provider: selectedTextProvider,
+        detail: error instanceof Error ? error.message.slice(0, 160) : 'unknown',
+      });
+      const workersAI = getWorkersAI();
+      if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+      try {
+        const fallbackResult = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, {
+          messages: input.messages,
+          max_tokens: 4500,
+          temperature: 0.1,
+          response_format: { type: 'json_object' },
+        });
+        const fallbackContent = typeof fallbackResult?.response === 'string'
+          ? fallbackResult.response
+          : fallbackResult?.choices?.[0]?.message?.content;
+        if (typeof fallbackContent !== 'string' || !fallbackContent.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        modelExecution = {
+          result: {
+            choices: [{ message: { content: fallbackContent } }],
+            model: WORKERS_AI_TEXT_MODEL,
+            usage: fallbackResult?.usage || null,
+          },
+          provider: 'cloudflare-workers-ai',
+          model: WORKERS_AI_TEXT_MODEL,
+          providerWarning: 'خروجی ساختاریافته مدل تصویری معتبر نبود؛ گزارش نهایی با Llama 3.3 70B بازتولید شد.',
+        };
+        parsed = parseResponse(modelExecution.result);
+      } catch (fallbackError) {
+        const detail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError || '');
+        console.error('[program-analysis] Llama synthesis fallback failed', detail.slice(0, 200));
+        if (/HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
+          throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+        }
         throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       }
-      throw error;
     }
     // Keep analysis to exactly one model request. If the model emits stray
     // CJK characters, sanitize the returned JSON deterministically instead
