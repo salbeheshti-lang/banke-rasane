@@ -607,6 +607,10 @@ async function fetchDirectSpecialistDecorSources(
   const q = encodeURIComponent(searchQuery || (primary + ' television studio set design'));
   const sources: Array<{ name: string; url: string }> = [
     { name: 'NewscastStudio', url: 'https://www.newscaststudio.com/?s=' + q },
+    // EIW publishes a dedicated Beast Games trap-door/scaffold project gallery.
+    // Keep this source in the direct portfolio crawl so it remains available
+    // even when the optional Serper API key is not configured.
+    { name: 'EIW Beast Games', url: 'https://www.eiw.ca/beast-games' },
     { name: 'Devlin Design Group', url: 'https://ddgtv.com/our-work/' },
     { name: 'TVS WorkHouse', url: 'https://tvs.com.tr/en' },
     { name: 'Seth Easter Design', url: 'https://setheasterdesign.com/work/' },
