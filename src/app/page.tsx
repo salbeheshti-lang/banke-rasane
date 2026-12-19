@@ -5284,6 +5284,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     suggestions: Record<string, string>;
     warnings: string[];
     note: string;
+    sources: Array<{ title: string; url: string; sourceType?: string; seasonLabel?: string }>;
     fullText: string;
   } | null>(null);
 
@@ -5785,12 +5786,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setProgramAnalysisLoading(true);
     setProgramAnalysisPreview(null);
     try {
-      const decorImageRefs = canAnalyzeDecor(form) && Array.isArray(form.images) ? form.images.slice(0, 8) : [];
-      if (!decorImageRefs.length) {
-        showToast('برای تحلیل دکور ابتدا دست‌کم یک تصویر معتبر به گالری دکور اضافه کنید.');
+      if (!usesCentralApi()) {
+        showToast('برای تحلیل وب‌محور دکور، ابتدا اتصال سرور مرکزی را در تنظیمات سرور فعال کنید.');
         return;
       }
-      const analysisCurrent = {
+      const analysisCurrent: Record<string, any> = {
+        name: String(form.name || '').trim(),
         size: form.size || '',
         viewers: form.viewers || '',
         style: form.style || '',
@@ -5801,12 +5802,39 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         lighting: form.lighting || '',
         colors: form.colors || '',
         decorSummary: form.decorSummary || '',
-        decorImageRefs,
       };
-      if (!usesCentralApi()) {
-        showToast('برای تحلیل مستند دکور، ابتدا اتصال سرور مرکزی را در تنظیمات سرور فعال کنید. مسیر تحلیل محلی قدیمی غیرفعال است.');
+      if (!analysisCurrent.name) {
+        showToast('برای پژوهش وب‌محور، ابتدا نام برنامه را وارد کنید.');
         return;
       }
+      showToast('در حال جست‌وجوی منابع وب، فصل‌ها و تصاویر دکور…');
+      const discoveryResponse = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          showName: analysisCurrent.name,
+          mode: 'decorResearch',
+          isDecor: true,
+          decorSearchContext: { titleAliases: [analysisCurrent.name] },
+        }),
+      });
+      if (await confirmSessionExpiry(discoveryResponse)) return;
+      const discoveryData = await discoveryResponse.json().catch(() => ({}));
+      if (!discoveryResponse.ok || discoveryData.error) {
+        showToast(discoveryData.error || 'جست‌وجوی منابع وب برای دکور ناموفق بود.');
+        return;
+      }
+      const discoveryInfo = discoveryData.info && typeof discoveryData.info === 'object' ? discoveryData.info : {};
+      const webImages = Array.isArray(discoveryInfo.decorImages) ? discoveryInfo.decorImages.slice(0, 4) : [];
+      const webResearch = discoveryInfo.decorResearch && typeof discoveryInfo.decorResearch === 'object'
+        ? discoveryInfo.decorResearch : { sources: [] };
+      if (!webImages.length && !(Array.isArray(webResearch.sources) && webResearch.sources.length)) {
+        showToast('منبع معتبر یا تصویر مرتبطی از وب پیدا نشد؛ اطلاعات برنامه بدون تغییر ماند.');
+        return;
+      }
+      analysisCurrent.webImages = webImages;
+      analysisCurrent.webResearch = webResearch;
       let selectedAnalysisModel = 'deepseek-v4-pro';
       let selectedAnalysisProvider = 'deepseek';
       let selectedAnalysisFallbackMode: 'manual' | 'workers-ai' = 'workers-ai';
@@ -5842,7 +5870,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const expectedResultModels = selectedAnalysisFallbackMode === 'manual'
         ? [selectedAnalysisModel]
         : [selectedAnalysisModel, '@cf/qwen/qwen3.8-27b', '@cf/moondream/moondream3.1-9B-A2B', '@cf/mistralai/mistral-small-3.1-24b-instruct'];
-      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-single-provider-v15-image-only', selectedAnalysisProvider, selectedAnalysisModel, selectedAnalysisFallbackMode, current: analysisCurrent });
+      const cachePayload = JSON.stringify({ promptVersion: 'decor-web-only-season-aware-v1', selectedAnalysisProvider, selectedAnalysisModel, selectedAnalysisFallbackMode, current: analysisCurrent });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
@@ -5880,7 +5908,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (result.analysisAvailable === false) {
           showToast(Array.isArray(result.warnings) && result.warnings[0]
             ? result.warnings[0]
-            : 'برای تحلیل تصویری، ابتدا عکس دکور را به گالری اضافه کنید.');
+            : 'برای تحلیل وب‌محور، منبع معتبر کافی از وب پیدا نشد.');
           return;
         }
         if (canUseAnalysisCache && expectedResultProviders.includes(result.provider) && expectedResultModels.includes(result.model)) {
@@ -5903,6 +5931,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const proposedFields = Array.isArray(result.proposedFields) ? result.proposedFields.filter((item: any) => item && typeof item.field === 'string' && typeof item.proposedValue === 'string' && item.proposedValue.trim() && ((Array.isArray(item.sourceUrls) && item.sourceUrls.length) || (Array.isArray(item.imageNumbers) && item.imageNumbers.length))) : [];
       setSelectedProgramProposalFields(proposedFields.map((item: any) => item.field));
       const warnings = Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
+      const sources = Array.isArray(result.sources) ? result.sources.filter((item: any) => item && typeof item.url === 'string' && item.url.startsWith('https://')).slice(0, 12) : [];
       if (typeof result.providerWarning === 'string' && result.providerWarning.trim()) warnings.unshift(result.providerWarning.trim());
       const note = typeof result.note === 'string' ? result.note.trim() : '';
       const providerLabel = result.provider === 'deepseek' ? 'DeepSeek' :
@@ -5928,6 +5957,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           item.evidence ? 'شاهد: ' + item.evidence : '',
           item.imageNumbers?.length ? 'تصاویر شاهد: ' + item.imageNumbers.join('، ') : '',
         ].filter(Boolean).join('\n')),
+        sources.length ? 'منابع وب\n' + sources.map((item: any) => (item.title || 'منبع') + (item.seasonLabel ? ' — ' + item.seasonLabel : '') + '\n' + item.url).join('\n') : '',
         warnings.length ? 'محدودیت شواهد\n' + warnings.join('\n') : '',
         note,
       ].filter(Boolean).join('\n\n');
@@ -5940,7 +5970,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
         recommendations, fieldReviews, proposedFields,
         suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
-        warnings, note, fullText,
+        warnings, note, sources, fullText,
       });
     } catch (error) {
       console.error('[program-analysis] request failed', error);
@@ -6229,9 +6259,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               className="px-4 py-2 rounded-xl text-sm font-bold"
               style={{ background: 'rgba(16,185,129,0.16)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.42)', opacity: programAnalysisLoading ? 0.6 : 1 }}
             >
-              {programAnalysisLoading ? '⏳ در حال تحلیل دکور و تصاویر…' : '✦ تحلیل تخصصی دکور'}
+              {programAnalysisLoading ? '⏳ در حال جست‌وجوی وب و تحلیل دکور…' : '✦ تحلیل تخصصی دکور'}
             </button>
-            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل فقط روی تصاویر گالری دکور و منابع مستند طراحی صحنه انجام می‌شود؛ بدون عکس، تحلیل تصویری ساخته نمی‌شود.</span>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل فقط بر پایه منابع معتبر و تصاویر پیدا‌شده در وب انجام می‌شود؛ گالری داخلی در تحلیل دخالت ندارد.</span>
           </div>
           {programAnalysisPreview && (
             <div className="mt-4 p-4 rounded-xl space-y-3" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(16,185,129,0.35)' }}>
@@ -6254,9 +6284,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               )}
               {(programAnalysisPreview.productionAssessment || programAnalysisPreview.proposedFields.some(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field))) && (
                 <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل دکور و بهره‌برداری</h6>
+                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل دکور و روند فصل‌ها</h6>
                   {programAnalysisPreview.productionAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.productionAssessment}</p>}
-                  <button type="button" onClick={() => goToProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای دکور و تصاویر</button>
+                  <button type="button" onClick={() => goToProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای دکور</button>
                   {programAnalysisPreview.proposedFields.some(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field)) && (
                     <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
                       {programAnalysisPreview.proposedFields.filter(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field)).map(item => (
@@ -6270,6 +6300,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                       <button type="button" onClick={() => applyProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: '#10251c' }}>اعمال پیشنهادهای دکور به فیلدهای مربوط</button>
                     </div>
                   )}
+                </div>
+              )}
+              {programAnalysisPreview.sources.length > 0 && (
+                <div className="space-y-2">
+                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>منابع وب بررسی‌شده</h6>
+                  {programAnalysisPreview.sources.map((item, index) => (
+                    <p key={item.url} className="text-xs leading-6 break-all" style={{ color: 'rgba(244,255,255,0.82)' }}>
+                      {index + 1}. {item.title || 'منبع وب'}{item.seasonLabel ? ' — ' + item.seasonLabel : ''} · <a href={item.url} target="_blank" rel="noreferrer" className="underline" style={{ color: '#a7f3d0' }}>{item.url}</a>
+                    </p>
+                  ))}
                 </div>
               )}
               {programAnalysisPreview.warnings.length > 0 && (
