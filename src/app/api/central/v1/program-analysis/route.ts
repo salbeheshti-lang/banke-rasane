@@ -721,8 +721,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, classification, label, visionLabel: firstLine || unknownLabel, confidence: highConfidence ? 'high' : confidenceValue === 'متوسط' || confidenceValue === 'medium' ? 'medium' : 'low', description: [description, sourceWarning].filter(Boolean).join('\n') },
         { headers: { 'Cache-Control': 'no-store, private' } });
     }
-    const current = body?.current && typeof body.current === 'object' ? body.current : {};
-    const sourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
+    const rawCurrent = body?.current && typeof body.current === 'object' ? body.current : {};
+    const current = {
+      name: safeText(rawCurrent.name, 240),
+      ...Object.fromEntries(DECOR_FIELDS.map((field) => [field, safeText(rawCurrent[field], 1600)])),
+    };
+    const rawSourceInfo = body?.sourceInfo && typeof body.sourceInfo === 'object' ? body.sourceInfo : {};
+    const sourceInfo = {
+      researchVersion: safeText(rawSourceInfo.researchVersion, 100),
+      research: {
+        sources: (Array.isArray(rawSourceInfo.research?.sources) ? rawSourceInfo.research.sources : [])
+          .filter((source: any) => source?.topic === 'decor')
+          .slice(0, 14),
+      },
+    };
     // The central genre catalogue is authoritative. Never trust a client-supplied
     // category list when generating or validating a category proposal.
     const genreRows = await db.prepare(
