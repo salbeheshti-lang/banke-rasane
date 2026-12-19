@@ -10,7 +10,7 @@ const mediaImportRoute = readFileSync('src/app/api/central/v1/media/import-image
 const attributionMigration = readFileSync('migrations/0015_media_attributions.sql', 'utf8');
 
 const decorProvider = readFileSync('src/lib/research-provider-orchestrator.ts', 'utf8');
-assert.match(decorProvider, /readKey\(env, \['TAVILY_DECOR_API_KEY'\]\)/, 'decor discovery must use its own Tavily secret');
+assert.match(decorProvider, /TAVILY_DECOR_API_KEY.*TAVILY_DECOR_TEXT_API_KEY.*TAVILY_DECOR_IMAGE_API_KEY/, 'decor text search must fall back through the configured decor keys when a dedicated text key is absent');
 const decorProviderBlock = decorProvider.slice(decorProvider.indexOf('export async function searchDecorResearchSources('));
 assert.doesNotMatch(decorProviderBlock, /TAVILY_API_KEY|TAVILY_SEARCH_API_KEY/, 'decor Tavily must never fall back to the general research key');
 assert.doesNotMatch(decorProviderBlock, /include_domains: includeDomains|instagram\.com|facebook\.com/, 'decor text research must not query social networks');
@@ -26,7 +26,8 @@ assert.ok(route.includes('isLowTrustDecorSourceHost(pageUrl.hostname) && !(searc
 assert.match(page, /defaultDecorTerms = \['television studio'/, 'decor image queries must use English set-design terms without the forced Persian word');
 assert.ok(route.includes("'television studio set design'") && !route.includes("manualSearchQuery + ' دکور'"), 'decor image queries must not append a Persian keyword');
 assert.ok(route.includes('api.openverse.org/v1/images'), 'image discovery has an independent no-key image-index fallback');
-assert.ok(route.includes('translationStatus') && route.includes('originalExcerpt'), 'decor text suggestions retain the source excerpt and expose translation status');
+assert.ok(route.includes('translationStatus') && route.includes('originalExcerpt') && route.includes("translationStatus = 'original_language'"), 'decor text suggestions retain original-language evidence when translation is unavailable');
+assert.ok(page.includes('textSuggestions.filter') && page.includes('متن اصلی منبع نمایش داده شده است'), 'the editor must show valid source text even when Persian translation is unavailable');
 assert.ok(page.includes('posterResearchPromise') && page.includes('discoveredProgramCandidates'), 'poster candidates are fetched automatically alongside metadata import');
 assert.ok(page.includes('discoveredCandidates={discoveredProgramCandidates?'), 'automatic poster candidates reach the programme image gallery');
 assert.ok(page.includes('categoryRules') && route.includes('applyProgramStructure(info)'), 'archive category suggestions use high-confidence metadata mappings and programme structure is inferred from catalogue evidence');
