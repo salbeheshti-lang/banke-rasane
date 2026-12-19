@@ -11411,6 +11411,13 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
   const fmt = (value: number) => Number(value || 0).toLocaleString('fa-IR', { maximumFractionDigits: 2 });
   const models = Array.isArray(app?.models) ? app.models : [];
   const analysisEstimate = app?.analysisEstimate;
+  const analysisAssumptionLabel = analysisEstimate?.imageReviewSamples > 0 && analysisEstimate?.synthesisSamples > 0
+    ? 'فرض محاسبه: ۳ بررسی تصویر + ۱ جمع‌بندی Workers AI'
+    : analysisEstimate?.imageReviewSamples > 0
+      ? 'فرض محاسبه: ۳ بررسی تصویر؛ جمع‌بندی متنی با Workers AI ثبت نشده'
+      : analysisEstimate?.synthesisSamples > 0
+        ? 'فرض محاسبه: ۱ جمع‌بندی متنی؛ نمونه بررسی تصویر ثبت نشده'
+        : 'پس از ثبت نخستین تحلیل قابل محاسبه می‌شود';
 
   return (
     <div className="space-y-4">
@@ -11454,7 +11461,7 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
           <div className="rounded-xl p-3 mt-3 flex flex-wrap items-center justify-between gap-2" style={{ background: 'rgba(56,169,177,0.10)', border: '1px solid rgba(56,169,177,0.20)' }}>
             <div>
               <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>تعداد تحلیل کامل باقی‌مانده (تخمینی)</div>
-              <div className="text-[11px] mt-1" style={{ color: 'rgba(240,253,244,0.65)' }}>بر اساس میانگین مصرف ثبت‌شده برای اجزای Workers AI که واقعاً استفاده شده‌اند</div>
+              <div className="text-[11px] mt-1" style={{ color: 'rgba(240,253,244,0.65)' }}>{analysisAssumptionLabel}</div>
             </div>
             <div className="text-2xl font-bold" style={{ color: '#6ee7b7' }}>
               {analysisEstimate?.estimatedRemainingFullAnalyses == null ? (Number(app.unmeteredCalls || 0) > 0 ? 'نامشخص؛ توکن ثبت نشده' : 'پس از اولین تحلیل کامل') : fmt(analysisEstimate.estimatedRemainingFullAnalyses)}
