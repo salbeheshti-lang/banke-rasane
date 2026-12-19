@@ -846,9 +846,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 300);
   const effectiveManualSearchQuery = posterMode
     ? (manualSearchQuery || (queryVariants[0] + ' official programme poster key art cover')).slice(0, 320)
-    : (manualSearchQuery && /(?:^|\\s)دکور(?:$|\\s)/.test(manualSearchQuery)
-      ? manualSearchQuery
-      : (manualSearchQuery ? manualSearchQuery + ' دکور' : 'دکور ' + queryVariants[0]).slice(0, 320));
+    : (manualSearchQuery || [queryVariants[0], searchContext.format, searchContext.category, searchHints[0], 'television studio set design'].filter(Boolean).join(' ')).slice(0, 320);
   const automaticSearchQuery = effectiveManualSearchQuery || cleanQuery([
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
     searchContext.network, searchContext.country, year,
@@ -911,6 +909,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       }
     } catch { /* continue with the secondary discovery sources */ }
   }
+
 
 
   // Independent direct portfolio adapters and DuckDuckGo do not depend on Bing.
@@ -1137,9 +1136,15 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       '"' + fastTitle + '" ' + genreAnchor + ' stage design performance set pieces',
       '"' + fastTitle + '" ' + genreAnchor + ' studio audience seating',
     ] : [];
+    const socialImageQueries = searchContext.allowSocialSources === true && !posterMode
+      ? [
+          'site:instagram.com "' + fastTitle + '" (studio OR set OR stage OR interior OR filming)',
+          'site:facebook.com "' + fastTitle + '" (studio OR set OR stage OR interior OR filming)',
+        ]
+      : [];
     const boundedImageQueries = fastMode
-      ? [...new Set([...sectionImageQueries, ...specialistImageQueries])].slice(0, 7)
-      : [...new Set(imageQueries)].slice(0, 16);
+      ? [...new Set([...sectionImageQueries, ...socialImageQueries, ...specialistImageQueries])].slice(0, 9)
+      : [...new Set([...imageQueries, ...socialImageQueries])].slice(0, 18);
     for (let batchOffset = 0; batchOffset < boundedImageQueries.length && candidates.length < maxCandidates; batchOffset += 4) {
       const imageQueryBatch = boundedImageQueries.slice(batchOffset, batchOffset + 4);
       await Promise.all(imageQueryBatch.map(async (imageQuery) => {

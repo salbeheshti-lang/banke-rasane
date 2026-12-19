@@ -5315,6 +5315,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     sourceUrl: string;
   } | null>(null);
   const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; searchSection?: string; candidateType?: 'poster' | 'decor' }> } | null>(null);
+  const [discoveredProgramCandidates, setDiscoveredProgramCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; candidateType?: 'poster' }> } | null>(null);
   const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
 
 
@@ -5537,6 +5538,26 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }));
     try {
       const metadataStartedAt = Date.now();
+      // Start public poster discovery at the same time as IMDb/Wikipedia metadata retrieval.
+      // The existing image-search path is reused; no additional API key is needed.
+      const posterResearchPromise = (async () => {
+        try {
+          const posterResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
+            method: 'POST', cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({ mode: 'posterResearch', showName: lookupName || form.name, imdbUrl: form.imdb || sourceUrl || '' }),
+          });
+          if (await confirmSessionExpiry(posterResponse)) return [];
+          const posterPayload = await posterResponse.json().catch(() => ({}));
+          if (!posterResponse.ok || posterPayload.error) return [];
+          return Array.isArray(posterPayload?.info?.posterCandidates)
+            ? posterPayload.info.posterCandidates.filter((item: any) => item?.candidateType === 'poster' && typeof item.url === 'string' && item.url.startsWith('https://')).slice(0, 20)
+            : [];
+        } catch (error) {
+          console.warn('[show-import] automatic poster discovery unavailable', error instanceof Error ? error.message : String(error));
+          return [];
+        }
+      })();
       const res = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
         method: 'POST',
         cache: 'no-store',
@@ -5579,6 +5600,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
+      void posterResearchPromise.then((candidates) => {
+        if (!candidates.length) return;
+        const scope = String(editingShow?.num ?? 'new') + ':' + String(info.title || lookupName || form.name || '');
+        setDiscoveredProgramCandidates({ scope, items: candidates.map((item: any) => ({
+          url: item.url, sourceUrl: item.sourceUrl, description: item.description,
+          licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' : 'unknown',
+          license: item.license, candidateType: 'poster' as const,
+        })) });
+        showToast(candidates.length.toLocaleString('fa-IR') + ' پیشنهاد تصویر کاور هنگام دریافت خودکار پیدا شد؛ کاور اصلی حفظ شده است.');
+      });
       setAssistantSourceInfo(buildAssistantSourceInfo(info, sourceUrl || lookupName));
       // Restore the established import behavior: fill missing descriptive fields
       // from IMDb/Wikipedia without overwriting existing curated programme data.
@@ -5607,7 +5638,37 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           const aliases = [genre?.nameFa, genre?.name, ...(Array.isArray(genre?.aliases) ? genre.aliases : [])];
           return aliases.some((alias: unknown) => sourceGenreTerms.has(normalizeCategoryEvidence(alias)));
         });
-        if (matchingArchiveCategories.length === 1) updated.category = String(matchingArchiveCategories[0].nameFa || matchingArchiveCategories[0].name || '').trim();
+        if (matchingArchiveCategories.length === 1) {
+          updated.category = String(matchingArchiveCategories[0].nameFa || matchingArchiveCategories[0].name || '').trim();
+        } else if (matchingArchiveCategories.length === 0) {
+          const categoryEvidence = normalizeCategoryEvidence([
+            ...incomingTopics,
+            info.format,
+            info.description,
+            info.summary,
+          ].filter(Boolean).join(' '));
+          const categoryRules: Array<{ id: string; pattern: RegExp }> = [
+            { id: 'competition', pattern: /game show|quiz show|competition|contest|مسابقه|رقابت/ },
+            { id: 'reality-show', pattern: /reality tv|reality television|unscripted|رئالیتی|واقع نما/ },
+            { id: 'news', pattern: /news|current affairs|politic|debate|journalism|خبری|سیاسی|مناظره/ },
+            { id: 'comedy', pattern: /comedy|humou?r|satire|stand up|طنز|کمدی/ },
+            { id: 'interview', pattern: /talk show|interview|chat show|discussion|مصاحبه|گفت و گو|تاک شو/ },
+            { id: 'lifestyle', pattern: /lifestyle|cooking|food|fashion|home improvement|سبک زندگی|آشپزی/ },
+            { id: 'panel', pattern: /panel show|roundtable|round table|میزگرد|پنلی/ },
+            { id: 'morning', pattern: /morning show|breakfast show|صبحگاهی/ },
+            { id: 'night', pattern: /late night|night show|شبانه/ },
+            { id: 'radio', pattern: /radio|podcast|audio show|رادیویی|پادکست/ },
+            { id: 'digital', pattern: /web series|internet show|digital series|streaming|استریم|اینترنتی/ },
+            { id: 'location', pattern: /travel show|adventure|on location|outdoor|سفرنامه|ماجراجویی|موقعیت محور/ },
+            { id: 'cultural', pattern: /cultural|culture|arts?|music|history|فرهنگی|هنری/ },
+            { id: 'relationships', pattern: /relationship|dating|family|روابط|خانوادگی/ },
+          ];
+          const inferred = categoryRules.filter((rule) => rule.pattern.test(categoryEvidence));
+          if (inferred.length === 1) {
+            const matchedGenre = genres.find((genre: any) => genre?.id === inferred[0].id && !genre?.legacyOnly);
+            if (matchedGenre) updated.category = String(matchedGenre.nameFa || matchedGenre.name || '').trim();
+          }
+        }
       }
       if (info.country && updated.summary && normalizeComparableText(updated.summary) === normalizeComparableText(info.country)) updated.summary = '';
       // Import complete date spans (e.g. 2010–2018 or 2010–اکنون), not just
@@ -6922,6 +6983,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         <ImageGalleryEditor
           title="تصاویر معرفی و پوستر برنامه"
           imageKind="program"
+          discoveredCandidates={discoveredProgramCandidates?.scope === String(editingShow?.num ?? 'new') + ':' + String(form.name || '') ? discoveredProgramCandidates.items : []}
           images={form.programImages || []}
           onChange={(imgs) => setForm((prev) => ({ ...prev, programImages: imgs }))}
           programLogo=""
@@ -7201,7 +7263,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   allowInternalArchiveApproval?: boolean;
 }) {
   const [urlInput, setUrlInput] = useState('');
-  const defaultDecorTerms = ['دکور', 'television studio', 'television set decor', 'set design', 'production design'];
+  const defaultDecorTerms = ['television studio', 'television set', 'set design', 'production design', 'studio interior'];
   const [decorSearchTerms, setDecorSearchTerms] = useState<string[]>(imageKind === 'decor' ? defaultDecorTerms : []);
   const [decorSearchQuery, setDecorSearchQuery] = useState(() => imageKind === 'decor' ? [showName, ...defaultDecorTerms].filter(Boolean).join(' ') : '');
   const [searchingDecor, setSearchingDecor] = useState(false);
@@ -7328,42 +7390,6 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       : [...decorSearchTerms, term].slice(0, 8);
     setDecorSearchTerms(next);
     setDecorSearchQuery([showName, ...next].filter(Boolean).join(' '));
-  };
-
-  const searchProgramPosters = async () => {
-    if (imageKind !== 'program' || searchingDecor || !showName.trim()) return;
-    setSearchingDecor(true);
-    try {
-      const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
-        method: 'POST', cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ mode: 'posterResearch', showName, imdbUrl }),
-      });
-      if (await confirmSessionExpiry(response)) return;
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok || payload.error) throw new Error(payload.error || 'جست‌وجوی پیشنهادهای کاور ناموفق بود');
-      const candidates = Array.isArray(payload?.info?.posterCandidates) ? payload.info.posterCandidates : [];
-      const valid = candidates.filter((item: any) => item?.candidateType === 'poster' && typeof item.url === 'string' && /^https:\/\//i.test(item.url))
-        .slice(0, 20).map((item: any) => ({
-          url: item.url, sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
-          sourceDescription: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
-          description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
-          candidateType: 'poster' as const, discovered: true, status: 'pending', label: 'پیشنهاد کاور',
-          licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
-          license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
-        }));
-      if (!valid.length) {
-        showToast('برای این برنامه پیشنهاد کاور قابل تطبیق پیدا نشد؛ عنوان یا شناسه IMDb را بررسی کنید.');
-        return;
-      }
-      setPendingCandidates((previous) => {
-        const known = new Set(previous.map((item) => item.url));
-        return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 20);
-      });
-      showToast(valid.length.toLocaleString('fa-IR') + ' پیشنهاد کاور پیدا شد؛ کاور فعلی تغییر نکرده است.');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'جست‌وجوی پیشنهادهای کاور ناموفق بود.');
-    } finally { setSearchingDecor(false); }
   };
 
   const addPosterCandidate = async (candidate: PendingDecorCandidate) => {
@@ -7956,13 +7982,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       )}
 
       {imageKind === 'program' && (
-        <div className="mb-3 rounded-xl p-3 space-y-2" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
-          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>پیشنهاد خودکار کاور و پوستر</div>
-          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>کاور فعلی حفظ می‌شود. تا ۲۰ گزینهٔ دیگر جست‌وجو می‌شود و شما می‌توانید حداکثر ۸ تصویر را جداگانه به گالری اضافه کنید؛ هیچ پیشنهادی خودکار ذخیره یا جایگزین کاور نمی‌شود.</p>
-          <button type="button" onClick={searchProgramPosters} disabled={searchingDecor || !showName.trim()} className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>
-            {searchingDecor ? 'در حال جست‌وجوی حداکثر ۲۰ گزینه…' : '🔎 جست‌وجوی ۲۰ پیشنهاد کاور'}
-          </button>
-        </div>
+        <p className="text-xs mb-3" style={{ color: 'rgba(244,255,255,0.72)' }}>تصاویر پیشنهادی کاور به‌صورت خودکار هم‌زمان با دریافت اطلاعات برنامه جست‌وجو می‌شوند. کاور اصلی حفظ می‌شود و می‌توانید حداکثر ۸ تصویر دیگر را به گالری اضافه کنید.</p>
       )}
       {/* URL input + file upload */}
       <div className="flex gap-2 mb-3">

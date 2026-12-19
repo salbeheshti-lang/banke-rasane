@@ -936,8 +936,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   // no-key sources below are only contacted when paid results are insufficient.
   if (db) {
     try {
-      const socialQuery = cleanQuery([cleanTitle, ...contextualHints.slice(0, 2), 'دکور استودیو طراحی صحنه پشت صحنه television studio set decor behind the scenes'].join(' ')).slice(0, 420);
-      const providerSearch = await searchDecorResearchSources(db, queries[0] || (cleanTitle + ' دکور television studio set design'), socialQuery);
+      const providerSearch = await searchDecorResearchSources(db, queries[0] || (cleanTitle + ' television studio set design'));
       result.diagnostics.researchProvider = providerSearch.provider;
       result.diagnostics.researchCacheHit = providerSearch.cached;
       result.diagnostics.researchFallbackUsed = providerSearch.fallbackUsed;
@@ -1169,7 +1168,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
     if (!source || result.sources.some(existing => existing.url === source.url)) continue;
     result.sources.push(source);
     result.diagnostics.publisherPagesAccepted += 1;
-    if (result.sources.length >= 7) break;
+    if (result.sources.length >= 4) break;
   }
   return result;
 }
@@ -1248,9 +1247,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 300);
   const effectiveManualSearchQuery = posterMode
     ? (manualSearchQuery || (queryVariants[0] + ' official programme poster key art cover')).slice(0, 320)
-    : (manualSearchQuery && /(?:^|\\s)دکور(?:$|\\s)/.test(manualSearchQuery)
-      ? manualSearchQuery
-      : (manualSearchQuery ? manualSearchQuery + ' دکور' : 'دکور ' + queryVariants[0]).slice(0, 320));
+    : (manualSearchQuery || [queryVariants[0], searchContext.format, searchContext.category, searchHints[0], 'television studio set design'].filter(Boolean).join(' ')).slice(0, 320);
   const automaticSearchQuery = effectiveManualSearchQuery || cleanQuery([
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
     searchContext.network, searchContext.country, year,
@@ -1313,6 +1310,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       }
     } catch { /* continue with the secondary discovery sources */ }
   }
+
 
 
   // Independent direct portfolio adapters and DuckDuckGo do not depend on Bing.
@@ -1539,9 +1537,15 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       '"' + fastTitle + '" ' + genreAnchor + ' stage design performance set pieces',
       '"' + fastTitle + '" ' + genreAnchor + ' studio audience seating',
     ] : [];
+    const socialImageQueries = searchContext.allowSocialSources === true && !posterMode
+      ? [
+          'site:instagram.com "' + fastTitle + '" (studio OR set OR stage OR interior OR filming)',
+          'site:facebook.com "' + fastTitle + '" (studio OR set OR stage OR interior OR filming)',
+        ]
+      : [];
     const boundedImageQueries = fastMode
-      ? [...new Set([...sectionImageQueries, ...specialistImageQueries])].slice(0, 7)
-      : [...new Set(imageQueries)].slice(0, 16);
+      ? [...new Set([...sectionImageQueries, ...socialImageQueries, ...specialistImageQueries])].slice(0, 9)
+      : [...new Set([...imageQueries, ...socialImageQueries])].slice(0, 18);
     for (let batchOffset = 0; batchOffset < boundedImageQueries.length && candidates.length < maxCandidates; batchOffset += 4) {
       const imageQueryBatch = boundedImageQueries.slice(batchOffset, batchOffset + 4);
       await Promise.all(imageQueryBatch.map(async (imageQuery) => {
@@ -2731,11 +2735,10 @@ export async function POST(request: NextRequest) {
         }
       } else {
         // Text discovery and the first image pass are independent: run them together.
-        const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) || (decorTitle + ' دکور');
-        const socialQuery = cleanQuery([decorTitle, manualQuery, 'دکور استودیو طراحی صحنه پشت صحنه television studio set decor behind the scenes'].join(' ')).slice(0, 420);
+        const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) || (decorTitle + ' television studio set design');
         const [providerSearch, initialDecor] = await Promise.all([
           db
-            ? searchDecorResearchSources(db, manualQuery, socialQuery).catch((error) => {
+            ? searchDecorResearchSources(db, manualQuery).catch((error) => {
                 console.warn('[fetch-show-info] decor Tavily search unavailable', String(error).slice(0, 160));
                 return null;
               })
@@ -2749,15 +2752,31 @@ export async function POST(request: NextRequest) {
             allowSocialSources: true,
           }),
         ]);
-        const manualProviderSources = (providerSearch?.items || [])
+        const manualProviderSources = await Promise.all((providerSearch?.items || [])
           .filter((item) => /^https:\/\//i.test(item.url))
-          .slice(0, 12)
-          .map((item) => ({
-            title: String(item.title || '').slice(0, 300),
-            url: item.url,
-            excerpt: String(item.snippet || '').slice(0, 1800),
-            sourceType: 'tavily-decor',
-            seasonLabel: '',
+          .slice(0, 4)
+          .map(async (item) => {
+            const originalExcerpt = String(item.snippet || '').slice(0, 1800);
+            let excerpt = originalExcerpt;
+            let translationStatus = 'unavailable';
+            if (originalExcerpt && !/[\u0600-\u06FF]/.test(originalExcerpt)) {
+              try {
+                const translated = await translateWithGoogle(originalExcerpt);
+                if (translated && /[\u0600-\u06FF]/.test(translated) && !containsCjkText(translated)) {
+                  excerpt = fixZwnj(translated.trim());
+                  translationStatus = 'translated';
+                }
+              } catch { /* Keep the original if translation is unavailable. */ }
+            } else if (originalExcerpt) translationStatus = 'already_persian';
+            return {
+              title: String(item.title || '').slice(0, 300),
+              url: item.url,
+              excerpt: translationStatus === 'translated' ? excerpt + '\n\nمتن اصلی: ' + originalExcerpt : excerpt,
+              originalExcerpt,
+              translationStatus,
+              sourceType: 'tavily-decor',
+              seasonLabel: '',
+            };
           }));
         const manualProviderDiagnostics = providerSearch ? {
           provider: providerSearch.provider,

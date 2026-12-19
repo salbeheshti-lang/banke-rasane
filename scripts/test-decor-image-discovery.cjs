@@ -13,14 +13,21 @@ const decorProvider = readFileSync('src/lib/research-provider-orchestrator.ts', 
 assert.match(decorProvider, /readKey\(env, \['TAVILY_DECOR_API_KEY'\]\)/, 'decor discovery must use its own Tavily secret');
 const decorProviderBlock = decorProvider.slice(decorProvider.indexOf('export async function searchDecorResearchSources('));
 assert.doesNotMatch(decorProviderBlock, /TAVILY_API_KEY|TAVILY_SEARCH_API_KEY|SERPER_API_KEY|SERPER_SEARCH_API_KEY/, 'decor Tavily must never fall back to the general research key');
-assert.match(decorProvider, /include_domains: includeDomains/, 'decor Tavily must support a social-platform-only search');
-assert.ok(decorProvider.includes("['instagram.com', 'facebook.com']"), 'the dedicated decor search must query Instagram and Facebook domains');
-assert.ok(route.includes('searchDecorResearchSources(db, manualQuery, socialQuery)'), 'manual decor search must call the dedicated Tavily provider');
+assert.doesNotMatch(decorProviderBlock, /include_domains: includeDomains|instagram\.com|facebook\.com/, 'decor text research must not query social networks');
+assert.ok(route.includes('searchDecorResearchSources(db, manualQuery)'), 'manual decor text research must use the dedicated Tavily provider');
+assert.ok(route.includes('site:instagram.com') && route.includes('site:facebook.com'), 'Instagram and Facebook are queried only in the image-search path');
+assert.ok(decorProvider.includes('items: items.slice(0, 4)'), 'decor text research is capped at four suggestions');
 assert.ok(route.includes('const [providerSearch, initialDecor] = await Promise.all([') && route.includes('sources: manualProviderSources'), 'the decor image search returns Tavily text sources from the same request while running both searches concurrently');
 assert.ok(page.includes('mode: \'decorOnly\'') && page.includes('decorTextSources') && page.includes('selectedDecorSourceUrls'), 'the decor image search UI displays and lets the user select returned text sources');
 assert.ok(route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'public Instagram/Facebook pages may be inspected as decor sources');
-assert.ok(route.includes('isLowTrustDecorSourceHost(pageUrl.hostname) && !isPublicSocialPage'), 'decor research must allow public Instagram/Facebook publisher pages while retaining other low-trust filters');
-assert.match(page, /defaultDecorTerms = \['دکور',/, 'the standalone Persian word decor must be a default search term');
+assert.ok(route.includes('isLowTrustDecorSourceHost(pageUrl.hostname) && !(searchContext.allowSocialSources === true && isPublicSocialPage)'), 'only public Instagram/Facebook pages are exempted from the low-trust source filter in image discovery');
+assert.match(page, /defaultDecorTerms = \['television studio'/, 'decor image queries must use English set-design terms without the forced Persian word');
+assert.ok(route.includes("'television studio set design'") && !route.includes("manualSearchQuery + ' دکور'"), 'decor image queries must not append a Persian keyword');
+assert.ok(route.includes('api.openverse.org/v1/images'), 'image discovery has an independent no-key image-index fallback');
+assert.ok(route.includes('translationStatus') && route.includes('originalExcerpt'), 'decor text suggestions retain the source excerpt and expose translation status');
+assert.ok(page.includes('posterResearchPromise') && page.includes('discoveredProgramCandidates'), 'poster candidates are fetched automatically alongside metadata import');
+assert.ok(page.includes('discoveredCandidates={discoveredProgramCandidates?'), 'automatic poster candidates reach the programme image gallery');
+assert.ok(page.includes('categoryRules') && route.includes('applyProgramStructure(info)'), 'archive category suggestions use high-confidence metadata mappings and programme structure is inferred from catalogue evidence');
 
 
 const start = route.indexOf('async function fetchDecorImage(');
@@ -73,7 +80,7 @@ assert.ok(route.includes('for (const candidate of directSpecialistResults) addCa
 assert.ok(route.includes("console.info('[fetch-show-info] decor_source_results'"), 'source-level result counts must be observable in Worker logs');
 assert.ok(route.includes('news.google.com/rss/search'), 'Google News RSS must provide a no-key documentary-source fallback when Bing RSS is empty');
 assert.ok(discovery.includes('searchContext.webResearchSources') && discovery.includes('researchPageCandidates'), 'inspected documentary pages must also be used to discover their published studio stills');
-assert.ok(discovery.includes(".slice(0, 7)"), 'fast-mode web image search must run multiple independent title-specific queries rather than only one query per candidate slot');
+assert.ok(discovery.includes(".slice(0, 9)"), 'fast-mode web image search must run multiple independent title-specific queries rather than only one query per candidate slot');
 assert.ok(discovery.includes('studio layout host desk guest seating arrangement') && discovery.includes('set furniture sofa desk table chairs') && discovery.includes('studio lighting LED wall backdrop design') && discovery.includes('studio audience seating'), 'fast-mode image search must target separate layout, furniture, lighting and audience sections');
 
 assert.ok(discovery.includes('await Promise.all(imageQueryBatch.map(async (imageQuery) =>'), 'image searches run concurrently in bounded batches');
