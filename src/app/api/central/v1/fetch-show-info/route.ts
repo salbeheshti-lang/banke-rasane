@@ -935,7 +935,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   // no-key sources below are only contacted when paid results are insufficient.
   if (db) {
     try {
-      const socialQuery = '"' + cleanTitle + '" دکور استودیو طراحی صحنه پشت صحنه television studio set decor behind the scenes';
+      const socialQuery = cleanQuery([cleanTitle, ...contextualHints.slice(0, 2), 'دکور استودیو طراحی صحنه پشت صحنه television studio set decor behind the scenes'].join(' ')).slice(0, 420);
       const providerSearch = await searchDecorResearchSources(db, queries[0] || (cleanTitle + ' دکور television studio set design'), socialQuery);
       result.diagnostics.researchProvider = providerSearch.provider;
       result.diagnostics.researchCacheHit = providerSearch.cached;
@@ -2688,7 +2688,7 @@ export async function POST(request: NextRequest) {
         if (db) {
           try {
             const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) || (decorTitle + ' دکور');
-            const socialQuery = '"' + decorTitle + '" دکور استودیو طراحی صحنه پشت صحنه television studio set decor behind the scenes';
+            const socialQuery = cleanQuery([decorTitle, manualQuery, 'دکور استودیو طراحی صحنه پشت صحنه television studio set decor behind the scenes'].join(' ')).slice(0, 420);
             const providerSearch = await searchDecorResearchSources(db, manualQuery, socialQuery);
             manualProviderDiagnostics = {
               provider: providerSearch.provider,
