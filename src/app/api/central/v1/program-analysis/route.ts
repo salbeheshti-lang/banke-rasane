@@ -754,26 +754,32 @@ export async function POST(request: NextRequest) {
     if (selectedTextProvider === 'deepseek' && !deepSeekApiKey && fallbackMode !== 'workers-ai') throw new Error('AI_DEEPSEEK_KEY_MISSING');
 
     const system = [
-      'تو تحلیلگر تخصصی دکور و طراحی صحنه برنامه‌های تلویزیونی هستی؛ فقط دکور را بررسی کن و درباره هویت، محتوا، موضوع، ژانر، فرمت یا ساختار برنامه هیچ تحلیلی ننویس.',
-      'مبنای تحلیل بصری فقط تصاویر واقعی گالری دکور است که به‌ترتیب شماره برایت توصیف شده‌اند. ویژگی‌هایی مانند رنگ، سبک، چیدمان، عناصر، نور و بافت را فقط وقتی پیشنهاد بده که در توضیح تصویر به‌روشنی قابل مشاهده باشند.',
+      'تو پژوهشگر و تحلیلگر تخصصی دکور و طراحی صحنه برنامه‌های تلویزیونی هستی؛ فقط دکور را بررسی کن و درباره محتوا، ژانر، فرمت یا ساختار برنامه تحلیل نده.',
+      'مبنای این گزارش فقط منابع وب و تصاویر مرتبطی است که از وب پیدا شده‌اند؛ هیچ داده، تصویر، توضیح یا فیلدی از گالری داخلی بانک رسانه دریافت نکرده‌ای و نباید درخواست یا فرض کنی.',
+      'اطلاعات فصل‌ها و تاریخچه را از منابع وب معتبر گزارش کن. برای برنامه‌های چندفصلی جدید، حداکثر دو فصل آخر را بررسی کن. برای برنامه‌های طولانی‌مدت، روند تغییرات را با شواهد دوره‌های نماینده توضیح بده و دکور آخرین فصل را با جزئیات تحلیل کن.',
+      'ویژگی‌های بصری مانند رنگ، چیدمان، مبلمان، عناصر، نور و بافت را فقط از پیکسل تصاویر وب استخراج کن. متن منابع فقط برای اثبات تعلق تصویر، فصل، تاریخچه و جزئیات صریحاً مستندشده قابل استفاده است؛ از متن برای حدس‌زدن ظاهر نامرئی استفاده نکن.',
       'فقط فیلدهای خالی دکور را پیشنهاد کن. مقادیر موجود را بازنویسی یا جایگزین نکن. فیلدهای مجاز دقیقاً این‌ها هستند: size, viewers, style, effects, layout, lighting, elements, materials, colors, decorSummary.',
-      'ابعاد دقیق، مساحت، تعداد صندلی، ظرفیت بهره‌برداری، هزینه، جنس دقیق نامطمئن، تجهیزات خارج از قاب و مشخصات فنی پنهان را حدس نزن. اگر مقدار دقیق از عکس قابل استخراج نیست، آن فیلد را پیشنهاد نکن.',
-      'مواد و مصالح را فقط در حدی نام ببر که از ظاهر تصویر با اطمینان قابل تشخیص است؛ اگر فقط ظاهر شبیه چوب یا سنگ است، آن را به‌عنوان جنس قطعی ثبت نکن.',
-      'اگر تصویرها متعلق به دوره‌ها یا دکورهای متفاوت‌اند، تفاوت را در تحلیل توضیح بده و آن‌ها را یک دکور واحد فرض نکن.',
-      'هیچ منبع متنی، اطلاعات برنامه، شرح داستان یا برداشت بیرونی را برای استنباط دکور به کار نبر؛ فقط آنچه مستقیماً در پیکسل‌های تصاویر گالری دیده می‌شود قابل استفاده است.',
-      'برای هر پیشنهاد، evidence باید دقیقاً بگوید کدام تصویر آن را پشتیبانی می‌کند. imageNumbers فقط شماره تصاویر تحلیل‌شده را شامل شود.',
-      'اگر هیچ تصویر قابل اتکایی وجود ندارد، تحلیل تصویری نساز و فیلدها را خالی بگذار. اگر فقط بخشی از دکور دیده می‌شود، فقط همان بخش را توصیف کن.',
-      'خروجی فقط JSON معتبر و فارسی روان باشد؛ متن خارج از JSON ننویس. ساختار: {"productionAssessment":"تحلیل تخصصی دکور","proposedFields":[{"field":"style","proposedValue":"...","rationale":"...","evidence":"...","imageNumbers":[1],"confidence":"high"}],"recommendations":["اقدام مشخص مرتبط با دکور"],"warnings":["محدودیت یا عدم قطعیت"]}. اگر شاهد کافی نیست آرایه‌ها و رشته‌های مربوط را خالی برگردان.',
+      'ابعاد دقیق، مساحت، تعداد صندلی، ظرفیت بهره‌برداری، هزینه، جنس دقیق نامطمئن، تجهیزات خارج از قاب و مشخصات فنی پنهان را حدس نزن. اگر مقدار دقیق از منبع معتبر یا تصویر قابل استخراج نیست، آن فیلد را پیشنهاد نکن.',
+      'مواد و مصالح را فقط وقتی قطعی بنویس که منبع معتبر صریحاً جنس را مشخص کرده یا تصویر آن را بدون ابهام نشان دهد؛ در غیر این صورت ظاهر را توصیف کن.',
+      'اگر تصاویر متعلق به فصل‌ها یا دکورهای متفاوت‌اند، فصل/دوره هر تصویر را از منبع آن جدا کن و تفاوت‌ها را به‌عنوان روند تغییرات گزارش بده؛ آن‌ها را یک دکور واحد فرض نکن.',
+      'برای هر پیشنهاد sourceIds و/یا imageNumbers بده. sourceIds به شماره منابع وب در فهرست ورودی اشاره می‌کند؛ imageNumbers به تصاویر وب تحلیل‌شده اشاره می‌کند.',
+      'اگر منبع تصویری معتبر پیدا نشد، فقط اطلاعات صریح و مستند منابع وب را گزارش کن؛ ویژگی بصری نامشهود را حدس نزن و فیلد فاقد شاهد را خالی بگذار.',
+      'فیلد operatingCapacity و ظرفیت بهره‌برداری مطلقاً ممنوع است.',
+      'خروجی فقط JSON معتبر و فارسی روان باشد؛ متن خارج از JSON ننویس. ساختار: {"productionAssessment":"گزارش روند فصل‌ها و تحلیل دکور آخرین فصل","proposedFields":[{"field":"style","proposedValue":"...","rationale":"...","evidence":"...","sourceIds":[1],"imageNumbers":[1],"confidence":"high"}],"recommendations":[],"warnings":[]}. اگر شاهد کافی نیست پیشنهاد نده.',
     ].join('\\n');
 
     const input = {
       messages: [
         { role: 'system', content: system },
         { role: 'user', content:
+          '\\nعنوان برنامه: ' + current.name +
+          '\\nبرنامه فصل‌ها و محدوده بررسی: ' + JSON.stringify(current.seasonPlan) +
+          '\\nفهرست منابع وب شماره‌گذاری‌شده: ' + JSON.stringify(webResearchSources.map((item: any, index: number) => ({ id: index + 1, title: item.title, url: item.url, excerpt: item.excerpt, seasonLabel: item.seasonLabel }))) +
+          '\\nفهرست تصاویر وب و منبع ناشر: ' + JSON.stringify(webImages.map((item: any, index: number) => ({ imageNumber: index + 1, sourceUrl: item.sourceUrl, description: item.description, seasonLabel: item.seasonLabel }))) +
           '\\nفیلدهای فعلی دکور (فقط برای جلوگیری از بازنویسی؛ این مقادیر شاهد صحت خودشان نیستند):\\n' +
           JSON.stringify(submittedDecorFields) +
-          '\\nتحلیل بصری تصاویر واقعی گالری دکور: \\n' + JSON.stringify(decorImageAssessments) +
-          '\\nفقط فیلدهای خالی دکور را با شواهد مستقیم و قابل مشاهده در تصاویر گالری تکمیل کن؛ از هیچ منبع متنی یا اطلاعات برنامه استفاده نکن.'
+          '\\nتحلیل بصری تصاویر وب: \\n' + JSON.stringify(decorImageAssessments) +
+          '\\nفقط از منابع وب و تصاویر وب استفاده کن. برای ویژگی‌های بصری، تصویر شاهد لازم است؛ برای فصل‌ها و روند تاریخی، منبع وب لازم است. فقط فیلدهای خالی دکور را پیشنهاد کن.'
       }],
       temperature: 0.1,
       max_tokens: 3500,
@@ -851,16 +857,27 @@ export async function POST(request: NextRequest) {
     const nonPersianOutputRecovered = containsCjkText(parsed);
     if (nonPersianOutputRecovered) parsed = stripCjkText(parsed);
     const acceptedImageNumbers = new Set<number>(decorImageAssessments.map((item: any) => Number(item.imageNumber)));
-    const proposedFields = (Array.isArray(parsed?.proposedFields) ? parsed.proposedFields : [])
+    const sourceCatalog = [
+      ...webResearchSources.map((item: any) => ({ title: item.title, url: item.url, sourceType: item.sourceType || 'web-article', seasonLabel: item.seasonLabel || '', excerpt: item.excerpt })),
+      ...webImages.map((item: any) => ({ title: item.description || 'تصویر دکور از وب', url: item.sourceUrl, sourceType: 'web-image-source', seasonLabel: item.seasonLabel || '', excerpt: item.description || '' })),
+    ].filter((item: any, index: number, all: any[]) => item.url && all.findIndex((candidate: any) => candidate.url === item.url) === index).slice(0, 12);
+    const proposedFields = (Array.isArray(parsed?.proposedFields) ? parsed.proposedFields : [])    const proposedFields = (Array.isArray(parsed?.proposedFields) ? parsed.proposedFields : [])
       .flatMap((proposal: any) => {
         if (!proposal || !DECOR_FIELDS.includes(proposal.field)) return [];
         let proposedValue = safeText(proposal.proposedValue, 1800);
         const evidence = safeText(proposal.evidence, 700);
         const rationale = safeText(proposal.rationale, 900);
-        const sourceUrls: string[] = [];
-        const imageNumbers: number[] = Array.isArray(proposal.imageNumbers)
-          ? [...new Set<number>(proposal.imageNumbers.map((value: unknown) => Number(value)).filter((value: number) => Number.isSafeInteger(value) && acceptedImageNumbers.has(value)))].slice(0, 8)
+        const sourceIds: number[] = Array.isArray(proposal.sourceIds)
+          ? [...new Set<number>(proposal.sourceIds.map((value: unknown) => Number(value)).filter((value: number) => Number.isSafeInteger(value) && value >= 1 && value <= sourceCatalog.length))].slice(0, 5)
           : [];
+        const imageNumbers: number[] = Array.isArray(proposal.imageNumbers)
+          ? [...new Set<number>(proposal.imageNumbers.map((value: unknown) => Number(value)).filter((value: number) => Number.isSafeInteger(value) && acceptedImageNumbers.has(value)))].slice(0, 4)
+          : [];
+        const sourceUrls = sourceIds.map(id => sourceCatalog[id - 1]?.url).filter((url: any): url is string => typeof url === 'string');
+        for (const imageNumber of imageNumbers) {
+          const candidate = webImages[imageNumber - 1];
+          if (candidate?.sourceUrl && !sourceUrls.includes(candidate.sourceUrl)) sourceUrls.push(candidate.sourceUrl);
+        }
         const confidence = ['high', 'medium', 'low'].includes(proposal.confidence) ? proposal.confidence : 'low';
         const label = (DECOR_FIELD_LABELS as Record<string, string>)[proposal.field] || proposal.field;
         const isDecorProposal = DECOR_FIELDS.includes(proposal.field);
@@ -875,7 +892,12 @@ export async function POST(request: NextRequest) {
           const sharedImageTokens = [...evidenceTokens].filter((token) => imageTokens.has(token));
           const imageBacked = decorImageEvidence && imageEvidence.length > 0 &&
             !!decorFieldEvidencePatterns[proposal.field]?.test(imageText) && sharedImageTokens.length >= 2;
-          if (!imageBacked) return [];
+          const sourceEvidence = sourceIds.map(id => sourceCatalog[id - 1]?.excerpt || '').join(' ');
+          const sourceTokens = new Set(normalizeCategoryLabel(sourceEvidence).split(' ').filter((token) => token.length > 2));
+          const sharedSourceTokens = [...evidenceTokens].filter((token) => sourceTokens.has(token));
+          const sourceBacked = sourceIds.length > 0 &&
+            !!decorFieldEvidencePatterns[proposal.field]?.test(sourceEvidence) && sharedSourceTokens.length >= 2;
+          if (!imageBacked && !sourceBacked) return [];
         }
         return [{ field: proposal.field, label, proposedValue, rationale, evidence, sourceUrls, imageNumbers, confidence }];
       });
@@ -892,7 +914,7 @@ export async function POST(request: NextRequest) {
     const sanitizeVisualDecorNarrative = (value: string) => value
       .split(/(?<=[.!؟؛])\\s+|\\n+/)
       .map((sentence) => sentence.trim())
-      .filter((sentence) => sentence && hasVisualDecorSupport(sentence))
+      .filter((sentence) => sentence && hasDecorSupport(sentence))
       .join(' ')
       .trim();
     const overview = '';
