@@ -5551,7 +5551,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           const posterPayload = await posterResponse.json().catch(() => ({}));
           if (!posterResponse.ok || posterPayload.error) return [];
           return Array.isArray(posterPayload?.info?.posterCandidates)
-            ? posterPayload.info.posterCandidates.filter((item: any) => item?.candidateType === 'poster' && typeof item.url === 'string' && /^https:\\/\\//i.test(item.url)).slice(0, 20)
+            ? posterPayload.info.posterCandidates.filter((item: any) => item?.candidateType === 'poster' && typeof item.url === 'string' && item.url.startsWith('https://')).slice(0, 20)
             : [];
         } catch (error) {
           console.warn('[show-import] automatic poster discovery unavailable', error instanceof Error ? error.message : String(error));
