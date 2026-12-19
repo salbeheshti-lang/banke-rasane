@@ -86,9 +86,10 @@ assert.match(route, /const existingIndex = sources\.findIndex/, 'inspected page 
 assert.ok(route.includes("topic: candidate.topic || 'general'"), 'inspected page metadata must preserve whether the source came from decor research');
 assert.match(route, /strength\(source\) > strength\(existing\)/, 'stronger page evidence must replace weaker search snippets while retaining their context');
 assert.match(discovery, /page\.text/, 'decor candidates must be checked against the source page body when image metadata is sparse');
-assert.match(discovery, /inspectedImageSourcePages >= 10/, 'source-page verification must be bounded while allowing enough candidates across specialized image searches');
+assert.match(discovery, /inspectedImageSourcePages >= 12/, 'source-page verification must be bounded while allowing enough candidates across specialized image searches');
 assert.match(discovery, /page\.title \|\| ''\).*page\.description/, 'poster detection must inspect publisher page metadata as well as image filename and alt text');
 assert.ok(route.includes("topic: programmeFormatSection || programmeFormat ? 'format' : 'general'"), 'Wikipedia format-section evidence must survive source prioritization');
+assert.ok(route.includes("maxCandidates: mode === 'decorResearch' ? (decorResearch?.strategy === 'long_running_timeline' ? 3 : 2) : 12"), 'manual decor discovery must expose a bounded twelve-candidate review gallery');
 assert.ok(discovery.includes(String.raw`/<a\b[^>]*class=["'][^"']*\biusc\b`), 'Bing image cards must be matched with real word-boundary regexes');
 assert.ok(discovery.includes(String.raw`tag.match(/\bm=["']`), 'Bing image metadata attributes must be parsed with a real word-boundary regex');
 assert.ok(discovery.includes(String.raw`let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|castle|library|hall|round table|production design|lighting)\b`), 'studio/set context must be checked using working word boundaries');
@@ -201,7 +202,7 @@ assert.match(route, /const existingIndex = sources\.findIndex/, 'inspected page 
 assert.ok(route.includes("topic: candidate.topic || 'general'"), 'inspected page metadata must preserve whether the source came from decor research');
 assert.match(route, /strength\(source\) > strength\(existing\)/, 'stronger page evidence must replace weaker search snippets while retaining their context');
 assert.match(discovery, /page\.text/, 'decor candidates must be checked against the source page body when image metadata is sparse');
-assert.match(discovery, /inspectedImageSourcePages >= 10/, 'source-page verification must be bounded while allowing enough candidates across specialized image searches');
+assert.match(discovery, /inspectedImageSourcePages >= 12/, 'source-page verification must be bounded while allowing enough candidates across specialized image searches');
 assert.match(discovery, /page\.title \|\| ''\).*page\.description/, 'poster detection must inspect publisher page metadata as well as image filename and alt text');
 assert.ok(route.includes("topic: programmeFormatSection || programmeFormat ? 'format' : 'general'"), 'Wikipedia format-section evidence must survive source prioritization');
 assert.ok(discovery.includes(String.raw`/<a\b[^>]*class=["'][^"']*\biusc\b`), 'Bing image cards must be matched with real word-boundary regexes');
