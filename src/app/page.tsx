@@ -11856,19 +11856,30 @@ function SettingsTavilyUsage() {
   const [usage, setUsage] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const fetchUsage = useCallback(async () => {
+    const response = await fetch('/api/central/v1/research-usage', { headers: authHeaders(), cache: 'no-store' });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'دریافت سهمیه ماهانه Tavily ناموفق بود');
+    return data;
+  }, []);
   const refresh = useCallback(async () => {
     setLoading(true);
     setError('');
-    try {
-      const response = await fetch('/api/central/v1/research-usage', { headers: authHeaders(), cache: 'no-store' });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'دریافت سهمیه ماهانه Tavily ناموفق بود');
-      setUsage(data);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'دریافت سهمیه ماهانه Tavily ناموفق بود');
-    } finally { setLoading(false); }
-  }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
+    try { setUsage(await fetchUsage()); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'دریافت سهمیه ماهانه Tavily ناموفق بود'); }
+    finally { setLoading(false); }
+  }, [fetchUsage]);
+  useEffect(() => {
+    let active = true;
+    void fetchUsage().then((data) => {
+      if (active) setUsage(data);
+    }).catch((cause) => {
+      if (active) setError(cause instanceof Error ? cause.message : 'دریافت سهمیه ماهانه Tavily ناموفق بود');
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [fetchUsage]);
   const fmt = (value: unknown) => value == null ? 'نامشخص' : Number(value).toLocaleString('fa-IR');
   const renderScope = (title: string, scope: any) => {
     if (!scope?.configured) return <div className="rounded-xl p-3 text-xs" style={{ background: 'rgba(0,0,0,0.16)', color: '#fde68a' }}>{title}: کلید در Worker تنظیم نشده است.</div>;
