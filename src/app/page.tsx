@@ -5844,6 +5844,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       };
       let selectedAnalysisModel = 'deepseek-v4-pro';
       let selectedAnalysisProvider = 'deepseek';
+      let selectedAnalysisFallbackMode: 'manual' | 'workers-ai' = 'workers-ai';
       let canUseAnalysisCache = true;
       if (usesCentralApi()) {
         try {
@@ -5855,7 +5856,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           if (!settingsResponse.ok || !['deepseek', 'gemini', 'openai', 'qwen-workers-ai'].includes(settingsData.textProvider || 'deepseek')) {
             canUseAnalysisCache = false;
           } else {
-            selectedAnalysisProvider = settingsData.textProvider || 'deepseek';
+            selectedAnalysisProvider = settingsData.decorProvider || settingsData.textProvider || 'qwen-workers-ai';
+            selectedAnalysisFallbackMode = settingsData.fallbackMode === 'manual' ? 'manual' : 'workers-ai';
             selectedAnalysisModel = selectedAnalysisProvider === 'gemini'
               ? (settingsData.geminiModel || 'gemini-2.5-flash')
               : selectedAnalysisProvider === 'openai'
@@ -5867,16 +5869,20 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           }
         } catch { canUseAnalysisCache = false; }
       }
-      const expectedResultProviders = selectedAnalysisProvider === 'qwen-workers-ai'
-        ? ['cloudflare-workers-ai-qwen', 'cloudflare-workers-ai-moondream', 'cloudflare-workers-ai-mistral']
-        : [selectedAnalysisProvider, 'cloudflare-workers-ai-qwen', 'cloudflare-workers-ai-moondream', 'cloudflare-workers-ai-mistral'];
-      const expectedResultModels = [selectedAnalysisModel, '@cf/qwen/qwen3.8-27b', '@cf/moondream/moondream3.1-9B-A2B', '@cf/mistralai/mistral-small-3.1-24b-instruct'];
+      const primaryResultProvider = selectedAnalysisProvider === 'qwen-workers-ai' ? 'cloudflare-workers-ai-qwen' : selectedAnalysisProvider;
+      const fallbackResultProviders = selectedAnalysisProvider === 'qwen-workers-ai'
+        ? ['cloudflare-workers-ai-moondream', 'cloudflare-workers-ai-mistral']
+        : ['cloudflare-workers-ai-qwen', 'cloudflare-workers-ai-moondream', 'cloudflare-workers-ai-mistral'];
+      const expectedResultProviders = selectedAnalysisFallbackMode === 'manual' ? [primaryResultProvider] : [primaryResultProvider, ...fallbackResultProviders];
+      const expectedResultModels = selectedAnalysisFallbackMode === 'manual'
+        ? [selectedAnalysisModel]
+        : [selectedAnalysisModel, '@cf/qwen/qwen3.8-27b', '@cf/moondream/moondream3.1-9B-A2B', '@cf/mistralai/mistral-small-3.1-24b-instruct'];
       const decorSourceInfo = sourceInfo && typeof sourceInfo === 'object'
         ? { research: { sources: Array.isArray((sourceInfo as any)?.research?.sources)
           ? (sourceInfo as any).research.sources.filter((source: any) => source?.topic === 'decor').slice(0, 12)
           : [] } }
         : undefined;
-      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-single-provider-v14', selectedAnalysisProvider, selectedAnalysisModel, current: analysisCurrent, sourceInfo: decorSourceInfo || null });
+      const cachePayload = JSON.stringify({ promptVersion: 'decor-only-single-provider-v14', selectedAnalysisProvider, selectedAnalysisModel, selectedAnalysisFallbackMode, current: analysisCurrent, sourceInfo: decorSourceInfo || null });
       let cacheHash = 2166136261;
       for (let index = 0; index < cachePayload.length; index += 1) {
         cacheHash = Math.imul(cacheHash ^ cachePayload.charCodeAt(index), 16777619);
