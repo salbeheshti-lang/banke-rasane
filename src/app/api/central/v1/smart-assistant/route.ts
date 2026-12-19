@@ -37,8 +37,8 @@ function isWorkersAiRateLimitedError(error: unknown): boolean {
 
 const FIELD_LABELS: Record<FieldKey, string> = {
   name: 'نام برنامه',
-  descriptionFa: 'توضیحات فارسی',
-  summary: 'خلاصه',
+  descriptionFa: 'دربارهٔ برنامه',
+  summary: 'خلاصهٔ محتوایی برنامه',
   category: 'دسته‌بندی',
   source: 'شبکه یا منبع پخش',
   country: 'کشور',
