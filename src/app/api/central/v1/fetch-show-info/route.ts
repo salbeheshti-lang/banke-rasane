@@ -1258,7 +1258,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         description: description || 'نامزد تصویر از جست‌وجوی تصویری مستقل',
         licenseStatus: 'unknown',
         license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
-        searchSection: inferDecorImageSection(effectiveManualSearchQuery),
+        searchSection: inferDecorImageSection(description),
       });
     } catch { /* reject malformed provider image URLs */ }
   }
@@ -1783,20 +1783,23 @@ function applyStructuredResearchMetadata(info: Record<string, any>): void {
 function applyProgramStructure(info: Record<string, any>): void {
   const evidence = info?.research?.facts || {};
   const structure = inferProgramStructure({
-    imdbContentType: info.imdbContentType,
-    imdbGenres: info.imdbGenres || info.genres,
-    imdbDescription: info.description,
+    imdbContentType: info.imdbContentType || evidence.imdbContentType,
+    imdbGenres: [info.imdbGenres, info.genres, evidence.tvmazeGenres, evidence.wikidataGenres].filter(Boolean).join(', '),
+    imdbDescription: [info.description, info.summary, evidence.wikipediaExtract].filter(Boolean).join(' '),
     tvmazeType: evidence.tvmazeType,
     tvmazeGenres: evidence.tvmazeGenres,
     wikipediaType: evidence.wikipediaType,
-    wikipediaFormat: evidence.wikipediaFormat,
-    wikidataDescription: evidence.wikidataDescription,
+    wikipediaFormat: [evidence.wikipediaFormat, evidence.wikipediaFormatSection].filter(Boolean).join(' '),
+    wikidataDescription: [evidence.wikidataDescription, evidence.wikipediaExtract].filter(Boolean).join(' '),
   });
   // This is the broad programme form, never the archive's user-defined category.
   if (structure) {
     info.format = structure.label;
     info.isFilm = structure.isFilm;
-  } // If source evidence is inconclusive, preserve any explicit format already returned by a provider.
+  } else if (!String(info.format || '').trim()) {
+    const explicitFormat = String(evidence.wikipediaFormat || evidence.tvmazeType || '').trim();
+    if (explicitFormat) info.format = explicitFormat;
+  }
 }
 
 function sampleEpisodesAcrossSeasons(episodes: any[], maxSamples = 24): Array<Record<string, string | number>> {
