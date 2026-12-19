@@ -11493,8 +11493,8 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   return (
     <div className="space-y-5">
       <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
-        <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مستقل موتورهای هوش مصنوعی</div>
-        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>موتور متن انتخاب‌شده برای دستیار هوشمند و تحلیل برنامه استفاده می‌شود. Qwen 3.8 روی Cloudflare هم برای تحلیل متنی و هم برای تحلیل تصویری دکور قابل انتخاب است و کلید جداگانه Qwen یا حساب Alibaba نمی‌خواهد؛ سهمیه رایگان Workers AI روزانه محدود است. کلیدهای Gemini و OpenAI رمزنگاری‌شده در سرور ذخیره می‌شوند و همچنان قابل استفاده‌اند. همه مراحل تحلیل دکور با مدل اصلی انتخاب‌شده انجام می‌شود.</p>
+        <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مدل اصلی تحلیل دکور</div>
+        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>مدل انتخاب‌شده فقط برای بررسی تصاویر دکور و پیشنهاد مقادیر مستند برای فیلدهای خالی دکور استفاده می‌شود؛ اطلاعات محتوایی برنامه و ظرفیت بهره‌برداری در این مسیر تحلیل یا پیشنهاد نمی‌شوند. Qwen 3.8 روی Cloudflare کلید جداگانه نمی‌خواهد و سهمیه روزانه Workers AI محدود است. کلیدهای Gemini و OpenAI به‌صورت رمزنگاری‌شده در سرور ذخیره می‌شوند. تمام مراحل تحلیل دکور با یک مدل انجام می‌شود.</p>
         <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>مدل اصلی تحلیل دکور (تمام مراحل با همین مدل)</label>
         <select value={visionProvider} onChange={(event) => { const provider = event.target.value as 'gemini' | 'openai' | 'qwen-workers-ai'; setVisionProvider(provider); setTextProvider(provider); }} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
           <option value="qwen-workers-ai">Qwen 3.8 27B — Cloudflare (بدون کلید جداگانه)</option>
