@@ -670,9 +670,6 @@ export async function POST(request: NextRequest) {
         ? String(rawResearch.strategy) : 'season_count_unverified',
       analyzedSeasons: Array.isArray(rawResearch.analyzedSeasons) ? rawResearch.analyzedSeasons.slice(0, 3).map((v: unknown) => safeText(v, 80)).filter(Boolean) : [],
       trendSeasons: Array.isArray(rawResearch.trendSeasons) ? rawResearch.trendSeasons.slice(0, 5).map((v: unknown) => safeText(v, 80)).filter(Boolean) : [],
-      seasons: Array.isArray(rawResearch.seasons) ? rawResearch.seasons.slice(0, 40).map((v: any) => ({
-        number: Number(v?.number), premiereDate: safeText(v?.premiereDate, 20), endDate: safeText(v?.endDate, 20), label: safeText(v?.label, 80),
-      })).filter((v: any) => Number.isSafeInteger(v.number) && v.number > 0) : [],
     };
     const current: Record<string, any> = {
       name: safeText(rawCurrent.name, 240),
