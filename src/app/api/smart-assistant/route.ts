@@ -162,6 +162,8 @@ export async function POST(request: NextRequest) {
       { status: gate.status },
     );
   }
+  // Deprecated: this local route evaluates programme content and capacity; decor-only analysis is centralized.
+  return NextResponse.json({ error: 'تحلیل هوشمند قدیمی غیرفعال است؛ برای تحلیل دکور به سرور مرکزی متصل شوید.' }, { status: 410 });
 
   const config = getModelConfiguration();
 
