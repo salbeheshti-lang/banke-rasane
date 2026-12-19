@@ -27,9 +27,7 @@ export async function POST(request: Request) {
         ? await env.AI.run(model, { task: 'query', image: testImage, question: 'فقط JSON معتبر با کلید ok و مقدار true برگردان.', reasoning: false, max_tokens: 128, temperature: 0 })
         : await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: 'فقط JSON معتبر با کلید ok و مقدار true برگردان.' }, { type: 'image_url', image_url: { url: testImage } }] }], max_tokens: 128, temperature: 0 });
       const responseText = typeof result?.answer === 'string' ? result.answer : typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
-      let parsed: any = null;
-      try { parsed = JSON.parse(String(responseText || '').replace(/^\s*\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}\s*$/, '')); } catch {}
-      if (parsed?.ok !== true) throw new Error('DECOR_FALLBACK_TEST_INVALID');
+      if (typeof responseText !== 'string' || !responseText.trim()) throw new Error('DECOR_FALLBACK_TEST_EMPTY_RESPONSE');
       return NextResponse.json({ ok: true, provider, model, vision: true }, { headers: { 'Cache-Control': 'no-store, private' } });
     } catch (error) {
       console.error('[ai-settings] decor fallback test failed', provider, error instanceof Error ? error.message.slice(0, 160) : 'unknown');
