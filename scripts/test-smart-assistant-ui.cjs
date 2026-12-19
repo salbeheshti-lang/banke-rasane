@@ -26,7 +26,7 @@ assert.ok(handler.includes('result.analysisAvailable === false'), 'the UI refuse
 assert.ok(handler.includes('if (!result)'), 'a successful cached result can be reused without a second model call');
 assert.ok(page.includes("programAnalysisPreview.proposedFields.filter(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field))"), 'the preview displays only evidence-backed decor field proposals');
 assert.ok(page.includes('const applyProgramAnalysisSection'), 'field proposals are applied only after explicit user action');
-assert.ok(page.includes("decor: ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']"), 'only the approved decor fields can be applied');
+assert.ok(page.includes("const applyProgramAnalysisSection = (section: 'decor')") && page.includes("const allowed = new Set(['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'])") && page.includes('const alreadyFilled =') && page.includes('if (alreadyFilled) { existingFieldSkipped = true; continue; }'), 'only approved decor fields that are still empty can be applied');
 assert.ok(page.includes('setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }))'), 'approving the report saves only the decor report');
 assert.ok(!page.includes('const evaluation = String(programAnalysisPreview.overview'), 'approving decor analysis never appends text to the programme description');
 assert.ok(!page.includes('structured_research_enrichment_failed'), 'metadata import does not launch a hidden duplicate AI request');
