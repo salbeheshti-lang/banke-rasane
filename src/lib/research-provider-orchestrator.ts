@@ -349,7 +349,7 @@ export async function searchDecorResearchSources(
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
     try {
       const value = JSON.parse(cached.response_json) as ResearchSearchResult;
-      return { ...value, cached: true };
+      return { ...value, items: (Array.isArray(value.items) ? value.items : []).filter((item: any) => { try { const host = new URL(String(item.url || '')).hostname.toLowerCase().replace(/^www\\./, ''); return host !== 'instagram.com' && !host.endsWith('.instagram.com') && host !== 'facebook.com' && !host.endsWith('.facebook.com'); } catch { return false; } }), cached: true };
     } catch { /* discard malformed cache row */ }
   }
 
