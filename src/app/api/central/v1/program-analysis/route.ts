@@ -273,8 +273,19 @@ async function analyzeDecorImages(
         });
       }
     } catch (error) {
-      console.error('[program-analysis] Vision request failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
-      const providerLabel = visionProvider === 'workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek' : visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : 'Qwen';
+      const detail = error instanceof Error ? error.message : 'unknown';
+      console.error('[program-analysis] Vision request failed', visionProvider, detail.slice(0, 240));
+      if (savedVisionSettings.fallbackMode !== 'manual') {
+        const nextProvider = !providerOverride && visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai'
+          : visionProvider === 'qwen-workers-ai' ? 'moondream-workers-ai'
+            : visionProvider === 'moondream-workers-ai' ? 'mistral-workers-ai' : null;
+        if (nextProvider) {
+          const fallback = await analyzeDecorImages(db, imageRefs, programName, referenceSources, nextProvider);
+          fallback.warnings = [...fallback.warnings, 'مدل اصلی با خطای فنی روبه‌رو شد؛ تلاش بعدی با ' + nextProvider + ' انجام شد.'];
+          return fallback;
+        }
+      }
+      const providerLabel = visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? 'Cloudflare Mistral Small 3.1' : visionProvider === 'moondream-workers-ai' ? 'Cloudflare Moondream 3.1' : visionProvider === 'qwen-workers-ai' ? 'Cloudflare Qwen 3.8 27B' : visionProvider === 'deepseek' ? 'DeepSeek' : visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : 'Qwen';
       warnings.push('درخواست تحلیل تصویری ' + providerLabel + ' ناموفق بود؛ تصویر بدون تأیید مستند باقی ماند.');
       break;
     }
