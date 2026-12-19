@@ -2503,7 +2503,7 @@ export async function POST(request: NextRequest) {
       const decor = await fetchDecorImage(decorTitle, imdbId, {
         ...decorSearchContext,
         fastMode: mode === 'decorResearch',
-        maxCandidates: mode === 'decorResearch' ? (decorResearch?.strategy === 'long_running_timeline' ? 3 : 2) : 8,
+        maxCandidates: mode === 'decorResearch' ? (decorResearch?.strategy === 'long_running_timeline' ? 3 : 2) : 12,
         searchTerms,
         titleAliases: [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])])].slice(0, 5),
         webResearchSources: decorResearch?.sources || [],
