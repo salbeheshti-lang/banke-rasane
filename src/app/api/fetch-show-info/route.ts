@@ -1188,8 +1188,6 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   return { ...candidates[0], images: candidates };
 }
 
-
-
 /**
  * Collect independent, title-matched reference evidence for the smart reviewer.
  * Broad/ambiguous search hits are excluded to avoid facts from similarly named shows.
