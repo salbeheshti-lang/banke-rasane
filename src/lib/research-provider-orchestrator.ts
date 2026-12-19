@@ -190,7 +190,7 @@ export type TavilyUsageScope = {
 export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ general: TavilyUsageScope; decor: TavilyUsageScope; decorImages: TavilyUsageScope; localDaily: { general: { used: number; limit: number; remaining: number }; decor: { used: number; limit: number; remaining: number }; decorImages: { used: number; limit: number; remaining: number } }; checkedAt: string }> {
   const env = getResearchEnv();
   const generalKey = readKey(env, ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
-  const decorKey = readKey(env, ['TAVILY_DECOR_TEXT_API_KEY', 'TAVILY_DECOR_API_KEY']);
+  const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']) || readKey(env, ['TAVILY_DECOR_TEXT_API_KEY']);
   const decorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY']);
   const readOne = async (apiKey: string): Promise<TavilyUsageScope> => {
     if (!apiKey) return { configured: false, ok: false };
@@ -278,7 +278,7 @@ export async function searchDecorResearchSources(
   }
 
   const env = getResearchEnv();
-  const apiKey = readKey(env, ['TAVILY_DECOR_TEXT_API_KEY', 'TAVILY_DECOR_API_KEY']);
+  const apiKey = readKey(env, ['TAVILY_DECOR_API_KEY']) || readKey(env, ['TAVILY_DECOR_TEXT_API_KEY']);
   if (!apiKey) {
     return {
       items: [], provider: 'none', cached: false, fallbackUsed: false,
