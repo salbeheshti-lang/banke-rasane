@@ -246,12 +246,25 @@ export async function searchDecorImagesWithTavily(db: ResearchDatabase, query: s
   }
 }
 
+function isAllowedDecorTextSource(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    const normalizedHost = host.startsWith('www.') ? host.slice(4) : host;
+    return normalizedHost !== 'instagram.com' && !normalizedHost.endsWith('.instagram.com')
+      && normalizedHost !== 'facebook.com' && !normalizedHost.endsWith('.facebook.com');
+  } catch { return false; }
+}
+
+async function callTavilyDecorText(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
+  const results = await callTavily(apiKey, query, [], ['instagram.com', 'facebook.com']);
+  return results.filter((item) => isAllowedDecorTextSource(item.url));
+}
+
 export async function searchDecorResearchSources(
   db: ResearchDatabase,
   generalQuery: string,
 ): Promise<ResearchSearchResult> {
   const cleanGeneral = String(generalQuery || '').replace(/\s+/g, ' ').trim().slice(0, 420);
-  // Text research excludes social networks; Instagram/Facebook belong only to image discovery.
   if (!cleanGeneral) {
     return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
   }
@@ -263,7 +276,7 @@ export async function searchDecorResearchSources(
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
     try {
       const value = JSON.parse(cached.response_json) as ResearchSearchResult;
-      return { ...value, items: (Array.isArray(value.items) ? value.items : []).filter((item: any) => { try { const host = new URL(String(item.url || '')).hostname.toLowerCase().replace(/^www\./, ''); return host !== 'instagram.com' && !host.endsWith('.instagram.com') && host !== 'facebook.com' && !host.endsWith('.facebook.com'); } catch { return false; } }), cached: true };
+      return { ...value, items: (Array.isArray(value.items) ? value.items : []).filter((item: any) => isAllowedDecorTextSource(String(item.url || ''))), cached: true };
     } catch { /* discard malformed cache row */ }
   }
 
@@ -280,10 +293,8 @@ export async function searchDecorResearchSources(
   const providerErrors: string[] = [];
   const jobs: Array<Promise<ResearchSearchItem[]>> = [];
   const generalReserved = !!cleanGeneral && await reserveDailyCall(db, 'tavily_decor', now);
-  if (cleanGeneral && generalReserved) jobs.push(callTavily(apiKey, cleanGeneral, [], ['instagram.com', 'facebook.com']));
+  if (cleanGeneral && generalReserved) jobs.push(callTavilyDecorText(apiKey, cleanGeneral));
   else if (cleanGeneral) quotaBlocked.push('tavily_decor_general');
-
-  // Social platforms are not queried as text sources.
 
   const settled = await Promise.allSettled(jobs);
   const items: ResearchSearchItem[] = [];
@@ -294,7 +305,7 @@ export async function searchDecorResearchSources(
       providerErrors.push(message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
       continue;
     }
-    for (const item of outcome.value) { let host = ''; try { host = new URL(item.url).hostname.toLowerCase().replace(/^www\./, ''); } catch { continue; } if (host === 'instagram.com' || host.endsWith('.instagram.com') || host === 'facebook.com' || host.endsWith('.facebook.com')) continue; if (!items.some(existing => existing.url === item.url)) items.push(item); }
+    for (const item of outcome.value) if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
   }
   const result: ResearchSearchResult = {
     items: items.slice(0, 4),
@@ -305,10 +316,10 @@ export async function searchDecorResearchSources(
     configuredProviders: ['tavily-decor'],
     providerErrors,
   };
-  await db.prepare(`INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at)
+  await db.prepare(\`INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at)
     VALUES (?, ?, ?, ?)
     ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json,
-      expires_at = excluded.expires_at, created_at = excluded.created_at`)
+      expires_at = excluded.expires_at, created_at = excluded.created_at\`)
     .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
   return result;
 }
