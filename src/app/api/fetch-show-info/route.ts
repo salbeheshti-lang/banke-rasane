@@ -819,7 +819,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const seen = new Map<string, number>();
   let inspectedImageSourcePages = 0;
   const addCandidate = (candidate: DecorImageCandidate | null) => {
-    if (!candidate) return;
+    if (!candidate || (posterMode && candidate.candidateType !== 'poster')) return;
     const existingIndex = seen.get(candidate.url);
     if (existingIndex !== undefined) {
       const existing = candidates[existingIndex];
@@ -853,8 +853,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
     searchContext.network, searchContext.country, year,
   ].filter(Boolean).join(' ')).slice(0, 320);
-  const directSpecialistPromise = pageOnly || posterMode ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  const duckDuckGoPromise = pageOnly || posterMode ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  const directSpecialistPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  const duckDuckGoPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
   if (!pageOnly && effectiveManualSearchQuery) {
     try {
       const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(effectiveManualSearchQuery) + '&form=HDRSC3&first=1';
@@ -962,7 +962,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     bingConfiguredAsSupplement: true,
     documentaryPageImages: researchPageImageCount,
   });
-  const openverseSearchPromise = pageOnly || posterMode ? Promise.resolve([] as DecorImageCandidate[]) : (async () => {
+  const openverseSearchPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : (async () => {
     const openverseResults: DecorImageCandidate[] = [];
     // Openverse is a public, supplementary index for openly licensed images.
   // It is optional and isolated: API outages/rate limits never block Commons,
