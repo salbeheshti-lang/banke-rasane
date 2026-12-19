@@ -2663,6 +2663,7 @@ export async function POST(request: NextRequest) {
       const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
       const posterResult = await fetchDecorImage(posterTitle, imdbId, {
         posterMode: true,
+        fastMode: true,
         maxCandidates: 20,
         manualSearchQuery: posterTitle + ' official programme poster key art cover',
         titleAliases: [posterTitle],
