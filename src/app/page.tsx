@@ -11401,7 +11401,23 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
       setLoading(false);
     }
   }, [showToast]);
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    let active = true;
+    const loadQuota = async () => {
+      try {
+        const response = await fetch('/api/central/v1/ai-usage', { headers: authHeaders(), cache: 'no-store' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'دریافت سهمیه هوش مصنوعی ناموفق بود');
+        if (active) setQuota(data);
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : 'دریافت سهمیه هوش مصنوعی ناموفق بود');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void loadQuota();
+    return () => { active = false; };
+  }, []);
 
   const app = quota?.app;
   const budget = Number(quota?.dailyBudgetNeurons || 10000);
