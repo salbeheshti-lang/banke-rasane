@@ -884,7 +884,7 @@ export async function POST(request: NextRequest) {
       ...webResearchSources.map((item: any) => ({ title: item.title, url: item.url, sourceType: item.sourceType || 'web-article', seasonLabel: item.seasonLabel || '', excerpt: item.excerpt })),
       ...webImages.map((item: any) => ({ title: item.description || 'تصویر دکور از وب', url: item.sourceUrl, sourceType: 'web-image-source', seasonLabel: item.seasonLabel || '', excerpt: item.description || '' })),
     ].filter((item: any, index: number, all: any[]) => item.url && all.findIndex((candidate: any) => candidate.url === item.url) === index).slice(0, 12);
-    const proposedFields = (Array.isArray(parsed?.proposedFields) ? parsed.proposedFields : [])    const proposedFields = (Array.isArray(parsed?.proposedFields) ? parsed.proposedFields : [])
+    const proposedFields = (Array.isArray(parsed?.proposedFields) ? parsed.proposedFields : [])
       .flatMap((proposal: any) => {
         if (!proposal || !DECOR_FIELDS.includes(proposal.field)) return [];
         let proposedValue = safeText(proposal.proposedValue, 1800);
