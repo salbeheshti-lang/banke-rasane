@@ -13,6 +13,6 @@ export async function GET(request: Request) {
   if (user.role !== 'manager' && user.role !== 'admin') {
     return NextResponse.json({ error: 'نمایش سهمیه پژوهش فقط برای مدیر و ادمین مجاز است.' }, { status: 403 });
   }
-  const usage = await getTavilyUsageSnapshot();
+  const usage = await getTavilyUsageSnapshot(db);
   return NextResponse.json(usage, { headers: { 'Cache-Control': 'no-store, private' } });
 }
