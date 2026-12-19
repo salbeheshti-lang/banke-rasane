@@ -11457,7 +11457,7 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
               <div className="text-[11px] mt-1" style={{ color: 'rgba(240,253,244,0.65)' }}>بر اساس میانگین مصرف ثبت‌شده؛ با فرض ۳ بررسی تصویر و یک جمع‌بندی متنی</div>
             </div>
             <div className="text-2xl font-bold" style={{ color: '#6ee7b7' }}>
-              {analysisEstimate?.estimatedRemainingFullAnalyses == null ? 'پس از اولین تحلیل کامل' : fmt(analysisEstimate.estimatedRemainingFullAnalyses)}
+              {analysisEstimate?.estimatedRemainingFullAnalyses == null ? (Number(app.unmeteredCalls || 0) > 0 ? 'نامشخص؛ توکن ثبت نشده' : 'پس از اولین تحلیل کامل') : fmt(analysisEstimate.estimatedRemainingFullAnalyses)}
             </div>
           </div>
           {Number(app.unmeteredCalls || 0) > 0 ? <div className="rounded-xl p-3 mt-3 text-xs" style={{ background: 'rgba(251,191,36,0.12)', color: '#fde68a' }}>{fmt(app.unmeteredCalls)} فراخوانی موفق، توکن مصرفی قابل خواندن نداشتند؛ بنابراین مصرف محاسبه‌شده کمتر از مقدار واقعی است و مانده فقط سقف بالای قابل محاسبه است.</div> : null}
