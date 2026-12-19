@@ -672,7 +672,6 @@ export async function POST(request: NextRequest) {
     // Textual programme research is never evidence for decor fields; only inspected gallery pixels count.
     const decorTextSources: any[] = [];
     const decorInspirationSources: any[] = [];
-    const decorEvidenceSources: any[] = [];
     const hasDecorEvidence = decorImageEvidence;
     if (!decorImageEvidence && decorTextSources.length === 0) {
       return NextResponse.json({
