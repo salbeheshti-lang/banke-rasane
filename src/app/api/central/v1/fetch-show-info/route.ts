@@ -819,6 +819,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
     rejectedTitleMismatch: number; rejectedNoDecorContext: number;
     imageCandidates?: number; imageSearchStatus?: string;
     researchProvider?: string; researchCacheHit?: boolean; researchFallbackUsed?: boolean; researchQuotaBlocked?: string[];
+    researchProviderCandidates?: number; researchProviderConfigured?: string[]; researchProviderErrors?: string[];
   };
 }> {
   const cleanTitle = cleanQuery(title);
@@ -839,6 +840,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
       publisherPagesAccepted: 0, rejectedLowTrust: 0, rejectedFetch: 0,
       rejectedTitleMismatch: 0, rejectedNoDecorContext: 0,
       researchProvider: 'none', researchCacheHit: false, researchFallbackUsed: false, researchQuotaBlocked: [] as string[],
+      researchProviderCandidates: 0, researchProviderConfigured: [] as string[], researchProviderErrors: [] as string[],
     },
   };
   if (!cleanTitle) return result;
@@ -937,8 +939,11 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
       result.diagnostics.researchCacheHit = providerSearch.cached;
       result.diagnostics.researchFallbackUsed = providerSearch.fallbackUsed;
       result.diagnostics.researchQuotaBlocked = providerSearch.quotaBlocked;
+      result.diagnostics.researchProviderConfigured = providerSearch.configuredProviders;
+      result.diagnostics.researchProviderErrors = providerSearch.providerErrors;
       for (const item of providerSearch.items) {
         if (!matchesTitle(item.title + ' ' + item.snippet) || !/^https:\/\//i.test(item.url)) continue;
+        result.diagnostics.researchProviderCandidates = (result.diagnostics.researchProviderCandidates || 0) + 1;
         if (!rssItems.some(existing => existing.url === item.url)) {
           rssItems.push({ title: item.title, url: item.url, snippet: item.snippet });
         }
@@ -1096,6 +1101,8 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   }
 
   console.info('[fetch-show-info] decor_web_search_results', {
+    tavily: result.diagnostics.researchProviderCandidates,
+    researchProvider: result.diagnostics.researchProvider,
     bingRss: result.diagnostics.bingCandidates,
     googleNewsRss: result.diagnostics.googleNewsCandidates,
     bingHtml: result.diagnostics.bingHtmlCandidates,
@@ -1786,7 +1793,7 @@ function sampleEpisodesAcrossSeasons(episodes: any[], maxSamples = 24): Array<Re
     }));
 }
 
-async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise<{ sources: any[]; facts: Record<string, string> }> {
+async function fetchProgramResearch(title: string, expectedImdbId = '', db?: any): Promise<{ sources: any[]; facts: Record<string, string> }> {
   const query = cleanQuery(title);
   const sources: any[] = [];
   const facts: Record<string, string> = {};
@@ -2222,7 +2229,47 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
       }).filter(Boolean);
     } catch { return []; }
   }));
-  const searchLeads = webResults.flat().filter(Boolean);
+  const searchLeads = webResults.flat().filter(Boolean) as any[];
+  let paidResearchProvider: Awaited<ReturnType<typeof searchResearchSources>> | null = null;
+  if (db) {
+    try {
+      paidResearchProvider = await searchResearchSources(db, '"' + query + '" television programme official broadcaster format country host synopsis');
+      facts.researchProvider = paidResearchProvider.provider;
+      facts.researchCacheHit = String(paidResearchProvider.cached);
+      facts.researchFallbackUsed = String(paidResearchProvider.fallbackUsed);
+      facts.researchQuotaBlocked = paidResearchProvider.quotaBlocked.join(',');
+      facts.researchProviderConfigured = paidResearchProvider.configuredProviders.join(',');
+      facts.researchProviderErrors = paidResearchProvider.providerErrors.join(',');
+      const tavilyLeads = paidResearchProvider.items.flatMap((item) => {
+        try {
+          const parsed = new URL(item.url);
+          const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+          if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname) ||
+              domain === 'ir' || domain.endsWith('.ir') || excludedDomainsForResearch(domain) ||
+              !hasTitleMatch(item.title + ' ' + item.snippet)) return [];
+          return [{
+            type: 'international_web_search',
+            topic: 'general',
+            language: /[\u0600-\u06FF]/.test(item.title + ' ' + item.snippet) ? 'fa' : 'en',
+            title: item.title.slice(0, 300),
+            url: parsed.href,
+            domain,
+            sourceClass: 'international_reference',
+            text: item.snippet.slice(0, 1800),
+            evidenceNote: 'Tavily search-result excerpt only; not the full page. Treat as a lead until the linked page is checked.',
+          }];
+        } catch { return []; }
+      });
+      searchLeads.unshift(...tavilyLeads);
+    } catch (error) {
+      console.warn('[fetch-show-info] Tavily programme research unavailable; continuing with public search', String(error).slice(0, 140));
+      facts.researchProvider = 'none';
+      facts.researchProviderErrors = 'TAVILY_ORCHESTRATOR_FAILED';
+    }
+  } else {
+    facts.researchProvider = 'none';
+    facts.researchProviderConfigured = '';
+  }
   // Prioritize programme-environment research so general synopsis hits cannot
   // crowd out the documentary sources needed by the decor-analysis pathway.
   const orderedSearchLeads = [
@@ -2301,7 +2348,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     prioritizedSources.push(source);
   }
   facts.webSearchCount = String(sources.filter(source => ['international_web_search', 'ai_web_search'].includes(source.type)).length);
-  facts.webSearchProvider = 'Bing RSS + TVmaze + Wikipedia + Wikidata';
+  facts.webSearchProvider = (paidResearchProvider?.provider && paidResearchProvider.provider !== 'none' ? 'Tavily + ' : '') + 'Bing RSS + TVmaze + Wikipedia + Wikidata';
   facts.researchScope = 'international_external_sources_only';
   return { sources: prioritizedSources.slice(0, 18), facts };
 }
@@ -2775,7 +2822,7 @@ export async function POST(request: NextRequest) {
         const researchImdbId = String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
         failureStage = 'name_reference_research';
         try {
-          info.research = await fetchProgramResearch(researchTitle, researchImdbId);
+          info.research = await fetchProgramResearch(researchTitle, researchImdbId, db);
         } catch (error) {
           console.warn('[fetch-show-info] optional_reference_research_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
           info.research = { sources: [], facts: { researchUnavailable: 'true' } };
@@ -3038,7 +3085,7 @@ export async function POST(request: NextRequest) {
         })
       : Promise.resolve(null);
     const researchTask = researchTitle
-      ? fetchProgramResearch(researchTitle, isImdb ? resolvedImdbId : String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '').catch((error) => {
+      ? fetchProgramResearch(researchTitle, isImdb ? resolvedImdbId : String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '', db).catch((error) => {
           console.warn('[fetch-show-info] optional_reference_research_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
           return { sources: [], facts: { researchUnavailable: 'true' } };
         })

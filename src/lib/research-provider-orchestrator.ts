@@ -8,6 +8,8 @@ export type ResearchSearchResult = {
   cached: boolean;
   fallbackUsed: boolean;
   quotaBlocked: string[];
+  configuredProviders: string[];
+  providerErrors: string[];
 };
 
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
@@ -102,7 +104,7 @@ async function callSerper(apiKey: string, query: string): Promise<ResearchSearch
  */
 export async function searchResearchSources(db: ResearchDatabase, query: string): Promise<ResearchSearchResult> {
   const cleanQuery = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 420);
-  if (!cleanQuery) return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [] };
+  if (!cleanQuery) return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
   const cacheKey = await hashQuery(cleanQuery);
@@ -111,7 +113,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
     try {
       const value = JSON.parse(cached.response_json) as ResearchSearchResult;
-      return { ...value, cached: true };
+      return { ...value, cached: true, configuredProviders: Array.isArray(value.configuredProviders) ? value.configuredProviders : [], providerErrors: Array.isArray(value.providerErrors) ? value.providerErrors : [] };
     } catch { /* discard malformed cache row */ }
   }
 
@@ -119,6 +121,8 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
   const tavilyKey = readKey(env, ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
   const serperKey = readKey(env, ['SERPER_API_KEY', 'SERPER_SEARCH_API_KEY']);
   const quotaBlocked: string[] = [];
+  const configuredProviders = [ ...(tavilyKey ? ['tavily'] : []), ...(serperKey ? ['serper'] : []) ];
+  const providerErrors: string[] = [];
   let items: ResearchSearchItem[] = [];
   let provider = 'none';
   let fallbackUsed = false;
@@ -126,7 +130,12 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
   if (tavilyKey) {
     if (await reserveDailyCall(db, 'tavily', now)) {
       try { items = await callTavily(tavilyKey, cleanQuery); provider = 'tavily'; }
-      catch (error) { console.warn('[research-search] Tavily unavailable', String(error).slice(0, 140)); }
+      catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const code = message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED');
+        providerErrors.push(code);
+        console.warn('[research-search] Tavily unavailable', code);
+      }
     } else quotaBlocked.push('tavily');
   }
 
@@ -137,11 +146,16 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
         const fallbackItems = await callSerper(serperKey, cleanQuery);
         if (fallbackItems.length > items.length) items = fallbackItems;
         provider = items.length ? (fallbackUsed ? 'tavily+serper-fallback' : 'serper') : provider;
-      } catch (error) { console.warn('[research-search] Serper fallback unavailable', String(error).slice(0, 140)); }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const code = message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED');
+        providerErrors.push(code);
+        console.warn('[research-search] Serper fallback unavailable', code);
+      }
     } else quotaBlocked.push('serper');
   }
 
-  const result: ResearchSearchResult = { items: items.slice(0, 12), provider, cached: false, fallbackUsed, quotaBlocked };
+  const result: ResearchSearchResult = { items: items.slice(0, 12), provider, cached: false, fallbackUsed, quotaBlocked, configuredProviders, providerErrors };
   if (provider !== 'none' || items.length > 0) {
     await db.prepare(`INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at)
       VALUES (?, ?, ?, ?)
