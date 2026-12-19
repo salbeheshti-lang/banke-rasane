@@ -1773,6 +1773,30 @@ export async function POST(request: NextRequest) {
       ? explicitIsDecor
       : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
     const info: Record<string, any> = {};
+    if (mode === 'posterResearch') {
+      const posterTitle = cleanQuery(String(showName || ''));
+      if (!posterTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی کاور لازم است' }, { status: 400 });
+      const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
+      const posterResult = await fetchDecorImage(posterTitle, imdbId, {
+        posterMode: true,
+        maxCandidates: 20,
+        manualSearchQuery: posterTitle + ' official programme poster key art cover',
+        titleAliases: [posterTitle],
+      });
+      const posterCandidates = (posterResult?.images || [])
+        .filter((item) => item.candidateType === 'poster' && /^https:\/\//i.test(item.url))
+        .slice(0, 20);
+      return NextResponse.json({
+        info: {
+          title: posterTitle,
+          posterCandidates,
+          posterCandidateLimit: 20,
+          posterSelectionLimit: 8,
+          posterResearchProvider: 'bing-images',
+        },
+      }, { headers: { 'Cache-Control': 'no-store, private' } });
+    }
+
     if (mode === 'decorOnly') {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
