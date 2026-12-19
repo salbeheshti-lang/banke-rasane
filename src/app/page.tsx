@@ -5638,7 +5638,37 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           const aliases = [genre?.nameFa, genre?.name, ...(Array.isArray(genre?.aliases) ? genre.aliases : [])];
           return aliases.some((alias: unknown) => sourceGenreTerms.has(normalizeCategoryEvidence(alias)));
         });
-        if (matchingArchiveCategories.length === 1) updated.category = String(matchingArchiveCategories[0].nameFa || matchingArchiveCategories[0].name || '').trim();
+        if (matchingArchiveCategories.length === 1) {
+          updated.category = String(matchingArchiveCategories[0].nameFa || matchingArchiveCategories[0].name || '').trim();
+        } else if (matchingArchiveCategories.length === 0) {
+          const categoryEvidence = normalizeCategoryEvidence([
+            ...incomingTopics,
+            info.format,
+            info.description,
+            info.summary,
+          ].filter(Boolean).join(' '));
+          const categoryRules: Array<{ id: string; pattern: RegExp }> = [
+            { id: 'competition', pattern: /game show|quiz show|competition|contest|مسابقه|رقابت/ },
+            { id: 'reality-show', pattern: /reality tv|reality television|unscripted|رئالیتی|واقع نما/ },
+            { id: 'news', pattern: /news|current affairs|politic|debate|journalism|خبری|سیاسی|مناظره/ },
+            { id: 'comedy', pattern: /comedy|humou?r|satire|stand up|طنز|کمدی/ },
+            { id: 'interview', pattern: /talk show|interview|chat show|discussion|مصاحبه|گفت و گو|تاک شو/ },
+            { id: 'lifestyle', pattern: /lifestyle|cooking|food|fashion|home improvement|سبک زندگی|آشپزی/ },
+            { id: 'panel', pattern: /panel show|roundtable|round table|میزگرد|پنلی/ },
+            { id: 'morning', pattern: /morning show|breakfast show|صبحگاهی/ },
+            { id: 'night', pattern: /late night|night show|شبانه/ },
+            { id: 'radio', pattern: /radio|podcast|audio show|رادیویی|پادکست/ },
+            { id: 'digital', pattern: /web series|internet show|digital series|streaming|استریم|اینترنتی/ },
+            { id: 'location', pattern: /travel show|adventure|on location|outdoor|سفرنامه|ماجراجویی|موقعیت محور/ },
+            { id: 'cultural', pattern: /cultural|culture|arts?|music|history|فرهنگی|هنری/ },
+            { id: 'relationships', pattern: /relationship|dating|family|روابط|خانوادگی/ },
+          ];
+          const inferred = categoryRules.filter((rule) => rule.pattern.test(categoryEvidence));
+          if (inferred.length === 1) {
+            const matchedGenre = genres.find((genre: any) => genre?.id === inferred[0].id && !genre?.legacyOnly);
+            if (matchedGenre) updated.category = String(matchedGenre.nameFa || matchedGenre.name || '').trim();
+          }
+        }
       }
       if (info.country && updated.summary && normalizeComparableText(updated.summary) === normalizeComparableText(info.country)) updated.summary = '';
       // Import complete date spans (e.g. 2010–2018 or 2010–اکنون), not just
