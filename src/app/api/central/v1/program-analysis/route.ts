@@ -169,19 +169,27 @@ async function analyzeDecorImages(
         ? String(savedVisionSettings.qwenVisionModel || 'qwen3-vl-plus')
         : '';
 
-  const resolved: Array<{ imageNumber: number; imageReference: string; dataUrl: string; sourceUrl: string; sourceDescription: string; seasonLabel: string }> = [];
-  for (let index = 0; index < refs.length; index += 1) {
+  // Download the small, pre-filtered web image set concurrently instead of serially.
+  const resolvedResults = await Promise.all(refs.map(async (reference, index) => {
     try {
-      const dataUrl = await resolveDecorImageInput(refs[index], db);
-      if (dataUrl) resolved.push({ imageNumber: index + 1, imageReference: refs[index], dataUrl, sourceUrl: imageMetadata[index]?.sourceUrl || '', sourceDescription: imageMetadata[index]?.description || '', seasonLabel: imageMetadata[index]?.seasonLabel || '' });
-      else warnings.push('تصویر وب شماره ' + (index + 1) + ' از منبع معتبر دریافت نشد و از تحلیل کنار گذاشته شد.');
+      const dataUrl = await resolveDecorImageInput(reference, db);
+      if (!dataUrl) {
+        warnings.push('تصویر وب شماره ' + (index + 1) + ' از منبع معتبر دریافت نشد و از تحلیل کنار گذاشته شد.');
+        return null;
+      }
+      return { imageNumber: index + 1, imageReference: reference, dataUrl,
+        sourceUrl: imageMetadata[index]?.sourceUrl || '',
+        sourceDescription: imageMetadata[index]?.description || '',
+        seasonLabel: imageMetadata[index]?.seasonLabel || '' };
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       warnings.push(/timeout|abort/i.test(message)
         ? 'دریافت تصویر وب شماره ' + (index + 1) + ' در مهلت مقرر کامل نشد.'
         : 'دریافت تصویر وب شماره ' + (index + 1) + ' ناموفق بود.');
+      return null;
     }
-  }
+  }));
+  const resolved = resolvedResults.filter((item): item is NonNullable<typeof item> => !!item);
   if (!resolved.length) return { analyses, warnings: [...new Set(warnings)], provider: visionProvider, usage, modelCalls };
 
   for (let offset = 0; offset < resolved.length; offset += 3) {
