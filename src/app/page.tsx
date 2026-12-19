@@ -5677,7 +5677,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             { id: 'cultural', pattern: /cultural|culture|arts?|music|history|فرهنگی|هنری/ },
             { id: 'relationships', pattern: /relationship|dating|family|روابط|خانوادگی/ },
           ];
-          const inferred = categoryRules.filter((rule) => rule.pattern.test(categoryEvidence));
+          const primaryCategoryEvidence = normalizeCategoryEvidence([
+            info.format,
+            importFacts.wikipediaFormat,
+            importFacts.tvmazeType,
+            importFacts.wikipediaType,
+          ].filter(Boolean).join(' '));
+          const primaryInferred = categoryRules.filter((rule) => rule.pattern.test(primaryCategoryEvidence));
+          const inferred = primaryInferred.length === 1
+            ? primaryInferred
+            : categoryRules.filter((rule) => rule.pattern.test(categoryEvidence));
           if (inferred.length === 1) {
             const matchedGenre = genres.find((genre: any) => {
               if (genre?.legacyOnly || genre?.id === 'decor') return false;
