@@ -88,7 +88,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
   if (!cleanQuery) return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
-  const cacheKey = await hashQuery(cleanQuery);
+  const cacheKey = await hashQuery('tavily-only::' + cleanQuery);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
     try { const value = JSON.parse(cached.response_json) as ResearchSearchResult; return { ...value, cached: true, configuredProviders: Array.isArray(value.configuredProviders) ? value.configuredProviders : (value.provider === 'tavily' ? ['tavily'] : []), providerErrors: Array.isArray(value.providerErrors) ? value.providerErrors : [] }; }
