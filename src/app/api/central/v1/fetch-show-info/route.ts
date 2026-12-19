@@ -5,6 +5,7 @@ import { fixZwnj } from '@/lib/persian-text';
 import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
+import { searchResearchSources } from '@/lib/research-provider-orchestrator';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -802,7 +803,7 @@ function isLowTrustDecorSourceHost(hostname: string): boolean {
  * Independent web-first decor research. This is a temporary analysis payload:
  * it never writes to the programme record or the user's decor gallery.
  */
-async function fetchDecorWebResearch(title: string, context: Record<string, any> = {}): Promise<{
+async function fetchDecorWebResearch(title: string, context: Record<string, any> = {}, db?: any): Promise<{
   seasonCount: number | null;
   seasons: Array<{ number: number; premiereDate: string; endDate: string; label: string }>;
   strategy: 'latest_two_seasons' | 'long_running_timeline' | 'single_season' | 'season_count_unverified';
@@ -817,6 +818,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
     publisherPagesAccepted: number; rejectedLowTrust: number; rejectedFetch: number;
     rejectedTitleMismatch: number; rejectedNoDecorContext: number;
     imageCandidates?: number; imageSearchStatus?: string;
+    researchProvider?: string; researchCacheHit?: boolean; researchFallbackUsed?: boolean; researchQuotaBlocked?: string[];
   };
 }> {
   const cleanTitle = cleanQuery(title);
@@ -836,6 +838,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
       duckDuckGoResponses: 0, duckDuckGoCandidates: 0, publisherPagesInspected: 0,
       publisherPagesAccepted: 0, rejectedLowTrust: 0, rejectedFetch: 0,
       rejectedTitleMismatch: 0, rejectedNoDecorContext: 0,
+      researchProvider: 'none', researchCacheHit: false, researchFallbackUsed: false, researchQuotaBlocked: [],
     },
   };
   if (!cleanTitle) return result;
@@ -924,7 +927,27 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   const queries = result.searchTerms.slice(0, 5);
 
   const rssItems: Array<{ title: string; url: string; snippet: string }> = [];
-  await Promise.all(queries.map(async query => {
+  // Paid search is quota-aware and shared through D1: one Tavily request is
+  // preferred; Serper is reserved for failed/weak Tavily results. Public
+  // no-key sources below are only contacted when paid results are insufficient.
+  if (db) {
+    try {
+      const providerSearch = await searchResearchSources(db, queries[0] || cleanTitle);
+      result.diagnostics.researchProvider = providerSearch.provider;
+      result.diagnostics.researchCacheHit = providerSearch.cached;
+      result.diagnostics.researchFallbackUsed = providerSearch.fallbackUsed;
+      result.diagnostics.researchQuotaBlocked = providerSearch.quotaBlocked;
+      for (const item of providerSearch.items) {
+        if (!matchesTitle(item.title + ' ' + item.snippet) || !/^https:\/\//i.test(item.url)) continue;
+        if (!rssItems.some(existing => existing.url === item.url)) {
+          rssItems.push({ title: item.title, url: item.url, snippet: item.snippet });
+        }
+      }
+    } catch (error) {
+      console.warn('[fetch-show-info] paid research provider unavailable; using public fallbacks', String(error).slice(0, 160));
+    }
+  }
+  if (rssItems.length < 3) await Promise.all(queries.map(async query => {
     try {
       const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(query);
       const response = await fetch(endpoint, {
@@ -2570,7 +2593,7 @@ export async function POST(request: NextRequest) {
         // text sources arrive, inspect their pages for original studio images
         // only if the first image pass did not fill the six-image target.
         const [researchResult, initialDecor] = await Promise.all([
-          fetchDecorWebResearch(decorTitle, decorSearchContext),
+          fetchDecorWebResearch(decorTitle, decorSearchContext, db),
           fetchDecorImage(decorTitle, imdbId, {
             ...decorSearchContext,
             fastMode: true,

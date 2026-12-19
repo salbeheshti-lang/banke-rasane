@@ -1,0 +1,153 @@
+import { getCloudflareContext } from '@opennextjs/cloudflare';
+
+type ResearchDatabase = { prepare: (sql: string) => any };
+export type ResearchSearchItem = { title: string; url: string; snippet: string; provider: string };
+export type ResearchSearchResult = {
+  items: ResearchSearchItem[];
+  provider: string;
+  cached: boolean;
+  fallbackUsed: boolean;
+  quotaBlocked: string[];
+};
+
+const CACHE_TTL_SECONDS = 6 * 60 * 60;
+const PROVIDER_LIMITS: Record<string, number> = { tavily: 100, serper: 40 };
+
+function getResearchEnv(): Record<string, unknown> {
+  let cloudflareEnv: Record<string, unknown> = {};
+  try { cloudflareEnv = getCloudflareContext().env as Record<string, unknown>; } catch { /* local Node runtime */ }
+  return { ...cloudflareEnv, ...process.env };
+}
+
+function readKey(env: Record<string, unknown>, names: string[]): string {
+  for (const name of names) {
+    const value = env[name];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+async function hashQuery(query: string): Promise<string> {
+  const bytes = new TextEncoder().encode(query.toLocaleLowerCase().replace(/\s+/g, ' ').trim());
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function ensureResearchTables(db: ResearchDatabase): Promise<void> {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS research_provider_cache (
+    cache_key TEXT PRIMARY KEY,
+    response_json TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`).run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS research_provider_usage (
+    provider TEXT NOT NULL,
+    usage_day TEXT NOT NULL,
+    request_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(provider, usage_day)
+  )`).run();
+}
+
+async function reserveDailyCall(db: ResearchDatabase, provider: string, now: number): Promise<boolean> {
+  const day = new Date(now * 1000).toISOString().slice(0, 10);
+  const limit = PROVIDER_LIMITS[provider] || 0;
+  const row = await db.prepare(`INSERT INTO research_provider_usage (provider, usage_day, request_count)
+    VALUES (?, ?, 1)
+    ON CONFLICT(provider, usage_day) DO UPDATE SET request_count = request_count + 1
+    WHERE request_count < ?
+    RETURNING request_count`).bind(provider, day, limit).first();
+  return !!row;
+}
+
+async function callTavily(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
+  const response = await fetch('https://api.tavily.com/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ api_key: apiKey, query, topic: 'general', search_depth: 'basic', max_results: 8, include_answer: false, include_raw_content: false }),
+    signal: AbortSignal.timeout(9000),
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('TAVILY_HTTP_' + response.status);
+  const payload = await response.json() as any;
+  return (Array.isArray(payload?.results) ? payload.results : []).flatMap((item: any) => {
+    const url = String(item?.url || '').trim();
+    const title = String(item?.title || '').trim();
+    if (!/^https:\/\//i.test(url) || !title) return [];
+    return [{ title, url, snippet: String(item?.content || '').slice(0, 1800), provider: 'tavily' }];
+  });
+}
+
+async function callSerper(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
+  const response = await fetch('https://google.serper.dev/search', {
+    method: 'POST',
+    headers: { 'X-API-KEY': apiKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ q: query, num: 8, gl: 'us', hl: 'en' }),
+    signal: AbortSignal.timeout(9000),
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('SERPER_HTTP_' + response.status);
+  const payload = await response.json() as any;
+  return (Array.isArray(payload?.organic) ? payload.organic : []).flatMap((item: any) => {
+    const url = String(item?.link || '').trim();
+    const title = String(item?.title || '').trim();
+    if (!/^https:\/\//i.test(url) || !title) return [];
+    return [{ title, url, snippet: String(item?.snippet || '').slice(0, 1800), provider: 'serper' }];
+  });
+}
+
+/**
+ * One paid search call per lookup by default: Tavily is primary; Serper is only
+ * attempted when Tavily fails or returns too few usable results. D1 cache and
+ * atomic daily counters are shared across Worker isolates and app instances.
+ */
+export async function searchResearchSources(db: ResearchDatabase, query: string): Promise<ResearchSearchResult> {
+  const cleanQuery = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 420);
+  if (!cleanQuery) return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [] };
+  await ensureResearchTables(db);
+  const now = Math.floor(Date.now() / 1000);
+  const cacheKey = await hashQuery(cleanQuery);
+  const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
+    .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
+  if (cached?.response_json && Number(cached.expires_at || 0) > now) {
+    try {
+      const value = JSON.parse(cached.response_json) as ResearchSearchResult;
+      return { ...value, cached: true };
+    } catch { /* discard malformed cache row */ }
+  }
+
+  const env = getResearchEnv();
+  const tavilyKey = readKey(env, ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
+  const serperKey = readKey(env, ['SERPER_API_KEY', 'SERPER_SEARCH_API_KEY']);
+  const quotaBlocked: string[] = [];
+  let items: ResearchSearchItem[] = [];
+  let provider = 'none';
+  let fallbackUsed = false;
+
+  if (tavilyKey) {
+    if (await reserveDailyCall(db, 'tavily', now)) {
+      try { items = await callTavily(tavilyKey, cleanQuery); provider = 'tavily'; }
+      catch (error) { console.warn('[research-search] Tavily unavailable', String(error).slice(0, 140)); }
+    } else quotaBlocked.push('tavily');
+  }
+
+  if (items.length < 3 && serperKey) {
+    if (await reserveDailyCall(db, 'serper', now)) {
+      fallbackUsed = provider !== 'none';
+      try {
+        const fallbackItems = await callSerper(serperKey, cleanQuery);
+        if (fallbackItems.length > items.length) items = fallbackItems;
+        provider = items.length ? (fallbackUsed ? 'tavily+serper-fallback' : 'serper') : provider;
+      } catch (error) { console.warn('[research-search] Serper fallback unavailable', String(error).slice(0, 140)); }
+    } else quotaBlocked.push('serper');
+  }
+
+  const result: ResearchSearchResult = { items: items.slice(0, 12), provider, cached: false, fallbackUsed, quotaBlocked };
+  if (provider !== 'none' || items.length > 0) {
+    await db.prepare(`INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json,
+        expires_at = excluded.expires_at, created_at = excluded.created_at`)
+      .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
+  }
+  return result;
+}
