@@ -1794,7 +1794,7 @@ function applyProgramStructure(info: Record<string, any>): void {
     tvmazeGenres: evidence.tvmazeGenres,
     wikipediaType: evidence.wikipediaType,
     wikipediaFormat: [evidence.wikipediaFormat, evidence.wikipediaFormatSection].filter(Boolean).join(' '),
-    wikidataDescription: [evidence.wikidataDescription, evidence.wikipediaExtract].filter(Boolean).join(' '),
+    wikidataDescription: evidence.wikidataDescription,
   });
   // This is the broad programme form, never the archive's user-defined category.
   if (structure) {
