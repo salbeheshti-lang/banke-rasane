@@ -8,6 +8,8 @@ import { presignB2 } from '@/lib/central-b2';
 export const runtime = 'nodejs';
 
 const VISION_MODEL = '@cf/moondream/moondream3.1-9B-A2B';
+const MOONDREAM_FALLBACK_PROVIDER = 'moondream-workers-ai';
+const MISTRAL_FALLBACK_PROVIDER = 'mistral-workers-ai';
 const WORKERS_AI_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b';
 const WORKERS_AI_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
@@ -106,26 +108,29 @@ async function analyzeDecorImages(
   imageRefs: string[],
   programName: string,
   referenceSources: Array<{ type?: string; topic?: string; title?: string; url?: string; text?: string; sourceClass?: string; evidenceNote?: string }>,
+  providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai',
 ): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' | 'externally-documented' }>; warnings: string[]; provider: string }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
   const analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'gallery-visual' | 'externally-documented' }> = [];
   const warnings: string[] = [];
   if (!refs.length) return { analyses, warnings, provider: 'none' };
 
-  let visionProvider: 'deepseek' | 'workers-ai' | 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai' = 'deepseek';
+  let visionProvider: 'deepseek' | 'workers-ai' | 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' = 'qwen-workers-ai';
   let savedVisionSettings: Record<string, any> = {};
   try {
     const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
     savedVisionSettings = row?.setting_json ? JSON.parse(row.setting_json) : {};
-    if (['deepseek', 'workers-ai', 'gemini', 'openai', 'qwen', 'qwen-workers-ai'].includes(savedVisionSettings?.visionProvider)) visionProvider = savedVisionSettings.visionProvider;
+    const configuredProvider = savedVisionSettings?.decorProvider || savedVisionSettings?.visionProvider || 'qwen-workers-ai';
+    if (['deepseek', 'workers-ai', 'gemini', 'openai', 'qwen', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(configuredProvider)) visionProvider = configuredProvider;
+    if (providerOverride) visionProvider = providerOverride;
   } catch { /* DeepSeek Vision remains the safe default */ }
 
-  const workersAI = visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai' ? getWorkersAI() : null;
-  if ((visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai') && !workersAI) {
+  const workersAI = ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) ? getWorkersAI() : null;
+  if (['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) && !workersAI) {
     return { analyses, warnings: ['اتصال Cloudflare Workers AI برای تحلیل تصویری در دسترس نیست؛ Binding با نام AI باید فعال باشد.'], provider: visionProvider };
   }
-  const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey() : visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai' ? '' : await getAiProviderKey(db, visionProvider);
-  if (visionProvider !== 'workers-ai' && visionProvider !== 'qwen-workers-ai' && !apiKey) {
+  const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey() : ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) ? '' : await getAiProviderKey(db, visionProvider);
+  if (!['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) && !apiKey) {
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
     return { analyses, warnings: ['کلید API موتور تصویری ' + providerName + ' در تنظیمات ذخیره نشده است؛ تحلیل تصویر انجام نشد.'], provider: visionProvider };
   }
@@ -191,7 +196,7 @@ async function analyzeDecorImages(
     }
     try {
       let parsed: any;
-      if (visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai') {
+      if (['workers-ai', 'qwen-workers-ai', 'mistral-workers-ai'].includes(visionProvider)) {
         if (!workersAI) throw new Error('WORKERS_AI_VISION_UNAVAILABLE');
         const workerContent = content.map(part => part.type === 'image_url'
           ? { type: 'image_url', image_url: { url: part.image_url.url } }
