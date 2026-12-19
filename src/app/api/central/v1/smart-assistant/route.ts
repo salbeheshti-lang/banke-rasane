@@ -299,12 +299,12 @@ export async function POST(request: NextRequest) {
   if (!user) {
     return NextResponse.json({ error: 'احراز هویت لازم است' }, { status: 401 });
   }
-  // Deprecated: central Smart Assistant used to inspect programme metadata and operational capacity.
-  // All active AI assistance must use the decor-only, empty-field-gated program-analysis route.
-  return NextResponse.json({ error: 'این مسیر قدیمی غیرفعال است؛ دستیار فعلی فقط از مسیر تحلیل دکور استفاده می‌کند.' }, { status: 410 });
   if (!hasCentralPermission(user, 'add_shows') && !hasCentralPermission(user, 'edit_shows')) {
     return NextResponse.json({ error: 'برای بررسی هوشمند اطلاعات مجوز افزودن یا ویرایش برنامه لازم است' }, { status: 403 });
   }
+  // Deprecated: central Smart Assistant used to inspect programme metadata and operational capacity.
+  // All active AI assistance must use the decor-only, empty-field-gated program-analysis route.
+  return NextResponse.json({ error: 'این مسیر قدیمی غیرفعال است؛ دستیار فعلی فقط از مسیر تحلیل دکور استفاده می‌کند.' }, { status: 410 });
 
   const now = Math.floor(Date.now() / 1000);
   const windowStart = Math.floor(now / 60) * 60;
