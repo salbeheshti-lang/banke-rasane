@@ -137,7 +137,7 @@ assert.doesNotMatch(analysis, /hasEpisodeSampleEvidence|episodeSampleCount|opera
 assert.doesNotMatch(analysis, /source\?\.topic === 'decor'|research\.sources|sourceInfo\.facts/, 'no programme text or research-source context enters the visual decor analysis model');
 assert.match(analysis, /classification === 'decor' && result\?\.confidence === 'high' && description\.length >= 45/, 'a clear high-confidence decor image in the programme gallery is accepted without requiring an external source match');
 assert.match(analysis, /evidenceOrigin = 'gallery-visual' as const/, 'all accepted decor evidence comes directly from inspected gallery pixels');
-assert.match(analysis, /تعلق تصویر به برنامه مستقلاً تأیید نشده است/, 'gallery-only visual evidence is explicitly labelled as not independently attributed');
+assert.match(analysis, /تعلق به برنامه مستقلاً تأیید نشده است/, 'gallery-only visual evidence is explicitly labelled as not independently attributed');
 assert.match(analysis, /classification را به‌ترتیب event\/person\/poster\/unknown قرار بده/, 'non-decor event, person and poster images remain excluded');
 assert.match(analysis, /acceptedImageNumbers\.has\(value\)/, 'proposed image references must use accepted image numbers even when earlier images were rejected');
 assert.match(analysis, /تصویر گالری؛ ویژگی‌های بصری تحلیل شده‌اند اما تعلق به برنامه مستقلاً تأیید نشده است/, 'the final report displays the provenance limitation beside gallery-only image evidence');
