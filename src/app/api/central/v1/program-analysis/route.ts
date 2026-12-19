@@ -930,32 +930,6 @@ export async function POST(request: NextRequest) {
         return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.25;
       });
     };
-    const explicitFormatLine = /^(?:format|programme format|program format|episode structure|قالب برنامه|فرمت برنامه|ساختار قسمت)\s*:/im;
-    const explicitStructureDescription = /(?:episode|programme|program|قسمت|برنامه)\s+(?:is structured around|is divided into|consists of|follows a recurring sequence)|(?:recurring|regular|weekly)\s+(?:segments?|features?|items?)|(?:segments?|features?)\s+(?:include|included|such as)|(?:ترتیب|روند اجرای|ساختار قسمت|بخش‌های ثابت|بخش‌های تکرارشونده|آیتم‌های ثابت|مراحل اجرای)\s*(?:برنامه|قسمت|آن)?/i;
-    const formatSourceEvidence = researchSources.some((source: any) =>
-      (source.topic === 'format' || /catalogue|wikipedia|international_page_reader|international_page_metadata|tvmaze|omdb_title_metadata/i.test(source.type)) &&
-      (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
-    );
-    const formatEvidenceSources = researchSources.filter((source: any) =>
-      (source.topic === 'format' || /catalogue|wikipedia|international_page_reader|international_page_metadata|tvmaze|omdb_title_metadata|official_programme_page|official_broadcaster_page/i.test(source.type)) &&
-      (explicitFormatLine.test(source.text) || explicitStructureDescription.test(source.text))
-    );
-    const operationalCapacitySources = researchSources.filter((source: any) =>
-      /capacity|seating capacity|maximum occupancy|number of seats|audience seats|تعداد صندلی|ظرفیت سالن|گنجایش/i.test(source.text)
-    );
-    const explicitSegmentLine = /^(?:segments?|recurring segments?|segment order|episode structure|programme structure|program structure|بخش‌های ثابت|بخش‌های تکرارشونده|ترتیب آیتم‌ها)\s*:/im;
-    const episodeSampleSource = researchSources.find((source: any) => source.type === 'tvmaze_episode_sample');
-    const episodeSampleCount = Number(episodeSampleSource?.text.match(/Episodes in sample:\s*(\d+)/i)?.[1] || 0);
-    const episodeSampleSeasonCount = Number(episodeSampleSource?.text.match(/Seasons represented in sample:\s*(\d+)/i)?.[1] || 0);
-    const hasEpisodeSampleEvidence = episodeSampleCount >= 6 && episodeSampleSeasonCount >= 2;
-    const hasEpisodeStructureEvidence = hasEpisodeSampleEvidence || researchSources.some((source: any) =>
-      (source.topic === 'format' || ['catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata', 'tv_catalogue', 'official_programme_page', 'official_broadcaster_page'].includes(source.type)) &&
-      (explicitStructureDescription.test(source.text) || explicitSegmentLine.test(source.text))
-    ) || explicitStructureDescription.test(researchFactText);
-    // A form value or "Format: Talk Show" supports only a broad format label,
-    // never a recurring segment list, episode sequence, duration, or comparison.
-    const hasFormatEvidence = !!safeText(current.format, 1600) || formatSourceEvidence || hasEpisodeSampleEvidence ||
-      explicitStructureDescription.test(safeText(current.descriptionFa, 1600) + ' ' + safeText(current.summary, 1600) + ' ' + researchFactText);
     const sourceValues = [
       ...Object.values(currentFields).map((field: any) => String(field.value || '')),
       ...researchSources.map((source: any) => source.text),
@@ -1225,7 +1199,6 @@ export async function POST(request: NextRequest) {
           if (!canonicalCategory) return [];
           proposedValue = canonicalCategory;
         }
-        if (proposal.field === 'format' && !sourceUrls.some((url: string) => formatEvidenceSources.some((source: any) => source.url === url))) return [];
         if (isDecorProposal) {
           // A populated archive value is never replaced by an AI proposal.
           if (safeText(current[proposal.field], 1600)) return [];
@@ -1249,7 +1222,6 @@ export async function POST(request: NextRequest) {
           if (inspirationBacked && !['style', 'colors', 'materials', 'elements', 'lighting', 'decorSummary'].includes(proposal.field)) return [];
           if (!imageBacked && !textBacked) return [];
         }
-        if (proposal.field === 'operationalCapacity' && !sourceUrls.some((url: string) => operationalCapacitySources.some((source: any) => source.url === url))) return [];
         const finalConfidence = isDecorProposal && inspirationBacked ? 'low' : confidence;
         const finalEvidence = isDecorProposal && inspirationBacked ? 'برداشت الهام‌محور از منبع ثانویه؛ تأیید مستقل دکور واقعی برنامه نیست. ' + evidence : evidence;
         const finalRationale = isDecorProposal && inspirationBacked ? rationale + ' این پیشنهاد صرفاً الهام‌محور است و نباید به‌عنوان واقعیت قطعی دکور ثبت شود.' : rationale;
@@ -1258,11 +1230,10 @@ export async function POST(request: NextRequest) {
     // Decor-only endpoint: programme metadata proposals are intentionally excluded; no programme fields are analysed or suggested.
     // Keep the established narrative report; synthetic per-field rows obscured the actual analysis.
     const fieldReviews: any[] = [];
-    const cleanNarrative = (value: unknown, limit: number, options: { requireDecor?: boolean; requireFormat?: boolean } = {}) => {
+    const cleanNarrative = (value: unknown, limit: number, options: { requireDecor?: boolean } = {}) => {
       const text = sanitizeNarrative(value, limit);
       if (!text || copiesSourceText(text, sourceValues)) return '';
       if (options.requireDecor && !hasDecorEvidence) return '';
-      if (options.requireFormat && !hasFormatEvidence) return '';
       if (hasUnsupportedDecorClaim(text) && !hasVisualDecorSupport(text) && !hasDecorTextSupport(text)) return '';
       return text;
     };
@@ -1275,16 +1246,6 @@ export async function POST(request: NextRequest) {
     const overview = '';
     const identityAssessment = '';
     const modelFormatAssessment = '';
-    const registeredFormatValue = safeText(current.format, 500);
-    const formatSnapshot = registeredFormatValue
-      ? 'مقدار ثبت‌شده در فرم برای فرمت برنامه: «' + registeredFormatValue + '». این مقدار snapshot فرم است و به‌تنهایی ترتیب بخش‌ها یا ساختار تکرارشونده قسمت‌ها را ثابت نمی‌کند.'
-      : '';
-    const structureEvidenceNote = !hasEpisodeStructureEvidence
-      ? 'در منابع پژوهشی، مدرک مستقیمی برای نام بخش‌های ثابت، ترتیب آیتم‌ها یا زمان‌بندی قسمت پیدا نشد؛ این جزئیات قابل تأیید نیستند.'
-      : '';
-    const episodeSampleCaution = hasEpisodeSampleEvidence
-      ? 'تحلیل قسمت‌ها بر پایه نمونه‌ای از ' + episodeSampleCount + ' قسمت در ' + episodeSampleSeasonCount + ' فصل است؛ هر الگوی تکرارشونده فقط قرینه تحلیلی است و به‌معنای تأیید rundown یا بخش رسمی برنامه نیست.'
-      : '';
     const formatAssessment = '';
     const coherenceAssessment = '';
     const modelProductionAssessment = sanitizeVisualDecorNarrative(removeContradictedDecorAbsenceClaims(
