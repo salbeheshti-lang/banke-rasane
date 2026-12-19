@@ -11494,7 +11494,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
     <div className="space-y-5">
       <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
         <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مستقل موتورهای هوش مصنوعی</div>
-        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>موتور متن انتخاب‌شده برای دستیار هوشمند و تحلیل برنامه استفاده می‌شود. Qwen 3.8 روی Cloudflare هم برای تحلیل متنی و هم برای تحلیل تصویری دکور قابل انتخاب است و کلید جداگانه Qwen یا حساب Alibaba نمی‌خواهد؛ سهمیه رایگان Workers AI روزانه محدود است. کلیدهای Gemini و OpenAI رمزنگاری‌شده در سرور ذخیره می‌شوند و همچنان قابل استفاده‌اند. موتور بینایی دکور تنظیم جداگانه دارد.</p>
+        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>موتور متن انتخاب‌شده برای دستیار هوشمند و تحلیل برنامه استفاده می‌شود. Qwen 3.8 روی Cloudflare هم برای تحلیل متنی و هم برای تحلیل تصویری دکور قابل انتخاب است و کلید جداگانه Qwen یا حساب Alibaba نمی‌خواهد؛ سهمیه رایگان Workers AI روزانه محدود است. کلیدهای Gemini و OpenAI رمزنگاری‌شده در سرور ذخیره می‌شوند و همچنان قابل استفاده‌اند. همه مراحل تحلیل دکور با مدل اصلی انتخاب‌شده انجام می‌شود.</p>
         <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>مدل اصلی تحلیل دکور (تمام مراحل با همین مدل)</label>
         <select value={visionProvider} onChange={(event) => { const provider = event.target.value as 'gemini' | 'openai' | 'qwen-workers-ai'; setVisionProvider(provider); setTextProvider(provider); }} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
           <option value="qwen-workers-ai">Qwen 3.8 27B — Cloudflare (بدون کلید جداگانه)</option>
@@ -11502,6 +11502,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
           <option value="openai">OpenAI GPT</option>
         </select>
         <p className="text-xs mt-2" style={{ color: 'rgba(240,253,244,0.72)' }}>تشخیص تصویر، بررسی دکور و ساخت پیشنهاد فیلدهای خالی همگی با همین مدل انجام می‌شوند؛ مدل‌ها هم‌زمان اجرا نمی‌شوند.</p>
+        {visionProvider === 'qwen-workers-ai' ? <div className="mt-2"><button type="button" onClick={() => void testProvider('qwen-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2 text-xs" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش مدل اصلی Qwen</button></div> : null}
         {textProvider === 'gemini' || visionProvider === 'gemini' ? (
           <div className="mt-4 space-y-2">
             <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API گوگل Gemini</label>
