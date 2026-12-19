@@ -602,30 +602,62 @@ export async function POST(request: NextRequest) {
         { headers: { 'Cache-Control': 'no-store, private' } });
     }
     const rawCurrent = body?.current && typeof body.current === 'object' ? body.current : {};
+    const webImages = Array.isArray(rawCurrent.webImages)
+      ? rawCurrent.webImages.slice(0, MAX_DECOR_ANALYSIS_IMAGES).flatMap((item: any) => {
+          if (!item || typeof item !== 'object') return [];
+          const url = safeText(item.url, 2000);
+          const sourceUrl = safeText(item.sourceUrl, 2000);
+          try {
+            const imageUrl = new URL(url);
+            const pageUrl = new URL(sourceUrl);
+            if (imageUrl.protocol !== 'https:' || pageUrl.protocol !== 'https:' ||
+                isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(pageUrl.hostname)) return [];
+          } catch { return []; }
+          return [{ url, sourceUrl, description: safeText(item.description, 1200), seasonLabel: safeText(item.seasonLabel, 80) }];
+        })
+      : [];
+    const rawResearch = rawCurrent.webResearch && typeof rawCurrent.webResearch === 'object' ? rawCurrent.webResearch : {};
+    const webResearchSources = Array.isArray(rawResearch.sources)
+      ? rawResearch.sources.slice(0, 8).flatMap((item: any) => {
+          if (!item || typeof item !== 'object') return [];
+          const url = safeText(item.url, 2000);
+          try {
+            const parsedUrl = new URL(url);
+            if (parsedUrl.protocol !== 'https:' || isPrivateOrReservedHost(parsedUrl.hostname)) return [];
+          } catch { return []; }
+          return [{ title: safeText(item.title, 260), url, excerpt: safeText(item.excerpt, 1600),
+            sourceType: safeText(item.sourceType, 60), seasonLabel: safeText(item.seasonLabel, 80) }];
+        })
+      : [];
+    const seasonPlan = {
+      seasonCount: Number.isSafeInteger(Number(rawResearch.seasonCount)) ? Number(rawResearch.seasonCount) : null,
+      strategy: ['latest_two_seasons', 'long_running_timeline', 'single_season', 'season_count_unverified'].includes(rawResearch.strategy)
+        ? String(rawResearch.strategy) : 'season_count_unverified',
+      analyzedSeasons: Array.isArray(rawResearch.analyzedSeasons) ? rawResearch.analyzedSeasons.slice(0, 3).map((v: unknown) => safeText(v, 80)).filter(Boolean) : [],
+      trendSeasons: Array.isArray(rawResearch.trendSeasons) ? rawResearch.trendSeasons.slice(0, 5).map((v: unknown) => safeText(v, 80)).filter(Boolean) : [],
+      seasons: Array.isArray(rawResearch.seasons) ? rawResearch.seasons.slice(0, 40).map((v: any) => ({
+        number: Number(v?.number), premiereDate: safeText(v?.premiereDate, 20), endDate: safeText(v?.endDate, 20), label: safeText(v?.label, 80),
+      })).filter((v: any) => Number.isSafeInteger(v.number) && v.number > 0) : [],
+    };
     const current: Record<string, any> = {
       name: safeText(rawCurrent.name, 240),
-      decorImageRefs: Array.isArray(rawCurrent.decorImageRefs) ? rawCurrent.decorImageRefs.filter((value: unknown) => typeof value === 'string').slice(0, MAX_DECOR_ANALYSIS_IMAGES) : [],
+      webImages,
+      webResearchSources,
+      seasonPlan,
       ...Object.fromEntries(DECOR_FIELDS.map((field) => [field, safeText(rawCurrent[field], 1600)])),
     };
-    const decorImageRefs = Array.isArray(current.decorImageRefs)
-      ? current.decorImageRefs.filter((value: unknown): value is string => typeof value === 'string' && !!value.trim()).slice(0, MAX_DECOR_ANALYSIS_IMAGES)
-      : [];
+    // Gallery references are intentionally not read or used by this endpoint.
+    const decorImageRefs = webImages.map((item: any) => item.url);
     // Preserve every populated decor text field for review, even when the
     // rule-based plausibility filter keeps it out of the trusted field set.
     const submittedDecorFields = Object.fromEntries(DECOR_FIELDS
       .filter(key => safeText(current[key], 1600))
       .map(key => [key, safeText(current[key], 1600)]));
-    if (decorImageRefs.length === 0) {
-      return NextResponse.json({ error: 'برای تحلیل دکور، دست‌کم یک تصویر معتبر از گالری دکور لازم است.' }, { status: 422 });
+    if (decorImageRefs.length === 0 && webResearchSources.length === 0) {
+      return NextResponse.json({ error: 'برای تحلیل وب‌محور، منبع معتبر یا تصویر دکور مرتبط با برنامه در وب پیدا نشد؛ فیلدها بدون تغییر ماندند.' }, { status: 422 });
     }
-    // A decor claim needs an inspected, title-matched page from a decor-focused
-    // research query AND explicit studio/set-design language. Search snippets,
-    // episode descriptions, posters and generic uses of the word "set" are leads,
-    // not evidence of this programme's physical studio.
-    // Documentary decor evidence includes title-matched pages describing actual
-    // programme environments and filming locations, not only studio/set design.
-    // The model may analyse documented spaces and their function, but cannot infer
-    // unseen colours, furniture, materials or dimensions from a programme synopsis.
+    // Web evidence is the sole source. Text pages establish identity, season and explicit documented facts;
+    // accepted web images support visible visual characteristics. Gallery references are intentionally ignored.
     const decorEvidenceTextPattern = /\b(?:television studio|broadcast studio|filming studio|studio set|studio audience|studio interior|studio design|set design|stage design|stage layout|audience seating|filmed in a studio|recorded in a studio|filming location|production location|real estate office|office interior|workplace|office|property|properties|house|houses|home|homes|apartment|apartments|interior|interiors|architecture|restaurant|kitchen|hotel|store|shop|warehouse|factory|courtroom|classroom|hospital)\b|دکور استودیو|استودیوی برنامه|استودیوی تلویزیونی|طراحی صحنه|چیدمان استودیو|صحنه برنامه|جایگاه تماشاگران|محل ضبط برنامه|محل فیلمبرداری|لوکیشن ضبط|دفتر کار|دفتر املاک|املاک|ملک|خانه|منزل|آپارتمان|فضای داخلی|معماری|محیط کار|رستوران|آشپزخانه|هتل|فروشگاه|کارگاه|کارخانه|دادگاه|کلاس درس|بیمارستان/i;
     // Documentary text can identify the programme, but it is never evidence
     // for physical decor features. Every decor field must be traceable to an
