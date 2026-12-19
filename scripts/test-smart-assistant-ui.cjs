@@ -7,12 +7,20 @@ const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'page.tsx'
 const programAnalysis = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'program-analysis', 'route.ts'), 'utf8');
 const aiSettings = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'settings', 'ai', 'route.ts'), 'utf8');
 const fetchShowInfo = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'fetch-show-info', 'route.ts'), 'utf8');
+const smartAssistantRoute = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'smart-assistant', 'route.ts'), 'utf8');
 
 const handlerStart = page.indexOf('const handleProgramAnalysis = async () => {');
 const handlerEnd = page.indexOf('const goToProgramAnalysisSection', handlerStart);
 const handler = page.slice(handlerStart, handlerEnd);
+const smartAssistantStart = page.indexOf('const handleSmartAssistant = async () => {');
+const smartAssistantEnd = page.indexOf('const handleProgramAnalysis = async () => {', smartAssistantStart);
+const smartAssistant = page.slice(smartAssistantStart, smartAssistantEnd);
 
-assert.doesNotMatch(page, /handleSmartAssistant|smartAssistantPreview|smartAssistantLoading|applySmartAssistantSuggestions/, 'the Add/Edit UI exposes one explicit analysis action');
+assert.ok(smartAssistantStart >= 0 && smartAssistantEnd > smartAssistantStart, 'the programme-wide Smart Assistant handler must exist separately from decor analysis');
+assert.ok(page.includes('onClick={handleSmartAssistant}') && page.includes('smartAssistantPreview') && page.includes('applySmartAssistantSuggestions') && page.includes('دستیار پژوهشی و پیشنهاد اصلاح'), 'the Add/Edit UI exposes a reviewable programme-wide Smart Assistant action');
+assert.ok(smartAssistant.includes('/api/central/v1/smart-assistant') && smartAssistant.includes('sourceInfo') && smartAssistant.includes('category: form.category') && smartAssistant.includes('format: form.format'), 'the Smart Assistant sends programme-wide current fields and source evidence to the central analysis endpoint');
+assert.ok(smartAssistant.includes('descriptionFa') && smartAssistant.includes('operationalCapacity') && smartAssistant.includes('materials') && smartAssistant.includes('colors'), 'the Smart Assistant checks all core programme and decor fields');
+assert.ok(smartAssistantRoute.includes('authenticateCentralRequest') && smartAssistantRoute.includes('archiveCategories') && smartAssistantRoute.includes('ALLOWED_FIELDS') && !smartAssistantRoute.includes('status: 410'), 'the central Smart Assistant route is active, permission-gated and validates archive categories');
 assert.ok(page.includes('onClick={handleProgramAnalysis}'), 'the decor analysis button invokes the unified analysis handler');
 assert.ok(page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور'), 'the action and preview are clearly labelled as decor-only');
 assert.ok(handler.includes('decor-web-only-season-aware-v1'), 'the cache version invalidates all older gallery-based analysis results');
@@ -43,4 +51,4 @@ assert.ok(!programAnalysis.includes('structuredMetadataProposals') && programAna
 assert.ok(aiSettings.includes("'qwen-workers-ai'"), 'Qwen remains an available centrally configured provider');
 assert.ok(fetchShowInfo.includes('skipDecorSearch = true') && fetchShowInfo.includes('mode === \'decorResearch\''), 'web decor research is a separate explicit request, not a hidden metadata-import task');
 assert.ok(page.includes("mode: 'decorResearch'") && page.includes('منابع وب بررسی‌شده'), 'web decor research is explicit and its sources are shown in the final report');
-process.stdout.write('PASS: Smart Assistant is web-first, season-aware, source-cited, decor-only, empty-field-only, and never rewrites programme content.\\n');
+process.stdout.write('PASS: the programme-wide Smart Assistant is explicit and reviewable; the separate decor analyser remains web-first, source-cited, decor-only and empty-field-only.\\n');
