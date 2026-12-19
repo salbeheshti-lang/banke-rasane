@@ -2284,10 +2284,10 @@ export async function POST(request: NextRequest) {
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
       failureStage = 'decor_web_research';
       const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
-      const decorResearch = await fetchDecorWebResearch(decorTitle);
+      const decorResearch = mode === 'decorResearch' ? await fetchDecorWebResearch(decorTitle) : null;
       const searchTerms = [...new Set([
         ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
-        ...decorResearch.searchTerms,
+        ...(decorResearch?.searchTerms || []),
       ])].slice(0, 8);
       const decor = await fetchDecorImage(decorTitle, imdbId, {
         ...decorSearchContext,
@@ -2298,12 +2298,22 @@ export async function POST(request: NextRequest) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
         info.decorImageDescription = decor.description;
-        info.decorImages = decor.images;
+        info.decorImages = decor.images.map((item: any) => {
+          const evidence = String(item.description || '') + ' ' + String(item.sourceUrl || '');
+          const season = (decorResearch?.seasons || []).find((entry: any) => {
+            const numberMatch = evidence.match(new RegExp('\\b(?:season|series)\\s*' + entry.number + '\\b', 'i'));
+            const year = [entry.premiereDate, entry.endDate].map((date: string) => date.match(/\\b(?:19|20)\\d{2}\\b/)?.[0]).filter(Boolean);
+            return !!numberMatch || year.some((value: string) => value && evidence.includes(value));
+          });
+          return { ...item, seasonLabel: season?.label || '' };
+        });
       } else {
         info.decorImages = [];
       }
-      info.decorResearch = decorResearch;
-      info.decorResearchMode = 'web-only';
+      if (decorResearch) {
+        info.decorResearch = decorResearch;
+        info.decorResearchMode = 'web-only';
+      }
       return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private', 'x-bankresaneh-info-resolver': 'web-decor-research-v1', 'x-request-id': requestId } });
     }
     let imdbEvidenceText = '';
