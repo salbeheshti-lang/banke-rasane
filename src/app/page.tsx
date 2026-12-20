@@ -5323,6 +5323,32 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   // The endpoint is server-side only (the SDK key never reaches the client).
   // We show a PREVIEW first — the user can review, edit, or discard before
   // the translation is applied to the form.
+  const autoTranslateDecorField = async (field: 'decorSummary' | 'decorDescription') => {
+    const original = String(form[field] || '').trim();
+    if (!original || !/[A-Za-z]/.test(original) || translating) return;
+    try {
+      const route = usesCentralApi() ? '/api/central/v1/translate' : '/api/translate';
+      const response = await fetchWithSessionRecovery(route, {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ fields: { [field]: original } }),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const data = await response.json().catch(() => ({}));
+      const translated = String(data?.translations?.[field] || '').trim();
+      if (!response.ok || !/[\u0600-\u06FF]/.test(translated) || translated === original) {
+        if (data?.serviceError || !response.ok) showToast('ترجمهٔ خودکار این متن در دسترس نبود؛ متن اصلی حفظ شد.');
+        return;
+      }
+      setForm((current) => String(current[field] || '').trim() === original
+        ? { ...current, [field]: translated }
+        : current);
+      showToast('متن دکور به فارسی تبدیل شد.');
+    } catch {
+      showToast('ترجمهٔ خودکار انجام نشد؛ متن اصلی حفظ شد.');
+    }
+  };
+
   const handleTranslate = async () => {
     setTranslating(true);
     setTranslatePreview(null);
@@ -6039,7 +6065,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const textSuggestions = sources.filter((item: any) =>
         typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
         typeof item?.excerpt === 'string' && item.excerpt.trim()
-      ).slice(0, 4);
+      ).slice(0, 8);
       const persianSuggestionCount = textSuggestions.filter((item: any) => /[\u0600-\u06FF]/.test(item.excerpt)).length;
       setDecorTextSuggestions(textSuggestions);
       const imageCandidates = Array.isArray(payload.info?.decorImages)
@@ -6932,14 +6958,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         <div className="space-y-2">
           <label className="text-sm font-bold block" style={{ color: '#f0fdf4' }}>خلاصه دکور</label>
-          <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} placeholder="خلاصهٔ مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
+          <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} onBlur={() => void autoTranslateDecorField('decorSummary')} placeholder="خلاصهٔ مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
           <label className="text-sm font-bold block pt-2" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</label>
-          <textarea value={form.decorDescription || ''} onChange={(e) => setForm({ ...form, decorDescription: e.target.value })} placeholder="گزارش مستند طراحی صحنه، ویژگی‌های دکور، روند تغییرات و جزئیات منابع..." rows={7} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.96)', color: '#17352c', direction: 'rtl', lineHeight: 1.9 }} />
+          <textarea value={form.decorDescription || ''} onChange={(e) => setForm({ ...form, decorDescription: e.target.value })} onBlur={() => void autoTranslateDecorField('decorDescription')} placeholder="گزارش مستند طراحی صحنه، ویژگی‌های دکور، روند تغییرات و جزئیات منابع..." rows={7} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.96)', color: '#17352c', direction: 'rtl', lineHeight: 1.9 }} />
           <button type="button" onClick={handleDecorTextSearch} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="mt-2 rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>
             {decorTextLoading ? '⏳ در حال دریافت و ترجمه پیشنهادها از Tavily…' : '✦ دریافت پیشنهادهای توضیحات دکور از Tavily'}
           </button>
           {decorTextSuggestions.length ? <div className="mt-3 space-y-3">
-            <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>حداکثر ۴ منبع متنی؛ موارد ترجمه‌نشده با متن اصلی مشخص‌اند و فقط موارد تأییدشده را اضافه کنید.</div>
+            <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>حداکثر ۸ منبع متنی؛ متن‌ها پیش از نمایش به فارسی ترجمه می‌شوند و فقط موارد تأییدشده را اضافه کنید.</div>
             {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
               <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{item.title || ('منبع دکور ' + (index + 1).toLocaleString('fa-IR'))}</div>
               {item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمه در دسترس نبود؛ متن اصلی منبع نمایش داده شده است.</div> : null}
