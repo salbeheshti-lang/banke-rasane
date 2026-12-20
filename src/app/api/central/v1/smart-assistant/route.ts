@@ -23,17 +23,23 @@ type ReviewStatus = 'adequate' | 'needs_update' | 'unverified' | 'missing';
  */
 function getWorkersAiErrorDetail(error: unknown): { status: number; detail: string } {
   const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
+  const message = error instanceof Error
+    ? error.message
+    : typeof value.message === 'string'
+      ? value.message
+      : (() => { try { return JSON.stringify(value); } catch { return String(error ?? ''); } })();
   return {
     status: Number(value.status ?? value.statusCode ?? value.httpStatus),
-    detail: error instanceof Error ? error.message : typeof value.message === 'string' ? value.message : String(error ?? ''),
+    detail: [message, value.code, value.errors, value.result].map((part) => typeof part === 'string' ? part : part ? JSON.stringify(part) : '').filter(Boolean).join(' '),
   };
 }
 function isWorkersAiQuotaError(error: unknown): boolean {
   const { status, detail } = getWorkersAiErrorDetail(error);
-  return status === 402 || /\bHTTP(?:\/\d(?:\.\d)?)?\s*402\b|\bstatus(?:\s+code)?\s*[:=]?\s*402\b|\b402\b|(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)\s+(?:exceeded|reached)|(?:exceeded|exhausted|reached)\s+(?:the\s+)?(?:daily|monthly)?\s*(?:neuron|credit|usage)?\s*(?:quota|limit)|(?:quota|credit|neuron).{0,40}(?:exceeded|exhausted|insufficient)/i.test(detail);
+  return status === 402 || /\\b(?:3036|4006)\\b|used up (?:your )?(?:daily )?free allocation|daily free allocation|free allocation of [\\d,]+ neurons|(?:daily|monthly)\\s+(?:neuron|credit|usage)\\s+(?:quota|limit)\\s+(?:exceeded|reached)|(?:exceeded|exhausted|reached)\\s+(?:the\\s+)?(?:daily|monthly)?\\s*(?:neuron|credit|usage)?\\s*(?:quota|limit)|(?:quota|credit|neuron).{0,40}(?:exceeded|exhausted|insufficient)/i.test(detail);
 }
 function isWorkersAiRateLimitedError(error: unknown): boolean {
   const { status, detail } = getWorkersAiErrorDetail(error);
+  if (isWorkersAiQuotaError(error)) return false;
   return status === 429 || /\bHTTP(?:\/\d(?:\.\d)?)?\s*429\b|\bstatus(?:\s+code)?\s*[:=]?\s*429\b|\b429\b|rate[- ]limit(?:ed|ing)?|too many requests/i.test(detail);
 }
 
