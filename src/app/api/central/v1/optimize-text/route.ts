@@ -25,6 +25,18 @@ function readText(result: any): string {
   return '';
 }
 
+function workersAiErrorMetadata(error: unknown) {
+  const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
+  const message = error instanceof Error ? error.message : String(value.message || error || '');
+  const match = message.match(/\\b(3036|4006|3040|5035)\\b/);
+  const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
+  return {
+    status: Number.isFinite(status) && status > 0 ? status : undefined,
+    code: typeof value.code === 'string' || typeof value.code === 'number' ? value.code : match?.[1],
+    message: message.slice(0, 360),
+  };
+}
+
 function classifyWorkersAiFailure(error: unknown): 'AI_QUOTA' | 'AI_CAPACITY' | 'AI_RATE_LIMITED' | 'AI_PLAN_REQUIRED' | 'AI_FAILED' {
   const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
   const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
@@ -71,6 +83,10 @@ async function runModel(ai: WorkersAIClient, model: string, text: string): Promi
       response_format: { type: 'json_object' },
     }) as any;
   } catch (error) {
+    console.error('[central-optimize-text] Workers AI inference rejected', {
+      model,
+      ...workersAiErrorMetadata(error),
+    });
     throw new Error(classifyWorkersAiFailure(error));
   }
   if (result?.success === false) {
@@ -147,7 +163,7 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
     const code = error instanceof Error ? error.message : '';
-    if (code === 'AI_QUOTA') return fail('سهمیهٔ رایگان Cloudflare Workers AI برابر ۱۰٬۰۰۰ Neuron در روز برای کل حساب Cloudflare است، نه فقط بانک رسانه و نه برای هر مدل به‌صورت جداگانه. این درخواست به‌دلیل رسیدن مصرف حساب به سقف روزانه رد شد؛ مدل جایگزین هم از همین سهمیه استفاده می‌کند. بازنشانی: ساعت ۰۰:۰۰ UTC. متن اصلی حفظ شد. میزان مصرف و باقی‌مانده را در داشبورد رسمی Workers AI ببینید: https://dash.cloudflare.com/?to=/:account/ai/workers-ai', 429);
+    if (code === 'AI_QUOTA') return fail('سهمیهٔ رایگان Cloudflare Workers AI برابر ۱۰٬۰۰۰ Neuron در روز برای کل حساب Cloudflare است، نه فقط بانک رسانه و نه برای هر مدل جداگانه؛ مدل جایگزین هم از همین سهمیه استفاده می‌کند. Cloudflare بازنشانی را ساعت ۰۰:۰۰ UTC اعلام کرده است؛ اگر داشبورد پس از آن ۰/۱۰٬۰۰۰ نشان می‌دهد ولی خطای سهمیه ادامه دارد، احتمال اختلاف شمارنده یا اختلال سمت Cloudflare وجود دارد. متن اصلی حفظ شد. میزان مصرف را در داشبورد رسمی ببینید: https://dash.cloudflare.com/?to=/:account/ai/workers-ai', 429);
     if (code === 'AI_CAPACITY') return fail('ظرفیت مدل Cloudflare موقتاً تکمیل است؛ این خطا به معنی اتمام سهمیه روزانه نیست. کمی بعد دوباره تلاش کنید؛ متن اصلی حفظ شد.', 503);
     if (code === 'AI_RATE_LIMITED') return fail('تعداد درخواست‌های Cloudflare در بازه کوتاه محدود شده است؛ کمی بعد دوباره تلاش کنید. متن اصلی حفظ شد.', 429);
     if (code === 'AI_PLAN_REQUIRED') return fail('مدل انتخاب‌شده در طرح رایگان Cloudflare در دسترس نیست؛ مدل جایگزین نیز پاسخ قابل استفاده نداد. متن اصلی حفظ شد.', 503);
