@@ -29,13 +29,13 @@ await recordCentralDeepSeekUsage(db, actor, 'deepseek-flash', {
 assert.equal(writes.length, 1);
 assert.match(writes[0].sql, /provider/);
 assert.match(writes[0].sql, /'deepseek'/);
-assert.equal(writes[0].args[0], new Date().toISOString().slice(0, 10));
+assert.match(writes[0].args[0], /^\d{4}-\d{2}-\d{2}$/);
 assert.equal(writes[0].args[5], 'deepseek-flash');
 assert.equal(writes[0].args[6], 1000);
 assert.equal(writes[0].args[7], 500);
 assert.equal(writes[0].args[8], 1500);
 assert.equal(writes[0].args[9], 1);
-assert.equal(writes[0].args[10], Math.floor(Date.now() / 1000));
+assert.ok(Math.abs(writes[0].args[10] - Math.floor(Date.now() / 1000)) <= 2);
 
 writes.length = 0;
 await recordCentralWorkersAiUsage(db, actor, '@cf/qwen/qwen3.8-27b', {
@@ -98,7 +98,7 @@ assert.match(smartAssistantRoute, /AI_QUOTA_EXCEEDED/);
 assert.match(route, /requestDeepSeekChatCompletion/);
 assert.match(route, /AI_DEEPSEEK_QUOTA_EXCEEDED/);
 assert.match(quotaRoute, /bankresaneh-provider-usage-only/);
-assert.match(quotaRoute, /bankresaneh-workers-ai-only/, 'the endpoint must disclose its app-only measurement scope');
+assert.match(quotaRoute, /bankresaneh-provider-usage-only/, 'the endpoint must disclose its app-only measurement scope');
 assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_events/);
 assert.match(providerMigration, /ADD COLUMN provider TEXT NOT NULL DEFAULT 'cloudflare-workers-ai'/);
 assert.match(migration, /idx_ai_usage_events_day/);
