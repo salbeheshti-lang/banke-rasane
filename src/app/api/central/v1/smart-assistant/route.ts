@@ -46,7 +46,7 @@ function isWorkersAiRateLimitedError(error: unknown): boolean {
 
 function normalizeWorkersAiFailure(error: unknown, code: 'AI_QUOTA_EXCEEDED' | 'AI_RATE_LIMITED' | 'AI_PROVIDER_REQUEST_FAILED') {
   const { status, detail } = getWorkersAiErrorDetail(error);
-  const providerCode = detail.match(/\b(?:3036|3040|5035)\b/)?.[0];
+  const providerCode = detail.match(/\b(?:3036|4006|3040|5035)\b/)?.[0];
   const normalized = new Error(code) as Error & { status?: number; code?: string };
   if (Number.isFinite(status) && status > 0) normalized.status = status;
   if (providerCode) normalized.code = providerCode;
