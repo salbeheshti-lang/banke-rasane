@@ -88,8 +88,8 @@ const m2mTranslated = await translateFieldsWithM2M100(
   { excerpt: 'A detailed studio set with warm lighting. '.repeat(80) },
   { run: async (model, input) => {
     assert.equal(model, '@cf/meta/m2m100-1.2b');
-    assert.equal(input.source_lang, 'english');
-    assert.equal(input.target_lang, 'persian');
+    assert.equal(input.source_lang, 'en');
+    assert.equal(input.target_lang, 'fa');
     assert.ok(String(input.text).length <= 1500);
     m2mCalls += 1;
     return { translated_text: 'طراحی استودیو با نورپردازی گرم و جزئیات صحنه' };
