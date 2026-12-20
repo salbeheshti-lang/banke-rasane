@@ -134,8 +134,8 @@ export async function translateFieldsWithM2M100(
         for (const chunk of chunks) {
           const response = await ai.run('@cf/meta/m2m100-1.2b', {
             text: chunk,
-            source_lang: 'english',
-            target_lang: 'persian',
+            source_lang: 'en',
+            target_lang: 'fa',
           }) as any;
           const candidate = typeof response?.translated_text === 'string'
             ? response.translated_text
