@@ -7,9 +7,13 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 interface TranslateRequest { fields?: Record<string, string>; authorizeOnly?: boolean }
+// Preserve programme/network identity, production year, links, IDs and media.
+// Other textual programme fields, including country/category/format/tags, are translatable.
 const PRESERVED_FIELDS = new Set([
-  'youtube', 'imdb', 'wikipedia', 'socialPost', 'num', 'source', 'images',
-  'videos', 'tags', 'isFilm', 'imageSource', 'country', 'category', 'format',
+  'name', 'source', 'releaseYear', 'productionYear', 'year', 'network', 'networkName', 'channelName',
+  'youtube', 'imdb', 'imdbUrl', 'wikipedia', 'wikipediaUrl', 'num', 'id',
+  'images', 'programImages', 'programLogo', 'videos', 'imageSource', 'imageUpdatedAt',
+  'isFilm', 'decorIncluded', 'decorSources', 'keyCredits', 'hasImage',
 ]);
 const MAX_FIELDS = 25;
 const MAX_FIELD_CHARS = 5000;
@@ -31,6 +35,17 @@ export async function POST(request: Request) {
     return fail('دسترسی غیرمجاز — نیاز به مجوز ویرایش برنامه', 403);
   }
 
+
+  let raw: string;
+  try { raw = await request.text(); } catch { return fail('JSON نامعتبر', 400); }
+  const rawBytes = new TextEncoder().encode(raw).byteLength;
+  if (rawBytes > MAX_TOTAL_BYTES) return fail('حجم درخواست بیش از حد است (حداکثر ۱۰۰ کیلوبایت)', 413);
+  let body: TranslateRequest;
+  try { body = JSON.parse(raw) as TranslateRequest; } catch { return fail('JSON نامعتبر', 400); }
+  if (body.authorizeOnly === true) {
+    return NextResponse.json({ authorized: true }, { headers: { 'Cache-Control': 'no-store, private' } });
+  }
+
   const now = Math.floor(Date.now() / 1000);
   const resetAt = Math.floor(now / 60) * 60 + 60;
   const allowed = await db.prepare(`INSERT INTO translation_rate_buckets (user_id, count, reset_at)
@@ -46,17 +61,6 @@ export async function POST(request: Request) {
     return fail('سقف ترجمهٔ این حساب پر شده است؛ یک دقیقه دیگر دوباره تلاش کنید', 429,
       Math.max(1, Number(current?.reset_at || resetAt) - now));
   }
-
-  let raw: string;
-  try { raw = await request.text(); } catch { return fail('JSON نامعتبر', 400); }
-  const rawBytes = new TextEncoder().encode(raw).byteLength;
-  if (rawBytes > MAX_TOTAL_BYTES) return fail('حجم درخواست بیش از حد است (حداکثر ۱۰۰ کیلوبایت)', 413);
-  let body: TranslateRequest;
-  try { body = JSON.parse(raw) as TranslateRequest; } catch { return fail('JSON نامعتبر', 400); }
-  if (body.authorizeOnly === true) {
-    return NextResponse.json({ authorized: true }, { headers: { 'Cache-Control': 'no-store, private' } });
-  }
-
   const fields = body?.fields;
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return fail('fields باید یک object باشد', 400);
   const keys = Object.keys(fields);
@@ -74,7 +78,6 @@ export async function POST(request: Request) {
       continue;
     }
     if (!value.trim() || PRESERVED_FIELDS.has(key)) continue;
-    if (key === 'name') { translations[key] = value; continue; }
     toTranslate[key] = value;
   }
   if (!Object.keys(toTranslate).length) {

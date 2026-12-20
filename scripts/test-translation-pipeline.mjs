@@ -101,9 +101,11 @@ const legacyRoute = readFileSync(new URL('../src/app/api/translate/route.ts', im
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 assert.ok(centralRoute.includes('authenticateCentralRequest') && centralRoute.includes("hasCentralPermission(user, 'edit_shows')"));
 assert.ok(centralRoute.includes('translation_rate_buckets') && centralRoute.includes('RETURNING count, reset_at'));
+assert.ok(centralRoute.indexOf('if (body.authorizeOnly === true)') < centralRoute.indexOf('INSERT INTO translation_rate_buckets'), 'authorizeOnly must not consume translation quota');
+assert.ok(centralRoute.includes("'name', 'source', 'releaseYear'") && !centralRoute.includes("'country', 'category', 'format'"), 'only programme name, network and production year are preserved from translation');
 assert.ok(centralRoute.includes('translateWithGoogle') && centralRoute.includes('translateFieldsWithFallback') && !centralRoute.includes('translateWithWorkersAi') && !centralRoute.includes('translateFieldsWithM2M100') && !centralRoute.includes('getCloudflareContext'), 'central translation uses the free Google path only and cannot consume Workers AI Neurons');
 assert.ok(legacyRoute.includes('translateFieldsWithFallback') && legacyRoute.includes('translateWithGoogle'), 'legacy route retains its server-side translation path');
-assert.ok(page.includes("'summary', 'descriptionFa', 'decorSummary', 'decorDescription'") && page.includes('translateWithGoogleFromBrowser') && page.includes('authorizeOnly: true') && page.includes('fallbackResponse.json()'), 'show editor authorizes translation, tries browser-side Google GTX first, then sends only failed fields through the authenticated server fallback');
+assert.ok(page.includes("'summary', 'descriptionFa', 'decorSummary', 'decorDescription'") && page.includes("'category', 'country', 'format'") && page.includes("'tags', 'topicTags'") && page.includes('translateWithGoogleFromBrowser') && page.includes('authorizeOnly: true') && page.includes('fallbackResponse.json()'), 'show editor translates all editable text fields except programme/network/year identity');
 const centralMetadata = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const legacyMetadata = readFileSync(new URL('../src/app/api/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const centralDescriptionTranslator = centralMetadata.slice(
@@ -117,11 +119,15 @@ const legacyDescriptionTranslator = legacyMetadata.slice(
 // The central route delegates to the shared Google -> Workers AI pipeline;
 // the legacy route still uses Google directly. Assert each route's real contract.
 assert.ok(centralDescriptionTranslator.includes('translateDecorFields'));
-assert.ok(centralMetadata.includes('translateFieldsWithFallback') && centralMetadata.includes('translateWithGoogle'));
+assert.ok(centralMetadata.includes('translateFieldsWithFallback') && centralMetadata.includes('translateWithGoogle') && !centralMetadata.includes('translateFieldsWithM2M100'), 'decor text shares free Google translation and avoids Workers AI subrequest fan-out');
 assert.ok(legacyDescriptionTranslator.includes('translateWithGoogle'));
 assert.ok(!centralMetadata.includes('ZAI.create()') && !legacyMetadata.includes('ZAI.create()'));
 const optimizerRoute = readFileSync(new URL('../src/app/api/central/v1/optimize-text/route.ts', import.meta.url), 'utf8');
 assert.ok(optimizerRoute.includes("String(code) === '3036'") && optimizerRoute.includes("String(code) === '3040'") && optimizerRoute.includes("String(code) === '5035'"), 'optimizer distinguishes documented Cloudflare quota, capacity and paid-plan codes');
 assert.ok(!optimizerRoute.includes('3036|4006') && !optimizerRoute.includes('3036|4006|3040'), 'unknown code 4006 must not be mislabeled as exhausted daily quota');
 assert.ok(optimizerRoute.includes('errorDetails(error)') && optimizerRoute.includes('unclassified provider response'), 'unknown Workers AI failures retain diagnostic metadata');
-console.log('PASS translation pipeline: browser/server Google GTX only, no Workers AI quota use for translation, partial field preservation, and accurate documented Workers AI error classification.');
+const profileAvatar = readFileSync(new URL('../src/app/api/central/v1/profile/avatar/route.ts', import.meta.url), 'utf8');
+const apiClient = readFileSync(new URL('../src/lib/api.ts', import.meta.url), 'utf8');
+assert.ok(profileAvatar.includes('presignB2') && profileAvatar.includes('verifyB2ObjectSha256'), 'profile photos must be verified in B2');
+assert.ok(apiClient.includes("'/profile/avatar'") && apiClient.includes("form.append('file'"), 'central profile update must upload photo bytes to B2 before saving the profile');
+console.log('PASS translation pipeline: editable text except programme/network/year identity uses free Google GTX; decor suggestions share the same bounded translator; profile photos use verified B2 media.');

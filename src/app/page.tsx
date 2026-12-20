@@ -5373,7 +5373,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (await confirmSessionExpiry(response)) return;
       const data = await response.json().catch(() => ({}));
       const translated = String(data?.translations?.[field] || '').trim();
-      if (!response.ok || !/[\u0600-\u06FF]/.test(translated) || translated === original) {
+      const persianCount = (translated.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+      const latinCount = (translated.match(/[A-Za-z]/g) || []).length;
+      if (!response.ok || persianCount < Math.max(2, Math.ceil(latinCount * 0.6)) || translated === original) {
         if (data?.serviceError || !response.ok) showToast('ترجمهٔ خودکار این متن در دسترس نبود؛ متن اصلی حفظ شد.');
         return;
       }
@@ -5395,14 +5397,19 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // 100 KB translation endpoint.
       const translationKeys = [
         'summary', 'descriptionFa', 'decorSummary', 'decorDescription',
-        'elements', 'materials', 'colors', 'lighting', 'layout', 'style',
-        'effects', 'viewers', 'size', 'operationalCapacity',
+        'category', 'country', 'format', 'size', 'viewers', 'style', 'effects',
+        'layout', 'elements', 'materials', 'colors', 'lighting',
+        'operationalCapacity', 'runtime', 'broadcastStatus', 'programAnalysis', 'socialPost',
+        'tags', 'topicTags',
       ] as const;
+      const arrayTranslationFields = new Set(['tags', 'topicTags']);
       const translationFields: Record<string, string> = {};
       for (const key of translationKeys) {
         const value = form[key];
         if (typeof value === 'string' && value.trim()) {
           translationFields[key] = value;
+        } else if (arrayTranslationFields.has(key) && Array.isArray(value) && value.length) {
+          translationFields[key] = value.map(String).join('، ');
         }
       }
       if (Object.keys(translationFields).length === 0) {
@@ -5443,8 +5450,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           browserTranslations[field] = original;
           continue;
         }
+        const persianOriginal = (original.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+        const latinOriginal = (original.match(/[A-Za-z]/g) || []).length;
+        if (persianOriginal > 0 && persianOriginal >= Math.max(4, latinOriginal * 1.2)) {
+          browserTranslations[field] = original;
+          continue;
+        }
         const translated = await translateWithGoogleFromBrowser(original);
-        if (translated && translated.trim() !== original.trim()) browserTranslations[field] = translated;
+        const persianTranslated = (translated?.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+        const latinTranslated = (translated?.match(/[A-Za-z]/g) || []).length;
+        if (translated && translated.trim() !== original.trim() &&
+            persianTranslated >= Math.max(2, Math.ceil(latinTranslated * 0.6))) browserTranslations[field] = translated;
         else browserFailures[field] = original;
       }
 
@@ -5480,7 +5496,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         // Only show fields that actually changed (different from original).
         const changed: Record<string, string> = {};
         for (const [k, v] of Object.entries(data.translations as Record<string,string>)) {
-          if (v !== (form as Record<string, unknown>)[k]) changed[k] = v;
+          const currentValue = arrayTranslationFields.has(k) && Array.isArray((form as any)[k])
+            ? ((form as any)[k] as string[]).join('، ')
+            : (form as Record<string, unknown>)[k];
+          if (v !== currentValue) changed[k] = v;
         }
         if (Object.keys(changed).length === 0) {
           // Distinguish a genuine "already Persian" result from a failed
@@ -5513,7 +5532,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const applyTranslation = () => {
     if (!translatePreview) return;
-    setForm((prev) => ({ ...prev, ...translatePreview }));
+    const arrayTranslationFields = new Set(['tags', 'topicTags']);
+    setForm((prev) => {
+      const next: Partial<TalkShow> = { ...prev };
+      for (const [key, value] of Object.entries(translatePreview)) {
+        if (arrayTranslationFields.has(key)) {
+          (next as any)[key] = value.split(/[،,;|\n]+/).map(item => item.trim()).filter(Boolean);
+        } else {
+          (next as any)[key] = value;
+        }
+      }
+      return next;
+    });
     setTranslatePreview(null);
     showToast('ترجمه اعمال شد. برای ذخیره، دکمه ذخیره را بزنید.');
   };
@@ -6186,6 +6216,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             category: String(form.category || ''),
             format: String(form.format || ''),
             genres: [...(Array.isArray(form.topicTags) ? form.topicTags : []), ...(Array.isArray(form.tags) ? form.tags : [])].join(', '),
+            network: String(form.source || ''),
+            country: String(form.country || ''),
+            year: String(form.releaseYear || ''),
             description: String(form.descriptionFa || form.summary || '').slice(0, 700),
             decorDetails: [form.style, form.layout, form.elements, form.materials, form.lighting, form.colors].filter(Boolean).join(' ').slice(0, 400),
             manualSearchQuery: [showName, form.format, form.category, 'television studio set design production design stage interior'].filter(Boolean).join(' '),
@@ -6201,7 +6234,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
         typeof item?.excerpt === 'string' && item.excerpt.trim()
       ).slice(0, 8);
-      const persianSuggestionCount = textSuggestions.filter((item: any) => item.translationStatus !== 'translation_failed' && /[\u0600-\u06FF]/.test(item.excerpt)).length;
+      const persianSuggestionCount = textSuggestions.filter((item: any) =>
+        ['translated', 'already_persian'].includes(String(item.translationStatus || '')) &&
+        /[\u0600-\u06FF]/.test(item.excerpt)
+      ).length;
       setDecorTextSuggestions(textSuggestions);
       const imageCandidates = Array.isArray(payload.info?.decorImages)
         ? payload.info.decorImages.filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url)).slice(0, 20).map((item: any) => ({
@@ -6219,10 +6255,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         : [];
       const discoveryScope = String(editingShow?.num ?? 'new') + ':' + String(form.name || showName);
       setDiscoveredDecorCandidates(imageCandidates.length ? { scope: discoveryScope, items: imageCandidates } : null);
-      const failedTranslationCount = textSuggestions.filter((item: any) => item.translationStatus === 'translation_failed').length;
+      const failedTranslationCount = textSuggestions.filter((item: any) =>
+        ['translation_failed', 'original_language', 'unavailable'].includes(String(item.translationStatus || ''))
+      ).length;
       const textStatus = textSuggestions.length
         ? (persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی' +
-          (failedTranslationCount ? '؛ ' + failedTranslationCount.toLocaleString('fa-IR') + ' منبع بدون ترجمه (متن اصلی پنهان است)' : ''))
+          (failedTranslationCount ? '؛ ' + failedTranslationCount.toLocaleString('fa-IR') + ' منبع بدون ترجمه (قابل افزودن نیست)' : ''))
         : 'در منابع متنی پیشنهاد دکور پیدا نشد';
       showToast(textStatus + '؛ ' + imageCandidates.length.toLocaleString('fa-IR') + ' تصویر مرتبط هم از وب و Tavily پیدا شد.');
     } catch (error) {
@@ -7206,18 +7244,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             {decorTextLoading ? '⏳ در حال دریافت و ترجمه پیشنهادها از Tavily…' : '✦ دریافت پیشنهادهای توضیحات دکور از Tavily'}
           </button>
           {decorTextSuggestions.length ? <div className="mt-3 space-y-3">
-            <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>حداکثر ۸ منبع متنی؛ متن‌ها پیش از نمایش به فارسی ترجمه می‌شوند و فقط موارد تأییدشده را اضافه کنید.</div>
+            <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>حداکثر ۳ منبع متنیِ مرتبط با همین برنامه؛ فقط متن ترجمه‌شده یا فارسیِ تأییدشده قابل افزودن است.</div>
             {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
               <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{item.title || ('منبع دکور ' + (index + 1).toLocaleString('fa-IR'))}</div>
-              {item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمهٔ فارسی در دسترس نبود؛ متن اصلی منبع نمایش داده شده است.</div> : null}
+              {item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' || item.translationStatus === 'translation_failed' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمهٔ فارسی در دسترس نبود؛ متن اصلی منبع نمایش داده شده است و تا زمان ترجمه قابل افزودن نیست.</div> : null}
               <p className="text-xs leading-7 whitespace-pre-wrap" style={{ color: 'rgba(240,253,244,0.82)' }}>{item.excerpt}</p>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
-                <button type="button" onClick={() => {
+                <button type="button" disabled={!['translated', 'already_persian'].includes(String(item.translationStatus || ''))} onClick={() => {
                   const block = [item.title, item.excerpt, 'منبع: ' + item.url].filter(Boolean).join('\n');
                   setForm((current) => ({ ...current, decorDescription: [String(current.decorDescription || '').trim(), block].filter(Boolean).join('\n\n') }));
-                  showToast(item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' ? 'متن اصلی منبع به توضیحات دکور اضافه شد؛ برای ذخیره دائمی برنامه را ذخیره کنید.' : 'پیشنهاد فارسی به توضیحات دکور اضافه شد؛ برای ذخیره دائمی برنامه را ذخیره کنید.');
-                }} className="rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>افزودن به توضیحات دکور</button>
+                  showToast('پیشنهاد فارسی به توضیحات دکور اضافه شد؛ برای ذخیره دائمی برنامه را ذخیره کنید.');
+                }} className="rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>{['translated', 'already_persian'].includes(String(item.translationStatus || '')) ? 'افزودن پیشنهاد فارسی' : 'ترجمه نشده'}</button>
               </div>
             </div>)}
           </div> : null}
