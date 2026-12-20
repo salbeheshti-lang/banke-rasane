@@ -150,8 +150,10 @@ async function translateGoogleChunkFromBrowser(value: string): Promise<string | 
     'https://translate.googleapis.com/translate_a/single',
     'https://translate.google.com/translate_a/single',
   ];
+  // A single transient network/429/5xx response must not abandon a whole
+  // description. Retry once across both public Google hosts, with backoff.
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    let wasRateLimited = false;
+    let retryableFailure = false;
     for (const host of hosts) {
       try {
         const url = new URL(host);
@@ -166,15 +168,15 @@ async function translateGoogleChunkFromBrowser(value: string): Promise<string | 
           credentials: 'omit',
           cache: 'no-store',
           headers: { Accept: 'application/json' },
-          signal: AbortSignal.timeout(15_000),
+          signal: AbortSignal.timeout(18_000),
         });
-        if (response.status === 429) {
-          wasRateLimited = true;
+        if (response.status === 429 || response.status >= 500) {
+          retryableFailure = true;
           continue;
         }
         if (!response.ok) continue;
         const rawPayload = await response.text();
-        const payload = JSON.parse(rawPayload.replace(/^\)\]\}',?\s*/, '')) as unknown;
+        const payload = JSON.parse(rawPayload.replace(/^\\)\\]\\}',?\\s*/, '')) as unknown;
         if (!Array.isArray(payload) || !Array.isArray(payload[0])) continue;
         const translated = payload[0]
           .filter((part): part is unknown[] => Array.isArray(part))
@@ -182,17 +184,15 @@ async function translateGoogleChunkFromBrowser(value: string): Promise<string | 
           .join('')
           .trim();
         if (!translated || !PERSIAN_RE.test(translated) || translated.trim() === value.trim()) continue;
-        if (translated.replace(/\s+/g, '').length < 2) continue;
+        if (translated.replace(/\\s+/g, '').length < 2) continue;
         return applyTelevisionGlossary(value, translated);
       } catch {
-        // A browser CORS/network failure tries the other Google hostname.
+        retryableFailure = true;
+        // Try the alternate Google hostname before the bounded retry.
       }
     }
-    if (wasRateLimited && attempt === 0) {
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-    } else if (!wasRateLimited) {
-      break;
-    }
+    if (!retryableFailure || attempt === 1) break;
+    await new Promise((resolve) => setTimeout(resolve, 900));
   }
   return null;
 }
