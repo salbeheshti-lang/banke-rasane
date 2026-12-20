@@ -123,7 +123,7 @@ export async function translateFieldsWithM2M100(
     const results = await Promise.all(batch.map(async ([key, original]) => {
       // Do not feed already-Persian prose with a few Latin proper nouns into
       // an English-source translation model.
-      const persianCount = (original.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
+      const persianCount = (original.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
       const latinCount = (original.match(/[A-Za-z]/g) || []).length;
       if (!original.trim() || (persianCount > 0 && persianCount >= latinCount * 0.2)) {
         return { key, value: null as string | null };
