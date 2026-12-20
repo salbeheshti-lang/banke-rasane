@@ -25,7 +25,17 @@ async function translateWithWorkersAi(fields: Record<string, string>): Promise<R
     const ai = env.AI as WorkersAIClient | undefined;
     return await translateFieldsWithM2M100(fields, ai);
   } catch (error) {
-    console.warn('[central-translate] M2M100 fallback unavailable', error instanceof Error ? error.name : 'unknown');
+    const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
+    const message = error instanceof Error ? error.message : String(value.message || error || '');
+    const code = typeof value.code === 'string' || typeof value.code === 'number'
+      ? value.code
+      : message.match(/\\b(3036|4006|3040|5035)\\b/)?.[1];
+    const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
+    console.warn('[central-translate] M2M100 fallback unavailable', {
+      code,
+      status: Number.isFinite(status) && status > 0 ? status : undefined,
+      message: message.slice(0, 300),
+    });
     return null;
   }
 }
