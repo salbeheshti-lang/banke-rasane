@@ -863,6 +863,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
     analyzedSeasons: [] as string[],
     trendSeasons: [] as string[],
     sources: [] as Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>,
+    reviewCandidates: [] as Array<{ title: string; url: string; domain: string; snippet: string; reason: string; status: 'needs_review' | 'unavailable' | 'unsafe' }>,
     searchTerms: [] as string[],
     diagnostics: {
       seasonCatalogueFound: false, bingResponses: 0, googleNewsResponses: 0,
