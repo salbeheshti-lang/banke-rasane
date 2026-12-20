@@ -228,7 +228,11 @@ function parseModelJsonContent(message: unknown) {
   try { return JSON.parse(jsonText); } catch { throw new Error('AI_INVALID_JSON'); }
 }
 
-async function requestModelJson(config: ModelConfiguration | null, messages: Array<{ role: 'system' | 'user'; content: string }>) {
+async function requestModelJson(
+  config: ModelConfiguration | null,
+  messages: Array<{ role: 'system' | 'user'; content: string }>,
+  onAttempt?: (model: string, outcome: 'success' | 'failed', error?: unknown) => Promise<void> | void,
+) {
   if (!config) throw new Error('AI_PROVIDER_NOT_CONFIGURED');
   const requestBody: Record<string, unknown> = {
     messages,
@@ -236,7 +240,7 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
     max_tokens: 4500,
     response_format: { type: 'json_object' },
   };
-  const runModel = async (model: string): Promise<any> => {
+  const runModelRaw = async (model: string): Promise<any> => {
     if (config.kind === 'binding') {
       try {
         const result = await config.ai.run(model, requestBody) as any;
@@ -278,6 +282,16 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
       throw new Error('AI_PROVIDER_REQUEST_FAILED');
     }
     return payload.result;
+  };
+  const runModel = async (model: string): Promise<any> => {
+    try {
+      const result = await runModelRaw(model);
+      await onAttempt?.(model, 'success');
+      return result;
+    } catch (error) {
+      await onAttempt?.(model, 'failed', error);
+      throw error;
+    }
   };
   const readResponseText = (result: any) => typeof result === 'string'
     ? result
@@ -571,16 +585,17 @@ export async function POST(request: NextRequest) {
       'descriptionDecision فقط بر اساس ارزیابی descriptionFa تعیین شود: adequate یعنی keep، needs_update همراه پیشنهاد مستند یعنی revise، و unverified یا missing یعنی insufficient_evidence.',
     ].join('\n');
 
+    const usageActor = user.role === 'manager' || user.role === 'admin'
+      ? { id: user.id, username: user.username, role: user.role }
+      : null;
     const modelResult = await requestModelJson(config, [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: payload },
-    ]);
-    if (user.role === 'manager' || user.role === 'admin') {
-      const actor = { id: user.id, username: user.username, role: user.role };
-      await Promise.allSettled([
-        recordCentralWorkersAiAttempt(db, actor, modelResult.model, 'smart-assistant', 'success'),
-        recordCentralWorkersAiUsage(db, actor, modelResult.model, modelResult.usage, 'smart-assistant'),
-      ]);
+    ], async (model, outcome, error) => {
+      if (usageActor) await recordCentralWorkersAiAttempt(db, usageActor, model, 'smart-assistant', outcome, error).catch(() => undefined);
+    });
+    if (usageActor) {
+      await recordCentralWorkersAiUsage(db, usageActor, modelResult.model, modelResult.usage, 'smart-assistant').catch(() => undefined);
     }
     const parsed = modelResult.parsed;
 
@@ -738,10 +753,6 @@ export async function POST(request: NextRequest) {
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[smart-assistant] analysis failed', error instanceof Error ? error.message : 'unknown');
-    if (user.role === 'manager' || user.role === 'admin') {
-      const attemptedModel = String((error as any)?.model || config?.model || DEFAULT_WORKERS_AI_MODEL);
-      await recordCentralWorkersAiAttempt(db, { id: user.id, username: user.username, role: user.role }, attemptedModel, 'smart-assistant', 'failed', error).catch(() => undefined);
-    }
     const errorMessage = error instanceof Error ? error.message : '';
     const code = errorMessage === 'AI_PROVIDER_NOT_CONFIGURED'
       ? 'AI_PROVIDER_NOT_CONFIGURED'
