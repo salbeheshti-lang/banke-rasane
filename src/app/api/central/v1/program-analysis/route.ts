@@ -700,6 +700,30 @@ export async function POST(request: NextRequest) {
         })
       : [];
     const rawResearch = rawCurrent.webResearch && typeof rawCurrent.webResearch === 'object' ? rawCurrent.webResearch : {};
+    const reviewCandidates = Array.isArray(rawResearch.reviewCandidates)
+      ? rawResearch.reviewCandidates.slice(0, 30).flatMap((item: any) => {
+          if (!item || typeof item !== 'object') return [];
+          const rawUrl = safeText(item.url, 2000);
+          let url = '';
+          let domain = safeText(item.domain, 255);
+          try {
+            const parsed = new URL(rawUrl);
+            if (parsed.protocol === 'https:' && !parsed.username && !parsed.password && !isPrivateOrReservedHost(parsed.hostname)) {
+              url = parsed.href;
+              domain = parsed.hostname;
+            }
+          } catch { /* title and rejection reason remain visible without an unsafe link */ }
+          const status = ['needs_review', 'unavailable', 'unsafe'].includes(item.status) ? item.status : 'needs_review';
+          return [{
+            title: safeText(item.title, 260) || 'منبع بدون عنوان',
+            url,
+            domain,
+            snippet: safeText(item.snippet, 1000),
+            reason: safeText(item.reason, 300),
+            status: url ? status : 'unsafe',
+          }];
+        })
+      : [];
     const webResearchSources = Array.isArray(rawResearch.sources)
       ? rawResearch.sources.slice(0, 8).flatMap((item: any) => {
           if (!item || typeof item !== 'object') return [];
@@ -810,6 +834,7 @@ export async function POST(request: NextRequest) {
     if (!hasDecorEvidence) {
       return NextResponse.json({
         analysisAvailable: false,
+        reviewCandidates,
         diagnostics: { ...researchDiagnostics, receivedWebImages: webImages.length, receivedTextSources: webResearchSources.length, acceptedDocumentarySources: documentaryDecorSources.length, verifiedDecorImages: decorImageAssessments.length },
         provider: 'none',
         model: 'none',
@@ -1241,6 +1266,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       analysisAvailable: true,
       sources: sourceCatalog.map((item: any) => ({ title: item.title, url: item.url, sourceType: item.sourceType, seasonLabel: item.seasonLabel })),
+      reviewCandidates,
       seasonPlan: current.seasonPlan,
       provider: modelExecution.provider,
       model: modelExecution.model,
