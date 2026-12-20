@@ -25,31 +25,45 @@ function readText(result: any): string {
   return '';
 }
 
-function workersAiErrorMetadata(error: unknown) {
-  const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
-  const message = error instanceof Error ? error.message : String(value.message || error || '');
-  const match = message.match(/\b(3036|4006|3040|5035)\b/);
-  const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
-  return {
-    status: Number.isFinite(status) && status > 0 ? status : undefined,
-    code: typeof value.code === 'string' || typeof value.code === 'number' ? value.code : match?.[1],
-    message: message.slice(0, 360),
+function errorDetails(error: unknown): { status?: number; code?: string | number; message: string } {
+  const seen = new Set<unknown>();
+  const parts: string[] = [];
+  let status: number | undefined;
+  let code: string | number | undefined;
+  const visit = (value: unknown, depth = 0) => {
+    if (value == null || depth > 5 || seen.has(value)) return;
+    if (typeof value === 'string') { parts.push(value); return; }
+    if (typeof value === 'number' || typeof value === 'boolean') return;
+    if (typeof value !== 'object') return;
+    seen.add(value);
+    const item = value as Record<string, unknown>;
+    const candidateStatus = Number(item.status ?? item.statusCode ?? item.httpStatus);
+    if (!status && Number.isFinite(candidateStatus) && candidateStatus > 0) status = candidateStatus;
+    if (code == null && (typeof item.code === 'string' || typeof item.code === 'number')) code = item.code;
+    for (const key of ['message', 'detail', 'error', 'errors', 'cause', 'result', 'body']) visit(item[key], depth + 1);
+    if (Array.isArray(value)) for (const child of value) visit(child, depth + 1);
   };
+  visit(error);
+  const message = (error instanceof Error ? error.message + ' ' : '') + parts.join(' ');
+  if (code == null) code = message.match(/\\b(3036|3040|5035)\\b/)?.[1];
+  return { status, code, message: message.slice(0, 700) };
+}
+
+function workersAiErrorMetadata(error: unknown) {
+  return errorDetails(error);
 }
 
 function classifyWorkersAiFailure(error: unknown): 'AI_QUOTA' | 'AI_CAPACITY' | 'AI_RATE_LIMITED' | 'AI_PLAN_REQUIRED' | 'AI_FAILED' {
-  const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
-  const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
-  const detail = [
-    error instanceof Error ? error.message : '',
-    value.code,
-    value.errors,
-    value.result,
-  ].map((part) => typeof part === 'string' ? part : part ? JSON.stringify(part) : '').join(' ');
-  if (status === 402 || /\b(?:3036|4006)\b|used up (?:your )?(?:daily )?free allocation|daily free allocation|free allocation of [\d,]+ neurons/i.test(detail)) return 'AI_QUOTA';
-  if (/\b3040\b|out of capacity|capacity temporarily exceeded/i.test(detail)) return 'AI_CAPACITY';
-  if (/\b5035\b|requires? (?:the )?workers paid plan|workers free plan.{0,80}paid plan/i.test(detail)) return 'AI_PLAN_REQUIRED';
-  if (status === 429 || /\b429\b|rate[- ]limit(?:ed|ing)?|too many requests/i.test(detail)) return 'AI_RATE_LIMITED';
+  const { status, code, message } = errorDetails(error);
+  const detail = String(code ?? '') + ' ' + message;
+  // Cloudflare's documented account-wide free-allocation error is 3036.
+  // 4006 is deliberately NOT treated as quota exhaustion: it is not listed
+  // in the official Workers AI error catalogue and must be diagnosed from
+  // the raw response rather than guessed.
+  if (String(code) === '3036' || /\\b3036\\b|used up (?:your )?(?:daily )?free allocation|daily free allocation|free allocation of [\\d,]+ neurons/i.test(detail)) return 'AI_QUOTA';
+  if (String(code) === '3040' || /\\b3040\\b|out of capacity|capacity temporarily exceeded/i.test(detail)) return 'AI_CAPACITY';
+  if (String(code) === '5035' || /\\b5035\\b|requires? (?:the )?workers paid plan|workers free plan.{0,80}paid plan/i.test(detail)) return 'AI_PLAN_REQUIRED';
+  if (status === 429 || /\\b429\\b|rate[- ]limit(?:ed|ing)?|too many requests/i.test(detail)) return 'AI_RATE_LIMITED';
   return 'AI_FAILED';
 }
 
@@ -150,7 +164,7 @@ export async function POST(request: Request) {
       optimizedText = await runModel(ai, PRIMARY_MODEL, source);
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
-      if (message === 'AI_QUOTA') throw error;
+      if (['AI_QUOTA', 'AI_CAPACITY', 'AI_RATE_LIMITED', 'AI_PLAN_REQUIRED'].includes(message)) throw error;
       model = FALLBACK_MODEL;
       optimizedText = await runModel(ai, FALLBACK_MODEL, source);
     }
@@ -163,11 +177,11 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
     const code = error instanceof Error ? error.message : '';
-    if (code === 'AI_QUOTA') return fail('سهمیهٔ رایگان Cloudflare Workers AI برابر ۱۰٬۰۰۰ Neuron در روز برای کل حساب Cloudflare است، نه فقط بانک رسانه و نه برای هر مدل جداگانه؛ مدل جایگزین هم از همین سهمیه استفاده می‌کند. Cloudflare بازنشانی را ساعت ۰۰:۰۰ UTC اعلام کرده است؛ اگر داشبورد پس از آن ۰/۱۰٬۰۰۰ نشان می‌دهد ولی خطای سهمیه ادامه دارد، احتمال اختلاف شمارنده یا اختلال سمت Cloudflare وجود دارد. متن اصلی حفظ شد. میزان مصرف را در داشبورد رسمی ببینید: https://dash.cloudflare.com/?to=/:account/ai/workers-ai', 429);
-    if (code === 'AI_CAPACITY') return fail('ظرفیت مدل Cloudflare موقتاً تکمیل است؛ این خطا به معنی اتمام سهمیه روزانه نیست. کمی بعد دوباره تلاش کنید؛ متن اصلی حفظ شد.', 503);
+    if (code === 'AI_QUOTA') return fail('Cloudflare کد مستند اتمام سهمیهٔ روزانهٔ Workers AI (3036) را برگرداند؛ سهمیه برای کل حساب و همهٔ مدل‌ها مشترک است. متن اصلی حفظ شد. مصرف و زمان بازنشانی را در داشبورد رسمی بررسی کنید: https://dash.cloudflare.com/?to=/:account/ai/workers-ai', 429);
+    if (code === 'AI_CAPACITY') return fail('ظرفیت اجرای Workers AI موقتاً در دسترس نیست؛ این خطا به معنی اتمام سهمیهٔ روزانه نیست. متن اصلی حفظ شد.', 503);
     if (code === 'AI_RATE_LIMITED') return fail('تعداد درخواست‌های Cloudflare در بازه کوتاه محدود شده است؛ کمی بعد دوباره تلاش کنید. متن اصلی حفظ شد.', 429);
     if (code === 'AI_PLAN_REQUIRED') return fail('مدل انتخاب‌شده در طرح رایگان Cloudflare در دسترس نیست؛ مدل جایگزین نیز پاسخ قابل استفاده نداد. متن اصلی حفظ شد.', 503);
-    console.error('[central-optimize-text] failed', code || 'unknown');
-    return fail('بهینه‌سازی متن موقتاً در دسترس نیست؛ متن اصلی حفظ شد.', 503);
+    console.error('[central-optimize-text] failed with unclassified provider response', { code: code || 'unknown', detail: errorDetails(error) });
+    return fail('سرویس بهینه‌سازی پاسخ قابل تشخیصی نداد؛ این خطا را نمی‌توان بدون کد رسمی اتمام سهمیه دانست. متن اصلی حفظ شد.', 503);
   }
 }
