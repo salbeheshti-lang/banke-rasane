@@ -40,37 +40,30 @@ assert.equal(alreadyPersian.translations.summary, 'این متن از قبل ف�
 assert.equal(alreadyPersian.translatedCount, 0);
 assert.equal(alreadyPersian.serviceError, false);
 
-let fallbackInput = null;
 const recovered = await translateFieldsWithFallback(
   { summary: 'No translation service available', decorSummary: 'A warm wooden studio set' },
-  async (pending) => {
-    fallbackInput = pending;
-    return { summary: 'سرویس ترجمه در دسترس نیست', decorSummary: 'دکور استودیویی گرم با چیدمان چوبی' };
-  },
+  async () => { throw new Error('Workers AI must not be used by the free translation route'); },
   async () => null,
   async () => null,
 );
-assert.deepEqual(fallbackInput, {
-  summary: 'No translation service available',
-  decorSummary: 'A warm wooden studio set',
-});
-assert.equal(recovered.translations.summary, 'سرویس ترجمه در دسترس نیست');
-assert.equal(recovered.translations.decorSummary, 'دکور استودیویی گرم با چیدمان چوبی');
-assert.equal(recovered.serviceError, false);
-assert.equal(recovered.engine, 'workers-ai');
-assert.equal(recovered.translatedCount, 2);
-assert.equal(recovered.warnings.length, 0);
+assert.equal(recovered.translations.summary, 'No translation service available');
+assert.equal(recovered.translations.decorSummary, 'A warm wooden studio set');
+assert.equal(recovered.serviceError, true);
+assert.equal(recovered.engine, 'none');
+assert.equal(recovered.translatedCount, 0);
+assert.equal(recovered.warnings.length, 2);
 
 const partial = await translateFieldsWithFallback(
   { summary: 'Google succeeds', decorSummary: 'Google fails here' },
-  async (pending) => ({ decorSummary: 'ترجمهٔ فارسی متن دکور' }),
+  async () => { throw new Error('Workers AI must not be used as a translation fallback'); },
   async () => null,
   async (value) => value === 'Google succeeds' ? 'گوگل موفق شد' : null,
 );
 assert.equal(partial.translations.summary, 'گوگل موفق شد');
-assert.equal(partial.translations.decorSummary, 'ترجمهٔ فارسی متن دکور');
-assert.equal(partial.engine, 'google-gtx+workers-ai');
-assert.equal(partial.serviceError, false);
+assert.equal(partial.translations.decorSummary, 'Google fails here');
+assert.equal(partial.engine, 'google-gtx');
+assert.equal(partial.serviceError, true);
+assert.equal(partial.warnings.length, 1);
 
 const failed = await translateFieldsWithFallback(
   { summary: 'No translation service available' },
@@ -108,7 +101,7 @@ const legacyRoute = readFileSync(new URL('../src/app/api/translate/route.ts', im
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 assert.ok(centralRoute.includes('authenticateCentralRequest') && centralRoute.includes("hasCentralPermission(user, 'edit_shows')"));
 assert.ok(centralRoute.includes('translation_rate_buckets') && centralRoute.includes('RETURNING count, reset_at'));
-assert.ok(centralRoute.includes('translateWithGoogle') && centralRoute.includes('translateWithWorkersAi') && centralRoute.includes('translateFieldsWithM2M100') && centralRoute.includes('getCloudflareContext'), 'central route authenticates, rate-limits and uses Google with a Workers AI fallback');
+assert.ok(centralRoute.includes('translateWithGoogle') && centralRoute.includes('translateFieldsWithFallback') && !centralRoute.includes('translateWithWorkersAi') && !centralRoute.includes('translateFieldsWithM2M100') && !centralRoute.includes('getCloudflareContext'), 'central translation uses the free Google path only and cannot consume Workers AI Neurons');
 assert.ok(legacyRoute.includes('translateFieldsWithFallback') && legacyRoute.includes('translateWithGoogle'), 'legacy route retains its server-side translation path');
 assert.ok(page.includes("'summary', 'descriptionFa', 'decorSummary', 'decorDescription'") && page.includes('translateWithGoogleFromBrowser') && page.includes('authorizeOnly: true') && page.includes('fallbackResponse.json()'), 'show editor authorizes translation, tries browser-side Google GTX first, then sends only failed fields through the authenticated server fallback');
 const centralMetadata = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
@@ -127,4 +120,8 @@ assert.ok(centralDescriptionTranslator.includes('translateDecorFields'));
 assert.ok(centralMetadata.includes('translateFieldsWithFallback') && centralMetadata.includes('translateWithGoogle'));
 assert.ok(legacyDescriptionTranslator.includes('translateWithGoogle'));
 assert.ok(!centralMetadata.includes('ZAI.create()') && !legacyMetadata.includes('ZAI.create()'));
-console.log('PASS translation pipeline: Google-first translation, low-neuron M2M100 Workers AI fallback, decor fields included, and original text preserved if both providers fail.');
+const optimizerRoute = readFileSync(new URL('../src/app/api/central/v1/optimize-text/route.ts', import.meta.url), 'utf8');
+assert.ok(optimizerRoute.includes("String(code) === '3036'") && optimizerRoute.includes("String(code) === '3040'") && optimizerRoute.includes("String(code) === '5035'"), 'optimizer distinguishes documented Cloudflare quota, capacity and paid-plan codes');
+assert.ok(!optimizerRoute.includes('3036|4006') && !optimizerRoute.includes('3036|4006|3040'), 'unknown code 4006 must not be mislabeled as exhausted daily quota');
+assert.ok(optimizerRoute.includes('errorDetails(error)') && optimizerRoute.includes('unclassified provider response'), 'unknown Workers AI failures retain diagnostic metadata');
+console.log('PASS translation pipeline: browser/server Google GTX only, no Workers AI quota use for translation, partial field preservation, and accurate documented Workers AI error classification.');
