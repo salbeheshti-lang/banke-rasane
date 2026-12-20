@@ -390,7 +390,7 @@ async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, an
     result.country ? 'Country of origin: ' + result.country : '',
     result.director ? 'Director: ' + result.director : '',
     result.actors ? 'Cast: ' + result.actors : '',
-  ].filter(Boolean).join('\n').slice(0, 4500);
+  ].filter(Boolean).join('\n').slice(0, 3000);
   if (!result.title) {
     const suggestion = await fetchRetry('https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(imdbId) + '.json', { headers: { 'User-Agent': UA, Accept: 'application/json' } }, 2);
     if (suggestion) { try { const data: any = await suggestion.json(); const entry = Array.isArray(data?.d) ? data.d.find((item: any) => item?.id === imdbId) : null; if (entry?.l) { result.title = entry.l; result.suggestionTitle = entry.l; } if (entry?.y) result.year = String(entry.y); } catch { /* optional IMDb fallback */ } }
