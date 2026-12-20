@@ -68,7 +68,7 @@ export async function recordCentralWorkersAiAttempt(
   const rawMessage = error instanceof Error ? error.message : typeof value.message === 'string' ? value.message : '';
   const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
   const providerCode = typeof value.code === 'string' ? value.code : '';
-  const codeMatch = (providerCode + ' ' + rawMessage).match(/\b(?:3036|3040|3036|4006|3040|5035|AI_[A-Z0-9_]+|HTTP[_ ]?\d{3})\b/i);
+  const codeMatch = (providerCode + ' ' + rawMessage).match(/\b(?:3036|4006|3040|5035|AI_[A-Z0-9_]+|HTTP[_ ]?\d{3})\b/i);
   const errorCode = codeMatch?.[0] || (outcome === 'failed' ? 'PROVIDER_ERROR' : null);
   const now = Math.floor(Date.now() / 1000);
   const dayUtc = new Date(now * 1000).toISOString().slice(0, 10);
