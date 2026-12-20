@@ -55,7 +55,6 @@ export async function recordCentralWorkersAiUsage(
     .run();
 }
 
-/** Stores model-call outcomes without prompts, images, credentials, or raw provider messages. */
 /** Records exact provider-reported DeepSeek token usage; it is never converted to Workers AI Neurons. */
 export async function recordCentralDeepSeekUsage(
   db: UsageDb,

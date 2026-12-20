@@ -589,7 +589,8 @@ async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string,
       timeoutMs: 105000,
     });
     await recordCentralWorkersAiAttempt(db, actor, deepSeek.model, 'decor-report-synthesis', 'success').catch(() => undefined);
-    return { result: deepSeek.result, provider: 'deepseek', model: deepSeek.model, usage: deepSeek.usage };
+    await recordCentralDeepSeekUsage(db, actor, deepSeek.model, deepSeek.usage, 'decor-report-synthesis');
+    return { result: deepSeek.result, provider: 'deepseek', model: deepSeek.model };
   } catch (error) {
     primaryFailure = error instanceof Error ? error.message : 'AI_DEEPSEEK_UNAVAILABLE';
     await recordCentralWorkersAiAttempt(db, actor, selectedModel, 'decor-report-synthesis', 'failed', error).catch(() => undefined);
@@ -975,12 +976,27 @@ export async function POST(request: NextRequest) {
           // Do not try Llama after the shared daily quota is exhausted: it can only
           // fail again on Free or incur overage on a Paid account.
           const deepSeekKey = getDeepSeekApiKey();
-          modelExecution = await requestAI(input, deepSeekKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual');
-          providerWarning = 'سهمیه مشترک Cloudflare Workers AI تمام شده بود؛ گزارش با DeepSeek Flash تولید شد.';
+          if (!deepSeekKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
+          try {
+            const deepSeek = await requestDeepSeekChatCompletion({
+              apiKey: deepSeekKey,
+              model: 'deepseek-flash',
+              messages: input.messages as any[],
+              maxTokens: 4500,
+              temperature: 0.1,
+            });
+            await recordCentralWorkersAiAttempt(db, usageActor, deepSeek.model, 'decor-report-synthesis', 'success').catch(() => undefined);
+            await recordCentralDeepSeekUsage(db, usageActor, deepSeek.model, deepSeek.usage, 'decor-report-synthesis');
+            result = deepSeek.result;
+            actualWorkersModel = deepSeek.model;
+            providerWarning = 'سهمیه مشترک Cloudflare Workers AI تمام شده بود؛ گزارش با DeepSeek Flash تولید شد.';
+          } catch (deepSeekError) {
+            await recordCentralWorkersAiAttempt(db, usageActor, 'deepseek-flash', 'decor-report-synthesis', 'failed', deepSeekError).catch(() => undefined);
+            throw deepSeekError;
+          }
         } else if (isWorkersAiRateLimitedError(error)) {
           throw new Error('AI_WORKERS_AI_RATE_LIMITED');
         } else if (fallbackMode !== 'workers-ai') {
-        if (fallbackMode !== 'workers-ai') {
           if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
           throw new Error('AI_WORKERS_AI_UNAVAILABLE');
         }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { recordCentralWorkersAiAttempt, recordCentralWorkersAiUsage } from '../src/lib/central-ai-usage.ts';
+import { recordCentralDeepSeekUsage, recordCentralWorkersAiAttempt, recordCentralWorkersAiUsage } from '../src/lib/central-ai-usage.ts';
 
 const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
 const quotaRoute = readFileSync(new URL('../src/app/api/central/v1/ai-usage/route.ts', import.meta.url), 'utf8');
@@ -21,6 +21,22 @@ const db = {
   },
 };
 const actor = { id: 7, username: 'qa-admin', role: 'admin' };
+await recordCentralDeepSeekUsage(db, actor, 'deepseek-flash', {
+  prompt_tokens: 1000, completion_tokens: 500, total_tokens: 1500,
+  prompt_cache_hit_tokens: 250, prompt_cache_miss_tokens: 750,
+}, 'smart-assistant');
+assert.equal(writes.length, 1);
+assert.match(writes[0].sql, /provider/);
+assert.match(writes[0].sql, /'deepseek'/);
+assert.equal(writes[0].args[0], new Date().toISOString().slice(0, 10));
+assert.equal(writes[0].args[6], 'deepseek-flash');
+assert.equal(writes[0].args[7], 1000);
+assert.equal(writes[0].args[8], 500);
+assert.equal(writes[0].args[9], 1500);
+assert.equal(writes[0].args[10], 1);
+assert.equal(writes[0].args[11], Math.floor(Date.now() / 1000));
+
+writes.length = 0;
 await recordCentralWorkersAiUsage(db, actor, '@cf/qwen/qwen3.8-27b', {
   prompt_tokens: 1000, completion_tokens: 1000, total_tokens: 2000,
 }, 'decor-report-synthesis');
@@ -74,6 +90,13 @@ assert.match(providerTestRoute, /'ai-provider-connection-test'/);
 assert.match(quotaRoute, /user\.role !== 'manager' && user\.role !== 'admin'/);
 assert.match(quotaRoute, /FROM ai_usage_events WHERE day_utc = \?/);
 assert.match(quotaRoute, /remainingIsUpperBound/);
+assert.match(quotaRoute, /provider = 'deepseek'/);
+assert.match(quotaRoute, /deepSeekTotals/);
+assert.match(smartAssistantRoute, /requestDeepSeekChatCompletion/);
+assert.match(smartAssistantRoute, /AI_QUOTA_EXCEEDED/);
+assert.match(route, /requestDeepSeekChatCompletion/);
+assert.match(route, /AI_DEEPSEEK_QUOTA_EXCEEDED/);
+assert.match(quotaRoute, /bankresaneh-provider-usage-only/);
 assert.match(quotaRoute, /bankresaneh-workers-ai-only/, 'the endpoint must disclose its app-only measurement scope');
 assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_events/);
 assert.match(migration, /idx_ai_usage_events_day/);

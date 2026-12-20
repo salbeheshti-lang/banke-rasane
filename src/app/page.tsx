@@ -12164,6 +12164,7 @@ function SettingsModal({
 // --- Tab: Shared daily Workers AI quota (manager + admin) ---
 function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void }) {
   const [quota, setQuota] = useState<any>(null);
+  const [deepSeekBalance, setDeepSeekBalance] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const refresh = useCallback(async (notify = false) => {
@@ -12174,7 +12175,9 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'دریافت سهمیه هوش مصنوعی ناموفق بود');
       setQuota(data);
-      if (notify) showToast('آمار سهمیه مشترک هوش مصنوعی به‌روزرسانی شد.');
+      const balanceResponse = await fetch('/api/central/v1/settings/ai/balance', { headers: authHeaders(), cache: 'no-store' });
+      setDeepSeekBalance(await balanceResponse.json().catch(() => ({ configured: false })));
+      if (notify) showToast('آمار مصرف مدل‌ها و موجودی DeepSeek به‌روزرسانی شد.');
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'دریافت سهمیه هوش مصنوعی ناموفق بود';
       setError(message);
@@ -12191,6 +12194,9 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'دریافت سهمیه هوش مصنوعی ناموفق بود');
         if (active) setQuota(data);
+        const balanceResponse = await fetch('/api/central/v1/settings/ai/balance', { headers: authHeaders(), cache: 'no-store' });
+        const balanceData = await balanceResponse.json().catch(() => ({ configured: false }));
+        if (active) setDeepSeekBalance(balanceData);
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : 'دریافت سهمیه هوش مصنوعی ناموفق بود');
       } finally {
@@ -12267,12 +12273,54 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
           </div>
           {Number(app.unmeteredCalls || 0) > 0 ? <div className="rounded-xl p-3 mt-3 text-xs" style={{ background: 'rgba(251,191,36,0.12)', color: '#fde68a' }}>{fmt(app.unmeteredCalls)} فراخوانی موفق، توکن مصرفی قابل خواندن نداشتند؛ بنابراین مصرف محاسبه‌شده کمتر از مقدار واقعی است و مانده فقط سقف بالای قابل محاسبه است.</div> : null}
           {models.length ? <div className="mt-4 space-y-2">
-            <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>تفکیک مصرف بر اساس مدل</div>
+            <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>تفکیک مصرف Cloudflare بر اساس مدل</div>
             {models.map((item: any) => <div key={item.model} className="flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(0,0,0,0.14)', color: '#d1fae5' }}>
               <span className="break-all">{item.model}</span>
               <span className="whitespace-nowrap">{fmt(item.estimatedNeurons)} نورون · {fmt(item.inferenceCount)} درخواست</span>
             </div>)}
           </div> : null}
+          <div className="rounded-xl p-3 mt-4 space-y-3" style={{ background: 'rgba(0,0,0,0.18)', border: '1px solid rgba(56,169,177,0.22)' }}>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>DeepSeek API · اعتبار و مصرف واقعی</div>
+                <div className="text-[11px] mt-1" style={{ color: 'rgba(240,253,244,0.62)' }}>اعتبار لحظه‌ای از API رسمی؛ توکن‌ها فقط مصرف ثبت‌شدهٔ بانک رسانه‌اند.</div>
+              </div>
+              <span className="text-xs" style={{ color: '#d1fae5' }}>{fmt(quota?.deepSeek?.inferenceCount || 0)} درخواست</span>
+            </div>
+            {deepSeekBalance?.configured === false
+              ? <div className="text-xs" style={{ color: '#fde68a' }}>کلید DeepSeek در محیط Worker تنظیم نشده است.</div>
+              : deepSeekBalance?.error
+                ? <div className="text-xs" style={{ color: '#fde68a' }}>{deepSeekBalance.error}</div>
+                : Array.isArray(deepSeekBalance?.balances) && deepSeekBalance.balances.length
+                  ? <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {deepSeekBalance.balances.map((item: any) => <div key={item.currency} className="rounded-lg p-3" style={{ background: 'rgba(255,255,255,0.05)' }}>
+                        <div className="text-[11px]" style={{ color: 'rgba(240,253,244,0.62)' }}>موجودی واقعی · {item.currency}</div>
+                        <div className="text-lg font-bold mt-1" dir="ltr" style={{ color: '#6ee7b7' }}>{item.totalBalance} {item.currency}</div>
+                        <div className="text-[10px] mt-1" style={{ color: 'rgba(240,253,244,0.62)' }}>هدیه: {item.grantedBalance} · شارژشده: {item.toppedUpBalance}</div>
+                      </div>)}
+                    </div>
+                  : <div className="text-xs" style={{ color: '#d1fae5' }}>برای نمایش موجودی، وضعیت کلید و دسترسی API را بررسی کنید.</div>}
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.05)' }}>
+                <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.62)' }}>ورودی امروز</div>
+                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{fmt(quota?.deepSeek?.promptTokens || 0)}</div>
+              </div>
+              <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.05)' }}>
+                <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.62)' }}>خروجی امروز</div>
+                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{fmt(quota?.deepSeek?.completionTokens || 0)}</div>
+              </div>
+              <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.05)' }}>
+                <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.62)' }}>مجموع امروز</div>
+                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{fmt(quota?.deepSeek?.totalTokens || 0)}</div>
+              </div>
+            </div>
+            {Array.isArray(quota?.deepSeek?.models) && quota.deepSeek.models.length ? <div className="space-y-1">
+              {quota.deepSeek.models.map((item: any) => <div key={item.model} className="flex justify-between gap-2 text-[11px]" style={{ color: '#d1fae5' }}>
+                <span className="break-all">{item.model}</span><span className="whitespace-nowrap">{fmt(item.totalTokens)} توکن</span>
+              </div>)}
+            </div> : null}
+            <div className="text-[10px] leading-5" style={{ color: 'rgba(240,253,244,0.58)' }}>DeepSeek سهمیهٔ روزانهٔ ثابت ندارد؛ سقف عملی، موجودی حساب و محدودیت نرخ API است. ماندهٔ بالا از API رسمی می‌آید؛ مصرف توکن‌ها از درخواست‌های ثبت‌شدهٔ بانک رسانه محاسبه می‌شود.</div>
+          </div>
         </> : null}
       </div>
       <SettingsTavilyUsage />

@@ -26,7 +26,7 @@ export async function GET(request: Request) {
       COALESCE(SUM(total_tokens), 0) AS total_tokens,
       COALESCE(SUM(estimated_neurons), 0) AS estimated_neurons,
       COALESCE(SUM(CASE WHEN usage_available = 0 THEN 1 ELSE 0 END), 0) AS unmetered_calls
-    FROM ai_usage_events WHERE day_utc = ?`)
+    FROM ai_usage_events WHERE day_utc = ? AND provider = 'cloudflare-workers-ai'`)
     .bind(dayUtc)
     .first<{
       inference_count: number; prompt_tokens: number; completion_tokens: number;
@@ -71,12 +71,32 @@ export async function GET(request: Request) {
       COALESCE(SUM(total_tokens), 0) AS total_tokens,
       COALESCE(SUM(estimated_neurons), 0) AS estimated_neurons,
       COALESCE(SUM(CASE WHEN usage_available = 0 THEN 1 ELSE 0 END), 0) AS unmetered_calls
-    FROM ai_usage_events WHERE day_utc = ? GROUP BY model ORDER BY estimated_neurons DESC`)
+    FROM ai_usage_events WHERE day_utc = ? AND provider = 'cloudflare-workers-ai' GROUP BY model ORDER BY estimated_neurons DESC`)
     .bind(dayUtc)
     .all<{
       model: string; inference_count: number; total_tokens: number;
       estimated_neurons: number; unmetered_calls: number;
     }>();
+
+  const deepSeekTotals = await db.prepare(`SELECT
+      COUNT(*) AS inference_count,
+      COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
+      COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
+      COALESCE(SUM(total_tokens), 0) AS total_tokens,
+      COALESCE(SUM(CASE WHEN usage_available = 0 THEN 1 ELSE 0 END), 0) AS unmetered_calls
+    FROM ai_usage_events WHERE day_utc = ? AND provider = 'deepseek'`)
+    .bind(dayUtc)
+    .first<{ inference_count: number; prompt_tokens: number; completion_tokens: number; total_tokens: number; unmetered_calls: number }>();
+
+  const deepSeekModelRows = await db.prepare(`SELECT model, COUNT(*) AS inference_count,
+      COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
+      COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
+      COALESCE(SUM(total_tokens), 0) AS total_tokens,
+      COALESCE(SUM(CASE WHEN usage_available = 0 THEN 1 ELSE 0 END), 0) AS unmetered_calls
+    FROM ai_usage_events WHERE day_utc = ? AND provider = 'deepseek'
+    GROUP BY model ORDER BY total_tokens DESC`)
+    .bind(dayUtc)
+    .all<{ model: string; inference_count: number; prompt_tokens: number; completion_tokens: number; total_tokens: number; unmetered_calls: number }>();
 
   const used = Number(totals?.estimated_neurons || 0);
   const unmeteredCalls = Number(totals?.unmetered_calls || 0);
@@ -85,6 +105,21 @@ export async function GET(request: Request) {
     resetAt,
     trackingStartedAt: trackingMeta?.tracking_started_at ? new Date(Number(trackingMeta.tracking_started_at) * 1000).toISOString() : null,
     dailyBudgetNeurons: DAILY_APP_BUDGET_NEURONS,
+    deepSeek: {
+      inferenceCount: Number(deepSeekTotals?.inference_count || 0),
+      promptTokens: Number(deepSeekTotals?.prompt_tokens || 0),
+      completionTokens: Number(deepSeekTotals?.completion_tokens || 0),
+      totalTokens: Number(deepSeekTotals?.total_tokens || 0),
+      unmeteredCalls: Number(deepSeekTotals?.unmetered_calls || 0),
+      models: (deepSeekModelRows.results || []).map(row => ({
+        model: row.model,
+        inferenceCount: Number(row.inference_count || 0),
+        promptTokens: Number(row.prompt_tokens || 0),
+        completionTokens: Number(row.completion_tokens || 0),
+        totalTokens: Number(row.total_tokens || 0),
+        unmeteredCalls: Number(row.unmetered_calls || 0),
+      })),
+    },
     app: {
       inferenceCount: Number(totals?.inference_count || 0),
       attemptCount: Number(attemptTotals?.total_attempts || 0),
@@ -114,7 +149,7 @@ export async function GET(request: Request) {
         unmeteredCalls: Number(row.unmetered_calls || 0),
       })),
     },
-    scope: 'bankresaneh-workers-ai-only',
-    note: 'این گزارش مصرف موفق Workers AI ثبت‌شده توسط بانک رسانه را نشان می‌دهد. فعالیت سایر Workerها یا برنامه‌های متصل به همین حساب Cloudflare در آن نیست؛ اگر چنین مصرفی وجود داشته باشد، مانده واقعی حساب می‌تواند کمتر باشد. در نبود توکن مصرف مدل نیز آن فراخوانی در شمار درخواست‌ها ثبت می‌شود اما نورون آن قابل محاسبه نیست.',
+    scope: 'bankresaneh-provider-usage-only',
+    note: 'مصرف Workers AI فقط از فراخوانی‌های ثبت‌شده بانک رسانه محاسبه می‌شود و فعالیت سایر Workerهای همان حساب در آن نیست؛ مانده واقعی حساب می‌تواند کمتر باشد. مصرف DeepSeek بر اساس توکن‌های واقعی برگشتی API ثبت می‌شود و سهمیه روزانه ثابت ندارد؛ موجودی واقعی اعتبار از endpoint مستقل balance خوانده می‌شود. فراخوانی‌های بدون آمار توکن جداگانه مشخص می‌شوند.',
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
