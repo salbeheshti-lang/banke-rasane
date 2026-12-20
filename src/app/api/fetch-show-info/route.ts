@@ -833,8 +833,10 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       try {
         const candidateHost = new URL(candidate.sourceUrl).hostname.toLowerCase();
         const isPublicSocialPage = /(^|\.)instagram\.com$|(^|\.)facebook\.com$/.test(candidateHost);
+        const isReferenceImageArchive = /(^|\.)((?:pinterest|behance|gettyimages|shutterstock|alamy|flickr))\.com$/.test(candidateHost);
         const providerImageCandidate = /^tavily-images$/.test(String((candidate as any).provider || ''));
-        if (isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage) && !providerImageCandidate) return;
+        // Reference-image archives may supply visual candidates; unknown or restricted licenses never imply republishing permission.
+        if (isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage) && !providerImageCandidate && !isReferenceImageArchive) return;
       } catch { return; }
     }
     seen.set(candidate.url, candidates.length);
