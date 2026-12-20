@@ -772,6 +772,10 @@ export async function POST(request: NextRequest) {
         ? 'AI_QUOTA_EXCEEDED'
         : errorMessage === 'AI_RATE_LIMITED'
           ? 'AI_RATE_LIMITED'
+          : ['AI_DEEPSEEK_KEY_MISSING', 'AI_DEEPSEEK_QUOTA_EXCEEDED', 'AI_DEEPSEEK_RATE_LIMITED',
+              'AI_DEEPSEEK_AUTH_FAILED', 'AI_DEEPSEEK_INVALID_REQUEST', 'AI_DEEPSEEK_UNAVAILABLE',
+              'AI_DEEPSEEK_TIMEOUT', 'AI_DEEPSEEK_EMPTY_RESPONSE'].includes(errorMessage)
+            ? errorMessage
         : errorMessage === 'AI_PROVIDER_EMPTY_RESPONSE'
           ? 'AI_EMPTY_RESPONSE'
           : errorMessage === 'AI_PROVIDER_REQUEST_FAILED'
@@ -786,10 +790,20 @@ export async function POST(request: NextRequest) {
       error: code === 'AI_PROVIDER_NOT_CONFIGURED'
         ? 'اتصال رایگان Cloudflare Workers AI در این محیط تنظیم نشده است.'
         : code === 'AI_QUOTA_EXCEEDED'
-          ? 'سهمیه یا اعتبار روزانه Cloudflare Workers AI واقعاً به سقف رسیده است؛ پس از بازنشانی سهمیه دوباره تلاش کنید.'
+          ? 'سهمیه روزانه مشترک Cloudflare Workers AI به سقف رسیده و کلید DeepSeek در دسترس نبود.'
           : code === 'AI_RATE_LIMITED'
             ? 'تعداد درخواست‌های Cloudflare Workers AI در بازه کوتاه زیاد شده است؛ این خطا به معنی اتمام سهمیه ماهانه یا روزانه نیست. کمی بعد دوباره تلاش کنید.'
-          : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
+            : code === 'AI_DEEPSEEK_KEY_MISSING'
+              ? 'سهمیه Qwen تمام شده، اما کلید DeepSeek در محیط Worker تنظیم نشده است.'
+              : code === 'AI_DEEPSEEK_QUOTA_EXCEEDED'
+                ? 'سهمیه Qwen تمام شده و اعتبار حساب DeepSeek نیز کافی نیست؛ موجودی DeepSeek را بررسی کنید.'
+                : code === 'AI_DEEPSEEK_AUTH_FAILED'
+                  ? 'کلید DeepSeek معتبر نیست یا مجوز ندارد؛ هیچ مدل دیگری برای پنهان‌کردن خطا اجرا نشد.'
+                  : code === 'AI_DEEPSEEK_RATE_LIMITED'
+                    ? 'محدودیت تعداد درخواست DeepSeek فعال شده است؛ کمی بعد دوباره تلاش کنید.'
+                    : code === 'AI_DEEPSEEK_INVALID_REQUEST'
+                      ? 'درخواست DeepSeek از نظر قالب یا پارامترها معتبر نیست.'
+                      : 'تحلیل هوشمند کامل نشد؛ فرم بدون تغییر باقی ماند. پاسخ مدل یا قالب خروجی باید بررسی شود.',
       code,
     }, { status, headers: { 'Cache-Control': 'no-store' } });
   }

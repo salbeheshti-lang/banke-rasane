@@ -565,7 +565,9 @@ function hasUnsupportedDecorClaim(value: string): boolean {
 
 
 function aiUnavailableMessage(code: string) {
-  if (code === 'AI_DEEPSEEK_QUOTA_EXCEEDED') return 'اعتبار یا سهمیه حساب DeepSeek کافی نیست (HTTP 402/429). برای جلوگیری از نمایش تحلیل ضعیف‌تر، مدل جایگزین اجرا نشد؛ اعتبار حساب DeepSeek را بررسی کنید و دوباره تلاش کنید.';
+  if (code === 'AI_DEEPSEEK_QUOTA_EXCEEDED') return 'اعتبار حساب DeepSeek کافی نیست (HTTP 402). برای جلوگیری از هزینه یا تحلیل ناقص، درخواست متوقف شد؛ موجودی حساب DeepSeek را بررسی کنید و دوباره تلاش کنید.';
+  if (code === 'AI_DEEPSEEK_RATE_LIMITED') return 'تعداد درخواست‌های DeepSeek در بازه کوتاه محدود شده است؛ این وضعیت به معنی اتمام اعتبار نیست. کمی بعد دوباره تلاش کنید.';
+  if (code === 'AI_DEEPSEEK_INVALID_REQUEST') return 'درخواست ارسالی به DeepSeek از نظر قالب یا پارامترها معتبر نیست؛ ورودی اصلاح شود و هیچ مدل جایگزینی برای پنهان‌کردن خطا اجرا نشد.';
   if (code === 'AI_DEEPSEEK_AUTH_FAILED') return 'کلید DeepSeek معتبر نیست یا مجوز دسترسی ندارد؛ هیچ مدل جایگزینی اجرا نشد. کلید DEEPSEEK_API_KEY را در Worker QA بررسی کنید.';
   if (code === 'AI_DEEPSEEK_UNAVAILABLE') return 'سرویس DeepSeek پاسخ‌گو نیست؛ طبق تنظیم فعلی هیچ مدل جایگزینی اجرا نمی‌شود. پس از بررسی سرویس دوباره تلاش کنید.';
   if (code === 'AI_DEEPSEEK_KEY_MISSING') return 'کلید DeepSeek در محیط مرکزی تنظیم نشده است؛ هیچ مدل جایگزینی اجرا نشد.';
@@ -996,26 +998,28 @@ export async function POST(request: NextRequest) {
           }
         } else if (isWorkersAiRateLimitedError(error)) {
           throw new Error('AI_WORKERS_AI_RATE_LIMITED');
-        } else if (fallbackMode !== 'workers-ai') {
-          if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
-          throw new Error('AI_WORKERS_AI_UNAVAILABLE');
-        }
-        // A technical/model-specific failure is not proof that the shared daily
-        // quota is exhausted. Try the designated text-capable fallback once.
-        try {
-          result = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, {
-            messages: input.messages, max_tokens: 4500, temperature: 0.1,
-            response_format: { type: 'json_object' },
-          });
-          actualWorkersModel = WORKERS_AI_TEXT_MODEL;
-          providerWarning = 'مدل اصلی Cloudflare پاسخ نداد؛ جمع‌بندی با مدل جایگزین Llama 3.3 70B انجام شد.';
-        } catch (fallbackError) {
-          const fallbackDetail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError || '');
-          console.error('[program-analysis] Cloudflare Llama text fallback failed', fallbackDetail.slice(0, 240));
-          if (isWorkersAiQuotaError(fallbackError)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
-          if (isWorkersAiRateLimitedError(fallbackError)) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
-          if (/timeout|timed out|abort/i.test(fallbackDetail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
-          throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        } else {
+          if (fallbackMode !== 'workers-ai') {
+            if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
+            throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+          }
+          // A technical/model-specific failure is not proof that the shared daily
+          // quota is exhausted. Try the designated text-capable fallback once.
+          try {
+            result = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, {
+              messages: input.messages, max_tokens: 4500, temperature: 0.1,
+              response_format: { type: 'json_object' },
+            });
+            actualWorkersModel = WORKERS_AI_TEXT_MODEL;
+            providerWarning = 'مدل اصلی Cloudflare پاسخ نداد؛ جمع‌بندی با مدل جایگزین Llama 3.3 70B انجام شد.';
+          } catch (fallbackError) {
+            const fallbackDetail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError || '');
+            console.error('[program-analysis] Cloudflare Llama text fallback failed', fallbackDetail.slice(0, 240));
+            if (isWorkersAiQuotaError(fallbackError)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+            if (isWorkersAiRateLimitedError(fallbackError)) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
+            if (/timeout|timed out|abort/i.test(fallbackDetail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
+            throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+          }
         }
       }
       if (result?.success === false) {

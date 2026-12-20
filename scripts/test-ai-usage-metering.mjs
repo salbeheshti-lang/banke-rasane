@@ -9,6 +9,7 @@ const attemptMigration = readFileSync(new URL('../migrations/0019_ai_usage_attem
 const providerTestRoute = readFileSync(new URL('../src/app/api/central/v1/settings/ai/test/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const migration = readFileSync(new URL('../migrations/0016_ai_usage_events.sql', import.meta.url), 'utf8');
+const providerMigration = readFileSync(new URL('../migrations/0021_ai_provider_usage.sql', import.meta.url), 'utf8');
 
 const writes = [];
 const db = {
@@ -29,12 +30,12 @@ assert.equal(writes.length, 1);
 assert.match(writes[0].sql, /provider/);
 assert.match(writes[0].sql, /'deepseek'/);
 assert.equal(writes[0].args[0], new Date().toISOString().slice(0, 10));
-assert.equal(writes[0].args[6], 'deepseek-flash');
-assert.equal(writes[0].args[7], 1000);
-assert.equal(writes[0].args[8], 500);
-assert.equal(writes[0].args[9], 1500);
-assert.equal(writes[0].args[10], 1);
-assert.equal(writes[0].args[11], Math.floor(Date.now() / 1000));
+assert.equal(writes[0].args[5], 'deepseek-flash');
+assert.equal(writes[0].args[6], 1000);
+assert.equal(writes[0].args[7], 500);
+assert.equal(writes[0].args[8], 1500);
+assert.equal(writes[0].args[9], 1);
+assert.equal(writes[0].args[10], Math.floor(Date.now() / 1000));
 
 writes.length = 0;
 await recordCentralWorkersAiUsage(db, actor, '@cf/qwen/qwen3.8-27b', {
@@ -99,6 +100,7 @@ assert.match(route, /AI_DEEPSEEK_QUOTA_EXCEEDED/);
 assert.match(quotaRoute, /bankresaneh-provider-usage-only/);
 assert.match(quotaRoute, /bankresaneh-workers-ai-only/, 'the endpoint must disclose its app-only measurement scope');
 assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_events/);
+assert.match(providerMigration, /ADD COLUMN provider TEXT NOT NULL DEFAULT 'cloudflare-workers-ai'/);
 assert.match(migration, /idx_ai_usage_events_day/);
 assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_meta/);
 assert.match(attemptMigration, /CREATE TABLE IF NOT EXISTS ai_usage_attempts/);

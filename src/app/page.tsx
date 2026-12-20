@@ -12325,7 +12325,7 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
       </div>
       <SettingsTavilyUsage />
       <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.09)', border: '1px solid rgba(56,169,177,0.18)', color: 'rgba(240,253,244,0.78)' }}>
-        این عدد، مصرف Workers AI ثبت‌شده توسط خود بانک رسانه است؛ نه گزارش کل حساب Cloudflare. فعالیت سایر Workerها یا برنامه‌های همان حساب در این جمع نیست و می‌تواند سهمیه واقعی حساب را زودتر مصرف کند. نورون از تعداد توکن‌های گزارش‌شده برای هر مدل و نرخ رسمی همان مدل محاسبه می‌شود؛ اگر Cloudflare برای فراخوانی‌ای آمار توکن ندهد، آن مورد جداگانه مشخص می‌شود. تعداد تحلیل باقی‌مانده تخمینی است؛ نوع اجزای محاسبه‌شده در دادهٔ سهمیه مشخص شده است. سهمیه رایگان Cloudflare برابر ۱۰٬۰۰۰ نورون در روز است و در ۰۰:۰۰ UTC بازنشانی می‌شود. مصرف مدل‌های بیرونی مانند DeepSeek، Gemini یا OpenAI در این پنل و سهمیه نورونی Cloudflare محاسبه نمی‌شود و حساب جداگانه دارد. این پنل فقط پایش می‌کند و به‌تنهایی درخواست‌ها را در سقف ۱۰٬۰۰۰ متوقف نمی‌کند؛ در پلن پولی، مصرف بالاتر از سهمیه رایگان هزینه دارد.
+        این عدد، مصرف Workers AI ثبت‌شده توسط خود بانک رسانه است؛ نه گزارش کل حساب Cloudflare. Qwen و Llama از یک سهمیهٔ مشترک ۱۰٬۰۰۰ نورونی در روز استفاده می‌کنند و سهمیهٔ جداگانه ندارند؛ فعالیت سایر Workerهای همان حساب نیز می‌تواند ماندهٔ واقعی را کمتر کند. Llama پس از تشخیص اتمام سهمیهٔ مشترک اجرا نمی‌شود تا روی پلن پولی هزینهٔ ناخواسته ایجاد نشود. DeepSeek سهمیهٔ روزانهٔ ثابت ندارد؛ موجودی حساب از API رسمی و توکن‌های مصرفی بانک رسانه جداگانه نمایش داده می‌شوند. Gemini و OpenAI نیز اعتبار مستقل دارند.
       </div>
     </div>
   );
@@ -12587,7 +12587,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {[
-          { id: 'deepseekText', name: 'DeepSeek متن (قدیمی)', detail: 'در مسیر جدید تحلیل دکور استفاده نمی‌شود' },
+          { id: 'deepseekText', name: 'DeepSeek Flash · پشتیبان خودکار متن', detail: 'پس از اتمام سهمیه Qwen در تحلیل و دستیار هوشمند؛ مصرف با اعتبار API DeepSeek' },
           { id: 'deepseekVision', name: 'DeepSeek Vision (قدیمی)', detail: 'در مسیر جدید تحلیل دکور استفاده نمی‌شود' },
           { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Qwen 3.8 مدل اصلی؛ Moondream 3.1 و Mistral Small 3.1 جایگزین‌های متوالی در خطای فنی' },
           { id: 'gemini', name: 'Google Gemini', detail: 'قابل انتخاب به‌عنوان مدل اصلی تمام مراحل تحلیل دکور' },

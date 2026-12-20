@@ -46,7 +46,7 @@ export async function GET(request: Request) {
       AVG(CASE WHEN operation IN ('decor-report-synthesis', 'decor-report-synthesis-fallback') AND usage_available = 1 THEN estimated_neurons END) AS avg_synthesis_neurons,
       COUNT(CASE WHEN operation = 'decor-image-review' AND usage_available = 1 THEN 1 END) AS image_review_samples,
       AVG(CASE WHEN operation = 'decor-image-review' AND usage_available = 1 THEN estimated_neurons END) AS avg_image_review_neurons
-    FROM ai_usage_events WHERE day_utc = ?`)
+    FROM ai_usage_events WHERE day_utc = ? AND provider = 'cloudflare-workers-ai'`)
     .bind(dayUtc)
     .first<{
       synthesis_samples: number; avg_synthesis_neurons: number | null;
