@@ -8,6 +8,8 @@ const aiSettings = readFileSync(new URL('../src/app/api/central/v1/settings/ai/r
 const legacyAssistant = readFileSync(new URL('../src/app/api/central/v1/smart-assistant/route.ts', import.meta.url), 'utf8');
 const legacyLocalAssistant = readFileSync(new URL('../src/app/api/smart-assistant/route.ts', import.meta.url), 'utf8');
 const legacyLocalAnalysis = readFileSync(new URL('../src/app/api/program-analysis/route.ts', import.meta.url), 'utf8');
+const sourceReviewRoute = readFileSync(new URL('../src/app/api/central/v1/decor-source-reviews/route.ts', import.meta.url), 'utf8');
+const sourceReviewMigration = readFileSync(new URL('../migrations/0020_decor_source_reviews.sql', import.meta.url), 'utf8');
 const decorFields = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'];
 
 assert.ok(route.includes('authenticateCentralRequest') && route.includes("user.role !== 'manager'") && route.includes('program_analysis_rate_limits'), 'Central decor analysis remains authenticated, permission-gated and rate-limited');
@@ -28,6 +30,10 @@ assert.ok(route.includes('daily free allocation') && route.includes('3036|4006')
 assert.ok(webResearchRoute.includes('reviewCandidates') && webResearchRoute.includes('addReviewCandidate') && webResearchRoute.includes('rejectedNoDecorContext'), 'rejected publisher candidates are preserved with reasons for human review');
 assert.ok(route.includes('rawResearch.reviewCandidates') && route.includes('reviewCandidates,'), 'the analysis API returns safe, bounded rejected source candidates');
 assert.ok(page.includes('منابع ردشده یا نیازمند بررسی مدیر / ادمین') && page.includes('برای بررسی انسانی نمایش داده می‌شوند'), 'the UI displays rejected sources and their review reasons without treating them as evidence');
+assert.ok(sourceReviewRoute.includes('user.role !== \'manager\' && user.role !== \'admin\'') && sourceReviewRoute.includes('validExternalHttpsUrl') && sourceReviewRoute.includes('approved_for_recheck'), 'only managers/admins can persist decisions for public HTTPS candidates; approval does not bypass source safety');
+assert.ok(sourceReviewMigration.includes('CREATE TABLE IF NOT EXISTS decor_source_reviews') && sourceReviewMigration.includes('UNIQUE(show_name, source_url)'), 'source review decisions are persisted per programme and source URL in D1');
+assert.ok(page.includes('reviewDecorSourceCandidate') && page.includes('تأیید برای بررسی مجدد') && page.includes('رد منبع') && page.includes('/api/central/v1/decor-source-reviews?showName='), 'manager/admin decisions are saved to D1 and restored on the next review');
+
 assert.ok(route.includes('recordCentralWorkersAiAttempt') && route.includes("'failed', error"), 'failed visual model attempts are recorded in the separate telemetry table');
 assert.ok(route.includes('mergeAIUsage') && route.includes('visionCalls') && route.includes('synthesisCalls') && route.includes('totalCalls'), 'Per-analysis usage includes vision and synthesis calls rather than undercounting the final stage');
 assert.ok(route.includes('requestDecorClassificationText(db, image, classificationPrompt, usageActor)'), 'The separate gallery-image classification action uses the same selected provider and fallback order');
