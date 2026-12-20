@@ -87,8 +87,13 @@ export async function POST(request: Request) {
       Math.max(1, Number(current?.reset_at || resetAt) - now));
   }
 
+  const declaredLength = Number(request.headers.get('content-length') || 0);
+  if (declaredLength > 24 * 1024) return fail('حجم درخواست بیش از حد است', 413);
+  let rawBody = '';
+  try { rawBody = await request.text(); } catch { return fail('درخواست نامعتبر است', 400); }
+  if (new TextEncoder().encode(rawBody).byteLength > 24 * 1024) return fail('حجم درخواست بیش از حد است', 413);
   let body: { text?: unknown };
-  try { body = await request.json() as { text?: unknown }; } catch { return fail('درخواست نامعتبر است', 400); }
+  try { body = JSON.parse(rawBody) as { text?: unknown }; } catch { return fail('درخواست نامعتبر است', 400); }
   const source = typeof body?.text === 'string' ? body.text.trim() : '';
   if (!source) return fail('متنی برای بهینه‌سازی وارد نشده است', 400);
   if (source.length > MAX_TEXT_CHARS) return fail('متن بیش از ۵۰۰۰ نویسه است؛ لطفاً آن را کوتاه‌تر کنید', 413);
