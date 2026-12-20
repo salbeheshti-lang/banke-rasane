@@ -26,9 +26,9 @@ assert.ok(route.includes('isLowTrustDecorSourceHost(pageUrl.hostname) && !(searc
 assert.match(page, /defaultDecorTerms = \['television studio'/, 'decor image queries must use English set-design terms without the forced Persian word');
 assert.ok(route.includes("'television studio set design'") && !route.includes("manualSearchQuery + ' دکور'"), 'decor image queries must not append a Persian keyword');
 assert.ok(route.includes('api.openverse.org/v1/images'), 'image discovery has an independent no-key image-index fallback');
-assert.ok(route.includes('translationStatus') && route.includes('originalExcerpt') && route.includes("'original_language'"), 'decor text suggestions retain original-language evidence when translation is unavailable');
-assert.ok(page.includes('textSuggestions.filter') && page.includes('متن اصلی منبع نمایش داده شده است'), 'the editor must show valid source text even when Persian translation is unavailable');
-assert.ok(route.includes('translateDecorFields(translationFields)') && route.includes('translationEngine: translationResult.engine'), 'Tavily source excerpts use Google with Workers AI fallback and report the translation engine');
+assert.ok(route.includes('translationStatus') && route.includes("'translation_failed'") && route.includes('متن اصلی نمایش داده نمی‌شود'), 'decor text suggestions never expose untranslated source excerpts');
+assert.ok(page.includes('textSuggestions.filter') && page.includes('translation_failed') && page.includes('متن اصلی نمایش داده نمی‌شود'), 'the editor hides untranslated source text and blocks adding failed translations');
+assert.ok(route.includes('translateDecorFields(translationFields)') && route.includes('translateFieldsWithM2M100') && route.includes('translationEngine: translationResult.engine'), 'Tavily source excerpts use Google with low-neuron M2M100 fallback and report the translation engine');
 assert.ok(page.includes("autoTranslateDecorField('decorSummary')") && page.includes("autoTranslateDecorField('decorDescription')"), 'the two free-text decor fields auto-translate on blur');
 assert.ok(page.includes('حداکثر ۸ منبع متنی') && page.includes(').slice(0, 8)'), 'the decor research UI exposes up to eight source suggestions');
 assert.ok(page.includes('posterResearchPromise') && page.includes('discoveredProgramCandidates'), 'poster candidates are fetched automatically alongside metadata import');
