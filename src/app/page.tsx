@@ -18,6 +18,7 @@ import {
 import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from '@/lib/jalali-date';
 import type { JalaliDate } from '@/lib/jalali-date';
 import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
+import { translateWithGoogleFromBrowser } from '@/lib/translation-fallback';
 import { cleanReportCategory } from '@/lib/report-category';
 import { normalizeArchiveSearchText } from '@/lib/search-normalization';
 
@@ -5386,21 +5387,62 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
         return;
       }
-      // Run translation through the authenticated server route. This avoids
-      // browser-side Google CORS failures and lets Cloudflare Workers AI provide
-      // a second free-runtime fallback when Google GTX is rate-limited.
+      // Authorize once, then try Google GTX directly from the user's browser.
+      // This avoids consuming the account-wide Workers AI Neuron allocation for
+      // ordinary translation and avoids shared Worker-egress rate pressure.
       const translationRoute = usesCentralApi() ? '/api/central/v1/translate' : '/api/translate';
-      const translationResponse = await fetchWithSessionRecovery(translationRoute, {
+      const authorizationResponse = await fetchWithSessionRecovery(translationRoute, {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ fields: translationFields }),
+        body: JSON.stringify({ authorizeOnly: true }),
       });
-      if (await confirmSessionExpiry(translationResponse)) return;
-      const data = await translationResponse.json().catch(() => ({}));
-      if (!translationResponse.ok) {
-        showToast(data.error || `ترجمه انجام نشد (کد ${translationResponse.status})؛ متن اصلی حفظ شد.`);
+      if (await confirmSessionExpiry(authorizationResponse)) return;
+      if (!authorizationResponse.ok) {
+        const authorizationError = await authorizationResponse.json().catch(() => ({}));
+        showToast(authorizationError.error || `اجازهٔ ترجمه صادر نشد (کد ${authorizationResponse.status})؛ متن اصلی حفظ شد.`);
         return;
+      }
+
+      const browserTranslations: Record<string, string> = {};
+      const browserFailures: Record<string, string> = {};
+      for (const [field, original] of Object.entries(translationFields)) {
+        if (!/[A-Za-z]/.test(original)) {
+          browserTranslations[field] = original;
+          continue;
+        }
+        const translated = await translateWithGoogleFromBrowser(original);
+        if (translated && translated.trim() !== original.trim()) browserTranslations[field] = translated;
+        else browserFailures[field] = original;
+      }
+
+      let data: { translations?: Record<string, string>; warnings?: string[]; serviceError?: boolean; error?: string } = {
+        translations: browserTranslations,
+        warnings: [],
+        serviceError: false,
+      };
+      // Only fields Google could not translate in the browser go through the
+      // server pipeline. It still tries server-side Google first; Workers AI
+      // is only its last fallback and may be unavailable when the account quota
+      // is exhausted. Failed fields are never replaced with empty text.
+      if (Object.keys(browserFailures).length) {
+        const fallbackResponse = await fetchWithSessionRecovery(translationRoute, {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ fields: browserFailures }),
+        });
+        if (await confirmSessionExpiry(fallbackResponse)) return;
+        const fallbackData = await fallbackResponse.json().catch(() => ({}));
+        if (fallbackResponse.ok && fallbackData?.translations) {
+          Object.assign(data.translations!, fallbackData.translations);
+          data.warnings = Array.isArray(fallbackData.warnings) ? fallbackData.warnings : [];
+          data.serviceError = !!fallbackData.serviceError;
+        } else {
+          data.warnings = Object.keys(browserFailures).map((field) => `ترجمهٔ ${field} در دسترس نبود؛ متن اصلی حفظ شد.`);
+          data.serviceError = true;
+          data.error = fallbackData?.error || 'سرویس جایگزین ترجمه در دسترس نیست';
+        }
       }
       if (data.translations) {
         // Only show fields that actually changed (different from original).
@@ -8560,6 +8602,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                 style={{ background: 'rgba(0,0,0,0.62)', border: '1px solid rgba(255,255,255,0.35)' }}
               >
                 <button
+                  type="button"
                   onClick={() => moveImage(idx, 'left')}
                   disabled={idx === 0}
                   className="p-1.5 rounded-lg transition-colors"
@@ -8575,6 +8618,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                   </svg>
                 </button>
                 <button
+                  type="button"
                   onClick={() => onProgramLogoChange(programLogo === img ? '' : img)}
                   className="px-2 py-1.5 rounded-lg text-[10px] font-bold"
                   style={{ background: programLogo === img ? '#f59e0b' : 'rgba(255,255,255,0.9)', color: '#1a2e1a' }}
@@ -8583,6 +8627,9 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                   {programLogo === img ? '★ انتخاب شد' : '★ لوگو'}
                 </button>
                 <button
+                  type="button"
+                  data-testid={imageKind === 'decor' ? `decor-image-delete-${idx}` : `program-image-delete-${idx}`}
+                  aria-label={`حذف تصویر ${idx + 1}`}
                   onClick={() => removeImage(idx)}
                   className="p-1.5 rounded-lg"
                   style={{ background: 'rgba(220,38,38,0.9)', color: 'white' }}
@@ -8593,6 +8640,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                   </svg>
                 </button>
                 <button
+                  type="button"
                   onClick={() => moveImage(idx, 'right')}
                   disabled={idx === images.length - 1}
                   className="p-1.5 rounded-lg transition-colors"
@@ -8613,6 +8661,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           {/* Add more slot */}
           {images.length < MAX_IMAGES && (
             <button
+              type="button"
               onClick={() => fileInputRef.current?.click()}
               className="rounded-xl flex flex-col items-center justify-center transition-all"
               style={{
