@@ -265,7 +265,7 @@ export async function searchDecorResearchSources(
   db: ResearchDatabase,
   generalQuery: string | string[],
 ): Promise<ResearchSearchResult> {
-  const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean))].slice(0, 3);
+  const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean))].slice(0, 4);
   const cleanGeneral = queries.join(' || ');
   if (!cleanGeneral) {
     return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
@@ -313,7 +313,7 @@ export async function searchDecorResearchSources(
     for (const item of outcome.value) if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
   }
   const result: ResearchSearchResult = {
-    items: items.slice(0, 12),
+    items: items.slice(0, 24),
     provider: items.length ? 'tavily-decor' : 'none',
     cached: false,
     fallbackUsed: false,
