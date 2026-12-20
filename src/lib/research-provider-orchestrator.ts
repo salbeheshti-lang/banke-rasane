@@ -312,12 +312,12 @@ export async function searchDecorResearchSources(
     }
     // Keep the highest-priority search lanes represented instead of allowing
     // one broad query to occupy the entire publisher-page inspection budget.
-    for (const item of outcome.value.slice(0, 2)) {
+    for (const item of outcome.value.slice(0, 4)) {
       if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
     }
   }
   const result: ResearchSearchResult = {
-    items: items.slice(0, 24),
+    items: items.slice(0, 16),
     provider: items.length ? 'tavily-decor' : 'none',
     cached: false,
     fallbackUsed: false,
