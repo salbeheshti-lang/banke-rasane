@@ -193,7 +193,7 @@ assert.ok(analysis.includes('sourceIds'));
 assert.ok(analysis.includes('seasonPlan'));
 assert.ok(analysis.toLowerCase().includes('gallery references are intentionally ignored'), 'the web analysis endpoint explicitly ignores the internal decor gallery');
 assert.ok(analysis.includes('isPrivateOrReservedHost'), 'web image fetching rejects private and reserved hosts');
-assert.ok(analysis.includes('classification را به‌ترتیب event/person/poster/unknown قرار بده'), 'non-decor event, person and poster images remain excluded');
+assert.ok(analysis.includes('classification=event را فقط وقتی انتخاب کن') && analysis.includes('تصویر صرفاً بازیگر/شرکت‌کننده، پوستر، لوگو یا عکس قسمت بدون فضای دکور به‌ترتیب person/poster/unknown است'), 'non-decor event, person and poster images remain excluded while real programme stages can still qualify as decor');
 assert.ok(analysis.includes('acceptedImageNumbers.has(value)'), 'proposed image references must use accepted image numbers even when earlier images were rejected');
 assert.ok(analysis.includes('Decor synthesis returned invalid JSON; retrying once with Llama 3.3 70B') && analysis.includes('WORKERS_AI_TEXT_MODEL'), 'malformed Qwen/Mistral structured output must receive one bounded Llama synthesis fallback when enabled');
 
