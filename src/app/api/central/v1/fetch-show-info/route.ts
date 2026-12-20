@@ -101,7 +101,7 @@ async function translateDecorFields(fields: Record<string, string>) {
 
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
-  const persianLetters = (description.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
+  const persianLetters = (description.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
   const latinLetters = (description.match(/[A-Za-z]/g) || []).length;
   const mostlyPersian = persianLetters > 0 && persianLetters >= latinLetters * 1.25;
   if (!description || (mostlyPersian && !containsCjkText(description))) return;
