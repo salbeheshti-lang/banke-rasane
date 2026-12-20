@@ -45,7 +45,7 @@ function errorDetails(error: unknown): { status?: number; code?: string | number
   };
   visit(error);
   const message = (error instanceof Error ? error.message + ' ' : '') + parts.join(' ');
-  if (code == null) code = message.match(/\b(3036|3040|5035)\\b/)?.[1];
+  if (code == null) code = message.match(/\b(3036|3040|5035)\b/)?.[1];
   return { status, code, message: message.slice(0, 700) };
 }
 
@@ -60,10 +60,10 @@ function classifyWorkersAiFailure(error: unknown): 'AI_QUOTA' | 'AI_CAPACITY' | 
   // 4006 is deliberately NOT treated as quota exhaustion: it is not listed
   // in the official Workers AI error catalogue and must be diagnosed from
   // the raw response rather than guessed.
-  if (String(code) === '3036' || /\b3036\\b|used up (?:your )?(?:daily )?free allocation|daily free allocation|free allocation of [\d,]+ neurons/i.test(detail)) return 'AI_QUOTA';
-  if (String(code) === '3040' || /\b3040\\b|out of capacity|capacity temporarily exceeded/i.test(detail)) return 'AI_CAPACITY';
-  if (String(code) === '5035' || /\b5035\\b|requires? (?:the )?workers paid plan|workers free plan.{0,80}paid plan/i.test(detail)) return 'AI_PLAN_REQUIRED';
-  if (status === 429 || /\b429\\b|rate[- ]limit(?:ed|ing)?|too many requests/i.test(detail)) return 'AI_RATE_LIMITED';
+  if (String(code) === '3036' || /\b3036\b|used up (?:your )?(?:daily )?free allocation|daily free allocation|free allocation of [\d,]+ neurons/i.test(detail)) return 'AI_QUOTA';
+  if (String(code) === '3040' || /\b3040\b|out of capacity|capacity temporarily exceeded/i.test(detail)) return 'AI_CAPACITY';
+  if (String(code) === '5035' || /\b5035\b|requires? (?:the )?workers paid plan|workers free plan.{0,80}paid plan/i.test(detail)) return 'AI_PLAN_REQUIRED';
+  if (status === 429 || /\b429\b|rate[- ]limit(?:ed|ing)?|too many requests/i.test(detail)) return 'AI_RATE_LIMITED';
   return 'AI_FAILED';
 }
 
