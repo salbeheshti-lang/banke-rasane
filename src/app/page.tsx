@@ -5400,14 +5400,20 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         'category', 'country', 'format', 'size', 'viewers', 'style', 'effects',
         'layout', 'elements', 'materials', 'colors', 'lighting',
         'operationalCapacity', 'runtime', 'broadcastStatus', 'programAnalysis', 'socialPost',
-        'tags', 'topicTags',
+        'tags', 'topicTags', 'keyCreditsCast', 'keyCreditsDirectors', 'keyCreditsHosts',
       ] as const;
-      const arrayTranslationFields = new Set(['tags', 'topicTags']);
+      const arrayTranslationFields = new Set(['tags', 'topicTags', 'keyCreditsCast', 'keyCreditsDirectors', 'keyCreditsHosts']);
+      const keyCreditsFieldMap: Record<string, 'cast' | 'directors' | 'hosts'> = {
+        keyCreditsCast: 'cast', keyCreditsDirectors: 'directors', keyCreditsHosts: 'hosts',
+      };
       const translationFields: Record<string, string> = {};
       for (const key of translationKeys) {
         const value = form[key];
         if (typeof value === 'string' && value.trim()) {
           translationFields[key] = value;
+        } else if (arrayTranslationFields.has(key) && keyCreditsFieldMap[key]) {
+          const creditValues = form.keyCredits?.[keyCreditsFieldMap[key]] || [];
+          if (creditValues.length) translationFields[key] = creditValues.map(String).join('، ');
         } else if (arrayTranslationFields.has(key) && Array.isArray(value) && value.length) {
           translationFields[key] = value.map(String).join('، ');
         }
@@ -5496,9 +5502,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         // Only show fields that actually changed (different from original).
         const changed: Record<string, string> = {};
         for (const [k, v] of Object.entries(data.translations as Record<string,string>)) {
-          const currentValue = arrayTranslationFields.has(k) && Array.isArray((form as any)[k])
-            ? ((form as any)[k] as string[]).join('، ')
-            : (form as Record<string, unknown>)[k];
+          const creditField = k === 'keyCreditsCast' ? 'cast' : k === 'keyCreditsDirectors' ? 'directors' : k === 'keyCreditsHosts' ? 'hosts' : null;
+          const currentValue = creditField
+            ? (form.keyCredits?.[creditField] || []).join('، ')
+            : arrayTranslationFields.has(k) && Array.isArray((form as any)[k])
+              ? ((form as any)[k] as string[]).join('، ')
+              : (form as Record<string, unknown>)[k];
           if (v !== currentValue) changed[k] = v;
         }
         if (Object.keys(changed).length === 0) {
@@ -5532,11 +5541,21 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
   const applyTranslation = () => {
     if (!translatePreview) return;
-    const arrayTranslationFields = new Set(['tags', 'topicTags']);
+    const arrayTranslationFields = new Set(['tags', 'topicTags', 'keyCreditsCast', 'keyCreditsDirectors', 'keyCreditsHosts']);
+    const keyCreditsFieldMap: Record<string, 'cast' | 'directors' | 'hosts'> = {
+      keyCreditsCast: 'cast', keyCreditsDirectors: 'directors', keyCreditsHosts: 'hosts',
+    };
     setForm((prev) => {
       const next: Partial<TalkShow> = { ...prev };
       for (const [key, value] of Object.entries(translatePreview)) {
-        if (arrayTranslationFields.has(key)) {
+        if (keyCreditsFieldMap[key]) {
+          (next as any).keyCredits = {
+            cast: prev.keyCredits?.cast || [],
+            directors: prev.keyCredits?.directors || [],
+            hosts: prev.keyCredits?.hosts || [],
+            [keyCreditsFieldMap[key]]: value.split(/[،,;|\n]+/).map(item => item.trim()).filter(Boolean),
+          };
+        } else if (arrayTranslationFields.has(key)) {
           (next as any)[key] = value.split(/[،,;|\n]+/).map(item => item.trim()).filter(Boolean);
         } else {
           (next as any)[key] = value;

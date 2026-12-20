@@ -13,9 +13,9 @@ const PRESERVED_FIELDS = new Set([
   'name', 'source', 'releaseYear', 'productionYear', 'year', 'network', 'networkName', 'channelName',
   'youtube', 'imdb', 'imdbUrl', 'wikipedia', 'wikipediaUrl', 'num', 'id',
   'images', 'programImages', 'programLogo', 'videos', 'imageSource', 'imageUpdatedAt',
-  'isFilm', 'decorIncluded', 'decorSources', 'keyCredits', 'hasImage',
+  'isFilm', 'decorIncluded', 'decorSources', 'hasImage',
 ]);
-const MAX_FIELDS = 25;
+const MAX_FIELDS = 32;
 const MAX_FIELD_CHARS = 5000;
 const MAX_TOTAL_BYTES = 100 * 1024;
 const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
