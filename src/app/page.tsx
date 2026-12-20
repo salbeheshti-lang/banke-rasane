@@ -6066,7 +6066,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
         typeof item?.excerpt === 'string' && item.excerpt.trim()
       ).slice(0, 8);
-      const persianSuggestionCount = textSuggestions.filter((item: any) => /[\u0600-\u06FF]/.test(item.excerpt)).length;
+      const persianSuggestionCount = textSuggestions.filter((item: any) => item.translationStatus !== 'translation_failed' && /[\u0600-\u06FF]/.test(item.excerpt)).length;
       setDecorTextSuggestions(textSuggestions);
       const imageCandidates = Array.isArray(payload.info?.decorImages)
         ? payload.info.decorImages.filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url)).slice(0, 20).map((item: any) => ({
@@ -6084,10 +6084,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         : [];
       const discoveryScope = String(editingShow?.num ?? 'new') + ':' + String(form.name || showName);
       setDiscoveredDecorCandidates(imageCandidates.length ? { scope: discoveryScope, items: imageCandidates } : null);
+      const failedTranslationCount = textSuggestions.filter((item: any) => item.translationStatus === 'translation_failed').length;
       const textStatus = textSuggestions.length
-        ? (persianSuggestionCount === textSuggestions.length
-          ? persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی متن'
-          : persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی و ' + (textSuggestions.length - persianSuggestionCount).toLocaleString('fa-IR') + ' متن اصلیِ ترجمه‌نشده')
+        ? (persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی' +
+          (failedTranslationCount ? '؛ ' + failedTranslationCount.toLocaleString('fa-IR') + ' منبع بدون ترجمه (متن اصلی پنهان است)' : ''))
         : 'در منابع متنی پیشنهاد دکور پیدا نشد';
       showToast(textStatus + '؛ ' + imageCandidates.length.toLocaleString('fa-IR') + ' تصویر مرتبط هم از وب و Tavily پیدا شد.');
     } catch (error) {
@@ -6968,15 +6968,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>حداکثر ۸ منبع متنی؛ متن‌ها پیش از نمایش به فارسی ترجمه می‌شوند و فقط موارد تأییدشده را اضافه کنید.</div>
             {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
               <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{item.title || ('منبع دکور ' + (index + 1).toLocaleString('fa-IR'))}</div>
-              {item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمه در دسترس نبود؛ متن اصلی منبع نمایش داده شده است.</div> : null}
+              {item.translationStatus === 'translation_failed' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمهٔ فارسی این منبع انجام نشد؛ متن اصلی نمایش داده نمی‌شود و به توضیحات هم اضافه نخواهد شد.</div> : null}
               <p className="text-xs leading-7 whitespace-pre-wrap" style={{ color: 'rgba(240,253,244,0.82)' }}>{item.excerpt}</p>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
-                <button type="button" onClick={() => {
-                  const block = [item.title, item.excerpt, 'منبع: ' + item.url].filter(Boolean).join('\n');
-                  setForm((current) => ({ ...current, decorDescription: [String(current.decorDescription || '').trim(), block].filter(Boolean).join('\n\n') }));
-                  showToast(item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' ? 'متن اصلی منبع به توضیحات دکور اضافه شد؛ برای ذخیره دائمی برنامه را ذخیره کنید.' : 'پیشنهاد فارسی به توضیحات دکور اضافه شد؛ برای ذخیره دائمی برنامه را ذخیره کنید.');
-                }} className="rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>افزودن به توضیحات دکور</button>
+                {item.translationStatus === 'translation_failed' ? <span className="text-[11px]" style={{ color: '#fcd34d' }}>افزودن غیرفعال است</span> : <button type="button" onClick={() => {
+                  const block = [item.title, item.excerpt, 'منبع: ' + item.url].filter(Boolean).join('\\n');
+                  setForm((current) => ({ ...current, decorDescription: [String(current.decorDescription || '').trim(), block].filter(Boolean).join('\\n\\n') }));
+                  showToast('پیشنهاد فارسی به توضیحات دکور اضافه شد؛ برای ذخیره دائمی برنامه را ذخیره کنید.');
+                }} className="rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>افزودن به توضیحات دکور</button>}
+              </div>
               </div>
             </div>)}
           </div> : null}
