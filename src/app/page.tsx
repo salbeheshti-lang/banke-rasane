@@ -5298,7 +5298,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     warnings: string[];
     note: string;
     sources: Array<{ title: string; url: string; sourceType?: string; seasonLabel?: string }>;
-    reviewCandidates: Array<{ title: string; url: string; domain: string; snippet: string; reason: string; status: 'needs_review' | 'unavailable' | 'unsafe' }>;
+    reviewCandidates: Array<{ title: string; url: string; domain: string; snippet: string; reason: string; status: 'needs_review' | 'unavailable' | 'unsafe'; decision?: 'approved_for_recheck' | 'rejected' }>; 
     fullText: string;
   } | null>(null);
   const [programAnalysisNotice, setProgramAnalysisNotice] = useState('');
@@ -6415,9 +6415,22 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         recommendations, fieldReviews, proposedFields,
         suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
         warnings, note, sources,
-        reviewCandidates: Array.isArray(result.reviewCandidates) ? result.reviewCandidates.slice(0, 30) : [],
+        reviewCandidates: Array.isArray(result.reviewCandidates) ? result.reviewCandidates.slice(0, 30).map((item: any) => ({ ...item, decision: undefined })) : [],
         fullText,
       });
+      if (Array.isArray(result.reviewCandidates) && result.reviewCandidates.some((item: any) => item?.url)) {
+        const reviewResponse = await fetchWithSessionRecovery('/api/central/v1/decor-source-reviews?showName=' + encodeURIComponent(analysisCurrent.name), {
+          method: 'GET', cache: 'no-store', headers: authHeaders(),
+        });
+        if (reviewResponse.ok) {
+          const reviewData = await reviewResponse.json().catch(() => ({}));
+          const savedReviews = new Map((Array.isArray(reviewData.reviews) ? reviewData.reviews : []).map((item: any) => [String(item.sourceUrl || ''), item.decision]));
+          setProgramAnalysisPreview(current => current ? {
+            ...current,
+            reviewCandidates: current.reviewCandidates.map(item => ({ ...item, decision: savedReviews.get(item.url) as any || undefined })),
+          } : current);
+        }
+      }
     } catch (error) {
       console.error('[program-analysis] request failed', error);
       const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
@@ -6553,6 +6566,32 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }));
     setProgramAnalysisPreview(null);
     showToast('گزارش تحلیل دکور ثبت شد؛ هیچ‌کدام از اطلاعات محتوایی برنامه تغییر نکرد. برای ذخیره نهایی برنامه، دکمه ذخیره را بزنید.');
+  };
+
+  const reviewDecorSourceCandidate = async (
+    candidate: { title: string; url: string; domain: string; reason: string },
+    decision: 'approved_for_recheck' | 'rejected',
+  ) => {
+    if (!candidate.url) return;
+    try {
+      const response = await fetchWithSessionRecovery('/api/central/v1/decor-source-reviews', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ showName: String(form.name || '').trim(), title: candidate.title, url: candidate.url, domain: candidate.domain, reason: candidate.reason, decision }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'ثبت تصمیم منبع ناموفق بود.');
+      setProgramAnalysisPreview(current => current ? {
+        ...current,
+        reviewCandidates: current.reviewCandidates.map(item => item.url === candidate.url ? { ...item, decision } : item),
+      } : current);
+      showToast(decision === 'approved_for_recheck'
+        ? 'تأیید مدیر برای بررسی مجدد منبع در D1 ثبت شد؛ این تأیید به‌تنهایی منبع را شاهد معتبر نمی‌کند.'
+        : 'رد منبع در D1 ثبت شد.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'ثبت تصمیم منبع ناموفق بود.');
+    }
   };
 
   const applyDecorReportToFields = () => {
@@ -6802,6 +6841,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                       <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.75)' }}>{item.reason}</p>
                       {item.snippet ? <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.65)' }}>{item.snippet}</p> : null}
                       {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer" className="text-[11px] underline break-all" style={{ color: '#7dd3fc' }}>بازکردن صفحهٔ منبع</a> : <span className="text-[11px]" style={{ color: '#fca5a5' }}>برای جلوگیری از بازکردن مقصد ناامن، لینک پنهان شده است.</span>}
+                      {item.url && (currentUser?.role === 'manager' || currentUser?.role === 'admin') ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-2">
+                          {item.decision ? <span className="text-[11px] font-bold" style={{ color: item.decision === 'rejected' ? '#fca5a5' : '#a7f3d0' }}>{item.decision === 'rejected' ? 'ردشده توسط مدیر/ادمین' : 'تأییدشده برای بررسی مجدد'}</span> : null}
+                          <button type="button" onClick={() => void reviewDecorSourceCandidate(item, 'approved_for_recheck')} className="rounded-md px-2 py-1 text-[10px]" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>تأیید برای بررسی مجدد</button>
+                          <button type="button" onClick={() => void reviewDecorSourceCandidate(item, 'rejected')} className="rounded-md px-2 py-1 text-[10px]" style={{ background: 'rgba(248,113,113,0.14)', color: '#fecaca' }}>رد منبع</button>
+                        </div>
+                      ) : null}
                     </div>
                   ))}
                 </div>
