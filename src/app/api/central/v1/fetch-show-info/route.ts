@@ -973,7 +973,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   // Search in the requested priority order: specialist design/build firms,
   // broadcast trade media, official broadcasters, then international portfolios.
   const specialistQueries = [
-    '"' + primaryTitle + '" ("set designer" OR "production designer" OR "set design" OR "studio reveal" OR "set construction") television',
+    '"' + primaryTitle + '" ("set designer" OR "production designer" OR "set construction" OR "studio reveal") (site:newscaststudio.com OR site:jackmorton.com OR site:scottfleary.com OR site:ddgtv.com OR site:tvs.com.tr OR site:michaelgilldesigns.com OR site:fenhagendesign.com OR site:studiozier.com OR site:mediastyles.de) ' + programmeContext,
     '"' + primaryTitle + '" ("studio reveal" OR "new studio" OR "behind the scenes" OR "broadcast design") (site:newscaststudio.com OR site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org)',
     '"' + primaryTitle + '" official broadcaster press media centre newsroom studio production',
     '"' + primaryTitle + '" "designed by" OR "production design" OR "art department" television set portfolio',
@@ -998,7 +998,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   const queries = result.searchTerms.slice(0, 8);
   const tavilyQueries = specialistQueries.slice(0, 4);
 
-  const rssItems: Array<{ title: string; url: string; snippet: string }> = [];
+  const rssItems: Array<{ title: string; url: string; snippet: string; priority?: number }> = [];
   // Paid search is quota-aware and shared through D1: one Tavily request is
   // Tavily supplies text evidence; public
   // no-key sources below are only contacted when paid results are insufficient.
