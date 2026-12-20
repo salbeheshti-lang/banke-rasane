@@ -75,7 +75,7 @@ const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
   descriptionFa: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
   summary: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
   category: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
-  source: ['tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
+  source: ['tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
   country: ['imdb_title_metadata', 'omdb_title_metadata', 'supplied_source_page', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_reader', 'international_page_metadata'],
   format: ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'international_page_reader', 'international_page_metadata'],
   size: ['international_page_reader', 'international_page_metadata', 'wikimedia_commons_decor', 'tavily-decor'],
