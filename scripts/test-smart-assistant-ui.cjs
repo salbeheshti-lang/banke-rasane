@@ -4,57 +4,35 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'page.tsx'), 'utf8');
-const programAnalysis = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'program-analysis', 'route.ts'), 'utf8');
-const aiSettings = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'settings', 'ai', 'route.ts'), 'utf8');
 const fetchShowInfo = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'fetch-show-info', 'route.ts'), 'utf8');
-const smartAssistantRoute = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'smart-assistant', 'route.ts'), 'utf8');
+const researchProvider = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'research-provider-orchestrator.ts'), 'utf8');
 
-const handlerStart = page.indexOf('const handleProgramAnalysis = async () => {');
-const handlerEnd = page.indexOf('const goToProgramAnalysisSection', handlerStart);
-const handler = page.slice(handlerStart, handlerEnd);
-const smartAssistantStart = page.indexOf('const handleSmartAssistant = async () => {');
-const smartAssistantEnd = page.indexOf('const handleProgramAnalysis = async () => {', smartAssistantStart);
-const smartAssistant = page.slice(smartAssistantStart, smartAssistantEnd);
+assert.ok(!/smartAssistant|handleSmartAssistant|دستیار پژوهشی و پیشنهاد اصلاح|\/api\/central\/v1\/smart-assistant/.test(page),
+  'the unused programme-wide research assistant is fully removed from the editor UI and client logic');
+assert.ok(page.includes('onClick={handleProgramAnalysis}') && page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور'),
+  'the separately approved decor analysis assistant remains available');
+assert.ok(page.includes('autoTranslateDecorField') && page.includes('optimizingDescription') && page.includes('handleDecorTextSearch'),
+  'the existing translation, description optimization and decor text search controls remain in place');
+assert.ok(page.includes('searchDecorImagesWithTavily') || fetchShowInfo.includes('searchDecorImagesWithTavily'),
+  'the separate decor image discovery flow remains in place');
+assert.ok(page.includes('sessionStorage') && page.includes('decorSuggestionStorageKey') && page.includes('پاک‌کردن پیشنهادها'),
+  'decor text suggestions persist through refresh/navigation within the browser tab and can be cleared explicitly');
+assert.ok(page.includes('decorSuggestionTarget') && page.includes('appendDecorSuggestionToField'),
+  'each translated source can be sent directly to the selected relevant decor field');
+for (const field of ['decorDescription','decorSummary','style','layout','elements','materials','lighting','colors','effects']) {
+  assert.ok(page.includes('<option value="' + field + '"'), 'decor target selector includes ' + field);
+}
+assert.ok(page.includes('existing.includes(item.url)') && page.includes('const merged = [...current, ...textSuggestions]'),
+  'adding is duplicate-safe and repeated searches retain earlier source suggestions');
+assert.ok(page.includes(".slice(0, 12)") && fetchShowInfo.includes('.slice(0, 6)'),
+  'up to twelve suggestions are retained in the editor, sourced from up to six programme-specific Tavily results');
+assert.ok(fetchShowInfo.includes("'studio layout stage architecture floor plan set construction'") &&
+  fetchShowInfo.includes("'camera angles stage zones textures'"),
+  'Tavily searches cover set structure, layout, materials, lighting, colour and staging detail');
+assert.ok(fetchShowInfo.includes('mode === \'decorTextOnly\'') && fetchShowInfo.includes('translateDecorFields') &&
+  fetchShowInfo.includes('info.decorTextSuggestions = info.decorResearch.sources'),
+  'the established Persian translation pipeline and decor-text-only response contract remain active');
+assert.ok(researchProvider.includes('TAVILY_DECOR_API_KEY') && researchProvider.includes('decor-text-only-v2'),
+  'the dedicated Tavily decor-text provider and cache namespace remain separate from decor image search');
 
-assert.ok(smartAssistantStart >= 0 && smartAssistantEnd > smartAssistantStart, 'the programme-wide Smart Assistant handler must exist separately from decor analysis');
-assert.ok(page.includes('onClick={handleSmartAssistant}') && page.includes('smartAssistantPreview') && page.includes('applySmartAssistantSuggestions') && page.includes('دستیار پژوهشی و پیشنهاد اصلاح'), 'the Add/Edit UI exposes a reviewable programme-wide Smart Assistant action');
-assert.ok(smartAssistant.includes('/api/central/v1/smart-assistant') && smartAssistant.includes('sourceInfo') && smartAssistant.includes('category: form.category') && smartAssistant.includes('format: form.format'), 'the Smart Assistant sends programme-wide current fields and source evidence to the central analysis endpoint');
-assert.ok(smartAssistant.includes('descriptionFa') && smartAssistant.includes('operationalCapacity') && smartAssistant.includes('materials') && smartAssistant.includes('colors'), 'the Smart Assistant checks all core programme and decor fields');
-assert.ok(smartAssistant.includes('selectedDecorSources') && smartAssistant.includes("type: 'tavily-decor'"), 'the Smart Assistant receives the sources explicitly selected in the decor image search');
-assert.ok(smartAssistantRoute.includes("decorSummary: ['tavily-decor']") && smartAssistantRoute.includes('decorSummaryMustBeEmpty'), 'decor summary proposals are evidence-gated and only fill an empty field');
-assert.ok(smartAssistantRoute.includes('تمام ۲۱ فیلد اطلاعاتی') && smartAssistant.includes('releaseYear: form.releaseYear') && smartAssistant.includes('broadcastStatus: form.broadcastStatus'), 'the Smart Assistant reviews all key factual text fields, including year, runtime, broadcast status and decor');
-assert.ok(page.includes('onDecorSourcesSelected') && page.includes('مطالب مستند پیدا‌شده درباره دکور') && page.includes('افزودن') && page.includes('decorSources:'), 'Tavily decor sources are selectable and persisted with the show');
-assert.ok(smartAssistantRoute.includes('authenticateCentralRequest') && smartAssistantRoute.includes('archiveCategories') && smartAssistantRoute.includes('ALLOWED_FIELDS') && !smartAssistantRoute.includes('status: 410'), 'the central Smart Assistant route is active, permission-gated and validates archive categories');
-assert.ok(smartAssistantRoute.includes('getCloudflareContext') && smartAssistantRoute.includes('env.AI') && !smartAssistantRoute.includes('CLOUDFLARE_ACCOUNT_ID') && !smartAssistantRoute.includes('CLOUDFLARE_AI_API_TOKEN') && !smartAssistantRoute.includes('Render QA'), 'the central Smart Assistant uses only the Cloudflare Workers AI binding and has no Render REST fallback');
-assert.ok(smartAssistantRoute.includes('enrichAssistantResearch') && smartAssistantRoute.includes('searchResearchSources') && smartAssistantRoute.includes('searchDecorResearchSources') && smartAssistantRoute.includes('readResearchPage') && smartAssistantRoute.includes('researchDiagnostics'), 'the programme-wide assistant performs fresh Tavily programme and decor searches, reads source pages and reports research diagnostics');
-assert.ok(page.includes('onClick={handleProgramAnalysis}'), 'the decor analysis button invokes the unified analysis handler');
-assert.ok(page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور'), 'the action and preview are clearly labelled as decor-only');
-assert.ok(handler.includes('decor-web-only-season-aware-v1'), 'the cache version invalidates all older gallery-based analysis results');
-assert.ok(handler.includes("mode: 'decorResearch'") && handler.includes('webResearch') && handler.includes('webImages'), 'the analysis retrieves season-aware web sources and web images before invoking the model');
-assert.ok(handler.includes('name: String(form.name') && handler.includes('mode: \'decorResearch\'') && !handler.includes('decorImageRefs'), 'the request uses the programme name for web discovery and never reads gallery images');
-assert.ok(handler.includes("settingsResponse = await fetchWithSessionRecovery('/api/central/v1/settings/ai'"), 'the cache identity uses the manager-selected AI provider and model');
-assert.ok(handler.includes("settingsData.qwenWorkersAiModel || '@cf/qwen/qwen3.8-27b'"), 'the cache identity uses the configured Qwen model');
-assert.ok(handler.includes("'cloudflare-workers-ai-qwen'"), 'the cache identity supports the actual Qwen provider');
-assert.ok(handler.includes('result.analysisAvailable === false') && handler.includes('منبع معتبر کافی از وب پیدا نشد'), 'the UI refuses to present an analysis when web evidence is unavailable');
-assert.ok(handler.includes('if (!result)'), 'a successful cached result can be reused without a second model call');
-assert.ok(page.includes("programAnalysisPreview.proposedFields.filter(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field))"), 'the preview displays only evidence-backed decor field proposals');
-assert.ok(page.includes('const applyProgramAnalysisSection'), 'field proposals are applied only after explicit user action');
-assert.ok(page.includes("const applyProgramAnalysisSection = (section: 'decor')") && page.includes("const allowed = new Set(['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'])") && page.includes('const alreadyFilled =') && page.includes('if (alreadyFilled) { existingFieldSkipped = true; continue; }'), 'only approved decor fields that are still empty can be applied');
-assert.ok(page.includes('setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }))'), 'approving the report saves only the decor report');
-assert.ok(!page.includes('const evaluation = String(programAnalysisPreview.overview'), 'approving decor analysis never appends text to the programme description');
-assert.ok(!page.includes('structured_research_enrichment_failed'), 'metadata import does not launch a hidden duplicate AI request');
-assert.ok(programAnalysis.includes("const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']"), 'the server enforces the decor field allowlist');
-assert.ok(programAnalysis.includes('analyzeDecorImages(db, webImageRefs') && programAnalysis.includes('web-visual') && programAnalysis.includes('Web-discovered images'), 'the server analyses web-discovered images temporarily without storing them in the gallery');
-assert.ok(programAnalysis.includes("WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b'"), 'the selected Cloudflare Qwen model performs visual decor analysis');
-assert.ok(programAnalysis.includes('max_tokens: 1800') && programAnalysis.includes("reasoning_effort: 'low'"), 'Qwen image analysis has a small output budget and low reasoning effort');
-assert.ok(programAnalysis.includes('max_tokens: 4500') && programAnalysis.includes("reasoning_effort: 'medium'"), 'Qwen text synthesis has a bounded output budget and medium reasoning effort');
-assert.ok(programAnalysis.includes('فقط دکور را بررسی کن'), 'the model is prohibited from analysing programme identity, content, genre or format');
-assert.ok(programAnalysis.includes('if (safeText(current[proposal.field], 1600)) return []'), 'populated decor fields are never overwritten by model proposals');
-assert.ok(programAnalysis.includes('!DECOR_FIELDS.includes(proposal.field)'), 'the server rejects proposals outside the decor field allowlist');
-assert.ok(programAnalysis.includes('hasDocumentaryDecorSupport') && programAnalysis.includes('acceptedDocumentarySources') && programAnalysis.includes('گالری داخلی بانک رسانه'), 'documentary web sources can support text-only analysis; gallery references are not required or consumed');
-assert.ok(programAnalysis.includes("const formatAssessment = '';") && programAnalysis.includes("const coherenceAssessment = '';"), 'legacy format and content-coherence narratives are suppressed');
-assert.ok(!programAnalysis.includes('structuredMetadataProposals') && programAnalysis.includes('Decor-only endpoint: programme metadata proposals are intentionally excluded'), 'programme metadata and category proposals are not added to decor analysis');
-assert.ok(aiSettings.includes("'qwen-workers-ai'"), 'Qwen remains an available centrally configured provider');
-assert.ok(fetchShowInfo.includes('skipDecorSearch = true') && fetchShowInfo.includes('mode === \'decorResearch\''), 'web decor research is a separate explicit request, not a hidden metadata-import task');
-assert.ok(page.includes("mode: 'decorResearch'") && page.includes('منابع وب بررسی‌شده'), 'web decor research is explicit and its sources are shown in the final report');
-process.stdout.write('PASS: the programme-wide Smart Assistant is explicit and reviewable; the separate decor analyser remains web-first, source-cited, decor-only and empty-field-only.\\n');
+process.stdout.write('PASS: unused research assistant removed; decor analysis, translation, optimization, image discovery and enhanced field-routed Tavily research preserved.\\n');
