@@ -5456,12 +5456,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           browserTranslations[field] = original;
           continue;
         }
-        const persianOriginal = (original.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
-        const latinOriginal = (original.match(/[A-Za-z]/g) || []).length;
-        if (persianOriginal > 0 && persianOriginal >= Math.max(4, latinOriginal * 1.2)) {
-          browserTranslations[field] = original;
-          continue;
-        }
         const translated = await translateWithGoogleFromBrowser(original);
         const persianTranslated = (translated?.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
         const latinTranslated = (translated?.match(/[A-Za-z]/g) || []).length;

@@ -2,12 +2,6 @@ import { fixZwnj } from '@/lib/persian-text';
 
 const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
 
-function isMostlyPersian(value: string): boolean {
-  const persian = (value.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
-  const latin = (value.match(/[A-Za-z]/g) || []).length;
-  return persian > 0 && persian >= Math.max(4, latin * 1.2);
-}
-
 function isUsablePersianTranslation(value: string, original: string): boolean {
   const candidate = value.trim();
   if (!candidate || candidate === original.trim() || !PERSIAN_RE.test(candidate)) return false;
@@ -50,7 +44,8 @@ export async function translateFieldsWithFallback(
   for (let offset = 0; offset < entries.length; offset += 2) {
     const batch = entries.slice(offset, offset + 2);
     const results = await Promise.all(batch.map(async ([key, original]) => {
-      if (!original.trim() || isMostlyPersian(original)) {
+      const hasLatinText = /[A-Za-z]/.test(original);
+      if (!original.trim() || !hasLatinText) {
         return { key, value: fixZwnj(original), translated: false, failed: false };
       }
       try {
